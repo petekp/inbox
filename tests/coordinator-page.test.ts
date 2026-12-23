@@ -8,6 +8,7 @@ import {
   type CoordinatorPage,
 } from '../core/view/coordinator-page'
 import type { ShownOrder } from '../core/view/scoped-cards'
+import { scopedAskMark } from '../core/view/scoped-plan'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
 import type { StatusPage } from '../core/view/status-page'
 import { childRow } from '../core/view/status-page-parts'
@@ -48,7 +49,7 @@ describe('coordinator-page', () => {
     ])
     expect(page.tasks.map(row => row.ask.id)).toEqual(['thread'])
     expect(page.stops.map(row => row.ask.id)).toEqual(['halted'])
-    expect(page.counts.needsYou).toBe(4)
+    expect(page.counts.needsYou).toBe(3)
   })
 
   test('lists the sessions it runs itself, the waiting ones first, and those an ended one left behind', () => {
@@ -83,6 +84,21 @@ describe('coordinator-page', () => {
     expect(page.sessions.map(s => [s.name, s.mark.text, s.mark.tone])).toEqual([
       ['Docks', '?', 'needsYou'],
       ['Sails', '□', 'tasks'],
+    ])
+  })
+
+  test('gives a session with an open dialog or a stopped turn in it or under it the mark its row has on Asks', () => {
+    const page = pageOf([
+      session('Harbor', null, { asks: [ask('own dialog', 5, 'permission')] }),
+      session('Anchors', 'Harbor', { asks: [ask('allow', 10, 'permission'), ask('chain', 20)] }),
+      session('Docks', 'Harbor'),
+      session('Cranes', 'Docks', { asks: [ask('halted', 30, 'stop'), ask('deny', 40, 'permission')] }),
+    ])
+    const onAsks = (id: string) => page.stops.filter(row => row.ask.id === id).map(row => scopedAskMark(row))
+
+    expect(page.sessions.map(s => [s.name, [s.mark]])).toEqual([
+      ['Anchors', onAsks('allow')],
+      ['Docks', onAsks('halted')],
     ])
   })
 
@@ -141,8 +157,8 @@ describe('coordinator-page', () => {
       ['Paint', keyOf('Docks')],
       ['Rope', null],
     ])
-    expect(page.counts.needsYou).toBe(2)
-    expect(page.sessions.map(s => s.isWaiting)).toEqual([true])
+    expect(page.counts.needsYou).toBe(0)
+    expect(page.sessions.map(s => [s.isWaiting, s.mark])).toEqual([[true, page.blockedAgents[0]?.mark]])
   })
 
   test('holds the order it showed, so a new ask and a newly waiting session move nothing above them', () => {

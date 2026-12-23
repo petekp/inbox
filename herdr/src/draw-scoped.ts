@@ -99,6 +99,8 @@ export function drawScopedScreen(o: {
   clock: RowClock
   lookup: (key: SessionKey) => RowSession | undefined
   resumeAll?: ResumeAllDraw
+  /** What Resume all continues, when the page draws one of those stops elsewhere. Else the group's own rows. */
+  apiErrorStops?: readonly ScopedAskRow[]
 }): ScopedDrawResult {
   const { view, tab, selectedKey, clock, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
@@ -146,11 +148,11 @@ export function drawScopedScreen(o: {
     const blocks: Block[] = []
     let resumeAll: ScopedDrawResult['resumeAll']
     for (const group of groups) {
-      const heading =
-        group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(group.rows, o.resumeAll, clock) : null
+      const stops = o.apiErrorStops ?? group.rows
+      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(stops, o.resumeAll, clock) : null
       const resume = heading?.button
       if (heading) {
-        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null
+        const offered = resume && !resume.isOut ? resumeAllPress(stops, resume.sessionKeys) : null
         resumeAll = { offered, isResultShown: heading.isResultShown }
       }
       blocks.push({

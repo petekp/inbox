@@ -17,7 +17,7 @@ export function sessionMark(node: ScopedStatusNode, areAsksListed = false) {
   return { text: '○', tone: 'muted', isRunning: false } as const
 }
 
-export function delegateMark({ status }: Pick<SummaryDelegate, 'status'>) {
+function delegateMark({ status }: Pick<SummaryDelegate, 'status'>) {
   if (status === 'working') return { text: '●', tone: 'working', isRunning: true } as const
   if (status === 'blocked') return { text: '!', tone: 'needsYou', isRunning: false } as const
   return { text: '✓', tone: 'done', isRunning: false } as const

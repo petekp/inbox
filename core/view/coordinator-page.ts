@@ -12,8 +12,8 @@ import {
   type UnreadNote,
 } from './scoped-cards'
 import { compareGroupedAsks, compareGroupedFindings } from './scoped-groups'
-import { TASK_MARK } from './help'
-import { scopedAskId } from './scoped-plan'
+import { scopedAskId, scopedAskMark, TERMINAL_WAIT_MARK } from './scoped-plan'
+import { isApiErrorStop } from './scoped-resume'
 import { sessionMark } from './scoped-status'
 import type {
   LiveTerminal,
@@ -37,15 +37,24 @@ export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean 
 /** The heading of the sessions at the end of a coordinator's Status. */
 export const RUN_SESSIONS_TITLE = 'Sessions'
 
-/** The mark of a session where only tasks wait. */
-const TASKS_WAIT_MARK = { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false } as const
+type WaitMark = ReturnType<typeof scopedAskMark>
+
+/** The mark Asks gives the first of what waits in a session or under it, in the order Asks lists them, or null. */
+function waitMarkOf(asks: readonly ScopedAskRow[], isHelperBlocked: boolean): WaitMark | null {
+  const leading = asks.find(row => row.ask.kind === 'stop') ?? asks.find(row => !isCardAsk(row))
+  if (leading) return scopedAskMark(leading)
+  if (isHelperBlocked) return TERMINAL_WAIT_MARK
+  const listed = asks.find(row => row.ask.kind === 'question') ?? asks[0]
+
+  return listed ? scopedAskMark(listed) : null
+}
 
 /** A session a coordinator runs, as one line at the end of the coordinator's Status. */
 export type RunSession = {
   sessionKey: SessionKey
   name: string
   /** What waits in the session or under it, else what the session does. */
-  mark: ReturnType<typeof sessionMark> | typeof TASKS_WAIT_MARK
+  mark: ReturnType<typeof sessionMark> | WaitMark
   /** Something waits on the person in the session or under it. */
   isWaiting: boolean
   /** It runs sessions of its own, so its line is marked as All marks a coordinator. */
@@ -64,6 +73,8 @@ export type PageBlockedAgent = Omit<BlockedAgent, 'opens'> & { opens: SessionKey
 export type CoordinatorPage = {
   /** The stopped turns and open dialogs, which lead Asks. */
   stops: ScopedAskRow[]
+  /** What one Resume all press continues: the turns an API error stopped, the coordinator's own with them. */
+  apiErrorStops: ScopedAskRow[]
   /** The helpers that wait in their own terminal, after `stops`. */
   blockedAgents: PageBlockedAgent[]
   questions: ScopedAskRow[]
@@ -73,7 +84,10 @@ export type CoordinatorPage = {
   /** Every PR of the group, with the coordinator's own, since the coordinator and a session it runs can share one. */
   prs: ScopedPrRow[]
   sessions: RunSession[]
-  /** What waits in Asks, and how many findings are open, without the coordinator's own. */
+  /**
+   * The open questions and tasks, and the open findings, without the coordinator's own. A stopped turn, an open dialog
+   * and a blocked helper count in no tab, as on any session's page.
+   */
   counts: { needsYou: number; findings: number }
   /** Sessions under the coordinator that are not read yet. */
   unreadSessions: number
@@ -118,17 +132,17 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
 
   const lines = roots.flatMap(runBy).map((node): RunSession => {
     const held = everyUnder(node)
-    const heldAsks = held.flatMap(n => n.asks)
     const isHelperBlocked = held.some(n => holders.has(n.sessionKey))
-    const isWaiting = isHelperBlocked || heldAsks.length > 0
-    const areOnlyTasks = !isHelperBlocked && heldAsks.every(row => row.ask.kind === 'task')
-    const own = sessionMark(node)
-    const waitMark = areOnlyTasks ? TASKS_WAIT_MARK : sessionMark({ ...node, state: 'waiting' })
+    const waitMark = waitMarkOf(
+      held.flatMap(n => n.asks),
+      isHelperBlocked,
+    )
+    const isReached = node.state !== 'unreachable'
     return {
       sessionKey: node.sessionKey,
       name: sessionDisplayName(node.sessionName),
-      mark: isWaiting && own.tone !== 'warning' ? waitMark : own,
-      isWaiting,
+      mark: isReached && waitMark ? waitMark : sessionMark(node),
+      isWaiting: waitMark !== null,
       isCoordinator: isCoordinator(node),
       isEnded: node.state === 'ended',
       unread: unreadNoteOf(held, unreadable),
@@ -144,6 +158,7 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
 
   return {
     stops: asks.filter(row => !isCardAsk(row)),
+    apiErrorStops: view.asks.filter(isApiErrorStop),
     blockedAgents,
     questions: listedAsks.filter(row => row.ask.kind === 'question'),
     tasks: listedAsks.filter(row => row.ask.kind === 'task'),
@@ -151,7 +166,7 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
     prs: view.prs,
     sessions,
-    counts: { needsYou: asks.length + blockedAgents.length, findings: findings.length },
+    counts: { needsYou: listedAsks.length, findings: findings.length },
     unreadSessions: view.unreadSessions - Number(isRootUnread),
     order: isKept
       ? [

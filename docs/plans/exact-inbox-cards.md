@@ -35,9 +35,10 @@ PRs and Finds keep their tabs, so Status does not list them. Herdr has no tabs o
 
 Exact lists a coordinator twice in its session picker: once under Fleets, with everything it runs, and once under Sessions, with its own inbox. Herdr has one page for it, from `core/view/coordinator-page.ts`, and Exact's two entries become one the same way:
 
-- It opens the coordinator's own Status. The sessions it runs follow at the end under one heading, Sessions, one line each, the ones that wait on the person first. A press opens a session's page. A session the Status shows under a piece of work opens from its row there and is not listed again. A line's mark says whether a question or only a task waits, in the session or under it.
+- It opens the coordinator's own Status. The sessions it runs follow at the end under one heading, Sessions, one line each, the ones that wait on the person first. A press opens a session's page. A session the Status shows under a piece of work opens from its row there and is not listed again. A line has the mark Asks gives the first thing that waits in the session or under it: a stopped turn, then an open dialog or a blocked helper, then a question, then a task.
 - Asks, Finds and PRs show its own rows, then those of every session under it, each with its session's name. Stopped turns, open dialogs and blocked helpers lead Asks.
-- The counts on the tabs include those sessions. An empty tab says "Nothing needed" only when each of them was read.
+- Resume all on Asks includes the coordinator's own stopped turn.
+- The counts on the tabs include those sessions, by the rule the coordinator's own counts have. Asks counts questions and tasks. PRs counts each PR once, and only those whose summary has `needsYou`. An empty tab says "Nothing needed" only when each of them was read.
 - The Fleets heading and the Fleet scope go, with `groupScopedAsks`, `groupScopedFindings` and `scopedStatusRows` once All no longer needs them. Until then Exact keeps its Fleet page as it is.
 
 The page needs the coordinator's own view and its group's in one answer from the helper, where today each scope is its own request.

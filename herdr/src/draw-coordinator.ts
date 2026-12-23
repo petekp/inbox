@@ -45,7 +45,7 @@ export type CoordinatorRows = {
   /** The rows of each group of Asks and Finds. */
   groups: Partial<Record<FoldKind, Block[]>>
   /** Every PR of the group by its lowercase ref, with the sessions under the coordinator that have it. */
-  prs: { ref: string; names: string[]; block: Block }[]
+  prs: { ref: string; names: string[]; needsYou: boolean; block: Block }[]
   sessions: RunSession[]
   counts: { needsYou: number; findings: number }
   unreadSessions: number
@@ -113,6 +113,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey): ScopedD
     ? drawScopedScreen({
         ...ui,
         view: { ...view, asks: page.stops },
+        apiErrorStops: page.apiErrorStops,
         tab: 'needsYou',
         clock,
         lookup,
@@ -137,7 +138,9 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey): ScopedD
   const prs = page.prs.flatMap(row => {
     const names = prSessionNames(row, rootKey)
     const block = prRowBlock(row, rows, localResults, names)
-    return names.length === 0 ? [] : [{ ref: row.pr.ref.toLowerCase(), names, block }]
+    return names.length === 0
+      ? []
+      : [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }]
   })
   const blocks = [...top, ...Object.values(groups).flat(), ...prs.map(pr => pr.block)]
   const under: CoordinatorRows = {

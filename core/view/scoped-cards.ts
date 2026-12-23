@@ -7,8 +7,8 @@ import {
   type ScopedView,
 } from './scoped-view'
 import { compareGroupedAsks } from './scoped-groups'
-import { scopedAskId } from './scoped-plan'
-import { delegateMark, sessionMark } from './scoped-status'
+import { scopedAskId, TERMINAL_WAIT_MARK } from './scoped-plan'
+import { sessionMark } from './scoped-status'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
 
 export const SESSION_CARD_COPY = { openPage: 'Open page', fold: 'Fold', unfold: 'Unfold' }
@@ -56,7 +56,7 @@ export type SessionCard = SessionLine & {
 export type BlockedAgent = {
   id: string
   name: string
-  mark: ReturnType<typeof delegateMark>
+  mark: typeof TERMINAL_WAIT_MARK
   /** The session that started it, with its machine when it is not this one, or null when none did. */
   startedBy: string | null
   summary: string | null
@@ -131,7 +131,7 @@ export function blockedAgentsOf(
     n.sessionKey === pageKey
       ? null
       : [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(' · ')
-  const mark = delegateMark({ status: 'blocked' })
+  const mark = TERMINAL_WAIT_MARK
 
   const listed = terminals.flatMap((t): BlockedAgent[] => {
     const own = t.sessionKey === null ? undefined : nodes.get(t.sessionKey)

@@ -1,28 +1,61 @@
 import { beforeEach, expect, test } from 'bun:test'
 
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { demoSession } from '../../core/view/demo'
+import { emptySession } from '../../core/view/session-files'
+import { PRESS_GUARD_MS } from '../../core/view/timing'
+import type { Session, Stop } from '../../types'
 import {
   LEAD,
   SAME_ID,
   WORKER,
   buttonOf,
+  folderOf,
   found,
   keyOf,
   later,
+  now,
   openByName,
   openedOn,
   pageRow,
   pathOf,
+  pressesSent,
   reread,
   scopedRow,
   sentOnlyTo,
   startedAfresh,
   toAll,
   toTab,
+  type Agent,
   type Panel,
 } from './agents'
+import { AGENT, NOW } from './fixtures'
 import { allOf, sessionFiles } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
+
+const STOP: Stop = {
+  kind: 'api-error',
+  apiError: { cause: 'overloaded', text: null },
+  detail: 'overloaded_error',
+  resets: null,
+  at: NOW - 5_000,
+}
+
+function save(a: Agent, session: Session) {
+  const from = {
+    host: 'claude-code' as const,
+    agent: AGENT,
+    sessionId: a.id,
+    writtenAt: now(),
+    remoteActions: REMOTE_ACTIONS,
+  }
+  sessionFiles.set(
+    pathOf(a),
+    JSON.stringify(herdrEnvelope({ ...from, terminal: a.address.replace(/^.*\//, '') }, session)),
+  )
+}
 
 const idsOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.id ? [n.id] : []))
 const textOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.text ? [n.text] : []))
@@ -97,6 +130,48 @@ test('a reply on another session’s row closes the coordinator’s own field, k
   const { typing, drafts } = panel.panel.page.ui
   expect([typing, drafts.d11?.text]).toEqual([null, 'Harbor first'])
   sentOnlyTo(WORKER, 'd11')
+})
+
+test('a coordinator’s tabs count what waits in a session it runs as that session’s own page does', async () => {
+  const panel = await openedOn(LEAD)
+  save(LEAD, emptySession())
+  save(SAME_ID, emptySession())
+  save(WORKER, { ...demoSession(NOW, AGENT), stop: STOP })
+  await reread(panel)
+  panel.paint()
+  later(1_000)
+  await panel.settle()
+  panel.paint()
+  const counts = () =>
+    ['needsYou', 'findings', 'prs'].map(tab => allOf(found(panel.paint(), `tab ${tab}`)).flatMap(n => n.text ?? []))
+  const onLead = counts()
+  openByName(panel, WORKER)
+
+  expect(onLead).toEqual(counts())
+  expect(new Set(onLead.map(texts => texts.at(-1))).size).toBe(3)
+})
+
+test('Resume all on a coordinator’s page resumes its own stopped turn with those of its sessions', async () => {
+  const panel = await openedOn(LEAD)
+  for (const a of [LEAD, WORKER]) save(a, { ...emptySession(), stop: STOP })
+  save(SAME_ID, emptySession())
+  await reread(panel)
+  toTab(panel, 'needsYou')
+  panel.paint()
+  later(PRESS_GUARD_MS + 1)
+  const resumeAll = allOf(panel.paint()).find(n => n.label === 'Resume 2')
+  if (resumeAll === undefined) throw new Error('Resume 2 is not drawn')
+  panel.click(resumeAll)
+  await panel.settle()
+
+  expect(
+    pressesSent()
+      .map(p => p.folder)
+      .sort(),
+  ).toEqual([folderOf(LEAD), folderOf(WORKER)].sort())
+  expect(allOf(panel.paint()).flatMap(n => (n.label?.startsWith('Resum') && !n.isDisabled ? [n.label] : []))).toEqual(
+    [],
+  )
 })
 
 test('a coordinator’s page never says that nothing is needed while a session it runs can’t be read', async () => {

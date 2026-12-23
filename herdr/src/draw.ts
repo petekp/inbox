@@ -381,7 +381,7 @@ export function tabCells(view: SessionView | null, under: CoordinatorRows | null
   const counts = {
     needsYou: (view?.needsYou.count ?? 0) + (under?.counts.needsYou ?? 0),
     findings: (view?.findings.count ?? 0) + (under?.counts.findings ?? 0),
-    prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).length,
+    prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).filter(pr => pr.needsYou).length,
   }
 
   return shownTabs().map(t => ({
