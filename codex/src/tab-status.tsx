@@ -19,6 +19,7 @@ import { connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-lin
 import type { DrawnStatus } from './tab-status-steps'
 import { firstRowPad, Keys, rowPads, StatusLine } from './tab-status-line'
 import { statusRowPads } from '../../core/view/status-gaps'
+import { ProgressBar } from './tab-goal-bar'
 import { milestoneGroups, MilestoneList, MilestonesLine, padBelowStaying } from './tab-status-milestones'
 
 /** The goal's text field, with its submit button and Cancel. Its draft stays until the goal arrives. */
@@ -69,7 +70,7 @@ function GoalField({ page }: { page: StatusPage }) {
 
 /**
  * The goal's section, first on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
- * the right edge, then the goal's text with its Now and Prev lines, or the line that says no goal is set, then
+ * the right edge, then the goal's text with its progress bar and its Now and Prev lines, or the line that says no goal is set, then
  * the milestones, each with its rows on the lines under it. A met goal's heading hangs its ✓ in the mark column, its
  * lines start at the text column, and one line names its milestones once they are done. While the person types a
  * goal, the field takes the text's place and the buttons leave the heading.
@@ -77,12 +78,14 @@ function GoalField({ page }: { page: StatusPage }) {
  */
 function GoalSection({
   page,
+  bar,
   head,
   milestonesLine,
   lines,
   later,
 }: {
   page: StatusPage
+  bar: DrawnStatus['bar']
   head: DrawnStatus['head']
   milestonesLine: DrawnStatus['milestonesLine']
   lines: DrawnStatus['goal']
@@ -123,6 +126,9 @@ function GoalSection({
         <div class="goal-text" data-motion="goal-text">
           {isTyping ? <GoalField page={page} /> : text}
         </div>
+        {bar.map(l => (
+          <ProgressBar key={l.id} {...l} />
+        ))}
         {head.map(l => (
           <p key={l.id} class={levelClass(l.level ?? 'muted')} {...lineMotion(goalHeadMotion(l.id))}>
             {l.id === GOAL_WAS_LINE ? <WasText was={l.text} /> : l.text}
@@ -181,6 +187,7 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
       <main class="status-page">
         <GoalSection
           page={page}
+          bar={drawn.bar}
           head={drawn.head}
           milestonesLine={drawn.milestonesLine}
           lines={drawn.goal}

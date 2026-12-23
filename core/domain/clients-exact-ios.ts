@@ -110,6 +110,7 @@ export const EXACT_IOS: LookTable = {
       kind: 'different',
       reason: "The goal's buttons take taps only, since Status is touch-driven on iOS.",
     },
+    'goal-bar': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },

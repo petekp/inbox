@@ -1,0 +1,89 @@
+/* The goal's progress bar: one segment for each milestone, then the count. The bar keeps a met goal's width while the
+   goal is open, so its segments keep their size as the goal's lines slide to the text column. */
+.status-page .goal-bar {
+  --segment-gap: var(--unit);
+  --count-room: calc(14 * var(--unit));
+  --segment-width: round(
+    down,
+    (100% - var(--count-room) - (var(--slots) - 1) * var(--segment-gap)) / var(--slots),
+    1px
+  );
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--segment-gap);
+  height: var(--line);
+  margin-right: calc(var(--text-x) - var(--mark-x));
+  transition: margin-right 0s var(--settle-time);
+}
+html[data-goal-at='text'] .status-page .goal-bar {
+  margin-right: 0;
+  transition: none;
+}
+.goal-segment {
+  position: relative;
+  flex: 0 0 var(--segment-width);
+  height: var(--unit);
+  border-radius: calc(var(--unit) / 2);
+  overflow: clip;
+  transform-origin: left;
+  transition: transform var(--settle);
+}
+.goal-segment.segment-is-done {
+  transition:
+    transform var(--settle),
+    color var(--settle);
+}
+/* A new segment grows on the curve the count slides on, so the count never crosses it. */
+.goal-segment.segment-is-spare {
+  transform: scaleX(0);
+}
+.goal-segment > * {
+  position: absolute;
+  inset: 0;
+}
+/* Each part lies over the one before it. A finished segment keeps the line of one under way beneath its fill, which grows
+   over it and uncovers it when the milestone opens again. */
+.segment-to-come {
+  top: calc(50% - 0.5px);
+  height: 1px;
+  background: var(--faint);
+  transition:
+    opacity var(--settle),
+    background-color var(--settle);
+}
+.goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-to-come {
+  opacity: 0;
+}
+.segment-under-way {
+  border-radius: inherit;
+  background: var(--faint);
+  opacity: 0;
+  transition:
+    opacity var(--settle),
+    background-color var(--settle);
+}
+.goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-under-way {
+  opacity: 1;
+}
+.goal-segment.toned:not(.segment-is-done) > :is(.segment-to-come, .segment-under-way) {
+  background: currentColor;
+}
+.segment-done {
+  border-radius: inherit;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--settle);
+}
+.goal-segment.segment-is-done .segment-done {
+  transform: none;
+}
+.goal-bar-count {
+  position: absolute;
+  left: calc(var(--segments) * (var(--segment-width) + var(--segment-gap)) + var(--unit));
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: left var(--settle);
+}
