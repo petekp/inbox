@@ -3,6 +3,7 @@ import { afterCorrections, standingRef } from './status-corrections'
 import type { Line } from './status-corrections'
 import { clipWords, NAME_KEPT, nameKey, NL, OPEN_STATUSES, STATUSES } from './status-limits'
 import type { OpenStatus } from './status-limits'
+import type { FinishedFor } from './status-retry-finished'
 
 /** One line of the Status call's answer. */
 export type Op =
@@ -203,11 +204,13 @@ export function parseStatus(text: string | null): StatusAnswer | null {
  * The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer
  * to add: `keeps` reads each line with the whole second answer. `dropFromFirst`, when given, drops ops from the first
  * answer, reading each with the whole second answer, such as a refused GOAL line the second answer writes again.
+ * `finishedFor` is the work it asks about because something ended for it.
  */
 export type StatusRetry = {
   prompt: string
   keeps: (op: Op, answer: readonly Op[]) => boolean
   dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean
+  finishedFor: readonly FinishedFor[]
 }
 
 /**
@@ -247,21 +250,22 @@ export function withRetryLines(
  * Asks the Status call through `ask`, and once more when the answer holds no operation, as `parseStatus` refuses it.
  * When `retryFor` gives a retry for an answer that parses, the call is asked once more with its prompt, and the lines
  * of the second answer it keeps are added to the first. A call that gives no text is not asked again. Returns the
- * answer to apply, null when none parsed, the text of that answer, and the last call's result.
+ * answer to apply, null when none parsed, the text of that answer, the last call's result, and in `unanswered` the
+ * retry's `finishedFor` when the second call gave no text.
  */
 export async function askStatus<T extends { text: string | null }>(
   ask: (prompt: string | null) => Promise<T>,
   retryFor: (answer: StatusAnswer, text: string) => StatusRetry | null = () => null,
-): Promise<{ answer: StatusAnswer | null; text: string | null; last: T }> {
+): Promise<{ answer: StatusAnswer | null; text: string | null; last: T; unanswered: readonly FinishedFor[] }> {
   const first = await ask(null)
-  if (first.text === null) return { answer: null, text: null, last: first }
+  if (first.text === null) return { answer: null, text: null, last: first, unanswered: [] }
   const answer = parseStatus(first.text)
   if (answer === null) {
     const again = await ask(null)
-    return { answer: parseStatus(again.text), text: again.text, last: again }
+    return { answer: parseStatus(again.text), text: again.text, last: again, unanswered: [] }
   }
   const retry = retryFor(answer, first.text)
-  if (retry === null) return { answer, text: first.text, last: first }
+  if (retry === null) return { answer, text: first.text, last: first, unanswered: [] }
   const again = await ask(retry.prompt)
   const retried = parseStatus(again.text)
   const unmatched = new Map<string, number>()
@@ -288,5 +292,5 @@ export async function askStatus<T extends { text: string | null }>(
   const mergedLines = [...firstLines, ...kept]
   const text = merged.kind === 'unchanged' && mergedLines.length === 0 ? 'NO CHANGE' : mergedLines.join(NL)
 
-  return { answer: merged, text, last: again }
+  return { answer: merged, text, last: again, unanswered: again.text === null ? retry.finishedFor : [] }
 }

@@ -3,9 +3,9 @@ import type { EndedPr } from '../domain/status-prs'
 import { dismissal, prCloseOf } from './pr-views'
 
 /**
- * The PRs the Status links to work that merged or closed, as the PR's view says, or once the view is gone, the Dismiss a
- * fetch gave it. One the person dismissed, or the session no longer tracks, as after a switch to another branch, has
- * not ended.
+ * The PRs the Status links to work that merged or closed, as the PR's view says, or once the view is gone, its
+ * Dismiss. One the person dismissed while it was open, or the session no longer tracks, as after a switch to another
+ * branch, has not ended.
  */
 export function endedLinkedPrs(s: Pick<Session, 'ledger' | 'prViews' | 'lastActions'>): EndedPr[] {
   return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref): EndedPr[] => {

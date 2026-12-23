@@ -4,10 +4,12 @@ import { test } from './test-with-timeout'
 import { askAndWriteStatus, readForStatus } from '../core/runtime/status-records'
 import { demoSession } from '../core/view/demo'
 import { prMarkId } from '../core/view/pr-rows'
+import { applyPrPress } from '../core/view/pr-tab'
 import { sessionView } from '../core/view/session-view'
 import { statusKeyPlan } from '../core/view/status-keys'
 import { reduceUi } from '../core/view/ui-controller'
 import { freshUi } from '../core/view/ui-controller-types'
+import { withChild } from '../core/domain/status-children'
 import type { Session, SessionStatus } from '../types'
 import { fakeHost } from './session-fake-host'
 import { after } from './status-helpers'
@@ -146,5 +148,82 @@ describe('a linked PR that merged or closed', () => {
     const next = await statusCall(session, ['DONE: s1 | merged\nGOAL: -'])
     expect(next.prompts[0]).toContain(`${REF} | ${TITLE} | merged | s1`)
     expect(next.session.ledger.overview?.prSubjects).toEqual({})
+  })
+  test('that closed without merging is asked about again with no offer to finish its row', async () => {
+    const asked = async (state: 'MERGED' | 'CLOSED') =>
+      (await statusCall(sessionWith(linkedTo(['s1']), state), [NOTHING_NEW, 'NO CHANGE'])).prompts[1]
+        ?.split('</your-answer>')
+        .at(-1)
+    expect(await asked('MERGED')).toContain('DONE')
+    expect(await asked('CLOSED')).toContain('SET')
+    expect(await asked('CLOSED')).not.toContain('DONE')
+  })
+
+  test('is asked about again when the answer only links other work to its row', async () => {
+    const text = 'NEW: waits-on-other | Pinch | in review'
+    const running = withChild(
+      linkedTo(['s1'], text),
+      { ref: 'd1', kind: 'subagent', name: 'docs', startedAt: 20, endedAt: null, lastActivityAt: 20 },
+      20,
+    )
+    const { prompts } = await statusCall(sessionWith({ ...running, prSubjects: { [REF]: ['s1'] } }, 'MERGED'), [
+      'LINK: c1 | s1\nGOAL: -',
+      'DONE: s1 | merged',
+    ])
+    expect(prompts).toHaveLength(2)
+  })
+
+  test('is read again after a failed second ask only when its row got no line', async () => {
+    const other = 'acme/visor#32'
+    const s = sessionWith(
+      linkedTo(['s1'], 'NEW: waits-on-other | Pinch | in review\nNEW: waits-on-other | Snooze | in review'),
+      'MERGED',
+    )
+    const overview = s.ledger.overview
+    if (!overview) throw new Error('the session has no Status')
+    const both: Session = {
+      ...s,
+      ledger: { ...s.ledger, overview: { ...overview, prSubjects: { [REF]: ['s1'], [other]: ['s2'] } } },
+      prViews: {
+        ...s.prViews,
+        views: { ...s.prViews.views, [other]: { ...pr, ref: other, number: 32, state: 'MERGED' } },
+      },
+    }
+    const { session } = await statusCall(both, ['SET: s1 | working | first part merged, second left\nGOAL: -'])
+    expect(session.ledger.overview?.prSubjects).toEqual({ [other]: ['s2'] })
+  })
+
+  test('leaves a finished delegate for the next call too, when a failed second ask gave its row no line', async () => {
+    const two = after(null, 'NEW: working | Pinch | built\nNEW: working | Snooze | built', 10)
+    const delegate = (o: SessionStatus, ref: string, endedAt: number) =>
+      withChild(
+        o,
+        { ref, kind: 'delegate', name: ref, startedAt: 20, endedAt, lastActivityAt: 20, delegateState: 'finished' },
+        20,
+      )
+    const linked = after(delegate(delegate(two, 'pinch', 40), 'snooze', 50), 'LINK: c1 | s1\nLINK: c2 | s2', 30)
+    const s = sessionWith({ ...linked, lastCallReadAt: 30 }, 'OPEN')
+    const { prompts, session } = await statusCall(s, ['SET: s1 | working | checks left\nGOAL: -'])
+    expect(prompts).toHaveLength(2)
+    const next = await statusCall(session, [NOTHING_NEW, 'NO CHANGE'])
+    expect(next.prompts[1]).toContain('s2 Snooze, since c2 snooze finished')
+    expect(next.prompts[1]).not.toContain('s1 Pinch, since')
+  })
+
+  test('is still listed as merged after the person clears it from the PRs tab', () => {
+    const merged = sessionWith(linkedTo(['s1']), 'MERGED')
+    const tracked: Session = {
+      ...merged,
+      prViews: { ...merged.prViews, branchRef: null },
+      ledger: { ...merged.ledger, prs: [REF] },
+    }
+    const cleared = (['pr-clear-finished', 'pr-dismiss'] as const).map(action => {
+      const press = action === 'pr-dismiss' ? { action, ref: REF } : { action }
+      const r = applyPrPress(tracked.ledger, tracked.prViews, {}, press, { now: NOW, turnsStarted: 0 })
+      if ('stale' in r) throw new Error('the press is stale')
+
+      return { ...tracked, ledger: r.ledger, lastActions: r.lasts, prViews: { ...tracked.prViews, views: {} } }
+    })
+    expect(cleared.map(s => prLines(s).map(l => l.state))).toEqual([['Merged'], ['Merged']])
   })
 })

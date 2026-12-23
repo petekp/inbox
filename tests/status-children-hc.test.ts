@@ -88,6 +88,15 @@ test('a wait on a delegate that ended keeps its link whatever its subject says, 
   expect(linkAfter('herdr agent prompt pdf "Fix the margins"')).toEqual([null])
 })
 
+test('a wait with a time limit leaves its delegate running, since it can return before the delegate stops', () => {
+  const started = delegatesStarted(after(null, 'NEW: working | Export | layout next', 10), 'herdr agent start pdf', 20)
+  const isRunningAfter = (command: string) => delegatesRan(started, command, 40)?.children.map(c => c.endedAt === null)
+
+  expect(isRunningAfter('herdr agent wait pdf --until idle --timeout 60000')).toEqual([true])
+  expect(isRunningAfter('herdr agent wait pdf --timeout=60000')).toEqual([true])
+  expect(isRunningAfter('herdr agent wait pdf --until idle')).toEqual([false])
+})
+
 test('inside a Herdr app terminal, nothing asks herdr, and hc is asked while the Status holds no delegate', async () => {
   const asked: string[] = []
   const run: Run = async argv => {

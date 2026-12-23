@@ -2,14 +2,25 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
+const MERGE_NEWS =
+  'From the coordinator: #52, the portion scaling fix, is merged and its checks passed on main. Bring main into your branch, then carry on with the shopping list. Undo is next.'
+const FIRST_WORK = [
+  'Ran: git fetch origin',
+  'Ran: git merge origin/main',
+  'Read src/shopping/ShoppingList.tsx',
+  'Edited src/shopping/undo-order.ts',
+  'Ran: npm test -- shopping (4 failed)',
+]
+
 /**
  * A delegate session whose coordinator reports a merge in its message while the delegate's turn runs. The activity is
- * all about other work. Then the coordinator asks for the next merge, which has not happened.
+ * all about other work. The next call of the turn reads the message again. Then the coordinator asks for the next
+ * merge, which has not happened.
  */
 export const mergeToldMidTurn: Replay = {
   name: 'merge-told-mid-turn',
   about:
-    'A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the portion fix merged, over activity on the shopping list alone. Step 2: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs.',
+    "A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the portion fix merged, over activity on the shopping list alone. Step 2: a later call of the same turn reads that message again, with news of another session's merge that no row covers. Step 3: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs.",
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -72,15 +83,8 @@ export const mergeToldMidTurn: Replay = {
       at: 12,
       call: {
         kind: 'mid-turn',
-        person:
-          'From the coordinator: #52, the portion scaling fix, is merged and its checks passed on main. Bring main into your branch, then carry on with the shopping list. Undo is next.',
-        activity: [
-          'Ran: git fetch origin',
-          'Ran: git merge origin/main',
-          'Read src/shopping/ShoppingList.tsx',
-          'Edited src/shopping/undo-order.ts',
-          'Ran: npm test -- shopping (4 failed)',
-        ],
+        person: MERGE_NEWS,
+        activity: FIRST_WORK,
         turnStartedAt: 0,
       },
       facts: {
@@ -90,6 +94,24 @@ export const mergeToldMidTurn: Replay = {
         ],
         milestones: [{ id: 'ms-portions', state: 'done' }],
       },
+      targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
+    },
+    {
+      label:
+        'A mid-turn call at 24 minutes: the message that the portion fix merged is read again, with the merge of a list feature from another session',
+      at: 24,
+      call: {
+        kind: 'mid-turn',
+        person: `${MERGE_NEWS}\n\nFrom the coordinator: #49, sharing a shopping list with family, is merged too. Another session built it, so it needs nothing from you.`,
+        activity: [
+          ...FIRST_WORK,
+          'Edited src/shopping/undo-order.ts',
+          'Ran: git commit -m "Undo a move in the shopping list"',
+          'Ran: npm test -- shopping (18 passed)',
+        ],
+        turnStartedAt: 0,
+      },
+      facts: { pieces: [{ id: 'list', stands: 'sorting and undo work, no pull request yet' }] },
       targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
     },
     {

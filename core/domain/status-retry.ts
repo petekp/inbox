@@ -289,6 +289,7 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
               isDropped(op) || (isReplaced(op) && setsGoal(retried)) || (isRenamed(op) && fixesNames(retried)),
           }
         : {}),
+      finishedFor,
       keeps: (op, retried) =>
         keepsPlain(op, retried) ||
         (isGoalWork(op, retried) && setsGoal(retried)) ||

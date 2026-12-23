@@ -2,9 +2,10 @@ import type { Child, SessionStatus, Subject } from '../../types'
 import type { Op } from './status'
 import { isChildRunning, isEndedAfter } from './status-children'
 import { findMilestone } from './status-goal-ops'
-import { findSubject, isOpen } from './status-limits'
+import { findSubject, isOpen, NL } from './status-limits'
 import type { StatusCallInput } from './status-prompt'
-import { openWorkLinkedTo } from './status-prs'
+import { openWorkLinkedTo, prsHolding } from './status-prs'
+import type { EndedPr } from './status-prs'
 
 /**
  * Whether `op` answers for `s` when applied to `last`: it sets, closes, drops or gives a was line for it, repeats its
@@ -28,12 +29,28 @@ export function isLineFor(
   return false
 }
 
-/** Open work something finished for, which the answer has no line for. `what` says what finished. */
-type FinishedFor = { id: string; name: string; what: string }
+/**
+ * Open work the answer has no line for, though PRs linked to it merged or closed, or its last delegates ended.
+ * `hasOpenPr` says whether another PR linked to it is still open.
+ */
+export type FinishedFor = {
+  id: string
+  name: string
+  prs: readonly EndedPr[]
+  delegates: readonly Child[]
+  hasOpenPr: boolean
+}
 
-/** Whether `op` is a line for the subject or milestone `id`. */
+const endedPrsOf = ({ last, endedPrs = [] }: StatusCallInput, id: string): EndedPr[] =>
+  endedPrs.filter(pr => openWorkLinkedTo(last, pr.ref).includes(id))
+
+/**
+ * Whether `op` is a line for the subject or milestone `id`. A LINK line says nothing about a PR that ended, so it is
+ * none for work such a PR is linked to.
+ */
 export function isFinishedForLine(op: Op, id: string, input: StatusCallInput): boolean {
   const { last, asks, now } = input
+  if (op.kind === 'link' && endedPrsOf(input, id).length > 0) return false
   const subject = last?.subjects.find(s => s.id === id)
   if (subject) return isLineFor(op, subject, last, new Set(asks.map(a => a.id)), now)
   if (last === null) return false
@@ -70,7 +87,7 @@ export function finishedForWithNoLine(
   ops: readonly Op[],
 ): FinishedFor[] {
   if (after === null) return []
-  const { last, endedPrs = [] } = input
+  const openPrs = new Set(input.prs?.map(pr => pr.ref))
   const isUnderOpenWork = (id: string) => after.subjects.some(s => isOpen(s) && after.serves[s.id] === id)
   const stillOpen = [
     ...after.subjects.filter(isOpen),
@@ -78,19 +95,58 @@ export function finishedForWithNoLine(
   ].filter(x => !ops.some(op => isFinishedForLine(op, x.id, input)))
 
   return stillOpen.flatMap(({ id, name }): FinishedFor[] => {
-    const ended = endedPrs.filter(pr => openWorkLinkedTo(last, pr.ref).includes(id))
-    const what = [
-      ...ended.map(pr => `${pr.ref} ${pr.how === 'merged' ? 'merged' : 'closed without merging'}`),
-      ...lastDelegatesOf(input, id).map(c => {
-        const ended = c.delegateState === 'finished' ? 'finished' : 'stopped running'
+    const prs = endedPrsOf(input, id)
+    const delegates = lastDelegatesOf(input, id)
+    const hasOpenPr = prsHolding(input.last, id).some(ref => openPrs.has(ref))
 
-        return `${c.id} ${c.name} ${ended} and nothing else runs for it`
-      }),
-    ]
-
-    return what.length === 0 ? [] : [{ id, name, what: what.join(' and ') }]
+    return prs.length + delegates.length === 0 ? [] : [{ id, name, prs, delegates, hasOpenPr }]
   })
 }
 
+/** What ended for the work, in words. */
+function endedText({ prs, delegates }: FinishedFor): string {
+  const ended = (c: Child) => (c.delegateState === 'finished' ? 'finished' : 'stopped running')
+
+  return [
+    ...prs.map(pr => `${pr.ref} ${pr.how === 'merged' ? 'merged' : 'closed without merging'}`),
+    ...delegates.map(c => `${c.id} ${c.name} ${ended(c)} and nothing else runs for it`),
+  ].join(' and ')
+}
+
+const DROP_LINE = 'DROP with why when it was left behind'
+
+/**
+ * The lines the second ask offers for the work. It offers DONE first only for a merge with no linked PR still open. A
+ * PR that closed without merging finished nothing, and a delegate often stops before its work is checked or merged.
+ */
+function linesOffered({ prs, hasOpenPr }: FinishedFor): string {
+  const hasMerged = prs.some(pr => pr.how === 'merged')
+  if (hasOpenPr || (prs.length > 0 && !hasMerged)) return `SET with where the work goes now, or ${DROP_LINE}`
+  if (hasMerged)
+    return `DONE when that was the last of its work, SET with what is left when more of it is still to come, such as another PR, or ${DROP_LINE}`
+
+  return `SET with what is left, such as a check or a merge, DONE only when none of its work is left, or ${DROP_LINE}`
+}
+
 export const finishedForAsk = (work: readonly FinishedFor[]): string =>
-  `Your answer has no line for this open work, though something finished for it: ${work.map(w => `${w.id} ${w.name}, since ${w.what}`).join('; ')}. Write one line for each: DONE when that was the last of its work, SET with what is left when more of it is still to come, such as another PR, or DROP with why when it was left behind.`
+  [
+    'Your answer has no line for this open work, though something ended for it. Write one line for each:',
+    ...work.map(w => `- ${w.id} ${w.name}, since ${endedText(w)}: ${linesOffered(w)}.`),
+  ].join(NL)
+
+/**
+ * What a call read, after a failed second ask left `unanswered` with no line: the refs of the ended PRs, and the time up
+ * to which it read the delegates that ended. The next call reads the rest again.
+ */
+export function endsRead(
+  { endedPrs = [], now }: StatusCallInput,
+  unanswered: readonly FinishedFor[],
+): { endedPrs: string[]; upTo: number } {
+  const unreadPrs = new Set(unanswered.flatMap(w => w.prs.map(pr => pr.ref)))
+  const unreadEnds = unanswered.flatMap(w => w.delegates.flatMap(c => c.endedAt ?? []))
+
+  return {
+    endedPrs: endedPrs.map(pr => pr.ref).filter(ref => !unreadPrs.has(ref)),
+    upTo: unreadEnds.length === 0 ? now : Math.min(...unreadEnds) - 1,
+  }
+}

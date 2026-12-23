@@ -97,13 +97,14 @@ export function noticeApplied(o: SessionStatus | null, notice: TaskNotice, at: n
 }
 
 /** One `herdr agent` command a session ran on a delegate. */
-type DelegateStep = { name: string; isPrompt: boolean; isWait: boolean; isWaitForEnd: boolean }
+type DelegateStep = { name: string; isPrompt: boolean; isWait: boolean; isWaitForEnd: boolean; hasTimeLimit: boolean }
 
 const HERDR = /(?:^|[;&|\n]\s*)herdr agent (start|prompt|wait) ([A-Za-z0-9_-]+)([^;&|\n]*)/g
 
 /**
  * The delegates a shell command starts, prompts or waits on through Herdr. Each step means the delegate's turn runs.
- * A wait's end means the turn settled, except `--until working`, which waits only until it starts.
+ * A wait's end means the turn settled, except `--until working`, which waits only until it starts, and one with
+ * `--timeout`, which can return while the turn still runs.
  */
 export function delegateSteps(command: string): DelegateStep[] {
   return [...command.matchAll(HERDR)].map(([, verb, name, args]) => ({
@@ -111,6 +112,7 @@ export function delegateSteps(command: string): DelegateStep[] {
     isPrompt: verb === 'prompt',
     isWait: verb === 'wait',
     isWaitForEnd: verb === 'wait' && !/--until working/.test(args ?? ''),
+    hasTimeLimit: /--timeout\b/.test(args ?? ''),
   }))
 }
 
@@ -150,10 +152,13 @@ export function delegatesStarted(o: SessionStatus | null, command: string, at: n
   return delegateSteps(command).reduce((x, step) => delegateRunning(x, step, at), o)
 }
 
-/** Every delegate `command` waits on until its turn settles ended at `at`, once the command returned. */
+/**
+ * Every delegate `command` waits on until its turn settles ended at `at`, once the command returned. After a wait with
+ * a time limit, Herdr's next listing says whether the delegate still runs.
+ */
 export function delegateWaitsEnded(o: SessionStatus | null, command: string, at: number): SessionStatus | null {
   return delegateSteps(command)
-    .filter(step => step.isWaitForEnd)
+    .filter(step => step.isWaitForEnd && !step.hasTimeLimit)
     .reduce((x, step) => childEnded(x, delegateRef(step.name), at), o)
 }
 
@@ -166,7 +171,7 @@ export function waitsOnDelegate(command: string): boolean {
   return delegateSteps(command).some(step => step.isWaitForEnd)
 }
 
-/** What a delegate command changes once it ran: a wait ends the delegates it waited on, and any other command starts its delegates. */
+/** What a delegate command changes once it ran: a wait with no time limit ends the delegates it waited on, and any other command starts its delegates. */
 export function delegatesRan(o: SessionStatus | null, command: string, at: number): SessionStatus | null {
   return waitsOnDelegate(command) ? delegateWaitsEnded(o, command, at) : delegatesStarted(o, command, at)
 }
