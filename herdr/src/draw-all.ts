@@ -74,7 +74,7 @@ export function drawAllScreen(o: {
   const parted = partitionStatusNodes(view.status.nodes, view.scope)
   const active = page ? [] : parted.active
   const quiet = page ? page.quiet : parted.quiet
-  const hasSessions = active.length > 0 || (page !== null && page.cards.length + page.sessions.length > 0)
+  const hasSessions = active.length > 0 || (page !== null && page.sessions.length > 0)
   /** The asks above every session: on All, the ones no card lists. */
   const topAsks = page ? view.asks.filter(ask => !isCardAsk(ask)) : view.asks
   const rootNode = fleetRootKey ? view.status.nodes.find(n => n.sessionKey === fleetRootKey) : undefined
