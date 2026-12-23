@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import { lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { shownMilestones, statusListRows } from '../core/view/status-folds'
+import { upgradeStatus } from '../core/domain/status-upgrade'
 import { seenWorkIds } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
 import { MIN, after, page } from './status-helpers'
@@ -81,6 +82,24 @@ test('a look counts only the finished work it drew or named as seen, so the rest
   expect(namesOf(o)).toEqual(['Open task', 'Task 6', 'Task 5', 'Done: Task 4, Task 3, +2 more'])
   expect(namesOf(second, NOW + MIN)).toEqual(['Open task', 'Task 2', 'Task 1', 'Review a'])
   expect(namesOf(third, NOW + 2 * MIN)).toEqual(['Open task'])
+
+  const refs = ['b', 'c', 'd', 'e', 'f']
+  const unlinked = refs.reduce<SessionStatus>((s, ref, n) => withDelegate(s, ref, (10 + n) * MIN), {
+    ...opened(0),
+    lastLookAt: 5 * MIN,
+  })
+  const held = after(unlinked, refs.map((_, n) => `LINK: c${n + 1} | s1`).join('\n'), 20 * MIN)
+  const later = visit(held, NOW)
+  const lone = after(
+    withDelegate(after(null, 'NEW: working | Review z | started', MIN), 'z', 10 * MIN),
+    'LINK: c1 | s1',
+    20 * MIN,
+  )
+
+  expect(namesOf(held)).toEqual(['Open task', 'Review f', 'Review e', 'Review d', '+ 2 more'])
+  expect(namesOf(later, NOW + MIN)).toEqual(['Open task', 'Review c', 'Review b'])
+  expect(namesOf(lone)).toEqual(['Review z'])
+  expect(visit(lone, NOW).missedInLastLook).toEqual({})
 })
 
 test('a met goal whose milestones hold no work keeps them drawn until a look has shown each of them done', () => {
@@ -97,4 +116,13 @@ test('a met goal whose milestones hold no work keeps them drawn until a look has
   expect(shownMilestones(goalAfter(null)).map(m => m.name)).toEqual(names)
   expect(shownMilestones(goalAfter(9 * MIN)).map(m => m.name)).toEqual(names)
   expect(goalAfter(11 * MIN)?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
+
+  const onScreen = (ids: string[], at: number) => Object.fromEntries(ids.map(id => [id, at + 1]))
+  const first = lookedAt(met, onScreen(['m1'], NOW))
+  const second = lookedAt(first, onScreen(['m2', 'm3', 'm4'], NOW + MIN), NOW + MIN)
+
+  expect(page(first, NOW + MIN).goal?.milestonesLine).toBeNull()
+  expect(shownMilestones(page(first, NOW + MIN).goal).map(m => m.name)).toEqual(names)
+  expect(upgradeStatus(first)?.missedInLastLook).toEqual(first.missedInLastLook)
+  expect(page(second, NOW + 2 * MIN).goal?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
 })

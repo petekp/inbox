@@ -22,7 +22,6 @@ export function emptySummary(entry: {
   nativeParentKey: SessionKey | null
   ended: boolean
   unreachable: Unreachable | null
-  now: number
 }): SessionSummary {
   return {
     format: 1,
@@ -38,7 +37,8 @@ export function emptySummary(entry: {
     explicitParentKey: entry.explicitParentKey,
     nativeParentKey: entry.nativeParentKey,
     state: entry.ended ? 'ended' : entry.unreachable ? 'unreachable' : 'idle',
-    writtenAt: entry.now,
+    // Never written: sessions with nothing read keep one order, by name, however their reads end.
+    writtenAt: 0,
     pid: null,
     goal: null,
     head: null,
@@ -101,5 +101,5 @@ export function summarize(entry: CachedSession, now: number): void {
   entry.summary =
     read !== null && view !== null
       ? readSummary(entry, read, view, now)
-      : emptySummary({ ...entry, unreachable: entry.held.unreachable, now })
+      : emptySummary({ ...entry, unreachable: entry.held.unreachable })
 }
