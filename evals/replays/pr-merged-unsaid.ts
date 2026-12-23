@@ -81,7 +81,7 @@ export const prMergedUnsaid: Replay = {
         piece({
           id: 'sensor',
           names: ['Soil sensor'],
-          match: 'sensor|soil',
+          match: 'sensors?\\b|soils?\\b',
           state: 'waits-on-other',
           stands: 'in review',
           serves: 'ms-merged',
