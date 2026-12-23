@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T13:32:29.627Z. 811231 characters follow.
+// Built at 2026-12-23T20:36:50.414Z. 811820 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10212,6 +10212,7 @@ function spacesOf(blocks, isShut, formOf = (b) => b) {
 var spaceNow = (s, now) => aimNow(s, now);
 var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
 var aimSpace = (last, to, now) => reAimSpring(last, to, now);
+var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
 
 // src/under-line.ts
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
@@ -15119,7 +15120,7 @@ function stepTrackedBlock(ctx, block, track, last, springId = null) {
     closing,
     isLineCome,
     isPanelLeftOut,
-    restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.from)),
+    restFadesAt: spaceFadesAt(restSpace),
     title: titleMotion(title, now),
     isHeightHeld: isHeld,
     springId,
@@ -15173,26 +15174,38 @@ function hasSameSizes(reads, sizes) {
       isSame = false;
   return isSame;
 }
-function stillResting(blocks, was, moved, sizes) {
+var isSameForm = (a, b) => a === b || blockText(a) === blockText(b);
+function withSpaceOf(row, isPageForming, now) {
+  const { restSpace, block } = row.tracked;
+  const isSpaceKept = restSpace !== null && !isPageForming;
+  if (isSpaceKept)
+    return row;
+  const space = aimSpace(null, row.reads.heights.get(restId(block.id)) ?? 0, now);
+  const spaceNext = isPageForming ? null : space;
+  const tracked = restSpace === spaceNext ? row.tracked : { ...row.tracked, restSpace: spaceNext };
+  return { ...row, tracked, motion: { ...row.motion, restFadesAt: spaceFadesAt(space) } };
+}
+function stillResting(blocks, was, moved, sizes, isPageForming, now) {
   const resting = new Map;
   for (const b of blocks) {
     const row = was.resting.get(b.id);
     const isAsKept = row !== undefined && was.rows.get(b.id) === row.tracked;
     if (!isAsKept || moved.has(b.id))
       continue;
-    const isSameBlock = blockText(b) === row.text;
-    if (isSameBlock && hasSameSizes(row.reads, sizes))
-      resting.set(b.id, row);
+    if (isSameForm(b, row.tracked.block) && hasSameSizes(row.reads, sizes))
+      resting.set(b.id, withSpaceOf(row, isPageForming, now));
   }
   return resting;
 }
-var isSameTrack = (a, b) => Object.entries(a).every(([key, value]) => key === "block" || value === b[key]);
+function isSameTrack(a, b) {
+  for (const key in a)
+    if (key !== "block" && a[key] !== b[key])
+      return false;
+  return true;
+}
 function restingRow(last, tracked, motion, reads, now) {
   const isSettled = last !== undefined && tracked.reshapedFrom === null && isSameTrack(tracked, last) && trackedTimes(tracked).every((at) => at <= now);
-  if (!isSettled)
-    return null;
-  const text = blockText(tracked.block);
-  return blockText(last.block) === text ? { text, reads, tracked, motion } : null;
+  return isSettled && isSameForm(last.block, tracked.block) ? { reads, tracked, motion } : null;
 }
 
 // src/motion.ts
@@ -15207,7 +15220,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const moved = movedOf(blocks, was);
   const copies = new Map([...moved].map((id) => [id, copyIdOf(id, now)]));
   const isDrawn = new Set(blocks.map((b) => b.id));
-  const stillAtRest = isPageForming ? new Map : stillResting(blocks, was, moved, sizes);
+  const stillAtRest = stillResting(blocks, was, moved, sizes, isPageForming, now);
   const stepping = blocks.filter((b) => !stillAtRest.has(b.id));
   const isFieldBack = (id) => !wasDrawn.has(id) || was.rows.get(id)?.track.state === "leaving";
   const isFieldPressed = !isFirst && isInput && stepping.some((b) => b.kind === "field" && isFieldBack(b.id));
@@ -15314,7 +15327,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     if (!track)
       continue;
     const { tracked, rowMotion } = add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : old?.springId ?? null);
-    const nowResting = drawn === b && !isPageForming ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null;
+    const nowResting = drawn === b ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null;
     if (nowResting)
       resting.set(b.id, nowResting);
   }

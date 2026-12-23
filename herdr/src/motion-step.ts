@@ -6,7 +6,7 @@ import { panelId, restId, titleId } from './heights'
 import { titleRestOf } from './title-cut'
 import type { Sizes } from './heights'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, stopFade } from './block-glide'
-import { aimSpace } from './panel-space'
+import { aimSpace, spaceFadesAt } from './panel-space'
 import { closingFormOf, isPanelFaint, panelFadeFromOf, panelOf, panelPressOf, stepPanel } from './panel-steps'
 import { isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion } from './title-motion'
@@ -222,7 +222,7 @@ export function stepTrackedBlock(
     closing,
     isLineCome,
     isPanelLeftOut,
-    restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.from)),
+    restFadesAt: spaceFadesAt(restSpace),
     title: titleMotion(title, now),
     isHeightHeld: isHeld,
     springId,
