@@ -269,7 +269,7 @@ const BEFORE_MERGING = /\s(before\s+merging)\W*$/i
  * action of its own, as "once the database is wiped" and "after the wipe is ready" do, so it stays in the request.
  */
 const GREEN_CLAUSE =
-  /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i
+  /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few|some|only)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i
 /** Clauses that ask for nothing more when a later ask adds one. */
 const ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE]
 /** Words that can carry a second action or a target, so a clause holding one is read as part of the request. */

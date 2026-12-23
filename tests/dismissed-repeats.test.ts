@@ -40,6 +40,7 @@ describe('a question after the person dismissed one like it', () => {
       ['Merge PR #212?', 'Merge PR #212 before CI is green?'],
       ['Merge PR #212?', 'Merge PR #212 if CI is not green?'],
       ['Merge PR #212?', 'Merge PR #212 if no check is green?'],
+      ['Merge PR #212?', 'Merge PR #212 if only lint is green?'],
       ['Merge PR #212?', 'Merge PR #212 if nothing is ready?'],
       ['Restart the API?', 'Restart the API after the wipe is ready?'],
       ['Archive the table?', 'Archive the table before dropping?'],

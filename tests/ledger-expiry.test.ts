@@ -137,20 +137,24 @@ describe('expiry of open items', () => {
     expect(applyUpdate(ahead.ledger, parsed('NONE'), 2, pressed.ledger.turn).items.length).toBe(0)
   })
 
-  test('a pasted message counts as the person’s turn unless all it holds is messages from other agents', () => {
+  test('a message counts as the person’s turn unless all it holds is messages from other agents and hc’s notices', () => {
     const pasted = (text: string) => `<pasted_content id="a1">\n${text}\n</pasted_content id="a1">`
     const fromAgent = '<hc from="t9">CI is green</hc>'
+    const notice = '<hc>t9 ended</hc>'
     const isCounted = (text: string) =>
       notePrompt(CLAUDE_CODE, emptySession(), text, false, null).state.ledger.personTurns.length === 1
     expect(
       [
         pasted(fromAgent),
+        notice,
+        pasted(notice),
+        `${notice}\n\nStart it again`,
         pasted(`${fromAgent}\n<hc from="t8">Merged</hc>`),
         `${pasted(fromAgent)}\n\nDo what it says`,
         pasted(`Read this:\n${fromAgent}`),
         pasted('The build log'),
       ].map(isCounted),
-    ).toEqual([false, false, true, true, true])
+    ).toEqual([false, false, false, true, false, true, true, true])
   })
 
   test('an item in a ledger saved without the turns the person started waits for 13 new ones', () => {

@@ -62,24 +62,25 @@ export function flattenConversation(turns: Turn[]): string {
 }
 
 /**
- * Another agent's message, as the person's message carries it. A message the conversation cut before its closing tag
- * runs to the end of the text.
+ * What `hc` typed into the session in the person's place: another agent's message, or a notice that a terminal ended.
+ * One the conversation cut before its closing tag runs to the end of the text.
  */
-const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g
+const AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g
+const AGENT_MESSAGE_START = /<hc\b[^>]*>/g
 
 /** The tags Claude Code puts around a longer pasted message. */
 const PASTE_TAG = /<\/?pasted_content\b[^>]*>/g
 
-const count = (text: string, part: string) => text.split(part).length - 1
+const count = (text: string, part: string | RegExp) => text.split(part).length - 1
 
 /** Whether `text` has an agent's message whose closing tag has not come yet. */
-const isInAgentMessage = (text: string) => count(text, '<hc from=') > count(text, '</hc>')
+const isInAgentMessage = (text: string) => count(text, AGENT_MESSAGE_START) > count(text, '</hc>')
 
-/** Whether everything in a person's message `person` came from other agents, pasted or not. */
+/** Whether everything in a person's message `person` came from `hc`, pasted or not. */
 export function isAgentMessage(person: string | null): boolean {
   const text = person ?? ''
 
-  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').replace(PASTE_TAG, '').trim() === ''
+  return count(text, AGENT_MESSAGE_START) > 0 && text.replace(AGENT_MESSAGE, '').replace(PASTE_TAG, '').trim() === ''
 }
 
 /**
