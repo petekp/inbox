@@ -125,7 +125,7 @@ test('a list that skips the rows at rest draws, wakes and forgets sizes as one t
       const measured = random.isOnce(0.6) ? blocks.filter(() => random.isOnce(0.4)) : []
       for (const { id } of blocks)
         for (const key of [id, titleId(id), restId(id), panelId(id)]) {
-          const size = { width: random.pick([300, 300, 200]), height: random.pick([18, 36, 60]) }
+          const size = { width: random.pick([300, 300, 200]), height: random.pick([18, 18.3, 36, 60]) }
           for (const { heights } of [skipping, stepping]) {
             heights.drawn(key)
             if (measured.some(b => b.id === id)) heights.measure(key, size, 1)
