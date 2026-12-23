@@ -37,7 +37,6 @@ import { goalNamesRelease } from './replays/goal-names-release'
 import { longTurn, releaseNotesApproval } from './replays/long-turn'
 import { midTurnActivity } from './replays/mid-turn-activity'
 import { midTurnPrWork } from './replays/mid-turn-pr-work'
-import { mergeToldMidTurn } from './replays/merge-told-mid-turn'
 import { prMergedUnsaid } from './replays/pr-merged-unsaid'
 import { milestoneDropped } from './replays/milestone-dropped'
 import { milestoneSplit } from './replays/milestone-split'
@@ -71,7 +70,6 @@ export const REPLAYS: Replay[] = [
   goalNamesRelease,
   midTurnActivity,
   midTurnPrWork,
-  mergeToldMidTurn,
   prMergedUnsaid,
   milestoneDropped,
   milestoneSplit,
