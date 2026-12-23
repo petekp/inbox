@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T13:26:22.087Z. 808630 characters follow.
+// Built at 2026-12-23T13:32:29.627Z. 811231 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7153,10 +7153,10 @@ var isSameAim = (a, b) => a === undefined || b === undefined ? a === b : Math.ab
 class BoxAims {
   aims = new Map;
   draw = 0;
-  aimedAt(id, to, now, start) {
+  aimedAt(id, to, now, start, isAtOnce = false) {
     const was = this.aims.get(id);
     const sprung = was?.from === undefined || was.to === undefined ? undefined : aimNow({ from: was.from, at: was.at, to: was.to }, now);
-    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: sprung ?? start };
+    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: isAtOnce && to !== undefined ? { x: to, v: 0 } : sprung ?? start };
     this.aims.set(id, aim);
     return aim.at;
   }
@@ -8933,7 +8933,7 @@ function titleFades(isOpening) {
   const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
   return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
 }
-var slideOffset = (opacity) => -SLIDE_PX * (1 - Math.min(1, Math.max(0, opacity)));
+var slideOffset = (opacity, slidePx = SLIDE_PX) => -slidePx * (1 - Math.min(1, Math.max(0, opacity)));
 
 // ../core/view/row-motion.ts
 var drawsPanel = (track) => track.hasOpenForm && track.state !== "settling";
@@ -10835,7 +10835,61 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
   return [...path ? pathEls(path) : [], ...columnEls, ...arms];
 }
 
+// src/unseen-space.ts
+var AT_ONCE_SPRING = { response: 1, damping: 1, epsilon: 0.5 };
+var EMPTY_SHARE = 1 / 4;
+
+class UnseenSpace {
+  window = null;
+  spans = new Map;
+  listEnd = 0;
+  shut = new Set;
+  atOnce = new Set;
+  look(window2) {
+    this.window = window2 !== null && window2.height > 0 ? window2 : null;
+  }
+  close(shut) {
+    const starting = [...shut].filter((id) => !this.shut.has(id));
+    const kept = [...this.atOnce].filter((id) => shut.has(id));
+    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)]);
+    this.shut = new Set(shut);
+  }
+  isAtOnce(id) {
+    return this.atOnce.has(id);
+  }
+  drew(items, parts) {
+    this.spans = new Map;
+    let y = EDGE;
+    for (const part of parts) {
+      const item = part.is === "space" ? undefined : items[part.index];
+      const ids = part.is === "space" ? part.ids : item ? [item.block.id] : [];
+      const height = part.is === "block" ? item?.height ?? 0 : part.height;
+      const isShut = ids.every((id) => this.shut.has(id));
+      const top = y + (item?.above ?? 0);
+      y = isShut ? y : top + height;
+      for (const id of ids)
+        this.spans.set(id, { top, bottom: y });
+    }
+    this.listEnd = y + END_SPACE;
+  }
+  unseenOf(starting, shut) {
+    if (this.window === null || starting.length === 0)
+      return [];
+    const from = this.window.y;
+    const to = from + this.window.height;
+    const isRowKeptInWindow = [...this.spans].some(([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE);
+    const isAtEnd = this.listEnd - to < 1;
+    const closesAbove = isRowKeptInWindow ? isAtEnd ? from : -Infinity : from + this.window.height * EMPTY_SHARE;
+    return starting.filter((id) => {
+      const span = this.spans.get(id);
+      return span !== undefined && (span.bottom <= closesAbove || span.top >= to);
+    });
+  }
+}
+
 // src/paint-box-fade.ts
+var LEADING_PX = (LINE_HEIGHT - TEXT) / 2;
+var slidePxOf = (b) => Math.min(SLIDE_PX, padOf(b) + LEADING_PX);
 function boxFadeOf(b, m, isMeasured, startsAt, p) {
   const isTakenAtOnce = !isMeasured && p.wasLeftOut(b.id);
   const isShown = m?.box === "open" && m.isShown && (isMeasured || isTakenAtOnce);
@@ -10853,7 +10907,7 @@ function boxFadeOf(b, m, isMeasured, startsAt, p) {
     if (!m?.box)
       return e;
     const stoppedAt = isStopped ? p.fades.handedOf(name) : null;
-    const top = stoppedAt !== null ? slideOffset(stoppedAt) : isShown ? 0 : -SLIDE_PX;
+    const top = slideOffset(stoppedAt ?? (isShown ? 1 : 0), slidePxOf(b));
     return e.relative().top(top).transition("top", stoppedAt !== null ? { ...slideGlide, duration: 0 } : slideGlide);
   };
   return { m, isShown, fade, slide };
@@ -10891,8 +10945,9 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
 }
 
 // src/paint-space.ts
-var springHeight = (el) => el.spring("height", HEIGHT_SPRING);
-var springBox = (id, height) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)));
+var springHeight = (el, isAtOnce) => el.spring("height", isAtOnce ? AT_ONCE_SPRING : HEIGHT_SPRING);
+var shutsAtOnce = (id, p) => p.motion.get(id)?.box === "shut" && p.unseen.isAtOnce(id);
+var springBox = (id, height, isAtOnce = false) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)), isAtOnce);
 var sizeEl = (key, p, el, name = key) => div9().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
 function fitEl(key, p, el, isPaneSized = false) {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
@@ -10946,7 +11001,7 @@ function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy) {
   const formKey = m?.blockSwap?.formKey ?? null;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
 }
 var OUT_OF_SIGHT = -1e5;
 function reflowCopyEl(b, drawing, el, p) {
@@ -10966,14 +11021,14 @@ function contentBoxHeight(b, m, measured, p) {
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
-  const box = springHeight(div9().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
+  const box = springHeight(div9().id(id).flex_none(), shutsAtOnce(s.block.id, p)).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
 function emptyBoxEl(s, height, p) {
   const b = s.block;
   const m = p.motion.get(b.id);
   keepRowWidths(b.id, p);
-  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height));
+  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height, shutsAtOnce(b.id, p)));
 }
 var BANNER_SLACK_PX = 0.5;
 function kindSizeOf(b, m, s, p) {
@@ -10996,12 +11051,13 @@ function spacedEls(shown, paint, el) {
   const spaces = spacesOf(blocks, isShut, heldForm);
   const drawn = spaces.map((s) => s.block);
   const passing = passingOf(drawn, isShut);
+  p.unseen.close(new Set([...p.motion].flatMap(([id, m]) => m.state === "leaving" && m.box === "shut" ? [id] : [])));
   const heights = drawn.map((b) => fitHeight(b, p.motion.get(b.id), p));
   const aims = drawn.map((b, i) => {
     const m = p.motion.get(b.id);
     const height = heights[i];
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start);
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p));
   });
   p.reflow.settle(drawn.map((b, i) => {
     const m = p.motion.get(b.id);
@@ -11037,6 +11093,7 @@ function spacedEls(shown, paint, el) {
   const feeds = feedsOf(drawn, moves);
   const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }));
   const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
+  p.unseen.drew(items, parts);
   const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
   return parts.map((part) => {
     if (part.is === "space") {
@@ -11996,6 +12053,7 @@ var firstMemory = (pages) => ({
   insets: new InsetWraps,
   reflow: new ReflowHold,
   near: new NearView,
+  unseen: new UnseenSpace,
   spentLeaves: new SpentLeaves
 });
 var nextMemory = (last) => ({
@@ -12009,6 +12067,7 @@ var nextMemory = (last) => ({
   insets: copied(last.insets),
   reflow: copied(last.reflow),
   near: copied(last.near),
+  unseen: copied(last.unseen),
   spentLeaves: copied(last.spentLeaves)
 });
 function copied(from) {
@@ -16474,6 +16533,7 @@ function renderInboxView(host, env, cx) {
     boxes: next.boxes,
     insets: next.insets,
     reflow: next.reflow,
+    unseen: next.unseen,
     partsOf: null,
     wasLeftOut: () => false,
     idScope: ""
@@ -16565,6 +16625,7 @@ function renderInboxView(host, env, cx) {
   paint.timeLeft = next.timeLeft;
   const tabShown = list ? "group" : ui.tab;
   const pagePlace = page.homeKey === null ? "all" : host.scroll?.placeOf(page.homeKey, tabShown) ?? "all";
+  next.unseen.look(isHelpShown ? null : host.scroll?.readAt(pagePlace) ?? null);
   if (listScroll) {
     const { y, height } = listScroll.readAt(pagePlace);
     const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom;
