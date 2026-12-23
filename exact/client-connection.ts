@@ -160,7 +160,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
     if (isTailnetOrigin(input.origin))
       return new ConnectionError(
         'tailscale-off',
-        'No route to your Mac. Check that Tailscale is connected on this device.',
+        'No route to your Mac. Open the Tailscale app and check that it says Connected.',
       )
     return new ConnectionError(
       'network-error',
@@ -204,7 +204,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
     if (isTailnetOrigin(input.origin))
       return new ConnectionError(
         'tailscale-off',
-        'No route to your Mac. Check that Tailscale is connected on this device and your Mac is awake.',
+        'No route to your Mac. Open the Tailscale app and check that it says Connected. Your Mac also needs to be awake.',
       )
     return new ConnectionError('network-error', "Can't reach the Inbox server. Check your network and try again.")
   }

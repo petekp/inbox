@@ -1,5 +1,4 @@
 import { MILESTONES_MAX } from '../domain/status-limits'
-import { cellWidth } from '../domain/text'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 
@@ -24,8 +23,6 @@ export type GoalBar = {
   segments: GoalSegment[]
   /** How many equal parts the bar's full width has. A segment takes one, so an added milestone moves none before it. */
   slots: number
-  /** What draws after the last segment, as "2 of 4". */
-  count: string
   /** What a screen reader says for the bar, as "2 of 4 milestones done". */
   label: string
 }
@@ -40,34 +37,35 @@ export function goalBar(milestones: readonly MilestoneRow[], isMet: boolean): Go
   const kept = milestones.filter(m => m.place !== 'dropped')
   if (kept.length === 0) return null
   const done = kept.filter(m => m.place === 'done').length
-  const count = `${done} of ${kept.length}`
 
   return {
     segments: kept.map(m => ({ state: stateOf(m), tone: isMet ? 'success' : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
-    count,
-    label: `${count} ${kept.length === 1 ? 'milestone' : 'milestones'} done`,
+    label: `${done} of ${kept.length} ${kept.length === 1 ? 'milestone' : 'milestones'} done`,
   }
 }
 
 /** The cells between two segments, in the terminal and omp. */
 export const SEGMENT_GAP_CELLS = 1
-/** The cells between the last segment and the count. */
-export const BAR_COUNT_GAP_CELLS = 2
 
 /** The line the terminal and omp draw a segment with. One under way is as thick as a finished one, in a fainter color. */
 export const SEGMENT_LINES: Record<GoalSegmentState, string> = { done: '━', 'under-way': '━', 'to-come': '─' }
 
 /**
- * How many cells each segment takes in a line `columns` wide whose segments stand `gap` cells apart, with room for the
- * count after a bar with every slot filled.
+ * How many cells each segment takes in a line `columns` wide whose segments stand `gap` cells apart, so that a bar with
+ * every slot filled spans the line.
  */
 export function segmentWidth(bar: GoalBar, columns: number, gap: number): number {
-  const gaps = (bar.slots - 1) * gap + BAR_COUNT_GAP_CELLS
-
-  return Math.max(1, (columns - gaps - cellWidth(bar.count)) / bar.slots)
+  return Math.max(1, (columns - (bar.slots - 1) * gap) / bar.slots)
 }
 
-/** `segmentWidth` in whole cells, for the terminal and omp. */
-export const segmentCells = (bar: GoalBar, columns: number): number =>
-  Math.floor(segmentWidth(bar, columns, SEGMENT_GAP_CELLS))
+/**
+ * The whole cells of the segment in slot `n`, for the terminal and omp. The cells that do not divide evenly go one each to
+ * slots along the bar, so a full bar still reaches the line's end.
+ */
+export function segmentCells(bar: GoalBar, columns: number, n: number): number {
+  const cells = columns - (bar.slots - 1) * SEGMENT_GAP_CELLS
+  const endOf = (slot: number) => Math.floor((cells * slot) / bar.slots)
+
+  return Math.max(1, endOf(n + 1) - endOf(n))
+}

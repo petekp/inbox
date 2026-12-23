@@ -35,7 +35,7 @@ test('transport failure classifier separates Tailscale off, Mac asleep, device o
     { origin: TAILNET, onLine: true },
   )
   expect(tailscaleOff.reason).toBe('tailscale-off')
-  expect(tailscaleOff.message).toContain('Tailscale is connected')
+  expect(tailscaleOff.message).toContain('Open the Tailscale app')
   expect(tailscaleOff.message).not.toContain('TypeError')
 
   const macAsleep = classifyTransportFailure(new TypeError('Failed to fetch — The request timed out.'), {
@@ -303,8 +303,6 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       statusHasGoal: false,
       statusIsMet: false,
       statusSegments: [],
-      statusSegmentWidth: '',
-      statusBarCount: '',
       statusBarLabel: '',
       statusNotes: [],
       statusHeadingActions: [],

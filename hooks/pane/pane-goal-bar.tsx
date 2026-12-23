@@ -2,13 +2,7 @@ import type { PaneBase } from './pane-context'
 import { DESKTOP_CELL_PT, DESKTOP_HAIR_LINES, DESKTOP_LINE_PT } from './pane-sizes'
 import { exactly } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
-import {
-  BAR_COUNT_GAP_CELLS,
-  SEGMENT_GAP_CELLS,
-  SEGMENT_LINES,
-  segmentCells,
-  segmentWidth,
-} from '../../core/view/goal-bar'
+import { SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells, segmentWidth } from '../../core/view/goal-bar'
 import type { GoalBar, GoalSegment } from '../../core/view/goal-bar'
 import { SPACE_UNIT } from '../../core/view/layout'
 
@@ -30,7 +24,7 @@ export function paneGoalBar(
   const gap = isDesktop ? DESKTOP_SEGMENT_GAP : SEGMENT_GAP_CELLS
   const restColor = isSelected ? (pal.selectionFaint ?? pal.faint) : pal.faint
   const colorOf = (s: GoalSegment) => (s.tone ? pal.mark[s.tone] : s.state === 'done' ? pal.mark.working : restColor)
-  const segment = (s: GoalSegment) =>
+  const segment = (s: GoalSegment, n: number) =>
     isDesktop ? (
       <Box
         width={segmentWidth(bar, columns, gap)}
@@ -38,20 +32,17 @@ export function paneGoalBar(
         backgroundColor={colorOf(s)}
       />
     ) : (
-      <Text color={colorOf(s)}>{SEGMENT_LINES[s.state].repeat(segmentCells(bar, columns))}</Text>
+      <Text color={colorOf(s)}>{SEGMENT_LINES[s.state].repeat(segmentCells(bar, columns, n))}</Text>
     )
 
   return {
     el: (
       <Box key="goal-bar" flexDirection="row" alignItems="center">
         {bar.segments.map((s, n) => (
-          <Box key={`goal-segment-${n}`} flexShrink={0} marginRight={gap}>
-            {segment(s)}
+          <Box key={`goal-segment-${n}`} flexShrink={0} marginRight={n < bar.slots - 1 ? gap : 0}>
+            {segment(s, n)}
           </Box>
         ))}
-        <Box flexShrink={0} marginLeft={BAR_COUNT_GAP_CELLS - gap}>
-          <Text color={pal.muted}>{bar.count}</Text>
-        </Box>
       </Box>
     ),
     lines: exactly(1),

@@ -479,8 +479,6 @@ export function projectScopedSnapshot(input: {
     statusTitle: scopeName,
     statusDetail: `${plural(scoped.counts.sessions, 'session', 'sessions')} · ${scoped.counts.running} running · ${scoped.counts.asks} waiting`,
     statusSegments: [],
-    statusSegmentWidth: '',
-    statusBarCount: '',
     statusBarLabel: '',
     statusNotes: [],
     statusHeadingActions: [],

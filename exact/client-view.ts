@@ -134,8 +134,6 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusGoalHint',
       'statusGoalKey',
       'statusSubmitLabel',
-      'statusSegmentWidth',
-      'statusBarCount',
       'statusBarLabel',
       'statusLabel',
       'statusMark',

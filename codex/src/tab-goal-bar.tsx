@@ -7,21 +7,13 @@ const segmentClass = (s: GoalSegment | undefined) =>
     .filter(Boolean)
     .join(' ')
 
-/**
- * The goal's progress bar, under its text. It draws every slot, the empty ones with no width, so a segment that comes
- * grows in its place as the count slides out of its way.
- */
+/** The goal's progress bar, under its text. It draws every slot, the empty ones with no width, so a segment that comes grows in its place. */
 export function ProgressBar({ id, bar }: { id: string; bar: GoalBar }) {
   const slots = Array.from({ length: bar.slots }, (_, n) => bar.segments[n])
 
   return (
     <div {...lineMotion(barMotion(id))}>
-      <div
-        class="goal-bar"
-        role="img"
-        aria-label={bar.label}
-        style={{ '--slots': bar.slots, '--segments': bar.segments.length }}
-      >
+      <div class="goal-bar" role="img" aria-label={bar.label} style={{ '--slots': bar.slots }}>
         {slots.map((s, n) => (
           <span key={n} class={segmentClass(s)}>
             <span class="segment-to-come" />
@@ -29,7 +21,6 @@ export function ProgressBar({ id, bar }: { id: string; bar: GoalBar }) {
             <span class="segment-done" />
           </span>
         ))}
-        <span class="goal-bar-count">{bar.count}</span>
       </div>
     </div>
   )

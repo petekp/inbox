@@ -41,9 +41,6 @@ const noStatusOptions: StatusOptions = { folds: [], collapsed: [] }
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
 const CLIENT_TABS: Record<Tab, string> = { needsYou: 'asks', findings: 'findings', prs: 'prs' }
 
-/** How much of the line's width a bar with every slot filled takes. Its count draws in the rest. */
-const BAR_SHARE = 75
-
 /** The goal's progress bar, with every slot the bar has, so a segment that comes or goes fades in its place. */
 function segmentsOf(bar: GoalBar | null) {
   const slots = bar === null ? [] : Array.from({ length: bar.slots }, (_, n) => bar.segments[n])
@@ -54,8 +51,6 @@ function segmentsOf(bar: GoalBar | null) {
       state: s?.state ?? 'spare',
       color: s?.tone ? toneColor(s.tone) : '',
     })),
-    statusSegmentWidth: bar === null ? '' : `${BAR_SHARE / bar.slots}%`,
-    statusBarCount: bar?.count ?? '',
     statusBarLabel: bar?.label ?? '',
   }
 }
