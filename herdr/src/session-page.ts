@@ -141,15 +141,21 @@ export class SessionPage {
     const isHeard = this.isOpened && read === this.read
     if (read?.is === 'read' && !isHeard) {
       const ui = this.isOpened ? this.ui : this.openedUi()
-      const { queue, machine } = this
-      const view = builtView(this.entry, read, queue.shown)
-      if (view !== null && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, view, now)) {
+      const view = this.adopted(read, ui, now)
+      if (view !== null) {
         this.ui = ui
         this.hear(read, cx, view)
       } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
     } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
     else this.read = read
     this.load(cx, true)
+  }
+
+  /** The view the store built for `read`, kept as the page's own, or null when the page needs one of its own. */
+  private adopted(read: Read, ui: UiState, now: number): SessionView | null {
+    const { entry, queue, machine } = this
+    const view = entry && builtView(entry, read, queue.shown)
+    return view && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, view, now) ? view : null
   }
 
   private openedUi(): UiState {
@@ -175,7 +181,7 @@ export class SessionPage {
     const isNew = held !== this.read || !this.isOpened
     if (isNew && held?.is === 'read') {
       if (!this.isOpened) this.ui = this.openedUi()
-      this.hear(held, cx)
+      this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined)
       this.viewCache.prepare(cx)
     } else {
       this.read = held
