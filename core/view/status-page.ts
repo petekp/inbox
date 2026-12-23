@@ -7,7 +7,7 @@ import { statusSync } from './sync-state'
 import type { StatusSync, TurnSync } from './sync-state'
 import type { StatusTone } from './help'
 import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
-import type { GoalParts } from './status-goal-page'
+import type { GoalParts, MilestoneRow } from './status-goal-page'
 import { childRow, newestClosedFirst, textBeyondName } from './status-page-parts'
 import type { ClosedWork, ListContext, LooseChild, PartSplit, StatusAskRow } from './status-page-parts'
 import { linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
@@ -163,7 +163,6 @@ export function statusPage(
 ): StatusPage {
   const o = s.ledger.overview
   const sync = statusSync(s)
-  const look = o?.lastLookAt ?? null
   const subjects = (o?.subjects ?? []).filter(x => x.into === null)
   const isNew = (x: Subject) => o === null || !isSubjectSeen(o, x)
   const heldIds = new Set(s.ledger.items.flatMap(i => o?.askSubjects[i.id] ?? []))
@@ -313,7 +312,6 @@ export function statusPage(
     underMilestones,
     loose,
     looseRows,
-    look,
     isNew,
     ctx,
     foldCtx,
@@ -342,4 +340,9 @@ export function seenWorkIds(row: StatusRow): string[] {
   if (row.kind !== 'subject') return []
 
   return row.standsFor === null ? [row.id] : [row.id, row.standsFor]
+}
+
+/** The work a look counts as seen while the milestone's name is on screen: it, and the subject drawn in its place. */
+export function seenMilestoneIds(m: Pick<MilestoneRow, 'id' | 'subject'>): string[] {
+  return [m.id, ...(m.subject ? seenWorkIds(m.subject) : [])]
 }

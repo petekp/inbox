@@ -4,7 +4,7 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import type { ReportedLook } from '../../core/domain/status-children'
 import { statusListRows } from '../../core/view/status-folds'
-import { seenWorkIds } from '../../core/view/status-page'
+import { seenMilestoneIds, seenWorkIds } from '../../core/view/status-page'
 import type { StatusPage } from '../../core/view/status-page'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SessionView } from '../../core/view/session-view'
@@ -91,10 +91,8 @@ export function statusPlaced(
   page: StatusPage,
   room: number,
 ): StatusPlaced | null {
-  const standIns = (page.goal?.milestones ?? []).flatMap(m =>
-    m.subject ? [[m.id, seenWorkIds(m.subject)] as const] : [],
-  )
-  const work = new Map([...statusListRows(page).map(r => [r.id, seenWorkIds(r)] as const), ...standIns])
+  const milestones = (page.goal?.milestones ?? []).map(m => [m.id, seenMilestoneIds(m)] as const)
+  const work = new Map([...statusListRows(page).map(r => [r.id, seenWorkIds(r)] as const), ...milestones])
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {

@@ -166,7 +166,7 @@ export function lookStarted(o: SessionStatus | null, now: number): SessionStatus
 export const LOOK_MIN_MS = 5_000
 
 /**
- * When the person last saw the subject or delegate with `id`: when the last look ended, or earlier for one that look did
+ * When the person last saw the subject, delegate or milestone with `id`: when the last look ended, or earlier for one that look did
  * not show. Null when they never saw it.
  */
 export function workSeenAt(o: SessionStatus, id: string): number | null {
@@ -189,14 +189,15 @@ export type ShownRows = Record<string, number> | 'all'
 /** Work a look can show, with when it last changed. A look showed it when `ShownRows` holds its id. */
 type SeeableWork = { id: string; changedAt: number }
 
-/** Each subject and each finished delegate. */
+/** Each subject, each finished delegate and each finished milestone. */
 function seeableWork(o: SessionStatus): SeeableWork[] {
   const subjects = o.subjects.filter(s => s.into === null).map(s => ({ id: s.id, changedAt: s.changedAt }))
   const finished = o.children.flatMap(c =>
     c.delegateState === 'finished' && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : [],
   )
+  const milestones = o.milestones.filter(m => m.status === 'done').map(m => ({ id: m.id, changedAt: m.changedAt }))
 
-  return [...subjects, ...finished]
+  return [...subjects, ...finished, ...milestones]
 }
 
 /** Whether a look showed `w` after it last changed. */
@@ -204,7 +205,7 @@ const isShownIn = (shown: Record<string, number>, w: SeeableWork) => (shown[w.id
 
 /**
  * The Status tab is no longer shown, at `at`. A look shorter than `LOOK_MIN_MS` counts nothing as seen. A longer
- * one counts each subject and each finished delegate as seen when `shown` says it was on screen at any
+ * one counts each subject, finished delegate and finished milestone as seen when `shown` says it was on screen at any
  * point after it last changed, even for a moment during a scroll. All other work keeps when the person last saw it. The look counts
  * as seeing the Status as it stood at `seenUpTo`, which is `at` unless the look drew an older Status.
  */
@@ -233,7 +234,7 @@ export type ReportedLook = { startedAt: number; endedAt: number; shown: Record<s
 /**
  * Counts a reported look as `lookEnded` counts a look, and keeps the look this host has in progress. The look saw the
  * Status as it stood when it ended or when its last drawn Status was written, whichever came first. A look that saw it
- * only as it stood by `lastLookAt` leaves `lastLookAt` where it is: it moves each subject or delegate the last look missed
+ * only as it stood by `lastLookAt` leaves `lastLookAt` where it is: it moves each piece of work the last look missed
  * up to that time, when it showed it after it last changed.
  */
 export function lookReported(o: SessionStatus | null, look: ReportedLook): SessionStatus | null {

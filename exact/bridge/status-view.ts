@@ -29,7 +29,7 @@ import type { StatusKey } from '../../core/view/status-keys'
 import type { EmptyTab } from '../../core/view/empty-tab'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
-import { seenWorkIds, WAS_PREFIX } from '../../core/view/status-page'
+import { seenMilestoneIds, seenWorkIds, WAS_PREFIX } from '../../core/view/status-page'
 import type { Tab } from '../../types'
 import type { Result } from '../app.contract'
 
@@ -231,7 +231,7 @@ export function projectStatus(
     rows.push(
       line(m.id, m.name, {
         kind: 'milestone',
-        seen: x ? seenWorkIds(x) : [],
+        seen: seenMilestoneIds(m),
         mark: m.mark,
         color: toneColor(m.tone),
         bold: m.isBold,

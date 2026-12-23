@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import { lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { shownMilestones, statusListRows } from '../core/view/status-folds'
+import { upgradeStatus } from '../core/domain/status-upgrade'
 import { seenWorkIds } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
 import { MIN, after, page } from './status-helpers'
@@ -115,4 +116,13 @@ test('a met goal whose milestones hold no work keeps them drawn until a look has
   expect(shownMilestones(goalAfter(null)).map(m => m.name)).toEqual(names)
   expect(shownMilestones(goalAfter(9 * MIN)).map(m => m.name)).toEqual(names)
   expect(goalAfter(11 * MIN)?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
+
+  const onScreen = (ids: string[], at: number) => Object.fromEntries(ids.map(id => [id, at + 1]))
+  const first = lookedAt(met, onScreen(['m1'], NOW))
+  const second = lookedAt(first, onScreen(['m2', 'm3', 'm4'], NOW + MIN), NOW + MIN)
+
+  expect(page(first, NOW + MIN).goal?.milestonesLine).toBeNull()
+  expect(shownMilestones(page(first, NOW + MIN).goal).map(m => m.name)).toEqual(names)
+  expect(upgradeStatus(first)?.missedInLastLook).toEqual(first.missedInLastLook)
+  expect(page(second, NOW + 2 * MIN).goal?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
 })

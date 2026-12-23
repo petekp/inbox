@@ -1,4 +1,5 @@
 import type { Item, Ledger, Subject } from '../../types'
+import { workSeenAt } from '../domain/status-children'
 import { isOpen } from '../domain/status-limits'
 import { goalBar } from './goal-bar'
 import { SUBJECT_MARKS } from './help'
@@ -92,12 +93,11 @@ export function buildGoalWithRows(args: {
   underMilestones: PartSplit[]
   loose: LooseChild[]
   looseRows: (milestoneId: string | null, depth: number) => StatusRow[]
-  look: number | null
   isNew: (x: Subject) => boolean
   ctx: ListContext
   foldCtx: ListContext
 }) {
-  const { o, items, g, underMilestones, loose, looseRows, look, isNew, ctx, foldCtx } = args
+  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx, foldCtx } = args
   if (!g) return null
 
   const looseCount = (m: MilestoneRow) => loose.filter(l => l.milestoneId === m.id).length
@@ -106,7 +106,8 @@ export function buildGoalWithRows(args: {
   /** Whether the person has seen `m` done and it has no work left to show. */
   const isSeenDone = (m: MilestoneRow, p: PartSplit) => {
     const hasNoWorkLeft = workCount(p) + looseCount(m) === 0
-    const isSeen = look !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= look
+    const seenAt = o ? workSeenAt(o, m.id) : null
+    const isSeen = seenAt !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= seenAt
 
     return m.place === 'done' && isSeen && hasNoWorkLeft
   }
