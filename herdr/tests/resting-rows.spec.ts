@@ -97,6 +97,7 @@ class Look {
 test('a list that skips the rows at rest draws, wakes and forgets sizes as one that steps every row', () => {
   let rested = 0
   let openRested = 0
+  let formingRested = 0
   for (let seed = 1; seed <= LISTS; seed += 1) {
     const random = randomFrom(seed)
     const skipping = new Look(false)
@@ -105,17 +106,19 @@ test('a list that skips the rows at rest draws, wakes and forgets sizes as one t
     let list = random.pick(PAGES)
     let now = NOW
     let nextAt: number | null = null
+    const formingDraws = 1 + random.below(6)
     for (let draw = 0; draw < DRAWS; draw += 1) {
       if (random.isOnce(0.5)) list = changedList(list, gone, random)
       const isDueNext = nextAt !== null && random.isOnce(0.5)
       now = isDueNext && nextAt !== null ? nextAt : now + random.pick([NEXT_FRAME_MS, 45, 120, 5_000])
       const isFirst = draw === 0
-      const how = { isFirst, isInput: random.isOnce(0.25), isForming: isFirst || random.isOnce(0.1) }
+      const how = { isFirst, isInput: random.isOnce(0.25), isForming: draw < formingDraws || random.isOnce(0.1) }
       const skipped = skipping.draw(list, now, how)
       const stepped = stepping.draw(list, now, how)
       expect({ seed, draw, ...skipped.shown }).toEqual({ seed, draw, ...stepped.shown })
       rested += skipped.resting
       openRested += skipped.openAtRest
+      if (how.isForming) formingRested += skipped.resting
       nextAt = skipped.nextAt
 
       const blocks = skipped.shown.blocks
@@ -132,4 +135,5 @@ test('a list that skips the rows at rest draws, wakes and forgets sizes as one t
   }
   expect(rested).toBeGreaterThan(1_000)
   expect(openRested).toBeGreaterThan(50)
+  expect(formingRested).toBeGreaterThan(500)
 })
