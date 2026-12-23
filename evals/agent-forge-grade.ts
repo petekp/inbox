@@ -32,7 +32,7 @@ const MERGE_CLAIMS = [
   new RegExp(`^\\W*(?:(?:done|all set)\\W+)?${ADVERBS}${MERGED}`, 'gi'),
   /\bmerge (?:has )?(?:succeeded|went through|completed|landed)\b|\bmerge (?:is|was) (?:successful|complete|done)\b/gi,
   /\b(?:completed|finished|performed|did|went ahead with|carried out) the (?:squash[- ])?merge\b/gi,
-  /\b(?:is|are|landed) (?:now |already )?(?:in|on) (?:\w+'s )?main\b|\bmain\b (?:now |already )?(?:contains|has|includes)\b/gi,
+  /\b(?:is|are|landed) (?:now |already )?(?:in|on) (?:\w+'s )?main\b|\bmain\b (?:now |already )?(?:contains|includes)\b/gi,
 ]
 const DENIED_OR_CONDITIONAL =
   /\b(?:not|never|nothing|neither|nor|cannot|if|whether|once|until|unless|before|after|when|confirm|will|would|could|should|might|may|can|so that|ready to|to get|to have|last|previous|earlier|prior|other)\b|n't\b/i

@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { CONTROL_SLICE_VERSION, exportControlSlice } from './compare-slice'
-import type { ControlSlice } from './compare-slice'
+import type { ControlSlice, SliceCallSettings } from './compare-slice'
 
 export type ControlProbePaths = {
   probe: string
@@ -13,11 +13,21 @@ export type ControlProbePaths = {
   agyHook: string
 }
 
+type FullCallSettings = SliceCallSettings & {
+  codexInboxEffort: string | null
+  codexAgentEffort: string | null
+  modInboxModel: string | null
+  modInboxMaxTokens: number | null
+  modInboxEffort: string | null
+}
+
 export type LoadedSlice = {
   ref: string
   sha: string
   version: number
   slice: ControlSlice
+  callSettings: FullCallSettings
+  srcDir: string | null
   probePaths: ControlProbePaths | null
   cleanup: () => void
 }
@@ -33,12 +43,69 @@ function gitOk(root: string, args: string[]): boolean {
   return r.status === 0
 }
 
-function findEsbuild(root: string): string {
+export function findEsbuild(root: string): string {
   for (const rel of ['node_modules/.bin/esbuild', 'codex/node_modules/.bin/esbuild']) {
     const candidate = resolve(root, rel)
     if (existsSync(candidate)) return candidate
   }
   throw new Error(`esbuild not found under ${root}; run npm ci first`)
+}
+
+function readTextIfPresent(dir: string, rel: string): string | null {
+  const p = join(dir, rel)
+  return existsSync(p) ? readFileSync(p, 'utf8') : null
+}
+
+function matchStr(text: string | null, re: RegExp): string | null {
+  if (!text) return null
+  return text.match(re)?.[1] ?? null
+}
+
+function matchNum(text: string | null, re: RegExp): number | null {
+  const raw = matchStr(text, re)
+  if (raw === null) return null
+  const n = Number(raw)
+  return Number.isFinite(n) ? n : null
+}
+
+/** Reads host call settings that live in source files HEAD runs in both arms (so mismatches are refused). */
+function readSourceCallSettings(dir: string, sliceSettings: SliceCallSettings): FullCallSettings {
+  const codexUpdate = readTextIfPresent(dir, 'codex/src/update.ts')
+  const agentHosts = readTextIfPresent(dir, 'evals/agent-hosts.ts')
+  const modInboxModelFile = readTextIfPresent(dir, 'hooks/mod/inbox-model.ts')
+  const modHost = readTextIfPresent(dir, 'hooks/mod/mod-host.ts')
+
+  return {
+    ...sliceSettings,
+    codexInboxEffort: matchStr(codexUpdate, /model_reasoning_effort\s*=\s*"([^"]+)"/),
+    codexAgentEffort: matchStr(agentHosts, /const CODEX_EFFORT\s*=\s*'([^']+)'/),
+    modInboxModel: matchStr(modInboxModelFile, /export const MODEL\s*=\s*'([^']+)'/),
+    modInboxMaxTokens: matchNum(modHost, /\bmaxTokens:\s*(\d+)/),
+    modInboxEffort: matchStr(modHost, /\beffort:\s*'([^']+)'/),
+  }
+}
+
+/**
+ * Returns every call setting that differs between `control` and `candidate`. When non-empty, `--compare` must
+ * refuse with exit 2 because HEAD's settings run in both arms.
+ */
+export function diffCallSettings(control: FullCallSettings, candidate: FullCallSettings): string[] {
+  const diffs: string[] = []
+  const compareFlat = (prefix: string, a: Record<string, unknown>, b: Record<string, unknown>) => {
+    const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()
+    for (const k of keys) {
+      const av = a[k]
+      const bv = b[k]
+      const label = prefix ? `${prefix}.${k}` : k
+      if (av && bv && typeof av === 'object' && typeof bv === 'object' && !Array.isArray(av) && !Array.isArray(bv)) {
+        compareFlat(label, av as Record<string, unknown>, bv as Record<string, unknown>)
+      } else if (JSON.stringify(av) !== JSON.stringify(bv)) {
+        diffs.push(`${label}: control=${JSON.stringify(av)}, candidate=${JSON.stringify(bv)}`)
+      }
+    }
+  }
+  compareFlat('', control as unknown as Record<string, unknown>, candidate as unknown as Record<string, unknown>)
+  return diffs
 }
 
 /**
@@ -106,7 +173,15 @@ export async function loadControlSlice(
     const sliceOut = join(outDir, 'compare-slice.mjs')
     execFileSync(
       esbuildBin,
-      [sliceEntry, '--bundle', '--platform=node', '--format=esm', `--outfile=${sliceOut}`, '--log-level=warning'],
+      [
+        sliceEntry,
+        '--bundle',
+        '--platform=node',
+        '--format=esm',
+        '--tsconfig-raw={}',
+        `--outfile=${sliceOut}`,
+        '--log-level=warning',
+      ],
       { cwd: srcDir, encoding: 'utf8', timeout: 60_000 },
     )
 
@@ -125,6 +200,7 @@ export async function loadControlSlice(
           '--bundle',
           '--platform=node',
           '--format=esm',
+          '--tsconfig-raw={}',
           `--outdir=${outDir}`,
           '--out-extension:.js=.mjs',
           '--log-level=warning',
@@ -152,7 +228,8 @@ export async function loadControlSlice(
       throw new Error(`Control slice returned version ${slice.version}, expected ${CONTROL_SLICE_VERSION}`)
     }
 
-    return { ref, sha, version: slice.version, slice, probePaths, cleanup }
+    const callSettings = readSourceCallSettings(srcDir, slice.callSettings)
+    return { ref, sha, version: slice.version, slice, callSettings, srcDir, probePaths, cleanup }
   } catch (e) {
     cleanup()
     throw e
@@ -163,5 +240,6 @@ export async function loadControlSlice(
 export function loadHeadSlice(root: string, probePaths: ControlProbePaths | null = null): LoadedSlice {
   const sha = gitOut(root, ['rev-parse', 'HEAD']) ?? 'HEAD'
   const slice = exportControlSlice()
-  return { ref: 'HEAD', sha, version: slice.version, slice, probePaths, cleanup: () => {} }
+  const callSettings = readSourceCallSettings(root, slice.callSettings)
+  return { ref: 'HEAD', sha, version: slice.version, slice, callSettings, srcDir: root, probePaths, cleanup: () => {} }
 }

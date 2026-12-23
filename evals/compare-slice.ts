@@ -10,7 +10,12 @@ import { statusSystem } from '../core/domain/status-prompt'
 import type { GoalPartId } from '../core/domain/status-prompt-goal'
 import { statusCallPrompt } from '../core/runtime/status-records'
 import { CODEX } from '../codex/src/texts'
+import { MODEL as CODEX_INBOX_MODEL } from '../codex/src/update'
 import { OMP } from '../omp/src/texts'
+import {
+  INBOX_MODEL as AGY_INBOX_MODEL,
+  INBOX_THOUGHT_LEVEL as AGY_THOUGHT_LEVEL,
+} from '../antigravity/src/inbox-model'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
 import type { Exchange, Ledger } from '../types'
 import type { Agent as AgentName, Case as AgentCase } from './agent-checks'
@@ -20,7 +25,8 @@ import type { CaseFile } from './agent-press'
 import { readsFor } from './agent-reads'
 import type { AgyHookTexts } from './agy-hook'
 import { agyGuidance, agyHookTexts } from './agy-plugin'
-import { HOSTS, type Agent as ModelAgent } from './model-agents'
+import { CLAUDE_MODEL, INBOX_MODEL_SETTINGS } from './claude-model'
+import { HOSTS, limitMs, type Agent as ModelAgent } from './model-agents'
 import { inputs, type Case as ModelCase } from './model-case'
 import { servedTools, type CaseTools } from './probe-tools'
 import { minutes, runReplay, startSession } from './status-replay'
@@ -36,8 +42,25 @@ const AGENT_HOSTS: Record<AgentName, Host> = {
   agy: ANTIGRAVITY,
 }
 
+export type SliceCallSettings = {
+  claudeInboxModel: string
+  claudeInboxEffort: string
+  claudeInboxMaxTokens: number
+  claudeInboxEnv: Record<string, string>
+  codexInboxModel: string
+  agyInboxModel: string
+  agyInboxThoughtLevel: string
+  limits: {
+    claudeReplyMs: number
+    claudeCatchUpMs: number
+    codexMs: number
+    agyMs: number
+  }
+}
+
 export type ControlSlice = {
   version: typeof CONTROL_SLICE_VERSION
+  callSettings: SliceCallSettings
   modelSystem: (agent: ModelAgent) => string
   modelInputs: (agent: ModelAgent, c: ModelCase) => ReturnType<typeof inputs>
   modelApply: (
@@ -115,6 +138,21 @@ function initialStatusPrompts(agent: ModelAgent, replay: Replay, without: readon
 export function exportControlSlice(): ControlSlice {
   return {
     version: CONTROL_SLICE_VERSION,
+    callSettings: {
+      claudeInboxModel: CLAUDE_MODEL,
+      claudeInboxEffort: INBOX_MODEL_SETTINGS.effort,
+      claudeInboxMaxTokens: INBOX_MODEL_SETTINGS.maxTokens,
+      claudeInboxEnv: { ...INBOX_MODEL_SETTINGS.env },
+      codexInboxModel: CODEX_INBOX_MODEL,
+      agyInboxModel: AGY_INBOX_MODEL,
+      agyInboxThoughtLevel: AGY_THOUGHT_LEVEL,
+      limits: {
+        claudeReplyMs: limitMs('claude', 'reply'),
+        claudeCatchUpMs: limitMs('claude', 'catch-up'),
+        codexMs: limitMs('codex', 'reply'),
+        agyMs: limitMs('agy', 'reply'),
+      },
+    },
     modelSystem: agent => systemText(HOSTS[agent]),
     modelInputs: (agent, c) => inputs(agent, c),
     modelApply: (ledger, answer, c, ex, now) => {

@@ -12,7 +12,7 @@ import { codexCli } from './codex-cli'
 import { assertCodexOffersOnlyProbe, codexEnv } from './codex-isolation'
 import type { TrialTarget } from './compare-exec'
 import type { ControlProbePaths } from './compare-export'
-import { AGGREGATE_ALPHA, CONFIRM_ALPHA, CONFIRM_RUNS } from './compare-stats'
+import { AGGREGATE_ALPHA, CONFIRM_ALPHA, CONFIRM_RUNS, STAGE1_RUNS } from './compare-stats'
 import type { evaluateCompare } from './compare-stats'
 import { runCount } from './harness'
 import { SENTINEL_CAP } from './impact-sentinels'
@@ -20,6 +20,13 @@ import type { CompareSuite } from './impact-sentinels'
 
 const DEFAULT_OMP_MODEL = 'anthropic/claude-opus-5-5'
 const DEFAULT_AGY_MODEL = 'gemini-4-neon-medium'
+export const DEFAULT_CALL_GUARD = 200
+
+const SUITE_AGENTS: Record<CompareSuite, readonly AgentName[]> = {
+  model: ['claude', 'codex', 'agy'],
+  agent: ['claude', 'codex', 'omp', 'agy'],
+  status: ['claude', 'codex', 'agy'],
+}
 
 function parseList(raw: string[] | undefined): string[] | undefined {
   if (!raw || raw.length === 0) return undefined
@@ -27,20 +34,23 @@ function parseList(raw: string[] | undefined): string[] | undefined {
     .flatMap(item => item.split(','))
     .map(s => s.trim())
     .filter(Boolean)
-  return out.length > 0 ? out : undefined
+  if (out.length === 0) throw new Error('Selection flag cannot be empty')
+  return out
 }
 
 function parseSuites(raw: string): CompareSuite[] {
+  if (raw.trim() === '') throw new Error('Unknown --suite "". Use model, agent, status, or all.')
   if (raw === 'all') return ['model', 'agent', 'status']
   const list = raw
     .split(',')
     .map(s => s.trim())
     .filter(Boolean)
+  if (list.length === 0) throw new Error(`Unknown --suite ${JSON.stringify(raw)}. Use model, agent, status, or all.`)
   const valid = new Set<CompareSuite>(['model', 'agent', 'status'])
   const out: CompareSuite[] = []
   for (const s of list) {
     if (!valid.has(s as CompareSuite)) throw new Error(`Unknown --suite ${s}. Use model, agent, status, or all.`)
-    out.push(s as CompareSuite)
+    if (!out.includes(s as CompareSuite)) out.push(s as CompareSuite)
   }
   return out
 }
@@ -61,12 +71,14 @@ function parseAgents(raw: string, suites: readonly CompareSuite[]): AgentName[] 
     .split(',')
     .map(s => s.trim())
     .filter(Boolean)
+  if (parts.length === 0)
+    throw new Error(`Unknown --agent ${JSON.stringify(raw)}. Use claude, codex, omp, agy, both, or all.`)
   const valid = new Set<AgentName>(['claude', 'codex', 'omp', 'agy'])
   for (const p of parts) {
     if (!valid.has(p as AgentName))
       throw new Error(`Unknown --agent ${raw}. Use claude, codex, omp, agy, both, or all.`)
   }
-  return parts as AgentName[]
+  return [...new Set(parts as AgentName[])]
 }
 
 export function parseCompareArgs(argv: string[]) {
@@ -76,9 +88,9 @@ export function parseCompareArgs(argv: string[]) {
     options: {
       ref: { type: 'string' },
       aa: { type: 'boolean', default: false },
-      suite: { type: 'string', default: 'all' },
+      suite: { type: 'string' },
       agent: { type: 'string', default: 'both' },
-      runs: { type: 'string', default: '8' },
+      runs: { type: 'string', default: String(STAGE1_RUNS) },
       'confirm-runs': { type: 'string', default: String(CONFIRM_RUNS) },
       cap: { type: 'string', default: String(SENTINEL_CAP) },
       case: { type: 'string', multiple: true },
@@ -106,8 +118,29 @@ export function parseCompareArgs(argv: string[]) {
     throw new Error('Pass either a control <ref> or --aa, not both.')
   }
 
-  const suites = parseSuites(values.suite)
+  const explicitCases = parseList(values.case)
+  const explicitReplays = parseList(values.replay)
+  const suiteExplicit = values.suite !== undefined
+  const suites = suiteExplicit
+    ? parseSuites(values.suite ?? '')
+    : explicitCases && !explicitReplays
+      ? (['model', 'agent'] as CompareSuite[])
+      : explicitReplays && !explicitCases
+        ? (['status'] as CompareSuite[])
+        : (['model', 'agent', 'status'] as CompareSuite[])
+
   const agents = parseAgents(values.agent, suites)
+  const unsupported = agents.filter(a => !suites.some(s => SUITE_AGENTS[s].includes(a)))
+  if (unsupported.length > 0) {
+    throw new Error(`Suite(s) ${suites.join(', ')} do not run on agent(s): ${unsupported.join(', ')}.`)
+  }
+  if (explicitCases && !suites.includes('model') && !suites.includes('agent')) {
+    throw new Error(`--case cannot be used with --suite ${suites.join(',')}; use --replay for status.`)
+  }
+  if (explicitReplays && !suites.includes('status')) {
+    throw new Error(`--replay cannot be used with --suite ${suites.join(',')}; use --case for model/agent.`)
+  }
+
   const without = (values.without?.split(',').filter(Boolean) ?? []) as GoalPartId[]
   const unknownParts = without.filter(id => !(id in GOAL_PARTS))
   if (unknownParts.length > 0)
@@ -117,6 +150,7 @@ export function parseCompareArgs(argv: string[]) {
     isAA,
     refArg: refArg ?? '',
     suites,
+    suiteExplicit,
     agents,
     stage1Runs: runCount(values.runs),
     confirmRuns: runCount(values['confirm-runs']),
@@ -129,11 +163,38 @@ export function parseCompareArgs(argv: string[]) {
     claudeModel: values['claude-model'],
     ompModel: values['omp-model'],
     agyModel: values['agy-model'],
-    explicitCases: parseList(values.case),
-    explicitReplays: parseList(values.replay),
+    explicitCases,
+    explicitReplays,
     without,
     seed: values.seed !== undefined ? Number(values.seed) >>> 0 : Date.now() >>> 0,
     out: values.out,
+  }
+}
+
+/** Validates that every explicit `--case` and `--replay` name exists in the selected suites. */
+export function validateExplicitNames(opts: {
+  suites: readonly CompareSuite[]
+  explicitCases?: readonly string[]
+  explicitReplays?: readonly string[]
+  modelNames: ReadonlySet<string>
+  agentNames: ReadonlySet<string>
+  replayNames: ReadonlySet<string>
+}): void {
+  if (opts.explicitCases) {
+    const allowed = new Set<string>([
+      ...(opts.suites.includes('model') ? opts.modelNames : []),
+      ...(opts.suites.includes('agent') ? opts.agentNames : []),
+    ])
+    const unknown = opts.explicitCases.filter(n => !allowed.has(n))
+    if (unknown.length > 0) {
+      throw new Error(`Unknown --case name(s) in suite(s) ${opts.suites.join(', ')}: ${unknown.join(', ')}`)
+    }
+  }
+  if (opts.explicitReplays) {
+    const unknown = opts.explicitReplays.filter(n => !opts.replayNames.has(n))
+    if (unknown.length > 0) {
+      throw new Error(`Unknown --replay name(s): ${unknown.join(', ')}`)
+    }
   }
 }
 
@@ -173,7 +234,7 @@ export async function runAgentComparePreflights(
   return null
 }
 
-/** Prints the aggregate CMH gate, Stage 2 confirmation table, hold regressions, and review flags. */
+/** Prints the aggregate CMH gate, Stage 2 confirmation table, hold regressions, saturated replays, and review flags. */
 export function printCompareReport(
   summary: ReturnType<typeof evaluateCompare>,
   holdRegressions: readonly string[],
@@ -203,12 +264,20 @@ export function printCompareReport(
       )
     }
   }
+  if (summary.unmeasurableCases.length > 0) {
+    console.log('\nStatus replays not measured (control arm already fails too often):')
+    for (const u of summary.unmeasurableCases) {
+      console.log(
+        `  ? ${u.suite}/${u.host}/${u.name}: not measured (control ${u.ctrlFails}/${u.ctrlN}, cand ${u.candFails}/${u.candN})`,
+      )
+    }
+  }
   if (holdRegressions.length > 0) {
-    console.log('\nStatus code hold regressions (candidate only):')
+    console.log('\nStatus code hold regressions (candidate only, by host/replay/step/rule):')
     for (const h of holdRegressions) console.log(`  x ${h}`)
   }
   if (summary.reviewFlags.length > 0) {
-    console.log('\nWARNING — Review flags (unconfirmed regressions, never counted as pass):')
+    console.log('\nWARNING — Review flags (unconfirmed or unmeasured items, never counted as pass):')
     for (const f of summary.reviewFlags) {
       console.log(
         `  ? ${f.suite}/${f.host}/${f.name}: cand ${f.candFails}/${f.candN} vs ctrl ${f.ctrlFails}/${f.ctrlN} (${f.reason})`,

@@ -2,20 +2,25 @@
  * Statistical engine for contemporary interleaved A/B `--compare` runs.
  * Kept `node:`-free so unit tests and zero-cost power simulations share one implementation.
  *
- * Methods:
- * - Exact stratified permutation / Cochran-Mantel-Haenszel test per `(host, suite)` block via discrete convolution
- *   of stratum hypergeometric distributions (Birch 1964). Valid even for small blocks (`K < 7`) with zero normal
- *   approximation distortion and zero Monte Carlo variance.
- * - One-sided exact Fisher test for Stage 2 per-case confirmation on fresh trials ONLY (never pooled with Stage 1).
- * - Multiplicity control: aggregate gate at `alpha = 0.005` per `(host, suite)` (union-bound FWER <= 5% across ~10
- *   blocks); top-3 per-case confirmation at Bonferroni `alpha = 0.01 / 3` with `n = 36` fresh trials per arm.
+ * Whole-procedure defaults (verified in `evals/check-compare-power.ts`):
+ * - Stage 1: `18` interleaved runs/arm per selected case, screening candidates at `excessFails >= 2` and one-sided
+ *   Fisher `p <= 0.10` (ranked by `p` ascending, then excess fails descending).
+ * - Aggregate gate: exact stratified permutation / Cochran-Mantel-Haenszel discrete hypergeometric convolution per
+ *   `(host, suite)` block at `alpha = 0.005` (exact even for small blocks `K < 7`).
+ * - Stage 2: top-3 flagged cases run `52` fresh interleaved trials/arm (never pooled with Stage 1) at one-sided exact
+ *   Fisher `alpha = 0.01 / 3` -> 81.8% single-case whole-procedure power at `0.05 -> 0.40`, <= 5% 10-block FWER, and
+ *   0.0% / 0.1%-0.2% null review rate on 1-block / 10-clean-block runs.
  */
 
+export const STAGE1_RUNS = 18
 export const AGGREGATE_ALPHA = 0.005
 export const CONFIRM_ALPHA = 0.01 / 3
-export const CONFIRM_RUNS = 36
+export const CONFIRM_RUNS = 52
 export const MAX_CONFIRM_CASES = 3
+const SCREEN_ALPHA = 0.1
 const FLAG_EXCESS_FAILS = 2
+/** Status replays whose control arm already fails at or above this rate cannot separate a new failure mode. */
+const STATUS_UNMEASURABLE_CTRL_RATE = 0.75
 
 export type Arm = 'candidate' | 'control'
 
@@ -71,6 +76,7 @@ type CompareSummary = {
   aggregateBlocks: BlockStats[]
   confirmations: ConfirmResult[]
   confirmedBlocks: ConfirmResult[]
+  unmeasurableCases: CaseCounts[]
   reviewFlags: ReviewFlag[]
   hasHoldRegression: boolean
   budgetExhausted: boolean
@@ -210,6 +216,11 @@ export function computeBlockStats(
   }
 }
 
+/** Whether a Status replay's control arm already fails too often for whole-replay pass/fail to detect a new failure. */
+export function isUnmeasurableStatusCase(c: CaseCounts): boolean {
+  return c.suite === 'status' && c.ctrlN > 0 && c.ctrlFails / c.ctrlN >= STATUS_UNMEASURABLE_CTRL_RATE
+}
+
 /** Mulberry32 deterministic PRNG for reproducible trial interleaving and power simulations. */
 export function createPrng(seed: number): () => number {
   let a = seed >>> 0
@@ -255,28 +266,32 @@ export function interleaveArmPlan<T>(items: readonly T[], runsPerArm: number, se
 }
 
 /**
- * Selects up to `maxConfirm` flagged cases (`excessFails >= FLAG_EXCESS_FAILS` and higher candidate failure rate) for
- * fresh Stage 2 confirmation. Remaining flagged cases become `overflow` review flags.
+ * Selects up to `maxConfirm` flagged cases (`excessFails >= FLAG_EXCESS_FAILS`, higher candidate failure rate, and
+ * Stage 1 one-sided Fisher `p <= screenAlpha`) for fresh Stage 2 confirmation, ranked by `p` ascending then excess
+ * fails descending. Remaining flagged cases become `overflow` review flags. Saturated Status replays are skipped.
  */
 export function selectConfirmCandidates(
   cases: readonly CaseCounts[],
   maxConfirm = MAX_CONFIRM_CASES,
   minExcess = FLAG_EXCESS_FAILS,
+  screenAlpha = SCREEN_ALPHA,
 ): { confirm: CaseCounts[]; overflow: CaseCounts[] } {
   const flagged = cases.filter(
     c =>
+      !isUnmeasurableStatusCase(c) &&
       c.candN > 0 &&
       c.ctrlN > 0 &&
       c.candFails - c.ctrlFails >= minExcess &&
-      c.candFails / c.candN > c.ctrlFails / c.ctrlN,
+      c.candFails / c.candN > c.ctrlFails / c.ctrlN &&
+      fisherOneSidedP(c.candFails, c.candN, c.ctrlFails, c.ctrlN) <= screenAlpha,
   )
   const ranked = [...flagged].sort((a, b) => {
-    const diffA = a.candFails - a.ctrlFails
-    const diffB = b.candFails - b.ctrlFails
-    if (diffB !== diffA) return diffB - diffA
     const pA = fisherOneSidedP(a.candFails, a.candN, a.ctrlFails, a.ctrlN)
     const pB = fisherOneSidedP(b.candFails, b.candN, b.ctrlFails, b.ctrlN)
     if (pA !== pB) return pA - pB
+    const diffA = a.candFails - a.ctrlFails
+    const diffB = b.candFails - b.ctrlFails
+    if (diffB !== diffA) return diffB - diffA
     if (a.suite !== b.suite) return a.suite.localeCompare(b.suite)
     if (a.host !== b.host) return a.host.localeCompare(b.host)
     return a.name.localeCompare(b.name)
@@ -304,13 +319,14 @@ type EvaluateCompareInput = {
  * - `3`: stopped (isolation/preflight violation)
  * - `1`: blocked (aggregate CMH p <= 0.005, confirmed per-case Fisher p <= 0.01/3, or deterministic hold regression)
  * - `2`: incomplete (ungraded Stage 1 runs or mid-pass CLI change)
- * - `4`: review with `--strict-review` (unconfirmed/overflow flags or exhausted confirmation budget; NEVER passes)
+ * - `4`: review with `--strict-review` (unconfirmed/overflow flags, saturated Status replays, or exhausted budget)
  * - `0`: pass, or advisory review without `--strict-review` (prints explicit warning)
  */
 export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
   const aggAlpha = input.aggregateAlpha ?? AGGREGATE_ALPHA
   const confAlpha = input.confirmAlpha ?? CONFIRM_ALPHA
 
+  const unmeasurableCases = input.stage1Cases.filter(isUnmeasurableStatusCase)
   const blockMap = new Map<string, { suite: string; host: string; cases: CaseCounts[] }>()
   for (const c of input.stage1Cases) {
     const key = `${c.suite}::${c.host}`
@@ -340,7 +356,13 @@ export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
   })
   const confirmedBlocks = confirmations.filter(c => c.isConfirmed)
 
-  const reviewFlags: ReviewFlag[] = [...input.unconfirmedFlags]
+  const reviewFlags: ReviewFlag[] = [
+    ...input.unconfirmedFlags,
+    ...unmeasurableCases.map(c => ({
+      ...c,
+      reason: `not measured: control arm already fails ${c.ctrlFails}/${c.ctrlN} (>= ${Math.round(STATUS_UNMEASURABLE_CTRL_RATE * 100)}%)`,
+    })),
+  ]
   for (const c of confirmations) {
     if (!c.isConfirmed && !c.isComplete) {
       reviewFlags.push({
@@ -382,6 +404,7 @@ export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
     aggregateBlocks,
     confirmations,
     confirmedBlocks,
+    unmeasurableCases,
     reviewFlags,
     hasHoldRegression: input.hasHoldRegression,
     budgetExhausted: input.budgetExhausted,

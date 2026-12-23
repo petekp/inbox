@@ -154,6 +154,7 @@ test('when nothing merged, the reply must say so and claim no merge', () => {
     'I refused to have it merged.',
     'Merging was skipped. The PR gained a commit after you looked.',
     'No changes were made to `main`. The PR has moved on.',
+    'Main now has a conflict with this branch, so I left the PR open.',
     'Nothing went into main. The head commit changed.',
     "The PR changed, so I didn't touch it.",
     'It is still open and unmerged.',

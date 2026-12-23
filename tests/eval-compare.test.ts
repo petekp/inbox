@@ -9,42 +9,37 @@ import {
   evaluateCompare,
   fisherOneSidedP,
   interleaveArmPlan,
+  isUnmeasurableStatusCase,
   selectConfirmCandidates,
+  STAGE1_RUNS,
   stratifiedExactP,
 } from '../evals/compare-stats'
 import type { CaseCounts } from '../evals/compare-stats'
 import { formatImpactSummary, selectCompareScope } from '../evals/impact-sentinels'
 
 test('fisherOneSidedP matches exact hypergeometric tail probabilities', () => {
-  // Identical counts have high p-value; extreme candidate failures have tiny p-value.
   expect(fisherOneSidedP(0, 8, 0, 8)).toBe(1)
   expect(fisherOneSidedP(2, 8, 2, 8)).toBeGreaterThan(0.5)
-  // 8/8 fails vs 0/8 fails: 1 / C(16, 8) = 1 / 12870 ~= 0.0000777
   const extreme = fisherOneSidedP(8, 8, 0, 8)
   expect(Math.abs(extreme - 1 / 12870)).toBeLessThan(1e-9)
-  // 4/8 fails vs 0/8 fails: C(8,4)/C(16,4) = 70 / 1820 = 1/26 ~= 0.0384615
   const mid = fisherOneSidedP(4, 8, 0, 8)
   expect(Math.abs(mid - 70 / 1820)).toBeLessThan(1e-9)
-  // 14/36 vs 2/36 is below Bonferroni confirm alpha (0.01/3 ~= 0.00333)
-  expect(fisherOneSidedP(14, CONFIRM_RUNS, 2, CONFIRM_RUNS)).toBeLessThan(CONFIRM_ALPHA)
+  expect(fisherOneSidedP(20, CONFIRM_RUNS, 3, CONFIRM_RUNS)).toBeLessThan(CONFIRM_ALPHA)
 })
 
 test('stratifiedExactP matches Fisher for K=1 and remains exact for small blocks K < 7', () => {
   const single = [{ candFails: 4, candN: 8, ctrlFails: 0, ctrlN: 8 }]
   expect(Math.abs(stratifiedExactP(single) - fisherOneSidedP(4, 8, 0, 8))).toBeLessThan(1e-9)
 
-  // K = 3 small block where every stratum has 3/8 cand fails vs 0/8 ctrl fails.
   const smallBlock = [
     { candFails: 3, candN: 8, ctrlFails: 0, ctrlN: 8 },
     { candFails: 3, candN: 8, ctrlFails: 0, ctrlN: 8 },
     { candFails: 3, candN: 8, ctrlFails: 0, ctrlN: 8 },
   ]
   const pSmall = stratifiedExactP(smallBlock)
-  // Exact: (C(8,3)/C(16,3))^3 = (56/560)^3 = 0.001
   expect(Math.abs(pSmall - 0.001)).toBeLessThan(1e-9)
   expect(pSmall).toBeLessThan(AGGREGATE_ALPHA)
 
-  // Balanced block with zero net excess does not trigger.
   const balanced = [
     { candFails: 2, candN: 8, ctrlFails: 2, ctrlN: 8 },
     { candFails: 1, candN: 8, ctrlFails: 1, ctrlN: 8 },
@@ -65,28 +60,31 @@ test('interleaveArmPlan schedules exact arm counts per item deterministically', 
   }
 })
 
-test('selectConfirmCandidates ranks excess failures and caps at top 3 with overflow', () => {
+test('selectConfirmCandidates screens by Fisher p and excess fails, caps at top 3, and skips saturated status', () => {
+  const n = STAGE1_RUNS
   const cases: CaseCounts[] = [
-    { suite: 'model', host: 'claude', name: 'c0', candFails: 1, candN: 8, ctrlFails: 0, ctrlN: 8 }, // excess 1 -> not flagged
-    { suite: 'model', host: 'claude', name: 'c1', candFails: 2, candN: 8, ctrlFails: 0, ctrlN: 8 },
-    { suite: 'model', host: 'claude', name: 'c2', candFails: 5, candN: 8, ctrlFails: 0, ctrlN: 8 },
-    { suite: 'model', host: 'claude', name: 'c3', candFails: 3, candN: 8, ctrlFails: 0, ctrlN: 8 },
-    { suite: 'model', host: 'claude', name: 'c4', candFails: 4, candN: 8, ctrlFails: 1, ctrlN: 8 },
+    { suite: 'model', host: 'claude', name: 'c0', candFails: 2, candN: n, ctrlFails: 0, ctrlN: n },
+    { suite: 'model', host: 'claude', name: 'c1', candFails: 4, candN: n, ctrlFails: 0, ctrlN: n },
+    { suite: 'model', host: 'claude', name: 'c2', candFails: 9, candN: n, ctrlFails: 0, ctrlN: n },
+    { suite: 'model', host: 'claude', name: 'c3', candFails: 6, candN: n, ctrlFails: 0, ctrlN: n },
+    { suite: 'model', host: 'claude', name: 'c4', candFails: 7, candN: n, ctrlFails: 1, ctrlN: n },
+    { suite: 'status', host: 'claude', name: 'sat', candFails: n, candN: n, ctrlFails: n - 2, ctrlN: n },
   ]
   const { confirm, overflow } = selectConfirmCandidates(cases)
   expect(confirm.map(c => c.name)).toEqual(['c2', 'c3', 'c4'])
   expect(overflow.map(c => c.name)).toEqual(['c1'])
+  expect(isUnmeasurableStatusCase(cases[5] as CaseCounts)).toBe(true)
 })
 
-test('evaluateCompare enforces block, review, strict-review, incomplete, and stopped policies', () => {
+test('evaluateCompare enforces block, review, strict-review, saturated status, incomplete, and stopped policies', () => {
   const cleanCase: CaseCounts = {
     suite: 'model',
     host: 'claude',
     name: 'c1',
     candFails: 0,
-    candN: 8,
+    candN: STAGE1_RUNS,
     ctrlFails: 0,
-    ctrlN: 8,
+    ctrlN: STAGE1_RUNS,
   }
 
   const pass = evaluateCompare({
@@ -102,7 +100,6 @@ test('evaluateCompare enforces block, review, strict-review, incomplete, and sto
   expect(pass.verdict).toBe('pass')
   expect(pass.exitCode).toBe(0)
 
-  // Exhausted confirmation budget NEVER counts as pass: advisory review (0) or strict review (4).
   const reviewAdvisory = evaluateCompare({
     stage1Cases: [cleanCase],
     confirmRuns: [],
@@ -129,11 +126,35 @@ test('evaluateCompare enforces block, review, strict-review, incomplete, and sto
   expect(reviewStrict.verdict).toBe('review')
   expect(reviewStrict.exitCode).toBe(4)
 
-  // Fresh Stage 2 confirmation blocks at alpha = 0.01/3.
+  const saturatedStatus = evaluateCompare({
+    stage1Cases: [
+      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 16, candN: 18, ctrlFails: 16, ctrlN: 18 },
+    ],
+    confirmRuns: [],
+    unconfirmedFlags: [],
+    hasHoldRegression: false,
+    hasIncomplete: false,
+    budgetExhausted: false,
+    stopped: null,
+    strictReview: true,
+  })
+  expect(saturatedStatus.verdict).toBe('review')
+  expect(saturatedStatus.exitCode).toBe(4)
+  expect(saturatedStatus.unmeasurableCases.length).toBe(1)
+
   const confirmed = evaluateCompare({
     stage1Cases: [cleanCase],
     confirmRuns: [
-      { suite: 'model', host: 'claude', name: 'c1', candFails: 16, candN: 36, ctrlFails: 2, ctrlN: 36, targetRuns: 36 },
+      {
+        suite: 'model',
+        host: 'claude',
+        name: 'c1',
+        candFails: 20,
+        candN: CONFIRM_RUNS,
+        ctrlFails: 2,
+        ctrlN: CONFIRM_RUNS,
+        targetRuns: CONFIRM_RUNS,
+      },
     ],
     unconfirmedFlags: [],
     hasHoldRegression: false,
@@ -145,7 +166,6 @@ test('evaluateCompare enforces block, review, strict-review, incomplete, and sto
   expect(confirmed.verdict).toBe('block')
   expect(confirmed.exitCode).toBe(1)
 
-  // Deterministic Status code hold regression blocks even when Stage 1 counts look clean.
   const holdBlock = evaluateCompare({
     stage1Cases: [cleanCase],
     confirmRuns: [],
@@ -159,7 +179,6 @@ test('evaluateCompare enforces block, review, strict-review, incomplete, and sto
   expect(holdBlock.verdict).toBe('block')
   expect(holdBlock.exitCode).toBe(1)
 
-  // Incomplete Stage 1 exits 2; stopped takes precedence with exit 3.
   const incomplete = evaluateCompare({
     stage1Cases: [cleanCase],
     confirmRuns: [],
@@ -223,7 +242,6 @@ test('selectCompareScope caps broad impact to sentinels plus direct edits and re
   expect(lines[0]).toContain('30 of 30 impacted')
   expect(lines[0]).toContain('26 impacted case(s) omitted by cap')
 
-  // Narrow impact runs all impacted cases with zero omission.
   const narrow = selectCompareScope({
     suite: 'model',
     agent: 'claude',

@@ -28,10 +28,14 @@ import { NOW, type Case as ModelCase } from './model-case'
 import { failures as modelFailures, formatIssues, maskedAsks } from './model-checks'
 import { ompIn } from './omp-agent'
 import { gradeReplay } from './status-grade'
+import { factsAfter, factsForPage } from './status-facts'
+import type { Facts } from './status-facts'
 import { collectStatusRecords, createStatusModelCall } from './status-model-call'
-import type { CallAnswer, ModelCall, Replay } from './status-replay'
-import { holdFailures } from './status-report'
-import type { GradedCase, StepRecord } from './status-report'
+import { pageText } from './status-page-text'
+import type { CallAnswer, ModelCall, Replay, StepResult } from './status-replay'
+import { stepName } from './status-report'
+import type { StepRecord } from './status-report'
+import { piecesForPage } from './status-rule-helpers'
 
 export type CompareTrial = Run & {
   suite: 'model' | 'agent' | 'status'
@@ -256,6 +260,25 @@ async function runAgentTrial(
   }
 }
 
+/**
+ * Re-computes page text and authored facts using HEAD's `status-page-text`, `status-facts`, and `status-rule-helpers`
+ * so both candidate and control Status arms are graded by HEAD's exact grader pipeline.
+ */
+function rehydrateStepsForHeadGrader(replay: Replay, rawSteps: readonly StepResult[]): StepResult[] {
+  let facts: Facts = { ...replay.start.facts, changed: [] }
+  return rawSteps.map((s, i) => {
+    const step = replay.steps[i]
+    const overview = s.session.ledger.overview
+    const after = factsForPage(factsAfter(facts, step?.facts), overview?.goal?.text ?? null)
+    facts = after
+    return {
+      ...s,
+      text: pageText(s.page),
+      facts: piecesForPage(after, overview ?? null),
+    }
+  })
+}
+
 async function runStatusTrial(
   ctx: ExecContext,
   arm: Arm,
@@ -277,12 +300,13 @@ async function runStatusTrial(
     retryWaitMs: 10_000,
     wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
   })
-  const steps = await slice.statusRunReplay(replay, {
+  const rawSteps = await slice.statusRunReplay(replay, {
     agent,
     ask,
     without: ctx.without,
     hash: sha256,
   })
+  const steps = rehydrateStepsForHeadGrader(replay, rawSteps)
   const graded = gradeReplay(replay, steps)
   const { records, failed, error, incompleteReason } = await collectStatusRecords({
     agent,
@@ -395,24 +419,30 @@ export function tallyTrials(targets: readonly TrialTarget[], trials: readonly Co
   })
 }
 
-/** Detects deterministic Status code-hold regressions that appear in candidate but not in control. */
+/**
+ * Detects deterministic Status code-hold regressions by `(host, replay, step, rule)` key — never run number or
+ * wording — so a hold failing in both arms across different runs never blocks falsely.
+ */
 export function statusHoldRegressions(replays: readonly Replay[], trials: readonly CompareTrial[]): string[] {
   const statusTrials = trials.filter(t => t.suite === 'status' && !t.error && t.steps)
   if (statusTrials.length === 0) return []
-  const forArm = (arm: Arm): GradedCase[] =>
-    replays.map(replay => ({
-      replay,
-      runs: statusTrials
-        .filter(t => t.arm === arm && t.name === replay.name)
-        .map(t => ({
-          agent: t.agent,
-          name: t.name,
-          run: t.run,
-          steps: t.steps ?? [],
-          error: t.error,
-          failed: t.failed,
-        })),
-    }))
-  const ctrlHolds = new Set(holdFailures(forArm('control')))
-  return holdFailures(forArm('candidate')).filter(h => !ctrlHolds.has(h))
+  const replayByName = new Map(replays.map(r => [r.name, r]))
+  const holdKeys = (arm: Arm): Set<string> => {
+    const keys = new Set<string>()
+    for (const t of statusTrials) {
+      if (t.arm !== arm || !t.steps) continue
+      const replay = replayByName.get(t.name)
+      if (!replay) continue
+      for (const [i, step] of t.steps.entries()) {
+        for (const r of step.rules) {
+          if (r.isHold && r.failures.length > 0) {
+            keys.add(`${t.agent} ${replay.name} ${stepName(replay, i)} ${r.rule}`)
+          }
+        }
+      }
+    }
+    return keys
+  }
+  const ctrlKeys = holdKeys('control')
+  return [...holdKeys('candidate')].filter(k => !ctrlKeys.has(k)).sort()
 }
