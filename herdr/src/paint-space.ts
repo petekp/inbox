@@ -22,23 +22,29 @@ import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
+import { AT_ONCE_SPRING } from './unseen-space'
 import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 import type { BlockSwapMotion } from './block-swap'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
 
-/** Springs later changes of an element's height. */
-const springHeight = <E extends Element>(el: E): E => el.spring('height', HEIGHT_SPRING)
+/** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
+const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>
+  el.spring('height', isAtOnce ? AT_ONCE_SPRING : HEIGHT_SPRING)
+
+/** Whether block `id`'s boxes shut at once (`UnseenSpace`). */
+const shutsAtOnce = (id: string, p: Paint): boolean => p.motion.get(id)?.box === 'shut' && p.unseen.isAtOnce(id)
 
 /** A box whose height spring is always declared, at `height`, or at its content's height when undefined. */
-export const springBox = (id: string, height: number | undefined): Element =>
+export const springBox = (id: string, height: number | undefined, isAtOnce = false): Element =>
   springHeight(
     v_flex()
       .id(id)
       .flex_none()
       .overflow_hidden()
       .when(height !== undefined, e => e.h(height ?? 0)),
+    isAtOnce,
   )
 
 /** Content that reports its size under `key`. */
@@ -157,7 +163,7 @@ function contentEl(
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken)
 
   return highlight
-    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p)))
+    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p)))
     .when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, e => e.relative())
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
@@ -219,7 +225,7 @@ function contentBoxHeight(
  */
 function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`
-  const box = springHeight(div().id(id).flex_none())
+  const box = springHeight(div().id(id).flex_none(), shutsAtOnce(s.block.id, p))
     .when(columns.length > 0, e => e.relative())
     .children(columns)
 
@@ -239,7 +245,7 @@ function emptyBoxEl(s: Space, height: number, p: Paint): Element {
     .id(`box ${m?.springId ?? b.id}`)
     .flex_none()
     .child(spaceEl(s, p, []))
-    .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height))
+    .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height, shutsAtOnce(b.id, p)))
 }
 
 /** Half of a banner's border: the most a banner's box may still hide as its new form starts to fade in. */
@@ -292,12 +298,13 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
   const spaces = spacesOf(blocks, isShut, heldForm)
   const drawn = spaces.map(s => s.block)
   const passing = passingOf(drawn, isShut)
+  p.unseen.close(new Set([...p.motion].flatMap(([id, m]) => (m.state === 'leaving' && m.box === 'shut' ? [id] : []))))
   const heights = drawn.map(b => fitHeight(b, p.motion.get(b.id), p))
   const aims = drawn.map((b, i) => {
     const m = p.motion.get(b.id)
     const height = heights[i]
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start)
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p))
   })
   p.reflow.settle(
     drawn.map((b, i) => {
@@ -349,6 +356,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
   const feeds = feedsOf(drawn, moves)
   const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
   const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
+  p.unseen.drew(items, parts)
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   return parts.map(part => {

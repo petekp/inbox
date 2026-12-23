@@ -46,6 +46,7 @@ import type { BoxAims } from './box-aims'
 import type { WrapsAt } from './inset-wraps'
 import type { ReflowHold } from './reflow-hold'
 import type { HeldFades } from './held-fades'
+import type { UnseenSpace } from './unseen-space'
 
 type Color = `#${string}`
 
@@ -367,6 +368,8 @@ export type Paint = {
   insets: WrapsAt
   /** Holds the lines where they are while the boxes they rewrap into open. */
   reflow: ReflowHold
+  /** The leaving blocks whose space closes at once, since it is outside the window. */
+  unseen: UnseenSpace
   /** The parts of the list this draw shows, or null for every block. */
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */

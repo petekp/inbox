@@ -2,6 +2,7 @@ import { mock } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import type { HEIGHT_SPRING } from '../../core/view/springs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
 import { keepRead } from '../src/entry-reads'
@@ -13,6 +14,7 @@ import { StandInScroll } from './scroll-stand-in'
 
 export { StandInScroll } from './scroll-stand-in'
 
+type SpringConfig = typeof HEIGHT_SPRING
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
 
@@ -46,7 +48,7 @@ export type Painted = {
     isCentered?: boolean
     isWrapping?: boolean
   }
-  springs: Set<string>
+  springs: Map<string, SpringConfig>
   transitions: Map<string, number>
   delays: Map<string, number>
   easeIns: Set<string>
@@ -221,7 +223,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     flow,
     text: null,
     style: {},
-    springs: new Set(),
+    springs: new Map(),
     transitions: new Map(),
     delays: new Map(),
     easeIns: new Set(),
@@ -277,7 +279,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'bg') node.style.isFilled = true
           if (key === 'justify_center') node.style.isCentered = true
           if (key === 'flex_wrap') node.style.isWrapping = true
-          if (key === 'spring') node.springs.add(String(first))
+          if (key === 'spring') node.springs.set(String(first), second as SpringConfig)
           if (key === 'transition') node.transitions.set(String(first), (second as { duration: number }).duration)
           if (key === 'transition') node.delays.set(String(first), (second as { delay?: number }).delay ?? 0)
           if (key === 'transition' && (second as { easing?: string }).easing === 'ease-in')

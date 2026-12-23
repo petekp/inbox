@@ -35,6 +35,7 @@ const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
 const { InsetWraps } = await import('../src/inset-wraps')
+const { UnseenSpace } = await import('../src/unseen-space')
 const { nextDrawAt } = await import('../src/wake')
 
 const PANE_WIDTH = 300
@@ -135,6 +136,8 @@ export class Frames {
   private slid = new Slides()
   private boxes = new BoxAims()
   private insets = new InsetWraps()
+  private unseen = new UnseenSpace()
+  window: { y: number; height: number } | null = null
   private sides = new SideJumps()
   private closedSeen = new Map<string, number>()
   private lastShown = new Map<string, number>()
@@ -229,6 +232,7 @@ export class Frames {
     const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming, isAnswer)
     this.linesAbove = heldAsDrawn(held, lastAbove, moved)
     this.tracks = moved.tracks
+    this.unseen.look(this.window)
     const paint = paintOf(
       moved.motion,
       this.heights,
@@ -239,6 +243,8 @@ export class Frames {
       this.held,
       this.boxes,
       this.insets,
+      false,
+      this.unseen,
     )
     const tree = columnOf(
       spacedEls(moved.blocks, paint, b => blockEl(b, paint)),

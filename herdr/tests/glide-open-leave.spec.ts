@@ -2,7 +2,9 @@ import './gpui-stand-in'
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import type { Block, RowBlock } from '../src/blocks'
 
-const { framesOf } = await import('./frames')
+const { Frames, framesOf } = await import('./frames')
+const { EDGE, END_SPACE } = await import('../src/paint-theme')
+const { LEAVE_FADE_MS } = await import('../../core/view/row-motion')
 const { FRAME_MS } = await import('../../core/view/springs')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
@@ -184,4 +186,67 @@ test('a block replaced by the person’s field holds no space for entering rows 
   const withEnter: Block[] = [...withField, { ...gone, id: `${gone.id}-new` }]
   const next = moveRows(withEnter, replaced.tracks, NOW + 2, false)
   expect(next.tracks.rows.get(`${gone.id}-new`)?.glide?.opensAt).toBe(NOW + 2 + NEXT_FRAME_MS)
+})
+
+const WINDOW = 200
+const FOLD_AT = 800
+const lineOf = (id: string): Block => ({ kind: 'line', id, text: id, under: null, buttons: [], feedback: null })
+const linesOf = (name: string, count: number) => Array.from({ length: count }, (_, i) => lineOf(`${name} ${i}`))
+const ABOVE = linesOf('above', 12)
+const FOLDING = linesOf('folding', 60)
+
+function foldInWindow(
+  below: Block[],
+  yOf: (last: number, topOf: (id: string) => number) => number,
+  reopensAt = Infinity,
+) {
+  const frames = new Frames(0)
+  const listAt = () => EDGE + (frames.listHeights.at(-1) ?? 0) + END_SPACE
+  const topOf = (id: string) => EDGE + (frames.shown.findLast(s => s.block === id)?.top ?? NaN)
+  const window = { y: 0, height: WINDOW }
+  const seen: { at: number; tops: Map<string, number> }[] = []
+  for (let at = 0; at < FOLD_AT + 1_500; at += FRAME_MS) {
+    const isFolded = at >= FOLD_AT && at < reopensAt
+    const isPress = [FOLD_AT, reopensAt].some(press => at >= press && at < press + FRAME_MS)
+    if (at < FOLD_AT) window.y = yOf(listAt() - WINDOW, topOf)
+    frames.window = window
+    const already = frames.shown.length
+    frames.draw([...ABOVE, ...(isFolded ? [] : FOLDING), ...below], 1_000_000 + at, isPress)
+    window.y = Math.max(0, Math.min(window.y, listAt() - WINDOW))
+    const inWindow = frames.shown.slice(already).flatMap(s => {
+      const top = EDGE + s.top - window.y
+      return s.opacity > 0.5 && s.share > 0 && top + s.height > EDGE && top < WINDOW - END_SPACE
+        ? [[s.block, top] as const]
+        : []
+    })
+    seen.push({ at: at - FOLD_AT, tops: new Map(inWindow) })
+  }
+
+  return seen
+}
+
+test('folding a section taller than the window shows the rows above it as soon as the section has faded, and pressing again brings it back', () => {
+  const HALF_FADED = LEAVE_FADE_MS / 2
+  const isEmptyLong = (seen: ReturnType<typeof foldInWindow>) =>
+    seen.filter(s => s.at > LEAVE_FADE_MS + 2 * FRAME_MS && s.tops.size === 0).map(s => s.at)
+  const fromEnd = foldInWindow([], last => last)
+  expect(fromEnd.find(s => s.at < HALF_FADED && s.at >= 0)?.tops.has('folding 59')).toBe(true)
+  expect(isEmptyLong(fromEnd)).toEqual([])
+  expect([...(fromEnd.at(-1)?.tops.keys() ?? [])]).toContain('above 11')
+
+  const reopened = foldInWindow([], last => last, FOLD_AT + 208)
+  expect(isEmptyLong(reopened)).toEqual([])
+  expect([...(reopened.at(-1)?.tops.keys() ?? [])]).toContain('folding 0')
+})
+
+test('folding a section whose rows above are in the window only slides those down, and leaves them still when rows below fill the window', () => {
+  const stepsOf = (seen: ReturnType<typeof foldInWindow>) => {
+    const tops = seen.filter(s => s.at >= 0).map(s => s.tops.get('above 11') ?? NaN)
+    return tops.slice(1).map((top, i) => top - (tops[i] ?? NaN))
+  }
+  const toLastAbove = (_: number, topOf: (id: string) => number) => topOf('above 11') - EDGE - 10
+  const alone = stepsOf(foldInWindow([], toLastAbove))
+  expect(alone.every(step => step >= 0 && step < WINDOW / 4)).toBe(true)
+  expect(alone.some(step => step > 0)).toBe(true)
+  expect(stepsOf(foldInWindow(linesOf('below', 30), toLastAbove)).filter(step => Math.abs(step) > 0.01)).toEqual([])
 })
