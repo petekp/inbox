@@ -24,19 +24,22 @@ type PageRows = {
   clock: RowClock
 }
 
-const shownCards = (page: SessionsPage): SessionCard[] => page.cards.filter(c => c.isOpen)
-
 const rowIdsIn = (lines: readonly SessionLine[]): string[] => lines.flatMap(l => l.asks.map(scopedAskId))
 
 /** The rows the page shows, in the order it draws them. */
-export const pageRowIds = (page: SessionsPage): string[] => rowIdsIn([...shownCards(page), ...page.sessions])
+export const pageRowIds = (page: SessionsPage): string[] =>
+  rowIdsIn(page.sessions.filter(s => s.kind === 'session' || s.isOpen))
 
 /** The page's rows in the same order, with the rows its folded cards hide. */
-export const everyPageRowId = (page: SessionsPage): string[] => rowIdsIn([...page.cards, ...page.sessions])
+export const everyPageRowId = (page: SessionsPage): string[] => rowIdsIn(page.sessions)
 
 /** The card each row is in, whether or not the card shows it. */
 export const cardKeysOf = (page: SessionsPage): ReadonlyMap<string, SessionKey> =>
-  new Map(page.cards.flatMap(c => c.asks.map((row): [string, SessionKey] => [scopedAskId(row), c.sessionKey])))
+  new Map(
+    page.sessions
+      .filter(s => s.kind === 'card')
+      .flatMap(c => c.asks.map((row): [string, SessionKey] => [scopedAskId(row), c.sessionKey])),
+  )
 
 function askBlock(row: ScopedAskRow, line: SessionLine, depth: number, tree: TreeStroke[], o: PageRows): Block {
   const entry = o.lookup(row.sessionKey)
@@ -168,17 +171,16 @@ export function withBlockedAgents(blocks: readonly Block[], agents: readonly Pag
   return [...blocks, heading, ...rows]
 }
 
-/** The coordinators' cards, then the other sessions, with a section's space between the two and above them. */
+/** The cards and the other sessions, with a section's space above them and wherever one kind follows the other. */
 export function sessionsPageBlocks(page: SessionsPage, o: PageRows, isFirst: boolean): Block[] {
-  const cards = page.cards.flatMap(card => cardBlocks(card, o))
-  const lines = page.sessions.flatMap(line => lineBlocks(line, o))
-  const isSpacedAbove = !isFirst && cards.length + lines.length > 0
-  const areBothShown = cards.length > 0 && lines.length > 0
+  return page.sessions.flatMap((session, i): Block[] => {
+    const above = page.sessions[i - 1]
+    const isSpacedAbove = above ? above.kind !== session.kind : !isFirst
+    const gap: Block = { kind: 'gap', id: `gap ${session.sessionKey}` }
 
-  return [
-    ...(isSpacedAbove ? [{ kind: 'gap' as const, id: 'gap sessions' }] : []),
-    ...cards,
-    ...(areBothShown ? [{ kind: 'gap' as const, id: 'gap other sessions' }] : []),
-    ...lines,
-  ]
+    return [
+      ...(isSpacedAbove ? [gap] : []),
+      ...(session.kind === 'card' ? cardBlocks(session, o) : lineBlocks(session, o)),
+    ]
+  })
 }

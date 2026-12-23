@@ -9,7 +9,7 @@ All's Status tab draws `sessionsPage` from `core/view/scoped-cards.ts`, as Herdr
 1. The notices for sessions it cannot read, as today.
 2. Stopped turns, open dialogs, and blocked helpers and coordinators, which no fold hides. A blocked helper is one line that opens the helper's page, or the page of the session that started it.
 3. A card for each coordinator. A coordinator that another one runs has its own card after it, one step in, joined by the connector.
-4. The other sessions, one line and one sentence each, with what waits on each under it.
+4. The other sessions, one line and one sentence each, with what waits on each under it. Those with something waiting come above the coordinators with nothing waiting.
 5. The Quiet fold.
 
 A card's header has a tile with the fold arrow, the name, the machine's name when it is another machine, a parent it cannot reach, one sentence, the counts of questions and tasks, and Open page. It has a fill while something in the card waits, and an outline when nothing does. A card opens by itself only when it receives a row with an open reply. Its rows open in place on Status, as asks do there today.

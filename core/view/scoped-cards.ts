@@ -35,6 +35,7 @@ export type SessionLine = {
  * the sessions under it, down to the next coordinator, which has its own card. So each ask is in one card only.
  */
 export type SessionCard = SessionLine & {
+  kind: 'card'
   /** How many coordinators run this one, one above the other. */
   depth: number
   /** Whether this is the last card among its siblings. Null for a card at the top. */
@@ -48,6 +49,9 @@ export type SessionCard = SessionLine & {
   isClear: boolean
   isOpen: boolean
 }
+
+/** A session that is no coordinator and that none runs, as All draws it. */
+export type OtherSession = SessionLine & { kind: 'session' }
 
 /**
  * A helper, or a coordinator, that waits on the person's answer or approval in its own terminal. All draws it above every
@@ -72,10 +76,12 @@ export type ShownOrder = readonly string[]
 
 export type SessionsPage = {
   blockedAgents: BlockedAgent[]
-  /** Every coordinator, each followed by the coordinators it runs. */
-  cards: SessionCard[]
-  /** The sessions that are no coordinator and that none runs. */
-  sessions: SessionLine[]
+  /**
+   * A card for every coordinator, each followed by those of the coordinators it runs, and a line for every other session
+   * with open work. Coordinators with something waiting come first, then other sessions with something waiting, then the
+   * coordinators with nothing waiting, then the rest.
+   */
+  sessions: (SessionCard | OtherSession)[]
   /** The sessions with no open work, which All folds away. */
   quiet: ScopedStatusNode[]
   /** The folds to keep once a draw shows this page. */
@@ -221,9 +227,11 @@ export function sessionsPage(
   const holders = new Set(blockedAgents.map(a => a.opens))
   const isWaiting = (nodes: readonly ScopedStatusNode[]) =>
     nodes.some(n => n.asks.length > 0 || holders.has(n.sessionKey))
-  /** Sessions with something waiting on them or under them first, then by name. */
-  const byNeed = (a: ScopedStatusNode, b: ScopedStatusNode) =>
-    Number(isWaiting(everyUnder(b))) - Number(isWaiting(everyUnder(a))) || byName(a, b)
+  const groups = new Map(
+    [...nodes.values()].map(n => [n, (isWaiting(everyUnder(n)) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]),
+  )
+  const groupOf = (n: ScopedStatusNode) => groups.get(n) ?? groups.size
+  const byNeed = (a: ScopedStatusNode, b: ScopedStatusNode) => groupOf(a) - groupOf(b) || byName(a, b)
   const ordered = (nodes: readonly ScopedStatusNode[]) => inShownOrder([...nodes].sort(byNeed), n => n.sessionKey)
   const lineOf = (node: ScopedStatusNode, held: readonly ScopedStatusNode[]): SessionLine => {
     const asks = held.flatMap(n => n.asks).filter(isCardAsk)
@@ -248,6 +256,7 @@ export function sessionsPage(
       const isRowShown = line.asks.some(r => wasShown(scopedAskId(r)))
       const isReplyOpen = line.asks.some(r => scopedAskId(r) === replyingTo)
       const card: SessionCard = {
+        kind: 'card',
         ...line,
         depth,
         branch: depth === 0 ? null : hasMore ? 'mid' : 'last',
@@ -260,24 +269,23 @@ export function sessionsPage(
       return [card, ...cardsOf(nested, depth === 0 ? [] : [...ancestorHasMore, hasMore], depth + 1)]
     })
 
-  const [coordinators, others] = [true, false].map(is => view.status.nodes.filter(n => isCoordinator(n) === is))
-  const { active, quiet } = partitionStatusNodes(others ?? [])
-  const unopened = cardsOf(coordinators ?? [], [], 0)
+  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !isCoordinator(n)))
+  const unopened = ordered([...view.status.nodes.filter(isCoordinator), ...active]).flatMap(
+    (n): SessionsPage['sessions'] =>
+      isCoordinator(n) ? cardsOf([n], [], 0) : [{ kind: 'session', ...lineOf(n, everyUnder(n)) }],
+  )
   const isEveryRead = view.unreadSessions === 0
   const opensFirst = isEveryRead && order.length === 0
-  const firstWithRows = opensFirst ? unopened.find(c => c.asks.length > 0) : undefined
-  const cards = unopened.map(c => (c === firstWithRows && !folds.has(c.sessionKey) ? { ...c, isOpen: true } : c))
-  const sessions = ordered(active).map(n => lineOf(n, everyUnder(n)))
-  const shownIn = (l: SessionLine, isOpen: boolean) => [l.sessionKey, ...(isOpen ? l.asks.map(scopedAskId) : [])]
+  const firstWithRows = opensFirst ? unopened.find(s => s.kind === 'card' && s.asks.length > 0) : undefined
+  const sessions = unopened.map(s => (s === firstWithRows && !folds.has(s.sessionKey) ? { ...s, isOpen: true } : s))
+  const cards = sessions.filter(s => s.kind === 'card')
   const shown = [
     ...blockedAgents.map(a => a.id),
-    ...cards.flatMap(c => shownIn(c, c.isOpen)),
-    ...sessions.flatMap(s => shownIn(s, true)),
+    ...sessions.flatMap(s => [s.sessionKey, ...(s.kind === 'session' || s.isOpen ? s.asks.map(scopedAskId) : [])]),
   ]
 
   return {
     blockedAgents,
-    cards,
     sessions,
     quiet,
     folds: isKept ? new Map([...folds, ...cards.map((c): [SessionKey, boolean] => [c.sessionKey, c.isOpen])]) : folds,

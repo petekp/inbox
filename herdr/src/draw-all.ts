@@ -51,7 +51,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
 
   const page = sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing)
   const { quiet } = page
-  const hasSessions = page.cards.length + page.sessions.length > 0
+  const hasSessions = page.sessions.length > 0
   /** The asks above every session, which no card lists. */
   const topAsks = view.asks.filter(ask => !isCardAsk(ask))
 
