@@ -10,9 +10,10 @@ import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-
 import type { Button } from './blocks'
 import type { CollapseSaves } from './collapse'
 import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove } from './controller'
-import type { CachedSession } from './herdr-provider'
+import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, type LookContext, type PressPane } from './look-presses'
 import type { PressQueue } from './press-queue'
+import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
 import { ViewCache } from './view-cache'
 import type { HomeKey } from './session-homes'
@@ -136,16 +137,15 @@ export class SessionPage {
     this.isReturn = isBack
     if (this.entry === null) return
     const now = Date.now()
-    const { shown } = this.entry
     const { read } = this.entry.held
     const isHeard = this.isOpened && read === this.read
     if (read?.is === 'read' && !isHeard) {
       const ui = this.isOpened ? this.ui : this.openedUi()
       const { queue, machine } = this
-      const isViewBuilt = shown !== null && shown.read === read && shown.presses === queue.shown
-      if (isViewBuilt && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, shown.view, now)) {
+      const view = builtView(this.entry, read, queue.shown)
+      if (view !== null && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, view, now)) {
         this.ui = ui
-        this.hear(read, cx, shown.view)
+        this.hear(read, cx, view)
       } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
     } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
     else this.read = read

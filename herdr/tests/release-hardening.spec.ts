@@ -126,7 +126,7 @@ test('a check after a torn read on another machine reads the file again', async 
 
   const first = (await place.read('s1', NO_WAIT)) as HeldRead
   expect(first).toEqual({ is: 'torn' })
-  expect(await place.read('s1', NO_WAIT, first)).toEqual({ is: 'torn' })
+  expect(await place.read('s1', NO_WAIT, () => first)).toEqual({ is: 'torn' })
 })
 
 test('a check after a read that found no file on another machine reads it again', async () => {
@@ -158,7 +158,7 @@ test('a check after a read that found no file on another machine reads it again'
 
   const missingAfterSumRead = (await missingAfterSum.read('s4', NO_WAIT)) as HeldRead
   expect(missingAfterSumRead).toEqual({ is: 'missing' })
-  expect(await missingAfterSum.read('s4', NO_WAIT, missingAfterSumRead)).toEqual({ is: 'missing' })
+  expect(await missingAfterSum.read('s4', NO_WAIT, () => missingAfterSumRead)).toEqual({ is: 'missing' })
   expect(readsWithSum).toBe(2)
 
   let readsWithoutSum = 0
@@ -180,6 +180,6 @@ test('a check after a read that found no file on another machine reads it again'
 
   const missingWithoutSumRead = (await missingWithoutSum.read('s4', NO_WAIT)) as HeldRead
   expect(missingWithoutSumRead).toEqual({ is: 'missing' })
-  expect(await missingWithoutSum.read('s4', NO_WAIT, missingWithoutSumRead)).toEqual({ is: 'missing' })
+  expect(await missingWithoutSum.read('s4', NO_WAIT, () => missingWithoutSumRead)).toEqual({ is: 'missing' })
   expect(readsWithoutSum).toBe(2)
 })

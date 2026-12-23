@@ -5,7 +5,8 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { HEIGHT_SPRING } from '../../core/view/springs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
-import { keepRead } from '../src/entry-reads'
+import { hearStored } from '../src/entry-reads'
+import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
@@ -445,6 +446,7 @@ export async function openPanel(built?: InboxClass) {
     agentTitle: null,
     isReadHeld: false,
   })
+  Inbox.store = new SessionStore()
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)
@@ -504,7 +506,8 @@ export async function openPanel(built?: InboxClass) {
     const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
     const read = entry?.held.read
     if (!entry || read?.is !== 'read') throw new Error('no session read')
-    return keepRead(entry, { ...read, session, published: session, ...also }, cx, panel.readHooks(cx as never))
+    entry.stored.take({ ...read, session, published: session, ...also }, Date.now())
+    return hearStored(entry, cx, panel.readHooks(cx as never))
   }
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
