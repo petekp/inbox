@@ -3194,11 +3194,15 @@ function quotedAsk(item) {
   return `"${item.ask}"${item.options.length > 0 ? `
 Options: ${item.options.join(" / ")}` : ""}`;
 }
-var messages = {
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
 ${quotedAsk(item)}
 
-My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
+My question about it: ${answer}`;
+}
+var messages = {
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -3210,7 +3214,7 @@ ${quotedAsk(item)}`,
 \`\`\`
 ${command}
 \`\`\``,
-  taskReply: (item, words) => `Re the task you left for me, "${item.ask}": ${words}`,
+  taskReply: (item, words) => isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join(`
 `)}`,
@@ -5958,7 +5962,7 @@ function systemText(host) {
 Input:
 - <open>: items still waiting on the person, as id | kind | label | ask | options | rec | design
 - <findings>: findings the agent recorded for the person to review later, outside the current task, each with an id
-- <decided>: items and findings the person already settled, and how. Never add one of these again as NEW, even when the reply asks it again in other words.
+- <decided>: items and findings the person already settled, and how. Never add one of these again as NEW when the reply asks the same thing in other words or gives a new reason for it. A question that asks about a different problem, or adds a wider scope or target the settled ask did not name, is new.
 - <person>: what the person just sent, and the commands they ran themselves: "$ cmd" for a shell command, with its output, and "/name" for a slash command
 - <activity>: what the agent did this turn (files edited, commands, URLs)
 - <reply>: what the agent said this turn, in order
@@ -11084,9 +11088,15 @@ function recordClose(host, ledger, input, now, presses) {
     return unchanged(ledger, "Not closed: your record updated this question, and it stays open for the user.");
   const item = ledger.items.find((i) => i.id === id);
   const lateAsk = item || answer === "" ? null : agentClosedAsk(ledger, id);
-  const isAskedBack = (item ?? lateAsk) != null && answer !== "" && isQuestionBack(answer);
-  if (isAskedBack)
-    return unchanged(ledger, lateAsk ? "Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide." : "Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.");
+  const askedBackItem = item ?? lateAsk;
+  const isAskedBack = askedBackItem != null && answer !== "" && isQuestionBack(answer);
+  if (isAskedBack) {
+    const isTask = askedBackItem.kind === "task";
+    const askedBack = isTask ? "asked a question back about this task" : "asked a question back";
+    const outcome = lateAsk ? "it keeps your earlier reason" : "it stays open";
+    const next = isTask ? "close the task once they do it" : "close it when they decide";
+    return unchanged(ledger, `Not closed: the user ${askedBack}, so ${outcome}. Answer them in your reply, and ${next}.`);
+  }
   const asked = [(item ?? lateAsk)?.ask ?? "", ...(item ?? lateAsk?.item)?.options ?? []].join(" ");
   const isDecisionToKeepOpen = answer !== "" && ABOUT_OPEN_OR_CLOSE.test(asked);
   if (!isDecisionToKeepOpen && STAYS_OPEN.test(answer || reason))

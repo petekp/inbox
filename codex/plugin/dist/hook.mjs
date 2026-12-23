@@ -1057,15 +1057,19 @@ function quotedAsk(item) {
   return `"${item.ask}"${item.options.length > 0 ? `
 Options: ${item.options.join(" / ")}` : ""}`;
 }
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
+${quotedAsk(item)}
+
+My question about it: ${answer}`;
+}
 var messages = {
   /**
    * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
    * The person's text comes last, so line breaks in it cannot run into the quoted ask.
    */
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
-${quotedAsk(item)}
-
-My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -1077,7 +1081,7 @@ ${quotedAsk(item)}`,
 \`\`\`
 ${command}
 \`\`\``,
-  taskReply: (item, words3) => `Re the task you left for me, "${item.ask}": ${words3}`,
+  taskReply: (item, words3) => isQuestionBack(words3) ? questionBackMessage(item, words3) : `Re the task you left for me, "${item.ask}": ${words3}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
