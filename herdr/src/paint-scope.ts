@@ -1,6 +1,6 @@
 import type { HereIo } from './run-here'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { v_flex, type TextareaState } from 'gpui-base'
+import { v_flex } from 'gpui-base'
 import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
@@ -18,6 +18,7 @@ import type { ListPlace } from './list-places'
 import { moveRows } from './motion'
 import { ownTabCells, withGroupTab } from './page-tabs'
 import { barEl, otherTerminalEl } from './paint-bar'
+import type { OpenField } from './paint-field'
 import { listPageEls, messagePageEls, rootScreenEl, type PageTop } from './paint-screen'
 import { leavingPaint, pagesEl, type LeavingViews } from './paint-slide'
 import type { ListScroll } from './paint-list'
@@ -46,7 +47,7 @@ type InboxRenderHost = {
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  input: { rowId: string; state: TextareaState; hasKeys: boolean } | null
+  input: OpenField | null
   drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
@@ -235,6 +236,7 @@ export function renderInboxView(
     host.look.status = status
     if (scoped) list?.drew(scoped)
     host.turned(cx)
+    host.leaving.drew(cx, next.slide)
     if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null)
     const wakes = [wakeAt, slideNextAt(next.slide, now)].filter(at => at !== null)
     host.redraw.ends(wakes.length === 0 ? null : Math.min(...wakes) - now, cx)
@@ -255,7 +257,7 @@ export function renderInboxView(
     )
     const { message: shownMessage } = screen
     next.drawAgain = () => {
-      const still = leavingPaint(paint, next)
+      const still = leavingPaint(paint, next, null)
       const again = copied(next.message).draw(shownMessage, still, () => true)
       return v_flex()
         .size_full()
@@ -367,8 +369,9 @@ export function renderInboxView(
     }),
     (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
   )
+  const { input: field } = host
   next.drawAgain = () => {
-    const still = leavingPaint(paint, next)
+    const still = leavingPaint(paint, next, field)
     const near = copied(next.near)
     const partsOf: Paint['partsOf'] = items =>
       near.partsOf(items, viewNow(), moved.tracks, still.now, { isFirst: true, isLastTry: false })

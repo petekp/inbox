@@ -3,8 +3,21 @@ import { beforeEach, expect, test } from 'bun:test'
 
 import { ReducedMotion } from '../src/reduced-motion'
 import { SLIDE_MS } from '../src/slide'
-import { LEAD, SAME_ID, WORKER, type Panel, goTo, later, nameOn, openedOn, startedAfresh } from './agents'
-import { allOf } from './gpui-stand-in'
+import {
+  LEAD,
+  SAME_ID,
+  WORKER,
+  type Panel,
+  buttonOf,
+  found,
+  goTo,
+  later,
+  nameOn,
+  openedOn,
+  pageRow,
+  startedAfresh,
+} from './agents'
+import { allOf, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 const WIDTH = 400
@@ -37,10 +50,14 @@ const pressOnTop = (panel: Panel, root: Painted, id: string) => {
   panel.click(target)
 }
 
-async function measuredOn(at: typeof LEAD): Promise<Panel> {
-  const panel = await openedOn(at)
+function measure(panel: Panel) {
   panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 2_000 : 8 }))
   drawAfter(panel, SLIDE_MS * 2)
+}
+
+async function measuredOn(at: typeof LEAD): Promise<Panel> {
+  const panel = await openedOn(at)
+  measure(panel)
   return panel
 }
 
@@ -109,6 +126,80 @@ test('a page opened while another slides out comes in over it, and the other sti
   expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([[SAME_ID.address, 0]])
 })
 
+const pageOf = (root: Painted, name: string): Painted => {
+  const { box } = pagesOn(root).find(({ title }) => title === name) ?? {}
+  if (box == null) throw new Error(`${name} is not on the pane`)
+  return found(root, box)
+}
+
+const listOf = (page: Painted) => {
+  const { scroll } = found(page, 'inbox-list')
+  if (scroll === null) throw new Error('the list takes no scroll')
+  return scroll
+}
+
+const reopened: Record<string, { title: string; open: (panel: Panel) => void }> = {
+  'a session': { title: WORKER.address, open: panel => panel.click(nameOn(panel.paint(), WORKER)) },
+  Help: { title: 'Help', open: panel => panel.click(found(pageOf(panel.paint(), LEAD.address), 'help')) },
+}
+
+for (const [what, { title, open }] of Object.entries(reopened)) {
+  test(`${what} opened again while it slides out stays scrolled, and one opened after it left starts at its top`, async () => {
+    const panel = await measuredOn(LEAD)
+    open(panel)
+    panel.paint()
+    listOf(pageOf(drawAfter(panel, SLIDE_MS * 2), title)).y = 500
+    pressOnTop(panel, panel.paint(), 'back')
+    panel.paint()
+    drawAfter(panel, FRAME_MS)
+    open(panel)
+    expect(listOf(pageOf(panel.paint(), title)).y).toBe(500)
+    drawAfter(panel, SLIDE_MS * 2)
+    pressOnTop(panel, panel.paint(), 'back')
+    panel.paint()
+    drawAfter(panel, FRAME_MS)
+    drawAfter(panel, SLIDE_MS * 2)
+    open(panel)
+    expect(listOf(pageOf(panel.paint(), title)).y).toBe(0)
+  })
+}
+
+test('a page leaves with the reply typed on it, and still has the draft when it comes back', async () => {
+  const panel = await openedOn(WORKER)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
+  const { input } = panel.panel
+  if (input === null) throw new Error('no reply is open')
+  panel.paint()
+  typeIn(input.state, 'Ship on Friday')
+  measure(panel)
+  pressOnTop(panel, panel.paint(), 'back')
+  const isDrawnOn = (root: Painted) => allOf(pageOf(root, WORKER.address)).some(n => n.text === 'Ship on Friday')
+  expect([panel.paint(), drawAfter(panel, FRAME_MS)].map(isDrawnOn)).toEqual([true, true])
+  await panel.settle()
+  drawAfter(panel, SLIDE_MS * 2)
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.paint()
+  drawAfter(panel, SLIDE_MS * 2)
+  await panel.settle()
+  panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
+  expect(panel.panel.input?.state.value()).toBe('Ship on Friday')
+})
+
+test('a press on a page that leaves reaches none of its buttons', async () => {
+  const panel = await measuredOn(LEAD)
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.paint()
+  const root = drawAfter(panel, FRAME_MS)
+  const isPressStopped = (name: string) => {
+    const cx = { isStopped: false, stop_propagation: () => void (cx.isStopped = true) }
+    pageOf(root, name)
+      .kids.at(-1)
+      ?.mouseDown?.({}, cx as never)
+    return cx.isStopped
+  }
+  expect([LEAD.address, WORKER.address].map(isPressStopped)).toEqual([true, false])
+})
+
 test('a slide draws only the rows in view, and the rest once it ends', async () => {
   const panel = await measuredOn(LEAD)
   const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
@@ -149,10 +240,11 @@ for (const [when, move] of Object.entries(swaps)) {
   })
 }
 
-test("macOS's reduced motion setting is read at the start and when Herdr's window gets focus back", async () => {
+test("macOS's reduced motion setting is read at the start and when Herdr's window gets focus back, and a failed read keeps it", async () => {
   const answers = [
     { code: 1, stdout: '', stderr: 'does not exist' },
     { code: 0, stdout: '1\n', stderr: '' },
+    { code: 127, stdout: '', stderr: 'timed out' },
     { code: 0, stdout: '0\n', stderr: '' },
   ]
   let reads = 0
@@ -162,7 +254,7 @@ test("macOS's reduced motion setting is read at the start and when Herdr's windo
     return answer
   })
   const seen: [number, boolean][] = []
-  for (const isActive of [true, true, false, false, true, true, false, true]) {
+  for (const isActive of [true, true, false, false, true, true, false, true, false, true]) {
     const work: Promise<unknown>[] = []
     motion.check(isActive, { spawn: (run: (cx: null) => Promise<unknown>) => work.push(run(null)) } as never)
     await Promise.all(work)
@@ -176,6 +268,8 @@ test("macOS's reduced motion setting is read at the start and when Herdr's windo
     [2, true],
     [2, true],
     [2, true],
-    [3, false],
+    [3, true],
+    [3, true],
+    [4, false],
   ])
 })

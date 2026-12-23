@@ -2,6 +2,7 @@ import { View, div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import { copied, type DrawMemory } from './draw-memory'
+import type { OpenField } from './paint-field'
 import type { Paint, Theme } from './paint-theme'
 import { SLIDE_MS, leftOf, type Slide, type SlidingPage } from './slide'
 
@@ -34,23 +35,37 @@ export type LeavingView = Entity
 /** The part of a context that makes a view. Herdr's types write `new` in a form TypeScript reads as a constructor. */
 type ViewMaker = { new: (view: typeof LeavingPage, props: { draw: DrawAgain }) => LeavingView }
 
+/** The part of a context that runs a task after the draw. gpui-kit releases a view from an event or a task. */
+type AfterDraw = { timer: { after(ms: number, fn: () => void): unknown } }
+
 /** Makes the view of each page a move leaves, and releases it once its page is gone from the pane. */
 export class LeavingViews {
   private made: LeavingView[] = []
   /** Draws the page the last move left, or null when that page goes at once. */
   last: LeavingView | null = null
 
-  /** Takes the page on screen, which `draw` draws again. `shown` is what the last finished draw showed. */
-  leave(cx: object, draw: DrawAgain | null, shown: Slide<LeavingView>): void {
-    const isShown = (view: LeavingView) => shown.some(page => page.view === view)
-    for (const view of this.made) if (!isShown(view)) view.release()
+  /** Takes the page on screen, which `draw` draws again. */
+  leave(cx: object, draw: DrawAgain | null): void {
     this.last = draw === null ? null : (cx as ViewMaker).new(LeavingPage, { draw })
-    this.made = [...this.made.filter(isShown), ...(this.last === null ? [] : [this.last])]
+    if (this.last !== null) this.made.push(this.last)
+  }
+
+  /** Lets go of the views that `shown`, what a finished draw shows, has no page for. */
+  drew(cx: AfterDraw, shown: Slide<LeavingView>): void {
+    const isShown = (view: LeavingView) => shown.some(page => page.view === view)
+    const gone = this.made.filter(view => !isShown(view))
+    if (gone.length === 0) return
+    this.made = this.made.filter(isShown)
+    this.last = null
+    cx.timer.after(0, () => gone.forEach(view => view.release()))
   }
 }
 
-/** `paint` for a page that leaves. It changes only copies of what the last draw left, reports no sizes and has no field. */
-export const leavingPaint = (paint: Paint, drawn: DrawMemory): Paint => ({
+/**
+ * `paint` for a page that leaves. It changes only copies of what the last draw left and reports no sizes. `field` is
+ * the text field open on the page, whose text it draws still, since the field closes or goes on without the page.
+ */
+export const leavingPaint = (paint: Paint, drawn: DrawMemory, field: OpenField | null): Paint => ({
   ...paint,
   now: Date.now(),
   heights: copied(drawn.heights),
@@ -59,7 +74,7 @@ export const leavingPaint = (paint: Paint, drawn: DrawMemory): Paint => ({
   insets: copied(drawn.insets),
   reflow: copied(drawn.reflow),
   sizeReport: () => () => {},
-  input: () => null,
+  input: rowId => (field?.rowId === rowId ? field.still() : null),
 })
 
 const stop = (_event: unknown, cx: Context): void => cx.stop_propagation()

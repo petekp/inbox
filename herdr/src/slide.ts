@@ -46,6 +46,10 @@ const setOff = <View>(page: SlidingPage<View>, now: number): SlidingPage<View> =
 const hasLeft = <View>({ view, startedAt }: SlidingPage<View>, now: number): boolean =>
   view !== null && startedAt !== null && now >= endOf(startedAt)
 
+/** Whether the page named `place` is still on its way out at `now`, so a move to it turns it round. */
+export const isLeaving = <View>(slide: Slide<View>, place: string, now: number): boolean =>
+  slide.some(page => page.view !== null && page.place === place && !hasLeft(page, now))
+
 /** The pages the draw at `now` shows, after `move` when it shows another page than the last draw. */
 export function slideAt<View>(last: Slide<View>, move: PageMove<View> | null, now: number): Slide<View> {
   const pages = last.filter(page => !hasLeft(page, now))

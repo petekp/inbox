@@ -23,6 +23,7 @@ export type Painted = {
   hasHover: boolean
   click: Handler | null
   keyDown: Handler | null
+  mouseDown: Handler | null
   /** What a pointer moving or a wheel scrolling over the node runs. */
   pointer: Handler | null
   wheel: Handler | null
@@ -237,6 +238,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     hasHover: false,
     click: null,
     keyDown: null,
+    mouseDown: null,
     pointer: null,
     wheel: null,
     windowPointer: null,
@@ -283,6 +285,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'hover') node.hasHover = true
           if (key === 'on_click') node.click = first as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler
+          if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
           if (key === 'on_window_mouse_move') node.windowPointer = first as Handler

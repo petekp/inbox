@@ -38,6 +38,7 @@ import type { TextareaState } from 'gpui-base'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
+import type { StillText } from './paint-field'
 import type { ListItem, ListPart } from './near-view'
 import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
@@ -346,7 +347,8 @@ export type Paint = {
   tab: ShownTab
   /** The time left each timed button draws, by its id. */
   timeLeft: ReadonlyMap<string, TimeLeft>
-  input: (rowId: string) => TextareaState | null
+  /** The text field open on a row, or what it held on a page that leaves, or null. */
+  input: (rowId: string) => TextareaState | StillText | null
   /** Whether the pane is under `NARROW_PANE` wide. */
   isNarrow: boolean
   /** The list's height inside its padding, from its last measure, which an empty tab's block fills. Null until measured. */

@@ -7,11 +7,14 @@ import type { Field } from './blocks'
 import { buttonEvents } from './controller'
 import { isEnterEdit } from './enter-edit'
 import type { FieldOpening } from './field-wait'
-import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
-import type { Paint } from './paint-theme'
+import { BOX_RADIUS, BUTTON_H, INSET, LINE_HEIGHT, SMALL_GAP } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
+
+/** What a text field held, drawn on a page that leaves: the text typed, or the placeholder of an empty one. */
+export type StillText = { text: string; isHint: boolean }
 
 /** The open text field: its row, and the page or list the row is on, since sessions share row ids. */
 export type OpenField = {
@@ -24,6 +27,8 @@ export type OpenField = {
   isShown: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
+  /** What the field holds, also once its state is released. */
+  still: () => StillText
 }
 
 type FieldOf = {
@@ -40,18 +45,20 @@ export function openField(
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
+  const placeholder = (list ? list.typingHint : hint) ?? ''
   const state = TextareaState.new({
-    placeholder: (list ? list.typingHint : hint) ?? '',
+    placeholder,
     value: list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? ''),
   })
   state.set_auto_grow(1, REPLY_FIELD_LINES)
   const terminal = focusedTerminal()
-  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal }
   const edited = (value: string, cx: Context) => {
     if (list) list.editDraft(rowId, value, cx)
     else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
   }
   let text = state.value()
+  const still = () => (text === '' ? { text: placeholder, isHint: true } : { text, isHint: false })
+  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, still }
   let before = text
   state.on('change', (_e, cx) => {
     before = text
@@ -78,6 +85,20 @@ export function openField(
 
   return field
 }
+
+/** The space gpui's text field keeps free at the end of its lines, as measured in the Herdr app. */
+const LINE_END = 10
+
+/** Text as the field that held it drew it: wrapped alike, and showing its last lines once it is too long. */
+const stillEl = ({ text, isHint }: StillText, t: Theme): Element =>
+  v_flex()
+    .w_full()
+    .max_h(REPLY_FIELD_LINES * LINE_HEIGHT)
+    .pr(LINE_END)
+    .justify_end()
+    .overflow_hidden()
+    .when(isHint, e => e.text_color(t.muted))
+    .child(div().flex_none().w_full().child(text))
 
 export function controlsOpening(
   key: string,
@@ -114,12 +135,12 @@ export function fieldEl(
   place = f.rowId,
 ): Element {
   const { t } = p
-  const state = p.input(f.rowId)
+  const typed = p.input(f.rowId)
   const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false }
   const fieldKey = `text field ${place}`
   const faded = (e: Element) =>
     opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p)
-  const input = state
+  const input = typed
     ? [
         faded(div())
           .min_h(BUTTON_H)
@@ -128,7 +149,7 @@ export function fieldEl(
           .rounded(BOX_RADIUS)
           .border_1()
           .border_color(t.input)
-          .child(Textarea.new(state).w_full()),
+          .child('isHint' in typed ? stillEl(typed, t) : Textarea.new(typed).w_full()),
       ]
     : []
   const key = `buttons ${place}`
