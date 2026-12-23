@@ -170,7 +170,8 @@ export async function readForStatus<S extends Session>(
 
 /**
  * Runs the Status call on the Status and asks in `read.s`, and writes its answer, or saves why it wrote nothing. An
- * answer with no operation is asked once more. `appliedAfter` drops the write as `appliedStatus` does, and skips the
+ * answer with no operation is asked once more. When a second ask gets no answer, the first applies, and the PRs and
+ * delegates that ended are left for the next call to read again. `appliedAfter` drops the write as `appliedStatus` does, and skips the
  * call when the session already shows it would be dropped. With
  * `records`, it then writes the call's record in the background, and drops a failed write.
  */
@@ -227,7 +228,9 @@ export async function askAndWriteStatus<S extends Session>(
     const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null
     if (answer === null) return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === 'catch-up')
     const isCatchUp = call.exchange.kind === 'catch-up' || call.isCatchUpImpossible === true
-    const readEnded = input.endedPrs.map(pr => pr.ref)
+    const isSecondAskUnanswered = last.text === null
+    const readEnded = isSecondAskUnanswered ? [] : input.endedPrs.map(pr => pr.ref)
+    const readUpTo = isSecondAskUnanswered ? (input.last?.lastCallReadAt ?? null) : input.now
     const applied = appliedStatus(
       x,
       answer,
@@ -235,7 +238,7 @@ export async function askAndWriteStatus<S extends Session>(
       now,
       readSetAt,
       isCatchUp,
-      input.now,
+      readUpTo,
       readRemovedAt,
       readEnded,
     )

@@ -51,7 +51,7 @@ export function appliedStatus<S extends Session>(
   now: number,
   readSetAt: number | null = s.ledger.overview?.goal?.setAt ?? null,
   isCatchUp = false,
-  readAt = now,
+  readAt: number | null = now,
   readRemovedAt: number | null = s.ledger.overview?.goalRemoved?.removedAt ?? null,
   readEnded?: readonly string[],
 ): S {

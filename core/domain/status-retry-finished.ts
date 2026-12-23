@@ -1,6 +1,6 @@
 import type { Child, SessionStatus, Subject } from '../../types'
 import type { Op } from './status'
-import { isChildRunning, isFinishedAfter } from './status-children'
+import { isChildRunning, isEndedAfter } from './status-children'
 import { findMilestone } from './status-goal-ops'
 import { findSubject, isOpen } from './status-limits'
 import type { StatusCallInput } from './status-prompt'
@@ -44,8 +44,9 @@ export function isFinishedForLine(op: Op, id: string, input: StatusCallInput): b
 }
 
 /**
- * The delegates of the working subject `id` that finished since the last call read the Status, when nothing runs for it
- * any more and no open ask holds it up. Empty otherwise.
+ * The delegates of the working subject `id` that ended since the last call read the Status, when nothing runs for it any
+ * more and no open ask holds it up. Empty otherwise. One that ended with no `finished` state is one a wait returned for,
+ * or one Herdr no longer lists.
  */
 function lastDelegatesOf({ last, asks, now }: StatusCallInput, id: string): Child[] {
   const isWorking = last?.subjects.some(s => s.id === id && s.status === 'working') ?? false
@@ -54,13 +55,13 @@ function lastDelegatesOf({ last, asks, now }: StatusCallInput, id: string): Chil
   const isWorkRunning = children.some(c => isChildRunning(c, now))
 
   return isWorking && !isHeld && !isWorkRunning
-    ? children.filter(c => isFinishedAfter(c, last?.lastCallReadAt ?? null))
+    ? children.filter(c => c.kind === 'delegate' && isEndedAfter(c, last?.lastCallReadAt ?? null))
     : []
 }
 
 /**
  * The work still open in `after`, the Status with the answer applied, that a PR in `endedPrs` is linked to, or whose last
- * running delegate finished, and that no line of the answer names. A milestone with open work under it is left out, since
+ * running delegate ended, and that no line of the answer names. A milestone with open work under it is left out, since
  * that work says what is left.
  */
 export function finishedForWithNoLine(
@@ -80,7 +81,11 @@ export function finishedForWithNoLine(
     const ended = endedPrs.filter(pr => openWorkLinkedTo(last, pr.ref).includes(id))
     const what = [
       ...ended.map(pr => `${pr.ref} ${pr.how === 'merged' ? 'merged' : 'closed without merging'}`),
-      ...lastDelegatesOf(input, id).map(c => `${c.id} ${c.name} finished and nothing else runs for it`),
+      ...lastDelegatesOf(input, id).map(c => {
+        const ended = c.delegateState === 'finished' ? 'finished' : 'stopped running'
+
+        return `${c.id} ${c.name} ${ended} and nothing else runs for it`
+      }),
     ]
 
     return what.length === 0 ? [] : [{ id, name, what: what.join(' and ') }]

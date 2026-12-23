@@ -110,6 +110,15 @@ describe('a linked PR that merged or closed', () => {
     expect(next.prompts[0]).not.toContain(REF)
   })
 
+  test('is listed again for the next call when the second ask gets no answer', async () => {
+    const { prompts, session } = await statusCall(sessionWith(linkedTo(['s1']), 'MERGED'), [NOTHING_NEW])
+    expect(prompts).toHaveLength(2)
+    expect(session.ledger.overview?.prSubjects).toEqual({ [REF]: ['s1'] })
+    const next = await statusCall(session, ['DONE: s1 | merged\nGOAL: -'])
+    expect(next.prompts[0]).toContain(`${REF} | ${TITLE} | merged | s1`)
+    expect(next.session.ledger.overview?.prSubjects).toEqual({})
+  })
+
   test('leaves its row open when neither answer names the row', async () => {
     const { session } = await statusCall(sessionWith(linkedTo(['s1']), 'CLOSED'), [NOTHING_NEW, 'NO CHANGE'])
     expect(session.ledger.overview?.subjects.map(s => s.status)).toEqual(['waits-on-other'])

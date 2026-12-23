@@ -15,11 +15,13 @@ export function childStarted(
   { ref, kind, name }: Pick<Child, 'ref' | 'kind' | 'name'>,
   at: number,
   delegateState: DelegateState | null = null,
+  isSameWork = false,
 ): SessionStatus {
   return withChild(
     o,
     { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState },
     at,
+    isSameWork,
   )
 }
 
@@ -95,7 +97,7 @@ export function noticeApplied(o: SessionStatus | null, notice: TaskNotice, at: n
 }
 
 /** One `herdr agent` command a session ran on a delegate. */
-type DelegateStep = { name: string; isPrompt: boolean; isWaitForEnd: boolean }
+type DelegateStep = { name: string; isPrompt: boolean; isWait: boolean; isWaitForEnd: boolean }
 
 const HERDR = /(?:^|[;&|\n]\s*)herdr agent (start|prompt|wait) ([A-Za-z0-9_-]+)([^;&|\n]*)/g
 
@@ -107,6 +109,7 @@ export function delegateSteps(command: string): DelegateStep[] {
   return [...command.matchAll(HERDR)].map(([, verb, name, args]) => ({
     name: name!,
     isPrompt: verb === 'prompt',
+    isWait: verb === 'wait',
     isWaitForEnd: verb === 'wait' && !/--until working/.test(args ?? ''),
   }))
 }
@@ -129,6 +132,7 @@ function delegateRunning(o: SessionStatus | null, step: DelegateStep, at: number
       { ref, kind: 'delegate', name: known && known.name !== step.name ? known.name : nameInWords(step.name) },
       at,
       step.isPrompt ? 'working' : null,
+      step.isWait,
     )
   const active = childActive(o, ref, at)
 
