@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { Block } from '../src/blocks'
 import { moveRows } from '../src/motion'
 import { NearView, type ListPart } from '../src/near-view'
@@ -135,6 +136,44 @@ test('blocks that open together draw only the ones that can show near the view',
   expect(ids).not.toContain('b40')
 })
 
+test('blocks that opened out of sight stay left out as their glide ends', () => {
+  const { draw, measureAll } = listOf()
+  measureAll()
+  const shut = LINES.filter((_, i) => i < 4 || i >= 80)
+  let { tracks } = moveRows(shut, NO_TRACKS, NOW, true)
+  const drawnAt: number[] = []
+  for (let ms = 0; ms < 2 * HEIGHT_SETTLE_MS; ms += 8) {
+    const moved = moveRows(LINES, tracks, AT_REST + ms, false)
+    tracks = moved.tracks
+    if (draw({ blocks: moved.blocks, tracks, now: AT_REST + ms }).ids.includes('b40')) drawnAt.push(ms)
+  }
+  expect(drawnAt).toEqual([])
+})
+
+test('the last try after stopped draws shows only the blocks in view, though others are still settling', () => {
+  const { draw } = listOf()
+  draw({ isFirst: true })
+  expect(draw().ids.length).toBeGreaterThan(SCREEN / TALL)
+  expect(draw({ isLastTry: true }).ids).toEqual(idsIn(0, SCREEN / TALL))
+})
+
+test('a list that moves before it is measured draws fewer blocks to measure than one at rest', () => {
+  const lines = Array.from({ length: 200 }, (_, i) => line(i))
+  const shut = lines.filter((_, i) => i < 4 || i >= 80)
+  const mostDrawn = (blocks: Block[]) => {
+    const { draw } = listOf()
+    let { tracks } = moveRows(shut, NO_TRACKS, NOW, true)
+    const counts: number[] = []
+    for (let ms = 0; ms < 100; ms += 16) {
+      const moved = moveRows(blocks, tracks, AT_REST + ms, false)
+      tracks = moved.tracks
+      counts.push(draw({ blocks: moved.blocks, tracks, now: AT_REST + ms }).ids.length)
+    }
+    return Math.max(...counts)
+  }
+  expect(mostDrawn(lines)).toBeLessThan(mostDrawn(shut))
+})
+
 test('a block that shows is drawn as it leaves with taller ones above it that had only begun to open', () => {
   const { draw, measureAll } = listOf()
   measureAll()
@@ -203,7 +242,8 @@ test('a new width draws only the blocks in view, then measures the rest a few at
   expect(draw(narrow).ids).toEqual(idsIn(60, 68))
   const counts = measureAll(narrow)
   expect(counts.length).toBeGreaterThan(2)
-  expect(Math.max(...counts)).toBeLessThan(60)
+  expect(counts.length).toBeLessThan(15)
+  expect(Math.max(...counts)).toBeLessThan(70)
   expect(near.nextAt).toBeNull()
   expect(draw(narrow).ids).toEqual(idsIn(52, 76))
 })

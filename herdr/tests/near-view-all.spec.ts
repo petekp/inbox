@@ -124,7 +124,7 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
   expect(drawsAfter('left', 1_500)).toBe(1)
 })
 
-test('rows that open out of sight glide in empty boxes, and show their words in the same boxes once in view', async () => {
+test('rows that open out of sight glide in empty boxes, and show their words in the same boxes, at once and whole, in view', async () => {
   const panel = await onAll()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
@@ -133,27 +133,34 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
     panel.panel.scroll?.read()
     measure(panel)
   }
-  const boxes = () =>
+  const boxesIn = (nodes: Painted[]) =>
     new Map(
-      allOf(panel.paint())
+      nodes
         .filter(n => n.id?.startsWith('box '))
         .map(n => {
           const nodes = allOf(n)
           const [space, content] = n.kids
-          return [n.id, { ids: [space?.id, content?.id], height: content?.style.h, hasWords: nodes.some(k => k.text) }]
+          const isHidden = nodes.some(k => k.transitions.has('opacity') && k.style.opacity === 0)
+          const ids = [space?.id, content?.id]
+          return [n.id, { ids, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
         }),
     )
   scrollTo(40)
   panel.press('w')
   panel.paint()
   later(20)
-  const empty = [...boxes()].filter(([, box]) => !box.hasWords)
+  const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)
   expect(empty.length).toBeGreaterThan(0)
-  scrollTo(FAR)
-  const inView = boxes()
+  Object.assign(listOn(panel).scroll, { viewport: FAR })
+  panel.panel.scroll?.read()
+  const list = allOf(panel.paint())
+  const inView = boxesIn(list)
+  const lineBoxes = list.filter(n => n.id?.startsWith('fit status') && allOf(n).some(k => k.text))
+  expect(lineBoxes.length).toBeGreaterThan(0)
+  expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
   for (const [id, box] of empty) {
     expect(box.height).toBeGreaterThan(0)
-    expect(inView.get(id)).toMatchObject({ ids: box.ids, hasWords: true })
+    expect(inView.get(id)).toEqual({ ids: box.ids, height: undefined, hasWords: true, isHidden: false })
   }
 })
 
