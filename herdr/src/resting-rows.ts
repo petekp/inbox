@@ -89,8 +89,11 @@ export function stillResting(
   return resting
 }
 
-const isSameTrack = (a: Tracked, b: Tracked): boolean =>
-  Object.entries(a).every(([key, value]) => key === 'block' || value === b[key as keyof Tracked])
+function isSameTrack(a: Tracked, b: Tracked): boolean {
+  for (const key in a) if (key !== 'block' && a[key as keyof Tracked] !== b[key as keyof Tracked]) return false
+
+  return true
+}
 
 /** The block as a resting row, or null while its next step could differ from this one. */
 export function restingRow(
