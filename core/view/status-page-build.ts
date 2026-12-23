@@ -53,11 +53,10 @@ export function buildOtherRows(args: {
   other: PartSplit
   looseRows: StatusRow[]
   ctx: ListContext
-  foldCtx: ListContext
   isUnneeded: (x: Subject) => boolean
   pageOrder: (x: Subject, y: Subject) => number
 }): StatusRow[] {
-  const { other, looseRows, ctx, foldCtx, isUnneeded, pageOrder } = args
+  const { other, looseRows, ctx, isUnneeded, pageOrder } = args
   const counted = other.foldedOpen.filter(x => isUnneeded(x) && isCounted(x))
   const counts = countsByMark(counted)
   const neededFolded = other.foldedOpen.filter(x => !isUnneeded(x))
@@ -74,7 +73,7 @@ export function buildOtherRows(args: {
             id: 'other-counts',
             depth: 0,
             counts,
-            rows: partRows([...counted].sort(pageOrder), foldCtx, 1),
+            rows: partRows([...counted].sort(pageOrder), ctx, 1),
           },
         ]),
     ...closedWorkRows('other-', other, ctx, 0),
@@ -95,9 +94,8 @@ export function buildGoalWithRows(args: {
   looseRows: (milestoneId: string | null, depth: number) => StatusRow[]
   isNew: (x: Subject) => boolean
   ctx: ListContext
-  foldCtx: ListContext
 }) {
-  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx, foldCtx } = args
+  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx } = args
   if (!g) return null
 
   const looseCount = (m: MilestoneRow) => loose.filter(l => l.milestoneId === m.id).length
@@ -142,7 +140,9 @@ export function buildGoalWithRows(args: {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther),
       }
-      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0)
+      // A closed subject the person has seen draws none of the delegates that finished under it: they are drawn apart.
+      const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace)
+      const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0)
       const restRows = workRows(rest)
       const asSubject = milestoneAsSubject(
         m,

@@ -270,8 +270,6 @@ export function statusPage(
     isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
     now,
   }
-  /** Rows the page draws with nothing under them: a counts fold's, and a seen subject in its milestone's place. */
-  const foldCtx: ListContext = { ...ctx, running: [], linksOf: () => [] }
   const loose = running.flatMap((child): LooseChild[] => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? '')) return []
     const holder = subjects.find(x => x.id === child.subjectId)
@@ -284,7 +282,6 @@ export function statusPage(
     other: otherWork,
     looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
-    foldCtx,
     isUnneeded,
     pageOrder,
   })
@@ -314,7 +311,6 @@ export function statusPage(
     looseRows,
     isNew,
     ctx,
-    foldCtx,
   })
 
   return withoutRepeatedNow(
