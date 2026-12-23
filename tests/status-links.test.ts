@@ -187,11 +187,16 @@ describe('a draft PR', () => {
   const linked = (status: string) =>
     afterWith(null, `NEW: ${status} | Pinch | colors left\nLINK: #31 | Pinch`, 10, [REF])
 
-  test('has no line under work that waits on nothing, whether the link is saved or its text names it, and a ready PR has one', () => {
+  test('has no line under linked work that waits on nothing, and a ready PR has one', () => {
     const working = linked('working')
     expect(linksIn(pageOf(working, draft).rows)).toEqual([])
-    expect(linksIn(pageOf(after(null, 'NEW: working | Pinch | pushed to #31', 10), draft).rows)).toEqual([])
     expect(linksIn(pageOf(working).rows)).toEqual([PR_LINK])
+  })
+
+  test('has its line under work that goes on when the text names it, linked or not', () => {
+    const named = after(null, 'NEW: working | Pinch | pushed to #31', 10)
+    const both = afterWith(linked('working'), 'SET: s1 | working | pushed to #31', 20, [REF])
+    expect([named, both].map(o => linksIn(pageOf(o, draft).rows))).toEqual([[PR_LINK], [PR_LINK]])
   })
 
   test('has its line once the work waits on someone else, with no new link', () => {

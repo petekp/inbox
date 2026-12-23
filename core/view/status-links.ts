@@ -99,8 +99,8 @@ export function linksOf(
 }
 
 /**
- * The links under open subject `x`. A draft PR's line shows only while `x` waits, on someone else or on an open ask,
- * since a draft beside work still under way holds nothing up.
+ * The links under open subject `x`. A draft PR in `waitsOn` counts only while `x` waits, on someone else or on an open
+ * ask, since a draft beside work still under way holds nothing up. A draft that `x` names keeps its line.
  */
 export function subjectLinksOf(
   x: Subject,
@@ -109,9 +109,10 @@ export function subjectLinksOf(
   waitsOn: readonly string[],
 ): StatusLink[] {
   const isWaiting = x.status === 'waits-on-other' || isHeld
-  const shownPrs = isWaiting ? targets.prs : targets.prs.filter(pr => !pr.isDraft)
+  const drafts = new Set(targets.prs.filter(pr => pr.isDraft).map(pr => pr.ref.toLowerCase()))
+  const holding = isWaiting ? waitsOn : waitsOn.filter(ref => !drafts.has(ref.toLowerCase()))
 
-  return linksOf(x, { ...targets, prs: shownPrs }, waitsOn)
+  return linksOf(x, targets, holding)
 }
 
 /** The id of the row that links to `toId` under the row `parentId`. */

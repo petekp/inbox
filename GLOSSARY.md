@@ -164,7 +164,7 @@ The item then hangs under the subject's description on the tree connector, as a 
 question or □ for a task, its own words in that tone, and a View question or View task button, which opens Asks with
 that item selected (the oldest question while one is open, else the oldest task).
 An open PR that open work waits on or names hangs there too, with where the PR stands and View PR. So does a finding
-it names, with View finding. A draft PR hangs there only while the subject waits on someone else or an open item.
+it names, with View finding. A draft PR the subject does not name hangs there only while the subject waits on someone else or an open item.
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
