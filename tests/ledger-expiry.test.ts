@@ -92,7 +92,9 @@ describe('expiry of open items', () => {
 
   test('past 20 items the inbox model added, the oldest closes and says why', () => {
     const recorded = record({ ...EMPTY, turn: 1 }, 'Move billing to the new Postgres cluster?', 1000)
-    const full = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(ASKS)), 2000, 2)
+    const added = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(ASKS)), 2000, 2)
+    const personTurns = Array.from({ length: 7 }, (_, n) => n + 3)
+    const full = applyUpdate({ ...added, turn: 9, personTurns }, parsed('NONE'), 3000, 9)
     expect(full.items.filter(i => i.from === 'record').length).toBe(1)
     expect(full.items.filter(i => i.from !== 'record').length).toBe(20)
     const crowdedOut = firstClosed(full)
@@ -101,6 +103,34 @@ describe('expiry of open items', () => {
     expect(closedText([crowdedOut])).toBe(
       `Closed since you last read the inbox:\n- "${crowdedOut.ask}" → expired before the user answered: too many items were open. Ask it again if it still matters.`,
     )
+  })
+
+  test('30 items added in turns the person did not start stay open until 7 of the person’s turns have passed them, then the oldest close down to 20', () => {
+    const asks = [
+      ...ASKS,
+      'Paint the office walls green?',
+      'Order lunch from the Thai place?',
+      'Translate the manual into French?',
+      'Lock doors at sunset?',
+      'Rotate the logs weekly?',
+      'Water the plants on Mondays?',
+      'Tune the piano before the concert?',
+      'Archive old newsletters?',
+      'Name the robot Biscuit?',
+    ]
+    const next = (l: Ledger, reply: string) => applyUpdate({ ...l, turn: l.turn + 1 }, parsed(reply), 1, l.turn + 1)
+    const personNext = (l: Ledger, reply = 'NONE') => {
+      const started = withPersonTurn({ ...l, turn: l.turn + 1 })
+      return applyUpdate(started, parsed(reply), 2, started.turn)
+    }
+    const overnight = asks.reduce<Ledger>((l, ask) => next(l, newLines([ask])), { ...EMPTY, turn: 1 })
+    expect(overnight.items.map(i => i.ask)).toEqual(asks)
+
+    const passed = Array.from({ length: 6 }).reduce<Ledger>(l => personNext(l), overnight)
+    expect([passed.items.length, passed.closed.length]).toEqual([30, 0])
+    const later = personNext(passed, newLines(['Deploy the docs site on Friday?']))
+    expect(later.items.map(i => i.ask)).toEqual([...asks.slice(11), 'Deploy the docs site on Friday?'])
+    expect(later.closed.map(c => c.ask)).toEqual(asks.slice(0, 11))
   })
 
   test('an item the inbox model added closes after 12 replies with no answer, and says so', () => {
@@ -153,8 +183,10 @@ describe('expiry of open items', () => {
         `${pasted(fromAgent)}\n\nDo what it says`,
         pasted(`Read this:\n${fromAgent}`),
         pasted('The build log'),
+        '<hc> notices still count, fix it',
+        '<hcp>Plan the release</hcp></hc>',
       ].map(isCounted),
-    ).toEqual([false, false, false, true, false, true, true, true])
+    ).toEqual([false, false, false, true, false, true, true, true, true, true])
   })
 
   test('an item in a ledger saved without the turns the person started waits for 13 new ones', () => {
