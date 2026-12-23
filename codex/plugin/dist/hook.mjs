@@ -295,8 +295,8 @@ function duration(ms) {
 function ago(ms) {
   return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
 }
-function plural(count2, one, many) {
-  return `${count2} ${count2 === 1 ? one : many}`;
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
@@ -340,10 +340,10 @@ function answerIndex(docs) {
     const terms = searchTerms(`${d.ask} ${d.answer}`);
     const counts = /* @__PURE__ */ new Map();
     for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1);
-    for (const [t, count2] of counts) {
+    for (const [t, count] of counts) {
       const list = postings.get(t);
-      if (list) list.push([n, count2]);
-      else postings.set(t, [[n, count2]]);
+      if (list) list.push([n, count]);
+      else postings.set(t, [[n, count]]);
     }
     return terms.length;
   });
@@ -361,9 +361,9 @@ function rankedEarlier(index, question, skip, top) {
     const weight = Math.log(1 + (n - posted.length + 0.5) / (posted.length + 0.5));
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
-    for (const [doc, count2] of posted) {
+    for (const [doc, count] of posted) {
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      const added = weight * count2 * (K1 + 1) / (count2 + K1 * norm);
+      const added = weight * count * (K1 + 1) / (count + K1 * norm);
       scores.set(doc, (scores.get(doc) ?? 0) + added);
       if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
@@ -1816,6 +1816,7 @@ var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var EXPIRED_FULL = "expired: too many open items";
@@ -2433,8 +2434,8 @@ function checkCounts(pr) {
   for (const c of pr.checks) counts[c.bucket] += 1;
   return counts;
 }
-function threadsWaiting(count2) {
-  return `${count2} ${count2 === 1 ? "thread" : "threads"} waiting on you`;
+function threadsWaiting(count) {
+  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
 }
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
@@ -2759,7 +2760,7 @@ var ROW_COPY = {
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
-  allOptions: (count2) => `All ${count2} options`,
+  allOptions: (count) => `All ${count} options`,
   undo: "Undo",
   reopen: "Reopen"
 };
@@ -3522,8 +3523,8 @@ function herdrTokens(ledger, stop, view, dialogs) {
   };
   const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
   const counts = ROW_TABS.map((t) => {
-    const count2 = view[t.id].count;
-    return [COUNT_TOKENS[t.id], stop || count2 === 0 ? null : String(count2)];
+    const count = view[t.id].count;
+    return [COUNT_TOKENS[t.id], stop || count === 0 ? null : String(count)];
   });
   return {
     [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
@@ -4687,19 +4688,19 @@ function changedRankedPrs(order, prs) {
 function prOrderView(order, drawn, presses, shownSince) {
   const title = prOrderText(order, drawn, presses.now);
   if (!order || title === null) return null;
-  const count2 = changedRankedPrs(order, openPrViews(drawn)).length;
+  const count = changedRankedPrs(order, openPrViews(drawn)).length;
   const row = lastPressOf(presses, RANK_AGAIN_ID);
   const last = row.last;
   const isPressShownHere = last !== void 0 && (row.pressing !== null || isShownSince(last.at, shownSince));
   const isForThisOrder = last !== void 0 && last.at >= order.at;
-  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count2 === 0;
-  const isChangedShown = count2 > 0 || isPressShownHere;
+  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count === 0;
+  const isChangedShown = count > 0 || isPressShownHere;
   return {
     title,
     why: order.why,
     changed: isChangedShown ? {
-      text: count2 > 0 ? `${count2} ${count2 === 1 ? "PR" : "PRs"} changed since` : null,
-      actions: count2 > 0 ? prOrderActions(row) : [],
+      text: count > 0 ? `${count} ${count === 1 ? "PR" : "PRs"} changed since` : null,
+      actions: count > 0 ? prOrderActions(row) : [],
       showsPress
     } : null
   };
@@ -4805,13 +4806,17 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL4);
 }
-var AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
-var AGENT_MESSAGE_START = /<hc\b[^>]*>/g;
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
 var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
-var count = (text3, part) => text3.split(part).length - 1;
 function isAgentMessage(person) {
   const text3 = person ?? "";
-  return count(text3, AGENT_MESSAGE_START) > 0 && text3.replace(AGENT_MESSAGE, "").replace(PASTE_TAG, "").trim() === "";
+  const typed = text3.replace(AGENT_MESSAGE, "");
+  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
 }
 
 // ../core/domain/ledger-update-checks.ts
@@ -7008,7 +7013,7 @@ var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "g
 // ../core/domain/status-prompt-goal.ts
 var NO_OPEN_WORK = "no open work";
 var NEXT_MARK = "next";
-var tooBigMark = (count2, room) => `too big, ${count2} subjects, room for ${room}`;
+var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 var GOAL_LINE_EXAMPLE = "GOAL: 5.2 available to everyone | done Alarm glitch gone: rings once; working Version 5.2 packaged: package signed; queued Approval granted: after the package";
 var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
 RETIRE: why the goal no longer fits the work

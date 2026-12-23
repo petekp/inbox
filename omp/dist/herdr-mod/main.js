@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T11:47:25.933Z. 805999 characters follow.
+// Built at 2026-12-23T11:57:28.285Z. 806036 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4090,6 +4090,7 @@ function goalPage(o, items) {
 
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);

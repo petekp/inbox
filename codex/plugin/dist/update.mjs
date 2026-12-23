@@ -336,8 +336,8 @@ function duration(ms) {
 function ago(ms) {
   return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
 }
-function plural(count2, one, many) {
-  return `${count2} ${count2 === 1 ? one : many}`;
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
@@ -381,10 +381,10 @@ function answerIndex(docs) {
     const terms = searchTerms(`${d.ask} ${d.answer}`);
     const counts = /* @__PURE__ */ new Map();
     for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1);
-    for (const [t, count2] of counts) {
+    for (const [t, count] of counts) {
       const list = postings.get(t);
-      if (list) list.push([n, count2]);
-      else postings.set(t, [[n, count2]]);
+      if (list) list.push([n, count]);
+      else postings.set(t, [[n, count]]);
     }
     return terms.length;
   });
@@ -402,9 +402,9 @@ function rankedEarlier(index, question, skip, top) {
     const weight = Math.log(1 + (n - posted.length + 0.5) / (posted.length + 0.5));
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
-    for (const [doc, count2] of posted) {
+    for (const [doc, count] of posted) {
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      const added = weight * count2 * (K1 + 1) / (count2 + K1 * norm);
+      const added = weight * count * (K1 + 1) / (count + K1 * norm);
       scores.set(doc, (scores.get(doc) ?? 0) + added);
       if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
@@ -2552,6 +2552,7 @@ var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 // ../core/domain/ledger-expiry.ts
 var MAX_OPEN = 20;
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var EXPIRED_FULL = "expired: too many open items";
@@ -2567,7 +2568,8 @@ function expireOpen(items, { turn, personTurns }, now) {
   const isStale = (i) => isAdded(i) && personTurnsSince(i) > STALE_AFTER;
   const fresh = items.filter((i) => !isStale(i));
   const added = fresh.filter(isAdded);
-  const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)));
+  const passedOver = added.filter((i) => personTurnsSince(i) > CROWDED_AFTER);
+  const crowdedOut = new Set(passedOver.slice(0, Math.max(0, added.length - MAX_OPEN)));
   const expired = items.flatMap(
     (i) => isStale(i) ? [closedRecord(i, { outcome: EXPIRED_STALE, how: "expired" }, now)] : crowdedOut.has(i) ? [closedRecord(i, { outcome: EXPIRED_FULL, how: "expired" }, now)] : []
   );
@@ -3417,8 +3419,8 @@ function checkCounts(pr) {
   for (const c of pr.checks) counts[c.bucket] += 1;
   return counts;
 }
-function threadsWaiting(count2) {
-  return `${count2} ${count2 === 1 ? "thread" : "threads"} waiting on you`;
+function threadsWaiting(count) {
+  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
 }
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
@@ -3616,7 +3618,7 @@ var ROW_COPY = {
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
-  allOptions: (count2) => `All ${count2} options`,
+  allOptions: (count) => `All ${count} options`,
   undo: "Undo",
   reopen: "Reopen"
 };
@@ -4228,8 +4230,8 @@ function herdrTokens(ledger, stop, view, dialogs) {
   };
   const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
   const counts = ROW_TABS.map((t) => {
-    const count2 = view[t.id].count;
-    return [COUNT_TOKENS[t.id], stop || count2 === 0 ? null : String(count2)];
+    const count = view[t.id].count;
+    return [COUNT_TOKENS[t.id], stop || count === 0 ? null : String(count)];
   });
   return {
     [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
@@ -5354,19 +5356,19 @@ function changedRankedPrs(order, prs) {
 function prOrderView(order, drawn, presses, shownSince) {
   const title = prOrderText(order, drawn, presses.now);
   if (!order || title === null) return null;
-  const count2 = changedRankedPrs(order, openPrViews(drawn)).length;
+  const count = changedRankedPrs(order, openPrViews(drawn)).length;
   const row = lastPressOf(presses, RANK_AGAIN_ID);
   const last = row.last;
   const isPressShownHere = last !== void 0 && (row.pressing !== null || isShownSince(last.at, shownSince));
   const isForThisOrder = last !== void 0 && last.at >= order.at;
-  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count2 === 0;
-  const isChangedShown = count2 > 0 || isPressShownHere;
+  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count === 0;
+  const isChangedShown = count > 0 || isPressShownHere;
   return {
     title,
     why: order.why,
     changed: isChangedShown ? {
-      text: count2 > 0 ? `${count2} ${count2 === 1 ? "PR" : "PRs"} changed since` : null,
-      actions: count2 > 0 ? prOrderActions(row) : [],
+      text: count > 0 ? `${count} ${count === 1 ? "PR" : "PRs"} changed since` : null,
+      actions: count > 0 ? prOrderActions(row) : [],
       showsPress
     } : null
   };
@@ -5487,27 +5489,25 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL6);
 }
-var AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
-var AGENT_MESSAGE_START = /<hc\b[^>]*>/g;
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE2}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
 var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
-var count = (text3, part) => text3.split(part).length - 1;
-var isInAgentMessage = (text3) => count(text3, AGENT_MESSAGE_START) > count(text3, "</hc>");
 function isAgentMessage(person) {
   const text3 = person ?? "";
-  return count(text3, AGENT_MESSAGE_START) > 0 && text3.replace(AGENT_MESSAGE, "").replace(PASTE_TAG, "").trim() === "";
+  const typed = text3.replace(AGENT_MESSAGE, "");
+  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
 }
 function personMessages(conversation) {
-  const messages2 = [];
-  let message = null;
-  for (const line of conversation.split(NL6)) {
-    if (line.startsWith("Person: ")) {
-      message = [line.slice("Person: ".length)];
-      messages2.push(message);
-    } else if (message && isInAgentMessage(message.join(NL6))) message.push(line);
-    else if (line.startsWith("Agent") || line === "(earlier conversation left out)") message = null;
-    else message?.push(line);
-  }
-  return messages2.map((m) => m.join(NL6));
+  const [, ...messages2] = `${NL6}${conversation}`.split(`${NL6}Person: `);
+  return messages2.map((text3) => {
+    const typed = text3.replace(AGENT_MESSAGE, (message) => message.replace(/[^\n]/g, " "));
+    const agentAt = typed.indexOf(`${NL6}Agent`);
+    return agentAt === -1 ? text3 : text3.slice(0, agentAt);
+  });
 }
 function conversationRead(conversation) {
   const [first = null, ...rest] = personMessages(conversation);
@@ -8354,7 +8354,7 @@ async function askStatus(ask, retryFor = () => null) {
 // ../core/domain/status-prompt-goal.ts
 var NO_OPEN_WORK = "no open work";
 var NEXT_MARK = "next";
-var tooBigMark = (count2, room) => `too big, ${count2} subjects, room for ${room}`;
+var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 function nextGoalAsk(o) {
   if (o?.goal?.metAt == null)
     return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads: one the person named as what they want done, or the work the reply recommends doing next. A goal that only groups unrelated work, such as "App improvements delivered" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`;

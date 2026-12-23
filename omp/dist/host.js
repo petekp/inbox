@@ -5227,6 +5227,7 @@ function childrenCutOff(o, at) {
 var MAX_OPEN = 20;
 var MAX_FINDINGS = 30;
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var EXPIRED_FULL = "expired: too many open items";
@@ -5248,7 +5249,8 @@ function expireOpen(items, { turn, personTurns }, now) {
   const isStale = (i) => isAdded(i) && personTurnsSince(i) > STALE_AFTER;
   const fresh = items.filter((i) => !isStale(i));
   const added = fresh.filter(isAdded);
-  const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)));
+  const passedOver = added.filter((i) => personTurnsSince(i) > CROWDED_AFTER);
+  const crowdedOut = new Set(passedOver.slice(0, Math.max(0, added.length - MAX_OPEN)));
   const expired = items.flatMap((i) => isStale(i) ? [closedRecord(i, { outcome: EXPIRED_STALE, how: "expired" }, now)] : crowdedOut.has(i) ? [closedRecord(i, { outcome: EXPIRED_FULL, how: "expired" }, now)] : []);
   return { kept: fresh.filter((i) => !crowdedOut.has(i)), expired };
 }
@@ -10357,30 +10359,25 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL7);
 }
-var AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
-var AGENT_MESSAGE_START = /<hc\b[^>]*>/g;
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE2}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
 var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
-var count = (text, part) => text.split(part).length - 1;
-var isInAgentMessage = (text) => count(text, AGENT_MESSAGE_START) > count(text, "</hc>");
 function isAgentMessage(person) {
   const text = person ?? "";
-  return count(text, AGENT_MESSAGE_START) > 0 && text.replace(AGENT_MESSAGE, "").replace(PASTE_TAG, "").trim() === "";
+  const typed = text.replace(AGENT_MESSAGE, "");
+  return typed !== text && typed.replace(PASTE_TAG, "").trim() === "";
 }
 function personMessages(conversation) {
-  const messages = [];
-  let message = null;
-  for (const line of conversation.split(NL7)) {
-    if (line.startsWith("Person: ")) {
-      message = [line.slice("Person: ".length)];
-      messages.push(message);
-    } else if (message && isInAgentMessage(message.join(NL7)))
-      message.push(line);
-    else if (line.startsWith("Agent") || line === "(earlier conversation left out)")
-      message = null;
-    else
-      message?.push(line);
-  }
-  return messages.map((m) => m.join(NL7));
+  const [, ...messages] = `${NL7}${conversation}`.split(`${NL7}Person: `);
+  return messages.map((text) => {
+    const typed = text.replace(AGENT_MESSAGE, (message) => message.replace(/[^\n]/g, " "));
+    const agentAt = typed.indexOf(`${NL7}Agent`);
+    return agentAt === -1 ? text : text.slice(0, agentAt);
+  });
 }
 function conversationRead(conversation) {
   const [first = null, ...rest] = personMessages(conversation);
