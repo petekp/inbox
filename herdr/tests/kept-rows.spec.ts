@@ -281,6 +281,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   expandedFolds: folds => new Set([...folds, 'closed']),
   cardFolds: folds => new Map([...folds, [LEAD, false]]),
   shownOrder: order => [...order].reverse(),
+  isOpening: isOpening => !isOpening,
   pressErrors: errors => new Map([...errors, [ROW, 'This item is no longer open.']]),
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),

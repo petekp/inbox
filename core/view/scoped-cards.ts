@@ -195,32 +195,39 @@ export function unreadNoteOf(
 }
 
 /**
- * How a page of several sessions keeps the order its last draw showed, `order`: a new item comes last. `isKept` says
- * whether to keep this draw's order, which starts once every session was read.
+ * How a page of several sessions keeps the order its last draw showed, `order`: a new item comes last. `isOpening` sorts
+ * the page afresh instead. `isKept` says whether to keep this draw's order, which starts once every session was read.
  */
-export function keepsShownOrder(order: ShownOrder, { unreadSessions }: Pick<ScopedView, 'unreadSessions'>) {
-  const places = new Map(order.map((id, place) => [id, place]))
+export function keepsShownOrder(
+  order: ShownOrder,
+  { unreadSessions }: Pick<ScopedView, 'unreadSessions'>,
+  isOpening = false,
+) {
+  const shown = new Set(order)
+  const places = new Map((isOpening ? [] : order).map((id, place) => [id, place]))
   const inShownOrder = <T>(items: readonly T[], idOf: (item: T) => string): T[] => {
     const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
     return [...items].sort((a, b) => placeOf(a) - placeOf(b))
   }
 
-  return { isKept: unreadSessions === 0 || order.length > 0, wasShown: (id: string) => places.has(id), inShownOrder }
+  return { isKept: unreadSessions === 0 || order.length > 0, wasShown: (id: string) => shown.has(id), inShownOrder }
 }
 
 /**
  * All, as cards for the coordinators and lines for the rest. `folds` and `order` are what the last draw kept, both
- * empty at first. Once every session was read, the first card with rows opens, and what shows holds its order from then
- * on. A new ask changes a count or adds a row last. It never opens a card or moves a row. `replyingTo` is the row with an
- * open reply, whose card is always open, so a session that moves under a folded coordinator keeps the reply.
+ * empty at first. Once every session was read, the first card with rows opens, and what shows holds its order until the
+ * person comes to All again. A new ask changes a count or adds a row last. It never opens a card or moves a row.
+ * `replyingTo` is the row with an open reply, whose card is always open, so a session that moves under a folded
+ * coordinator keeps the reply. `isOpening` says the person comes to All with this draw, which sorts it afresh.
  */
 export function sessionsPage(
   view: ScopedView,
   folds: CardFolds,
   order: ShownOrder,
   replyingTo: string | null = null,
+  isOpening = false,
 ): SessionsPage {
-  const { isKept, wasShown, inShownOrder } = keepsShownOrder(order, view)
+  const { isKept, wasShown, inShownOrder } = keepsShownOrder(order, view, isOpening)
   const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
   const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const blockedAgents = inShownOrder(blockedAgentsOf(nodes, view.terminals), a => a.id)

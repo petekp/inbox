@@ -24,7 +24,7 @@ PRs and Finds keep their tabs, so Status does not list them. Herdr has no tabs o
 | Blocked helpers and coordinators | `buildScopedView` gets no terminals. A helper goes by its starter's Status, which can be 30 seconds old, and a coordinator blocked in its own terminal has no line | The helper passes each terminal's live status as `terminals`, as `herdr/src/terminal-records.ts:liveTerminalOf` does. |
 | Header's data | `StatusLine` has the title, detail, depth, branch, fold state, count marks and actions | It gains whether the card is clear. This changes the wire, so `VIEW_SCHEMA` and its fingerprint change too. |
 | Folding | A device keeps the ids it opened in `folds` and the ids it closed in `collapsed`, for each page, and sends both | `CardFolds` reads an id in `folds` as open and one in `collapsed` as folded. No new storage. |
-| Kept order | Nothing keeps it | `sessionsPage` takes the order the last view showed. The helper keeps it in memory for each viewer. After a helper restart the page sorts once more, as Herdr's does after a restart. |
+| Kept order | Nothing keeps it | `sessionsPage` takes the order the last view showed. The helper keeps it in memory for each viewer. The page sorts again when the person comes to All and after a helper restart, as Herdr's does. |
 | Fold all | `scopedStatusFolds` lists the Quiet fold alone | It also lists each card that has rows. |
 | Presses | One `button` around a line | Two buttons side by side: the header, which folds, and Open page. Each takes clicks over its whole shape. On iOS each is at least 44 pt tall. |
 | Colors | Theme tokens | A token for the tile and one for the fill in each theme, worked out from `CARD_TONES` over `surface.bg`. |

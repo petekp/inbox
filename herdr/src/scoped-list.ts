@@ -38,6 +38,8 @@ export class ScopedList {
   /** The cards of All that are open or folded, by coordinator, and the order All shows. */
   private readonly cardFolds = new Map<SessionKey, boolean>()
   private shownOrder: ShownOrder = []
+  /** Whether the person comes to the list with its next draw. */
+  isOpening = true
   readonly collapsedRows = new Set<string>()
   typing: string | null = null
   typingHint: string | null = null
@@ -72,9 +74,13 @@ export class ScopedList {
     this.moves += 1
   }
 
-  /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
+  /**
+   * Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again, and
+   * the person comes to the list with it, unless a reply they were typing is open there.
+   */
   rest(): void {
     this.built = null
+    if (this.typing === null) this.isOpening = true
   }
 
   private moved(): void {
@@ -360,6 +366,7 @@ export class ScopedList {
       expandedFolds,
       cardFolds,
       shownOrder,
+      isOpening,
       pressErrors,
       localResults,
       drafts,
@@ -377,6 +384,7 @@ export class ScopedList {
       expandedFolds,
       cardFolds,
       shownOrder,
+      isOpening,
       pressErrors,
       localResults,
       drafts,
@@ -405,6 +413,7 @@ export class ScopedList {
     if (drawn.typing === null) this.typingHint = null
     for (const [key, isOpen] of drawn.cardFolds) this.cardFolds.set(key, isOpen)
     this.shownOrder = drawn.shownOrder
+    this.isOpening = false
     this.resumeAll.drew(drawn.resume)
   }
 }

@@ -8,7 +8,13 @@ import { ask, damaged, helper, keyOf, session, terminal } from './scoped-session
 type Kept = Pick<SessionsPage, 'folds' | 'order'>
 const NOTHING_KEPT: Kept = { folds: new Map(), order: [] }
 
-type Reading = { unread?: string[]; damaged?: string; replyingTo?: string; terminals?: LiveTerminal[] }
+type Reading = {
+  unread?: string[]
+  damaged?: string
+  replyingTo?: string
+  terminals?: LiveTerminal[]
+  isOpening?: boolean
+}
 const pageOf = (summaries: SessionSummary[], kept: Kept = NOTHING_KEPT, o: Reading = {}) =>
   sessionsPage(
     buildScopedView({
@@ -21,6 +27,7 @@ const pageOf = (summaries: SessionSummary[], kept: Kept = NOTHING_KEPT, o: Readi
     kept.folds,
     kept.order,
     o.replyingTo,
+    o.isOpening,
   )
 
 const cardsIn = (page: SessionsPage) => page.sessions.filter(s => s.kind === 'card')
@@ -90,6 +97,37 @@ describe('scoped-cards', () => {
     expect(namesIn(pageOf(sessionsWith('Ferry')))).toEqual(['Ferry', 'Atlas', 'Canal', 'Drums', 'Bakery'])
     expect(namesIn(pageOf(sessionsWith('Drums', 'Ferry')))).toEqual(['Canal', 'Drums', 'Ferry', 'Atlas', 'Bakery'])
     expect(namesIn(pageOf(sessionsWith('Ferry'), idle))).toEqual(namesIn(idle))
+  })
+
+  test('sorts what is on show again as the person comes back to it, once, also while a session is unread', () => {
+    const summaries = (...waiting: string[]) =>
+      ['Atlas', 'Bakery', 'Ferry'].map((name, i) =>
+        session(name, null, {
+          asks: waiting.includes(name) ? [ask(`${name} old`, 10), ask(`${name} new`, 20 + i)] : [],
+        }),
+      )
+    const shown = pageOf(summaries('Atlas'))
+    const reopened = pageOf(summaries('Ferry'), shown, { isOpening: true, unread: ['Bakery'] })
+    const later = pageOf(summaries('Bakery', 'Ferry'), reopened, { unread: ['Atlas'] })
+    const namesIn = (page: SessionsPage) => page.sessions.map(s => s.name)
+
+    expect(namesIn(shown)).toEqual(['Atlas', 'Bakery', 'Ferry'])
+    expect(namesIn(reopened)).toEqual(['Ferry', 'Atlas', 'Bakery'])
+    expect(namesIn(later)).toEqual(namesIn(reopened))
+  })
+
+  test('keeps each card folded or open as the person comes back, and sorts the rows in it', () => {
+    const shown = pageOf([session('Harbor', null, { asks: [ask('old', 10)] }), session('Tides', 'Harbor')])
+    const summaries = [
+      session('Harbor', null, { asks: [ask('new', 90), ask('old', 10)] }),
+      session('Tides', 'Harbor'),
+      session('Anchor', null, { hasCoordinatorLabel: true, asks: [ask('first', 95)] }),
+    ]
+    const reopened = pageOf(summaries, shown, { isOpening: true })
+
+    expect(cardsIn(reopened).map(c => c.name)).toEqual(['Anchor', 'Harbor'])
+    expect(openIn(reopened)).toEqual(['Harbor'])
+    expect(rowsIn(reopened, 'Harbor')).toEqual(['new', 'old'])
   })
 
   test('keeps a line running past the cards nested under a card that has a sibling below', () => {

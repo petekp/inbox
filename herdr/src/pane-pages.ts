@@ -1,9 +1,10 @@
 import { hasCoordinatorPage } from '../../core/view/coordinator-page'
-import { sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
+import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
@@ -198,6 +199,18 @@ export class PanePages {
     this.stack = moved(this.stack)
   }
 
+  /**
+   * The block of `blocks` for the session the person came back from to All, or for the nearest session above it, or null
+   * once a draw showed All.
+   */
+  cameFrom(blocks: readonly Block[]): string | null {
+    const { leftKey } = this.stack
+    if (leftKey === null || this.top.is !== 'all' || !this.list?.isOpening) return null
+    const above = liveAncestorsOf(this.sessions.tree, leftKey).map(node => node.summary.sessionKey)
+    const shown = [...above, leftKey].map(key => blocks.find(b => 'opens' in b && b.opens === key))
+    return shown.findLast(b => b !== undefined)?.id ?? null
+  }
+
   /** Shows `tab` of the session on top. */
   pick(tab: ShownTab, cx: LookContext): void {
     const { page } = this
@@ -245,7 +258,10 @@ export class PanePages {
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
   turned(from: PanePages): void {
     const isListLeft = from.list !== this.list
-    if (isListLeft) from.list?.leave()
+    if (isListLeft && from.list !== null) {
+      from.list.leave()
+      from.list.isOpening = true
+    }
     if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
     if (from.under?.list !== this.under?.list) from.under?.list.leave()
     if (from.page === this.page) return

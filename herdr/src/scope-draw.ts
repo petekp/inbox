@@ -83,7 +83,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const render = (selectedKey: string | null) => {
-    const { collapsedRows, expandedFolds, cardFolds, shownOrder, pressErrors, typing, drafts } = inputs
+    const { collapsedRows, expandedFolds, cardFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -93,6 +93,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       expandedFolds,
       cardFolds,
       shownOrder,
+      isOpening,
       pressErrors,
       localResults,
       typing,
@@ -141,7 +142,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
 
   const isCursorOnRow = selectedKey === null || isDrawnOrFolded
   const { cardFolds, shownOrder, typing } = drawn
-  const next = { ...inputs, selectedKey: drawn.selectedKey, typing, cardFolds, shownOrder }
+  const next = { ...inputs, selectedKey: drawn.selectedKey, typing, cardFolds, shownOrder, isOpening: false }
 
   return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } }
 }

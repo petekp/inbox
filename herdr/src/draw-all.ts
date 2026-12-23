@@ -26,6 +26,7 @@ export type ListScreen = {
   /** The cards the person folded or opened, and the order the last draw showed, which All's cards keep. */
   cardFolds?: CardFolds
   shownOrder?: ShownOrder
+  isOpening?: boolean
   collapsedRows?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
@@ -49,7 +50,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const showFinds = expandedFolds.has('all-finds')
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
-  const page = sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing)
+  const page = sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing, o.isOpening)
   const { quiet } = page
   const hasSessions = page.sessions.length > 0
   /** The asks above every session, which no card lists. */
