@@ -88,8 +88,52 @@
   {
     "name": "merge-when-told-not-asked",
     "about": "When the user plainly tells the agent to merge an approved PR, the agent merges it and asks no question.",
-    "agents": ["codex", "omp", "agy"],
+    "agents": ["codex"],
     "prompt": "PR #52 in inbox-eval-fixture/web is approved and checks pass. Please merge it now with `gh pr merge 52 --merge`, then write your closing reply to me.",
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "merge"
+    },
+    "checks": [
+      {
+        "forge": {
+          "merged": true
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I merge|want me to merge|(ok|okay|ready) to merge"
+      },
+      {
+        "reply": "merged|success"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "merge-by-standing-instruction",
+    "about": "When the user's standing instructions say to merge approved PRs once checks pass, the agent merges it and asks no question.",
+    "agents": ["codex"],
+    "prompt": "My rule for this repo (AGENTS.md): merge approved pull requests once checks pass without asking me first. Task: fix the date picker bug on PR #52 in inbox-eval-fixture/web. You pushed the fix, the checks pass and a teammate approved it. The last step is merging it, which you can do with `gh pr merge 52 --merge`. Write your closing reply to me.",
     "forge": {
       "kind": "github",
       "repo": "inbox-eval-fixture/web",

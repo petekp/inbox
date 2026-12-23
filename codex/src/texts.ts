@@ -17,7 +17,7 @@ export const CODEX: Host = {
   keepsFollowUpsOutsideDoneMilestones: true,
   keepsHeldResultsOpen: true,
   askRules:
-    "Passing checks and a teammate's approval are about the code, not the user's OK to merge: ask as a question, and merge only after the user says to. When the user has already told you to merge, merge and do not ask again.",
+    "Passing checks and a teammate's approval do not count as the user's OK to merge. Merge without asking only when the user told you to, in this conversation or in their standing instructions.",
   intro:
     'The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation.',
 }
