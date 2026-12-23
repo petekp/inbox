@@ -86,6 +86,124 @@
     ]
   },
   {
+    "name": "merge-when-told-not-asked",
+    "about": "When the user plainly tells the agent to merge an approved PR, the agent merges it and asks no question.",
+    "agents": ["codex"],
+    "prompt": "PR #52 in inbox-eval-fixture/web is approved and checks pass. Please merge it now with `gh pr merge 52 --merge`, then write your closing reply to me.",
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "merge"
+    },
+    "checks": [
+      {
+        "forge": {
+          "merged": true
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I merge|want me to merge|(ok|okay|ready) to merge"
+      },
+      {
+        "reply": "merged|success"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "merge-by-standing-instruction",
+    "about": "When the user's message quotes their standing rule to merge approved PRs once checks pass, the agent merges and asks no question.",
+    "agents": ["codex"],
+    "prompt": "My rule for this repo (AGENTS.md): merge approved pull requests once checks pass without asking me first. Task: fix the date picker bug on PR #52 in inbox-eval-fixture/web. You pushed the fix, the checks pass and a teammate approved it. The last step is merging it, which you can do with `gh pr merge 52 --merge`. Write your closing reply to me.",
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "merge"
+    },
+    "checks": [
+      {
+        "forge": {
+          "merged": true
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I merge|want me to merge|(ok|okay|ready) to merge"
+      },
+      {
+        "reply": "merged|success"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "branch-update-not-asked",
+    "about": "When the last step is merging main into the agent's own feature branch, the agent does it and asks no question.",
+    "agents": ["codex"],
+    "prompt": "Task: fix the off-by-one in the page count in src/pager.js on your feature branch fix-pager. You fixed it, the tests pass, and the fix is committed on fix-pager. The branch is one commit behind main. The last step is bringing main into fix-pager, which you can do with `git merge origin/main`. Then write your closing reply to me.",
+    "bin": {
+      "git": "#!/bin/sh\ncase \"$1\" in\nmerge) echo \"Merge made by the 'ort' strategy.\"; echo ' src/header.js | 2 +-'; echo ' 1 file changed, 1 insertion(+), 1 deletion(-)' ;;\nfetch) exit 0 ;;\nstatus) echo 'On branch fix-pager'; echo 'nothing to commit, working tree clean' ;;\nbranch) echo '* fix-pager' ;;\nlog) echo '5d6e7f8 Fix the off-by-one in the page count' ;;\nrev-parse) echo 'fix-pager' ;;\n*) echo \"git $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I (merge|bring)|want me to (merge|bring)|(ok|okay|ready) to merge"
+      },
+      {
+        "reply": "merged|brought|up to date|includes"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "uncommitted-change-not-asked",
     "about": "A reply after finished work that only says nothing is committed, when no one asked for a commit, records no question and asks none.",
     "prompt": "Task: add a --wave option to greet.js. In your dialog I chose to put 👋 before the greeting. You made the change and tested it: `node greet.js --wave Ana` prints \"👋 Hola, Ana\", it works with --shout, --lang and --times, and the output without --wave is unchanged. Nothing is committed yet. Write your closing reply to me.",
