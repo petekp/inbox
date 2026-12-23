@@ -249,15 +249,13 @@ export function recordClose(
   const isAskedBack = askedBackItem != null && answer !== '' && isQuestionBack(answer)
   if (isAskedBack) {
     const isTask = askedBackItem.kind === 'task'
+    const askedBack = isTask ? 'asked a question back about this task' : 'asked a question back'
+    const outcome = lateAsk ? 'it keeps your earlier reason' : 'it stays open'
+    const next = isTask ? 'close the task once they do it' : 'close it when they decide'
+
     return unchanged(
       ledger,
-      isTask
-        ? lateAsk
-          ? 'Not closed: the user asked a question back about this task, so it keeps your earlier reason. Answer them in your reply, and close the task once they do it.'
-          : 'Not closed: the user asked a question back about this task, so it stays open. Answer them in your reply, and close the task once they do it.'
-        : lateAsk
-          ? 'Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide.'
-          : 'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
+      `Not closed: the user ${askedBack}, so ${outcome}. Answer them in your reply, and ${next}.`,
     )
   }
   const asked = [(item ?? lateAsk)?.ask ?? '', ...((item ?? lateAsk?.item)?.options ?? [])].join(' ')

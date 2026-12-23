@@ -51,6 +51,7 @@ function quotedAsk(item: Item): string {
 
 function questionBackMessage(item: Item, answer: string): string {
   const about = item.kind === 'task' ? 'this task you left for me' : 'this question you asked me'
+
   return `About ${about}:\n${quotedAsk(item)}\n\nMy question about it: ${answer}`
 }
 
