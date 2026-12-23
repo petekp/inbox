@@ -231,9 +231,9 @@
   background-color: var(--row-pressed);
   transition: none;
 }
-/* An open row takes the press over the fill it draws as the current row, except from what keeps its own click, which
-   `OWN_CLICK` in `tab-list.tsx` names. */
-.row.selected:active:not(:has(:is(button:not(.line), a, textarea, .actions, .option-choice, .copy-box):active)) {
+/* An open row takes the press over the fill it draws as the current row, except from a press that keeps off the row:
+   one on a control, which `tab-row-click.ts` names, or one within its reach, which the row marks `data-kept`. */
+.row.selected:active:not([data-kept], :has(:is(button:not(.line), a, textarea):active)) {
   background-image: linear-gradient(var(--row-pressed), var(--row-pressed));
 }
 .still .row.collapsed:not(:active):hover {

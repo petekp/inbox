@@ -1,5 +1,5 @@
 use RowActions from "./row-actions.contract"
-use rowPanelFade from "./motion.contract"
+use rowPanelFade, controlReach from "./motion.contract"
 use ReplyPane from "./reply-pane.contract"
 use InlineSpan, Row from "./model.contract"
 use SelectableText from "./inline-text.contract"
@@ -35,11 +35,9 @@ component RowPanel
     onCancel: action
     onSend: action
     onSelection: action
-  action keepRow
-    stopPropagation()
   derive context = panel.contextParts.filter(part => showContext)
   view
-    column position="relative" min-width=0 gap=0 padding-left=24 height=(open ? "auto" : "0px") overflow="hidden" inert=(not open) aria-hidden=(not open) opacity=(open ? 1 : 0) transition=rowPanelFade(reduced)
+    column position="relative" min-width=0 gap=0 padding-left=24 padding-bottom=(open ? controlReach() : 0) margin-bottom=(open ? -controlReach() : 0) height=(open ? "auto" : "0px") overflow="hidden" inert=(not open) aria-hidden=(not open) opacity=(open ? 1 : 0) transition=rowPanelFade(reduced)
       if panel.state != "settled"
         column position="relative" gap=0 padding-bottom=(panel.hasTree and hasShownOptions(panel, optionsOpen) ? 8 : 0)
           if panel.hasTree and hasShownOptions(panel, optionsOpen)
@@ -57,16 +55,11 @@ component RowPanel
             row gap=6 flex-wrap="wrap" align-items="center" padding-top=4
               text panel.fileLabel selectionchange=onSelection("file-label") color="ink.muted"
               text panel.fileName selectionchange=onSelection("file-name") font-family="monospace" font-size=12 padding="1px 4px" border-radius=4 background-color="surface.soft" color="ink.primary"
-        column press=keepRow tabindex=-1 user-select="text"
-          :hover
-            box-shadow="none"
-          :active
-            background-color="transparent"
-          column padding-top=(panel.hasTree and hasShownOptions(panel, optionsOpen) ? 0 : 8)
-            RowActions(item=panel, optionsShown=optionsOpen, compact=compact, session=session, disconnected=disconnected, pending=(pending or guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=onSelection)
-          if replyShown
-            column padding-top=8
-              ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend and not guarded, canDiscard=not pending and not guarded, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+        column padding-top=(panel.hasTree and hasShownOptions(panel, optionsOpen) ? 0 : 8)
+          RowActions(item=panel, optionsShown=optionsOpen, compact=compact, session=session, disconnected=disconnected, pending=(pending or guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=onSelection)
+        if replyShown
+          column padding-top=8
+            ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend and not guarded, canDiscard=not pending and not guarded, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
         if panel.state != "settled"
           for a in panel.shownActions.filter(x => x.reason != "") key=a.key
             text a.reason selectionchange=onSelection(a.key) font-size=12 color="ink.muted" padding-top=4

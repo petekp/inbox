@@ -55,7 +55,7 @@ export type Painted = {
   scroll: StandInScroll | null
 }
 
-type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml'
+type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml' | 'mr'
 const SIDES: Record<string, Side[]> = {
   pt: ['pt'],
   pb: ['pb'],
@@ -68,6 +68,7 @@ const SIDES: Record<string, Side[]> = {
   mb: ['mb'],
   my: ['mt', 'mb'],
   ml: ['ml'],
+  mr: ['mr'],
   mx: ['ml'],
 }
 
@@ -458,8 +459,8 @@ export async function openPanel(built?: InboxClass) {
     click_count: 1,
     modifiers: { shift: false, control: false, alt: false, platform: false, function: false },
   }
-  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}) => {
-    const event = { ...PLAIN_CLICK, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
+  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}, clickCount = 1) => {
+    const event = { click_count: clickCount, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
     const reached = mouseDown(target)
     cx.isStopped = false
     for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {

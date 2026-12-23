@@ -29,6 +29,7 @@ import {
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
+import { buttonGuardEl, edgeGuardEls } from './paint-guard'
 import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
@@ -187,7 +188,8 @@ const SPENT_OPACITY = 0.5
  * The buttons wrap by line, and a button wider than its line wraps its label. The follow-ups, which come last, share
  * one group, so they wrap to the next line together. `isInert` may name the buttons that take no press, and `shown`
  * wraps a button as its line draws it. `width` is the width of the box the line fills, which says whether a
- * recommended answer's whole label fits on one line.
+ * recommended answer's whole label fits on one line. A button that takes presses keeps them from an open row around it
+ * (`paint-guard.ts`).
  */
 export const buttonsEl = (
   buttons: Button[],
@@ -206,6 +208,13 @@ export const buttonsEl = (
   const recommended = others.filter(b => b.unmarkedLabel !== undefined)
   const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent))
 
+  const otherEl = (b: Button) => {
+    const el = buttonEl(b, p, inertOf(b), true, undefined, room)
+
+    return shown(b, buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined))
+  }
+  const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
+
   return h_flex()
     .flex_wrap()
     .items_center()
@@ -213,16 +222,18 @@ export const buttonsEl = (
     .pt(above)
     .pl(indent - outdent)
     .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
-    .children(others.map(b => shown(b, buttonEl(b, p, inertOf(b), true, undefined, room))))
+    .children(others.map(otherEl))
     .when(followUps.length > 0, e =>
       e.child(
         h_flex()
+          .relative()
           .flex_wrap()
           .items_center()
           .ml(outdent)
           .gap_x(CONTROL_GAP)
           .gap_y(INSIDE_GAP)
-          .children(followUps.map(b => shown(b, buttonEl(b, p, inertOf(b))))),
+          .children(followUps.map(followUpEl))
+          .children(edgeGuardEls(followUps, p, followUps.every(inertOf))),
       ),
     )
 }

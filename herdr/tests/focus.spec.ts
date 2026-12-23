@@ -161,7 +161,7 @@ test('a click on an open row’s title collapses it and closes its reply field, 
   expect(panel.panel.input?.state.value()).toBe('Ran it and it passed')
 })
 
-test('a click anywhere on an open row folds it, and a press on its buttons, answers, field or the spaces between them reaches nothing around them', async () => {
+test('a click anywhere on an open row folds it, except on or just beside its buttons, answers and field, and a second click of a double-click does nothing', async () => {
   const panel = await openPanel()
   const rowId = openRowWithReply(panel)
   const isOpen = () => {
@@ -171,20 +171,27 @@ test('a click anywhere on an open row folds it, and a press on its buttons, answ
   const row = () => byId(panel.paint(), rowId)!
   const nodeOf = (isIt: (n: Painted) => boolean) => allOf(row()).find(isIt)!
   const button = (label: string) => () => nodeOf(n => n.label === label)
-  const gapBesideButtons = () => button('Reply')().parent!
+  const guardOf = (target: () => Painted) => () => target().parent!
+  const lineOfButtons = () => button('Reply')().parent!.parent!
   const field = () => nodeOf(n => n.field !== null)
+  const title = () => nodeOf(n => n.id === rowId.replace(/^row /, 'title text '))
   const open = () => {
     pastGuard()
     if (!isOpen()) panel.click(row())
     pastGuard()
   }
 
-  for (const whole of [row, () => nodeOf(n => n.id === rowId.replace(/^row /, 'title text '))]) {
+  for (const whole of [row, title, lineOfButtons]) {
     open()
     panel.click(whole())
     expect(isOpen()).toBe(false)
   }
+  panel.click(row(), {}, 2)
+  expect(isOpen()).toBe(false)
   open()
+  panel.click(title(), {}, 2)
+  expect(isOpen()).toBe(true)
+
   const kept = (target: () => Painted) => {
     const node = target()
     const reached = panel.mouseDown(node)
@@ -192,26 +199,31 @@ test('a click anywhere on an open row folds it, and a press on its buttons, answ
     panel.click(target())
     expect(isOpen()).toBe(true)
   }
-  kept(gapBesideButtons)
+  kept(guardOf(button('Reply')))
+  panel.click(title())
+  expect(allOf(panel.mouseDown(button('Reply')())).some(n => n.id === rowId)).toBe(true)
+  open()
   panel.click(button('Reply')())
   kept(field)
-  kept(() => button('Send')().parent!)
+  kept(guardOf(field))
+  kept(guardOf(button('Send')))
   expect(panel.panel.input).not.toBeNull()
 
   const answerOf = () => {
     for (const block of panel.panel.drawn.blocks) {
       if (block.kind !== 'row') continue
-      const label = block.buttons.find(b => b.isOption)?.label
-      if (label !== undefined) return { id: `row ${block.id}`, label }
+      const option = block.buttons.find(b => b.isOption)
+      if (option !== undefined) return { id: `row ${block.id}`, buttonId: option.id }
     }
     throw new Error('no row with answers')
   }
   const answer = answerOf()
   pastGuard()
-  panel.click(byId(panel.paint(), answer.id)!)
-  const option = () => allOf(byId(panel.paint(), answer.id)!).find(n => n.label?.includes(answer.label))!
-  for (const nearAnswer of [option(), option().parent!]) {
-    const reached = panel.mouseDown(nearAnswer)
-    expect(allOf(reached).some(n => n.id === answer.id)).toBe(false)
-  }
+  if (!allOf(byId(panel.paint(), answer.id)!).some(n => n.id === `button ${answer.buttonId}`))
+    panel.click(byId(panel.paint(), answer.id)!)
+  pastGuard()
+  const option = () => allOf(byId(panel.paint(), answer.id)!).find(n => n.id === `button ${answer.buttonId}`)!
+  const reachedFrom = (node: Painted) => allOf(panel.mouseDown(node)).some(n => n.id === answer.id)
+  expect(reachedFrom(option().parent!)).toBe(false)
+  expect(reachedFrom(option().parent!.parent!)).toBe(true)
 })

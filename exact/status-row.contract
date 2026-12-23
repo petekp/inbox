@@ -1,4 +1,5 @@
 use ActionPill from "./action-button.contract"
+use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
 use Row, StatusAction, StatusLine from "./model.contract"
 use RowPanel from "./row-panel.contract"
@@ -75,8 +76,6 @@ component StatusRowView
           onAction(ta, event)
       case none
         hadSelection = false
-  action keepRow
-    stopPropagation()
   derive foldActions = s.actions.filter(a => a.action == "toggle-fold" or a.action == "toggle-collapse")
   derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
   derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-collapse" and a.action != "toggle-ask")
@@ -85,7 +84,7 @@ component StatusRowView
   derive armY = s.padTop + 10
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
-    column id=`${prefix}-status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-layout-transition=rowLayout(reduced) overflow=(s.ask != "" ? "hidden" : "visible")
+    column id=`${prefix}-status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-layout-transition=rowLayout(reduced) overflow=(s.ask != "" ? "hidden" : "visible")
       :hover
         box-shadow="none"
       :active
@@ -200,13 +199,10 @@ component StatusRowView
               if s.was != ""
                 text s.was selectionchange=noteSelection("was") color="ink.faint"
               if keyActions.length > 0
-                row press=keepRow tabindex=-1 gap=8 flex-wrap="wrap" padding-top=8
-                  :hover
-                    box-shadow="none"
-                  :active
-                    background-color="transparent"
+                row gap=8 flex-wrap="wrap" padding-top=8
                   for a in keyActions key=(a.key != "" ? a.key : a.action)
-                    ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
+                    PressGuard(answer=false)
+                      ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
               for panel in asks key=panel.id
                 column margin-left=-24
                   RowPanel(panel=panel, open=open, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, onSelection=noteSelection)

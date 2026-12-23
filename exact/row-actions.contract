@@ -1,4 +1,5 @@
 use SelectableText from "./inline-text.contract"
+use PressGuard from "./press-guard.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 
@@ -29,7 +30,8 @@ component RowActions
           if item.hasTree
             box position="absolute" left=-17 top=0 height=(oi == answers.length - 1 ? armY : "100%") border-left="1.5px solid tree.row"
             box position="absolute" left=-17 top=armY width=11 border-top="1.5px solid tree.row"
-          RowActionButton(a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+          PressGuard(answer=true)
+            RowActionButton(a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
           if option.body.length > 0 or option.reason.length > 0
             column color="ink.supporting" padding-left=13 gap=2
               if option.body.length > 0
@@ -39,7 +41,8 @@ component RowActions
       if followUps.length > 0
         row appearance="none" flex-wrap="wrap" align-items="center" gap=8 margin-left=(firstFollowUpQuiet ? -5 : answers.length > 0 ? -13 : 0)
           for a in followUps key=a.key
-            RowActionButton(a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+            PressGuard(answer=false)
+              RowActionButton(a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
 component RowActionButton
   props

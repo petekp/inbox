@@ -212,7 +212,8 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
     .when(toggle !== undefined && !isInert, e =>
       e
         .active(s => s.bg(pressedFillOf(t)))
-        .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+        // The second click of a double-click would fold again what the first one opened.
+        .on_click((e, cx) => (toggle && e.click_count <= 1 ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
     )
     .child(partEl('mark', markEl(s.mark, t)))
     .child(

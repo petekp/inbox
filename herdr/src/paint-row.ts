@@ -35,6 +35,7 @@ import { shortTitleOf } from './title-cut'
 import { addedLinesEls, titleLineEls } from './paint-row-lines'
 import { withDropped } from './body-lines'
 import { isSideBySide, trunkEl } from './paint-tree'
+import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
@@ -106,9 +107,12 @@ export function rowEl(r: RowBlock, p: Paint): Element {
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
-        .on_click((e, cx) =>
-          isOpen || r.isCollapsed ? p.collapse(r.id, isOpen, cx, e.modifiers.alt) : p.select(r.id, cx),
-        ),
+        .on_click((e, cx) => {
+          // The second click of a double-click would press what the first one moved under the pointer.
+          if (e.click_count > 1) return
+          if (isOpen || r.isCollapsed) p.collapse(r.id, isOpen, cx, e.modifiers.alt)
+          else p.select(r.id, cx)
+        }),
     )
     .child(titleEl(r, p, line))
     .child(
@@ -132,16 +136,6 @@ export function rowEl(r: RowBlock, p: Paint): Element {
 /** A row's title text, in the width its line has left. */
 const titleBoxEl = (r: RowBlock, text: Element): Element =>
   h_flex().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text)
-
-/**
- * `el`, which keeps a press on it, spaces included, from the row around it: the row neither tints nor folds. A press
- * stopped here never reaches the look, so this gives it the keys.
- */
-const ownPressEl = (el: Element, p: Paint): Element =>
-  el.on_mouse_down('left', (_e, cx) => {
-    cx.stop_propagation()
-    p.takeKeys(cx)
-  })
 
 /**
  * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
@@ -286,9 +280,8 @@ function bodyEls(
     const buttons = l.part === 'answers' ? answers : buttonOf(l.optionId)
 
     const line = bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)
-    const isAnswerLine = l.optionId !== undefined || l.part === 'answers' || l.isOptionNote === true
 
-    return [...(warning ? [warning] : []), isAnswerLine ? ownPressEl(line, p) : line]
+    return [...(warning ? [warning] : []), line]
   })
 
   return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned }
@@ -352,7 +345,7 @@ function panelEl(
       ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'), undefined, contentWidth(r, p))]
       : []),
     ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
-  ].map(el => ownPressEl(el, p))
+  ]
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),

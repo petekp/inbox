@@ -23,6 +23,7 @@ import { reducedMotion } from './tab-motion'
 import { dispatch, drawnTab, errorOf, isGuarded, isRowGuarded, openRowId, pressRow } from './tab-ui'
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
+import { isByControl, isOnControl } from './tab-row-click'
 import { stepPrs } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
 import { stepStatus } from './tab-status-steps'
@@ -164,17 +165,8 @@ type LineForm = {
   isStatusUnder: boolean
 }
 
-/**
- * What in an open row keeps its own click, spaces included, so a near miss on a button does not fold the row.
- * `tab-css/rows.css` leaves the row untinted while one of these is held.
- */
-const OWN_CLICK = 'button:not(.line), a, textarea, .actions, .option-choice, .copy-box'
-
-/** Whether the event started on something that keeps its own click. Its path still holds it after a redraw. */
-const isOnOwnClick = (e: Event) => e.composedPath().some(n => (n as Partial<Element>).matches?.(OWN_CLICK) === true)
-
-/** Whether the last press on a row started on something that keeps its own click. A drag out of it clicks the row. */
-let isPressedOnOwnClick = false
+/** Whether the last press on a row was on a control or within its reach. A drag out of it clicks the row. */
+let isPressKept = false
 
 export function ListRow({
   row,
@@ -280,11 +272,17 @@ export function ListRow({
   return (
     <div
       class={`row ${isSelected ? 'selected' : 'collapsed'}${isClosing ? ' closing' : ''}`}
-      onPointerDown={e => (isPressedOnOwnClick = isOnOwnClick(e))}
+      onPointerDown={e => {
+        isPressKept = isOnControl(e) || isByControl(e, e.currentTarget)
+        e.currentTarget.toggleAttribute('data-kept', isPressKept)
+      }}
       onClick={e => {
         const by = inputOf(e)
-        const isKeptInRow = isOnOwnClick(e) || (by === 'click' && isPressedOnOwnClick)
-        if (!isSelected || !isKeptInRow) onSelect(e.altKey, by)
+        const isClick = by === 'click'
+        // The second click of a double-click would press what the first one moved under the pointer.
+        if (isClick && e.detail > 1) return
+        const isKept = isOnControl(e) || (isClick && (isPressKept || isByControl(e, e.currentTarget)))
+        if (!isSelected || !isKept) onSelect(e.altKey, by)
       }}
     >
       {handle}

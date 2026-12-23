@@ -125,28 +125,36 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
   }
 })
 
-test('a click anywhere on an open row folds it, and one on its answers, its buttons, its reply field or a space between them does not', async () => {
+test('a click anywhere on an open row folds it, except on or just beside a button or its reply field, and a second click of a double-click does nothing', async () => {
+  const [first] = task().ledger.items
+  assert.ok(first !== undefined, 'the fixture has a task')
   const question = {
-    ...task().ledger.items[0]!,
+    ...first,
     kind: 'question' as const,
     ask: 'Ship it today?',
     context: 'The build passed an hour ago.',
     options: ['Ship', 'Wait'],
   }
   const tab = await builtTab([question], {}, { isPressHeld: true })
-  const host = tab.document.defaultView!
+  const host = tab.document.defaultView
+  assert.ok(host !== null, 'the tab has a window')
   const pause = () => new Promise<void>(resolve => setTimeout(resolve, PRESS_GUARD_MS + 50))
   const find = (selector: string) => {
     const found = tab.document.querySelector(selector)
     assert.ok(found !== null, `${selector} is drawn`)
     return found
   }
-  const down = (selector: string) => find(selector).dispatchEvent(new host.Event('pointerdown', { bubbles: true }))
-  const up = (selector: string) =>
-    find(selector).dispatchEvent(new host.MouseEvent('click', { bubbles: true, detail: 1 }))
-  const click = (selector: string) => {
-    down(selector)
-    up(selector)
+  type At = { clientX?: number; clientY?: number; detail?: number }
+  const down = (selector: string, at: At = {}) =>
+    find(selector).dispatchEvent(new host.MouseEvent('pointerdown', { bubbles: true, ...at }))
+  const up = (selector: string, at: At = {}) =>
+    find(selector).dispatchEvent(new host.MouseEvent('click', { bubbles: true, detail: 1, ...at }))
+  const click = (selector: string, at: At = {}) => {
+    down(selector, at)
+    up(selector, at)
+  }
+  const place = (selector: string) => {
+    find(selector).getBoundingClientRect = () => new host.DOMRect(100, 100, 80, 28)
   }
   const isOpen = () => tab.document.querySelector('.row.selected') !== null
   const reopen = async () => {
@@ -162,14 +170,25 @@ test('a click anywhere on an open row folds it, and one on its answers, its butt
       assert.ok(!isOpen(), `a click on ${whole} folds the row`)
       await reopen()
     }
-    for (const kept of [
-      '.row.selected .option-choice',
-      '.row.selected .option-note, .row.selected .option-button',
-      '.row.selected .actions',
-    ]) {
-      click(kept)
-      assert.ok(isOpen(), `a click on ${kept} leaves the row open`)
+    place('.row.selected .option-button button')
+    for (const [x, y, where] of [
+      [182, 114, 'just right of an answer'],
+      [140, 95, 'just above an answer'],
+    ] as const) {
+      click('.row.selected .option-choice', { clientX: x, clientY: y })
+      assert.ok(isOpen(), `a click ${where} leaves the row open`)
     }
+    click('.row.selected .option-choice', { clientX: 300, clientY: 114 })
+    assert.ok(!isOpen(), 'a click on the blank space beside an answer folds the row')
+    await reopen()
+    click('.row button.line', { detail: 2 })
+    assert.ok(isOpen(), 'the second click of a double-click does not fold an open row')
+    click('.row.selected button.line')
+    assert.ok(!isOpen(), 'a single click folds it')
+    await pause()
+    click('.row button.line', { detail: 2 })
+    assert.ok(!isOpen(), 'the second click of a double-click does not open a row')
+    await reopen()
     const reply = [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Reply')
     assert.ok(reply !== undefined, 'Reply is drawn')
     reply.click()
