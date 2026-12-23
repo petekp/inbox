@@ -5763,6 +5763,30 @@ function withUpdate(item, updated) {
 // ../core/view/arrivals.ts
 var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
 
+// ../core/view/status-milestone-mark.ts
+var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
+var isChildWorkingFor = (m, o) => {
+  const serving = servingOf(m, o);
+  return o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
+};
+function withStatusOfWork(m, o) {
+  if (!isOpen(m)) return m;
+  const openWork = servingOf(m, o).filter(isOpen);
+  const isWaiting = (x) => x.status === "waits-on-other";
+  const isAnyWorking = isChildWorkingFor(m, o) || openWork.some((x) => x.status === "working");
+  const isEveryWaiting = openWork.length > 0 && openWork.every(isWaiting);
+  const hasStartedByWaiting = m.status === "queued" && openWork.some(isWaiting);
+  if (isAnyWorking) return { ...m, status: "working" };
+  return isEveryWaiting || hasStartedByWaiting ? { ...m, status: "waits-on-other" } : m;
+}
+function isWorkRunningFor(m, o, items, isTurnRunning) {
+  const serving = servingOf(m, o);
+  const isHeld = (id) => items.some((i) => o.askSubjects[i.id]?.includes(id));
+  const isWorkFree = serving.some((x) => x.status === "working" && !isHeld(x.id));
+  const isOnlyMilestoneFree = !serving.some(isOpen) && ![m.id, ...serving.map((x) => x.id)].some(isHeld);
+  return isChildWorkingFor(m, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
+}
+
 // ../core/view/status-path.ts
 function milestonePath(shown) {
   const done = shown.filter((m) => m.status === "done").sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
@@ -5822,7 +5846,7 @@ function heldWorkOf(o, askId) {
   const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
   return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, heldWork) {
+function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
@@ -5837,10 +5861,11 @@ function milestoneRow(step, o, items, heldWork) {
     return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
+  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
   return {
     id: m.id,
-    ...SUBJECT_MARKS[m.status],
+    ...isIdle ? IDLE_MARK : SUBJECT_MARKS[m.status],
     ...isHeld ? { tone: heldToneOf(holds.map((i) => i.kind)) } : {},
     name: m.name,
     place: step.place,
@@ -5855,20 +5880,19 @@ function milestoneRow(step, o, items, heldWork) {
     subject: null
   };
 }
-function goalPage(o, items) {
+function goalPage(o, items, isTurnRunning) {
   const g = o?.goal ?? null;
   if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
-  const kept = o.milestones.filter((m) => m.status !== "dropped");
-  const shown = o.milestones.filter(
-    (m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt
-  );
+  const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
+  const kept = drawn.filter((m) => m.status !== "dropped");
+  const shown = drawn.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
   const isMet = g.metAt !== null;
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -6434,14 +6458,20 @@ function headPart(head, goal, subjects, rows) {
   return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
 }
 var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
-function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
+function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = []) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject") return m;
+  const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark;
+  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark;
+  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen);
+  const hasNoPieceStarted = row.mark === SUBJECT_MARKS.queued.mark && others.every((x) => x.status === "queued" || x.status === "dropped");
+  const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark;
+  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m;
   const work = [...under.map((r) => "branch" in r ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
-    mark: row.mark,
-    tone: isHeldTone(m.tone) ? m.tone : row.tone,
+    mark,
+    tone: isHeldTone(m.tone) ? m.tone : tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
@@ -6557,11 +6587,13 @@ function buildGoalWithRows(args) {
       const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
       const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
       const restRows = workRows(rest);
+      const others = o?.subjects.filter((x) => x.into === null && isOther(x) && o.serves[x.id] === m.id);
       const asSubject = milestoneAsSubject(
         m,
         subjectRows,
         [...ownLinks([...subjectRows, ...restRows]), ...restRows],
-        workCount(rest)
+        workCount(rest),
+        others
       );
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
@@ -6597,7 +6629,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
   const askSettingMarkOf = (x) => isHeld(x) ? askSettingMark(asksLinkedTo(s.ledger.items, o?.askSubjects ?? {}, x.id)) : null;
   const placeOf2 = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
   const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf2(x)) - STATUS_PLACES.indexOf(placeOf2(y)) || y.changedAt - x.changedAt;
-  const goalParts = goalPage(o, s.ledger.items);
+  const isTurnRunning = s.presence.isTurnRunning && turn.is === "fresh";
+  const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : void 0;
   const milestoneOf2 = (x) => {
@@ -6675,7 +6708,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
     milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
     running,
-    isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
+    isTurnRunning,
     now
   };
   const loose = running.flatMap((child) => {

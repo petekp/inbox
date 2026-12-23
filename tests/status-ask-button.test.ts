@@ -24,7 +24,7 @@ test('the View button on an ask row opens the ask that sets the mark above it: a
       .find(k => k.id === id)
       ?.keys.map(k => k.label)
 
-  expect(milestone).toMatchObject({ mark: '●', tone: 'needsYou' })
+  expect(milestone).toMatchObject({ mark: '◐', tone: 'needsYou' })
   expect(subject).toMatchObject({ mark: '◐', tone: 'needsYou' })
   expect(askRow).toMatchObject({ kind: 'ask', mark: '?', ask: { id: 'i2', kind: 'question' } })
   expect(keysOf('s1-ask')).toEqual(['View question'])

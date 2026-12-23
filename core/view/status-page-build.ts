@@ -144,11 +144,13 @@ export function buildGoalWithRows(args: {
       const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace)
       const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0)
       const restRows = workRows(rest)
+      const others = o?.subjects.filter(x => x.into === null && isOther(x) && o.serves[x.id] === m.id)
       const asSubject = milestoneAsSubject(
         m,
         subjectRows,
         [...ownLinks([...subjectRows, ...restRows]), ...restRows],
         workCount(rest),
+        others,
       )
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject
     }
