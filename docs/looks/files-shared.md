@@ -46,6 +46,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/reply-parse-help.ts` | Shared module. Parses `HELP:` lines (`open`, `copy`, `run`, `terminal`, `link`) for `reply-parse.ts`; commands that sign in, ask for a password, or run on another computer through `ssh` or `mosh` become Copy steps. |
 | `core/domain/ask-subject.ts` | Shared module. Whether an ask from the inbox model's answer names a subject, which a NEW or TODO line needs to add a question or task. |
 | `core/domain/ask-match.ts` | Shared module. Whether two asks say the same thing, whether a new ask repeats an open or closed one, which option a recommendation names, and whether an answer is a question back. |
+| `core/domain/ask-pointer.ts` | Shared module. Whether an ask the inbox model adds only sends the person to a session below that has an ask open. |
 | `core/domain/ask-request.ts` | Shared module. Whether a question or task from the inbox model's answer rewords one the agent recorded on the same prompt: the same action, target and choices. |
 | `core/domain/ask-words.ts` | Shared module. The words of an ask, the ones that fit any ask, the pairs that tell two asks apart, and the words that mean the same. |
 | `core/domain/host-tasks.ts` | Shared module. The agent's own task list: how each host's tool calls become `Session.hostTasks`, and the `<tasks>` lines the Status call reads. |

@@ -235,6 +235,69 @@ describe('the record tool under a coordinator', () => {
   })
 })
 
+describe('a line the inbox model adds under a coordinator that points at an ask below', () => {
+  const retry = 'Retry a failed payment after an hour or a day?'
+  const billing = { kind: 'question' as const, ask: retry, tab: 'Billing worker', terminal: 't31' }
+  const search = { kind: 'task' as const, ask: 'Sign in to the search console', tab: 'Search index', terminal: 't32' }
+  const added = async (lines: string[], below = [billing, search]) => {
+    const { host } = fakeHost(async () => lines.join('\n'))
+    await host.update(s => finishTurn(s, 'A question waits in the billing tab.'))
+    await runUpdates({ ...host, asksBelow: async () => below })
+
+    return (await host.read()).ledger.items.map(i => i.ask)
+  }
+  const addedAlone = async (asks: string[], below = [billing, search]) =>
+    (await Promise.all(asks.map(ask => added([`NEW: do | - | ${ask} | - | -`], below)))).flat()
+
+  const pointers = [
+    "Answer the billing tab's question on how to retry",
+    "Answer the billing tab's question about retries of declined cards",
+    'Answer the question waiting in the Billing worker tab',
+    'Answer the retry question in the billing session',
+    "Reply to Billing worker's question",
+    'Go to t31 and answer its question',
+    'Open the billing tab',
+    'Decide in the billing tab whether to retry after an hour or a day',
+    'Answer the 1 open question in the billing tab so it can go on',
+    'Handle the task in the search tab',
+    'Answer what waits in the billing and search tabs',
+  ]
+  const asksForMore = [
+    "Answer the billing tab's question, then restart its worker",
+    "Answer the billing tab's question on retries and rotate the payment key",
+    "Answer the billing tab's question about PR 1502",
+    "Answer the billing tab's question about the invoice footer",
+    'Restart the billing tab',
+    "Check the billing tab's retry log",
+    'Review the refund copy in the billing tab',
+    'Approve the permission prompt in the billing tab',
+    'Merge PR 1480 in the billing tab',
+    "Answer the search tab's question",
+    "Answer the export tab's question",
+    'Decide whether to retry the nightly export',
+  ]
+
+  test('adds none that only sends the person to a session with an ask open', async () => {
+    expect(await addedAlone(pointers)).toEqual([])
+    expect(await added(["TODO: Answer the billing tab's question on how to retry"])).toEqual([])
+  })
+
+  test('adds one that asks for anything more, or names a session with no such ask open', async () => {
+    expect(await addedAlone(asksForMore)).toEqual(asksForMore)
+  })
+
+  test('adds a pointer when the session has nothing open', async () => {
+    expect(await addedAlone(pointers.slice(0, 5), [search])).toEqual(pointers.slice(0, 5))
+  })
+
+  test("does not take a tab's name for the session when it is the subject", async () => {
+    const subject = 'Decide whether to retry the failed payment'
+    const named = { ...billing, ask: 'Which port?', tab: 'Retry' }
+
+    expect(await addedAlone([subject], [named])).toEqual([subject])
+  })
+})
+
 describe('the update under a coordinator', () => {
   const below = [
     {

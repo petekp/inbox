@@ -13,6 +13,7 @@ import {
   sameAsk,
 } from './ask-match'
 import type { AskBelow } from './ask-match'
+import { pointedAtBelow } from './ask-pointer'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
@@ -106,7 +107,8 @@ export function withoutNewAsks(u: Update): Update {
  * answer, so it closes no question. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
  * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
- * `below`, as `repeatedBelow` says: that session asks the person itself.
+ * `below`, as `repeatedBelow` says, or that only sends the person to one, as `pointedAtBelow` says: that session asks
+ * the person itself. A line with steps of its own is no pointer.
  */
 export function applyUpdate(
   ledger: Ledger,
@@ -155,7 +157,9 @@ export function applyUpdate(
   const addedIds: (string | null)[] = []
   const created = new Set<string>()
   for (const [place, a] of u.added.entries()) {
-    if (repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn) || repeatedBelow(below, a.ask)) {
+    const isPointer = a.helps.length === 0 && pointedAtBelow(below, a.ask) !== undefined
+    const isAskedBelow = isPointer || repeatedBelow(below, a.ask) !== undefined
+    if (isAskedBelow || repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn)) {
       addedIds.push(null)
       continue
     }
@@ -199,7 +203,8 @@ export function applyUpdate(
       items.some(i => restates(i.ask, work)) ||
       ledger.findings.some(f => restates(f.title, work)) ||
       repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
-      repeatedBelow(below, work) !== undefined
+      repeatedBelow(below, work) !== undefined ||
+      pointedAtBelow(below, work) !== undefined
     if (isKnown || !namesSubject(work)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1
