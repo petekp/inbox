@@ -145,6 +145,30 @@ test('a main-agent prompt no press sent counts as typed, and a press’s message
   assert.equal(await typedAt(), 4000)
 })
 
+test('a turn counts as the person’s when Codex says they started it, and not when a schedule, another agent or a subagent did', async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  const personTurns = async () => (await readState(dir, 's1')).ledger.personTurns
+  const turn = async (id: string, prompt: string, attribution: Record<string, unknown> | undefined) => {
+    const transcript_path = join(tempDir(), 'rollout.jsonl')
+    const payload = { type: 'task_started', turn_id: id, turn_attribution: attribution }
+    writeFileSync(transcript_path, JSON.stringify({ type: 'event_msg', payload }))
+    await handleHook(input('UserPromptSubmit', { prompt, turn_id: id, transcript_path }), deps)
+    await handleHook(input('UserPromptSubmit', { prompt: 'Look around', agent_id: 'a1', turn_id: `${id}-a` }), deps)
+    await handleHook(input('Stop', { last_assistant_message: 'Done.', turn_id: id, transcript_path }), deps)
+  }
+
+  await turn('t1', 'Check the build', { turn_trigger: 'automation_heartbeat_scheduled', parent_turn_id: null })
+  await turn('t2', '<hc from="t9">CI is green</hc>', { turn_trigger: 'composer', parent_turn_id: null })
+  await turn('t3', 'Check the build', { turn_trigger: 'composer', parent_turn_id: 't0' })
+  await turn('t4', 'Check the build', { turn_trigger: 'queue', parent_turn_id: null })
+  await turn('t5', 'Check the build', undefined)
+  assert.deepEqual(await personTurns(), [])
+
+  await turn('t6', 'Ship the docs too', { turn_trigger: 'composer', parent_turn_id: null })
+  assert.equal((await personTurns()).length, 1)
+})
+
 test('each hook records that it ran, with the turn UserPromptSubmit saw, and the tab reads the session as heard', async () => {
   const dir = tempDir()
   let clock = 1000

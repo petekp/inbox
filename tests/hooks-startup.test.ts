@@ -117,6 +117,8 @@ test('a saved session the store cannot read shows as unreadable, not empty, unti
   expect(await pane.find({ text: /Could not read the inbox/ })).toBeUndefined()
   expect(await pane.find({ text: /Use Node or Python\?/ })).toBeDefined()
   expect(w.stored.get('s:session-1')).toContain('Use Node or Python?')
+  const { ledger } = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect([ledger.turn, ledger.personTurns]).toEqual([4, [1, 2, 3, 4]])
 })
 
 for (const origin of [{ kind: 'sdk' }, { kind: 'plugin', name: 'test-plugin' }] satisfies PromptOrigin[]) {

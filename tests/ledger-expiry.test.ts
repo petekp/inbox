@@ -1,12 +1,15 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import type { Ledger } from '../types'
+import type { Ledger, Session } from '../types'
 import { closedText } from '../core/domain/inbox-text'
-import { EMPTY } from '../core/domain/ledger'
+import { EMPTY, upgradeLedger } from '../core/domain/ledger'
+import { withPersonTurn } from '../core/domain/ledger-expiry'
 import { addAgentItem, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
+import { notePrompt } from '../core/runtime/session-turns'
 import { outcomeLabel } from '../core/view/rows'
+import { emptySession } from '../core/view/session-files'
 import { REPLY } from './ledger-helpers'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -102,12 +105,44 @@ describe('expiry of open items', () => {
 
   test('an item the inbox model added closes after 12 replies with no answer, and says so', () => {
     const first = applyUpdate({ ...EMPTY, turn: 1 }, parsed(REPLY), 1, 1)
-    const later = applyUpdate({ ...first, turn: 14 }, parsed('NONE'), 2, 14)
+    const personTurns = Array.from({ length: 13 }, (_, n) => n + 2)
+    const later = applyUpdate({ ...first, turn: 14, personTurns }, parsed('NONE'), 2, 14)
     const stale = firstClosed(later)
     expect(outcomeLabel(stale)).toBe('Expired: no answer after 12 replies')
     expect(closedText([stale])).toBe(
       `Closed since you last read the inbox:\n- "${stale.ask}" → expired before the user answered: no answer after 12 replies. Ask it again if it still matters.`,
     )
+  })
+
+  test('an item the inbox model added stays open through turns the person did not start, then closes after 13 they did', () => {
+    const prompted = (s: Session, text: string, isFromPerson = true) =>
+      notePrompt(CLAUDE_CODE, s, text, false, null, isFromPerson).state
+    const times = (count: number, s: Session, next: (s: Session) => Session) =>
+      Array.from({ length: count }).reduce<Session>(next, s)
+    const openIn = ({ ledger }: Session) => applyUpdate(ledger, parsed('NONE'), 2, ledger.turn).items.length
+    const press = { id: 'i9', action: 'answer' as const }
+    const sent = { text: 'Yes', press, at: 1, row: null, queuedId: null, pressedAt: 1, deliveryId: null }
+
+    const start = prompted(emptySession(), 'Add a greeting CLI')
+    const asked = { ...start, ledger: applyUpdate(start.ledger, parsed(newLines(['Ship on Friday?'])), 1, 1) }
+    const fromAgents = times(13, asked, s => prompted(s, '<hc from="t9">CI is green</hc>'))
+    const unattended = times(13, fromAgents, s => prompted(s, 'Check the build', false))
+    expect([unattended.ledger.turn, openIn(unattended)]).toEqual([27, 1])
+
+    const answered = times(12, unattended, s => prompted(s, 'Go on'))
+    expect(openIn(answered)).toBe(1)
+    const pressed = prompted({ ...answered, sent: [sent] }, 'Yes', false)
+    expect(openIn(pressed)).toBe(0)
+    const ahead = times(3, pressed, s => prompted(s, 'Go on'))
+    expect(applyUpdate(ahead.ledger, parsed('NONE'), 2, pressed.ledger.turn).items.length).toBe(0)
+  })
+
+  test('an item in a ledger saved without the turns the person started waits for 13 new ones', () => {
+    const { personTurns: _, ...saved } = applyUpdate({ ...EMPTY, turn: 1 }, parsed(REPLY), 1, 1)
+    const loaded = upgradeLedger({ ...saved, turn: 40 } as Ledger)
+    expect(applyUpdate(loaded, parsed('NONE'), 2, 40).items.length).toBe(3)
+    const later = Array.from({ length: 13 }).reduce<Ledger>(l => withPersonTurn({ ...l, turn: l.turn + 1 }), loaded)
+    expect(applyUpdate(later, parsed('NONE'), 3, later.turn).items.length).toBe(0)
   })
 
   test('findings the agent recorded never close to make room, and past 30 the record answer asks it to close what is settled', () => {
