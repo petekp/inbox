@@ -386,7 +386,10 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'u
       under,
       ownRefs,
     ),
-    ...runs.flatMap(({ ref, block }, n) => [...(prs.drawn.length + n > 0 ? [ruleBetween(ref)] : []), block]),
+    ...runs.flatMap(({ ref, block }, n) => [
+      ...(prs.drawn.length + n > 0 ? [ruleBetween(ref)] : []),
+      ...(block ? [block] : []),
+    ]),
     ...(prs.olderText
       ? [...(shownCount > 0 ? [ruleBetween('older prs')] : []), note('older prs', prs.olderText, 'muted')]
       : []),

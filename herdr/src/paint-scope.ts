@@ -115,7 +115,7 @@ export function renderInboxView(
   next.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
   const { under } = pages
-  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, now) : null
+  const runRows = isInboxShown && under ? under.list.rows(pages.sessions, under.scope, ui.tab, now) : null
   const runBlocks = runRows?.under ?? null
   const look = {
     page,
@@ -128,7 +128,7 @@ export function renderInboxView(
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
-  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now) : null
+  const scoped = shownList ? shownList.list.rows(pages.sessions, shownList.scope, ui.tab, now) : null
   const rows = scoped?.drawn ?? null
   next.pages = pages
   next.view = isInboxShown ? view : null

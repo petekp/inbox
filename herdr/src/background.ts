@@ -23,6 +23,8 @@ type Look = {
     load(cx: LookContext, isCheck?: boolean): void
     viewCache: { prepare(cx: LookContext, isFresh?: boolean): void; turnAges(since: number, cx: LookContext): void }
   }
+  /** The pages of the last finished draw. */
+  pages: { prepareRows(now: number): void }
   /** What the last finished draw showed. */
   drawn: { runTimes: readonly number[] }
   /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
@@ -73,7 +75,10 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     look.collapses?.retry(cx)
     const since = agesAt
     agesAt = Date.now()
-    if (hasRowAgeTurned(look.drawn.runTimes, since, agesAt)) cx.notify()
+    if (hasRowAgeTurned(look.drawn.runTimes, since, agesAt)) {
+      look.pages.prepareRows(agesAt)
+      cx.notify()
+    }
     const { page } = look
     if (page.entry === null) return
     page.viewCache.turnAges(since, cx)
@@ -85,6 +90,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   })
   cx.timer.every(AGE_TICK_MS, cx => {
     look.page.viewCache.prepare(cx, true)
+    look.pages.prepareRows(Date.now())
     cx.notify()
   })
   const lookChecks = new ReadGate()

@@ -1,5 +1,6 @@
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { ShownTab } from '../../core/view/tabs'
 import { pressRowId } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
@@ -49,15 +50,15 @@ export class ScopedList {
   readonly sentReplies = new SentReplies()
   private readonly resumeAll = new ResumeAll()
   private drawn: DrawnRows = NO_ROWS
-  /** The rows of the last finished draw, or null once the pane went to another page. */
-  private lastRows: RowsDraw | null = null
+  /** The rows built last, or null once the pane went to another page. */
+  private built: RowsDraw | null = null
   private moves = 0
 
   constructor(private readonly host: ListHost) {}
 
   /** Closes the open field as the pane goes to another page. Its draft stays. */
   leave(): void {
-    this.lastRows = null
+    this.built = null
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -338,8 +339,8 @@ export class ScopedList {
     }
   }
 
-  /** What the rows of `scope` are built from now. */
-  inputsFor(sessions: Sessions, scope: Scope): RowInputs {
+  /** What the rows of `scope` are built from now, on `tab` of a coordinator's page. */
+  inputsFor(sessions: Sessions, scope: Scope, tab: ShownTab): RowInputs {
     const { provider } = this.host
     const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
     const entries = new Map<SessionKey, RowSession>()
@@ -360,6 +361,7 @@ export class ScopedList {
     } = this
     return {
       scope,
+      tab,
       listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
@@ -378,16 +380,20 @@ export class ScopedList {
     }
   }
 
-  /** Draws the list. It keeps what the draw shows once `drew` says it has finished, since Herdr can stop it. */
-  draw(sessions: Sessions, scope: Scope, now: number): RowsDraw {
+  /**
+   * The rows of the list, built again only when what they are built from changed. The look calls this where a read or a
+   * move changes it, so the draw after it builds none, and a draw Herdr stops leaves the rows for the next one.
+   */
+  rows(sessions: Sessions, scope: Scope, tab: ShownTab, now: number): RowsDraw {
     this.dropStrayDrafts()
-    return rowsFor(this.lastRows, this.inputsFor(sessions, scope), now)
+    this.built = rowsFor(this.built, this.inputsFor(sessions, scope, tab), now)
+
+    return this.built
   }
 
   /** Keeps what a finished draw showed. */
   drew(rows: RowsDraw): void {
     const { drawn } = rows
-    this.lastRows = rows
     this.drawn = drawn
     this.selectedKey = drawn.selectedKey
     this.typing = drawn.typing

@@ -1,5 +1,6 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { CardFolds, ShownOrder } from '../../core/view/scoped-cards'
+import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
 import type { CachedSession, HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
@@ -21,6 +22,8 @@ export type RowSession = Readonly<
  */
 export type RowInputs = {
   scope: Scope
+  /** The tab a coordinator's page shows, which has only its own rows built. */
+  tab: ShownTab
   listed: Listed
   tree: SessionTree
   sessions: ReadonlyMap<SessionKey, RowSession>
@@ -97,6 +100,7 @@ const SESSION: Rules<RowSession> = {
 
 const INPUTS: Rules<RowInputs> = {
   scope: byText,
+  tab: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
@@ -113,7 +117,7 @@ const INPUTS: Rules<RowInputs> = {
   drafts: mapOf<string>(replaced),
   /** A press of Resume all reads what its sends change in place, so its rows are built again until it has gone. */
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
-  /** Only a cursor on no row reads these, and `drawRows` keeps no such draw. */
+  /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
 }
 

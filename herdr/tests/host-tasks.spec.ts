@@ -251,6 +251,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   }
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
+    pages: { prepareRows() {} },
     drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
@@ -277,6 +278,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   let checks = 0
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
+    pages: { prepareRows() {} },
     drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
@@ -476,7 +478,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   const { list, draw, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
   list.expandedFolds.add('all-prs')
   const pr = () => {
-    const block = draw(Date.now()).blocks.find(b => b.kind === 'pr')
+    const block = draw(Date.now(), 'prs').blocks.find(b => b.kind === 'pr')
     if (block?.kind !== 'pr') throw new Error('no PR block')
     return block
   }

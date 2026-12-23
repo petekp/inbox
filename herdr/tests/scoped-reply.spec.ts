@@ -243,7 +243,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   const findBlockId = 'scoped:herdr:local:s-wrk/f1'
   list.expandedFolds.add('all-finds')
   list.selectRow(findBlockId, cx)
-  const findReplyBtn = rowOf(draw(now).blocks, findBlockId).buttons.find(b => b.label === 'Reply')
+  const findReplyBtn = rowOf(draw(now, 'findings').blocks, findBlockId).buttons.find(b => b.label === 'Reply')
   if (!findReplyBtn) throw new Error('no Reply button')
   list.handleButton(findReplyBtn, cx)
   list.editDraft(findBlockId, 'I fixed the rail', cx)
@@ -280,7 +280,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   const fresh = listOn(freshController, groupScope('herdr:local:s-meta'))
   fresh.list.expandedFolds.add('all-finds')
   fresh.list.selectRow(findBlockId, cx)
-  const freshFindReply = rowOf(fresh.draw(now).blocks, findBlockId).buttons.find(b => b.label === 'Reply')
+  const freshFindReply = rowOf(fresh.draw(now, 'findings').blocks, findBlockId).buttons.find(b => b.label === 'Reply')
   if (!freshFindReply) throw new Error('no Reply button')
   fresh.list.handleButton(freshFindReply, cx)
   fresh.list.editDraft(findBlockId, 'I fixed the rail', cx)

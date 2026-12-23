@@ -142,6 +142,17 @@ export class PanePages {
     return true
   }
 
+  /**
+   * Builds the rows of other sessions that the page shows, outside a draw. Herdr stops a draw after 50 ms, and these
+   * rows read every session, so the look calls this where a read or a move changes them.
+   */
+  prepareRows(now: number): void {
+    const rows = this.shown ?? this.under
+    if (this.isHelpShown || rows === null) return
+    const sessions = sessionsAt(this.pane.scopes.provider, this.sessions.followedKey, now)
+    rows.list.rows(sessions, rows.scope, this.page.ui.tab, now)
+  }
+
   /** Closes the text field of the page or list on screen. Its draft stays. */
   closeField(): void {
     if (this.fieldList) this.fieldList.leave()

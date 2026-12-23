@@ -34,7 +34,7 @@ export type CoordinatorRows = {
   notices: Block[]
   /** The row the cursor is on, or null. While it is on one, none of the coordinator's own rows is open. */
   selectedKey: string | null
-  /** When each row arrived, which its age counts from. */
+  /** When each row of the tab arrived, which its age counts from. */
   times: number[]
   /** The rows of Asks, and those of Finds. */
   rowIdsByTab: string[][]
@@ -42,10 +42,13 @@ export type CoordinatorRows = {
   ids: ReadonlySet<string>
   /** What leads Asks: the stopped turns, the open dialogs and the helpers that wait in their own terminal. */
   top: Block[]
-  /** The rows of each group of Asks and Finds. */
+  /** The rows of each group of Asks and Finds, on the tab that shows them. */
   groups: Partial<Record<FoldKind, Block[]>>
-  /** Every PR of the group by its lowercase ref, with the sessions under the coordinator that have it. */
-  prs: { ref: string; names: string[]; needsYou: boolean; block: Block }[]
+  /**
+   * Every PR of the group by its lowercase ref, with the sessions under the coordinator that have it. Only the PRs tab
+   * draws a `block`.
+   */
+  prs: { ref: string; names: string[]; needsYou: boolean; block: Block | null }[]
   sessions: RunSession[]
   counts: { needsYou: number; findings: number }
   unreadSessions: number
@@ -64,8 +67,8 @@ const idsIn = (block: Block): string[] => [
   ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),
 ]
 
-/** The rows of the sessions coordinator `rootKey` runs, for its page to draw among its own. */
-export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey): ScopedDrawResult {
+/** The rows of the sessions coordinator `rootKey` runs, for `tab` of its page to draw among its own. */
+export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: ShownTab): ScopedDrawResult {
   const { view, selectedKey, clock, lookup, localResults, resumeAll } = o
   const page = coordinatorPage(view, rootKey, o.shownOrder ?? [])
   const actions: ScopedDrawResult['actions'] = new Map()
@@ -130,24 +133,24 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey): ScopedD
   ]
   const top = withBlockedAgents(stops?.blocks ?? [], page.blockedAgents)
   const groups: CoordinatorRows['groups'] = {
-    question: page.questions.map(askBlock),
-    task: page.tasks.map(askBlock),
-    issue: page.issues.map(findingBlock),
-    opportunity: page.opportunities.map(findingBlock),
+    ...(tab === 'needsYou' && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) }),
+    ...(tab === 'findings' && {
+      issue: page.issues.map(findingBlock),
+      opportunity: page.opportunities.map(findingBlock),
+    }),
   }
   const prs = page.prs.flatMap(row => {
     const names = prSessionNames(row, rootKey)
-    const block = prRowBlock(row, rows, localResults, names)
-    return names.length === 0
-      ? []
-      : [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }]
+    if (names.length === 0) return []
+    const block = tab === 'prs' ? prRowBlock(row, rows, localResults, names) : null
+    return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }]
   })
-  const blocks = [...top, ...Object.values(groups).flat(), ...prs.map(pr => pr.block)]
+  const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap(pr => pr.block ?? [])]
   const under: CoordinatorRows = {
     selectedKey: selected,
     times: [
-      ...[...page.stops, ...page.questions, ...page.tasks].map(r => r.ask.at),
-      ...[...page.issues, ...page.opportunities].map(r => r.finding.at),
+      ...(tab === 'needsYou' ? [...page.stops, ...page.questions, ...page.tasks].map(r => r.ask.at) : []),
+      ...(tab === 'findings' ? [...page.issues, ...page.opportunities].map(r => r.finding.at) : []),
     ],
     rowIdsByTab,
     ids: new Set(blocks.flatMap(idsIn)),
@@ -319,7 +322,7 @@ export function messagePageBlocks(message: Message, under: CoordinatorRows, tab:
       ...said,
       ...under.prs.flatMap(({ ref, block }, n): Block[] => [
         ...(n > 0 ? [{ kind: 'rule', id: `rule ${ref}`, text: null } as const] : []),
-        block,
+        ...(block ? [block] : []),
       ]),
     ]
   const groups = (tab === 'needsYou' ? ASK_GROUPS : FIND_GROUPS).flatMap(g => {

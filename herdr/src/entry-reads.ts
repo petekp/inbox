@@ -15,6 +15,8 @@ import { readView } from './screen'
 export type ReadHooks = {
   /** It changed what the provider holds: the session's file, or whether its machine answers. */
   held?(key: SessionKey): void
+  /** It replaced what the provider holds of a session, which the rows of several sessions are built from. */
+  replaced?(): void
   /** It checked the presses out, and may have ended some. */
   settled?(key: SessionKey): void
   /** It changed what the scope draws. */
@@ -82,7 +84,10 @@ export async function keepRead(
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
     if (!isNewest()) return
   }
-  if (nextHeld !== null || isViewOver || isSettling) summarize(entry, now)
+  if (nextHeld !== null || isViewOver || isSettling) {
+    summarize(entry, now)
+    hooks.replaced?.()
+  }
   if (isSettling) hooks.settled?.(sessionKey)
   if (drawnStateOf(entry) !== drawnBefore) hooks.changed?.()
 }

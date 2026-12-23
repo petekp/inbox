@@ -35,6 +35,7 @@ import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
 import { openField, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
+import { pageReadHooks } from './pane-reads'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
 import type { LookContext } from './look-presses'
@@ -97,10 +98,11 @@ export default class Inbox extends View implements PagePane {
     onMoved: () => {
       this.moved(Date.now())
       if (this.pages.dropOwnField()) this.syncInput(true)
+      this.shownNext.prepareRows(Date.now())
     },
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx: Context) => this.readHooks(cx),
-    hasPage: homeKey => (this.coming ?? this.pages).kept.has(homeKey),
+    hasPage: homeKey => this.shownNext.kept.has(homeKey),
   })
   drawn: DrawMemory = firstMemory(new PanePages(this))
   /** The pages the next finished draw turns to, or null when none are waiting. */
@@ -121,6 +123,11 @@ export default class Inbox extends View implements PagePane {
   nextPages(): PanePages {
     if (this.coming === null || this.coming === this.pages) this.coming = copied(this.pages)
     return this.coming
+  }
+
+  /** The pages the next draw starts from. */
+  private get shownNext(): PanePages {
+    return this.coming ?? this.pages
   }
 
   /** The page of the session on top, which has no entry on All. */
@@ -152,7 +159,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   isCurrent(page: SessionPage): boolean {
-    return page === this.page || page === this.coming?.page
+    return page === this.page || page === this.shownNext.page
   }
 
   /** Whether the pane shows `page`, and not All or Help. */
@@ -172,6 +179,7 @@ export default class Inbox extends View implements PagePane {
     const next = this.nextPages()
     if (next.place !== place) return
     move(next)
+    next.prepareRows(Date.now())
     this.isPageChosen = true
     this.isTypedOn = false
     this.isMoved = false
@@ -226,7 +234,7 @@ export default class Inbox extends View implements PagePane {
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
   private stay(): void {
     const { pages } = this
-    pages.stay(this.coming ?? pages, this.drawn.lastDraw.tab)
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab)
     this.coming = null
     this.isPageChosen = false
   }
@@ -269,15 +277,8 @@ export default class Inbox extends View implements PagePane {
     this.scopes.provider.read(key, isCheck, cx, runCx => this.readHooks(runCx))
   }
 
-  /** Tells the session page of each read of its session. */
   readHooks(cx: Context): ReadHooks {
-    const shownOf = (key: SessionKey) => [this.page, this.coming?.page].find(page => page?.key === key)
-
-    return {
-      held: key => shownOf(key)?.took(cx),
-      settled: key => shownOf(key)?.settled(cx),
-      changed: () => cx.notify(),
-    }
+    return pageReadHooks(() => ({ drawn: this.pages, next: this.shownNext }), cx)
   }
 
   /**

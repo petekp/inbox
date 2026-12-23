@@ -49,21 +49,27 @@ export const NO_ROWS: DrawnRows = {
 
 /**
  * The rows of a list, with what the list keeps of them once the draw has finished, and when to draw again. `read` is
- * what they were built from, which a later draw compares, or null when they must be built again.
+ * what they were built from, which a later draw compares. `next` is the same with the cursor, field, folds and order
+ * these rows leave, which show the same rows again.
  */
 export type RowsDraw = ScopedDrawResult & {
   view: ScopedView
   drawn: DrawnRows
   wakeAt: number | null
-  read: { inputs: RowInputs; clock: RowClock } | null
+  read: { inputs: RowInputs; next: RowInputs; isCursorOnRow: boolean; clock: RowClock }
 }
 
-/** The rows for `inputs` at `now`: those of the last finished draw while all they were built from reads the same. */
+/** The rows for `inputs` at `now`: `last` while all it was built from reads the same, whether or not a draw showed it. */
 export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): RowsDraw {
-  const read = last?.read
-  const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now)
+  return last !== null && isBuiltFrom(last.read, inputs) && last.read.clock.readsSameAt(now)
+    ? last
+    : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now))
+}
 
-  return last !== null && isSame ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now))
+/** Whether rows built from `read` are those of `inputs`. A cursor on no row went by `lastRowIds`, so those must match too. */
+function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inputs: RowInputs): boolean {
+  if (ROW_INPUTS.isSame(next, inputs)) return true
+  return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds)
 }
 
 /**
@@ -71,7 +77,7 @@ export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): 
  * first row when its card was folded. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, sessions, followedKey, resumeAll, lastRowIds } = inputs
+  const { listed, tree, scope, tab, sessions, followedKey, resumeAll, lastRowIds } = inputs
   const view = scopedViewOf({ ...listed, tree, followedKey }, scope)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
@@ -95,9 +101,10 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       lookup,
     }
 
-    return scope.kind === 'fleet' ? drawCoordinatorRows(screen, scope.rootKey) : drawAllScreen(screen)
+    return scope.kind === 'fleet' ? drawCoordinatorRows(screen, scope.rootKey, tab) : drawAllScreen(screen)
   }
-  const rowIdsOf = (result: ScopedDrawResult) => result.blocks.filter(isSelectableRow).map(b => b.id)
+  const rowIdsOf = (result: ScopedDrawResult) =>
+    result.under?.rowIdsByTab.flat() ?? result.blocks.filter(isSelectableRow).map(b => b.id)
   /** The rows the cursor can go to when its row closes: on a coordinator's page, those of the same tab. */
   const nearRowIds = (result: ScopedDrawResult) => {
     const isWithCursor = (tab: string[]) => result.selectedKey !== null && tab.includes(result.selectedKey)
@@ -133,8 +140,8 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   }
 
   const isCursorOnRow = selectedKey === null || isDrawnOrFolded
-  /** Drawing again from the folds and the order this draw gives shows the same rows, so it compares with those. */
-  const read = { inputs: { ...inputs, cardFolds: drawn.cardFolds, shownOrder: drawn.shownOrder }, clock }
+  const { cardFolds, shownOrder, typing } = drawn
+  const next = { ...inputs, selectedKey: drawn.selectedKey, typing, cardFolds, shownOrder }
 
-  return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? read : null }
+  return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } }
 }

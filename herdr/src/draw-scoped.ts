@@ -52,7 +52,7 @@ export type ScopedDrawResult = {
   selectedKey: string | null
   /** The cards and sessions of All. */
   page?: SessionsPage
-  /** On a coordinator's page, what the sessions it runs add to each of its tabs. `blocks` has the same blocks in one list. */
+  /** On a coordinator's page, what the sessions it runs add to the tab shown. `blocks` has the same blocks in one list. */
   under?: CoordinatorRows
   /** All's rows in the order it draws them, with the rows its folded cards hide. */
   everyRowId?: readonly string[]
