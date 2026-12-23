@@ -197,8 +197,8 @@ covered. It sets a goal again only once the work clearly changes, as when new wo
 starts that the removed goal did not cover.
 
 **Goal bar**:
-The line under the goal, with a segment for each milestone not dropped
-and the count done.
+The line under the goal, with a segment for each milestone not dropped,
+done or not.
 
 **Milestone**:
 An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,

@@ -1,5 +1,5 @@
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
-import { BAR_COUNT_GAP_CELLS, SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
+import { SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
 import type { GoalBar, GoalSegment } from '../../core/view/goal-bar'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
@@ -223,21 +223,14 @@ function headingLines(part: GoalPart & { is: 'heading' }, d: Draw, isSelected: b
   return [`${ruled(rule)}${keys[0]}`]
 }
 
-/**
- * The goal's progress bar at column `at`, on the line under its text. It is sized for a met goal's narrower lines at all
- * times, so the segments keep their size as the goal is met.
- */
+/** The goal's progress bar at column `at`, on the line under its text. */
 function barLine(bar: GoalBar, at: number, { width, style: s }: Draw): string {
-  const cells = segmentCells(bar, width - PAGE_TEXT_AT - 1)
   const paint = (x: GoalSegment) => (x.tone || x.state !== 'done' ? feedbackPaint(x.tone, s) : (t: string) => t)
-  const segments = bar.segments.map(x => paint(x)(SEGMENT_LINES[x.state].repeat(cells)))
+  const segments = bar.segments.map((x, n) =>
+    paint(x)(SEGMENT_LINES[x.state].repeat(segmentCells(bar, width - at - 1, n))),
+  )
 
-  return [
-    ' '.repeat(at),
-    segments.join(' '.repeat(SEGMENT_GAP_CELLS)),
-    ' '.repeat(BAR_COUNT_GAP_CELLS),
-    s.dim(bar.count),
-  ].join('')
+  return `${' '.repeat(at)}${segments.join(' '.repeat(SEGMENT_GAP_CELLS))}`
 }
 
 export function drawGoalPart(part: GoalPart, d: Draw, isSelected: boolean): string[] {

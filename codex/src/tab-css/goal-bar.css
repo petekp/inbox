@@ -1,24 +1,24 @@
-/* The goal's progress bar: one segment for each milestone, then the count. The bar keeps a met goal's width while the
-   goal is open, so its segments keep their size as the goal's lines slide to the text column. */
+/* The goal's progress bar: one segment for each milestone, and a bar with every slot filled spans the line. A met goal's
+   head pads its right edge by what it slides, so the bar cancels that padding and takes the slide out of each segment
+   instead. Its right end then holds still while the segments shrink. */
 .status-page .goal-bar {
   --segment-gap: var(--unit);
-  --count-room: calc(14 * var(--unit));
-  --segment-width: round(
-    down,
-    (100% - var(--count-room) - (var(--slots) - 1) * var(--segment-gap)) / var(--slots),
-    1px
-  );
+  --goal-inset: 0px;
+  --segment-width: calc((100% - var(--goal-inset) - (var(--slots) - 1) * var(--segment-gap)) / var(--slots));
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--segment-gap);
   height: var(--line);
-  margin-right: calc(var(--text-x) - var(--mark-x));
   transition: margin-right 0s var(--settle-time);
 }
 html[data-goal-at='text'] .status-page .goal-bar {
-  margin-right: 0;
+  --goal-inset: calc(var(--text-x) - var(--mark-x));
+  margin-right: calc(var(--mark-x) - var(--text-x));
   transition: none;
+}
+html[data-goal-measure] .status-page .goal-segment {
+  transition: none !important;
 }
 .goal-segment {
   position: relative;
@@ -27,14 +27,16 @@ html[data-goal-at='text'] .status-page .goal-bar {
   border-radius: calc(var(--unit) / 2);
   overflow: clip;
   transform-origin: left;
-  transition: transform var(--settle);
+  transition:
+    transform var(--settle),
+    flex-basis var(--settle);
 }
 .goal-segment.segment-is-done {
   transition:
     transform var(--settle),
+    flex-basis var(--settle),
     color var(--settle);
 }
-/* A new segment grows on the curve the count slides on, so the count never crosses it. */
 .goal-segment.segment-is-spare {
   transform: scaleX(0);
 }
@@ -78,12 +80,4 @@ html[data-goal-at='text'] .status-page .goal-bar {
 }
 .goal-segment.segment-is-done .segment-done {
   transform: none;
-}
-.goal-bar-count {
-  position: absolute;
-  left: calc(var(--segments) * (var(--segment-width) + var(--segment-gap)) + var(--unit));
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transition: left var(--settle);
 }

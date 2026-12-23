@@ -5477,12 +5477,10 @@ function goalBar(milestones, isMet) {
   const kept = milestones.filter((m) => m.place !== "dropped");
   if (kept.length === 0) return null;
   const done = kept.filter((m) => m.place === "done").length;
-  const count = `${done} of ${kept.length}`;
   return {
     segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
-    count,
-    label: `${count} ${kept.length === 1 ? "milestone" : "milestones"} done`
+    label: `${done} of ${kept.length} ${kept.length === 1 ? "milestone" : "milestones"} done`
   };
 }
 

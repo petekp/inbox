@@ -262,8 +262,6 @@ shape Inbox
   statusHasGoal: bool
   statusIsMet: bool
   statusSegments: StatusSegment[]
-  statusSegmentWidth: string
-  statusBarCount: string
   statusBarLabel: string
   statusNotes: StatusNote[]
   statusHeadingActions: StatusAction[]

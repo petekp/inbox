@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T06:13:12.091Z. 805646 characters follow.
+// Built at 2026-12-23T07:31:38.971Z. 805661 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4941,12 +4941,10 @@ function goalBar(milestones, isMet) {
   if (kept.length === 0)
     return null;
   const done = kept.filter((m) => m.place === "done").length;
-  const count = `${done} of ${kept.length}`;
   return {
     segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
-    count,
-    label: `${count} ${kept.length === 1 ? "milestone" : "milestones"} done`
+    label: `${done} of ${kept.length} ${kept.length === 1 ? "milestone" : "milestones"} done`
   };
 }
 
@@ -8104,7 +8102,7 @@ function goalBlocks(page, ui) {
   const atText = (b) => g.mark && b.kind === "note" ? { ...b, isAtEdge: false } : b;
   const lines = goalField ? field : [
     headTitle("goal text", g.text),
-    ...g.bar ? [{ ...headNote("goal progress", g.bar.count, "muted"), bar: g.bar }] : [],
+    ...g.bar ? [{ ...headNote("goal progress", g.bar.label, "muted"), bar: g.bar }] : [],
     ...goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"))
   ].map(atText);
   const milestonesLine = g.milestonesLine === null ? [] : [note2("goal milestones", g.milestonesLine, "muted")];
@@ -15379,11 +15377,12 @@ import { h_flex as h_flex7 } from "gpui-base";
 import { div as div15 } from "gpui-kit";
 var SEGMENT_H = SMALL_GAP;
 var SEGMENT_GAP = SMALL_GAP;
-var COUNT_ROOM = 14 * SMALL_GAP;
-var segmentW = (bar, room) => Math.max(SEGMENT_H, Math.floor((room - COUNT_ROOM - (bar.slots - 1) * SEGMENT_GAP) / bar.slots));
+var startOf = (n, bar, room) => Math.round(n * (room + SEGMENT_GAP) / bar.slots);
 var restColorOf = (s, t) => s?.tone && s.state !== "done" ? colorOf(t, s.tone) : faintOf(t);
-function slotEl(s, n, width, p) {
+function slotEl(s, n, bar, room, p) {
   const { t } = p;
+  const left = startOf(n, bar, room);
+  const width = Math.max(SEGMENT_H, startOf(n + 1, bar, room) - left - SEGMENT_GAP);
   const isDone = s?.state === "done";
   const fading = (part, isShown, el) => {
     const name = `goal segment ${n} ${part}`;
@@ -15391,13 +15390,12 @@ function slotEl(s, n, width, p) {
   };
   const layer = () => div15().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
   const toCome = div15().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
-  const fill = div15().id(scopedId(`goal segment ${n} fill ${width}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
-  return div15().id(scopedId(`goal segment ${n} ${width}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(n * (width + SEGMENT_GAP)).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
+  const fill = div15().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
+  return div15().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
 }
-function goalBarEl(bar, p) {
-  const width = segmentW(bar, p.rowTextRoom);
-  const count = div15().id(scopedId(`goal bar count ${width}`, p)).absolute().top(0).left(bar.segments.length * (width + SEGMENT_GAP) + SEGMENT_GAP).spring("left", HEIGHT_SPRING).text_color(p.t.muted).child(bar.count);
-  return div15().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, width, p))).child(count);
+function goalBarEl(bar, isAtEdge, p) {
+  const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom;
+  return div15().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
 }
 
 // src/paint-notes.ts
@@ -15412,7 +15410,7 @@ function noteEl(b, p, buttons = []) {
   const { t } = p;
   const line = nestedEl(h_flex7(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE);
   if (b.bar)
-    return line.child(goalBarEl(b.bar, p));
+    return line.child(goalBarEl(b.bar, b.isAtEdge, p));
   const text = div16().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
   return line.flex_wrap().gap_x(CONTROL_GAP).items_baseline().whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex7().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
 }
@@ -15449,12 +15447,13 @@ function helpLineEl(s, does, p) {
 }
 
 // src/paint-session-link.ts
-var sessionLinkEl = (line, key, p, isInert) => line.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((_e, cx) => p.open(key, cx)));
+var sessionLinkEl = (el, key, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((_e, cx) => p.open(key, cx)));
 
 // src/paint-status-line.ts
 var NO_BREAK_SPACE = " ";
 var statusPartEl = (text) => div19().min_w(0).max_w_full().whitespace_normal().child(text);
 var lastWordEl = (word, after) => h_flex9().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
+var fillReachEl = (el) => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X);
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf3(prefix, id, mark, p) {
   const m = p.motion.get(id);
@@ -15522,9 +15521,15 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  const nameEl = h_flex9().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex9().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))));
-  const lineNameEl = s.opens === undefined ? nameEl : sessionLinkEl(nameEl, s.opens, p, isInert).child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }));
-  return nestedEl(v_flex9(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(lineNameEl).child(partEl("under", v_flex9().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).child(partEl("was", v_flex9().children(s.was ? [lineEl(s.was, faintOf(t))] : []))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div19().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+  const nameEl = h_flex9().id(`fold ${s.id}`).items_start().rounded(FILL_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex9().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))));
+  const textEls = [
+    partEl("under", v_flex9().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted)))),
+    partEl("was", v_flex9().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
+  ];
+  const headEls = s.opens === undefined ? [fillReachEl(nameEl), ...textEls] : [
+    sessionLinkEl(fillReachEl(v_flex9().id(scopedId(`open ${s.id}`, p))).child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }))).children(textEls), s.opens, p, isInert)
+  ];
+  return nestedEl(v_flex9(), `indent ${s.id}`, s.depth, p).pl(EDGE).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div19().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
 }
 
 // src/paint-row.ts

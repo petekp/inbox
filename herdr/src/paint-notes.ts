@@ -35,7 +35,7 @@ export const lineInsetOf = (isAtEdge: boolean): number => (isAtEdge ? 0 : TEXT_X
 export function noteEl(b: Extract<Block, { kind: 'note' }>, p: Paint, buttons: Element[] = []): Element {
   const { t } = p
   const line = nestedEl(h_flex(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE)
-  if (b.bar) return line.child(goalBarEl(b.bar, p))
+  if (b.bar) return line.child(goalBarEl(b.bar, b.isAtEdge, p))
   const text = div()
     .min_w(0)
     .when(b.isStrong, e => e.font_semibold())
