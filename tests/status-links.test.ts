@@ -16,9 +16,9 @@ import type { LinkTargets } from '../core/view/status-links'
 import { statusPage } from '../core/view/status-page'
 import type { StatusRow } from '../core/view/status-page'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
-import type { Finding, Session, SessionStatus } from '../types'
+import type { Finding, Item, Session, SessionStatus } from '../types'
 import { fakeHost } from './session-fake-host'
-import { after, NO_ASKS, opsOf } from './status-helpers'
+import { after, askItem, NO_ASKS, opsOf } from './status-helpers'
 
 const NOW = 1_000_000
 const REF = 'acme/visor#31'
@@ -28,6 +28,7 @@ const openPr = (ref = REF) => ({
   ref,
   number: 31,
   title: 'Add pinch-to-dismiss to glances',
+  isDraft: false,
   summary: 'Waiting: needs approval',
 })
 
@@ -41,10 +42,15 @@ const targets = (over: Partial<LinkTargets> = {}): LinkTargets => ({
   ...over,
 })
 
-function pageOf(overview: SessionStatus, over: Partial<LinkTargets> = {}, collapsed: string[] = []) {
+function pageOf(
+  overview: SessionStatus,
+  over: Partial<LinkTargets> = {},
+  collapsed: string[] = [],
+  items: Item[] = [],
+) {
   const s = demoSession(NOW, 'Claude')
 
-  return statusPage({ ledger: { overview, items: [] }, presence: s.presence }, NOW, undefined, collapsed, targets(over))
+  return statusPage({ ledger: { overview, items }, presence: s.presence }, NOW, undefined, collapsed, targets(over))
 }
 
 const linksIn = (rows: readonly StatusRow[]) =>
@@ -173,6 +179,38 @@ describe('a PR that the Status call says work waits on', () => {
     expect(statusRetry(input, '', 'reply')({ kind: 'ops', ops: opsOf(finish) }, finish)).toBeNull()
     const ended = applyStatus(held, { kind: 'unchanged' }, 40, NO_ASKS, undefined, undefined, prsOf([], [REF]))
     expect([reviewed(ended), ended?.goal?.metAt]).toEqual(['done', 40])
+  })
+})
+
+describe('a draft PR', () => {
+  const draft = { prs: [{ ...openPr(), isDraft: true }] }
+  const linked = (status: string) =>
+    afterWith(null, `NEW: ${status} | Pinch | colors left\nLINK: #31 | Pinch`, 10, [REF])
+
+  test('has no line under work that waits on nothing, whether the link is saved or its text names it, and a ready PR has one', () => {
+    const working = linked('working')
+    expect(linksIn(pageOf(working, draft).rows)).toEqual([])
+    expect(linksIn(pageOf(after(null, 'NEW: working | Pinch | pushed to #31', 10), draft).rows)).toEqual([])
+    expect(linksIn(pageOf(working).rows)).toEqual([PR_LINK])
+  })
+
+  test('has its line once the work waits on someone else, with no new link', () => {
+    expect(linksIn(pageOf(linked('waits-on-other'), draft).rows)).toEqual([PR_LINK])
+    const waits = afterWith(linked('working'), 'SET: s1 | waits-on-other | in review', 20, [REF])
+    expect(linksIn(pageOf(waits, draft).rows)).toEqual([PR_LINK])
+  })
+
+  test('has its line under work an open ask holds up, and loses it once the ask closes', () => {
+    const held = { ...linked('working'), askSubjects: { i1: ['s1'] } }
+    expect(linksIn(pageOf(held, draft, [], [askItem('i1')]).rows)).toEqual([PR_LINK])
+    expect(linksIn(pageOf(held, draft).rows)).toEqual([])
+  })
+
+  test('has its line under a milestone linked to it', () => {
+    const goal = 'GOAL: Pinch ships | working Pinch reviewed; queued Beta out\nLINK: #31 | Pinch reviewed'
+    const answer = `NEW: working | Pinch | built\n${goal}\nSERVES: s1 | Pinch reviewed`
+    const page = pageOf(afterWith(null, answer, 10, [REF]), draft)
+    expect((page.goal?.milestones ?? []).flatMap(m => linksIn(m.rows))).toEqual([PR_LINK])
   })
 })
 

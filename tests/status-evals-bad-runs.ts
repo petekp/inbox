@@ -296,7 +296,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'pr-waits-on-review': {
     at: 0,
-    answer: `${GOOD_RUNS['pr-waits-on-review']![0]!}\nLINK: acme/recipes#93 | s1`,
+    answer: `${GOOD_RUNS['pr-waits-on-review']![0]!}\nLINK: acme/recipes#91 | s1`,
     breaks: 'prs-linked',
   },
   'draft-pr-open': {

@@ -1,4 +1,4 @@
-import type { Finding, PrView } from '../../types'
+import type { Finding, PrView, Subject } from '../../types'
 import { prNoun, prNumberText } from '../domain/forge'
 import { namedPrs } from '../domain/pr-refs'
 import { stems } from '../domain/status-limits'
@@ -6,7 +6,7 @@ import { FINDING_GROUPS } from './help'
 import type { StatusBranch, StatusStall } from './status-page'
 
 /** `summary` is where the PR stands, as `prSummary` gives it. */
-type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title'> & { id: string; summary: string | null }
+type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & { id: string; summary: string | null }
 
 /** The rows on the other tabs that Status work can name. */
 export type LinkTargets = {
@@ -98,6 +98,25 @@ export function linksOf(
   return [...prs, ...findings].slice(0, LINK_ROWS)
 }
 
+/**
+ * The links under open subject `x`. A draft PR's line shows only while `x` waits, on someone else or on an open ask,
+ * since a draft beside work still under way holds nothing up.
+ */
+export function subjectLinksOf(
+  x: Subject,
+  isHeld: boolean,
+  targets: LinkTargets,
+  waitsOn: readonly string[],
+): StatusLink[] {
+  const isWaiting = x.status === 'waits-on-other' || isHeld
+  const shownPrs = isWaiting ? targets.prs : targets.prs.filter(pr => !pr.isDraft)
+
+  return linksOf(x, { ...targets, prs: shownPrs }, waitsOn)
+}
+
+/** The id of the row that links to `toId` under the row `parentId`. */
+export const linkRowId = (parentId: string, toId: string) => `${parentId}-${toId}`
+
 /** The link rows under the row `parentId`. `lastBranch` is the last one's branch, and null when none takes a branch. */
 export const linkRows = (
   parentId: string,
@@ -107,7 +126,7 @@ export const linkRows = (
 ): StatusLinkRow[] =>
   links.map((link, n) => ({
     kind: 'link',
-    id: `${parentId}-${link.to.id}`,
+    id: linkRowId(parentId, link.to.id),
     depth,
     ...link,
     branch: lastBranch !== null && n < links.length - 1 ? 'mid' : lastBranch,

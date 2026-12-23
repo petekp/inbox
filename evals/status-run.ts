@@ -37,6 +37,7 @@ import {
   knownFailing,
   layerLines,
   layerTests,
+  noteLines,
   passingUntils,
   reasks,
   statusExitCode,
@@ -376,6 +377,7 @@ const isBlocked = tests.some(isBlocking)
 const holds = holdFailures(cases)
 console.log(`code holds: ${holds.length === 0 ? 'none failed' : `${holds.length} failed`}`)
 for (const h of holds) console.log(`  x ${h}`)
+for (const note of noteLines(cases, agents)) console.log(`note: ${note}`)
 const known = knownFailing(cases)
 if (known.length > 0) console.log(`known failing: ${known.join('; ')}`)
 const passing = passingUntils(cases)

@@ -117,7 +117,7 @@ export function buildGoalWithRows(args: {
     const workRows = (q: PartSplit) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId)
     /** The links `m` itself names, without those a row in `drawn` already opens. */
     const ownLinks = (drawn: StatusRow[]) =>
-      linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter(
+      linkRows(m.id, milestone ? ctx.milestoneLinksOf(milestone) : [], 1, null).filter(
         link => !drawn.some(r => r.kind === 'link' && r.to.id === link.to.id),
       )
     const hasOwnAsk = m.rows.length > 0

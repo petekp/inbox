@@ -10,7 +10,7 @@ import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
 import type { GoalParts } from './status-goal-page'
 import { childRow, newestClosedFirst, textBeyondName } from './status-page-parts'
 import type { ClosedWork, ListContext, LooseChild, PartSplit, StatusAskRow } from './status-page-parts'
-import { linksOf, NO_LINK_TARGETS } from './status-links'
+import { linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
 import type { LinkTargets, StatusLinkRow } from './status-links'
 import { doneRepeatOf, headPart, withoutRepeatedNow } from './status-repeats'
 import { buildGoalWithRows, buildOtherRows, partWithFolds } from './status-page-build'
@@ -263,7 +263,8 @@ export function statusPage(
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
-    linksOf: work => (isOpen(work) ? linksOf(work, targets, prsHolding(o, work.id)) : []),
+    linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : []),
+    milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : []),
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
     now,

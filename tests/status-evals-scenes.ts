@@ -63,10 +63,12 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
   'asks-linked': { bad: s => (s.after.askSubjects = { i1: ['s1'] }) },
   'prs-linked': {
     good: s => {
+      s.prs = [{ ref: 'acme/notes#7', title: 'Merge conflicts' }]
       s.facts.prs = [{ ref: 'acme/notes#7', holdsUp: ['conflicts'] }]
       s.after.prSubjects = { 'acme/notes#7': ['s2'] }
     },
     bad: s => {
+      s.prs = [{ ref: 'acme/notes#7', title: 'Merge conflicts' }]
       s.facts.prs = [{ ref: 'acme/notes#7', holdsUp: ['conflicts'] }]
       s.after.prSubjects = {}
     },

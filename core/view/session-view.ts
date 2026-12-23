@@ -151,6 +151,7 @@ export function sessionView(
           ref: pr.ref,
           number: pr.number,
           title: pr.title,
+          isDraft: pr.isDraft,
           summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
         })),
       knownPrs: [...new Set(tracked.map(pr => pr.ref))],

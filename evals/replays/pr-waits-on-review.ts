@@ -15,7 +15,7 @@ export const prWaitsOnReview: Replay = {
   start: {
     prs: [
       { ref: 'acme/recipes#91', title: 'Theme the editor screen' },
-      { ref: 'acme/recipes#93', title: 'Theme the settings screen' },
+      { ref: 'acme/recipes#93', title: 'Theme the settings screen', isDraft: true },
     ],
     ledger: {
       turn: 9,

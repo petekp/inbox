@@ -5,8 +5,8 @@ import { statusPage } from '../core/view/status-page'
 import type { StatusPage } from '../core/view/status-page'
 import type { Item, Session, SessionStatus, Subject, SubjectStatus } from '../types'
 import type { Facts, Piece } from '../evals/status-facts'
-import { minutes } from '../evals/status-replay'
-import type { CallLog, Step, StepResult } from '../evals/status-replay'
+import { minutes, openPrViewsOf } from '../evals/status-replay'
+import type { CallLog, OpenPr, Step, StepResult } from '../evals/status-replay'
 import type { RuleContext } from '../evals/status-rules'
 
 export function subject(id: string, status: SubjectStatus, name: string, text: string, changedAt: number): Subject {
@@ -58,6 +58,7 @@ export type Scene = {
   before: SessionStatus
   after: SessionStatus
   items: Item[]
+  prs?: OpenPr[]
   facts: Facts
   beforePieces?: Piece[]
   step: Step
@@ -117,7 +118,13 @@ export function baseScene(): Scene {
 }
 
 export function contextOf(scene: Scene): RuleContext {
-  const session = sessionOf(scene.after, scene.items, 10)
+  const base = sessionOf(scene.after, scene.items, 10)
+  const prs = scene.prs ?? []
+  const session: Session = {
+    ...base,
+    ledger: { ...base.ledger, prs: prs.map(pr => pr.ref) },
+    prViews: { ...base.prViews, views: openPrViewsOf(prs) },
+  }
   const page = statusPage(session, minutes(10))
   scene.page?.(page)
   const result: StepResult = {

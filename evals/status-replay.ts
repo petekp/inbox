@@ -55,6 +55,9 @@ export type Step = {
   until?: Record<string, string>
 }
 
+/** An open PR as a fetch reads it: what the Status call is told of it, and whether it is a draft, which the page reads. */
+export type OpenPr = StatusPr & { isDraft?: true }
+
 export type Replay = {
   name: string
   about: string
@@ -63,7 +66,7 @@ export type Replay = {
   /** A short case: it runs 5 times per model, and each model's runs are judged apart. Else 3 runs, judged together. */
   isShort?: true
   /** `prs` are the session's open PRs, as the host's fetch read them. */
-  start: { ledger: Partial<Ledger>; facts: Facts; place?: Place; prs?: readonly StatusPr[] }
+  start: { ledger: Partial<Ledger>; facts: Facts; place?: Place; prs?: readonly OpenPr[] }
   steps: Step[]
 }
 
@@ -171,9 +174,9 @@ export function startSession(replay: Pick<Replay, 'start'>): Session {
 }
 
 /** The views a fetch leaves for open PRs. A PR with no title has no view, since no fetch has read it. */
-const openPrViewsOf = (prs: readonly StatusPr[]): Record<string, PrView> =>
+export const openPrViewsOf = (prs: readonly OpenPr[]): Record<string, PrView> =>
   Object.fromEntries(
-    prs.flatMap(({ ref, title }): [string, PrView][] => {
+    prs.flatMap(({ ref, title, isDraft = false }): [string, PrView][] => {
       if (title === null) return []
       const { repo, number } = parseRef(ref)
       const view: PrView = {
@@ -181,7 +184,7 @@ const openPrViewsOf = (prs: readonly StatusPr[]): Record<string, PrView> =>
         number: Number(number),
         title,
         url: `https://github.com/${repo}/pull/${number}`,
-        isDraft: false,
+        isDraft,
         state: 'OPEN',
         base: 'main',
         mergeable: 'MERGEABLE',

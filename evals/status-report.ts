@@ -250,6 +250,26 @@ export function passingUntils(cases: GradedCase[]): string[] {
   )
 }
 
+/** Each step where a rule left notes, with how many of the model's runs did. Counted toward no bar. */
+export function noteLines(cases: GradedCase[], agents: Agent[]): string[] {
+  return cases.flatMap(({ replay, runs }) =>
+    replay.steps.flatMap((_, i) =>
+      RULES.filter(rule => rule.notes).flatMap(rule =>
+        agents.flatMap(agent => {
+          const mine = runs.filter(r => r.agent === agent)
+          const noted = mine.flatMap(r => {
+            const notes = r.steps[i]?.rules.find(x => x.rule === rule.id)?.notes
+            return notes ? [notes] : []
+          })
+          if (noted.length === 0) return []
+          const where = `${agent} ${replay.name} ${stepName(replay, i)} ${rule.id}`
+          return [`${where}: ${noted.length} of ${mine.length} runs, such as ${noted[0]?.join('; ')}`]
+        }),
+      ),
+    ),
+  )
+}
+
 /** How many of each model's Status calls the host had to ask again for a readable answer. Counted toward no bar. */
 export function reasks(cases: GradedCase[], agent: Agent): { reasked: number; calls: number } {
   const calls = cases.flatMap(c =>
