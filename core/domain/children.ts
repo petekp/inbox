@@ -120,14 +120,17 @@ export const delegateRef = (name: string) => `herdr:${name}`
 
 /**
  * The delegate a step names runs from `at`. A delegate prompted again keeps its id and name, and a new run starts its age
- * over. `withChild` says when a new run keeps its link. A delegate is named by its Herdr name in words until Herdr shows its focus, and one saved under its
- * bare Herdr name takes the words when it runs again. A prompt shows it working, so it can read finished once Herdr
- * shows it ready.
+ * over. `withChild` says when a new run keeps its link. A wait for the end of a delegate that already ended is no new
+ * run, so its row stays as it is. A delegate is named by its Herdr name in words until Herdr shows its focus, and one
+ * saved under its bare Herdr name takes the words when it runs again. A prompt shows it working, so it can read finished
+ * once Herdr shows it ready.
  */
 function delegateRunning(o: SessionStatus | null, step: DelegateStep, at: number): SessionStatus | null {
   const ref = delegateRef(step.name)
   const known = o?.children.find(c => c.ref === ref)
   const isRunning = known !== undefined && known.endedAt === null
+  const isWaitOnEnded = known !== undefined && !isRunning && step.isWaitForEnd
+  if (isWaitOnEnded) return o
   if (!isRunning)
     return childStarted(
       o,

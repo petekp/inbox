@@ -199,6 +199,13 @@ test('a working subject whose last delegate finished, or ended with a wait on it
   )
   if (!waitedOn) throw new Error('the wait left no Status')
   expect(asked({ ...waitedOn, lastCallReadAt: 40 })).toContain('s1 Export, since c1 docs stopped running')
+  const waitAgain = 'herdr agent wait docs --until idle'
+  const waitedOnAgain = delegatesRan(delegatesStarted(waitedOn, waitAgain, 80), waitAgain, 90)
+  if (!waitedOnAgain) throw new Error('the second wait left no Status')
+  expect(asked({ ...waitedOnAgain, lastCallReadAt: 70 })).toBeNull()
+  const workedAgain = delegatesRan(delegatesStarted(waitedOn, 'herdr agent prompt docs "go on"', 80), waitAgain, 90)
+  if (!workedAgain) throw new Error('the new run left no Status')
+  expect(asked({ ...workedAgain, lastCallReadAt: 70 })).toContain('s1 Export, since c1 docs stopped running')
   expect(asked(delegate({ ...ran, lastCallReadAt: 40 }, 'b', null))).toBeNull()
   expect(asked({ ...ran, lastCallReadAt: 40, askSubjects: { i1: ['s1'] } }, undefined, [askItem('i1')])).toBeNull()
   expect(asked({ ...after(ran, 'LINK: c1 | s2\nLINK: c2 | s2', 80), lastCallReadAt: 40 })).toBeNull()
