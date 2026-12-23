@@ -2,7 +2,8 @@ import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-t
 import type { CardFolds, ShownOrder } from '../../core/view/scoped-cards'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
-import type { CachedSession, HerdrProvider } from './herdr-provider'
+import type { CachedSession } from './cached-session'
+import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
 import type { ResumeAllDraw } from './resume-all'
@@ -12,7 +13,7 @@ type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly 
 
 /** What a list's rows read of a session. The provider changes a `CachedSession` in place, so a draw copies these. */
 export type RowSession = Readonly<
-  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary'>
+  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'>
 > & { readonly queue: RowQueue }
 
 /**
@@ -50,6 +51,12 @@ type Rules<T> = { readonly [K in keyof T]-?: Rule<T[K]> }
 
 /** For a plain value, and for a record that is replaced whenever it changes and never changed in place. */
 const replaced = { isSame: (kept: unknown, now: unknown) => kept === now }
+
+/**
+ * For what the store keeps of a session. Another pane's read can change it at any time, and `summarized` changes once
+ * this pane has heard, outside a draw.
+ */
+const heard = { isSame: () => true }
 
 const byText = { isSame: (kept: unknown, now: unknown) => JSON.stringify(kept) === JSON.stringify(now) }
 
@@ -91,10 +98,11 @@ const SESSION: Rules<RowSession> = {
   terminal: replaced,
   machine: replaced,
   ended: replaced,
-  held: replaced,
-  readable: replaced,
-  view: replaced,
+  held: heard,
+  readable: heard,
+  view: heard,
   summary: replaced,
+  summarized: replaced,
   queue: fieldsOf<RowQueue>({ lines: replaced, outs: replaced }),
 }
 

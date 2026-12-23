@@ -1,4 +1,5 @@
 import { beforeEach, expect, mock, test } from 'bun:test'
+import { readSession } from '../../core/remote/herdr-read'
 import { demoEnvelopeText } from './fixtures'
 import { sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
@@ -21,6 +22,7 @@ const {
   LEAD,
   SAME_ID,
   WORKER,
+  keyOf,
   later,
   now,
   openByName,
@@ -82,6 +84,24 @@ for (const page of PAGES)
       expect(built).toEqual({ inDraws: 0, outside: 1 })
     },
   )
+
+test('a draw builds no rows for a file another pane read, and shows it once this pane has heard', async () => {
+  const panel = await openedAt('all')
+  const { stored } = panel.panel.scopes.provider.entryOf(keyOf(WORKER)) ?? {}
+  if (!stored) throw new Error('expected the worker')
+  publishWorker(true)
+  const beforeHearing = await buildsIn(() => {
+    stored.take(readSession(sessionFiles.get(pathOf(WORKER)) ?? null), now())
+    panel.paint()
+  })
+  const onHearing = await buildsIn(async () => {
+    await reread(panel)
+    panel.paint()
+  })
+
+  expect(beforeHearing).toEqual({ inDraws: 0, outside: 0 })
+  expect(onHearing).toEqual({ inDraws: 0, outside: 1 })
+})
 
 test('a move to a page or a tab builds its rows before the draw that shows them', async () => {
   const panel = await openedAt('overview')

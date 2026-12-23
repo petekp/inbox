@@ -26,6 +26,8 @@ type PagesPane = PagePane & {
   /** Scrolls every tab of a session's page to its top. */
   startSessionOver(homeKey: HomeKey): void
   startHelpOver(): void
+  /** Whether anyone can see the pane. */
+  isOnScreen(): boolean
 }
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
@@ -144,11 +146,12 @@ export class PanePages {
 
   /**
    * Builds the rows of other sessions that the page shows, outside a draw. Herdr stops a draw after 50 ms, and these
-   * rows read every session, so the look calls this where a read or a move changes them.
+   * rows read every session, so the look calls this where a read or a move changes them. A pane nobody can see builds
+   * none, since the rows would fill the script memory every pane shares.
    */
   prepareRows(now: number): void {
     const rows = this.shown ?? this.under
-    if (this.isHelpShown || rows === null) return
+    if (this.isHelpShown || rows === null || !this.pane.isOnScreen()) return
     const sessions = sessionsAt(this.pane.scopes.provider, this.sessions.followedKey, now)
     rows.list.rows(sessions, rows.scope, this.page.ui.tab, now)
   }

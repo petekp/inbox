@@ -13,7 +13,7 @@ import type { HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { RESUME_ALL_ID } from '../src/resume-all'
 import { RowClock } from '../src/row-clock'
-import type { RowInputs, RowSession } from '../src/row-inputs'
+import { ROW_INPUTS, type RowInputs, type RowSession } from '../src/row-inputs'
 import { rowsFor, type RowsDraw } from '../src/scope-draw'
 import { sessionsAt } from '../src/scope'
 import type { ScopeContext } from '../src/scope-context'
@@ -294,14 +294,12 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
   terminals: terminals => terminals.map(t => ({ ...t, isBlocked: true })),
 }
 
-const SESSION_CHANGES: Changes<Omit<RowSession, 'queue'>> = {
+const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view'>> = {
   terminal: () => 't-moved',
   machine: () => 'm2',
   ended: ended => !ended,
-  held: held => ({ ...held }),
-  readable: () => null,
-  view: () => null,
   summary: summary => ({ ...summary }),
+  summarized: revision => revision + 1,
 }
 
 const QUEUE_CHANGES: Changes<RowSession['queue']> = {
@@ -318,7 +316,7 @@ const eachChanged = <T extends object>(value: T, changes: Partial<Changes<T>>): 
 test('a change to any one input builds the rows again', async () => {
   const w = await world(false)
   w.draw()
-  const inputs = w.inputs()
+  const inputs = ROW_INPUTS.keep(w.inputs())
   const worker = inputs.sessions.get(WORKER)
   if (!worker) throw new Error('expected the worker')
   const withWorker = (session: RowSession) => ({

@@ -19,7 +19,7 @@ import {
   writeTextFile,
 } from 'herdr'
 import * as herdr from 'herdr'
-import { sessionKeyOf, type SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -27,9 +27,9 @@ import type { Block, Button } from './blocks'
 import { buttonEvents, hasField, reopenEvents } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
 import type { ReadHooks } from './entry-reads'
-import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
+import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, sessionLastAt, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
-import type { Followed, PageFollowed } from './follow'
+import type { Followed, LastSession, PageFollowed } from './follow'
 import { keyMove } from './keys'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
@@ -38,6 +38,7 @@ import { PanePages } from './pane-pages'
 import { pageReadHooks } from './pane-reads'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
+import { SessionStore } from './session-store'
 import type { LookContext } from './look-presses'
 import { Redraw } from './redraw'
 import { zoomOf } from './heights'
@@ -50,7 +51,6 @@ import type { ScopedList } from './scoped-list'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
-import { hostOf } from './machine'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
@@ -66,6 +66,7 @@ const isChecking = checkingOf(herdr)
 const focusedTerminal = () => focused()?.terminal ?? null
 
 export default class Inbox extends View implements PagePane {
+  static store = new SessionStore()
   tab: string | null = null
   last: string | null = null
   pane: string | undefined = undefined
@@ -84,7 +85,7 @@ export default class Inbox extends View implements PagePane {
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
   /** The session that ran last on the followed terminal, whose page stays once it ended. */
-  private lastSession: { terminal: string; key: SessionKey } | null = null
+  private lastSession: LastSession | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   notice = new RefusalNotice()
@@ -103,6 +104,7 @@ export default class Inbox extends View implements PagePane {
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx: Context) => this.readHooks(cx),
     hasPage: homeKey => this.shownNext.kept.has(homeKey),
+    store: Inbox.store,
   })
   drawn: DrawMemory = firstMemory(new PanePages(this))
   /** The pages the next finished draw turns to, or null when none are waiting. */
@@ -378,7 +380,7 @@ export default class Inbox extends View implements PagePane {
       this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === last)
       this.last = this.atTerminal.terminal
     }
-    this.noteSession()
+    this.lastSession = sessionLastAt(this.atTerminal, this.lastSession)
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx, Date.now(), this.last)
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
     this.width.tracked(cx)
@@ -390,15 +392,6 @@ export default class Inbox extends View implements PagePane {
   /** The session on the terminal the look follows, or the one that ended there while the look followed it, or null. */
   private get followedKey(): SessionKey | null {
     return this.lastSession?.key ?? null
-  }
-
-  private noteSession(): void {
-    const at = this.atTerminal
-    const terminal = at.is === 'no-terminal' ? null : at.terminal
-    const isOtherAgent = at.is === 'no-inbox' && at.isCodexOnSharedDaemon === true
-    if (at.is === 'session')
-      this.lastSession = { terminal: at.terminal, key: sessionKeyOf('herdr', hostOf(at.machine), at.sessionId) }
-    else if (terminal !== this.lastSession?.terminal || isOtherAgent) this.lastSession = null
   }
 
   /** Gives the look the keys. */

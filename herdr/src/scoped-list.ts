@@ -72,6 +72,11 @@ export class ScopedList {
     this.moves += 1
   }
 
+  /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
+  rest(): void {
+    this.built = null
+  }
+
   private moved(): void {
     this.moves += 1
     this.host.onMoved()
