@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import type { AskBelow } from '../core/domain/ask-match'
 import type { Run } from '../core/domain/gh'
 import type { SummaryAsk, SessionSummary } from '../core/domain/session-tree'
 import { CLAUDE_CODE } from '../core/domain/model-text'
@@ -121,6 +122,19 @@ describe('asksBelow', () => {
   })
 })
 
+test('asks of a session that may have ended say so, when nothing could tell whether its process runs', async () => {
+  const run = hcList([
+    terminal('t9', 's9', { 'fleet.role': 'meta-coordinator' }),
+    terminal('t1', 's1', { 'fleet.parent': 't9', 'inbox.title': 'Billing' }),
+  ])
+  const files = { ...summaryFiles({ 'claude-code-s1.json': summary('s1', [ask('question', 'Ship it?')]) }) }
+  const read = async (livePids: typeof files.livePids | (() => Promise<null>)) =>
+    (await asksBelow(META, run, { ...files, livePids }, '/state/inbox')).map(b => b.mayHaveEnded)
+
+  expect(await read(files.livePids)).toEqual([undefined])
+  expect(await read(async () => null)).toEqual([true])
+})
+
 describe('the record tool under a coordinator', () => {
   const below = [
     {
@@ -237,64 +251,52 @@ describe('the record tool under a coordinator', () => {
 
 describe('a line the inbox model adds under a coordinator that points at an ask below', () => {
   const retry = 'Retry a failed payment after an hour or a day?'
-  const billing = { kind: 'question' as const, ask: retry, tab: 'Billing worker', terminal: 't31' }
+  const billing = { kind: 'question' as const, ask: retry, tab: 'Billing', terminal: 't31' }
   const search = { kind: 'task' as const, ask: 'Sign in to the search console', tab: 'Search index', terminal: 't32' }
-  const added = async (lines: string[], below = [billing, search]) => {
-    const { host } = fakeHost(async () => lines.join('\n'))
-    await host.update(s => finishTurn(s, 'A question waits in the billing tab.'))
+  const added = async (line: string, below: AskBelow[] = [billing, search]) => {
+    const { host } = fakeHost(async () => line)
+    await host.update(s => finishTurn(s, 'The export is done.'))
     await runUpdates({ ...host, asksBelow: async () => below })
 
-    return (await host.read()).ledger.items.map(i => i.ask)
+    return (await host.read()).ledger.items.length > 0
   }
-  const addedAlone = async (asks: string[], below = [billing, search]) =>
-    (await Promise.all(asks.map(ask => added([`NEW: do | - | ${ask} | - | -`], below)))).flat()
+  const task = (ask: string) => `NEW: do | - | ${ask} | - | -`
+  const pointer = "Answer the billing tab's question on how to retry"
 
-  const pointers = [
-    "Answer the billing tab's question on how to retry",
-    "Answer the billing tab's question about retries of declined cards",
-    'Answer the question waiting in the Billing worker tab',
-    'Answer the retry question in the billing session',
-    "Reply to Billing worker's question",
-    'Go to t31 and answer its question',
-    'Open the billing tab',
-    'Decide in the billing tab whether to retry after an hour or a day',
-    'Answer the 1 open question in the billing tab so it can go on',
-    'Handle the task in the search tab',
-    'Answer what waits in the billing and search tabs',
-  ]
-  const asksForMore = [
-    "Answer the billing tab's question, then restart its worker",
-    "Answer the billing tab's question on retries and rotate the payment key",
-    "Answer the billing tab's question about PR 1502",
-    "Answer the billing tab's question about the invoice footer",
-    'Restart the billing tab',
-    "Check the billing tab's retry log",
-    'Review the refund copy in the billing tab',
-    'Approve the permission prompt in the billing tab',
-    'Merge PR 1480 in the billing tab',
-    "Answer the search tab's question",
-    "Answer the export tab's question",
-    'Decide whether to retry the nightly export',
-  ]
+  for (const ask of [
+    pointer,
+    "Answer the billing tab's question",
+    "Reply to Billing's question about failed payments.",
+    "Respond to the billing session's questions regarding retries",
+  ])
+    test(`adds none for "${ask}"`, async () => {
+      expect(await added(task(ask))).toBe(false)
+    })
 
-  test('adds none that only sends the person to a session with an ask open', async () => {
-    expect(await addedAlone(pointers)).toEqual([])
-    expect(await added(["TODO: Answer the billing tab's question on how to retry"])).toEqual([])
+  for (const [held, ask] of [
+    ['another act', 'Approve the failed payment in the billing tab'],
+    ['a second request', "Answer the billing tab's question on retries and approve the payment"],
+    ['a second sentence', "Answer the billing tab's question on retries. Restart its worker"],
+    ['a condition', "Answer the billing tab's question about retries only if the audit fails"],
+    ['a deadline with no topic', "Answer the billing tab's question by Friday"],
+    ['a number the question lacks', "Answer the billing tab's question about payment 1502"],
+    ['another topic', "Answer the billing tab's question about the invoice footer"],
+    ['part of a tab name', "Answer the search tab's question"],
+    ['a session with only a task open', "Answer the search index tab's question"],
+    ['a session with nothing open', "Answer the export tab's question"],
+  ] as const)
+    test(`adds one with ${held}`, async () => {
+      expect(await added(task(ask))).toBe(true)
+    })
+
+  test("adds the person's own TODO line and a question with choices, in the same words", async () => {
+    expect(await added(`TODO: ${pointer}`)).toBe(true)
+    expect(await added(`NEW: decide | - | ${pointer} | An hour / A day | -`)).toBe(true)
   })
 
-  test('adds one that asks for anything more, or names a session with no such ask open', async () => {
-    expect(await addedAlone(asksForMore)).toEqual(asksForMore)
-  })
-
-  test('adds a pointer when the session has nothing open', async () => {
-    expect(await addedAlone(pointers.slice(0, 5), [search])).toEqual(pointers.slice(0, 5))
-  })
-
-  test("does not take a tab's name for the session when it is the subject", async () => {
-    const subject = 'Decide whether to retry the failed payment'
-    const named = { ...billing, ask: 'Which port?', tab: 'Retry' }
-
-    expect(await addedAlone([subject], [named])).toEqual([subject])
+  test('adds a pointer when two sessions have that tab name, or its session may have ended', async () => {
+    expect(await added(task(pointer), [billing, { ...billing, terminal: 't33' }])).toBe(true)
+    expect(await added(task(pointer), [{ ...billing, mayHaveEnded: true }])).toBe(true)
   })
 })
 
