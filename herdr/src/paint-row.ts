@@ -209,9 +209,10 @@ function sourceAgeEls(
               ownPressEl(e, p)
                 .hover(s => s.text_color(p.t.foreground))
                 .active(s => s.text_color(p.t.foreground))
-                .on_click((_e, cx) => {
+                .on_click((e, cx) => {
                   cx.stop_propagation()
-                  if (opens !== undefined) p.open(opens, cx)
+                  const isSecondClick = e.click_count > 1
+                  if (!isSecondClick && opens !== undefined) p.open(opens, cx)
                 }),
             )
             .child(shown.source),
