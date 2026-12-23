@@ -262,19 +262,16 @@ const GOES_WITH = /\bgo with\b|^\W*Go with\b/g
 /** A reason an ask gives, which limits nothing. A dropped "after the backup" would widen the request. */
 const REASON = /\s(?:now that|because)\s+([^,;:]+)$/i
 const MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i
+/** The merge a PR's own work ends in. Any other verb, as "before wiping", can name an action of its own. */
+const BEFORE_MERGING = /\s(before\s+merging)\W*$/i
 /**
- * A point in time at the end of an ask, as "before merging". With an object, as "before deleting its branch", the
- * clause names another action.
+ * A clause at the end of an ask that waits for passing checks, as "once CI is green". Any other state can come from an
+ * action of its own, as "once the database is wiped" and "after the wipe is ready" do, so it stays in the request.
  */
-const POINT_IN_TIME = /\s(before\s+\w+ing)\W*$/i
-/**
- * A clause at the end of an ask that says something is ready, as "once CI is green". Every other state can come from an
- * action of its own, as "once the database is wiped" and "once the database is gone" do, so it stays in the request.
- */
-const READY_CLAUSE =
-  /\s(?:after|once|when|if|since|because|now that)\s+((?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+(?:green|ready))\W*$/i
+const GREEN_CLAUSE =
+  /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i
 /** Clauses that ask for nothing more when a later ask adds one. */
-const ADDS_NO_REQUEST = [POINT_IN_TIME, READY_CLAUSE]
+const ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE]
 /** Words that can carry a second action or a target, so a clause holding one is read as part of the request. */
 const CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i
 

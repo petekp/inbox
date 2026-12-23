@@ -67,16 +67,19 @@ export function flattenConversation(turns: Turn[]): string {
  */
 const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g
 
+/** The tags Claude Code puts around a longer pasted message. */
+const PASTE_TAG = /<\/?pasted_content\b[^>]*>/g
+
 const count = (text: string, part: string) => text.split(part).length - 1
 
 /** Whether `text` has an agent's message whose closing tag has not come yet. */
 const isInAgentMessage = (text: string) => count(text, '<hc from=') > count(text, '</hc>')
 
-/** Whether everything in a person's message `person` came from other agents. */
+/** Whether everything in a person's message `person` came from other agents, pasted or not. */
 export function isAgentMessage(person: string | null): boolean {
   const text = person ?? ''
 
-  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').trim() === ''
+  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').replace(PASTE_TAG, '').trim() === ''
 }
 
 /**

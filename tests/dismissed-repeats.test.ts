@@ -39,6 +39,12 @@ describe('a question after the person dismissed one like it', () => {
       ['Restart the API?', 'Restart the API now that we wipe the database?'],
       ['Merge PR #212?', 'Merge PR #212 before CI is green?'],
       ['Merge PR #212?', 'Merge PR #212 if CI is not green?'],
+      ['Merge PR #212?', 'Merge PR #212 if no check is green?'],
+      ['Merge PR #212?', 'Merge PR #212 if nothing is ready?'],
+      ['Restart the API?', 'Restart the API after the wipe is ready?'],
+      ['Archive the table?', 'Archive the table before dropping?'],
+      ['Back up the database?', 'Back up the database before wiping?'],
+      ['Drop the old table?', 'Drop the old table before migrating?'],
       ['Merge PR #212?', 'Merge PR #212 before deleting its branch?'],
       ['Bump the version?', 'Bump the version before publishing the package?'],
     ] as const) {
@@ -63,7 +69,7 @@ describe('a question after the person dismissed one like it', () => {
       ['Merge pull request #90 now that CI is green?', 'Merge PR #90?'],
       ['Merge PR #212?', 'Merge PR #212 once CI is green?'],
       ['Merge PR #212?', 'Merge PR #212 now that CI is green?'],
-      ['Deploy the API?', 'Deploy the API when the database is ready?'],
+      ['Bump the version?', 'Bump the version before merging?'],
       ['Can I spend up to $20 on GPU time?', 'Do I have your approval to spend up to $20 on GPU time?'],
       ['Go with Postgres for the job queue?', 'Use Postgres for the job queue?'],
     ] as const)
