@@ -1,12 +1,6 @@
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import {
-  herdrSessionTitle,
-  sessionKeyOf,
-  type SessionKey,
-  type SessionRole,
-  type SessionSummary,
-} from '../../core/domain/session-tree'
+import { herdrSessionTitle, sessionKeyOf, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -23,19 +17,19 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
-import type { SessionView } from '../../core/view/session-view'
 import type { LiveTerminal } from '../../core/view/scoped-view'
-import type { ShownPress } from '../../core/view/shown-press'
-import { isUnread, keepRead, type ReadHooks } from './entry-reads'
+import { CachedSession } from './cached-session'
+import { hearStored, isUnread, type ReadHooks } from './entry-reads'
 import { appHomeOf, hostOf, machineOf } from './machine'
 import { liveTerminalOf } from './terminal-records'
 import type { NoTarget, PressTarget, SendOptions, Sent } from './press-queue'
-import { readTarget, type PressQueue } from './press-queue'
-import { READ_LEASE_MS, ReadGate, endsWithin, type Held, type ReadContext, type ReadLease } from './reads'
+import { readTarget } from './press-queue'
+import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
 import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
-import { emptySummary, summarize, type Read } from './provider-summary'
+import { summarize } from './provider-summary'
+import { fileKeyOf, SessionStore } from './session-store'
 import { unreadableOf } from '../../core/remote/unreadable'
-import type { Place, ReadClock } from './place'
+import type { ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
   address: string
@@ -46,32 +40,6 @@ export type HerdrTerminalRecord = {
   labels?: Record<string, string | undefined> | null
   program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
 } & AgentTerminal
-
-export type CachedSession = {
-  sessionKey: SessionKey
-  sessionId: string
-  terminal: string
-  machine: string | null
-  homeKey: HomeKey
-  name: string
-  /** The agent the session's terminal reports. Its summary names this agent until a read of its file names one. */
-  agent: string
-  role: SessionRole | null
-  explicitParentKey: SessionKey | null
-  nativeParentKey: SessionKey | null
-  ended: boolean
-  place: Place
-  queue: PressQueue
-  held: Held
-  /** The last read of the session's file that the provider could use, which `view` and `summary` show. */
-  readable: Read | null
-  view: SessionView | null
-  /** When the clock next changes `view`, or null when it has none to change. */
-  viewEndsAt: number | null
-  /** The view of `readable` with the presses its queue draws applied, which `summary` shows. */
-  shown: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null
-  summary: SessionSummary
-}
 
 const MAX_CONCURRENT_READS = 4
 
@@ -127,8 +95,15 @@ export class HerdrProvider {
   private refreshing: { done: Promise<boolean>; since: number } | null = null
   private pendingRefresh: { isCheck: boolean } | null = null
 
-  /** `hasPage` is whether the pane keeps a page for the session under that app home. */
-  constructor(placeOn: PlaceFactory, hasPage: (homeKey: HomeKey) => boolean = () => false) {
+  /**
+   * `hasPage` is whether the pane keeps a page for the session under that app home. `store` holds what every pane's
+   * reads gave.
+   */
+  constructor(
+    placeOn: PlaceFactory,
+    hasPage: (homeKey: HomeKey) => boolean = () => false,
+    private readonly store = new SessionStore(),
+  ) {
     this.homes = new SessionHomes(placeOn, hasPage)
   }
 
@@ -215,7 +190,8 @@ export class HerdrProvider {
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
       const ended = t.program?.shell === true
       const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
-      const { homeKey, place, queue } = this.homes.of(sessionKey, machine, appHome)
+      const { homeKey, labelledHome, place, queue } = this.homes.of(sessionKey, machine, appHome)
+      const fileKey = fileKeyOf(machine, labelledHome, sessionId)
       const listed = this.sessions.get(sessionKey)
       const prev = listed?.homeKey === homeKey ? listed : undefined
       activeKeys.add(sessionKey)
@@ -237,6 +213,10 @@ export class HerdrProvider {
         prev.explicitParentKey = explicitParentKey
         prev.nativeParentKey = nativeParentKey
         prev.ended = ended
+        if (prev.place !== place) {
+          prev.stored = this.store.at(fileKey, machine, prev.stored)
+          prev.heard = { ...prev.heard, heldChanges: 0 }
+        }
         prev.place = place
         prev.queue = queue
         if (metaChanged) {
@@ -245,16 +225,8 @@ export class HerdrProvider {
         }
       } else {
         const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
-        const unread = { ...facts, readable: null, view: null, viewEndsAt: null, shown: null }
-        this.sessions.set(sessionKey, {
-          ...unread,
-          terminal: t.address,
-          homeKey,
-          place,
-          queue,
-          held: { read: null, unreachable: null },
-          summary: emptySummary({ ...facts, unreachable: null, now }),
-        })
+        const listedHere = { ...facts, terminal: t.address, homeKey, place, queue }
+        this.sessions.set(sessionKey, new CachedSession(listedHere, this.store.at(fileKey, machine), now))
         if (!ended) dirtyKeys.push(sessionKey)
       }
     }
@@ -337,10 +309,13 @@ export class HerdrProvider {
   private async readUnder(lease: ReadLease, isCheck: boolean, clock: ReadClock, hooks: ReadHooks): Promise<void> {
     const entry = this.sessions.get(lease.key)
     if (entry === undefined) return
-    const { place } = entry
-    const got = await place.read(entry.sessionId, clock, isCheck ? entry.held.read : null)
+    const { place, stored } = entry
+    const number = stored.startRead()
+    const got = await place.read(entry.sessionId, clock, () => (isCheck ? stored.held.read : null))
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
-    if (isNewest()) await keepRead(entry, got, clock, hooks, isNewest)
+    if (!isNewest()) return
+    stored.endRead(number, got, Date.now())
+    await hearStored(entry, clock, hooks, isNewest)
   }
 
   /**

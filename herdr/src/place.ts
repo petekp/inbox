@@ -37,8 +37,11 @@ export type Place = {
   io: QueueIo
   /** The app home. On another machine whose host does not name it, it is known after the first read. */
   appHome(): string
-  /** With `held`, the read its caller holds, gives `unchanged` while the file is still as that read found it. */
-  read(sessionId: string, clock: ReadClock, held?: HeldRead | null): Promise<PlaceRead>
+  /**
+   * Gives `unchanged` while the file is still as the read `held` gives found it. It asks `held` once it has the file,
+   * since another pane can have read the same change meanwhile.
+   */
+  read(sessionId: string, clock: ReadClock, held?: () => HeldRead | null): Promise<PlaceRead>
 }
 
 /** Before a read finds the app home on another machine: a relative path, which a remote write refuses. */
@@ -87,12 +90,13 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
     machine: null,
     io: local,
     appHome: calls.appHome,
-    async read(sessionId, clock, held = null) {
-      const heldText = heldFileOf(held)
+    async read(sessionId, clock, held = () => null) {
+      let heldText: string | undefined
       let text = null as string | null
       const readChanged = async (path: string) => {
         text = null
         text = await calls.readTextFile(path)
+        heldText = heldFileOf(held())
         return text === heldText ? null : text
       }
       const path = publishedSessionPath(calls.appHome(), sessionId)
@@ -125,7 +129,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = null) {
+      async read(sessionId, clock, held = () => null) {
         if (labelledHome !== null && isWindowsPath(labelledHome)) return WINDOWS_MACHINE
         const home = await homeOf(clock)
         if (typeof home !== 'string') return home
@@ -133,7 +137,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         const summed = await run([...REMOTE_SUM, path], clock).catch((e: unknown) => String(e))
         if (typeof summed === 'string') return { is: 'unreachable', why: summed }
         const sum = summed.code === 0 ? summed.stdout.split(' ').slice(0, 2).join(' ') : ''
-        if (sum !== '' && sum === heldFileOf(held)) return { is: 'unchanged' }
+        if (sum !== '' && sum === heldFileOf(held())) return { is: 'unchanged' }
         let failure: string | null = null
         const readText = (p: string) =>
           within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e: unknown) => {

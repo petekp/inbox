@@ -20,9 +20,10 @@ import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { reducedMotion } from './tab-motion'
-import { dispatch, drawnTab, errorOf, isGuarded, isRowGuarded, openRowId, pressRow } from './tab-ui'
+import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from './tab-ui'
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
+import { isByControl, isOnControl } from './tab-row-click'
 import { stepPrs } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
 import { stepStatus } from './tab-status-steps'
@@ -164,6 +165,9 @@ type LineForm = {
   isStatusUnder: boolean
 }
 
+/** Whether the last press on a row was on a control or within its reach. A drag out of it clicks the row. */
+let isPressKept = false
+
 export function ListRow({
   row,
   track,
@@ -268,16 +272,22 @@ export function ListRow({
   return (
     <div
       class={`row ${isSelected ? 'selected' : 'collapsed'}${isClosing ? ' closing' : ''}`}
-      onClick={isSelected ? undefined : e => onSelect(e.altKey, inputOf(e))}
+      onPointerDown={e => {
+        isPressKept = isOnControl(e) || isByControl(e, e.currentTarget)
+        e.currentTarget.toggleAttribute('data-kept', isPressKept)
+      }}
+      onClick={e => {
+        const by = inputOf(e)
+        const isClick = by === 'click'
+        // The second click of a double-click would press what the first one moved under the pointer.
+        if (isClick && e.detail > 1) return
+        const isKept = isOnControl(e) || (isClick && (isPressKept || isByControl(e, e.currentTarget)))
+        if (!isSelected || !isKept) onSelect(e.altKey, by)
+      }}
     >
       {handle}
       <div class="content">
-        <button
-          type="button"
-          class="line"
-          aria-expanded={isSelected}
-          onClick={isSelected ? e => onSelect(e.altKey, inputOf(e)) : undefined}
-        >
+        <button type="button" class="line" aria-expanded={isSelected}>
           <span class="text parted">{textParts(!isSelected && !isClosing)}</span>
           {drawsClampedTitle ? (
             <span class="text parted short" aria-hidden="true">
@@ -358,7 +368,6 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
               }
             : null
         }
-        isBlocked={() => isGuarded(row.id, 'click')}
       />
       {lines.map((l, n) => (
         <div
@@ -371,7 +380,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
         </div>
       ))}
       {copied ? (
-        <div {...partAttrs(lines.length > 0 ? 'result' : actionsPart, 'copy')}>
+        <div class="copy-box" {...partAttrs(lines.length > 0 ? 'result' : actionsPart, 'copy')}>
           <div class="muted">Copy {copied.name} from here:</div>
           <textarea rows={3} readOnly value={copied.text} onFocus={e => e.currentTarget.select()} />
           <button

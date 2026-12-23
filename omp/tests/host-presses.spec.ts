@@ -59,6 +59,25 @@ test('only what the person submits in the editor counts as a typed message, not 
   expect(typedAt()).toBeGreaterThan(first!)
 })
 
+test('a press’s message and a message submitted in the editor start a turn of the person’s, and another extension’s message does not', async () => {
+  const { inbox, id } = await withQuestion()
+  const personTurns = () => state().ledger.personTurns
+  expect(personTurns()).toEqual([])
+  await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
+  await afterSettle()
+  const [answer] = w.sent
+  if (!answer) throw new Error('the press sent no message')
+  await prompt(answer.text)
+  await endAgent('Using Node.')
+  expect(personTurns()).toEqual([2])
+
+  await call('input', { type: 'input', text: 'what next?', source: 'interactive' })
+  await prompt('what next?')
+  await endAgent('The docs.')
+  await prompt('Check the build')
+  expect([state().ledger.turn, personTurns()]).toEqual([4, [2, 3]])
+})
+
 async function afterSettle() {
   w.clock += 5000
   w.timers.at(-1)!.fn()

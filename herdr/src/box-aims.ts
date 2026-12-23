@@ -41,9 +41,9 @@ export class BoxAims {
 
   /**
    * When the box `id`, which springs to `to` in the draw at `now`, took that aim. `start` is where a box with no aim
-   * known to have sprung from stands as it takes this one.
+   * known to have sprung from stands as it takes this one. A box that takes its height at once stands there.
    */
-  aimedAt(id: string, to: number | undefined, now: number, start?: SpringState): number {
+  aimedAt(id: string, to: number | undefined, now: number, start?: SpringState, isAtOnce = false): number {
     const was = this.aims.get(id)
     const sprung =
       was?.from === undefined || was.to === undefined
@@ -52,7 +52,7 @@ export class BoxAims {
     const aim =
       was !== undefined && isSameAim(was.to, to)
         ? { ...was, drawnIn: this.draw }
-        : { to, at: now, drawnIn: this.draw, from: sprung ?? start }
+        : { to, at: now, drawnIn: this.draw, from: isAtOnce && to !== undefined ? { x: to, v: 0 } : (sprung ?? start) }
     this.aims.set(id, aim)
 
     return aim.at

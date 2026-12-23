@@ -62,21 +62,23 @@ export function flattenConversation(turns: Turn[]): string {
 }
 
 /**
- * Another agent's message, as the person's message carries it. A message the conversation cut before its closing tag
- * runs to the end of the text.
+ * The end of a person's message `cutMessage` cut, whose closing tag is in the part left out. `KEPT` keeps no end of a
+ * person's message, so a blank line or nothing follows the mark.
  */
-const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g
+const CUT_END = `\n${CUT.replace(/[[\]]/g, '\\$&')}\n(?:${FENCE}\n)?(?=\n|$)`
 
-const count = (text: string, part: string) => text.split(part).length - 1
+/** What `hc` typed into the session in the person's place: another agent's message, or a notice that a terminal ended. */
+const AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, 'g')
 
-/** Whether `text` has an agent's message whose closing tag has not come yet. */
-const isInAgentMessage = (text: string) => count(text, '<hc from=') > count(text, '</hc>')
+/** The tags Claude Code puts around a longer pasted message. */
+const PASTE_TAG = /<\/?pasted_content\b[^>]*>/g
 
-/** Whether everything in a person's message `person` came from other agents. */
+/** Whether everything in a person's message `person` came from `hc`, pasted or not. */
 export function isAgentMessage(person: string | null): boolean {
   const text = person ?? ''
+  const typed = text.replace(AGENT_MESSAGE, '')
 
-  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').trim() === ''
+  return typed !== text && typed.replace(PASTE_TAG, '').trim() === ''
 }
 
 /**
@@ -84,18 +86,14 @@ export function isAgentMessage(person: string | null): boolean {
  * next line that starts a message or the agent's activity, and through every line of an agent's message it carries.
  */
 function personMessages(conversation: string): string[] {
-  const messages: string[][] = []
-  let message: string[] | null = null
-  for (const line of conversation.split(NL)) {
-    if (line.startsWith('Person: ')) {
-      message = [line.slice('Person: '.length)]
-      messages.push(message)
-    } else if (message && isInAgentMessage(message.join(NL))) message.push(line)
-    else if (line.startsWith('Agent') || line === '(earlier conversation left out)') message = null
-    else message?.push(line)
-  }
+  const [, ...messages] = `${NL}${conversation}`.split(`${NL}Person: `)
 
-  return messages.map(m => m.join(NL))
+  return messages.map(text => {
+    const typed = text.replace(AGENT_MESSAGE, message => message.replace(/[^\n]/g, ' '))
+    const agentAt = typed.indexOf(`${NL}Agent`)
+
+    return agentAt === -1 ? text : text.slice(0, agentAt)
+  })
 }
 
 /** A conversation `flattenConversation` wrote, as exchanges: each of the person's messages, and the whole text once. */

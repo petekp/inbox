@@ -20,7 +20,12 @@ import type { SendOptions } from './press-queue'
 import type { HeldRead } from './reads'
 
 /** The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. */
-export const HERDR_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'steps', undoClock: 'session' }
+export const HERDR_LOOK: LookConfig = {
+  runningMarks: 'pulse',
+  titleTint: 'steps',
+  undoClock: 'session',
+  countsClicks: true,
+}
 
 type Applied = { ui: UiState; commands: UiCommand[]; nextWakeAt: number | null }
 

@@ -2,9 +2,11 @@ import { mock } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import type { HEIGHT_SPRING } from '../../core/view/springs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
-import { keepRead } from '../src/entry-reads'
+import { hearStored } from '../src/entry-reads'
+import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
@@ -13,6 +15,7 @@ import { StandInScroll } from './scroll-stand-in'
 
 export { StandInScroll } from './scroll-stand-in'
 
+type SpringConfig = typeof HEIGHT_SPRING
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
 
@@ -22,6 +25,7 @@ export type Painted = {
   isDisabled: boolean
   hasHover: boolean
   click: Handler | null
+  mouseDown: Handler | null
   keyDown: Handler | null
   /** What a pointer moving or a wheel scrolling over the node runs. */
   pointer: Handler | null
@@ -46,7 +50,7 @@ export type Painted = {
     isCentered?: boolean
     isWrapping?: boolean
   }
-  springs: Set<string>
+  springs: Map<string, SpringConfig>
   transitions: Map<string, number>
   delays: Map<string, number>
   easeIns: Set<string>
@@ -54,7 +58,7 @@ export type Painted = {
   scroll: StandInScroll | null
 }
 
-type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml'
+type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml' | 'mr'
 const SIDES: Record<string, Side[]> = {
   pt: ['pt'],
   pb: ['pb'],
@@ -67,6 +71,7 @@ const SIDES: Record<string, Side[]> = {
   mb: ['mb'],
   my: ['mt', 'mb'],
   ml: ['ml'],
+  mr: ['mr'],
   mx: ['ml'],
 }
 
@@ -211,6 +216,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     isDisabled: false,
     hasHover: false,
     click: null,
+    mouseDown: null,
     keyDown: null,
     pointer: null,
     wheel: null,
@@ -221,7 +227,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     flow,
     text: null,
     style: {},
-    springs: new Set(),
+    springs: new Map(),
     transitions: new Map(),
     delays: new Map(),
     easeIns: new Set(),
@@ -256,6 +262,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'disabled') node.isDisabled = Boolean(first)
           if (key === 'hover') node.hasHover = true
           if (key === 'on_click') node.click = first as Handler
+          if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
@@ -277,7 +284,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'bg') node.style.isFilled = true
           if (key === 'justify_center') node.style.isCentered = true
           if (key === 'flex_wrap') node.style.isWrapping = true
-          if (key === 'spring') node.springs.add(String(first))
+          if (key === 'spring') node.springs.set(String(first), second as SpringConfig)
           if (key === 'transition') node.transitions.set(String(first), (second as { duration: number }).duration)
           if (key === 'transition') node.delays.set(String(first), (second as { delay?: number }).delay ?? 0)
           if (key === 'transition' && (second as { easing?: string }).easing === 'ease-in')
@@ -439,6 +446,7 @@ export async function openPanel(built?: InboxClass) {
     agentTitle: null,
     isReadHeld: false,
   })
+  Inbox.store = new SessionStore()
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)
@@ -455,13 +463,27 @@ export async function openPanel(built?: InboxClass) {
     click_count: 1,
     modifiers: { shift: false, control: false, alt: false, platform: false, function: false },
   }
-  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}) => {
+  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}, clickCount = 1) => {
+    const event = { click_count: clickCount, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
+    const reached = mouseDown(target)
     cx.isStopped = false
-    const event = { ...PLAIN_CLICK, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
     for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {
       at.field?.focus()
       at.click?.(event, cx)
+      if (at === reached) break
     }
+  }
+  /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
+  const mouseDown = (target: Painted): Painted => {
+    cx.isStopped = false
+    let at = target
+    at.mouseDown?.(PLAIN_CLICK, cx)
+    while (!cx.isStopped && at.parent !== null) {
+      at = at.parent
+      at.mouseDown?.(PLAIN_CLICK, cx)
+    }
+
+    return at
   }
 
   const press = (key: string, root = paint()) => {
@@ -484,10 +506,11 @@ export async function openPanel(built?: InboxClass) {
     const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
     const read = entry?.held.read
     if (!entry || read?.is !== 'read') throw new Error('no session read')
-    return keepRead(entry, { ...read, session, published: session, ...also }, cx, panel.readHooks(cx as never))
+    entry.stored.take({ ...read, session, published: session, ...also }, Date.now())
+    return hearStored(entry, cx, panel.readHooks(cx as never))
   }
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
 
-  return { panel, paint, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, mouseDown, click, press, settle, measure, publish, run, cx }
 }

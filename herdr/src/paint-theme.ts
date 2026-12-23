@@ -48,6 +48,7 @@ import type { BoxAims } from './box-aims'
 import type { WrapsAt } from './inset-wraps'
 import type { ReflowHold } from './reflow-hold'
 import type { HeldFades } from './held-fades'
+import type { UnseenSpace } from './unseen-space'
 
 type Color = `#${string}`
 
@@ -317,6 +318,8 @@ export type Paint = {
   /** `isAll` is set while Option is held, which folds or opens every fold of the tab when the button is a fold. */
   press: (b: Button, cx: Context, isAll?: boolean) => void
   select: (id: string, cx: Context) => void
+  /** Gives the keys where a click on the list does: to an open field, else to the look. */
+  takeKeys: (cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: LookTab, cx: Context) => void
@@ -380,6 +383,8 @@ export type Paint = {
   insets: WrapsAt
   /** Holds the lines where they are while the boxes they rewrap into open. */
   reflow: ReflowHold
+  /** The leaving blocks whose space closes at once, since it is outside the window. */
+  unseen: UnseenSpace
   /** The parts of the list this draw shows, or null for every block. */
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */

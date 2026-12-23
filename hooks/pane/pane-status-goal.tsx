@@ -81,8 +81,8 @@ export function paneStatusGoal(
     seenTops,
   }: {
     statusRowLine: StatusRowLine
-    /** Each subject and delegate `r` stands for, with its first line in a row padded `padY` above. */
-    seenTops: (r: StatusRow, padY: number) => Drawn['tops']
+    /** The work the milestone's line shows, with its first line in a row padded `padY` above. */
+    seenTops: (m: MilestoneRow, padY: number) => Drawn['tops']
     statusKeys: (t: StatusKeyTarget) => KeyAction[]
     /** Draws rows as given, with no fold opened. */
     drawRows: (rows: StatusRow[], pads?: { above: number; below: number }[]) => Drawn[]
@@ -202,7 +202,7 @@ export function paneStatusGoal(
       isSelected: isRowSelected,
     })
 
-    return x ? { ...line, tops: seenTops(x, milestonePad(m)) } : line
+    return { ...line, tops: seenTops(m, milestonePad(m)) }
   }
   /**
    * A milestone, then on the next line the work that serves it, one step in, each row joined to the milestone's mark

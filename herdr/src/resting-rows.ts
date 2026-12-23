@@ -1,7 +1,9 @@
 import { blockText } from './block-text'
 import type { Block } from './blocks'
 import type { RowMotion } from './block-motion'
+import { restId } from './heights'
 import type { Sizes } from './heights'
+import { aimSpace, spaceFadesAt } from './panel-space'
 import { trackedTimes } from './tracked-times'
 import type { Tracked, Tracks } from './tracks'
 
@@ -10,9 +12,9 @@ type SizeReads = { heights: ReadonlyMap<string, number | undefined>; widths: Rea
 
 /**
  * A block whose step gave back the track it was given, with none of its times still to come. Its next step gives the
- * same track and motion again, unless its block or a size it read changes. `text` is its block as JSON.
+ * same track and motion again, unless its block or a size it read changes, or its space starts anew (`withSpaceOf`).
  */
-export type RestingRow = { text: string; reads: SizeReads; tracked: Tracked; motion: RowMotion }
+export type RestingRow = { reads: SizeReads; tracked: Tracked; motion: RowMotion }
 
 /** `sizes`, noting each size read since the last `start`. */
 export function notedSizes(sizes: Sizes): { sizes: Sizes; start: () => void; reads: () => SizeReads } {
@@ -49,27 +51,49 @@ function hasSameSizes(reads: SizeReads, sizes: Sizes): boolean {
   return isSame
 }
 
-/** The blocks that were at rest in the last draw and that nothing has changed since, by id. */
+const isSameForm = (a: Block, b: Block): boolean => a === b || blockText(a) === blockText(b)
+
+/**
+ * `row` with the space under its title as a draw at `now` gives it. A page that still takes its heights keeps no
+ * spring for that space, so each of its draws, and the first draw after them, sets the space at rest at its height.
+ */
+function withSpaceOf(row: RestingRow, isPageForming: boolean, now: number): RestingRow {
+  const { restSpace, block } = row.tracked
+  const isSpaceKept = restSpace !== null && !isPageForming
+  if (isSpaceKept) return row
+  const space = aimSpace(null, row.reads.heights.get(restId(block.id)) ?? 0, now)
+  const spaceNext = isPageForming ? null : space
+  const tracked = restSpace === spaceNext ? row.tracked : { ...row.tracked, restSpace: spaceNext }
+
+  return { ...row, tracked, motion: { ...row.motion, restFadesAt: spaceFadesAt(space) } }
+}
+
+/** The blocks that were at rest in the last draw and that nothing has changed since, by id, as a draw at `now` steps them. */
 export function stillResting(
   blocks: readonly Block[],
   was: Tracks,
   moved: ReadonlySet<string>,
   sizes: Sizes,
+  isPageForming: boolean,
+  now: number,
 ): ReadonlyMap<string, RestingRow> {
   const resting = new Map<string, RestingRow>()
   for (const b of blocks) {
     const row = was.resting.get(b.id)
     const isAsKept = row !== undefined && was.rows.get(b.id) === row.tracked
     if (!isAsKept || moved.has(b.id)) continue
-    const isSameBlock = blockText(b) === row.text
-    if (isSameBlock && hasSameSizes(row.reads, sizes)) resting.set(b.id, row)
+    if (isSameForm(b, row.tracked.block) && hasSameSizes(row.reads, sizes))
+      resting.set(b.id, withSpaceOf(row, isPageForming, now))
   }
 
   return resting
 }
 
-const isSameTrack = (a: Tracked, b: Tracked): boolean =>
-  Object.entries(a).every(([key, value]) => key === 'block' || value === b[key as keyof Tracked])
+function isSameTrack(a: Tracked, b: Tracked): boolean {
+  for (const key in a) if (key !== 'block' && a[key as keyof Tracked] !== b[key as keyof Tracked]) return false
+
+  return true
+}
 
 /** The block as a resting row, or null while its next step could differ from this one. */
 export function restingRow(
@@ -84,8 +108,6 @@ export function restingRow(
     tracked.reshapedFrom === null &&
     isSameTrack(tracked, last) &&
     trackedTimes(tracked).every(at => at <= now)
-  if (!isSettled) return null
-  const text = blockText(tracked.block)
 
-  return blockText(last.block) === text ? { text, reads, tracked, motion } : null
+  return isSettled && isSameForm(last.block, tracked.block) ? { reads, tracked, motion } : null
 }

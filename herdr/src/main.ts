@@ -37,6 +37,7 @@ import { openField, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
+import { SessionStore } from './session-store'
 import type { LookContext } from './look-presses'
 import { Redraw } from './redraw'
 import { zoomOf } from './heights'
@@ -64,6 +65,7 @@ const isChecking = checkingOf(herdr)
 const focusedTerminal = () => focused()?.terminal ?? null
 
 export default class Inbox extends View implements PagePane {
+  static store = new SessionStore()
   tab: string | null = null
   last: string | null = null
   pane: string | undefined = undefined
@@ -97,6 +99,7 @@ export default class Inbox extends View implements PagePane {
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx: Context) => this.readHooks(cx),
     hasPage: homeKey => (this.coming ?? this.pages).kept.has(homeKey),
+    store: Inbox.store,
   })
   drawn: DrawMemory = firstMemory(new PanePages(this))
   /** The pages the next finished draw turns to, or null when none are waiting. */

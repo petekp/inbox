@@ -84,6 +84,8 @@ export type SessionState = Session & {
    * up to it. A turn that ended after it in the rollout reached no Stop. Null when the inbox has covered none.
    */
   coveredTurn: string | null
+  /** The id of the newest turn that got a prompt no press and no other agent sent. Absent until one does. */
+  typedTurn?: string
   /**
    * The ledger and turns, from `openCatchUpKey`, when the tab's view last started a catch-up for a ledger that failed or
    * fell behind. The view starts another only once the ledger takes an answer or a turn starts. Null until one starts.

@@ -1,6 +1,13 @@
 use FoldChange, CollapseEntry, Place, sameCollapses, idsKey, collapseEntriesKey from "./model.contract"
 
+// A press event carries no click count, so a second pointer press at the same place this soon counts as the second
+// click of a double-click. A press by key reports the point 0, 0.
+fn isSecondPress(at: number, x: number, y: number, lastAt: number, lastX: number, lastY: number): bool = (x != 0 or y != 0) and at - lastAt < 500 and max(x - lastX, lastX - x) <= 4 and max(y - lastY, lastY - y) <= 4
+
 members App
+  state rowPressAt: number = -1000
+  state rowPressX: number = 0
+  state rowPressY: number = 0
   state foldError = ""
   state foldErrorSession = ""
   derive collapseAnswerMatches = matchingInbox and sameCollapses(inbox.collapseInput, activePlace.collapsed, activePlace.collapses)
@@ -49,17 +56,35 @@ members App
       case none
         interaction = interaction
   action clickFold(id: string, event: MouseEvent)
-    if event.altKey
-      foldAll(activePlace.folds.includes(id) ? "close" : "open")
-    else
-      toggleFold(id)
+    let at = performanceNow()
+    let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
+    rowPressAt = at
+    rowPressX = event.clientX
+    rowPressY = event.clientY
+    if not repeated
+      if event.altKey
+        foldAll(activePlace.folds.includes(id) ? "close" : "open")
+      else
+        toggleFold(id)
   action clickRow(id: string, captured: string, event: MouseEvent)
-    if event.altKey
-      foldAll(selected == id ? "close" : "open")
-    else
-      toggle(id, captured)
+    let at = performanceNow()
+    let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
+    rowPressAt = at
+    rowPressX = event.clientX
+    rowPressY = event.clientY
+    if not repeated
+      if event.altKey
+        foldAll(selected == id ? "close" : "open")
+      else
+        toggle(id, captured)
   action clickPrFold(id: string, captured: string, event: MouseEvent)
-    if event.altKey
-      foldAll(selectedPr == id ? "close" : "open")
-    else
-      togglePrFold(id, captured)
+    let at = performanceNow()
+    let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
+    rowPressAt = at
+    rowPressX = event.clientX
+    rowPressY = event.clientY
+    if not repeated
+      if event.altKey
+        foldAll(selectedPr == id ? "close" : "open")
+      else
+        togglePrFold(id, captured)

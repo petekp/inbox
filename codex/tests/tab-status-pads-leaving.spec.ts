@@ -19,6 +19,7 @@ const subject = (id: string, text: string | null): StatusRow => ({
   was: null,
   hasChildren: false,
   foldCount: 0,
+  standsFor: null,
   ask: null,
 })
 

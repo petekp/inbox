@@ -196,11 +196,11 @@ test('a check reads the file again only when it changed since the read its calle
   const newer: HeldRead = { is: 'newer', format: 999 }
   const first = (await place.read('s4', NO_WAIT)) as HeldRead
   expect(first).toEqual(newer)
-  expect(await place.read('s4', NO_WAIT, first)).toEqual({ is: 'unchanged' })
+  expect(await place.read('s4', NO_WAIT, () => first)).toEqual({ is: 'unchanged' })
   expect(await place.read('s4', NO_WAIT)).toEqual(newer)
   sum = '2 10'
-  expect(await place.read('s4', NO_WAIT, first)).toEqual(newer)
-  expect(await place.read('s4', NO_WAIT, first)).toEqual(newer)
+  expect(await place.read('s4', NO_WAIT, () => first)).toEqual(newer)
+  expect(await place.read('s4', NO_WAIT, () => first)).toEqual(newer)
   expect(c.reads.length).toBe(4)
 })
 
@@ -213,7 +213,7 @@ test('a file on another machine that read as half-written is read again though i
   const torn = (await place.read('s4', NO_WAIT)) as HeldRead
   expect(torn).toEqual({ is: 'torn' })
   text = JSON.stringify({ format: 999 })
-  expect(await place.read('s4', NO_WAIT, torn)).toEqual({ is: 'newer', format: 999 })
+  expect(await place.read('s4', NO_WAIT, () => torn)).toEqual({ is: 'newer', format: 999 })
 })
 
 test('a machine Herdr cannot reach makes the read unreachable, and one that names no app home fails it', async () => {
