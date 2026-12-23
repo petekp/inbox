@@ -41,17 +41,24 @@ type AfterDraw = { timer: { after(ms: number, fn: () => void): unknown } }
 /** Makes the view of each page a move leaves, and releases it once its page is gone from the pane. */
 export class LeavingViews {
   private made: LeavingView[] = []
+  /**
+   * Draws the page on screen again. It reads the draw memory, so that memory must not hold it: QuickJS frees objects
+   * that hold each other only in a collection, which pauses a draw.
+   */
+  private drawAgain: DrawAgain | null = null
   /** Draws the page the last move left, or null when that page goes at once. */
   last: LeavingView | null = null
 
-  /** Takes the page on screen, which `draw` draws again. */
-  leave(cx: object, draw: DrawAgain | null): void {
+  /** Takes the page on screen, which slides away unless it goes `isAtOnce`. */
+  leave(cx: object, isAtOnce: boolean): void {
+    const draw = isAtOnce ? null : this.drawAgain
     this.last = draw === null ? null : (cx as ViewMaker).new(LeavingPage, { draw })
     if (this.last !== null) this.made.push(this.last)
   }
 
-  /** Lets go of the views that `shown`, what a finished draw shows, has no page for. */
-  drew(cx: AfterDraw, shown: Slide<LeavingView>): void {
+  /** Takes a finished draw, which showed `shown`, and lets go of the views it has no page for. */
+  drew(cx: AfterDraw, shown: Slide<LeavingView>, drawAgain: DrawAgain): void {
+    this.drawAgain = drawAgain
     const isShown = (view: LeavingView) => shown.some(page => page.view === view)
     const gone = this.made.filter(view => !isShown(view))
     if (gone.length === 0) return

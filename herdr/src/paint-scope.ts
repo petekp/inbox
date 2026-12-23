@@ -20,7 +20,7 @@ import { ownTabCells, withGroupTab } from './page-tabs'
 import { barEl, otherTerminalEl } from './paint-bar'
 import type { OpenField } from './paint-field'
 import { listPageEls, messagePageEls, rootScreenEl, type PageTop } from './paint-screen'
-import { leavingPaint, pagesEl, type LeavingViews } from './paint-slide'
+import { leavingPaint, pagesEl, type DrawAgain, type LeavingViews } from './paint-slide'
 import type { ListScroll } from './paint-list'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -231,12 +231,17 @@ export function renderInboxView(
     banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
     note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
   })
-  const finish = (wakeAt: number | null, listPlace: ListPlace | null, blocks: readonly Block[]) => {
+  const finish = (
+    wakeAt: number | null,
+    listPlace: ListPlace | null,
+    blocks: readonly Block[],
+    drawAgain: DrawAgain,
+  ) => {
     host.drawn = next
     host.look.status = status
     if (scoped) list?.drew(scoped)
     host.turned(cx)
-    host.leaving.drew(cx, next.slide)
+    host.leaving.drew(cx, next.slide, drawAgain)
     if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null)
     const wakes = [wakeAt, slideNextAt(next.slide, now)].filter(at => at !== null)
     host.redraw.ends(wakes.length === 0 ? null : Math.min(...wakes) - now, cx)
@@ -256,7 +261,7 @@ export function renderInboxView(
       (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: [] }, key, keyCx),
     )
     const { message: shownMessage } = screen
-    next.drawAgain = () => {
+    const drawAgain = () => {
       const still = leavingPaint(paint, next, null)
       const again = copied(next.message).draw(shownMessage, still, () => true)
       return v_flex()
@@ -266,7 +271,7 @@ export function renderInboxView(
     next.boxes.drew()
     next.insets.drew(now)
     const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter(at => at !== null)
-    finish(wakes.length > 0 ? Math.min(...wakes) : null, null, [])
+    finish(wakes.length > 0 ? Math.min(...wakes) : null, null, [], drawAgain)
     return drawn
   }
   next.message.forget()
@@ -370,7 +375,7 @@ export function renderInboxView(
     (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
   )
   const { input: field } = host
-  next.drawAgain = () => {
+  const drawAgain = () => {
     const still = leavingPaint(paint, next, field)
     const near = copied(next.near)
     const partsOf: Paint['partsOf'] = items =>
@@ -395,7 +400,7 @@ export function renderInboxView(
     scoped?.wakeAt ?? null,
     refusal?.endsAt ?? null,
   ])
-  finish(wakeAt, listPlace, moved.blocks)
+  finish(wakeAt, listPlace, moved.blocks, drawAgain)
 
   return drawn
 }

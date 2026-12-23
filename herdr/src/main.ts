@@ -176,7 +176,7 @@ export default class Inbox extends View implements PagePane {
     const next = this.nextPages()
     if (next.place !== place) return
     move(next)
-    this.leaving.leave(cx, this.reducedMotion.isOn ? null : this.drawn.drawAgain)
+    this.leaving.leave(cx, this.reducedMotion.isOn)
     this.isPageChosen = true
     this.isTypedOn = false
     this.isMoved = false
