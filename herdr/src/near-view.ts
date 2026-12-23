@@ -44,7 +44,7 @@ const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 const MOST_OPEN = 0.9
 
 /** How many unmeasured blocks away from the view one draw adds, to measure them. */
-const MEASURED_PER_DRAW = 24
+const MEASURED_PER_DRAW = 12
 
 /**
  * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
