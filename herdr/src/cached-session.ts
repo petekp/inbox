@@ -9,9 +9,9 @@ import type { HomeKey } from './session-homes'
 import type { StoredSession } from './session-store'
 
 /** What a pane has heard of a session: how often its file had changed, and the marks the pane drew on it. */
-export type Heard = { heldChanges: number; isUnreachable: boolean; marks: string | null }
+type Heard = { heldChanges: number; isUnreachable: boolean; marks: string | null }
 
-export const NOTHING_HEARD: Heard = { heldChanges: 0, isUnreachable: false, marks: null }
+const NOTHING_HEARD: Heard = { heldChanges: 0, isUnreachable: false, marks: null }
 
 /** What Herdr's terminals say of a session, and where this pane reads and presses it. */
 type Listed = {
