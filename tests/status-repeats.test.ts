@@ -210,7 +210,7 @@ test('a question or task held through finished work stays actionable on the open
     expect(allRows(view).find(row => row.id === 'i1')?.holdsUpLine).toBe('Holds up Demo script')
     const p = page(held, 40, {}, items)
     const milestone = p.goal?.milestones.find(m => m.id === 'm3')
-    expect(milestone).toMatchObject({ mark: '●', tone, subject: null })
+    expect(milestone).toMatchObject({ mark: '◐', tone, subject: null })
     const askRows = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === 'i1')
     expect(askRows.map(row => row.id)).toEqual(['m3-ask'])
     expect(statusKeyRows(p).find(row => row.id === 'm3-ask')?.keys).toMatchObject([

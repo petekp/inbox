@@ -357,6 +357,9 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
     }
   }
 
-  problems.push(...checkMilestones(o, page, items, shownChildren, drawn), ...rowFailures(o, page, shownChildren))
+  problems.push(
+    ...checkMilestones(o, page, items, shownChildren, drawn),
+    ...rowFailures(o, page, shownChildren, items, session.presence.isTurnRunning),
+  )
   return problems
 }

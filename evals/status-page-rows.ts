@@ -1,7 +1,7 @@
 import { isOpen } from '../core/domain/status-limits'
 import { IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
-import type { Child, SessionStatus, Subject } from '../types'
+import type { Child, Item, Milestone, SessionStatus, Subject } from '../types'
 
 const comparableName = (name: string) =>
   name
@@ -36,8 +36,39 @@ function marksFor(s: Subject, lone: Child | null): string[] {
   ]
 }
 
+/** The mark a milestone with no subject in its place draws: its open work's, else its own, and ◐ while nothing runs for it. */
+function milestoneMark(m: Milestone, o: SessionStatus, items: readonly Item[], isTurnRunning: boolean): string {
+  const serving = o.subjects.filter(s => s.into === null && o.serves[s.id] === m.id)
+  const statuses = new Set(serving.filter(isOpen).map(s => s.status))
+  const ofWork = statuses.has('working')
+    ? 'working'
+    : statuses.has('queued')
+      ? null
+      : statuses.has('waits-on-other')
+        ? 'waits-on-other'
+        : null
+  const status = isOpen(m) ? (ofWork ?? m.status) : m.status
+  if (status !== 'working') return SUBJECT_MARKS[status].mark
+  const heldIds = new Set(items.flatMap(i => o.askSubjects[i.id] ?? []))
+  const isWorkFree = statuses.has('working')
+    ? serving.some(s => s.status === 'working' && !heldIds.has(s.id))
+    : !heldIds.has(m.id) && !serving.some(s => heldIds.has(s.id))
+  const isTurnOnIt = isTurnRunning && isWorkFree
+  const isChildOnIt = o.children.some(
+    c => c.endedAt === null && c.delegateState !== 'blocked' && serving.some(s => s.id === c.subjectId),
+  )
+
+  return isTurnOnIt || isChildOnIt ? SUBJECT_MARKS.working.mark : IDLE_MARK.mark
+}
+
 /** Compares the mark, name, text and milestone of every subject and milestone row, folded ones too, with the saved Status. */
-export function rowFailures(o: SessionStatus, page: StatusPage, shownChildren: readonly Child[]): string[] {
+export function rowFailures(
+  o: SessionStatus,
+  page: StatusPage,
+  shownChildren: readonly Child[],
+  items: readonly Item[],
+  isTurnRunning: boolean,
+): string[] {
   const milestones = page.goal?.milestones ?? []
   const shownIds = new Set(milestones.map(m => m.id))
   const places = [
@@ -66,11 +97,10 @@ export function rowFailures(o: SessionStatus, page: StatusPage, shownChildren: r
   const milestoneProblems = milestones.flatMap(row => {
     const m = o.milestones.find(x => x.id === row.id)
     if (!m || row.subject) return []
+    const mark = milestoneMark(m, o, items, isTurnRunning)
     return [
       ...(row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
-      ...(row.mark === SUBJECT_MARKS[m.status].mark
-        ? []
-        : [`milestone "${m.name}" is ${m.status} and draws ${row.mark}`]),
+      ...(row.mark === mark ? [] : [`milestone "${m.name}" should draw ${mark} and draws ${row.mark}`]),
     ]
   })
   return [...subjectProblems, ...milestoneProblems]
