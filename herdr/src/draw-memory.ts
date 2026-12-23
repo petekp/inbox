@@ -12,6 +12,7 @@ import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
 import type { PanePages } from './pane-pages'
 import { SpentLeaves } from './spent-leaves'
+import { UnseenSpace } from './unseen-space'
 import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
 import { NO_TRACKS, type Tracks } from './tracks'
@@ -48,6 +49,7 @@ export type DrawMemory = {
   insets: InsetWraps
   reflow: ReflowHold
   near: NearView
+  unseen: UnseenSpace
   spentLeaves: SpentLeaves
 }
 
@@ -72,6 +74,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   insets: new InsetWraps(),
   reflow: new ReflowHold(),
   near: new NearView(),
+  unseen: new UnseenSpace(),
   spentLeaves: new SpentLeaves(),
 })
 
@@ -87,6 +90,7 @@ export const nextMemory = (last: DrawMemory): DrawMemory => ({
   insets: copied(last.insets),
   reflow: copied(last.reflow),
   near: copied(last.near),
+  unseen: copied(last.unseen),
   spentLeaves: copied(last.spentLeaves),
 })
 

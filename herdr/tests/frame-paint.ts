@@ -5,6 +5,7 @@ import type { HeldFades } from '../src/held-fades'
 import type { BoxAims } from '../src/box-aims'
 import { InsetWraps } from '../src/inset-wraps'
 import { ReflowHold } from '../src/reflow-hold'
+import { UnseenSpace } from '../src/unseen-space'
 import { fieldOf } from './gpui-stand-in'
 
 const fieldState = fieldOf('Pinch ships in the beta')
@@ -21,6 +22,7 @@ export function paintOf(
   boxes: BoxAims,
   insets = new InsetWraps(),
   isGoalMet = false,
+  unseen = new UnseenSpace(),
 ): Paint {
   const noop = () => {}
 
@@ -53,6 +55,7 @@ export function paintOf(
     boxes,
     insets,
     reflow: new ReflowHold(),
+    unseen,
     wasLeftOut: () => false,
     idScope: '',
     step: nesting.step,

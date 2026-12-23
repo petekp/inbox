@@ -194,6 +194,7 @@ export function renderInboxView(
     boxes: next.boxes,
     insets: next.insets,
     reflow: next.reflow,
+    unseen: next.unseen,
     partsOf: null,
     wasLeftOut: () => false,
     idScope: '',
@@ -310,6 +311,7 @@ export function renderInboxView(
   paint.timeLeft = next.timeLeft
 
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, ui.tab) ?? 'all')
+  next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
   if (listScroll) {
     const { y, height } = listScroll.readAt(pagePlace)
     const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom

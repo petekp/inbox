@@ -1,13 +1,13 @@
-import { STATUS_TEXT_LINES } from '../../core/view/status-page'
+import { seenMilestoneIds, STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { textLevelOf } from '../../core/view/status-page-parts'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import { isOneLineMilestone } from '../../core/view/status-gaps'
 import { milestoneNameClass, NameLine, WasLine } from './tab-status-name'
 import { chevronOf, ParentName } from './tab-status-fold'
 import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
-import { WORK_ATTRIBUTE } from './tab-shown'
 import { connectorClass, lineMotion, type ConnectorMotion } from './tab-line-steps'
 import { fitMergedLine } from './tab-status-line'
+import { WORK_ATTRIBUTE } from './tab-shown'
 
 /** A milestone's line. A subject drawn in its place adds what a subject's row draws. */
 export function MilestoneLine({
@@ -31,7 +31,11 @@ export function MilestoneLine({
   const nameClass = milestoneNameClass(m)
 
   return (
-    <div class={classes.filter(Boolean).join(' ')} {...(x ? { [WORK_ATTRIBUTE]: x.id } : {})} {...lineMotion(motion)}>
+    <div
+      class={classes.filter(Boolean).join(' ')}
+      {...{ [WORK_ATTRIBUTE]: seenMilestoneIds(m).join(' ') }}
+      {...lineMotion(motion)}
+    >
       <span class={markClassOf(m.tone, isRunning)} ref={isRunning ? pulseInStep : undefined}>
         <MarkGlyph text={m.mark} />
       </span>

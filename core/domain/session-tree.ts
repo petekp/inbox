@@ -167,7 +167,8 @@ export function parseScopeKey(raw: string): Scope | null {
 }
 
 const LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u
-const TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i
+/** An agent's name set off at the end of a session's name, as "· Claude" or "(Codex)". */
+const TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()(?:Claude(?:\s+Code)?|Codex)\)?$/i
 const TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i
 
 /** True when `node` or any descendant is not in `'ended'` state. */

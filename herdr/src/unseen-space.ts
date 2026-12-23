@@ -1,0 +1,81 @@
+import type { HEIGHT_SPRING } from '../../core/view/springs'
+import { EDGE, END_SPACE } from './paint-theme'
+import type { ListItem, ListPart } from './near-view'
+
+/** A spring that comes to rest within a frame. The box keeps its element, so a move that turns back starts from there. */
+export const AT_ONCE_SPRING: typeof HEIGHT_SPRING = { response: 1, damping: 1, epsilon: 0.5 }
+
+/** The part of the list in the window. Lengths are the ones the look sets, at zoom 1. */
+type Window = { y: number; height: number }
+
+type Span = { top: number; bottom: number }
+
+/** The share of an emptied window that closes at once, so a row or two shows there whole past the edge fades. */
+const EMPTY_SHARE = 1 / 4
+
+/**
+ * Chooses the leaving blocks whose space closes at once instead of on its spring: those outside the window, since no one
+ * sees their space move. All of a tall section's space shuts together, so on the spring the window would stay empty until
+ * most of what is above and below it had closed. The space in the window still glides, so the rows around it slide in.
+ *
+ * Space above the window holds the rows in it in place, so it closes at once only when no row in the window stays, or
+ * when the list is scrolled to its end, which holds them there too.
+ */
+export class UnseenSpace {
+  private window: Window | null = null
+  /** Where each block was in the last draw, and how tall the list was. */
+  private spans = new Map<string, Span>()
+  private listEnd = 0
+  private shut = new Set<string>()
+  private atOnce = new Set<string>()
+
+  /** Takes where the list is scrolled, or null when that is not known. */
+  look(window: Window | null): void {
+    this.window = window !== null && window.height > 0 ? window : null
+  }
+
+  /** Takes the leaving blocks whose space is `shut` in this draw. */
+  close(shut: ReadonlySet<string>): void {
+    const starting = [...shut].filter(id => !this.shut.has(id))
+    const kept = [...this.atOnce].filter(id => shut.has(id))
+    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)])
+    this.shut = new Set(shut)
+  }
+
+  /** Whether the space of the shut block `id` closes at once. */
+  isAtOnce(id: string): boolean {
+    return this.atOnce.has(id)
+  }
+
+  /** Notes where a draw put each block, whose space is none once it is shut. */
+  drew(items: readonly ListItem[], parts: readonly ListPart[]): void {
+    this.spans = new Map()
+    let y = EDGE
+    for (const part of parts) {
+      const item = part.is === 'space' ? undefined : items[part.index]
+      const ids = part.is === 'space' ? part.ids : item ? [item.block.id] : []
+      const height = part.is === 'block' ? (item?.height ?? 0) : part.height
+      const isShut = ids.every(id => this.shut.has(id))
+      const top = y + (item?.above ?? 0)
+      y = isShut ? y : top + height
+      for (const id of ids) this.spans.set(id, { top, bottom: y })
+    }
+    this.listEnd = y + END_SPACE
+  }
+
+  private unseenOf(starting: readonly string[], shut: ReadonlySet<string>): string[] {
+    if (this.window === null || starting.length === 0) return []
+    const from = this.window.y
+    const to = from + this.window.height
+    const isRowKeptInWindow = [...this.spans].some(
+      ([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE,
+    )
+    const isAtEnd = this.listEnd - to < 1
+    const closesAbove = isRowKeptInWindow ? (isAtEnd ? from : -Infinity) : from + this.window.height * EMPTY_SHARE
+
+    return starting.filter(id => {
+      const span = this.spans.get(id)
+      return span !== undefined && (span.bottom <= closesAbove || span.top >= to)
+    })
+  }
+}

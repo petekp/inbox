@@ -4404,6 +4404,7 @@ function partRows(shown, c, depth) {
       was: c.isNew(x) ? x.was : null,
       hasChildren,
       foldCount: lone === null ? under.length : 0,
+      standsFor: lone?.id ?? null,
       ask: asks[0]?.ask ?? null
     });
     rows.push(...asks, ...links);
@@ -5040,11 +5041,12 @@ function isSubjectSeen(o, s) {
   return seenAt !== null && s.changedAt <= seenAt;
 }
 function seeableWork(o) {
-  const subjects = o.subjects.filter((s) => s.into === null).map((s) => ({ id: s.id, changedAt: s.changedAt, shownBy: [s.id] }));
-  const finished = o.children.flatMap((c) => c.delegateState === "finished" && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt, shownBy: c.subjectId === null ? [c.id] : [c.id, c.subjectId] }] : []);
-  return [...subjects, ...finished];
+  const subjects = o.subjects.filter((s) => s.into === null).map((s) => ({ id: s.id, changedAt: s.changedAt }));
+  const finished = o.children.flatMap((c) => c.delegateState === "finished" && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : []);
+  const milestones = o.milestones.filter((m) => m.status === "done").map((m) => ({ id: m.id, changedAt: m.changedAt }));
+  return [...subjects, ...finished, ...milestones];
 }
-var isShownIn = (shown, w) => w.shownBy.some((id) => (shown[id] ?? -Infinity) >= w.changedAt);
+var isShownIn = (shown, w) => (shown[w.id] ?? -Infinity) >= w.changedAt;
 function lookEnded(o, at, shown, seenUpTo = at) {
   if (o === null || o.look === null)
     return o;
@@ -5861,7 +5863,7 @@ function upgradeStatus(saved) {
     nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children].map((w) => w.id))),
+    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
     look: lookAt === null ? null : { startedAt: lookAt },
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
     changedAt: time2(o.changedAt),
@@ -6878,7 +6880,7 @@ function sessionKeyOf2(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
 var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F\u2733\u2726\u2727\u2731\u2732\u2734\u2735\u2736\u2737\u2738\u2739\u25CF\u25CB\u25CC\u25CE\u25D0\u25D1\u25D2\u25D3\u25D4\u25D5\u23F3\uD83D\uDD04\u2022\u00B7\u25E6]+/u;
-var TRAILING_AGENT_SUFFIX = /\s+(?:[-\u2013\u2014\u00B7]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-\u2013\u2014\u00B7]\s+|\()(?:Claude(?:\s+Code)?|Codex)\)?$/i;
 var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
 function cleanDisplayCandidate(raw) {
   if (!raw)
@@ -12262,7 +12264,7 @@ function partWithFolds(prefix, p, ctx, depth) {
   ];
 }
 function buildOtherRows(args) {
-  const { other, looseRows, ctx, foldCtx, isUnneeded, pageOrder } = args;
+  const { other, looseRows, ctx, isUnneeded, pageOrder } = args;
   const counted = other.foldedOpen.filter((x) => isUnneeded(x) && isCounted(x));
   const counts = countsByMark(counted);
   const neededFolded = other.foldedOpen.filter((x) => !isUnneeded(x));
@@ -12276,7 +12278,7 @@ function buildOtherRows(args) {
         id: "other-counts",
         depth: 0,
         counts,
-        rows: partRows([...counted].sort(pageOrder), foldCtx, 1)
+        rows: partRows([...counted].sort(pageOrder), ctx, 1)
       }
     ],
     ...closedWorkRows("other-", other, ctx, 0)
@@ -12284,7 +12286,7 @@ function buildOtherRows(args) {
 }
 var withoutRepeatedNames = (rows, isRepeat) => rows.map((r) => r.kind === "subject" && isRepeat(r.id) && r.text ? { ...r, name: r.text, text: null } : r);
 function buildGoalWithRows(args) {
-  const { o, items, g, underMilestones, loose, looseRows, look, isNew, ctx, foldCtx } = args;
+  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx } = args;
   if (!g)
     return null;
   const looseCount = (m) => loose.filter((l) => l.milestoneId === m.id).length;
@@ -12292,7 +12294,8 @@ function buildGoalWithRows(args) {
   const milestoneOf = (m) => o?.milestones.find((x) => x.id === m.id);
   const isSeenDone = (m, p) => {
     const hasNoWorkLeft = workCount(p) + looseCount(m) === 0;
-    const isSeen = look !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= look;
+    const seenAt = o ? workSeenAt(o, m.id) : null;
+    const isSeen = seenAt !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= seenAt;
     return m.place === "done" && isSeen && hasNoWorkLeft;
   };
   const withRows = (m, p) => {
@@ -12320,7 +12323,8 @@ function buildGoalWithRows(args) {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther)
       };
-      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0);
+      const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
+      const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
       const restRows = workRows(rest);
       const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
@@ -12350,7 +12354,6 @@ var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
 function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
-  const look = o?.lastLookAt ?? null;
   const subjects = (o?.subjects ?? []).filter((x) => x.into === null);
   const isNew = (x) => o === null || !isSubjectSeen(o, x);
   const heldIds = new Set(s.ledger.items.flatMap((i) => o?.askSubjects[i.id] ?? []));
@@ -12429,7 +12432,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
   };
-  const foldCtx = { ...ctx, running: [], linksOf: () => [] };
   const loose = running.flatMap((child) => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
       return [];
@@ -12441,7 +12443,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     other: otherWork,
     looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
-    foldCtx,
     isUnneeded,
     pageOrder
   });
@@ -12467,10 +12468,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     underMilestones,
     loose,
     looseRows,
-    look,
     isNew,
-    ctx,
-    foldCtx
+    ctx
   });
   return withoutRepeatedNow({
     isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
@@ -12485,7 +12484,14 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
 function seenWorkIds(row) {
   if (row.kind === "fold")
     return row.workIds;
-  return row.kind === "subject" || row.kind === "child" ? [row.id] : [];
+  if (row.kind === "child")
+    return [row.id];
+  if (row.kind !== "subject")
+    return [];
+  return row.standsFor === null ? [row.id] : [row.id, row.standsFor];
+}
+function seenMilestoneIds(m) {
+  return [m.id, ...m.subject ? seenWorkIds(m.subject) : []];
 }
 
 // ../core/view/session-view.ts
@@ -15196,7 +15202,7 @@ function goalPartId(part) {
     return part.page ? GOAL_KEYS_ID : null;
   return part.is === "keys" ? GOAL_KEYS_ID : null;
 }
-var goalPartSubjects = (part) => part.is === "milestone" && part.row.subject ? [part.row.subject.id] : [];
+var goalPartWorkIds = (part) => part.is === "milestone" ? seenMilestoneIds(part.row) : [];
 var goalEntry = (part) => ({ kind: "goal", part });
 function goalSection(page, typing, isCollapsed) {
   const isTyping = typing === GOAL_KEYS_ID;
@@ -16068,7 +16074,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title);
     } else if (e.kind === "page" || e.kind === "goal") {
       const start = body.length;
-      const seen = e.kind === "page" ? seenWorkIds(e.row) : goalPartSubjects(e.part);
+      const seen = e.kind === "page" ? seenWorkIds(e.row) : goalPartWorkIds(e.part);
       subjectAt.push(...seen.map((id) => [id, start]));
       const id = e.kind === "page" ? e.row.id : goalPartId(e.part);
       const isSelected = id !== null && id === pageSelected?.id;

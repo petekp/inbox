@@ -259,6 +259,7 @@ describe('schema=5 view projections', () => {
     const m2 = open.statusRows.find(r => r.kind === 'milestone' && r.id === 'm2')!
     expect(m2.pathLine).not.toBe('')
     expect(m2.isMutedName).toBe(false)
+    expect(m2.seen).toContain(m2.id)
     const doneMilestone = view.statusPage.goal!.milestones.find(m => m.id === 'm2')!
     const expectedJoints = workJoints(doneMilestone.rows, doneMilestone.line)
     const m2Child = open.statusRows.find(r => r.kind === 'subject' && r.id === 's1')!

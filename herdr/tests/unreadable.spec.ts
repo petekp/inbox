@@ -1,5 +1,5 @@
 import { NO_WAIT } from './host-tasks'
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 
 import { HERDR_FORMAT } from '../../core/remote/herdr'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
@@ -115,6 +115,12 @@ test('sessions with the same cause share a notice, which names three at most', a
   expect((await bannersOf(names(2)))[0]).toContain('"A" and "B"')
   expect((await bannersOf(names(3)))[0]).toContain('"A", "B" and "C"')
   expect((await bannersOf(names(5)))[0]).toContain('"A", "B" and 3 more')
+  const start = Date.now()
+  let ticks = 0
+  const clock = spyOn(Date, 'now').mockImplementation(() => start + ticks++)
+  const laterReads = await bannersOf(names(5))
+  clock.mockRestore()
+  expect(laterReads[0]).toContain('"A", "B" and 3 more')
 })
 
 test('only an agent with an inbox in its own terminal is offered /inbox here', async () => {

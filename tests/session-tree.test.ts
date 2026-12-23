@@ -262,6 +262,10 @@ describe('session-tree', () => {
   test('sessionDisplayName strips terminal glyphs and suffixes, and hasLiveSession excludes ended fleets', () => {
     expect(sessionDisplayName('✳ ⠂ Alpha coordinator session')).toBe('Alpha')
     expect(sessionDisplayName('✳ Backend - Claude Code')).toBe('Backend')
+    expect(sessionDisplayName('Login · Claude')).toBe('Login')
+    expect(sessionDisplayName('Login (Codex)')).toBe('Login')
+    expect(sessionDisplayName('Fix Codex')).toBe('Fix Codex')
+    expect(sessionDisplayName('Compare Claude')).toBe('Compare Claude')
     expect(sessionDisplayName('Coordinator for local setup')).toBe('Coordinator for local setup')
     expect(sessionDisplayName('   ', '✳ fallback-repo')).toBe('fallback-repo')
 

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T12:16:10.435Z. 808481 characters follow.
+// Built at 2026-12-23T13:32:29.627Z. 811231 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -28,7 +28,7 @@ function sessionKeyOf(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
 var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
-var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()(?:Claude(?:\s+Code)?|Codex)\)?$/i;
 var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
 function hasLiveSession(node) {
   if (node.summary.state !== "ended")
@@ -1924,6 +1924,7 @@ function partRows(shown, c, depth) {
       was: c.isNew(x) ? x.was : null,
       hasChildren,
       foldCount: lone === null ? under.length : 0,
+      standsFor: lone?.id ?? null,
       ask: asks[0]?.ask ?? null
     });
     rows.push(...asks, ...links);
@@ -4983,7 +4984,7 @@ function partWithFolds(prefix, p, ctx, depth) {
   ];
 }
 function buildOtherRows(args) {
-  const { other, looseRows, ctx, foldCtx, isUnneeded, pageOrder } = args;
+  const { other, looseRows, ctx, isUnneeded, pageOrder } = args;
   const counted = other.foldedOpen.filter((x) => isUnneeded(x) && isCounted(x));
   const counts = countsByMark(counted);
   const neededFolded = other.foldedOpen.filter((x) => !isUnneeded(x));
@@ -4997,7 +4998,7 @@ function buildOtherRows(args) {
         id: "other-counts",
         depth: 0,
         counts,
-        rows: partRows([...counted].sort(pageOrder), foldCtx, 1)
+        rows: partRows([...counted].sort(pageOrder), ctx, 1)
       }
     ],
     ...closedWorkRows("other-", other, ctx, 0)
@@ -5005,7 +5006,7 @@ function buildOtherRows(args) {
 }
 var withoutRepeatedNames = (rows, isRepeat) => rows.map((r) => r.kind === "subject" && isRepeat(r.id) && r.text ? { ...r, name: r.text, text: null } : r);
 function buildGoalWithRows(args) {
-  const { o, items, g, underMilestones, loose, looseRows, look, isNew, ctx, foldCtx } = args;
+  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx } = args;
   if (!g)
     return null;
   const looseCount = (m) => loose.filter((l) => l.milestoneId === m.id).length;
@@ -5013,7 +5014,8 @@ function buildGoalWithRows(args) {
   const milestoneOf = (m) => o?.milestones.find((x) => x.id === m.id);
   const isSeenDone = (m, p) => {
     const hasNoWorkLeft = workCount(p) + looseCount(m) === 0;
-    const isSeen = look !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= look;
+    const seenAt = o ? workSeenAt(o, m.id) : null;
+    const isSeen = seenAt !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= seenAt;
     return m.place === "done" && isSeen && hasNoWorkLeft;
   };
   const withRows = (m, p) => {
@@ -5041,7 +5043,8 @@ function buildGoalWithRows(args) {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther)
       };
-      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0);
+      const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
+      const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
       const restRows = workRows(rest);
       const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
@@ -5070,7 +5073,6 @@ var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
 function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
-  const look = o?.lastLookAt ?? null;
   const subjects = (o?.subjects ?? []).filter((x) => x.into === null);
   const isNew = (x) => o === null || !isSubjectSeen(o, x);
   const heldIds = new Set(s.ledger.items.flatMap((i) => o?.askSubjects[i.id] ?? []));
@@ -5149,7 +5151,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
   };
-  const foldCtx = { ...ctx, running: [], linksOf: () => [] };
   const loose = running.flatMap((child) => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
       return [];
@@ -5161,7 +5162,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     other: otherWork,
     looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
-    foldCtx,
     isUnneeded,
     pageOrder
   });
@@ -5187,10 +5187,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     underMilestones,
     loose,
     looseRows,
-    look,
     isNew,
-    ctx,
-    foldCtx
+    ctx
   });
   return withoutRepeatedNow({
     isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
@@ -5205,7 +5203,14 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
 function seenWorkIds(row) {
   if (row.kind === "fold")
     return row.workIds;
-  return row.kind === "subject" || row.kind === "child" ? [row.id] : [];
+  if (row.kind === "child")
+    return [row.id];
+  if (row.kind !== "subject")
+    return [];
+  return row.standsFor === null ? [row.id] : [row.id, row.standsFor];
+}
+function seenMilestoneIds(m) {
+  return [m.id, ...m.subject ? seenWorkIds(m.subject) : []];
 }
 
 // ../core/view/session-view.ts
@@ -7148,10 +7153,10 @@ var isSameAim = (a, b) => a === undefined || b === undefined ? a === b : Math.ab
 class BoxAims {
   aims = new Map;
   draw = 0;
-  aimedAt(id, to, now, start) {
+  aimedAt(id, to, now, start, isAtOnce = false) {
     const was = this.aims.get(id);
     const sprung = was?.from === undefined || was.to === undefined ? undefined : aimNow({ from: was.from, at: was.at, to: was.to }, now);
-    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: sprung ?? start };
+    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: isAtOnce && to !== undefined ? { x: to, v: 0 } : sprung ?? start };
     this.aims.set(id, aim);
     return aim.at;
   }
@@ -8928,7 +8933,7 @@ function titleFades(isOpening) {
   const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
   return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
 }
-var slideOffset = (opacity) => -SLIDE_PX * (1 - Math.min(1, Math.max(0, opacity)));
+var slideOffset = (opacity, slidePx = SLIDE_PX) => -slidePx * (1 - Math.min(1, Math.max(0, opacity)));
 
 // ../core/view/row-motion.ts
 var drawsPanel = (track) => track.hasOpenForm && track.state !== "settling";
@@ -10830,7 +10835,61 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
   return [...path ? pathEls(path) : [], ...columnEls, ...arms];
 }
 
+// src/unseen-space.ts
+var AT_ONCE_SPRING = { response: 1, damping: 1, epsilon: 0.5 };
+var EMPTY_SHARE = 1 / 4;
+
+class UnseenSpace {
+  window = null;
+  spans = new Map;
+  listEnd = 0;
+  shut = new Set;
+  atOnce = new Set;
+  look(window2) {
+    this.window = window2 !== null && window2.height > 0 ? window2 : null;
+  }
+  close(shut) {
+    const starting = [...shut].filter((id) => !this.shut.has(id));
+    const kept = [...this.atOnce].filter((id) => shut.has(id));
+    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)]);
+    this.shut = new Set(shut);
+  }
+  isAtOnce(id) {
+    return this.atOnce.has(id);
+  }
+  drew(items, parts) {
+    this.spans = new Map;
+    let y = EDGE;
+    for (const part of parts) {
+      const item = part.is === "space" ? undefined : items[part.index];
+      const ids = part.is === "space" ? part.ids : item ? [item.block.id] : [];
+      const height = part.is === "block" ? item?.height ?? 0 : part.height;
+      const isShut = ids.every((id) => this.shut.has(id));
+      const top = y + (item?.above ?? 0);
+      y = isShut ? y : top + height;
+      for (const id of ids)
+        this.spans.set(id, { top, bottom: y });
+    }
+    this.listEnd = y + END_SPACE;
+  }
+  unseenOf(starting, shut) {
+    if (this.window === null || starting.length === 0)
+      return [];
+    const from = this.window.y;
+    const to = from + this.window.height;
+    const isRowKeptInWindow = [...this.spans].some(([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE);
+    const isAtEnd = this.listEnd - to < 1;
+    const closesAbove = isRowKeptInWindow ? isAtEnd ? from : -Infinity : from + this.window.height * EMPTY_SHARE;
+    return starting.filter((id) => {
+      const span = this.spans.get(id);
+      return span !== undefined && (span.bottom <= closesAbove || span.top >= to);
+    });
+  }
+}
+
 // src/paint-box-fade.ts
+var LEADING_PX = (LINE_HEIGHT - TEXT) / 2;
+var slidePxOf = (b) => Math.min(SLIDE_PX, padOf(b) + LEADING_PX);
 function boxFadeOf(b, m, isMeasured, startsAt, p) {
   const isTakenAtOnce = !isMeasured && p.wasLeftOut(b.id);
   const isShown = m?.box === "open" && m.isShown && (isMeasured || isTakenAtOnce);
@@ -10848,7 +10907,7 @@ function boxFadeOf(b, m, isMeasured, startsAt, p) {
     if (!m?.box)
       return e;
     const stoppedAt = isStopped ? p.fades.handedOf(name) : null;
-    const top = stoppedAt !== null ? slideOffset(stoppedAt) : isShown ? 0 : -SLIDE_PX;
+    const top = slideOffset(stoppedAt ?? (isShown ? 1 : 0), slidePxOf(b));
     return e.relative().top(top).transition("top", stoppedAt !== null ? { ...slideGlide, duration: 0 } : slideGlide);
   };
   return { m, isShown, fade, slide };
@@ -10886,8 +10945,9 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
 }
 
 // src/paint-space.ts
-var springHeight = (el) => el.spring("height", HEIGHT_SPRING);
-var springBox = (id, height) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)));
+var springHeight = (el, isAtOnce) => el.spring("height", isAtOnce ? AT_ONCE_SPRING : HEIGHT_SPRING);
+var shutsAtOnce = (id, p) => p.motion.get(id)?.box === "shut" && p.unseen.isAtOnce(id);
+var springBox = (id, height, isAtOnce = false) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)), isAtOnce);
 var sizeEl = (key, p, el, name = key) => div9().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
 function fitEl(key, p, el, isPaneSized = false) {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
@@ -10941,7 +11001,7 @@ function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy) {
   const formKey = m?.blockSwap?.formKey ?? null;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
 }
 var OUT_OF_SIGHT = -1e5;
 function reflowCopyEl(b, drawing, el, p) {
@@ -10961,14 +11021,14 @@ function contentBoxHeight(b, m, measured, p) {
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
-  const box = springHeight(div9().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
+  const box = springHeight(div9().id(id).flex_none(), shutsAtOnce(s.block.id, p)).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
 function emptyBoxEl(s, height, p) {
   const b = s.block;
   const m = p.motion.get(b.id);
   keepRowWidths(b.id, p);
-  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height));
+  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height, shutsAtOnce(b.id, p)));
 }
 var BANNER_SLACK_PX = 0.5;
 function kindSizeOf(b, m, s, p) {
@@ -10991,12 +11051,13 @@ function spacedEls(shown, paint, el) {
   const spaces = spacesOf(blocks, isShut, heldForm);
   const drawn = spaces.map((s) => s.block);
   const passing = passingOf(drawn, isShut);
+  p.unseen.close(new Set([...p.motion].flatMap(([id, m]) => m.state === "leaving" && m.box === "shut" ? [id] : [])));
   const heights = drawn.map((b) => fitHeight(b, p.motion.get(b.id), p));
   const aims = drawn.map((b, i) => {
     const m = p.motion.get(b.id);
     const height = heights[i];
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start);
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p));
   });
   p.reflow.settle(drawn.map((b, i) => {
     const m = p.motion.get(b.id);
@@ -11032,6 +11093,7 @@ function spacedEls(shown, paint, el) {
   const feeds = feedsOf(drawn, moves);
   const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }));
   const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
+  p.unseen.drew(items, parts);
   const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
   return parts.map((part) => {
     if (part.is === "space") {
@@ -11991,6 +12053,7 @@ var firstMemory = (pages) => ({
   insets: new InsetWraps,
   reflow: new ReflowHold,
   near: new NearView,
+  unseen: new UnseenSpace,
   spentLeaves: new SpentLeaves
 });
 var nextMemory = (last) => ({
@@ -12004,6 +12067,7 @@ var nextMemory = (last) => ({
   insets: copied(last.insets),
   reflow: copied(last.reflow),
   near: copied(last.near),
+  unseen: copied(last.unseen),
   spentLeaves: copied(last.spentLeaves)
 });
 function copied(from) {
@@ -12272,7 +12336,7 @@ function upgradeStatus(saved) {
     nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children].map((w) => w.id))),
+    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
     look: lookAt === null ? null : { startedAt: lookAt },
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
     changedAt: time2(o.changedAt),
@@ -16298,8 +16362,8 @@ function isPaneShown(paneId, panes, spaces, window2, tabId) {
   return window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
 }
 function statusPlaced(blocks, heightOf, page, room) {
-  const standIns = (page.goal?.milestones ?? []).flatMap((m) => m.subject ? [[m.id, seenWorkIds(m.subject)]] : []);
-  const work = new Map([...statusListRows(page).map((r) => [r.id, seenWorkIds(r)]), ...standIns]);
+  const milestones = (page.goal?.milestones ?? []).map((m) => [m.id, seenMilestoneIds(m)]);
+  const work = new Map([...statusListRows(page).map((r) => [r.id, seenWorkIds(r)]), ...milestones]);
   const rows = [];
   let y = 0;
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -16469,6 +16533,7 @@ function renderInboxView(host, env, cx) {
     boxes: next.boxes,
     insets: next.insets,
     reflow: next.reflow,
+    unseen: next.unseen,
     partsOf: null,
     wasLeftOut: () => false,
     idScope: ""
@@ -16560,6 +16625,7 @@ function renderInboxView(host, env, cx) {
   paint.timeLeft = next.timeLeft;
   const tabShown = list ? "group" : ui.tab;
   const pagePlace = page.homeKey === null ? "all" : host.scroll?.placeOf(page.homeKey, tabShown) ?? "all";
+  next.unseen.look(isHelpShown ? null : host.scroll?.readAt(pagePlace) ?? null);
   if (listScroll) {
     const { y, height } = listScroll.readAt(pagePlace);
     const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom;
@@ -16812,7 +16878,7 @@ function emptySummary(entry) {
     explicitParentKey: entry.explicitParentKey,
     nativeParentKey: entry.nativeParentKey,
     state: entry.ended ? "ended" : entry.unreachable ? "unreachable" : "idle",
-    writtenAt: entry.now,
+    writtenAt: 0,
     pid: null,
     goal: null,
     head: null,
@@ -16862,7 +16928,7 @@ function summarize(entry, now) {
   const { readable: read, view } = entry;
   if (read === null || view === null)
     entry.shown = null;
-  entry.summary = read !== null && view !== null ? readSummary(entry, read, view, now) : emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
+  entry.summary = read !== null && view !== null ? readSummary(entry, read, view, now) : emptySummary({ ...entry, unreachable: entry.held.unreachable });
 }
 
 // src/entry-reads.ts
@@ -17406,7 +17472,7 @@ class HerdrProvider {
           place,
           queue,
           held: { read: null, unreachable: null },
-          summary: emptySummary({ ...facts, unreachable: null, now })
+          summary: emptySummary({ ...facts, unreachable: null })
         });
         if (!ended)
           dirtyKeys.push(sessionKey);

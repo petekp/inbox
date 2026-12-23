@@ -253,7 +253,7 @@ export class HerdrProvider {
           place,
           queue,
           held: { read: null, unreachable: null },
-          summary: emptySummary({ ...facts, unreachable: null, now }),
+          summary: emptySummary({ ...facts, unreachable: null }),
         })
         if (!ended) dirtyKeys.push(sessionKey)
       }
