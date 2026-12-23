@@ -107,7 +107,7 @@ test('a reply stays open when its session moves under a folded coordinator, whos
   expect(panel.panel.input?.state).toBe(field)
 })
 
-test('a blocked helper has one row, above the folded cards, that opens its page, and none once its session asks', async () => {
+test('a blocked helper has one row, above the folded cards, that opens the page of its starter, and none once its own session was read', async () => {
   const withHelper = (a: Agent, ref: string) => {
     const envelope = JSON.parse(fileOf(a, now()))
     const { overview } = envelope.session.ledger
@@ -117,24 +117,25 @@ test('a blocked helper has one row, above the folded cards, that opens its page,
   }
   const withNoAsks = (a: Agent) => JSON.stringify({ ...JSON.parse(fileOf(a, now())), session: emptySession() })
   const panel = await openedOn(LEAD)
+  const helperRows = () => {
+    panel.paint()
+    later(60_000)
+    return allOf(panel.paint()).flatMap(n => (n.id?.startsWith('open scoped-helper') ? [n.id] : []))
+  }
   for (const a of [SAME_ID, HERE, WORKER]) sessionFiles.set(pathOf(a), withNoAsks(a))
-  sessionFiles.set(pathOf(LEAD), withHelper(LEAD, 'herdr:t7'))
+  sessionFiles.set(pathOf(LEAD), withHelper(LEAD, 'herdr:elsewhere'))
   await reread(panel)
   toAll(panel)
   panel.click(headerOf(panel, LEAD))
-  panel.paint()
-  later(60_000)
-  const helperRow = `open scoped-helper ${keyOf(LEAD)} herdr:t7`
+  const helperRow = `open scoped-helper ${keyOf(LEAD)} herdr:elsewhere`
+  expect(helperRows()).toEqual([helperRow])
   const ids = allOf(panel.paint()).map(n => n.id)
-  expect(ids.filter(id => id?.startsWith('open scoped-helper'))).toEqual([helperRow])
   expect(ids.indexOf(helperRow)).toBeLessThan(ids.indexOf(`press card ${keyOf(LEAD)}`))
   panel.click(found(panel.paint(), helperRow))
   panel.paint()
-  expect(panel.panel.page.key).toBe(keyOf(WORKER))
+  expect(panel.panel.page.key).toBe(keyOf(LEAD))
   toAll(panel)
-  sessionFiles.set(pathOf(WORKER), fileOf(WORKER, now()))
+  sessionFiles.set(pathOf(LEAD), withHelper(LEAD, 'herdr:t7'))
   await reread(panel)
-  panel.paint()
-  later(60_000)
-  expect(allOf(panel.paint()).some(n => n.id === helperRow)).toBe(false)
+  expect(helperRows()).toEqual([])
 })

@@ -110,33 +110,40 @@ export function sessionSentence({ head, goal }: Pick<ScopedStatusNode, 'head' | 
   return head?.description || head?.title || goal || null
 }
 
-const isBlocked = (node: ScopedStatusNode): boolean =>
-  node.state !== 'ended' && node.delegates.some(d => d.status === 'blocked')
+/** A blocked helper, and the session whose card it keeps from reading clear. */
+type HelperWait = { helper: BlockedHelper; holder: SessionKey }
 
-const isWaiting = (nodes: readonly ScopedStatusNode[]): boolean => nodes.some(n => n.asks.length > 0 || isBlocked(n))
+/**
+ * The session of `node`'s helper, which runs under `node` on the same machine. Null when All lists none, and when
+ * several have the helper's name, since any of them could be the one that waits.
+ */
+function sessionOfHelper(node: ScopedStatusNode, { ref }: SummaryDelegate): ScopedStatusNode | null {
+  const named = node.children.filter(
+    c => ref !== undefined && c.helperRef === ref && c.host === node.host && c.state !== 'ended',
+  )
+  return named.length === 1 ? (named[0] ?? null) : null
+}
 
-/** The session of `node`'s helper, which runs under `node` on the same machine. */
-const sessionOfHelper = (node: ScopedStatusNode, helper: SummaryDelegate): ScopedStatusNode | undefined =>
-  node.children.find(c => c.helperRef !== undefined && c.helperRef === helper.ref && c.host === node.host)
-
-/** The blocked helpers of `node`, without one whose own session already lists what it waits for. */
-function blockedHelpersOf(node: ScopedStatusNode): BlockedHelper[] {
-  if (!isBlocked(node)) return []
+/**
+ * The helpers that `node`'s Status says are blocked. A Status can be older than the helper's own session, so once that
+ * session is read, it alone says what it waits for.
+ */
+function helperWaitsOf(node: ScopedStatusNode, isRead: (n: ScopedStatusNode) => boolean): HelperWait[] {
+  if (node.state === 'ended') return []
   const startedBy = [sessionDisplayName(node.sessionName), scopedRowOrigin(node.host, null)].filter(Boolean).join(' · ')
 
-  return node.delegates.flatMap((helper): BlockedHelper[] => {
-    const own = sessionOfHelper(node, helper)
-    if (helper.status !== 'blocked' || (own !== undefined && own.asks.length > 0)) return []
-    return [
-      {
-        id: `scoped-helper ${node.sessionKey} ${helper.ref ?? helper.name}`,
-        name: helper.name,
-        mark: delegateMark(helper),
-        startedBy,
-        summary: helper.summary,
-        opens: own?.sessionKey ?? node.sessionKey,
-      },
-    ]
+  return node.delegates.flatMap((delegate): HelperWait[] => {
+    const own = sessionOfHelper(node, delegate)
+    if (delegate.status !== 'blocked' || (own !== null && isRead(own))) return []
+    const helper = {
+      id: `scoped-helper ${node.sessionKey} ${delegate.ref ?? delegate.name}`,
+      name: delegate.name,
+      mark: delegateMark(delegate),
+      startedBy,
+      summary: delegate.summary,
+      opens: own?.sessionKey ?? node.sessionKey,
+    }
+    return [{ helper, holder: own !== null && isCoordinator(own) ? own.sessionKey : node.sessionKey }]
   })
 }
 
@@ -146,15 +153,11 @@ function originOf({ host, orphanedUnder }: ScopedStatusNode): string | null {
   return [scopedRowOrigin(host, null), lostParent].filter(Boolean).join(' · ') || null
 }
 
-/** Sessions with something waiting on them or under them first, then by name. */
-function byNeed(a: ScopedStatusNode, b: ScopedStatusNode): number {
-  return (
-    Number(isWaiting(everyUnder(b))) - Number(isWaiting(everyUnder(a))) ||
-    sessionDisplayName(a.sessionName).localeCompare(sessionDisplayName(b.sessionName)) ||
-    a.sessionKey.localeCompare(b.sessionKey)
-  )
-}
+const byName = (a: ScopedStatusNode, b: ScopedStatusNode): number =>
+  sessionDisplayName(a.sessionName).localeCompare(sessionDisplayName(b.sessionName)) ||
+  a.sessionKey.localeCompare(b.sessionKey)
 
+/** Why `nodes` may miss something, or null once each was read. */
 function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
   if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
   if (nodes.some(n => unreadable.has(n.sessionKey))) return "can't be read"
@@ -179,6 +182,15 @@ export function sessionsPage(
     const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
     return [...items].sort((a, b) => placeOf(a) - placeOf(b))
   }
+  const helperWaits = view.status.nodes
+    .flatMap(everyUnder)
+    .flatMap(n => helperWaitsOf(n, own => unreadNoteOf([own], unreadable) === null))
+  const holders = new Set(helperWaits.map(w => w.holder))
+  const isWaiting = (nodes: readonly ScopedStatusNode[]) =>
+    nodes.some(n => n.asks.length > 0 || holders.has(n.sessionKey))
+  /** Sessions with something waiting on them or under them first, then by name. */
+  const byNeed = (a: ScopedStatusNode, b: ScopedStatusNode) =>
+    Number(isWaiting(everyUnder(b))) - Number(isWaiting(everyUnder(a))) || byName(a, b)
   const ordered = (nodes: readonly ScopedStatusNode[]) => inShownOrder([...nodes].sort(byNeed), n => n.sessionKey)
   const lineOf = (node: ScopedStatusNode, held: readonly ScopedStatusNode[]): SessionLine => {
     const asks = held.flatMap(n => n.asks).filter(isCardAsk)
@@ -225,7 +237,10 @@ export function sessionsPage(
   const sessions = ordered(active).map(n => lineOf(n, everyUnder(n)))
   const isKept = isEveryRead || order.length > 0
   const shownIn = (l: SessionLine, isOpen: boolean) => [l.sessionKey, ...(isOpen ? l.asks.map(scopedAskId) : [])]
-  const blockedHelpers = inShownOrder(view.status.nodes.flatMap(everyUnder).flatMap(blockedHelpersOf), h => h.id)
+  const blockedHelpers = inShownOrder(
+    helperWaits.map(w => w.helper),
+    h => h.id,
+  )
   const shown = [
     ...blockedHelpers.map(h => h.id),
     ...cards.flatMap(c => shownIn(c, c.isOpen)),

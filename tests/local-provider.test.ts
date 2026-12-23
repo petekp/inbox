@@ -204,6 +204,8 @@ describe('local-provider', () => {
     // Newer empty snapshot beats older non-empty snapshot, and losing parent key is remapped for children.
     const olderWithAsk = {
       ...sampleSummary('coord', 101, 1000),
+      hasCoordinatorLabel: true as const,
+      helperRef: 'herdr:old',
       sessionKey: 'local:host-a:coord',
       asks: [
         {
@@ -226,6 +228,8 @@ describe('local-provider', () => {
     }
     const newerAnswered: SessionSummary = {
       ...olderWithAsk,
+      hasCoordinatorLabel: undefined,
+      helperRef: undefined,
       provider: 'herdr',
       sessionKey: 'herdr:host-a:coord',
       writtenAt: 3000,
@@ -237,6 +241,11 @@ describe('local-provider', () => {
       ...sampleSummary('child', 101, 3000),
       sessionKey: 'local:host-a:child',
       explicitParentKey: 'local:host-a:coord',
+    }
+    const newerUnreachableChild: SessionSummary = {
+      ...childPointingToLosingKey,
+      ...{ sessionKey: 'herdr:host-a:child', state: 'unreachable', writtenAt: 4000 },
+      ...{ hasCoordinatorLabel: true, helperRef: 'herdr:child' },
     }
     let focusedHostKey = ''
     const fed = federateProviders([
@@ -252,7 +261,7 @@ describe('local-provider', () => {
       },
       {
         id: 'herdr',
-        list: async () => ({ summaries: [newerAnswered], degraded: [] }),
+        list: async () => ({ summaries: [newerAnswered, newerUnreachableChild], degraded: [] }),
         view: async () => null,
         apply: async () => ({ is: 'taken', pressId: 'p2' }),
       },
@@ -261,6 +270,8 @@ describe('local-provider', () => {
     const mergedCoord = listed.summaries.find(s => s.sessionId === 'coord')
     const remappedChild = listed.summaries.find(s => s.sessionId === 'child')
     expect(mergedCoord?.asks).toEqual([])
+    expect([mergedCoord?.hasCoordinatorLabel, mergedCoord?.helperRef]).toEqual([undefined, undefined])
+    expect([remappedChild?.hasCoordinatorLabel, remappedChild?.helperRef]).toEqual([true, 'herdr:child'])
     expect(remappedChild?.explicitParentKey).toBe('herdr:host-a:coord')
     expect(await fed.focus?.('herdr:host-a:coord')).toBe(true)
     expect(focusedHostKey).toBe('local:host-a:coord')
@@ -435,16 +446,18 @@ describe('local-provider', () => {
     expect(scopedAskButtons(row, false)[1]).not.toHaveProperty('unmarkedLabel')
   })
 
-  test('sessionSummaryOf keeps a helper that still waits past the twelfth, and calls one that ended while blocked finished', () => {
+  test('sessionSummaryOf keeps a blocked helper past 14 that run and 14 that finished, and calls one that ended while blocked finished', () => {
     const now = 100_000
     const base = demoSession(now, 'Claude')
     const { overview } = base.ledger
     const helper = overview?.children.find(c => c.delegateState === 'blocked')
     if (!overview || !helper) throw new Error('the demo has no blocked helper')
     const old = Array.from({ length: 14 }, (_, i) => ({ ...helper, id: `old${i}`, ref: `old${i}`, endedAt: now }))
+    const running = old.map(c => ({ ...c, ref: 'runs', endedAt: null, delegateState: 'working' as const }))
+    const children = [...old, ...running, { ...helper, ref: 'waits' }]
     const session = {
       ...base,
-      ledger: { ...base.ledger, overview: { ...overview, children: [...old, { ...helper, ref: 'waits' }] } },
+      ledger: { ...base.ledger, overview: { ...overview, children } },
     }
     const { delegates } = sessionSummaryOf({
       ...{ sessionKey: 'local:host-a:s1', sessionId: 's1', provider: 'local', client: 'claude-code', host: 'host-a' },
@@ -453,7 +466,9 @@ describe('local-provider', () => {
       view: sessionView(session, now, 5_000, NO_HOLDS),
     })
 
-    expect(delegates).toHaveLength(12)
-    expect(delegates.filter(d => d.status !== 'finished').map(d => [d.ref, d.status])).toEqual([['waits', 'blocked']])
+    expect(delegates.map(d => [d.ref, d.status])).toEqual([
+      ...Array.from({ length: 11 }, () => ['runs', 'working']),
+      ['waits', 'blocked'],
+    ])
   })
 })

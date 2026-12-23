@@ -152,19 +152,24 @@ function latestOutcomes(
 }
 const MAX_SUMMARY_DELEGATES = 12
 
-/** The session's helpers, up to `MAX_SUMMARY_DELEGATES`. Past that many, a finished one goes before one that runs. */
+/** The session's helpers, up to `MAX_SUMMARY_DELEGATES`. Past that many, finished ones go first and blocked ones last. */
 function toSummaryDelegates(s: Session): SummaryDelegate[] {
-  const all = (s.ledger.overview?.children ?? []).filter(c => c.kind === 'delegate')
-  const byRunning = [...all].sort((a, b) => Number(a.endedAt !== null) - Number(b.endedAt !== null))
-  const kept = new Set(byRunning.slice(0, MAX_SUMMARY_DELEGATES))
-  return all
-    .filter(c => kept.has(c))
-    .map(c => ({
+  const all = (s.ledger.overview?.children ?? [])
+    .filter(c => c.kind === 'delegate')
+    .map((c): SummaryDelegate => ({
       name: c.name,
       status: c.endedAt !== null ? 'finished' : (c.delegateState ?? 'working'),
       summary: c.summary ? cutSummaryText(c.summary, 100) : null,
       ref: c.ref,
     }))
+  const inStatus = (is: (status: SummaryDelegate['status']) => boolean) => all.filter(d => is(d.status))
+  const byNeed = [
+    ...inStatus(s => s === 'blocked'),
+    ...inStatus(s => s !== 'blocked' && s !== 'finished'),
+    ...inStatus(s => s === 'finished'),
+  ]
+  const kept = new Set(byNeed.slice(0, MAX_SUMMARY_DELEGATES))
+  return all.filter(d => kept.has(d))
 }
 
 /** `view` with a row for `openDialog` when it draws none, as a summary lists it. */

@@ -61,6 +61,8 @@ function session(id: string, parent: string | null, changes: Partial<SessionSumm
 type Kept = Pick<SessionsPage, 'folds' | 'order'>
 const NOTHING_KEPT: Kept = { folds: new Map(), order: [] }
 
+const helper = (name: string, status: SummaryDelegate['status']) => ({ name, status, summary: null, ref: name })
+
 const damaged = (id: string): DegradedSource => ({
   provider: 'local',
   host: 'host-a',
@@ -212,8 +214,7 @@ describe('scoped-cards', () => {
     expect(rowsIn(page, 'Harbor')).toEqual([])
   })
 
-  test('puts a blocked helper above every card and fills its card, unless its own session lists what it waits for', () => {
-    const helper = (name: string, status: SummaryDelegate['status']) => ({ name, status, summary: null, ref: name })
+  test('puts a blocked helper above every card and fills its card, unless its own session was read', () => {
     const delegates = [
       helper('Rope', 'blocked'),
       helper('Paint', 'blocked'),
@@ -224,7 +225,7 @@ describe('scoped-cards', () => {
       session('Harbor', null),
       session('Docks', 'Harbor', { delegates }),
       session('Rope shed', 'Docks', { helperRef: 'Rope', asks: [ask('allow', 10, 'permission')] }),
-      session('Paint shed', 'Docks', { helperRef: 'Paint' }),
+      session('Paint shed', 'Docks', { helperRef: 'Paint', state: 'unreachable' }),
       session('Sails', null, { hasCoordinatorLabel: true, delegates: [helper('Cloth', 'blocked')] }),
     ])
 
@@ -234,6 +235,35 @@ describe('scoped-cards', () => {
     ])
     expect(cardIn(page, 'Sails').isClear).toBe(false)
     expect(cardIn(page, 'Sails').counts).toEqual({ questions: 0, tasks: 0 })
+  })
+
+  test('takes the word of a helper that was read over what its starter last said, and fills the nearest card only', () => {
+    const docks = session('Docks', null, { hasCoordinatorLabel: true, delegates: [helper('Rope', 'blocked')] })
+    const pageWith = (changes: Partial<SessionSummary>, ...more: SessionSummary[]) => {
+      const page = pageOf([docks, session('Rope shed', 'Docks', { helperRef: 'Rope', ...changes }), ...more])
+      return { rows: page.blockedHelpers.map(h => h.opens), clear: page.cards.map(c => [c.name, c.isClear]) }
+    }
+    const isCoordinator = { hasCoordinatorLabel: true as const }
+
+    expect(pageWith({})).toEqual({ rows: [], clear: [['Docks', true]] })
+    expect(pageWith({ ...isCoordinator, asks: [ask('rope', 10)] })).toEqual({
+      rows: [],
+      clear: [
+        ['Docks', true],
+        ['Rope shed', false],
+      ],
+    })
+    expect(pageWith({ ...isCoordinator, state: 'unreachable' })).toEqual({
+      rows: [keyOf('Rope shed')],
+      clear: [
+        ['Docks', true],
+        ['Rope shed', false],
+      ],
+    })
+    expect(pageWith({ host: 'host-b' })).toEqual({ rows: [keyOf('Docks')], clear: [['Docks', false]] })
+    expect(pageWith({}, session('Rope loft', 'Docks', { helperRef: 'Rope', asks: [ask('loft', 10)] })).rows).toEqual([
+      keyOf('Docks'),
+    ])
   })
 
   test('notes an unreachable session, or one that cannot be read, on its own card only', () => {

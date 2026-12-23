@@ -76,6 +76,7 @@ function mergeSummary(prev: SessionSummary, next: SessionSummary): { summary: Se
   const preferNext = preferSummary(prev, next)
   const winner = preferNext ? next : prev
   const fallback = preferNext ? prev : next
+  const newer = fallback.writtenAt > winner.writtenAt ? fallback : winner
 
   return {
     chose: preferNext ? 'next' : 'prev',
@@ -84,7 +85,8 @@ function mergeSummary(prev: SessionSummary, next: SessionSummary): { summary: Se
       explicitParentKey: winner.explicitParentKey ?? fallback.explicitParentKey,
       nativeParentKey: winner.nativeParentKey ?? fallback.nativeParentKey,
       role: winner.role !== 'standalone' ? winner.role : fallback.role,
-      ...(winner.hasCoordinatorLabel || fallback.hasCoordinatorLabel ? { hasCoordinatorLabel: true as const } : {}),
+      hasCoordinatorLabel: newer.hasCoordinatorLabel,
+      helperRef: newer.helperRef,
       project: winner.project ?? fallback.project,
       goal: winner.goal ?? fallback.goal,
       head: winner.head ?? fallback.head,
