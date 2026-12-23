@@ -1,7 +1,8 @@
-import { HEIGHT_SPRING, springStep } from '../../core/view/springs'
+import { FRAME_MS, springStep } from '../../core/view/springs'
 import type { Painted } from './gpui-stand-in'
 
-type Spring = { x: number; v: number; target: number | undefined }
+type Config = NonNullable<Parameters<typeof springStep>[3]>
+type Spring = { x: number; v: number; target: number | undefined; config: Config }
 
 export class Springs {
   states = new Map<string, Spring>()
@@ -9,13 +10,14 @@ export class Springs {
   declare(root: Painted) {
     const seen = new Set<string>()
     const walk = (n: Painted) => {
-      if (n.id !== null && n.springs.has('height')) {
+      const config = n.springs.get('height')
+      if (n.id !== null && config) {
         seen.add(n.id)
         const h = n.style.h
         const state = this.states.get(n.id)
-        if (h === undefined) this.states.set(n.id, { x: NaN, v: 0, target: undefined })
-        else if (!state || state.target === undefined) this.states.set(n.id, { x: h, v: 0, target: h })
-        else state.target = h
+        if (h === undefined) this.states.set(n.id, { x: NaN, v: 0, target: undefined, config })
+        else if (!state || state.target === undefined) this.states.set(n.id, { x: h, v: 0, target: h, config })
+        else Object.assign(state, { target: h, config })
       }
       n.kids.forEach(walk)
     }
@@ -36,7 +38,8 @@ export class Springs {
   step(ms: number) {
     for (const s of this.states.values()) {
       if (s.target === undefined) continue
-      const next = springStep({ x: s.x, v: s.v }, s.target, ms, HEIGHT_SPRING)
+      const landsInFrame = s.config.response < FRAME_MS
+      const next = landsInFrame ? { x: s.target, v: 0 } : springStep({ x: s.x, v: s.v }, s.target, ms, s.config)
       s.x = next.x
       s.v = next.v
     }
