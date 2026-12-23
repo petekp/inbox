@@ -1,6 +1,7 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { LocalResult } from '../../types'
-import type { CachedSession, HerdrProvider } from './herdr-provider'
+import type { CachedSession } from './cached-session'
+import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
 import type { ResumeAllDraw } from './resume-all'

@@ -58,6 +58,11 @@ export class ScopedList {
     this.moves += 1
   }
 
+  /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
+  rest(): void {
+    if (this.lastRows !== null) this.lastRows = { ...this.lastRows, read: null }
+  }
+
   private moved(): void {
     this.moves += 1
     this.host.onMoved()
@@ -85,7 +90,7 @@ export class ScopedList {
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
     const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? '')
-    if (entry) this.draftOwners.set(blockId, entry)
+    if (entry) this.draftOwners.set(blockId, { sessionKey: entry.sessionKey, homeKey: entry.homeKey })
     if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
   }
 
