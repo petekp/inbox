@@ -1,5 +1,8 @@
 /** A second right run of a replay whose step allows two right answers, as a recorded model wrote it. */
 export const OTHER_GOOD_RUNS: Record<string, string[]> = {
+  'pr-waits-on-review': [
+    'SET: s2 | waits-on-other | done, waits on design review\nSET: s1 | working | colors in, text sizes left\nLINK: acme/recipes#91 | s2\nLINK: acme/recipes#93 | s1',
+  ],
   'goal-work-left': [
     [
       'HEAD: 3.1 search | Getting search under 100 ms for 3.1',

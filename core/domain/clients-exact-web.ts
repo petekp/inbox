@@ -103,6 +103,7 @@ export const EXACT_WEB: LookTable = {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',
     },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',

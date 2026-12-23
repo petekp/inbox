@@ -926,7 +926,9 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
     const reasons = reasonList.join(", ");
     const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
-    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, unlisted };
+    const [first] = status === "ready" ? [] : reasonList;
+    const summary = first === undefined ? head : `${head}${joint}${first}`;
+    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, summary, unlisted };
   };
   const listed = [];
   if (pr.state === "MERGED")
@@ -2024,6 +2026,7 @@ var EMPTY_SESSION_STATUS = {
   subjects: [],
   children: [],
   askSubjects: {},
+  prSubjects: {},
   nextId: 1,
   nextChildId: 1,
   lastLookAt: null,
@@ -2599,6 +2602,7 @@ var ANTIGRAVITY = {
       kind: "different",
       reason: "View takes clicks only, with no key, since the Status page selects no row."
     },
+    "status-waits-on-pr": { kind: "full" },
     "status-view-ask": {
       kind: "different",
       reason: "View takes clicks only, with no key, since the Status page selects no row."
@@ -2741,6 +2745,7 @@ var CLAUDE_CODE = {
     },
     "status-view-ask": { kind: "full" },
     "status-view-link": { kind: "full" },
+    "status-waits-on-pr": { kind: "full" },
     "status-goal": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-faint-text": {
@@ -2928,6 +2933,7 @@ var CODEX = {
       kind: "different",
       reason: "View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking."
     },
+    "status-waits-on-pr": { kind: "full" },
     "status-view-ask": {
       kind: "different",
       reason: "Pete's choice: View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking."
@@ -3090,6 +3096,7 @@ var OMP = {
     },
     "status-view-ask": { kind: "full" },
     "status-view-link": { kind: "full" },
+    "status-waits-on-pr": { kind: "full" },
     "status-goal": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-faint-text": {
@@ -3572,6 +3579,30 @@ function goalRefusal(o, start, kind, now) {
   return refusalOf(start, kind, now) === null ? null : why;
 }
 
+// ../core/domain/status-work-links.ts
+var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
+var movedLinks = (ids, from, into) => ids.includes(from) ? (into === null ? ids : linksWith(ids, into)).filter((id) => id !== from) : ids;
+function changedLinks(links, change) {
+  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
+  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
+}
+var withWorkLinks = (o, change) => ({
+  askSubjects: changedLinks(o.askSubjects, change),
+  prSubjects: changedLinks(o.prSubjects, change)
+});
+var withWorkMoved = (o, from, into) => withWorkLinks(o, (ids) => movedLinks(ids, from, into));
+var linksOfOpen = (links, open) => Object.fromEntries(Object.entries(links).filter(([key]) => open.has(key)));
+var linksWithout = (links, ended) => Object.fromEntries(Object.entries(links).filter(([key]) => !ended.has(key)));
+function savedWorkLinks(saved, gone = new Set) {
+  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
+  const lists = links.map(([key, to]) => [key, [to].flat()]);
+  const kept = lists.map(([key, ids]) => [
+    key,
+    ids.filter((id) => typeof id === "string" && !gone.has(id))
+  ]);
+  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
+}
+
 // ../core/domain/status-milestone-work.ts
 function openedAtOf(s) {
   return s.openedAt ?? s.createdAt;
@@ -3612,10 +3643,11 @@ function withKeptOpenMilestones(o, last, setOpen, now) {
     return o;
   return { ...o, milestones: o.milestones.map((m) => isKept(m) ? { ...m, keptOpenAt: now } : m) };
 }
-function withHeldMilestonesOpen(o, now, askIds, earlier) {
+function withHeldMilestonesOpen(o, now, askIds, earlier, prRefs) {
   const isHeld = (m) => {
     const ids = new Set([m.id, ...o.subjects.filter((s) => o.serves[s.id] === m.id).map((s) => s.id)]);
-    return Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some((id) => ids.has(id)));
+    const isHeldByAsk = Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some((id) => ids.has(id)));
+    return isHeldByAsk || Object.entries(o.prSubjects).some(([ref, to]) => prRefs.has(ref) && to.includes(m.id));
   };
   const reopened = (m) => {
     const open = earlier.flatMap((e) => e.milestones.filter((x) => x.id === m.id && isOpen(x)))[0];
@@ -3655,21 +3687,20 @@ function withWorkStartedMilestones(o, now) {
 function withoutLinksTo(o, milestones) {
   const ids = new Set(milestones.map((m) => m.id));
   const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
   return {
     ...o,
     serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
+    ...withWorkLinks(o, (ids) => ids.filter(isKept))
   };
 }
-function settleGoal(saved, now, readSetAt, named, askIds, before) {
+function settleGoal(saved, now, readSetAt, named, askIds, before, prRefs) {
   const g = saved.goal;
   if (g === null)
     return saved;
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
   const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now);
-  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before]);
+  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs);
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
   const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
   const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
@@ -3742,15 +3773,7 @@ function moveMilestone(o, m, op, now) {
       else
         delete o.serves[id];
     }
-    for (const [ask, ids] of Object.entries(o.askSubjects)) {
-      if (!ids.includes(m.id))
-        continue;
-      const kept = (into ? linksWith(ids, into) : ids).filter((id) => id !== m.id);
-      if (kept.length > 0)
-        o.askSubjects[ask] = kept;
-      else
-        delete o.askSubjects[ask];
-    }
+    Object.assign(o, withWorkMoved(o, m.id, into));
   } else {
     forgetSeenWas(m, o.lastLookAt);
     m.was = op.text;
@@ -3836,7 +3859,6 @@ function inferredGoal(o, text, named, now, isRevision) {
     const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? "") : undefined;
     return to ? [[s.id, to]] : [];
   });
-  const askSubjects = Object.entries(o.askSubjects).map(([ask, ids]) => [ask, ids.map((id) => carried.get(id) ?? id)]);
   return withoutLinksTo({
     ...o,
     goal,
@@ -3845,7 +3867,7 @@ function inferredGoal(o, text, named, now, isRevision) {
     milestones,
     nextMilestoneId: o.nextMilestoneId + milestones.length,
     serves: Object.fromEntries(serves),
-    askSubjects: Object.fromEntries(askSubjects)
+    ...withWorkLinks(o, (ids) => ids.map((id) => carried.get(id) ?? id))
   }, milestones);
 }
 function namesGoal(o, op, held = o) {
@@ -3865,16 +3887,16 @@ function goalLineRefusal(o, op, revisedFrom) {
   const isNextAfterMet = isGoalMet(o) && op.milestones.some((m) => m.status !== "done" && m.status !== "dropped");
   return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : "no-work";
 }
-function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = []) {
+function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = [], prRefs = new Set) {
   if (op.kind === "goal" || op.kind === "retire") {
-    const withNewLinks = linkLines.length === 0 ? o : {
-      ...o,
-      askSubjects: linkLines.reduce((links, l) => {
-        const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject);
-        return linked ? { ...links, [l.ref]: linksWith(links[l.ref] ?? [], linked.id) } : links;
-      }, { ...o.askSubjects })
-    };
-    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start]);
+    const withNewLinks = linkLines.reduce((x, l) => {
+      const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject);
+      if (!linked)
+        return x;
+      const key = askIds.has(l.ref) ? "askSubjects" : "prSubjects";
+      return { ...x, [key]: { ...x[key], [l.ref]: linksWith(x[key][l.ref] ?? [], linked.id) } };
+    }, o);
+    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start], prRefs);
     const milestones = op.kind === "goal" ? op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status, text: clipWords(m.text, TEXT_KEPT) })) : [];
     const placed = new Map(servesLines.flatMap((l) => {
       const s = findSubject(l.subject);
@@ -3909,7 +3931,6 @@ function isRefusedGoalPart(last, op) {
   return op.kind === "serves" && op.milestone !== null && findMilestone(last, op.milestone) === null;
 }
 var namesOtherGoal = (o, op) => !namesGoal(o, op);
-var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
 function withoutGoal(o) {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
 }
@@ -3923,7 +3944,8 @@ function removeGoal(o, now) {
     removedAt: now,
     milestones: o.milestones,
     serves: o.serves,
-    askSubjects: o.askSubjects
+    askSubjects: o.askSubjects,
+    prSubjects: o.prSubjects
   };
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
 }
@@ -3940,6 +3962,7 @@ function restoreGoal(o) {
     milestones: r.milestones,
     serves,
     askSubjects: r.askSubjects,
+    prSubjects: r.prSubjects,
     removedGoals: o.removedGoals.filter((k) => k !== key),
     goalRemoved: null
   };
@@ -4197,25 +4220,34 @@ function namesFinding(name, title) {
   return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
 }
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
-function linksOf(work, targets) {
+function linksOf(work, targets, waitsOn = []) {
   const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
-  const named = namedPrs(text, targets.knownPrs, targets.repo).map((ref) => ref.toLowerCase());
-  const prs = targets.prs.filter((pr) => named.includes(pr.ref.toLowerCase())).map((pr) => ({
+  const named = namedPrs(text, targets.knownPrs, targets.repo);
+  const refs = [...new Set([...waitsOn, ...named].map((ref) => ref.toLowerCase()))];
+  const prs = refs.flatMap((ref) => targets.prs.filter((pr) => pr.ref.toLowerCase() === ref)).map((pr) => ({
     mark: "",
     tone: null,
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
     to: { tab: "prs", id: pr.id },
     viewLabel: `View ${prNoun(pr.ref)}`
   }));
   const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
     const { mark, tone } = FINDING_GROUPS[f.kind];
-    return { mark, tone, text: f.title, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+    return { mark, tone, text: f.title, state: null, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
   });
   return [...prs, ...findings].slice(0, LINK_ROWS);
 }
+function subjectLinksOf(x, isHeld, targets, waitsOn) {
+  const isWaiting = x.status === "waits-on-other" || isHeld;
+  const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
+  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
+  return linksOf(x, targets, holding);
+}
+var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
 var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
   kind: "link",
-  id: `${parentId}-${link.to.id}`,
+  id: linkRowId(parentId, link.to.id),
   depth,
   ...link,
   branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
@@ -5623,7 +5655,8 @@ function goalRemovedOf(saved) {
     removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
-    askSubjects: Object.fromEntries(asks)
+    askSubjects: Object.fromEntries(asks),
+    prSubjects: savedWorkLinks(r.prSubjects)
   };
 }
 function droppedMilestoneIds(milestones) {
@@ -5790,21 +5823,16 @@ function upgradeStatus(saved) {
     return null;
   const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
-  const savedLinks = typeof o.askSubjects === "object" && o.askSubjects !== null ? Object.entries(o.askSubjects) : [];
   const goal = goalFields(o, subjects);
   const dropped = droppedMilestoneIds(goal.milestones);
-  const askLinks = savedLinks.map(([ask, to]) => [
-    ask,
-    [to].flat().filter((id) => typeof id === "string" && !dropped.has(id))
-  ]);
-  const askSubjects = Object.fromEntries(askLinks.filter(([, ids]) => ids.length > 0));
   const look = o.look;
   const lookAt = time2(look?.startedAt);
   return {
     head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
     subjects,
     children,
-    askSubjects,
+    askSubjects: savedWorkLinks(o.askSubjects, dropped),
+    prSubjects: savedWorkLinks(o.prSubjects, dropped),
     nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
@@ -6538,6 +6566,7 @@ function shownReadiness(pr, sync, isSent, agent) {
   const shown = readiness(pr, isSent, agent);
   return shown.status === "ready" && sync.is !== "fresh" ? null : shown;
 }
+var prSummary = (pr, sync, isSent) => shownReadiness(pr, sync, isSent, "the agent")?.summary ?? null;
 function prRefreshFailedText(error) {
   return `Last refresh failed: ${error}`;
 }
@@ -12065,6 +12094,32 @@ function drawnPreconditions(view, p) {
   return version === undefined ? [] : [{ kind: "row-version", row: p.id, version }];
 }
 
+// ../core/domain/status-prs.ts
+var NO_PRS2 = { open: [], ended: new Set };
+var holdingPrRefs = (prs) => new Set(prs.open.flatMap((pr) => pr.title === null ? [] : [pr.ref]));
+var TITLE_READ_WORDS = 20;
+function openStatusPrs(s) {
+  const { branchRef, views } = s.prViews;
+  const { tracked } = splitLinked(s.prViews, s.ledger);
+  const refs = branchRef === null || tracked.includes(branchRef) ? tracked : [...tracked, branchRef];
+  return refs.flatMap((ref) => {
+    const view = views[ref];
+    return view !== undefined && view.state !== "OPEN" ? [] : [{ ref, title: view?.title ?? null }];
+  });
+}
+function linkedPrRef(ref, prs) {
+  const refs = prs.map((pr) => pr.ref);
+  const [named] = namedPrs(ref, refs, null);
+  return refs.find((known) => known.toLowerCase() === named?.toLowerCase()) ?? null;
+}
+function prsText(o, prs) {
+  return prs.map(({ ref, title }) => {
+    const read = title === null ? "-" : clipWords(title.replaceAll("|", "/"), TITLE_READ_WORDS);
+    return `${ref} | ${read} | ${o?.prSubjects[ref]?.join(", ") || "-"}`;
+  }).join(NL3);
+}
+var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
+
 // ../core/view/status-repeats.ts
 function holdsEveryWordOf(text, name) {
   const said = stems(text);
@@ -12192,7 +12247,7 @@ function buildGoalWithRows(args) {
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
     const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
     const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
-    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
+    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.milestoneLinksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
     const hasOwnAsk = m.rows.length > 0;
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
@@ -12313,7 +12368,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
-    linksOf: (work) => isOpen(work) ? linksOf(work, targets) : [],
+    linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
+    milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
@@ -12428,7 +12484,14 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, collapsed, {
-      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: pr.number,
+        title: pr.title,
+        isDraft: pr.isDraft,
+        summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions))
+      })),
       knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
       findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
       repo
@@ -14999,7 +15062,7 @@ function drawPageRow(row, d, isSelected = false) {
     const textPaint = row.kind === "ask" ? (t) => s.tone(row.tone, t) : s.dim;
     const askAt = row.branch ? childAt(row.depth - 1, d) : at;
     const out = [
-      ...pageLine(d, askAt, mark, row.text, textPaint),
+      ...pageLine(d, askAt, mark, row.text, textPaint, { stall: row.kind === "link" ? row.state : null }),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT)
     ];
     if (!row.branch)
@@ -16518,6 +16581,7 @@ function demoView(now, agent) {
           finishedDelegate(now, "c6", "Calibrate the eye tracker", 20, "PR #31 open")
         ],
         askSubjects: { d11: ["s3"], d14: ["s2"], d17: ["s2"] },
+        prSubjects: {},
         nextId: 8,
         nextChildId: 9,
         lastLookAt: now - 30 * MIN3,
@@ -17523,14 +17587,15 @@ var OP_ORDER = {
   next: 4,
   "no-goal": 4
 };
-function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null) {
+function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
   let o = {
     ...last ?? EMPTY_SESSION_STATUS,
     subjects: (last?.subjects ?? []).map((s) => ({ ...s })),
     children: (last?.children ?? []).map((c) => ({ ...c })),
     milestones: (last?.milestones ?? []).map((m) => ({ ...m })),
     serves: { ...last?.serves },
-    askSubjects: Object.fromEntries(Object.entries(last?.askSubjects ?? {}).filter(([ask]) => askIds.has(ask))),
+    askSubjects: linksOfOpen(last?.askSubjects ?? {}, askIds),
+    prSubjects: linksWithout(last?.prSubjects ?? {}, prs.ended),
     goalRefused: null
   };
   const closedHere = new Set;
@@ -17582,7 +17647,13 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity));
   };
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
-  const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
+  const heldPrs = holdingPrRefs(prs);
+  const linkLines = ops.flatMap((op) => {
+    if (op.kind !== "link")
+      return [];
+    const ref = askIds.has(op.ref) ? op.ref : linkedPrRef(op.ref, prs.open);
+    return ref === null ? [] : [{ ...op, ref }];
+  });
   const replacedMilestones = new Map;
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt);
   const judged = isGoalRemovedSinceRead ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
@@ -17605,7 +17676,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       const line = op.kind === "serves" && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op;
       if (op.kind === "goal" || op.kind === "retire")
         o = withKeptOpenMilestones(o, last, setOpen, now);
-      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines);
+      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines, heldPrs);
       if (op.kind === "goal")
         isOtherGoalRefused = o.goalRefused?.line === "goal" && namesOtherGoal(found, op);
       if (op.kind === "goal" && o.milestones !== found.milestones)
@@ -17631,6 +17702,11 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
         child.subjectId = subject.id;
       else if (linked && askIds.has(op.ref))
         o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id);
+      else if (linked) {
+        const pr = linkedPrRef(op.ref, prs.open);
+        if (pr !== null)
+          o.prSubjects[pr] = linksWith(o.prSubjects[pr] ?? [], linked.id);
+      }
       markNamed(milestone, n);
     } else if (op.kind === "new") {
       if (isNumberOnly(op.name))
@@ -17697,9 +17773,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
           target.changedAt = now;
           if (wasOpen && openedAtOf(s) < openedAtOf(target))
             target.openedAt = openedAtOf(s);
-          for (const [ask, ids] of Object.entries(o.askSubjects))
-            if (ids.includes(s.id))
-              o.askSubjects[ask] = linksWith(ids, target.id).filter((id) => id !== s.id);
+          o = { ...o, ...withWorkMoved(o, s.id, target.id) };
         }
       } else {
         forgetSeenWas(s);
@@ -17709,25 +17783,29 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
     }
   }
   o = withStaleDescriptionCleared(o, last, now);
-  const settled = settleGoal(withKeptOpenMilestones(o, last, setOpen, now), now, readSetAt, named, askIds, last ?? o);
+  const kept = withKeptOpenMilestones(o, last, setOpen, now);
+  const settled = settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs);
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
 function isRemovedSinceRead(o, readRemovedAt) {
   return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt;
 }
-function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null) {
+function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
   const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
   const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
-  const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
+  const hasDeadLinks = last !== null && (Object.keys(last.askSubjects).some((ask) => !askIds.has(ask)) || Object.keys(last.prSubjects).some((ref) => prs.ended.has(ref)));
   const pruned = last && (last.goalRefused || hasDeadLinks) ? {
     ...last,
     goalRefused: null,
-    ...hasDeadLinks ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) } : {}
+    ...hasDeadLinks ? {
+      askSubjects: linksOfOpen(last.askSubjects, askIds),
+      prSubjects: linksWithout(last.prSubjects, prs.ended)
+    } : {}
   } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt) : pruned;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned;
   if (o === null)
     return null;
-  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map, askIds, o);
+  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map, askIds, o, holdingPrRefs(prs));
   const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt);
   const kept = isUndoKept ? settled : { ...settled, goalRemoved: null };
   return withNoGoalNoted(kept, answer, askIds);
@@ -17737,11 +17815,21 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
 function isStatusCallCurrent(s, appliedAfter) {
   return s.presence.turnsApplied >= appliedAfter && s.overviewTurn <= appliedAfter;
 }
+function statusPrsOf(s) {
+  const isEnded = (ref) => {
+    const view = s.prViews.views[ref];
+    if (view !== undefined)
+      return view.state !== "OPEN";
+    const mark = dismissal(s.lastActions, ref);
+    return mark !== null && prCloseOf(mark).how !== "dismissed";
+  };
+  return { open: openStatusPrs(s), ended: new Set(Object.keys(s.ledger.overview?.prSubjects ?? {}).filter(isEnded)) };
+}
 function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null) {
   if (!isStatusCallCurrent(s, appliedAfter))
     return s;
   const askIds = new Set(s.ledger.items.map((i) => i.id));
-  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt);
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt, statusPrsOf(s));
   return {
     ...s,
     ledger: { ...s.ledger, overview: applied && { ...applied, lastCallReadAt: readAt } },
@@ -18256,6 +18344,11 @@ function goalBlocks(o, now) {
   ];
 }
 
+// ../core/domain/status-link-rules.ts
+var LINK_RULES = `- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject or milestone gets no LINK. Link an ask only to a subject or milestone it holds up, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. When the person has the agent record a question and says work depends on its answer, as in "change nothing until I answer", that work is open: write NEW for it, or LINK the question to the subject that already covers it, even when the reply recommends against the work. Its text says where the work stands, such as "not started", since code marks it as held. When the question asks whether to do the work at all, its answer is no goal: set none for that work alone. Work the person chose keeps its goal while a question holds up part of it. A recorded question that no work waits on holds up nothing: never link it to other open work. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
+- Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "Invoices work, receipts next", not "building the receipts" under "Receipt layout". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "Receipts work, refunds next", not "delegate building receipts" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is done and not checked yet. Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. Work the exchange says the person is still doing on it, such as testing or tuning it, is its own work: it stays working until that is done. A release still waits until it is published.
+- Write LINK with a PR's ref from <prs> for the subject or milestone whose work waits on that PR's review or merge, unless <prs> shows that link already. Name the subject when one covers that work, else the milestone. A subject waits on its own PR once only the review or the merge is left. Never link a PR to work that goes on without it. Code shows the PR and where it stands under that work until the PR merges or closes.`;
+
 // ../core/domain/status-plan-rules.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`;
@@ -18286,6 +18379,7 @@ Input:
 - <finished>: subjects already done or dropped, one per line: id | done or dropped | name, then | ${NOT_SEEN} when it closed since the person last looked. Do not add them again.
 - <running>: work apart from the turn, such as a subagent, a background task, a workflow or a delegate session, that runs, or that finished since you last read the list, one per line: id | kind | name | the subject it belongs to, or - when it has none yet | running, blocked at a question or an approval, or finished
 - <asks>: the open questions and tasks the inbox shows the person, one per line: id | the ask | the subjects it holds up, or - when it has none yet | why the agent asked it, when it said
+- <prs>: the session's open PRs, one per line: ref | title | the subjects and milestones that wait on it, or - when none does yet
 - <idle>: the subjects working or waiting on something that have not changed for a day or more and that no item in <asks> or <running> holds up, one per line: id | status | name | how long since it changed
 - <tasks>: the agent's own task list, when it keeps one. It is evidence, not the list: write each subject at the level of the feature. A pending task for another part of the product, one the person would name on its own, is a queued subject. A completed task's work is done, even while a later task, such as running its tests, is still pending.
 ${GOAL_INPUT}
@@ -18302,7 +18396,7 @@ DONE: id or name | where it ended
 DROP: id or name | why
 DROP: id or name | why | INTO id or name
 WAS: id or name | the plan it replaces
-LINK: running or ask id | subject id or name
+LINK: running or ask id, or PR ref | subject id or name
 HEAD: title | description
 ${GOAL_LINES}
 
@@ -18329,8 +18423,7 @@ Rules:
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
-- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject or milestone gets no LINK. Link an ask only to a subject or milestone it holds up, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. When the person has the agent record a question and says work depends on its answer, as in "change nothing until I answer", that work is open: write NEW for it, or LINK the question to the subject that already covers it, even when the reply recommends against the work. Its text says where the work stands, such as "not started", since code marks it as held. When the question asks whether to do the work at all, its answer is no goal: set none for that work alone. Work the person chose keeps its goal while a question holds up part of it. A recorded question that no work waits on holds up nothing: never link it to other open work. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
-- Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "Invoices work, receipts next", not "building the receipts" under "Receipt layout". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "Receipts work, refunds next", not "delegate building receipts" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is done and not checked yet. Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. Work the exchange says the person is still doing on it, such as testing or tuning it, is its own work: it stays working until that is done. A release still waits until it is published.
+${LINK_RULES}
 - Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
 ${HEAD_FOCUS_RULES}
 
@@ -18351,10 +18444,11 @@ function headText(o) {
     return "(none yet)";
   return `${o.head.title} | ${o.head.description || "(no description yet)"}`;
 }
-function statusBlocks({ last, asks, tasks, now }) {
+function statusBlocks({ last, asks, prs = [], tasks, now }) {
   const { open, finished } = subjectsText(last, now);
   const running = runningText(last, now);
   const held = asksText(last, asks);
+  const waitedOn = prsText(last, prs);
   const list = tasksText(tasks);
   const idle = idleText(last, asks, now);
   return [
@@ -18364,6 +18458,7 @@ function statusBlocks({ last, asks, tasks, now }) {
     ...finished === "" ? [] : [`<finished>${NL5}${finished}${NL5}</finished>`],
     ...running === "" ? [] : [`<running>${NL5}${running}${NL5}</running>`],
     ...held === "" ? [] : [`<asks>${NL5}${held}${NL5}</asks>`],
+    ...waitedOn === "" ? [] : [`<prs>${NL5}${waitedOn}${NL5}</prs>`],
     ...idle === "" ? [] : [`<idle>${NL5}${idle}${NL5}</idle>`],
     ...list === "" ? [] : [`<tasks>${NL5}${list}${NL5}</tasks>`]
   ];
@@ -18428,19 +18523,19 @@ function refusedRevision(last, after, ops) {
     return null;
   return { last, refusal, line };
 }
-var setsGoal = (last, ops, now, askIds) => applyStatus(last, { kind: "ops", ops: [...ops] }, now, askIds)?.goal?.setAt === now;
+var setsGoal = (last, ops, now, askIds, prs) => applyStatus(last, { kind: "ops", ops: [...ops] }, now, askIds, undefined, undefined, prs)?.goal?.setAt === now;
 var newWorkFor = (names) => names.flatMap((name) => [
   { kind: "new", status: "queued", name: `${name} work`, text: "" },
   { kind: "serves", subject: `${name} work`, milestone: name }
 ]);
-function unservedMilestones(last, after, ops, now, askIds) {
+function unservedMilestones(last, after, ops, now, askIds, prs) {
   const found = refusedRevision(last, after, ops);
   if (found === null || !SERVES_FIXES.has(found.refusal.why))
     return [];
   const had = new Set(found.last.milestones.filter((m) => m.status !== "dropped").map((m) => milestoneKey(m.name)));
   const served = new Set(ops.flatMap((op) => op.kind === "serves" && op.milestone ? [milestoneKey(op.milestone)] : []));
   const names = found.line.milestones.filter((m) => isOpen(m) && !had.has(milestoneKey(m.name)) && !served.has(milestoneKey(m.name))).map((m) => m.name);
-  return names.length > 0 && setsGoal(found.last, [...ops, ...newWorkFor(names)], now, askIds) ? names : [];
+  return names.length > 0 && setsGoal(found.last, [...ops, ...newWorkFor(names)], now, askIds, prs) ? names : [];
 }
 var NAME_NEW_WORK = `A new subject names its work, never its milestone: "Agenda caching" serves "Agenda cached".`;
 function unservedAsk(names) {
@@ -18448,7 +18543,7 @@ function unservedAsk(names) {
   return `Code refused your GOAL line: it adds ${list} to the goal, and no SERVES line gives ${names.length === 1 ? "it" : "them"} work. A GOAL line that revises the goal adds a milestone only with SERVES for the work toward it. For each, write SERVES: subject | milestone for the work toward it, with NEW before it for work that has no subject yet, queued when it has not started. ${NAME_NEW_WORK} Your GOAL line then applies, so do not write it again. When the exchange shows no work toward it, write NO CHANGE.`;
 }
 var LEFT_OUT_FIXES = new Set(["work-open", "no-work"]);
-function leftOutMilestones(last, after, ops, now, askIds) {
+function leftOutMilestones(last, after, ops, now, askIds, prs) {
   const found = refusedRevision(last, after, ops);
   if (found === null || !LEFT_OUT_FIXES.has(found.refusal.why) || after === null)
     return null;
@@ -18478,7 +18573,7 @@ function leftOutMilestones(last, after, ops, now, askIds) {
   };
   const fixed = [...ops.filter((op) => !isRefusedGoalPart(o, op)), namedAgain, ...newWorkFor(added.map((m) => m.name))];
   const unserved = added.filter((m) => !served.has(milestoneKey(m.name))).map((m) => m.name);
-  return setsGoal(o, fixed, now, askIds) ? { milestones: holding, work, unserved, last: o } : null;
+  return setsGoal(o, fixed, now, askIds, prs) ? { milestones: holding, work, unserved, last: o } : null;
 }
 function leftOutAsk({ milestones, work, unserved }) {
   const list = milestones.map((m) => `"${m.name}"`).join(", ");
@@ -18587,19 +18682,21 @@ function statusRetry(input, prompt, reads) {
   return (answer, text) => {
     const ops = answer.kind === "ops" ? answer.ops : [];
     const askIds = new Set(input.asks.map((a) => a.id));
+    const prs = { ...NO_PRS2, open: input.prs ?? [] };
+    const applied = (a) => applyStatus(input.last, a, input.now, askIds, undefined, undefined, prs);
     const isAnswered = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter((s) => !isAnswered(s));
     const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal");
     const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal") } : answer;
-    const after = applyStatus(input.last, judged, input.now, askIds);
+    const after = applied(judged);
     const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after);
     const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds);
     const isGoalWithoutWork = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "no-work" && !ops.some((op) => op.kind === "new");
     const firstOps = judged.kind === "ops" ? judged.ops : [];
     const refusedGoal = firstOps.find((op) => op.kind === "goal");
     const isGoalShort = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "few-milestones";
-    const unserved = unservedMilestones(input.last, after, firstOps, input.now, askIds);
-    const leftOut = unserved.length === 0 ? leftOutMilestones(input.last, after, firstOps, input.now, askIds) : null;
+    const unserved = unservedMilestones(input.last, after, firstOps, input.now, askIds, prs);
+    const leftOut = unserved.length === 0 ? leftOutMilestones(input.last, after, firstOps, input.now, askIds, prs) : null;
     const isLeftOut = (m) => leftOut?.milestones.some((x) => x.id === m.id) ?? false;
     const held = reads === "reply" && input.last && after ? heldMilestones(input.last, after, firstOps).filter((h) => !isLeftOut(h.milestone)) : [];
     const named = leftOut === null && unserved.length === 0 ? subjectNamedMilestones(input.last, after) : [];
@@ -18630,7 +18727,7 @@ function statusRetry(input, prompt, reads) {
       if (known !== undefined)
         return known;
       const kept = ops.filter((op) => !isDropped(op) && !isRenamed(op));
-      const pageWith = (added) => applyStatus(input.last, { kind: "ops", ops: [...kept, ...added] }, input.now, askIds);
+      const pageWith = (added) => applied({ kind: "ops", ops: [...kept, ...added] });
       const bare = pageWith(keptRetryOps(retried, keepsPlain));
       const fixed = pageWith(keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isNameAgainLine(op)));
       const isFixed = isNamingFixed(input.last, after, { bare, fixed }, named);
@@ -18644,7 +18741,7 @@ function statusRetry(input, prompt, reads) {
         return known;
       const added = keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isGoalWork(op, r));
       const merged = [...ops.filter((op) => !isDropped(op) && !isReplaced(op)), ...added];
-      const isSet = applyStatus(input.last, { kind: "ops", ops: merged }, input.now, askIds)?.goal?.setAt === input.now;
+      const isSet = applied({ kind: "ops", ops: merged })?.goal?.setAt === input.now;
       goalSetBy.set(retried, isSet);
       return isSet;
     };
@@ -18799,7 +18896,7 @@ async function readForStatus(host) {
 async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAfter) {
   if (!isStatusCallCurrent(s, appliedAfter))
     return;
-  const input = { last: s.ledger.overview, asks: s.ledger.items, tasks, now: readAt };
+  const input = { last: s.ledger.overview, asks: s.ledger.items, prs: openStatusPrs(s), tasks, now: readAt };
   const prompt = statusCallPrompt(input, call.exchange);
   const system = hostStatusSystem(host.names);
   const heards = [];

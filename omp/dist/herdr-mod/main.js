@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T23:28:57.851Z. 790933 characters follow.
+// Built at 2026-12-23T00:33:37.787Z. 792839 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -353,6 +353,7 @@ var EMPTY_SESSION_STATUS = {
   subjects: [],
   children: [],
   askSubjects: {},
+  prSubjects: {},
   nextId: 1,
   nextChildId: 1,
   lastLookAt: null,
@@ -1285,15 +1286,33 @@ function statusSyncText(sync, now) {
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
 }
 
+// ../core/domain/status-work-links.ts
+function changedLinks(links, change) {
+  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
+  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
+}
+var withWorkLinks = (o, change) => ({
+  askSubjects: changedLinks(o.askSubjects, change),
+  prSubjects: changedLinks(o.prSubjects, change)
+});
+function savedWorkLinks(saved, gone = new Set) {
+  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
+  const lists = links.map(([key, to]) => [key, [to].flat()]);
+  const kept = lists.map(([key, ids]) => [
+    key,
+    ids.filter((id) => typeof id === "string" && !gone.has(id))
+  ]);
+  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
+}
+
 // ../core/domain/status-milestone-work.ts
 function withoutLinksTo(o, milestones) {
   const ids = new Set(milestones.map((m) => m.id));
   const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
   return {
     ...o,
     serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
+    ...withWorkLinks(o, (ids) => ids.filter(isKept))
   };
 }
 
@@ -1316,7 +1335,8 @@ function removeGoal(o, now) {
     removedAt: now,
     milestones: o.milestones,
     serves: o.serves,
-    askSubjects: o.askSubjects
+    askSubjects: o.askSubjects,
+    prSubjects: o.prSubjects
   };
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
 }
@@ -1333,6 +1353,7 @@ function restoreGoal(o) {
     milestones: r.milestones,
     serves,
     askSubjects: r.askSubjects,
+    prSubjects: r.prSubjects,
     removedGoals: o.removedGoals.filter((k) => k !== key),
     goalRemoved: null
   };
@@ -1728,25 +1749,34 @@ function namesFinding(name, title) {
   return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
 }
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
-function linksOf(work, targets) {
+function linksOf(work, targets, waitsOn = []) {
   const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
-  const named = namedPrs(text, targets.knownPrs, targets.repo).map((ref) => ref.toLowerCase());
-  const prs = targets.prs.filter((pr) => named.includes(pr.ref.toLowerCase())).map((pr) => ({
+  const named = namedPrs(text, targets.knownPrs, targets.repo);
+  const refs = [...new Set([...waitsOn, ...named].map((ref) => ref.toLowerCase()))];
+  const prs = refs.flatMap((ref) => targets.prs.filter((pr) => pr.ref.toLowerCase() === ref)).map((pr) => ({
     mark: "",
     tone: null,
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
     to: { tab: "prs", id: pr.id },
     viewLabel: `View ${prNoun(pr.ref)}`
   }));
   const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
     const { mark, tone } = FINDING_GROUPS[f.kind];
-    return { mark, tone, text: f.title, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+    return { mark, tone, text: f.title, state: null, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
   });
   return [...prs, ...findings].slice(0, LINK_ROWS);
 }
+function subjectLinksOf(x, isHeld, targets, waitsOn) {
+  const isWaiting = x.status === "waits-on-other" || isHeld;
+  const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
+  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
+  return linksOf(x, targets, holding);
+}
+var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
 var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
   kind: "link",
-  id: `${parentId}-${link.to.id}`,
+  id: linkRowId(parentId, link.to.id),
   depth,
   ...link,
   branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
@@ -2631,7 +2661,9 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
     const reasons = reasonList.join(", ");
     const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
-    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, unlisted };
+    const [first] = status === "ready" ? [] : reasonList;
+    const summary = first === undefined ? head : `${head}${joint}${first}`;
+    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, summary, unlisted };
   };
   const listed = [];
   if (pr.state === "MERGED")
@@ -2926,6 +2958,7 @@ function shownReadiness(pr, sync, isSent, agent) {
   const shown = readiness(pr, isSent, agent);
   return shown.status === "ready" && sync.is !== "fresh" ? null : shown;
 }
+var prSummary = (pr, sync, isSent) => shownReadiness(pr, sync, isSent, "the agent")?.summary ?? null;
 function prRefreshFailedText(error) {
   return `Last refresh failed: ${error}`;
 }
@@ -4834,6 +4867,10 @@ function isSubjectSeen(o, s) {
   return seenAt !== null && s.changedAt <= seenAt;
 }
 
+// ../core/domain/status-prs.ts
+var NO_PRS = { open: [], ended: new Set };
+var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
+
 // ../core/view/status-repeats.ts
 function holdsEveryWordOf(text, name) {
   const said = stems(text);
@@ -4961,7 +4998,7 @@ function buildGoalWithRows(args) {
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
     const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
     const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
-    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
+    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.milestoneLinksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
     const hasOwnAsk = m.rows.length > 0;
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
@@ -5081,7 +5118,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
-    linksOf: (work) => isOpen(work) ? linksOf(work, targets) : [],
+    linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
+    milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
@@ -5196,7 +5234,14 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, collapsed, {
-      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: pr.number,
+        title: pr.title,
+        isDraft: pr.isDraft,
+        summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions))
+      })),
       knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
       findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
       repo
@@ -7889,7 +7934,7 @@ function rowBlocks(row, isUnfolded, isCollapsed) {
         name: row.text,
         isBold: false,
         ...row.kind === "ask" ? { nameLevel: "plain", nameTone: row.tone } : { nameLevel: "muted" },
-        stall: null,
+        stall: row.kind === "link" ? row.state : null,
         under: [],
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
@@ -11902,7 +11947,8 @@ function goalRemovedOf(saved) {
     removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
-    askSubjects: Object.fromEntries(asks)
+    askSubjects: Object.fromEntries(asks),
+    prSubjects: savedWorkLinks(r.prSubjects)
   };
 }
 function droppedMilestoneIds(milestones) {
@@ -12069,21 +12115,16 @@ function upgradeStatus(saved) {
     return null;
   const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
-  const savedLinks = typeof o.askSubjects === "object" && o.askSubjects !== null ? Object.entries(o.askSubjects) : [];
   const goal = goalFields(o, subjects);
   const dropped = droppedMilestoneIds(goal.milestones);
-  const askLinks = savedLinks.map(([ask, to]) => [
-    ask,
-    [to].flat().filter((id) => typeof id === "string" && !dropped.has(id))
-  ]);
-  const askSubjects = Object.fromEntries(askLinks.filter(([, ids]) => ids.length > 0));
   const look = o.look;
   const lookAt = time2(look?.startedAt);
   return {
     head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
     subjects,
     children,
-    askSubjects,
+    askSubjects: savedWorkLinks(o.askSubjects, dropped),
+    prSubjects: savedWorkLinks(o.prSubjects, dropped),
     nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
@@ -12236,7 +12277,7 @@ function withApiError(stop) {
 }
 
 // ../core/view/session-files.ts
-var NO_PRS = { views: {}, branchRef: null, isFetching: false };
+var NO_PRS2 = { views: {}, branchRef: null, isFetching: false };
 var NO_FAILURE = { lastFailure: null, recoveredAt: null };
 var NO_CALL_FAILURES = { ledger: NO_FAILURE, status: NO_FAILURE };
 var NO_ANSWERS = { ledger: null, status: null };
@@ -12268,7 +12309,7 @@ function emptySession() {
     heldRows: [],
     collapsed: {},
     shownSince: null,
-    prViews: NO_PRS,
+    prViews: NO_PRS2,
     stop: null,
     overviewFailure: null,
     callFailures: NO_CALL_FAILURES,
@@ -12309,7 +12350,7 @@ function asSaved(saved, upgraded) {
     stop: saved.stop ?? null,
     presence: { ...base.presence, ...saved.presence },
     lastActions: saved.lastActions ?? {},
-    prViews: { ...NO_PRS, ...saved.prViews }
+    prViews: { ...NO_PRS2, ...saved.prViews }
   };
 }
 function sessionFields(saved, views) {
@@ -12338,7 +12379,7 @@ function sessionFields(saved, views) {
     collapsed: saved.collapsed ?? {},
     shownSince: saved.shownSince ?? null,
     prViews: {
-      ...NO_PRS,
+      ...NO_PRS2,
       ...saved.prViews,
       views: Object.fromEntries(Object.entries(views).map(([ref, pr]) => [
         ref,

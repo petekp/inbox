@@ -70,6 +70,7 @@ export type FeatureId =
   | 'help-page'
   | 'status-view-ask'
   | 'status-view-link'
+  | 'status-waits-on-pr'
   | 'status-goal'
   | 'goal-bar'
   | 'status-named-fold'

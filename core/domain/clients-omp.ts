@@ -110,6 +110,7 @@ export const OMP: Client = {
     },
     'status-view-ask': { kind: 'full' },
     'status-view-link': { kind: 'full' },
+    'status-waits-on-pr': { kind: 'full' },
     'status-goal': { kind: 'full' },
     'goal-bar': {
       kind: 'different',

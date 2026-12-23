@@ -110,7 +110,7 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
         name: row.text,
         isBold: false,
         ...(row.kind === 'ask' ? { nameLevel: 'plain', nameTone: row.tone } : { nameLevel: 'muted' }),
-        stall: null,
+        stall: row.kind === 'link' ? row.state : null,
         under: [],
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...(row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}),

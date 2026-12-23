@@ -101,6 +101,7 @@ export const EXACT_IOS: LookTable = {
       kind: 'different',
       reason: 'View takes taps only, with no key, since Status is touch-driven on iOS.',
     },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes taps only, with no key, since Status is touch-driven on iOS.',

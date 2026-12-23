@@ -155,6 +155,7 @@ export const CODEX: Client = {
       kind: 'different',
       reason: 'View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking.',
     },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason:
