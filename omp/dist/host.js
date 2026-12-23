@@ -10286,6 +10286,25 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   };
 }
 
+// ../core/domain/ask-pointer.ts
+var POINTER = /^(?:answer|reply to|respond to) (?:the (.+) (?:tab|session|terminal|agent)|(.+))['\u2019]s questions?(?: (?:about|on|regarding) (.+?))?\.?$/iu;
+var TOPIC_OPENING = /^(?:how to|how|which|what|whether|when|where|why|who)\b/i;
+var CARRIES_MORE2 = /\b(?:and|then|also|plus|before|after|once|unless|until|so|with|without|if|when|while|but|only|not|never|by|today|tomorrow)\b|[^\p{L}\p{N}\s'\u2019#-]|\s-/iu;
+var stemOf = (word) => meaningOf(word.replace(/ies$/, "y"));
+function fits(topic, ask) {
+  const theirs = new Set(words2(ask).map(stemOf));
+  const hasOtherNumber = words2(topic).some((w) => /\p{N}/u.test(w) && !theirs.has(stemOf(w)));
+  const isShared = [...keyWords(topic)].some((w) => !GENERIC.has(w) && theirs.has(stemOf(w)));
+  return isShared && !hasOtherNumber && !CARRIES_MORE2.test(topic.replace(TOPIC_OPENING, ""));
+}
+function pointedAtBelow(below, ask) {
+  const [, place, owner, topic] = POINTER.exec(ask.trim().replace(/\s+/g, " ")) ?? [];
+  const named = below.filter((b) => place ? b.tab.toLowerCase() === place.toLowerCase() : b.tab === owner);
+  if (new Set(named.map((b) => b.terminal)).size !== 1)
+    return;
+  return named.find((b) => b.kind === "question" && !b.mayHaveEnded && (topic === undefined || fits(topic, b.ask)));
+}
+
 // ../core/domain/ask-subject.ts
 var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|\u201C[^\u201D]+\u201D/;
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
@@ -10628,7 +10647,10 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
   const addedIds = [];
   const created = new Set;
   for (const [place, a] of u.added.entries()) {
-    if (repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn) || repeatedBelow(below, a.ask)) {
+    const isPlainTask = a.kind === "task" && a.options.length === 0 && a.helps.length === 0;
+    const isPointer = isPlainTask && pointedAtBelow(below, a.ask) !== undefined;
+    const isAskedBelow = isPointer || repeatedBelow(below, a.ask) !== undefined;
+    if (isAskedBelow || repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn)) {
       addedIds.push(null);
       continue;
     }
@@ -22092,7 +22114,7 @@ function issuedAt(id, c) {
     throw new Error("The saved command time is invalid.");
   return at;
 }
-function fits(commands) {
+function fits2(commands) {
   const count = Object.keys(commands).length;
   return count <= MAX_COMMANDS && new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * PER_COMMAND_OUTCOME_BYTES <= MAX_COMMAND_BYTES;
 }
@@ -22179,12 +22201,12 @@ async function startRemoteCommand(host, command, sessionId) {
       delivered: false
     };
     const evictable = Object.entries(kept).filter(([, c]) => !isUnresolved(c)).sort((a, b) => issuedAt(a[0], a[1]) - issuedAt(b[0], b[1]));
-    while (!fits({ ...kept, [command.id]: record }) && evictable.length)
+    while (!fits2({ ...kept, [command.id]: record }) && evictable.length)
       drop(evictable.shift()[0]);
     if (command.issuedAt <= floor) {
       record.state = "expired";
       record.error = "This request is outside retained history. Delivery cannot be confirmed.";
-    } else if (!fits({ ...kept, [command.id]: record }) && record.state !== "expired") {
+    } else if (!fits2({ ...kept, [command.id]: record }) && record.state !== "expired") {
       record.state = "refused";
       record.error = "Too many actions are awaiting confirmation. Your reply is kept.";
     }
@@ -23175,7 +23197,11 @@ async function runningOnly(read, files) {
   const summaries = read.flatMap((s) => s ? [s] : []);
   const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
   const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
-  return summaries.filter((s) => live === null || s.pid === null || live.has(s.pid));
+  return summaries.flatMap((summary) => {
+    if (live === null || summary.pid === null)
+      return [{ summary, mayHaveEnded: true }];
+    return live.has(summary.pid) ? [{ summary }] : [];
+  });
 }
 function tabOf(t, address) {
   return herdrSessionTitle({
@@ -23204,7 +23230,7 @@ async function asksBelow(target, run, files, stateFolder) {
     const summaries = await runningOnly(read, files);
     const address = t.address;
     const tab = tabOf(t, address);
-    return summaries.flatMap((s) => s?.sessionId !== sessionId ? [] : s.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address }] : []));
+    return summaries.flatMap(({ summary, ...running }) => summary.sessionId !== sessionId ? [] : summary.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }] : []));
   }));
   return asks.flat();
 }
