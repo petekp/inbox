@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T12:16:10.435Z. 808481 characters follow.
+// Built at 2026-12-23T13:26:22.087Z. 808630 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -28,7 +28,7 @@ function sessionKeyOf(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
 var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
-var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()(?:Claude(?:\s+Code)?|Codex)\)?$/i;
 var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
 function hasLiveSession(node) {
   if (node.summary.state !== "ended")
@@ -1924,6 +1924,7 @@ function partRows(shown, c, depth) {
       was: c.isNew(x) ? x.was : null,
       hasChildren,
       foldCount: lone === null ? under.length : 0,
+      standsFor: lone?.id ?? null,
       ask: asks[0]?.ask ?? null
     });
     rows.push(...asks, ...links);
@@ -4983,7 +4984,7 @@ function partWithFolds(prefix, p, ctx, depth) {
   ];
 }
 function buildOtherRows(args) {
-  const { other, looseRows, ctx, foldCtx, isUnneeded, pageOrder } = args;
+  const { other, looseRows, ctx, isUnneeded, pageOrder } = args;
   const counted = other.foldedOpen.filter((x) => isUnneeded(x) && isCounted(x));
   const counts = countsByMark(counted);
   const neededFolded = other.foldedOpen.filter((x) => !isUnneeded(x));
@@ -4997,7 +4998,7 @@ function buildOtherRows(args) {
         id: "other-counts",
         depth: 0,
         counts,
-        rows: partRows([...counted].sort(pageOrder), foldCtx, 1)
+        rows: partRows([...counted].sort(pageOrder), ctx, 1)
       }
     ],
     ...closedWorkRows("other-", other, ctx, 0)
@@ -5005,7 +5006,7 @@ function buildOtherRows(args) {
 }
 var withoutRepeatedNames = (rows, isRepeat) => rows.map((r) => r.kind === "subject" && isRepeat(r.id) && r.text ? { ...r, name: r.text, text: null } : r);
 function buildGoalWithRows(args) {
-  const { o, items, g, underMilestones, loose, looseRows, look, isNew, ctx, foldCtx } = args;
+  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx } = args;
   if (!g)
     return null;
   const looseCount = (m) => loose.filter((l) => l.milestoneId === m.id).length;
@@ -5013,7 +5014,8 @@ function buildGoalWithRows(args) {
   const milestoneOf = (m) => o?.milestones.find((x) => x.id === m.id);
   const isSeenDone = (m, p) => {
     const hasNoWorkLeft = workCount(p) + looseCount(m) === 0;
-    const isSeen = look !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= look;
+    const seenAt = o ? workSeenAt(o, m.id) : null;
+    const isSeen = seenAt !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= seenAt;
     return m.place === "done" && isSeen && hasNoWorkLeft;
   };
   const withRows = (m, p) => {
@@ -5041,7 +5043,8 @@ function buildGoalWithRows(args) {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther)
       };
-      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0);
+      const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
+      const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
       const restRows = workRows(rest);
       const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
@@ -5070,7 +5073,6 @@ var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
 function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
-  const look = o?.lastLookAt ?? null;
   const subjects = (o?.subjects ?? []).filter((x) => x.into === null);
   const isNew = (x) => o === null || !isSubjectSeen(o, x);
   const heldIds = new Set(s.ledger.items.flatMap((i) => o?.askSubjects[i.id] ?? []));
@@ -5149,7 +5151,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
   };
-  const foldCtx = { ...ctx, running: [], linksOf: () => [] };
   const loose = running.flatMap((child) => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
       return [];
@@ -5161,7 +5162,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     other: otherWork,
     looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
-    foldCtx,
     isUnneeded,
     pageOrder
   });
@@ -5187,10 +5187,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     underMilestones,
     loose,
     looseRows,
-    look,
     isNew,
-    ctx,
-    foldCtx
+    ctx
   });
   return withoutRepeatedNow({
     isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
@@ -5205,7 +5203,14 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
 function seenWorkIds(row) {
   if (row.kind === "fold")
     return row.workIds;
-  return row.kind === "subject" || row.kind === "child" ? [row.id] : [];
+  if (row.kind === "child")
+    return [row.id];
+  if (row.kind !== "subject")
+    return [];
+  return row.standsFor === null ? [row.id] : [row.id, row.standsFor];
+}
+function seenMilestoneIds(m) {
+  return [m.id, ...m.subject ? seenWorkIds(m.subject) : []];
 }
 
 // ../core/view/session-view.ts
@@ -12272,7 +12277,7 @@ function upgradeStatus(saved) {
     nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children].map((w) => w.id))),
+    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
     look: lookAt === null ? null : { startedAt: lookAt },
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
     changedAt: time2(o.changedAt),
@@ -16298,8 +16303,8 @@ function isPaneShown(paneId, panes, spaces, window2, tabId) {
   return window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
 }
 function statusPlaced(blocks, heightOf, page, room) {
-  const standIns = (page.goal?.milestones ?? []).flatMap((m) => m.subject ? [[m.id, seenWorkIds(m.subject)]] : []);
-  const work = new Map([...statusListRows(page).map((r) => [r.id, seenWorkIds(r)]), ...standIns]);
+  const milestones = (page.goal?.milestones ?? []).map((m) => [m.id, seenMilestoneIds(m)]);
+  const work = new Map([...statusListRows(page).map((r) => [r.id, seenWorkIds(r)]), ...milestones]);
   const rows = [];
   let y = 0;
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -16812,7 +16817,7 @@ function emptySummary(entry) {
     explicitParentKey: entry.explicitParentKey,
     nativeParentKey: entry.nativeParentKey,
     state: entry.ended ? "ended" : entry.unreachable ? "unreachable" : "idle",
-    writtenAt: entry.now,
+    writtenAt: 0,
     pid: null,
     goal: null,
     head: null,
@@ -16862,7 +16867,7 @@ function summarize(entry, now) {
   const { readable: read, view } = entry;
   if (read === null || view === null)
     entry.shown = null;
-  entry.summary = read !== null && view !== null ? readSummary(entry, read, view, now) : emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
+  entry.summary = read !== null && view !== null ? readSummary(entry, read, view, now) : emptySummary({ ...entry, unreachable: entry.held.unreachable });
 }
 
 // src/entry-reads.ts
@@ -17406,7 +17411,7 @@ class HerdrProvider {
           place,
           queue,
           held: { read: null, unreachable: null },
-          summary: emptySummary({ ...facts, unreachable: null, now })
+          summary: emptySummary({ ...facts, unreachable: null })
         });
         if (!ended)
           dirtyKeys.push(sessionKey);
