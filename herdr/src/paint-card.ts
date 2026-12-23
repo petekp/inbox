@@ -3,14 +3,7 @@ import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
 import { QUESTION_MARK, TASK_MARK } from '../../core/view/help'
-import {
-  CARD_PAD_PT,
-  CARD_RADIUS_PT,
-  CARD_TILE_OUTDENT_PT,
-  CARD_TILE_PT,
-  MIN_TEXT_COLUMN_PT,
-  SPACE_UNIT,
-} from '../../core/view/layout'
+import { CARD_PAD_PT, CARD_TILE_OUTDENT_PT, CARD_TILE_PT, MIN_TEXT_COLUMN_PT, SPACE_UNIT } from '../../core/view/layout'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { CardBlock } from './card-block'
 import { turnedChevronEl } from './paint-chevron'
@@ -42,7 +35,7 @@ const NAME_ASIDE_W = 40 * SPACE_UNIT
 
 type Fading = (part: string, isShown: boolean, el: Element) => Element
 
-const layerEl = (): Element => div().absolute().top(0).left(0).size_full().rounded(CARD_RADIUS_PT)
+const layerEl = (): Element => div().absolute().top(0).left(0).size_full().rounded(FILL_RADIUS)
 
 /** The tile that starts a header: the way its card folds, or a dot for a card with nothing to fold. */
 function tileEl(b: CardBlock, t: Theme, fading: Fading): Element {

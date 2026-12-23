@@ -1,6 +1,6 @@
 # Coordinators as cards in Exact
 
-Status: written down, not built. The Herdr look has the cards. Exact follows once they have been used there.
+Status: proposed. The Herdr look has the cards. Exact follows once they have been used there.
 
 ## What changes on All
 

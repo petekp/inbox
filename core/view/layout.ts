@@ -190,9 +190,6 @@ export const ROW_PAD_PT = ITEM_GAP_PT / 2
 /** The padding inside a card's header, on every side. */
 export const CARD_PAD_PT = 2 * SPACE_UNIT
 
-/** The corner of a card's header. */
-export const CARD_RADIUS_PT = 2 * SPACE_UNIT
-
 /** The space between two cards. */
 export const CARD_GAP_PT = 2 * SPACE_UNIT
 

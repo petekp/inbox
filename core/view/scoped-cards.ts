@@ -7,7 +7,7 @@ import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
 export const SESSION_CARD_COPY = { openPage: 'Open page', fold: 'Fold', unfold: 'Unfold' }
 
 /** Why a line about a session may miss something: a session it covers is not read yet or does not answer. */
-export type UnreadNote = 'reading' | 'unreachable' | "can't be read"
+type UnreadNote = 'reading' | 'unreachable' | "can't be read"
 
 export type SessionLine = {
   sessionKey: SessionKey
