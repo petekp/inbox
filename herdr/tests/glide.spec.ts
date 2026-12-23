@@ -105,12 +105,12 @@ const withMilestones =
   (o: Overview): Overview => ({ ...o, milestones: o.milestones.map(f) })
 
 function glideOf(from: Block[], to: Block[]) {
-  const { jumps, gaps } = framesOf([
+  const { jumps, gaps, cuts } = framesOf([
     [0, from],
     [0, to],
   ])
 
-  return { jumps, gaps }
+  return { jumps, gaps, cuts }
 }
 
 test('on the Status page, finished work leaving once it was seen, a work row arriving under a milestone and the next milestone becoming now glide on their springs, with every tree column and the path’s line joined across each gliding space', () => {
@@ -130,7 +130,8 @@ test('on the Status page, finished work leaving once it was seen, a work row arr
     ['the milestone now goes back to next', statusOf(toNow), statusOf()],
   ]
   expect(statusOf(seen).length).toBeLessThan(statusOf().length)
-  for (const [name, from, to] of moves) expect({ name, ...glideOf(from, to) }).toEqual({ name, jumps: [], gaps: [] })
+  for (const [name, from, to] of moves)
+    expect({ name, ...glideOf(from, to) }).toEqual({ name, jumps: [], gaps: [], cuts: [] })
 })
 
 test('a Status subject’s fold shutting and opening glides on its springs, and its nested rows and tree lines keep the ids their fades run under', () => {
@@ -141,7 +142,7 @@ test('a Status subject’s fold shutting and opening glides on its springs, and 
 
 test('a dropped milestone moves below the path without the rows between its old and new place jumping', () => {
   const dropped = withMilestones(m => (m.id === 'm3' ? { ...m, status: 'dropped', closedAt: NOW } : m))
-  expect(glideOf(statusOf(), statusOf(dropped))).toEqual({ jumps: [], gaps: [] })
+  expect(glideOf(statusOf(), statusOf(dropped))).toEqual({ jumps: [], gaps: [], cuts: [] })
 })
 
 test('a question that moves to another place in Asks glides there, and the list comes to rest at the new order’s height', () => {

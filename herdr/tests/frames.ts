@@ -4,13 +4,15 @@ import { paintOf } from './frame-paint'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import type { Painted } from './gpui-stand-in'
 import { boxOf, checkFadeIds, fadesOn } from './fade-boxes'
-import { type Box, layout, linesOf } from './layout'
+import { type Box, layout } from './layout'
 import { armsOf, gapsOf, looseArmsOf, segmentsOf } from './connector-gaps'
 import type { Arm, Gap, Hidden } from './connector-gaps'
 import { StrokeFades, armReturnOf } from './stroke-fades'
 import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { TextTops } from './text-tops'
+import { blockOf, cutTexts, isFormPart, placeOf, shownTexts } from './text-cuts'
+import { Slides } from './slides'
 import { FIRST_FRAME_AT, FRAME_MS, SHOWN_OPACITY } from './frame-grid'
 import { SideJumps } from './side-jumps'
 import type { StrokeShown } from './stroke-fades'
@@ -28,7 +30,7 @@ const { NO_TRACKS } = await import('../src/tracks')
 const { Heights, MOVED_TO } = await import('../src/heights')
 const { holdLinesAbove, NO_LINES_ABOVE } = await import('../src/held-line')
 const { heldAsDrawn } = await import('../src/held-drawn')
-const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
+const { LINE, LINE_HEIGHT } = await import('../src/paint-theme')
 const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
@@ -36,7 +38,6 @@ const { InsetWraps } = await import('../src/inset-wraps')
 const { nextDrawAt } = await import('../src/wake')
 
 const PANE_WIDTH = 300
-const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
 
 /** A box or a text that moved off its spring in one frame, by `by` px, at `opacity`. */
 type Jump = { at: number; id: string; by: number; opacity: number }
@@ -57,55 +58,6 @@ type Shown = {
 }
 type ShownLine = { block: string; text: string; top: number; height: number; opacity: number }
 type Rest = { fits: { id: string | null; height: number; content: number }[]; lines: ShownLine[] }
-
-const isThroughLetters = (hidden: number, line: number): boolean =>
-  hidden % line > LEADING_PX && hidden % line < line - LEADING_PX
-
-function blockOf(n: Painted): string {
-  for (let up: Painted | null = n; up; up = up.parent) if (up.id?.startsWith('box ')) return up.id.slice(4)
-  return ''
-}
-
-function placeOf(n: Painted): string {
-  for (let up: Painted | null = n; up; up = up.parent) if (fadesOn(up.id)) return up.id ?? ''
-  return ''
-}
-
-function isFormPart(n: Painted): boolean {
-  for (let up: Painted | null = n; up; up = up.parent)
-    if (up.id?.startsWith('size rest ') || up.id?.startsWith('mark ')) return true
-  return false
-}
-
-/** Each text a frame draws, with the top and bottom of the part of it its clipping boxes leave. */
-function clippedTexts(placed: Map<Painted, Box>): { node: Painted; b: Box; top: number; bottom: number }[] {
-  return [...placed].flatMap(([n, b]) => {
-    const isText = n.text !== null || n.field !== null
-    if (!isText || n.kids.some(k => !k.style.isAbsolute) || b.height <= 0) return []
-    let top = b.top
-    let bottom = b.top + b.height
-    for (let up = n.parent; up; up = up.parent) {
-      const clip = placed.get(up)
-      if (!up.style.isClipped || !clip) continue
-      top = Math.max(top, clip.top)
-      bottom = Math.min(bottom, clip.top + clip.height)
-    }
-    return [{ node: n, b, top, bottom }]
-  })
-}
-
-const shownTexts = (placed: Map<Painted, Box>) =>
-  clippedTexts(placed).map(({ node, b, top, bottom }) => ({ node, share: Math.max(0, bottom - top) / b.height }))
-
-function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[] {
-  return clippedTexts(placed).flatMap(({ node: n, b, top, bottom }) => {
-    const line = b.height / linesOf(n)
-    const isCut =
-      bottom > top && (isThroughLetters(top - b.top, line) || isThroughLetters(b.top + b.height - bottom, line))
-
-    return isCut ? [{ node: n, share: (bottom - top) / b.height }] : []
-  })
-}
 
 /** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
 const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
@@ -180,6 +132,7 @@ export class Frames {
   private strokeFades = new StrokeFades()
   private drawings = new StrokeFades(/^drawing /)
   private held = new HeldFades()
+  private slid = new Slides()
   private boxes = new BoxAims()
   private insets = new InsetWraps()
   private sides = new SideJumps()
@@ -301,6 +254,7 @@ export class Frames {
     const shown = this.springs.shown()
     this.fades.declare(tree)
     this.drawings.declare(tree)
+    this.slid.declare(tree)
     for (const snap of this.strokeFades.declare(tree)) {
       const row = armReturnOf(snap, this.drawings)
       if (row !== null) this.armReturns.push({ at: now, id: snap.node.id ?? '', from: snap.from, to: snap.to, row })
@@ -322,7 +276,7 @@ export class Frames {
         if (!fadesOn(up.id) && !isBoxFade(up)) plain *= up.style.opacity ?? 1
       return plain
     }
-    for (const { node, share } of cutTexts(placed)) {
+    for (const { node, share } of cutTexts(placed, this.slid)) {
       const box = boxOf(node)
       const opacity = this.fades.opacityOf(node) * plainOf(node)
       const text = node.text ?? (node.field ? `text field: ${node.field.value()}` : '')
@@ -421,6 +375,7 @@ export class Frames {
     this.stepFades(now, stepMs)
     this.strokeFades.step(stepMs)
     this.drawings.step(stepMs)
+    this.slid.step(stepMs)
     this.last = boxes
   }
 }
