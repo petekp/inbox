@@ -107,7 +107,7 @@ export const prMergedUnsaid: Replay = {
         person: 'How do the plant photos look now?',
         activity: ['Edited src/photos/Album.tsx', 'Ran: npm test -- photos (11 passed)'],
         reply:
-          'Plant photos now have an album: each plant shows its photos by month. Captions are the last part, and I am writing them next.',
+          'Plant photos now have an album: each plant shows its photos by month. Captions come next, then searching photos by caption.',
       },
       facts: {
         pieces: [
@@ -118,7 +118,7 @@ export const prMergedUnsaid: Replay = {
             stands: 'plan merged, rain delay left',
             alsoRight: ['queued'],
           },
-          { id: 'photos', stands: 'album works, captions left' },
+          { id: 'photos', stands: 'album works, captions and caption search left' },
         ],
         prs: [{ ref: 'acme/garden#74', holdsUp: ['sensor'] }],
       },

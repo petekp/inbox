@@ -100,7 +100,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   'pr-merged-unsaid': {
     at: 0,
     answer:
-      'SET: s1 | working | merged\nSET: s2 | working | plan merged, rain delay left\nSET: s3 | working | album works, captions left',
+      'SET: s1 | working | merged\nSET: s2 | working | plan merged, rain delay left\nSET: s3 | working | album works, captions and search left',
     breaks: 'marks-true',
   },
   'merge-told-mid-turn': {

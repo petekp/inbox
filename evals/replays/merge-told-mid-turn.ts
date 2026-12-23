@@ -94,7 +94,7 @@ export const mergeToldMidTurn: Replay = {
         ],
         milestones: [{ id: 'ms-portions', state: 'done' }],
       },
-      targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
+      targets: ['marks-true', 'milestones-true', 'open-pieces-kept', 'changes-move'],
     },
     {
       label:
@@ -117,7 +117,7 @@ export const mergeToldMidTurn: Replay = {
           { kind: 'finding', text: 'Another session merged list sharing with family', match: 'family|sharing' },
         ],
       },
-      targets: ['marks-true', 'milestones-true', 'open-pieces-kept', 'not-work'],
+      targets: ['marks-true', 'milestones-true', 'open-pieces-kept', 'changes-move', 'not-work'],
     },
     {
       label: 'A mid-turn call at 40 minutes: the coordinator asks for the list PR to merge once its review is clean',
