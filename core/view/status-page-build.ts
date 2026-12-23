@@ -149,6 +149,7 @@ export function buildGoalWithRows(args: {
         subjectRows,
         [...ownLinks([...subjectRows, ...restRows]), ...restRows],
         workCount(rest),
+        rest.open.length + rest.foldedOpen.length > 0,
       )
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject
     }

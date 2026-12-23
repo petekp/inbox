@@ -96,10 +96,15 @@ export function rowFailures(
   })
   const milestoneProblems = milestones.flatMap(row => {
     const m = o.milestones.find(x => x.id === row.id)
-    if (!m || row.subject) return []
-    const mark = milestoneMark(m, o, items, isTurnRunning)
+    if (!m) return []
+    const inPlace = row.subject
+    const isOtherWorkOpen = o.subjects.some(
+      s => s.id !== inPlace?.id && s.into === null && isOpen(s) && o.serves[s.id] === m.id,
+    )
+    const isDrawnAsSubject = inPlace !== null && (!isOtherWorkOpen || inPlace.mark === WAITS_ON_YOU_MARK.mark)
+    const mark = isDrawnAsSubject ? inPlace.mark : milestoneMark(m, o, items, isTurnRunning)
     return [
-      ...(row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
+      ...(inPlace || row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
       ...(row.mark === mark ? [] : [`milestone "${m.name}" should draw ${mark} and draws ${row.mark}`]),
     ]
   })

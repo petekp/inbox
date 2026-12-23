@@ -88,6 +88,19 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
   expect(statusListRows(p, id => id === 's2')).toEqual(statusListRows(p))
 })
 
+test('a milestone that draws its subject in its place keeps the mark of all its open work while other work under it is open', () => {
+  const both = after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3', 30)
+  const drawn = (lines: string) => {
+    const m = page(after(both, lines, 35), 40, { isTurnRunning: true }).goal?.milestones.find(x => x.id === 'm3')
+
+    return m && [m.subject?.id, m.mark, m.subject?.mark]
+  }
+
+  expect(drawn('SET: s2 | waits-on-other | with the host\nSET: s3 | working | half done')).toEqual(['s2', '●', '◌'])
+  expect(drawn('SET: s2 | queued | not started\nSET: s3 | working | half done')).toEqual(['s2', '●', '○'])
+  expect(drawn('SET: s2 | waits-on-other | with the host\nDONE: s3 | finished')).toEqual(['s2', '◌', '◌'])
+})
+
 test('a milestone keeps its own row when an ask names it, when its one subject is named otherwise, when it is done while its subject is open, or when its subject named alike was dropped, and merges once done beside a dropped subject', () => {
   const merges = (o: SessionStatus, asks: string[] = []) =>
     page(o, 40, {}, asks.map(askItem)).goal?.milestones.some(m => m.subject !== null)
@@ -182,12 +195,12 @@ test('folding the merged row is saved by its id and hides the work under it, and
   expect(collapsedRows(withCollapse(withStatus, 'm3', true, 50))).toEqual(['m3'])
 })
 
-test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it and with the tone of a question on it, and draws its own row again once its subject finishes before other work, a second subject named alike opens, or its own ask hangs on it through done work', () => {
+test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it and with the tone of that subject’s work or of a question on it, and draws its own row again once its subject finishes before other work, a second subject named alike opens, or its own ask hangs on it through done work', () => {
   const other = merged(beside('SERVES: s3 | m3'))
 
   expect(other?.rows).toMatchObject([{ kind: 'subject', id: 's3', depth: 1 }])
   expect(other?.foldCount).toBe(1)
-  expect(other?.tone).toBeNull()
+  expect(other?.tone).toBe('working')
   const asked = merged(after(beside('SERVES: s3 | m3'), 'LINK: i1 | s3', 45, new Set(['i1'])), ['i1'])
   expect(asked).toMatchObject({ id: 'm3', tone: 'needsYou', subject: { id: 's2' } })
   expect(merged(beside('SERVES: s3 | m3\nDONE: s2 | script recorded'))).toBeNull()

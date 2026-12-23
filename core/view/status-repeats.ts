@@ -1,6 +1,7 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isNamedAlike, isOpen, stems } from '../domain/status-limits'
 import { statusListRows, type IsCollapsed } from './status-folds'
+import { WAITS_ON_YOU_MARK } from './help'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
@@ -98,23 +99,28 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row, links and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work. The row draws whichever of the two
- * names has more key words, and the milestone's on a tie.
+ * it holds, which its fold counts. With `isRestOpen`, open work beside the subject, the milestone keeps its own mark,
+ * which follows all its work, unless the subject's delegate waits on the person. A milestone an open ask holds keeps
+ * its tone, which counts the asks on all its work. The row draws whichever of the two names has more key words, and the
+ * milestone's on a tie.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
   subjectRows: StatusRow[],
   rest: StatusRow[] = [],
   restCount = 0,
+  isRestOpen = false,
 ): MilestoneRow {
   const [row, ...under] = subjectRows
   if (row?.kind !== 'subject') return m
+  const isMarkOfAllWork = isRestOpen && row.mark !== WAITS_ON_YOU_MARK.mark
+  const { mark, tone } = isMarkOfAllWork ? m : row
   const work = [...under.map(r => ('branch' in r ? { ...r, branch: null } : r)), ...rest]
 
   return {
     ...m,
-    mark: row.mark,
-    tone: isHeldTone(m.tone) ? m.tone : row.tone,
+    mark,
+    tone: isHeldTone(m.tone) ? m.tone : tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
