@@ -17,6 +17,8 @@ import type { BlockSwap } from './block-swap'
 import { countLeavingLines } from './fold-count'
 import { underMotion } from './under-line'
 import { stepTrackedBlock } from './motion-step'
+import { notedSizes, restingRow, stillResting } from './resting-rows'
+import type { RestingRow } from './resting-rows'
 import type { Tracked, Tracks } from './tracks'
 import type { RowMotion } from './block-motion'
 
@@ -65,23 +67,31 @@ export function moveRows(
   isPageForming = false,
   isAnswer = false,
 ): { blocks: Block[]; tracks: Tracks; motion: ReadonlyMap<string, RowMotion>; nextAt: number | null } {
-  const heightOf = (key: string) => sizes.get(key)
+  const noted = notedSizes(sizes)
+  const heightOf = (key: string) => noted.sizes.get(key)
   const isInputTo = (id: string) => isInput && !fetched.has(id)
   const was = isFirst ? NO_TRACKS : last
   const wasDrawn = new Set(was.order)
   const moved = movedOf(blocks, was)
   const copies = new Map([...moved].map(id => [id, copyIdOf(id, now)]))
   const isDrawn = new Set(blocks.map(b => b.id))
+  const stillAtRest: ReadonlyMap<string, RestingRow> = isPageForming
+    ? new Map()
+    : stillResting(blocks, was, moved, sizes)
+  const stepping = blocks.filter(b => !stillAtRest.has(b.id))
   const isFieldBack = (id: string) => !wasDrawn.has(id) || was.rows.get(id)?.track.state === 'leaving'
-  const isFieldPressed = !isFirst && isInput && blocks.some(b => b.kind === 'field' && isFieldBack(b.id))
+  const isFieldPressed = !isFirst && isInput && stepping.some(b => b.kind === 'field' && isFieldBack(b.id))
   const startsLeave = was.order.some(id => {
+    const isLeft = copies.has(id) || !isDrawn.has(id)
     const old = was.rows.get(id)
-    const holdsSpace =
+
+    return (
+      isLeft &&
       old !== undefined &&
       old.track.state !== 'leaving' &&
       old.glide?.box !== 'shut' &&
       !isShownAtOnce(old.glide, now, heightOf(id))
-    return holdsSpace && (copies.has(id) || !isDrawn.has(id))
+    )
   })
   const holdsUntil = leaveHoldUntil(was.rows, isDrawn, startsLeave, isFieldPressed, now)
   const isHolding = holdsUntil > now
@@ -89,14 +99,14 @@ export function moveRows(
     panelShowsWhole(t, heightOf(panelId(id)) ?? 0, (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0), now)
   const panelFadeWaitMs = (t: Tracked): number => (t.track.state === 'open' ? NEXT_FRAME_MS : 0)
   const panelHolds = new Map(
-    blocks.flatMap(b => {
+    stepping.flatMap(b => {
       const old = was.rows.get(b.id)
       const isClosing = b.kind === 'row' && !moved.has(b.id) && targetOf(b) === 'closed'
       return old && isClosing && isPanelShown(old, b.id) ? [[b.id, now + panelFadeWaitMs(old) + LEAVE_FADE_MS]] : []
     }),
   )
   const swaps = new Map(
-    blocks.map(b => {
+    stepping.map(b => {
       const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
       const closingFrom = old?.track.state === 'closing' && old.panelHeldUntil > now ? old.opened : null
       const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
@@ -108,14 +118,14 @@ export function moveRows(
   const closeHoldsUntil = Math.max(
     0,
     ...[...swaps.values()].map(swapWaitsUntil),
-    ...blocks.map(b => {
+    ...stepping.map(b => {
       const old = was.rows.get(b.id)
       const isStillClosing = old !== undefined && targetOf(b) === 'closed'
       return panelHolds.get(b.id) ?? (isStillClosing ? old.panelHeldUntil : 0)
     }),
   )
   const opensAfterClose = closeHoldsUntil - NEXT_FRAME_MS
-  const opensRow = blocks.some(b => {
+  const opensRow = stepping.some(b => {
     const old = was.rows.get(b.id)
     return old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
   })
@@ -124,6 +134,7 @@ export function moveRows(
   const blockSwaps = new Map<string, BlockSwap>()
   const rows = new Map<string, Tracked>()
   const motion = new Map<string, RowMotion>()
+  const resting = new Map<string, RestingRow>()
   const isGliding = [...was.rows.values()].some(t => t.glide !== null && now < t.glide.endsAt)
   const carriesReshape = new Set<string>()
   const stepCtx = {
@@ -139,7 +150,7 @@ export function moveRows(
     closeHoldsUntil,
     opensRow,
     was,
-    sizes,
+    sizes: noted.sizes,
     isInputTo,
     isPanelShown,
     panelHolds,
@@ -148,12 +159,21 @@ export function moveRows(
     reshapesTo,
   }
   const add = (block: Block, track: RowTrack, last: Tracked | undefined, springId: string | null = null) => {
+    noted.start()
     const res = stepTrackedBlock(stepCtx, block, track, last, springId)
     if (res.carriesReshape) carriesReshape.add(block.id)
     rows.set(block.id, res.tracked)
     motion.set(block.id, res.rowMotion)
+    return res
   }
   for (const b of blocks) {
+    const rest = stillAtRest.get(b.id)
+    if (rest) {
+      rows.set(b.id, rest.tracked)
+      motion.set(b.id, rest.motion)
+      resting.set(b.id, rest)
+      continue
+    }
     const isMoved = moved.has(b.id)
     const old = isMoved ? undefined : was.rows.get(b.id)
     const isBoxAtRest = old !== undefined && (old.glide === null || now >= old.glide.endsAt)
@@ -200,7 +220,15 @@ export function moveRows(
     if (waitsToReshape) reshapesTo.set(b.id, b)
     const stepped = stepRow(old?.track, targetOf(drawn), now, isMoved || (!isFirst && !wasDrawn.has(b.id)))
     const track = closeAfterTurnBack(stepped, old, now)
-    if (track) add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : (old?.springId ?? null))
+    if (!track) continue
+    const { tracked, rowMotion } = add(
+      drawn,
+      track,
+      old,
+      isMoved ? `${b.id}${MOVED_TO}${now}` : (old?.springId ?? null),
+    )
+    const nowResting = drawn === b && !isPageForming ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null
+    if (nowResting) resting.set(b.id, nowResting)
   }
   const lastDrawn: Block[] = []
   const leaving = new Set<string>()
@@ -233,14 +261,14 @@ export function moveRows(
       if (m) motion.set(id, { ...m, reshapedFrom: null })
     }
   const counted = countLeavingLines(shown, rows, motion)
-  const drawn = isStarting ? counted.map(b => heldForm(b, was, motion)) : counted
-  const ends = [...rows.values()]
-    .flatMap(t => [...trackedTimes(t), holdsUntil, closeHoldsUntil, opensAfterClose])
-    .filter(at => at > now)
+  const isUnchanged = (id: string) => stillAtRest.has(id) && stillAtRest.get(id)?.tracked === rows.get(id)
+  const drawn = isStarting ? counted.map(b => (isUnchanged(b.id) ? b : heldForm(b, was, motion))) : counted
+  const steppingTimes = [...rows].flatMap(([id, t]) => (stillAtRest.has(id) ? [] : trackedTimes(t)))
+  const ends = [...steppingTimes, holdsUntil, closeHoldsUntil, opensAfterClose].filter(at => at > now)
 
   return {
     blocks: drawn,
-    tracks: { rows, order: shown.map(b => b.id), drawnAt: now },
+    tracks: { rows, order: shown.map(b => b.id), drawnAt: now, resting },
     motion,
     nextAt: ends.length ? Math.min(...ends) : null,
   }

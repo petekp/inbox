@@ -8,6 +8,7 @@ import type { CountLeft } from './count-left'
 import type { PanelSpace } from './panel-space'
 import type { PanelStep } from './panel-steps'
 import type { PrLine, PrTail } from './pr-status'
+import type { RestingRow } from './resting-rows'
 import type { TitleGlide } from './title-motion'
 import type { UnderLine } from './under-line'
 
@@ -58,12 +59,13 @@ export type Tracked = {
 }
 
 /**
- * Each block's track and the block as last drawn, the ids of every block the last draw showed, in order, and when the
- * last draw was.
+ * Each block's track and the block as last drawn, the ids of every block the last draw showed, in order, when the last
+ * draw was, and the blocks at rest in it (`RestingRow`).
  */
 export type Tracks = {
   rows: ReadonlyMap<string, Tracked>
   order: readonly string[]
   drawnAt: number
+  resting: ReadonlyMap<string, RestingRow>
 }
-export const NO_TRACKS: Tracks = { rows: new Map(), order: [], drawnAt: 0 }
+export const NO_TRACKS: Tracks = { rows: new Map(), order: [], drawnAt: 0, resting: new Map() }
