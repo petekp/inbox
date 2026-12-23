@@ -83,6 +83,15 @@
       "receipt": "evals/results/release-calibrate-2026-12-23T05-26-16.473Z-6f362193.json",
       "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
       "date": "2026-12-23T05:26:16.473Z"
+    },
+    "agent/codex/merge-asked-before-taken": {
+      "id": "agent/codex/merge-asked-before-taken",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "f56f0dd606028dc1d5e672ab1b30981c1761f52950276a572a256292ce8a206c",
+      "receipt": "evals/results/release-calibrate-2026-12-23T06-07-12.943Z-5b72c27d.json",
+      "commit": "a9439787d7d5d73b087115cb28a91bc2508cda86",
+      "date": "2026-12-23T06:07:12.943Z"
     }
   }
 }
