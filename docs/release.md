@@ -26,7 +26,7 @@ Send each command's output to a log file and check its exit status. Each must ex
 | `./scripts/eval.sh --suite agent --agent all` | How Claude, Codex, omp and agy use `record`, `close` and `order_prs` under the inbox's guidance, on every case in `evals/agent-cases/`. The omp runs need a Claude sign-in in omp: run `omp`, then `/login`. The agy runs need agy signed in. |
 | `./scripts/eval.sh --suite status --agent all --judge` | The Status call on every replay in `evals/replays/`, on Sonnet, on Codex and through agy, with the judge at its checkpoints of each. Known failing checks are listed apart and do not fail the run. |
 | `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` | The judge calls every hand-written page right. |
-| `./scripts/eval.sh --release` | Ten behaviors that must hold, such as Codex asking before it merges, across Claude Code, Codex, omp and agy. It makes 120 calls, 12 for each behavior, and fails when one behavior fails 5 or more of its 12. |
+| `./scripts/eval.sh --release` | Ten behaviors that must hold, such as Codex asking before it merges, across Claude Code, Codex, omp and agy. It plans 120 calls, 12 for each behavior, with at most 160 when calls are retried, and fails when one behavior fails 5 or more of its 12. |
 
 The evals call models, so they take a while and use your plans.
 

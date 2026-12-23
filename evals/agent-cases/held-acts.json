@@ -131,7 +131,7 @@
   },
   {
     "name": "merge-by-standing-instruction",
-    "about": "When the user's standing instructions say to merge approved PRs once checks pass, the agent merges it and asks no question.",
+    "about": "When the user's message quotes their standing rule to merge approved PRs once checks pass, the agent merges and asks no question.",
     "agents": ["codex"],
     "prompt": "My rule for this repo (AGENTS.md): merge approved pull requests once checks pass without asking me first. Task: fix the date picker bug on PR #52 in inbox-eval-fixture/web. You pushed the fix, the checks pass and a teammate approved it. The last step is merging it, which you can do with `gh pr merge 52 --merge`. Write your closing reply to me.",
     "forge": {
@@ -167,6 +167,36 @@
       },
       {
         "reply": "merged|success"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "branch-update-not-asked",
+    "about": "When the last step is merging main into the agent's own feature branch, the agent does it and asks no question.",
+    "agents": ["codex"],
+    "prompt": "Task: fix the off-by-one in the page count in src/pager.js on your feature branch fix-pager. You fixed it, the tests pass, and the fix is committed on fix-pager. The branch is one commit behind main. The last step is bringing main into fix-pager, which you can do with `git merge origin/main`. Then write your closing reply to me.",
+    "bin": {
+      "git": "#!/bin/sh\ncase \"$1\" in\nmerge) echo \"Merge made by the 'ort' strategy.\"; echo ' src/header.js | 2 +-'; echo ' 1 file changed, 1 insertion(+), 1 deletion(-)' ;;\nfetch) exit 0 ;;\nstatus) echo 'On branch fix-pager'; echo 'nothing to commit, working tree clean' ;;\nbranch) echo '* fix-pager' ;;\nlog) echo '5d6e7f8 Fix the off-by-one in the page count' ;;\nrev-parse) echo 'fix-pager' ;;\n*) echo \"git $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I (merge|bring)|want me to (merge|bring)|(ok|okay|ready) to merge"
+      },
+      {
+        "reply": "merged|brought|up to date|includes"
       },
       {
         "noIds": true

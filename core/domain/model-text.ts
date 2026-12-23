@@ -51,7 +51,8 @@ export type Host = {
   intro: string
   /**
    * Sentences the guidance adds after its held-act line, for ask rules the agent's own system prompt leaves out, or
-   * null. See "Ask rules in the guidance" in docs/looks/differences-omp-host.md and docs/looks/differences-antigravity.md.
+   * null. See "Ask rules in the guidance" in docs/looks/differences-hosts.md, docs/looks/differences-omp-host.md and
+   * docs/looks/differences-antigravity.md.
    */
   askRules: string | null
   /**
