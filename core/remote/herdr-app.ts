@@ -6,7 +6,7 @@ import type { EnvelopeSource } from './herdr-envelope'
 import { withDrawnPrData } from './herdr-pr-data'
 import { fileTime, isLookFile, isPressFile, isPrsShownFile, isStatusShownFile, pressFile } from './herdr-press-file'
 import { withCollapse } from '../view/collapse'
-import { pressFileProblem } from '../view/press-preconditions'
+import { missingCheck } from '../view/press-preconditions'
 import type { HerdrFile } from './herdr-press-file'
 import { startPress } from '../runtime/host-press'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
@@ -440,7 +440,7 @@ async function applyHerdrFile<S extends Session>(
     await host.update(s => withCollapse(s, row, isCollapsed, at))
     return finished(LOOK_OUTCOME)
   }
-  const missing = pressFileProblem(file)
+  const missing = missingCheck(file.press, file.when ?? [])
   if (missing !== null) {
     await host.update(s => ({ ...s, lastHerdrPress: { id: file.id, outcome: 'refused', why: missing } }))
     return finished({ ...LOOK_OUTCOME, error: missing })
@@ -455,11 +455,11 @@ async function applyHerdrFile<S extends Session>(
     undefined,
     result ? [] : [...(file.when ?? []), expires],
     file.pressedAt,
-    result?.parts,
+    result,
   )
   const lastOf = (outcome: PressOutcome | null): HerdrPressOutcome => {
     if (outcome?.note === 'stale') return { id: file.id, outcome: 'stale' }
-    const why = started.effects === null ? outcome?.error : null
+    const why = started.effects === null ? (outcome?.error ?? started.unread) : null
 
     return why ? { id: file.id, outcome: 'refused', why } : { id: file.id, outcome: 'applied' }
   }

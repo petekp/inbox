@@ -34,24 +34,6 @@ export function drawnPreconditions(view: { drawnVersions: DrawnVersions }, p: Ro
 }
 
 /**
- * Why the press of a look's file must not run, as its row reads it, or null when it may. An answer, a reply and Merge
- * need the check `missingCheck` names, and cannot carry the `result` of a press the look ran itself, since a look
- * runs only opens and copies.
- */
-export function pressFileProblem(file: {
-  press: RowPress | PrPress
-  when?: readonly Precondition[]
-  result?: unknown
-}): string | null {
-  const { action } = file.press
-  const isRunByHostOnly = action === 'answer' || action === 'type' || action === 'pr-merge'
-  if (isRunByHostOnly && file.result !== undefined)
-    return 'This press says the inbox you pressed in already ran it, which only an open or a copy can say. Nothing was sent. Press again.'
-
-  return missingCheck(file.press, file.when ?? [])
-}
-
-/**
  * Why a press must not run, as its row reads it, or null when `when` has the check its action needs:
  * an answer or a reply needs its row's version, and Merge needs its PR's head commit.
  */

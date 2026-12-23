@@ -1,5 +1,6 @@
 import { PR_READ_FIRST_LABELS, readFirstEffect } from '../view/pr-press'
 import type { PrReadFirstPress, PrStaleReadPress } from '../view/pr-press'
+import { partsText } from '../view/feedback'
 import { finishedResult, withResult } from './press-effects'
 import { localLast, pendingResult } from '../view/pressed'
 import { pressOn, withHolds } from './session-presses'
@@ -26,8 +27,8 @@ type PrCheckHost<S extends Session> = Pick<
 
 /**
  * Reads the PR from GitHub before a read-first press applies, while the row reads "Refreshing PR #12…". `stale` when the saved
- * view already shows no problem. `unread` when the refresh did not read the PR, which the row's result then says.
- * Otherwise the check, for the press to apply on the refreshed view.
+ * view already shows no problem. `unread` when the refresh did not read the PR, with why, which the row's result then
+ * says. Otherwise the check, for the press to apply on the refreshed view.
  */
 export async function checkPrFirst<S extends Session>(
   host: PrCheckHost<S>,
@@ -35,7 +36,7 @@ export async function checkPrFirst<S extends Session>(
   rowId: string,
   pressId: string,
   holds: Holds,
-): Promise<'stale' | 'unread' | PrFixCheck> {
+): Promise<'stale' | { unread: string } | PrFixCheck> {
   const checking: { check?: PrFixCheck } = {}
   await host.update(async saved => {
     delete checking.check
@@ -58,16 +59,19 @@ export async function checkPrFirst<S extends Session>(
   const check = checking.check
   if (!check) return 'stale'
   await host.refreshPrs()
-  let isRead = false
+  const read: { failure?: string } = {}
   await host.update(async s => {
     const pr = s.prViews.views[p.ref]
-    isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt
+    const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt
+    const why = pr?.error ?? 'gh could not read it'
+    read.failure = isRead ? undefined : `Nothing was sent. ${why}`
     const pending = s.lastActions[rowId]?.result
     if (isRead || !pending) return s
-    const failed = finishedResult(pending, [pr?.error ?? 'gh could not read it'], await host.now())
+    const failed = finishedResult(pending, [why], await host.now())
+    read.failure = `Nothing was sent. ${partsText(failed.parts)}`
 
     return { ...s, lastActions: withResult(s.lastActions, rowId, check.pendingAt, failed) }
   })
 
-  return isRead ? check : 'unread'
+  return read.failure === undefined ? check : { unread: read.failure }
 }

@@ -332,6 +332,10 @@ const VERBS = {
 const doneText = (p: LocalResult['parts'][number]) =>
   p.kind === 'scroll' ? 'Shown in the conversation' : `${VERBS[p.kind].done} ${p.name}`
 
+/** Each part of a finished result in words, as "Could not refresh PR #12: gh could not read it". */
+export const partsText = (parts: LocalResult['parts']): string =>
+  parts.map(p => (p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`)).join(DOT)
+
 function localText(r: LocalResult, look: Look, there: string | null): string {
   const isPrs =
     r.parts.length > 1 &&
@@ -339,9 +343,7 @@ function localText(r: LocalResult, look: Look, there: string | null): string {
   const isMrs = r.parts.every(p => p.name.startsWith('merge request'))
   const parts = isPrs ? [{ ...r.parts[0]!, name: `${r.parts.length} ${isMrs ? 'merge requests' : 'PRs'}` }] : r.parts
   if (r.state === 'pending') return `${parts.map(p => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`
-  const text = parts
-    .map(p => (p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`))
-    .join(DOT)
+  const text = partsText(parts)
   if (r.state === 'failed') return text
   const isCommand = parts.some(p => p.kind === 'copy' && p.isCommand)
 

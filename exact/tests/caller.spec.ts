@@ -199,6 +199,21 @@ test('a browser with no key sees the command to run, and an open page gets it as
   expect(refused.error).toContain('bun run open')
 })
 
+test('a link from another port shows a page that says how to open Inbox, and lets nothing in', async () => {
+  const link = { accept: 'text/html,*/*', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }
+  for (const headers of [
+    { ...link, cookie: fixture.cookie },
+    { ...link, ...SERVE_HEADERS },
+  ]) {
+    const page = await send('/', headers)
+    expect([page.status, page.headers.get('content-type')]).toEqual([403, 'text/html; charset=utf-8'])
+    expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+    expect(await page.text()).toContain('Type its address in a new tab')
+  }
+  const elsewhere = await send('/', { ...link, host: 'evil.example' })
+  expect([elsewhere.status, Object.keys((await elsewhere.json()) as object)]).toEqual([403, ['error']])
+})
+
 test('a removed key stops at once, and so does every key when the file is open to others', async () => {
   const file = join(fixture.root, 'browser-keys.json')
   const cookie = await openedBrowser(fixture.origin, fixture.root)

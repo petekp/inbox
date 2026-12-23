@@ -24,7 +24,8 @@ async function readPrivate(file: string): Promise<unknown> {
     throw error
   })
   if (info === null) return null
-  if (!info.isFile() || (info.mode & 0o077) !== 0) throw new Error(`${file} must be a file only you can read.`)
+  if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
+    throw new Error(`${file} must be a file only you can read.`)
   return JSON.parse(await readFile(file, 'utf8'))
 }
 

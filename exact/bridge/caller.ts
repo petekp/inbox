@@ -1,6 +1,6 @@
 import { expectedUser, localOrigins, origin, port } from './connection-settings'
 import { finishOpening, isBrowserKey } from './browser-keys'
-import { accessPage, enteredPage, notSavedPage, openAgainPage } from './access-pages'
+import { accessPage, enteredPage, linkedPage, notSavedPage, openAgainPage } from './access-pages'
 
 /** Which address a request came to: the helper's own on this Mac, or the private one Tailscale Serve forwards. */
 type Entrance = 'local' | 'private'
@@ -51,7 +51,8 @@ const isPageLoad = (request: Request) =>
 /** Whether the caller at `entrance` may use Inbox. Every route but `openBrowser` asks this one function. */
 export async function checkCaller(request: Request, entrance: Entrance | null): Promise<CallerCheck> {
   const refused = { ok: false as const, error: DEVICE_REFUSAL, page: null }
-  if (entrance === null || isFromAnotherPage(request)) return refused
+  if (entrance === null) return refused
+  if (isFromAnotherPage(request)) return { ...refused, page: isPageLoad(request) ? linkedPage() : null }
   if (entrance === 'private') return isOwnerLogin(request) ? { ok: true, origin } : refused
   if (await hasBrowserKey(request)) return { ok: true, origin: `http://${request.headers.get('host')?.toLowerCase()}` }
   return { ok: false, error: BROWSER_REFUSAL, page: isPageLoad(request) ? accessPage() : null }

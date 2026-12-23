@@ -2,7 +2,7 @@ import type { ClientId } from '../domain/client-features'
 import { refusal, withRemoteExpiry } from '../domain/preconditions'
 import type { Precondition } from '../domain/preconditions'
 import type { LocalPressOutcome } from '../domain/session-tree'
-import { startPress } from '../runtime/host-press'
+import { startPress, type StartedPress } from '../runtime/host-press'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import type { Session } from '../../types'
 import { missingCheck } from '../view/press-preconditions'
@@ -41,17 +41,17 @@ function failedCheck(s: Session, when: readonly Precondition[], now: number): Lo
 async function ranOutcome<S extends Session>(
   host: PressHost<S>,
   outcome: PressOutcome,
-  isApplied: boolean,
+  started: Pick<StartedPress, 'effects' | 'unread'>,
   when: readonly Precondition[],
 ): Promise<LocalPressOutcome | null> {
   const at = await host.now()
   if (outcome.note === 'stale') return { outcome: 'stale', at, reason: outcome.error }
   if (outcome.isUnconfirmed) return null
-  if (!outcome.error) return { outcome: 'applied', at }
+  const why = outcome.error ?? started.unread
+  if (!why) return { outcome: 'applied', at }
+  const isApplied = started.effects !== null
 
-  return (
-    (isApplied ? null : failedCheck(await host.read(), when, at)) ?? { outcome: 'refused', at, reason: outcome.error }
-  )
+  return (isApplied ? null : failedCheck(await host.read(), when, at)) ?? { outcome: 'refused', at, reason: why }
 }
 
 const done = (outcome: PressOutcome): StartedCommand => ({ is: 'done', outcome })
@@ -109,7 +109,7 @@ export async function startLocalPress<S extends Session>(
     return { is: 'waiting', finish: () => started.finish() }
   }
   const outcome = await started.finish()
-  const ran = await ranOutcome(host, outcome, started.effects !== null, when)
+  const ran = await ranOutcome(host, outcome, started, when)
   if (ran) record(file.id, ran)
 
   return done(outcome)

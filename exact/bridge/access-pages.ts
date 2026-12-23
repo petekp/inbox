@@ -17,6 +17,13 @@ export const accessPage = () =>
     `<p>This browser has no access to Inbox, or its access ended.</p>${RUN_OPEN}<p>Inbox then opens in your default browser, which keeps its access.</p>`,
   )
 
+/** What a browser shows for a link from another page, whether or not it has a key. */
+export const linkedPage = () =>
+  page(
+    'Open Inbox from its own address',
+    '<p>Inbox does not open from a link on another page. Type its address in a new tab.</p>',
+  )
+
 /** What a browser shows for a code that was used, replaced or left too long. */
 export const openAgainPage = () => page('This link has ended', `<p>It works once, within two minutes.</p>${RUN_OPEN}`)
 

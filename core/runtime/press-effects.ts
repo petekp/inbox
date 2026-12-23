@@ -32,6 +32,18 @@ export function withResult(
   return { ...lastActions, [rowId]: { ...last, result } }
 }
 
+export const NOT_RUN_BY_LOOK =
+  'This press says the inbox you pressed in already ran it, which only an open or a copy can say. Nothing was sent. Press again.'
+
+/**
+ * Whether a look could have run all that a press on `s` did: it only opens and copies, or it did nothing, as a repeat
+ * of a press still out.
+ */
+export const isRunByLook = (pressed: Pick<Pressed, 'effects' | 'ledger' | 'lasts'>, s: { ledger: Ledger }): boolean =>
+  pressed.effects.length > 0
+    ? pressed.effects.every(e => e.kind === 'open' || e.kind === 'copy')
+    : pressed.ledger === s.ledger && Object.keys(pressed.lasts).length === 0
+
 /** `lasts` with the row's pending result naming `ran`, the opens and copies a look ran for the press, when it names any. */
 export function withRan(
   lasts: Record<string, LastAction>,

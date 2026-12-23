@@ -229,6 +229,22 @@ async function settled<S extends Session>(
   return outcome
 }
 
+/** Records that the host ran nothing of the command in state `from`, and why, which its viewer reads. */
+async function refused(
+  store: CommandStore,
+  id: string,
+  from: 'accepted' | 'attempting',
+  why: string,
+): Promise<StartedCommand> {
+  await store.update(log => {
+    const c = log.commands[id]
+    return c?.state === from
+      ? withRecord(log, id, { ...c, state: 'refused', error: why.slice(0, 256), runner: null })
+      : log
+  })
+  return done({ ...rejected(why), isUnconfirmed: false })
+}
+
 /**
  * Starts a command a remote viewer sent. The command log admits it in one change, which refuses an id it has with
  * another action, a command outside its history and a row that changed. A command it has already admitted returns
@@ -341,15 +357,7 @@ export async function startRemoteCommand<S extends Session>(
       note: record.state === 'stale' ? 'stale' : null,
     })
   const head = headCheck(s, command.press)
-  if ('missing' in head) {
-    await store.update(log => {
-      const c = log.commands[command.id]
-      return c?.state === 'accepted'
-        ? withRecord(log, command.id, { ...c, state: 'refused', error: head.missing })
-        : log
-    })
-    return done({ ...rejected(head.missing), isUnconfirmed: false })
-  }
+  if ('missing' in head) return refused(store, command.id, 'accepted', head.missing)
   let executing = false
   await store.update(log => {
     const c = log.commands[command.id]
@@ -407,11 +415,17 @@ export async function startRemoteCommand<S extends Session>(
   if (becameStale)
     return done(await settled(host, store, command, staleOutcome('This item changed before the action.')))
   if (!('finish' in started)) return done(await settled(host, store, command, started))
-  const moved = started.effects === null ? refusal(await host.read(), head.when, now) : null
-  if (moved !== null) return done(await settled(host, store, command, staleOutcome(moved)))
+  if (started.effects === null) {
+    const moved = refusal(await host.read(), head.when, now)
+    if (moved !== null) return done(await settled(host, store, command, staleOutcome(moved)))
+    const outcome = await started.finish()
+    const isExplained = outcome.note === 'stale' || outcome.error !== null
+    return isExplained
+      ? done(await settled(host, store, command, outcome))
+      : refused(store, command.id, 'attempting', started.unread ?? 'Nothing was sent. Press again.')
+  }
   const finish = async () => settled(host, store, command, await started.finish().catch(failed))
-  const isHeldUntilRun =
-    host.isDeliveryHeldUntilRun === true && (started.effects?.some(e => e.kind === 'send') ?? false)
+  const isHeldUntilRun = host.isDeliveryHeldUntilRun === true && started.effects.some(e => e.kind === 'send')
 
   return isHeldUntilRun ? { is: 'waiting', finish } : done(await finish())
 }

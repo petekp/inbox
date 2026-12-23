@@ -2,6 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { startHerdrFile } from '../core/remote/herdr-app'
 import { startLocalPress } from '../core/remote/local-press'
+import { NO_SESSION_PRS, stepsOf } from '../core/domain/help-steps'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { rowVersion } from '../core/domain/preconditions'
 import type { Precondition } from '../core/domain/preconditions'
@@ -12,11 +13,32 @@ import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import { recorded } from '../core/runtime/session-presses'
 import type { PrPress } from '../core/view/pr-press'
 import { memoryCommandStore } from './memory-command-store'
-import type { PrView } from '../types'
+import type { Help, PrThread, PrView } from '../types'
 import { fakeHost } from './session-fake-host'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
 
 const HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null }
+const READY_PR: PrView = {
+  ...BLOCKED_PR,
+  headSha: 'a1',
+  mergeable: 'MERGEABLE',
+  reviewDecision: 'APPROVED',
+  checks: [],
+}
+const THREAD: PrThread = {
+  id: 'waiting',
+  author: 'sam',
+  reply: null,
+  isWaiting: true,
+  isOutdated: false,
+  isLinesChanged: false,
+  path: 'src/a.ts',
+  line: 4,
+  body: 'Rename this.',
+  url: 'https://github.com/acme/app/pull/12#discussion_r1',
+  at: 5,
+}
+const RUN: Help = { kind: 'run', command: 'npm test', name: null }
 const HEAD: Precondition = { kind: 'pr-head-sha', ref: FIX_REF, sha: 'a1' }
 
 async function askedHost() {
@@ -30,12 +52,11 @@ async function askedHost() {
   await host.update(s => {
     const ask = { kind: 'question', ask: 'Which cache?', options: ['Redis', 'Postgres'] }
     const { state } = recorded(CLAUDE_CODE, s, 'record', ask, 1, TOOL_FIELDS, null)
-    const pr = { ...BLOCKED_PR, headSha: 'a1', fetchedAt: 1 }
 
     return {
       ...state,
       ledger: { ...state.ledger, prs: [FIX_REF] },
-      prViews: { ...state.prViews, views: { [FIX_REF]: pr } },
+      prViews: { ...state.prViews, views: { [FIX_REF]: READY_PR } },
     }
   })
   const s = await host.read()
@@ -117,13 +138,55 @@ test('an answer, a reply or a merge that a file says already ran is refused, wha
   }
 })
 
+test('a press that sends the agent a message is refused when its file says it already ran', async () => {
+  const presses = (id: string, label: string): Case['press'][] => [
+    { action: 'explain', id },
+    { action: 'done', id },
+    { action: 'step', id, step: 0, label },
+    { action: 'thread-address', ref: FIX_REF, thread: THREAD.id },
+  ]
+  for (const index of presses('', '').keys()) {
+    const { host, delivered, id } = await askedHost()
+    await host.update(s => ({
+      ...s,
+      ledger: {
+        ...s.ledger,
+        items: s.ledger.items.map(i => ({ ...i, helps: [RUN] })),
+      },
+      prViews: { ...s.prViews, views: { [FIX_REF]: { ...READY_PR, threads: [THREAD] } } },
+    }))
+    const before = await host.read()
+    const row = before.ledger.items[0]
+    const press = presses(id, (row && stepsOf(row, NO_SESSION_PRS)[0]?.label) ?? '')[index]
+    if (!press) throw new Error('no press')
+    await startHerdrFile(host, fileOf({ press, when: undefined, result: { error: null } }, await host.now()), 's1')
+    const after = await host.read()
+
+    expect([press.action, after.lastHerdrPress?.outcome, delivered]).toEqual([press.action, 'refused', []])
+    expect([after.ledger, after.lastActions]).toEqual([before.ledger, before.lastActions])
+  }
+})
+
+test('a merge whose PR could not be read is refused in both press folders, and says that nothing was sent', async () => {
+  const { host, delivered } = await askedHost()
+  const unread = { ...host, refreshPrs: async () => undefined }
+  const merge: Case = { press: { action: 'pr-merge', ref: FIX_REF }, when: [HEAD] }
+  const outcomes: LocalPressOutcome[] = []
+  await startHerdrFile(unread, fileOf(merge, await host.now()), 's1')
+  await startLocalPress(unread, fileOf(merge, await host.now()), (_, o) => void outcomes.push(o))
+  const why = expect.stringMatching(/^Nothing was sent\. Could not refresh/)
+
+  expect((await host.read()).lastHerdrPress).toEqual({ id: 'p1', outcome: 'refused', why })
+  expect(outcomes).toEqual([expect.objectContaining({ outcome: 'refused', reason: why })])
+  expect(delivered).toEqual([])
+})
+
 test('a merge that names a commit is refused while the session knows none for the PR', async () => {
   const merge: Case = { press: { action: 'pr-merge', ref: FIX_REF }, when: [HEAD] }
   const { host, delivered } = await askedHost()
   await host.update(s => {
-    const { headSha: _head, ...pr } = s.prViews.views[FIX_REF] ?? BLOCKED_PR
-    const ready: PrView = { ...pr, mergeable: 'MERGEABLE', reviewDecision: 'APPROVED', checks: [] }
-    return { ...s, prViews: { ...s.prViews, views: { [FIX_REF]: ready } } }
+    const { headSha: _head, ...pr } = READY_PR
+    return { ...s, prViews: { ...s.prViews, views: { [FIX_REF]: pr } } }
   })
   const outcomes: LocalPressOutcome['outcome'][] = []
   await startHerdrFile(host, fileOf(merge, await host.now()), 's1')

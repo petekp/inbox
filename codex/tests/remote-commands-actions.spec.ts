@@ -302,12 +302,12 @@ const READY_PR: PrView = {
 }
 const MERGE: PrPress = { action: 'pr-merge', ref: FIX_REF }
 
-async function mergeOf(drawn: PrView, read: Partial<PrView> = {}) {
+async function mergeOf(drawn: PrView, read: Partial<PrView> | null = {}) {
   const f = fixture()
   await f.host.update(s => withPr(s, drawn))
   f.host.refreshPrs = async () => {
     const fetchedAt = await f.host.now()
-    await f.host.update(s => withPr(s, { ...drawn, ...read, fetchedAt }))
+    if (read !== null) await f.host.update(s => withPr(s, { ...drawn, ...read, fetchedAt }))
   }
   const command: RemoteCommand = {
     ...f.command(),
@@ -338,6 +338,13 @@ test('a merge command is refused when the PR has no known commit, or has a new o
     assert.match(receipt?.error ?? '', why)
     assert.deepEqual(delivered, [])
   }
+})
+
+test('a merge command whose PR could not be read says that nothing was sent', async () => {
+  const { receipt, delivered } = await mergeOf(READY_PR, null)
+  assert.equal(receipt?.state, 'refused')
+  assert.match(receipt?.error ?? '', /^Nothing was sent\. Could not refresh PR #\d+: gh could not read it$/)
+  assert.deepEqual(delivered, [])
 })
 
 const LONG_COMMENT = `Guard the read.\n\n${'Check the value first. '.repeat(70)}`
