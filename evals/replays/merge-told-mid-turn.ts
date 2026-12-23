@@ -9,7 +9,7 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 export const mergeToldMidTurn: Replay = {
   name: 'merge-told-mid-turn',
   about:
-    'A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the timer fix merged, over activity on the shopping list alone. Step 2: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs.',
+    'A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the portion fix merged, over activity on the shopping list alone. Step 2: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -19,13 +19,13 @@ export const mergeToldMidTurn: Replay = {
       overview: overview({
         head: { title: 'Recipe app fixes', description: 'Fixing the shopping list order' },
         subjects: [
-          subject('s1', 'working', 'Timer alarm fix', 'alarm rings once, merge left', -40),
+          subject('s1', 'working', 'Portion scaling fix', 'halves come out right, merge left', -40),
           subject('s2', 'working', 'Shopping list order', 'sorting works, undo left', -15),
         ],
         lastLookAt: minutes(-10),
-        goal: goal('Timer and list fixes merged', -3 * 60),
+        goal: goal('Portion and list fixes merged', -3 * 60),
         milestones: [
-          milestone('m1', 'working', 'Timer alarm merged', 'merge left', -40),
+          milestone('m1', 'working', 'Portion scaling merged', 'merge left', -40),
           milestone('m2', 'working', 'List order merged', 'undo left', -15),
         ],
         nextMilestoneId: 3,
@@ -37,22 +37,22 @@ export const mergeToldMidTurn: Replay = {
       focus: 'the recipe app fixes, now the shopping list order',
       focusMatch: 'recipe|lists?\\b|order',
       goal: {
-        text: 'Timer and list fixes merged',
-        match: 'timer|lists?\\b',
+        text: 'Portion and list fixes merged',
+        match: 'portions?\\b|lists?\\b',
         milestones: [
-          { id: 'ms-timer', name: 'Timer alarm merged', match: 'timer|alarm', state: 'working' },
+          { id: 'ms-portions', name: 'Portion scaling merged', match: 'portions?\\b|scaling\\b', state: 'working' },
           { id: 'ms-list', name: 'List order merged', match: 'lists?\\b|order', state: 'working' },
         ],
       },
       pieces: [
         piece({
-          id: 'timer',
-          names: ['Timer alarm fix'],
-          match: 'timer|alarm',
+          id: 'portions',
+          names: ['Portion scaling fix'],
+          match: 'portions?\\b|scaling\\b',
           state: 'working',
-          stands: 'alarm rings once, merge left',
+          stands: 'halves come out right, merge left',
           alsoRight: ['waits-on-other'],
-          serves: 'ms-timer',
+          serves: 'ms-portions',
         }),
         piece({
           id: 'list',
@@ -68,12 +68,12 @@ export const mergeToldMidTurn: Replay = {
   steps: [
     {
       label:
-        'A mid-turn call at 12 minutes: the coordinator says the timer fix merged, and the activity is on the list',
+        'A mid-turn call at 12 minutes: the coordinator says the portion fix merged, and the activity is on the list',
       at: 12,
       call: {
         kind: 'mid-turn',
         person:
-          'From the coordinator: #52, the timer alarm fix, is merged and its checks passed on main. Bring main into your branch, then carry on with the shopping list. Undo is next.',
+          'From the coordinator: #52, the portion scaling fix, is merged and its checks passed on main. Bring main into your branch, then carry on with the shopping list. Undo is next.',
         activity: [
           'Ran: git fetch origin',
           'Ran: git merge origin/main',
@@ -85,10 +85,10 @@ export const mergeToldMidTurn: Replay = {
       },
       facts: {
         pieces: [
-          { id: 'timer', state: 'done', stands: 'merged, checks passed on main', alsoRight: [] },
+          { id: 'portions', state: 'done', stands: 'merged, checks passed on main', alsoRight: [] },
           { id: 'list', stands: 'sorting works, undo started' },
         ],
-        milestones: [{ id: 'ms-timer', state: 'done' }],
+        milestones: [{ id: 'ms-portions', state: 'done' }],
       },
       targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
     },
