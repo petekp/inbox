@@ -31,6 +31,7 @@ import { inputs, type Case as ModelCase } from './model-case'
 import { servedTools, type CaseTools } from './probe-tools'
 import { minutes, runReplay, startSession } from './status-replay'
 import type { Replay, ReplayDeps, StepResult } from './status-replay'
+import { withEvent } from './status-replay-events'
 
 /** Version of the credential-free control-arm product slice interface. */
 export const CONTROL_SLICE_VERSION = 1
@@ -89,16 +90,17 @@ export type ControlSlice = {
 
 function initialStatusPrompts(agent: ModelAgent, replay: Replay, without: readonly GoalPartId[]): string[] {
   const host = HOSTS[agent]
-  const start = startSession(replay)
+  let session = startSession(replay)
   const out: string[] = [statusSystem(without, host)]
   if (replay.hasLedgerCalls) out.push(systemText(host))
   for (const step of replay.steps) {
+    const now = step.time ?? minutes(step.at)
+    session = (step.events ?? []).reduce((x, e) => withEvent(x, e, now), session)
     const call = step.call
     if (!call) continue
-    const now = step.time ?? minutes(step.at)
     const input = {
-      last: start.ledger.overview,
-      asks: start.ledger.items,
+      last: session.ledger.overview,
+      asks: session.ledger.items,
       tasks: call.kind === 'catch-up' ? [] : (call.tasks ?? []),
       now,
     }
@@ -108,7 +110,7 @@ function initialStatusPrompts(agent: ModelAgent, replay: Replay, without: readon
         trigger: null,
         activity: call.activity,
         reply: call.reply,
-        turn: start.ledger.turn + (call.person === null ? 0 : 1),
+        turn: session.ledger.turn + (call.person === null ? 0 : 1),
         press: null,
         screen: screenText(host, false, null),
         tasks: call.tasks ?? [],

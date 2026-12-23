@@ -17,53 +17,37 @@ import type { Replay } from './status-replay'
 const MODEL_AGENTS: readonly ModelAgent[] = ['claude', 'codex', 'agy']
 const AGENT_HOSTS: readonly AgentName[] = ['claude', 'codex', 'omp', 'agy']
 
-const MODEL_HOST_FILE: Record<ModelAgent, string> = {
-  claude: './core/domain/model-text.ts',
-  codex: './codex/src/texts.ts',
-  agy: './antigravity/src/texts.ts',
+/** The real control-arm bundle entrypoints: every transitive file bundled here is tracked by esbuild's metafile. */
+const CONTROL_ENTRYPOINTS = [
+  'evals/compare-slice.ts',
+  'evals/probe.ts',
+  'evals/omp-probe.ts',
+  'evals/agy-probe-hook.ts',
+]
+
+/** Call-runner files that HEAD supplies to both arms; any edit to them invalidates a head-vs-control compare. */
+const HEAD_SHARED_CALL_FILES = new Set([
+  'codex/src/update.ts',
+  'antigravity/src/inbox-model.ts',
+  'antigravity/src/call-timeout.ts',
+  'evals/claude-model.ts',
+  'hooks/mod/mod-host.ts',
+  'hooks/mod/inbox-model.ts',
+  'evals/agent-hosts.ts',
+  'evals/omp-agent.ts',
+  'evals/agy-agent.ts',
+  'evals/agy-model.ts',
+  'evals/model-agents.ts',
+])
+
+const HOST_TEXT_FILES: Record<AgentName, string> = {
+  claude: 'core/domain/model-text.ts',
+  codex: 'codex/src/texts.ts',
+  omp: 'omp/src/texts.ts',
+  agy: 'antigravity/src/texts.ts',
 }
 
-const AGENT_HOST_IMPORTS: Record<AgentName, string[]> = {
-  claude: ['./core/domain/model-text.ts'],
-  codex: ['./codex/src/texts.ts'],
-  omp: ['./omp/src/texts.ts', './evals/omp-probe.ts'],
-  agy: ['./antigravity/src/texts.ts', './evals/agy-plugin.ts', './evals/agy-probe-hook.ts'],
-}
-
-const MODEL_ENTRY_IMPORTS = [
-  './core/domain/ledger-prompt.ts',
-  './core/domain/inbox-text.ts',
-  './core/domain/catch-up-text.ts',
-  './core/domain/tool-schemas.ts',
-  './core/runtime/record-tool.ts',
-  './core/domain/reply-parse.ts',
-  './core/domain/ledger-update.ts',
-  './core/domain/conversation.ts',
-  './core/domain/ledger.ts',
-]
-
-const AGENT_ENTRY_IMPORTS = [
-  './core/runtime/tools.ts',
-  './core/runtime/session-presses.ts',
-  './core/domain/press-messages.ts',
-  './core/domain/prs.ts',
-  './core/domain/inbox-text.ts',
-  './evals/probe-tools.ts',
-  './evals/agent-session.ts',
-  './evals/agent-press.ts',
-]
-
-const STATUS_ENTRY_IMPORTS = [
-  './core/domain/status-prompt.ts',
-  './core/domain/status.ts',
-  './core/domain/status-ops.ts',
-  './core/domain/status-retry.ts',
-  './core/runtime/status-records.ts',
-  './core/runtime/session-status.ts',
-  './core/view/status-page.ts',
-]
-
-const STATUS_LEDGER_EXTRA_IMPORTS = ['./core/runtime/session-host.ts', './core/runtime/session-turns.ts']
+type MetaGraph = Map<string, Set<string>>
 
 function gitLines(root: string, args: string[]): string[] {
   const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' })
@@ -80,49 +64,86 @@ function changedFilesSince(root: string, controlSha: string): Set<string> {
   return new Set([...diff, ...untracked])
 }
 
-/** Collects every transitive repo-relative input file from esbuild's metafile for a virtual entry module. */
-function metaInputs(esbuildBin: string, cwd: string, imports: readonly string[]): Set<string> {
-  const present = imports.filter(p => existsSync(join(cwd, p)))
-  if (present.length === 0) return new Set()
+/** Builds the real import graph of `CONTROL_ENTRYPOINTS` from esbuild's metafile. */
+function buildMetaGraph(esbuildBin: string, cwd: string): MetaGraph {
+  const present = CONTROL_ENTRYPOINTS.filter(p => existsSync(join(cwd, p)))
+  if (present.length === 0) return new Map()
   const d = mkdtempSync(join(tmpdir(), 'inbox-impact-meta-'))
   const metaPath = join(d, 'meta.json')
   try {
-    const code = present.map(p => `import ${JSON.stringify(p)};`).join('\n')
     const r = spawnSync(
       esbuildBin,
       [
+        ...present,
         '--bundle',
         '--platform=node',
         '--format=esm',
-        '--loader=ts',
         '--tsconfig-raw={}',
         `--metafile=${metaPath}`,
-        `--outfile=${join(d, 'out.mjs')}`,
+        `--outdir=${join(d, 'out')}`,
+        '--out-extension:.js=.mjs',
       ],
-      { cwd, input: code, encoding: 'utf8', timeout: 60_000 },
+      { cwd, encoding: 'utf8', timeout: 60_000 },
     )
     if (r.status !== 0) throw new Error(`esbuild metafile failed: ${r.stderr}`)
-    const parsed = JSON.parse(readFileSync(metaPath, 'utf8')) as { inputs?: Record<string, unknown> }
-    return new Set(Object.keys(parsed.inputs ?? {}).filter(k => !k.startsWith('<')))
+    const parsed = JSON.parse(readFileSync(metaPath, 'utf8')) as {
+      inputs?: Record<string, { imports?: { path?: string }[] }>
+    }
+    const graph: MetaGraph = new Map()
+    for (const [file, info] of Object.entries(parsed.inputs ?? {})) {
+      if (file.startsWith('<')) continue
+      const edges = new Set<string>()
+      for (const imp of info.imports ?? []) {
+        if (imp.path && !imp.path.startsWith('<')) edges.add(imp.path)
+      }
+      graph.set(file, edges)
+    }
+    return graph
   } finally {
     rmSync(d, { recursive: true, force: true })
   }
 }
 
-function unionMeta(
-  esbuildBin: string,
-  root: string,
-  controlSrcDir: string | null,
-  imports: readonly string[],
-): Set<string> {
-  const out = metaInputs(esbuildBin, root, imports)
-  if (controlSrcDir && controlSrcDir !== root) {
-    for (const f of metaInputs(esbuildBin, controlSrcDir, imports)) out.add(f)
+function mergeGraphs(a: MetaGraph, b: MetaGraph): MetaGraph {
+  const out: MetaGraph = new Map()
+  for (const g of [a, b]) {
+    for (const [k, edges] of g) {
+      const target = out.get(k) ?? new Set<string>()
+      for (const e of edges) target.add(e)
+      out.set(k, target)
+    }
   }
   return out
 }
 
-/** Reads every JSON case by name from `folder` at `sha` so per-case edits are isolated even inside multi-case files. */
+function reachable(graph: MetaGraph, roots: readonly string[], blocked: ReadonlySet<string>): Set<string> {
+  const seen = new Set<string>()
+  const queue = roots.filter(r => graph.has(r) && !blocked.has(r))
+  while (queue.length > 0) {
+    const cur = queue.pop()
+    if (!cur || seen.has(cur) || blocked.has(cur)) continue
+    seen.add(cur)
+    for (const nxt of graph.get(cur) ?? []) {
+      if (!seen.has(nxt) && !blocked.has(nxt)) queue.push(nxt)
+    }
+  }
+  return seen
+}
+
+function otherHostFiles(host: AgentName): Set<string> {
+  const blocked = new Set<string>()
+  for (const h of AGENT_HOSTS) {
+    if (h !== host && h !== 'claude') blocked.add(HOST_TEXT_FILES[h])
+  }
+  if (host !== 'omp') blocked.add('evals/omp-probe.ts')
+  if (host !== 'agy') {
+    blocked.add('evals/agy-probe-hook.ts')
+    blocked.add('evals/agy-plugin.ts')
+    blocked.add('evals/agy-hook.ts')
+  }
+  return blocked
+}
+
 function gitCasesByName(root: string, sha: string, folder: string): Map<string, string> {
   const files = gitLines(root, ['ls-tree', '--name-only', `${sha}:${folder}`]).filter(f => f.endsWith('.json'))
   const map = new Map<string, string>()
@@ -182,6 +203,7 @@ type DetectImpactOptions = {
   isGuided: boolean
   without?: readonly GoalPartId[]
   cap?: number
+  seed?: number
   explicitCases?: readonly string[]
   explicitReplays?: readonly string[]
   isAA?: boolean
@@ -189,101 +211,142 @@ type DetectImpactOptions = {
 
 type ImpactReport = {
   scopes: ScopedBlock[]
-  /** Impacted `(suite/host)` pairs excluded by the `--agent` or `--suite` selection. */
   omittedHosts: string[]
-  /** Changed files not present in any suite's esbuild dependency graph or case/replay folders. */
   uncoveredFiles: string[]
-  /** Whether any bundled input or case/replay file changed between control and candidate. */
-  hasAnyBundledChange: boolean
+  sharedCallCodeChanges: string[]
+  deletedCases: string[]
+  hasAnyChange: boolean
 }
 
 /**
- * Computes exact per-(suite, host) impact using esbuild metafiles for every suite and host (no hand-kept file lists),
- * plus per-case text/read/JSON diffs, reporting omitted hosts and uncovered changed files explicitly.
+ * Computes exact per-(suite, host) impact from the real control-arm bundle metafile (`compare-slice.ts` + probes),
+ * always comparing rendered per-case texts case by case so known differing cases are never dropped by the cap.
  */
 export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
   const cap = opts.cap ?? SENTINEL_CAP
   const without = opts.without ?? []
   const changed = opts.isAA ? new Set<string>() : changedFilesSince(opts.root, opts.controlSha)
+  const sharedCallCodeChanges = [...changed].filter(f => HEAD_SHARED_CALL_FILES.has(f)).sort()
+
   const esbuildBin = findEsbuild(opts.root)
+  const headGraph = buildMetaGraph(esbuildBin, opts.root)
+  const graph =
+    opts.controlSrcDir && opts.controlSrcDir !== opts.root
+      ? mergeGraphs(headGraph, buildMetaGraph(esbuildBin, opts.controlSrcDir))
+      : headGraph
+
+  const allBundled = new Set<string>(graph.keys())
+  const ignoreInSlice = new Set<string>([
+    ...HEAD_SHARED_CALL_FILES,
+    'evals/compare-slice.ts',
+    'evals/status-facts.ts',
+    'evals/status-rule-helpers.ts',
+    'evals/status-page-text.ts',
+  ])
+
+  const suiteReach = (roots: readonly string[], host: AgentName): Set<string> => {
+    const blocked = new Set<string>([...ignoreInSlice, ...otherHostFiles(host)])
+    return reachable(graph, roots, blocked)
+  }
+
+  const sliceDirect = graph.get('evals/compare-slice.ts') ?? new Set<string>()
+  const modelRoots = [...sliceDirect].filter(
+    f =>
+      f === 'evals/model-case.ts' ||
+      f.includes('reply-parse') ||
+      f.includes('ledger-update') ||
+      f.includes('conversation'),
+  )
+  const statusRoots = [...sliceDirect].filter(
+    f => f === 'evals/status-replay.ts' || f.includes('status-prompt') || f.includes('status-records'),
+  )
+  const agentRoots = (h: AgentName) => [
+    'evals/agent-press.ts',
+    'evals/agent-reads.ts',
+    'evals/probe-tools.ts',
+    'evals/agent-session.ts',
+    ...(h === 'omp' ? ['evals/omp-probe.ts'] : ['evals/probe.ts']),
+    ...(h === 'agy' ? ['evals/agy-plugin.ts', 'evals/agy-probe-hook.ts'] : []),
+    HOST_TEXT_FILES[h],
+  ]
 
   const modelMeta: Record<ModelAgent, Set<string>> = {
-    claude: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...MODEL_ENTRY_IMPORTS, MODEL_HOST_FILE.claude]),
-    codex: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...MODEL_ENTRY_IMPORTS, MODEL_HOST_FILE.codex]),
-    agy: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...MODEL_ENTRY_IMPORTS, MODEL_HOST_FILE.agy]),
+    claude: suiteReach([...modelRoots, HOST_TEXT_FILES.claude], 'claude'),
+    codex: suiteReach([...modelRoots, HOST_TEXT_FILES.codex], 'codex'),
+    agy: suiteReach([...modelRoots, HOST_TEXT_FILES.agy], 'agy'),
   }
   const agentMeta: Record<AgentName, Set<string>> = {
-    claude: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [
-      ...AGENT_ENTRY_IMPORTS,
-      ...AGENT_HOST_IMPORTS.claude,
-    ]),
-    codex: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...AGENT_ENTRY_IMPORTS, ...AGENT_HOST_IMPORTS.codex]),
-    omp: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...AGENT_ENTRY_IMPORTS, ...AGENT_HOST_IMPORTS.omp]),
-    agy: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...AGENT_ENTRY_IMPORTS, ...AGENT_HOST_IMPORTS.agy]),
+    claude: suiteReach(agentRoots('claude'), 'claude'),
+    codex: suiteReach(agentRoots('codex'), 'codex'),
+    omp: suiteReach(agentRoots('omp'), 'omp'),
+    agy: suiteReach(agentRoots('agy'), 'agy'),
   }
-  for (const h of ['claude', 'codex', 'agy'] as const) agentMeta[h].add('evals/probe.ts')
-
   const statusMeta: Record<ModelAgent, Set<string>> = {
-    claude: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...STATUS_ENTRY_IMPORTS, MODEL_HOST_FILE.claude]),
-    codex: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...STATUS_ENTRY_IMPORTS, MODEL_HOST_FILE.codex]),
-    agy: unionMeta(esbuildBin, opts.root, opts.controlSrcDir, [...STATUS_ENTRY_IMPORTS, MODEL_HOST_FILE.agy]),
-  }
-  const statusLedgerMeta: Record<ModelAgent, Set<string>> = {
-    claude: new Set([
-      ...modelMeta.claude,
-      ...unionMeta(esbuildBin, opts.root, opts.controlSrcDir, STATUS_LEDGER_EXTRA_IMPORTS),
-    ]),
-    codex: new Set([
-      ...modelMeta.codex,
-      ...unionMeta(esbuildBin, opts.root, opts.controlSrcDir, STATUS_LEDGER_EXTRA_IMPORTS),
-    ]),
-    agy: new Set([
-      ...modelMeta.agy,
-      ...unionMeta(esbuildBin, opts.root, opts.controlSrcDir, STATUS_LEDGER_EXTRA_IMPORTS),
-    ]),
+    claude: suiteReach([...statusRoots, HOST_TEXT_FILES.claude], 'claude'),
+    codex: suiteReach([...statusRoots, HOST_TEXT_FILES.codex], 'codex'),
+    agy: suiteReach([...statusRoots, HOST_TEXT_FILES.agy], 'agy'),
   }
 
-  const allCoveredFiles = new Set<string>()
-  for (const s of [
-    ...Object.values(modelMeta),
-    ...Object.values(agentMeta),
-    ...Object.values(statusMeta),
-    ...Object.values(statusLedgerMeta),
-  ]) {
-    for (const f of s) allCoveredFiles.add(f)
+  const assignedBundled = new Set<string>()
+  for (const s of [...Object.values(modelMeta), ...Object.values(agentMeta), ...Object.values(statusMeta)]) {
+    for (const f of s) assignedBundled.add(f)
   }
 
-  const changedHits = (files: ReadonlySet<string>) => [...changed].filter(f => files.has(f)).sort()
   const isCaseOrReplayFile = (f: string) =>
     (f.startsWith('evals/cases/') && f.endsWith('.json')) ||
     (f.startsWith('evals/agent-cases/') && f.endsWith('.json')) ||
     (f.startsWith('evals/replays/') && f.endsWith('.ts')) ||
     f === 'evals/status-replays.ts'
 
-  const uncoveredFiles = [...changed].filter(f => !allCoveredFiles.has(f) && !isCaseOrReplayFile(f)).sort()
+  const uncoveredFiles = [...changed]
+    .filter(f => !assignedBundled.has(f) && !HEAD_SHARED_CALL_FILES.has(f) && !isCaseOrReplayFile(f))
+    .sort()
+  const unassignedBundledHits = [...changed].filter(
+    f => allBundled.has(f) && !assignedBundled.has(f) && !ignoreInSlice.has(f),
+  )
+  for (const f of unassignedBundledHits) {
+    if (!uncoveredFiles.includes(f)) uncoveredFiles.push(f)
+  }
+  uncoveredFiles.sort()
+
+  const changedHits = (files: ReadonlySet<string>) => [...changed].filter(f => files.has(f)).sort()
   const omittedHosts: string[] = []
-  let hasAnyBundledChange = opts.isAA === true
+  const deletedCases: string[] = []
   const blocks: ScopedBlock[] = []
 
-  // Model suite (evaluate all model hosts so omitted hosts are reported accurately).
   const prevModelCases = opts.isAA
     ? new Map<string, string>()
     : gitCasesByName(opts.root, opts.controlSha, 'evals/cases')
+  const curModelNames = new Set(opts.modelCases.map(c => c.name))
+  for (const prevName of prevModelCases.keys()) {
+    if (!curModelNames.has(prevName)) deletedCases.push(`model/${prevName}`)
+  }
   const directModel = opts.isAA
     ? []
     : opts.modelCases.filter(c => prevModelCases.get(c.name) !== JSON.stringify(c)).map(c => c.name)
+
   for (const agent of MODEL_AGENTS) {
     const hits = changedHits(modelMeta[agent])
     const sysChanged = !opts.isAA && opts.control.modelSystem(agent) !== opts.candidate.modelSystem(agent)
     const isSelected = opts.suites.includes('model') && opts.agents.includes(agent)
-    if (hits.length > 0 || sysChanged || directModel.length > 0) hasAnyBundledChange = true
+    const differingTexts: string[] = []
+    if (!opts.isAA) {
+      for (const c of opts.modelCases) {
+        const a = opts.control.modelInputs(agent, c)
+        const b = opts.candidate.modelInputs(agent, c)
+        if (a.prompt !== b.prompt || a.system !== b.system || JSON.stringify(a.ledger) !== JSON.stringify(b.ledger)) {
+          differingTexts.push(c.name)
+        }
+      }
+    }
+    const anyHit = hits.length > 0 || sysChanged || directModel.length > 0 || differingTexts.length > 0
     if (!isSelected) {
-      if (hits.length > 0 || sysChanged || directModel.length > 0) omittedHosts.push(`model/${agent}`)
+      if (anyHit) omittedHosts.push(`model/${agent}`)
       continue
     }
     const allNames = opts.modelCases.map(c => c.name)
     const reasons: string[] = []
-    const impacted = new Set<string>(opts.isAA ? allNames : directModel)
+    const impacted = new Set<string>(opts.isAA ? allNames : [...directModel, ...differingTexts])
     if (opts.isAA) {
       reasons.push('A/A smoke (HEAD vs HEAD)')
     } else {
@@ -295,22 +358,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         reasons.push(`${hits.length} bundled file(s): ${hits.slice(0, 3).join(', ')}${hits.length > 3 ? ', ...' : ''}`)
         for (const n of allNames) impacted.add(n)
       }
-      if (impacted.size < allNames.length) {
-        let promptDiffs = 0
-        for (const c of opts.modelCases) {
-          if (impacted.has(c.name)) continue
-          const a = opts.control.modelInputs(agent, c)
-          const b = opts.candidate.modelInputs(agent, c)
-          if (a.prompt !== b.prompt || a.system !== b.system || JSON.stringify(a.ledger) !== JSON.stringify(b.ledger)) {
-            impacted.add(c.name)
-            promptDiffs++
-          }
-        }
-        if (promptDiffs > 0) {
-          hasAnyBundledChange = true
-          reasons.push(`${promptDiffs} prompt/input diff(s)`)
-        }
-      }
+      if (differingTexts.length > 0) reasons.push(`${differingTexts.length} differing prompt/input(s)`)
       if (directModel.length > 0) reasons.push(`${directModel.length} case JSON edit(s)`)
     }
     blocks.push(
@@ -320,17 +368,23 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         allNames,
         impactedNames: [...impacted],
         directCaseEdits: directModel,
+        differingTextNames: differingTexts,
         reasons,
         cap,
+        seed: (opts.seed ?? 1) ^ 0x101,
         explicitNames: opts.explicitCases,
       }),
     )
   }
 
-  // Agent suite (evaluate all 4 agent hosts so omitted hosts are reported accurately).
   const prevAgentCases = opts.isAA
     ? new Map<string, string>()
     : gitCasesByName(opts.root, opts.controlSha, 'evals/agent-cases')
+  const curAgentNames = new Set(opts.agentCaseFiles.map(c => c.name))
+  for (const prevName of prevAgentCases.keys()) {
+    if (!curAgentNames.has(prevName)) deletedCases.push(`agent/${prevName}`)
+  }
+
   for (const agent of AGENT_HOSTS) {
     const hostFiles = opts.agentCaseFiles.filter(c => c.agents?.includes(agent) ?? true)
     const allNames = hostFiles.map(c => c.name)
@@ -349,14 +403,28 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
           JSON.stringify(opts.candidate.agentServedTools(agent, null, isClaudeGuided)) ||
         JSON.stringify(opts.control.agentServedTools(agent, '0.3.0', isClaudeGuided)) !==
           JSON.stringify(opts.candidate.agentServedTools(agent, '0.3.0', isClaudeGuided)))
+    const differingTexts: string[] = []
+    if (!opts.isAA) {
+      for (const cf of hostFiles) {
+        const ctrlCase = opts.control.agentWithPrompt(cf)
+        const candCase = opts.candidate.agentWithPrompt(cf)
+        if (
+          ctrlCase.prompt !== candCase.prompt ||
+          JSON.stringify(opts.control.agentReadsFor(agent, ctrlCase, opts.isGuided)) !==
+            JSON.stringify(opts.candidate.agentReadsFor(agent, candCase, opts.isGuided))
+        ) {
+          differingTexts.push(cf.name)
+        }
+      }
+    }
     const isSelected = opts.suites.includes('agent') && opts.agents.includes(agent)
-    if (hits.length > 0 || textChanged || direct.length > 0) hasAnyBundledChange = true
+    const anyHit = hits.length > 0 || textChanged || direct.length > 0 || differingTexts.length > 0
     if (!isSelected) {
-      if (hits.length > 0 || textChanged || direct.length > 0) omittedHosts.push(`agent/${agent}`)
+      if (anyHit) omittedHosts.push(`agent/${agent}`)
       continue
     }
     const reasons: string[] = []
-    const impacted = new Set<string>(opts.isAA ? allNames : direct)
+    const impacted = new Set<string>(opts.isAA ? allNames : [...direct, ...differingTexts])
     if (opts.isAA) {
       reasons.push('A/A smoke (HEAD vs HEAD)')
     } else {
@@ -368,26 +436,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         reasons.push(`${hits.length} bundled file(s): ${hits.slice(0, 3).join(', ')}${hits.length > 3 ? ', ...' : ''}`)
         for (const n of allNames) impacted.add(n)
       }
-      if (impacted.size < allNames.length) {
-        let readDiffs = 0
-        for (const cf of hostFiles) {
-          if (impacted.has(cf.name)) continue
-          const ctrlCase = opts.control.agentWithPrompt(cf)
-          const candCase = opts.candidate.agentWithPrompt(cf)
-          if (
-            ctrlCase.prompt !== candCase.prompt ||
-            JSON.stringify(opts.control.agentReadsFor(agent, ctrlCase, opts.isGuided)) !==
-              JSON.stringify(opts.candidate.agentReadsFor(agent, candCase, opts.isGuided))
-          ) {
-            impacted.add(cf.name)
-            readDiffs++
-          }
-        }
-        if (readDiffs > 0) {
-          hasAnyBundledChange = true
-          reasons.push(`${readDiffs} reads/notes/press diff(s)`)
-        }
-      }
+      if (differingTexts.length > 0) reasons.push(`${differingTexts.length} differing reads/notes/press`)
       if (direct.length > 0) reasons.push(`${direct.length} case JSON edit(s)`)
     }
     blocks.push(
@@ -397,33 +446,41 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         allNames,
         impactedNames: [...impacted],
         directCaseEdits: direct,
+        differingTextNames: differingTexts,
         reasons,
         cap,
+        seed: (opts.seed ?? 1) ^ 0x202,
         explicitNames: opts.explicitCases,
       }),
     )
   }
 
-  // Status suite (evaluate all 3 status hosts so omitted hosts are reported accurately).
   const directStatus = opts.isAA ? [] : directReplayEdits(opts.root, changed, opts.replays)
+  const replayHelperChanged =
+    !opts.isAA &&
+    [...changed].some(f => f.startsWith('evals/replays/') && f.endsWith('.ts') && directStatus.length === 0)
   for (const agent of MODEL_AGENTS) {
     const hits = changedHits(statusMeta[agent])
-    const ledgerHits = changedHits(statusLedgerMeta[agent])
     const sysChanged =
       !opts.isAA && opts.control.statusSystem(agent, without) !== opts.candidate.statusSystem(agent, without)
-    const embeddedChanged =
-      !opts.isAA && (ledgerHits.length > 0 || opts.control.modelSystem(agent) !== opts.candidate.modelSystem(agent))
+    const differingTexts: string[] = []
+    if (!opts.isAA) {
+      for (const r of opts.replays) {
+        const a = opts.control.statusProbeTexts(agent, r, without)
+        const b = opts.candidate.statusProbeTexts(agent, r, without)
+        if (JSON.stringify(a) !== JSON.stringify(b)) differingTexts.push(r.name)
+      }
+    }
     const isSelected = opts.suites.includes('status') && opts.agents.includes(agent)
-    const hasLedgerReplays = opts.replays.some(r => r.hasLedgerCalls)
-    const anyHit = hits.length > 0 || sysChanged || (embeddedChanged && hasLedgerReplays) || directStatus.length > 0
-    if (anyHit) hasAnyBundledChange = true
+    const anyHit =
+      hits.length > 0 || sysChanged || directStatus.length > 0 || differingTexts.length > 0 || replayHelperChanged
     if (!isSelected) {
       if (anyHit) omittedHosts.push(`status/${agent}`)
       continue
     }
     const allNames = opts.replays.map(r => r.name)
     const reasons: string[] = []
-    const impacted = new Set<string>(opts.isAA ? allNames : directStatus)
+    const impacted = new Set<string>(opts.isAA ? allNames : [...directStatus, ...differingTexts])
     if (opts.isAA) {
       reasons.push('A/A smoke (HEAD vs HEAD)')
     } else {
@@ -435,29 +492,11 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         reasons.push(`${hits.length} bundled file(s): ${hits.slice(0, 3).join(', ')}${hits.length > 3 ? ', ...' : ''}`)
         for (const n of allNames) impacted.add(n)
       }
-      if (embeddedChanged) {
-        const ledgerReplays = opts.replays.filter(r => r.hasLedgerCalls)
-        if (ledgerReplays.length > 0) {
-          reasons.push(`embedded Ledger changed (${ledgerReplays.length} replay(s))`)
-          for (const r of ledgerReplays) impacted.add(r.name)
-        }
+      if (replayHelperChanged) {
+        reasons.push('replay builder/helper changed')
+        for (const n of allNames) impacted.add(n)
       }
-      if (impacted.size < allNames.length) {
-        let probeDiffs = 0
-        for (const r of opts.replays) {
-          if (impacted.has(r.name)) continue
-          const a = opts.control.statusProbeTexts(agent, r, without)
-          const b = opts.candidate.statusProbeTexts(agent, r, without)
-          if (JSON.stringify(a) !== JSON.stringify(b)) {
-            impacted.add(r.name)
-            probeDiffs++
-          }
-        }
-        if (probeDiffs > 0) {
-          hasAnyBundledChange = true
-          reasons.push(`${probeDiffs} replay prompt diff(s)`)
-        }
-      }
+      if (differingTexts.length > 0) reasons.push(`${differingTexts.length} differing replay prompt(s)`)
       if (directStatus.length > 0) reasons.push(`${directStatus.length} replay edit(s)`)
     }
     blocks.push(
@@ -467,12 +506,21 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         allNames,
         impactedNames: [...impacted],
         directCaseEdits: directStatus,
+        differingTextNames: differingTexts,
         reasons,
         cap,
+        seed: (opts.seed ?? 1) ^ 0x303,
         explicitNames: opts.explicitReplays,
       }),
     )
   }
 
-  return { scopes: blocks, omittedHosts, uncoveredFiles, hasAnyBundledChange }
+  return {
+    scopes: blocks,
+    omittedHosts,
+    uncoveredFiles,
+    sharedCallCodeChanges,
+    deletedCases,
+    hasAnyChange: opts.isAA === true || changed.size > 0,
+  }
 }

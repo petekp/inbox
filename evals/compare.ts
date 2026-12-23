@@ -28,6 +28,7 @@ import { evaluateCompare, MAX_CONFIRM_CASES, selectConfirmCandidates } from './c
 import type { CaseCounts, ReviewFlag } from './compare-stats'
 import { CallBudget, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
+import { IsolationError } from './eval-errors'
 import { provenance, resultsPath, writeResults } from './eval-receipts'
 import { readCases } from './harness'
 import { detectCompareImpact } from './impact'
@@ -112,11 +113,18 @@ async function main(): Promise<number> {
       isGuided: opts.isGuided,
       without: opts.without,
       cap: opts.cap,
+      seed: opts.seed,
       explicitCases: opts.explicitCases,
       explicitReplays: opts.explicitReplays,
       isAA: opts.isAA,
     })
-    const { scopes, omittedHosts, uncoveredFiles, hasAnyBundledChange } = impact
+    const { scopes, omittedHosts, uncoveredFiles, sharedCallCodeChanges, deletedCases, hasAnyChange } = impact
+
+    if (sharedCallCodeChanges.length > 0) {
+      console.error('Refused compare: call code that HEAD supplies to both arms changed between control and candidate:')
+      for (const f of sharedCallCodeChanges) console.error(`  - ${f}`)
+      return 2
+    }
 
     const modelByName = new Map(modelCases.map(c => [c.name, c]))
     const agentByName = new Map(agentCaseFiles.map(c => [c.name, c]))
@@ -164,8 +172,11 @@ async function main(): Promise<number> {
     if (omittedHosts.length > 0) {
       console.log(`  impacted host(s) left out by --agent/--suite: ${omittedHosts.join(', ')}`)
     }
-    if (uncoveredFiles.length > 0) {
-      console.log(`  not covered by any eval suite: ${uncoveredFiles.join(', ')}`)
+    for (const f of uncoveredFiles) {
+      console.log(`  not covered by any eval suite: ${f}`)
+    }
+    if (deletedCases.length > 0) {
+      console.log(`  deleted case(s): ${deletedCases.join(', ')}`)
     }
     console.log(
       `Planned calls: stage 1 = ${stage1Calls} (${opts.stage1Runs}/arm), stage 2 max confirm = ${maxConfirmCalls} (up to ${MAX_CONFIRM_CASES} cases x ${opts.confirmRuns}/arm), max possible = ${maxPossibleCalls} (budget cap ${maxCalls})`,
@@ -182,7 +193,12 @@ async function main(): Promise<number> {
         )
         return 2
       }
-      if (!hasAnyBundledChange) {
+      if (uncoveredFiles.length > 0 || deletedCases.length > 0) {
+        const hint = opts.strictReview ? '' : ' (advisory exit 0; pass --strict-review for exit 4)'
+        console.log(`Verdict: review (changed files are not covered by any eval suite)${hint}`)
+        return opts.strictReview ? 4 : 0
+      }
+      if (!hasAnyChange) {
         console.log('Not compared: no input changed.')
         return 0
       }
@@ -345,10 +361,44 @@ async function main(): Promise<number> {
     const stage1Incomplete = stage1Counts.some(c => c.candN < opts.stage1Runs || c.ctrlN < opts.stage1Runs)
     const { confirm: toConfirm, overflow } = selectConfirmCandidates(stage1Counts, MAX_CONFIRM_CASES)
 
-    const unconfirmedFlags: ReviewFlag[] = overflow.map(c => ({
-      ...c,
-      reason: `flagged in Stage 1 (+${c.candFails - c.ctrlFails} excess fails) but exceeded top-${MAX_CONFIRM_CASES} confirmation cap`,
-    }))
+    const unconfirmedFlags: ReviewFlag[] = [
+      ...overflow.map(c => ({
+        ...c,
+        reason: `flagged in Stage 1 (+${c.candFails - c.ctrlFails} excess fails) but exceeded top-${MAX_CONFIRM_CASES} confirmation cap`,
+      })),
+      ...scopes
+        .filter(s => s.omittedDiffering.length > 0)
+        .map(s => ({
+          suite: s.suite,
+          host: s.agent,
+          name: `${s.omittedDiffering.length} differing case(s)`,
+          candFails: 0,
+          candN: 0,
+          ctrlFails: 0,
+          ctrlN: 0,
+          reason: `${s.omittedDiffering.length} differing case(s) omitted by cap (${opts.cap})`,
+        })),
+      ...uncoveredFiles.map(f => ({
+        suite: 'uncovered',
+        host: '-',
+        name: f,
+        candFails: 0,
+        candN: 0,
+        ctrlFails: 0,
+        ctrlN: 0,
+        reason: 'changed file is not covered by any eval suite',
+      })),
+      ...deletedCases.map(c => ({
+        suite: 'deleted',
+        host: '-',
+        name: c,
+        candFails: 0,
+        candN: 0,
+        ctrlFails: 0,
+        ctrlN: 0,
+        reason: 'case was deleted relative to control',
+      })),
+    ]
 
     const confirmRunsData: (CaseCounts & { targetRuns: number; note?: string })[] = []
     let budgetExhausted = false
@@ -432,4 +482,10 @@ async function main(): Promise<number> {
   }
 }
 
-process.exit(await main())
+main()
+  .then(code => process.exit(code))
+  .catch(err => {
+    const code = err instanceof IsolationError ? 3 : 2
+    console.error(err instanceof Error ? err.message : String(err))
+    process.exit(code)
+  })

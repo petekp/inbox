@@ -47,6 +47,12 @@ export async function runCompareIntegrityChecks(fail: (msg: string) => void, roo
       '--case on status',
       ['--compare', '--aa', '--suite', 'status', '--case', 'approval-gate-is-question', '--dry-run'],
     ],
+    ['--runs 1 too small', ['--compare', '--aa', '--case', 'approval-gate-is-question', '--runs', '1', '--dry-run']],
+    ['--runs 2 too small', ['--compare', '--aa', '--case', 'approval-gate-is-question', '--runs', '2', '--dry-run']],
+    [
+      '--confirm-runs 5 too small',
+      ['--compare', '--aa', '--case', 'approval-gate-is-question', '--runs', '4', '--confirm-runs', '5', '--dry-run'],
+    ],
   ]
   for (const [label, args] of invalidCases) {
     const r = runEval(args)

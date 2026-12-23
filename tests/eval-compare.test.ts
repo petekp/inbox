@@ -10,6 +10,8 @@ import {
   fisherOneSidedP,
   interleaveArmPlan,
   isUnmeasurableStatusCase,
+  minBlockableConfirmRuns,
+  minFlaggableStage1Runs,
   selectConfirmCandidates,
   STAGE1_RUNS,
   stratifiedExactP,
@@ -128,7 +130,7 @@ test('evaluateCompare enforces block, review, strict-review, saturated status, i
 
   const saturatedStatus = evaluateCompare({
     stage1Cases: [
-      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 16, candN: 18, ctrlFails: 16, ctrlN: 18 },
+      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 9, candN: 18, ctrlFails: 9, ctrlN: 18 },
     ],
     confirmRuns: [],
     unconfirmedFlags: [],
@@ -141,6 +143,8 @@ test('evaluateCompare enforces block, review, strict-review, saturated status, i
   expect(saturatedStatus.verdict).toBe('review')
   expect(saturatedStatus.exitCode).toBe(4)
   expect(saturatedStatus.unmeasurableCases.length).toBe(1)
+  expect(minFlaggableStage1Runs()).toBe(3)
+  expect(minBlockableConfirmRuns()).toBe(6)
 
   const confirmed = evaluateCompare({
     stage1Cases: [cleanCase],
@@ -255,4 +259,20 @@ test('selectCompareScope caps broad impact to sentinels plus direct edits and re
   expect(narrow.wasCapped).toBe(false)
   expect(narrow.selected).toEqual(['case-2', 'case-7'])
   expect(narrow.omitted).toEqual([])
+
+  const manyDiff = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: all.slice(0, 20),
+    reasons: ['20 differing prompts'],
+    sentinels,
+    cap: 6,
+    seed: 42,
+  })
+  expect(manyDiff.selected.length).toBe(6)
+  expect(sentinels.every(s => manyDiff.selected.includes(s))).toBe(true)
+  expect(manyDiff.omittedDiffering.length).toBe(14)
 })

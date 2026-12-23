@@ -145,9 +145,24 @@ const cleanRate = (i: number) => (i % 4 === 0 ? 0.1 : 0.01)
   if (broad.blockRate < 0.9) {
     fail(`broad 12-case regression power (0.05->0.30) was ${(broad.blockRate * 100).toFixed(1)}% (< 90%)`)
   }
+
+  // Mild broad regression (14 cases 0.05 -> 0.15): aggregate CMH blocks ~88%, while confirmation alone only ~14%.
+  const mildBroadSpecs: Spec[] = Array.from({ length: 14 }, (_, i) => ({
+    suite: 'model',
+    host: 'claude',
+    name: `m${i}`,
+    pc: 0.05,
+    pt: 0.15,
+  }))
+  const mildBroad = runWholeProcedure(rand, mildBroadSpecs, 1_000)
+  if (mildBroad.blockRate < 0.75) {
+    fail(
+      `aggregate gate mild broad regression power (14 cases 0.05->0.15) was ${(mildBroad.blockRate * 100).toFixed(1)}% (< 75%)`,
+    )
+  }
 }
 
-// 4. Policy invariants: exhausted budget and saturated Status replays report review, never pass.
+// 4. Policy invariants: exhausted budget and saturated Status replays (>= 25% control fail) report review, never pass.
 {
   const exhausted = evaluateCompare({
     stage1Cases: [{ suite: 'model', host: 'claude', name: 'c0', candFails: 4, candN: 18, ctrlFails: 0, ctrlN: 18 }],
@@ -165,7 +180,7 @@ const cleanRate = (i: number) => (i % 4 === 0 ? 0.1 : 0.01)
 
   const saturated = evaluateCompare({
     stage1Cases: [
-      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 18, candN: 18, ctrlFails: 18, ctrlN: 18 },
+      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 9, candN: 18, ctrlFails: 9, ctrlN: 18 },
     ],
     confirmRuns: [],
     unconfirmedFlags: [],
@@ -176,7 +191,9 @@ const cleanRate = (i: number) => (i % 4 === 0 ? 0.1 : 0.01)
     strictReview: true,
   })
   if (saturated.verdict !== 'review' || saturated.exitCode !== 4 || saturated.unmeasurableCases.length !== 1) {
-    fail(`saturated Status replay produced ${saturated.verdict}/${saturated.exitCode}, expected review/4`)
+    fail(
+      `saturated Status replay (50% control fail) produced ${saturated.verdict}/${saturated.exitCode}, expected review/4`,
+    )
   }
 }
 

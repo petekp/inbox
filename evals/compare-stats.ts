@@ -20,7 +20,7 @@ export const MAX_CONFIRM_CASES = 3
 const SCREEN_ALPHA = 0.1
 const FLAG_EXCESS_FAILS = 2
 /** Status replays whose control arm already fails at or above this rate cannot separate a new failure mode. */
-const STATUS_UNMEASURABLE_CTRL_RATE = 0.75
+const STATUS_UNMEASURABLE_CTRL_RATE = 0.25
 
 export type Arm = 'candidate' | 'control'
 
@@ -219,6 +219,22 @@ export function computeBlockStats(
 /** Whether a Status replay's control arm already fails too often for whole-replay pass/fail to detect a new failure. */
 export function isUnmeasurableStatusCase(c: CaseCounts): boolean {
   return c.suite === 'status' && c.ctrlN > 0 && c.ctrlFails / c.ctrlN >= STATUS_UNMEASURABLE_CTRL_RATE
+}
+
+/** Smallest Stage 1 runs/arm where a total 0% -> 100% single-case regression can be flagged. */
+export function minFlaggableStage1Runs(minExcess = FLAG_EXCESS_FAILS, screenAlpha = SCREEN_ALPHA): number {
+  for (let n = Math.max(1, minExcess); n <= 100; n++) {
+    if (fisherOneSidedP(n, n, 0, n) <= screenAlpha) return n
+  }
+  return 100
+}
+
+/** Smallest Stage 2 runs/arm where a total 0% -> 100% single-case regression can confirm at `confirmAlpha`. */
+export function minBlockableConfirmRuns(confirmAlpha = CONFIRM_ALPHA): number {
+  for (let m = 1; m <= 100; m++) {
+    if (fisherOneSidedP(m, m, 0, m) <= confirmAlpha) return m
+  }
+  return 100
 }
 
 /** Mulberry32 deterministic PRNG for reproducible trial interleaving and power simulations. */

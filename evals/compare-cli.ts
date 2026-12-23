@@ -12,8 +12,16 @@ import { codexCli } from './codex-cli'
 import { assertCodexOffersOnlyProbe, codexEnv } from './codex-isolation'
 import type { TrialTarget } from './compare-exec'
 import type { ControlProbePaths } from './compare-export'
-import { AGGREGATE_ALPHA, CONFIRM_ALPHA, CONFIRM_RUNS, STAGE1_RUNS } from './compare-stats'
+import {
+  AGGREGATE_ALPHA,
+  CONFIRM_ALPHA,
+  CONFIRM_RUNS,
+  minBlockableConfirmRuns,
+  minFlaggableStage1Runs,
+  STAGE1_RUNS,
+} from './compare-stats'
 import type { evaluateCompare } from './compare-stats'
+import { IsolationError } from './eval-errors'
 import { runCount } from './harness'
 import { SENTINEL_CAP } from './impact-sentinels'
 import type { CompareSuite } from './impact-sentinels'
@@ -146,17 +154,33 @@ export function parseCompareArgs(argv: string[]) {
   if (unknownParts.length > 0)
     throw new Error(`Unknown --without ${unknownParts.join(', ')}. Use ${Object.keys(GOAL_PARTS).join(', ')}.`)
 
+  const stage1Runs = runCount(values.runs)
+  const confirmRuns = runCount(values['confirm-runs'])
+  const noConfirm = values['no-confirm']
+  const minS1 = minFlaggableStage1Runs()
+  if (stage1Runs < minS1) {
+    throw new Error(
+      `--runs ${stage1Runs} is too small: even a 0% -> 100% failure cannot be flagged. Use at least --runs ${minS1}.`,
+    )
+  }
+  const minS2 = minBlockableConfirmRuns()
+  if (!noConfirm && confirmRuns < minS2) {
+    throw new Error(
+      `--confirm-runs ${confirmRuns} is too small: even a 0% -> 100% failure cannot confirm. Use at least --confirm-runs ${minS2}.`,
+    )
+  }
+
   return {
     isAA,
     refArg: refArg ?? '',
     suites,
     suiteExplicit,
     agents,
-    stage1Runs: runCount(values.runs),
-    confirmRuns: runCount(values['confirm-runs']),
+    stage1Runs,
+    confirmRuns,
     cap: runCount(values.cap),
     isGuided: !values['no-guidance'],
-    noConfirm: values['no-confirm'],
+    noConfirm,
     strictReview: values['strict-review'],
     dryRun: values['dry-run'],
     maxCallsArg: values['max-calls'],
@@ -213,6 +237,8 @@ export async function runAgentComparePreflights(
     const sb = sandbox({ name: 'preflight', about: '', prompt: '', checks: [] }, 'codex', isGuided, headProbes.probe)
     try {
       await assertCodexOffersOnlyProbe(codexCli, sb.work, codexEnv(sb.dir, codexHome(sb, isGuided)))
+    } catch (e) {
+      return { message: e instanceof Error ? e.message : String(e), code: e instanceof IsolationError ? 3 : 2 }
     } finally {
       rmSync(sb.dir, { recursive: true, force: true })
     }
@@ -221,6 +247,8 @@ export async function runAgentComparePreflights(
     const sb = sandbox({ name: 'preflight', about: '', prompt: '', checks: [] }, 'agy', isGuided, headProbes.probe)
     try {
       await assertAgyOffersOnlyProbe(sb, headProbes.agyHook, agyModel)
+    } catch (e) {
+      return { message: e instanceof Error ? e.message : String(e), code: e instanceof IsolationError ? 3 : 2 }
     } finally {
       rmSync(sb.dir, { recursive: true, force: true })
     }
