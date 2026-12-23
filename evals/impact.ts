@@ -1,13 +1,18 @@
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-
 import type { GoalPartId } from '../core/domain/status-prompt-goal'
 import type { Agent as AgentName } from './agent-checks'
 import type { CaseFile } from './agent-press'
 import { findEsbuild } from './compare-export'
 import type { ControlSlice } from './compare-slice'
+import {
+  buildMetaGraph,
+  changedFilesSince,
+  directReplayEdits,
+  gitCasesByName,
+  HOST_TEXT_FILES,
+  mergeGraphs,
+  otherHostFiles,
+  reachable,
+} from './impact-graph'
 import { selectCompareScope, SENTINEL_CAP } from './impact-sentinels'
 import type { CompareSuite, ScopedBlock } from './impact-sentinels'
 import type { Agent as ModelAgent } from './model-agents'
@@ -16,14 +21,6 @@ import type { Replay } from './status-replay'
 
 const MODEL_AGENTS: readonly ModelAgent[] = ['claude', 'codex', 'agy']
 const AGENT_HOSTS: readonly AgentName[] = ['claude', 'codex', 'omp', 'agy']
-
-/** The real control-arm bundle entrypoints: every transitive file bundled here is tracked by esbuild's metafile. */
-const CONTROL_ENTRYPOINTS = [
-  'evals/compare-slice.ts',
-  'evals/probe.ts',
-  'evals/omp-probe.ts',
-  'evals/agy-probe-hook.ts',
-]
 
 /** Call-runner files that HEAD supplies to both arms; any edit to them invalidates a head-vs-control compare. */
 const HEAD_SHARED_CALL_FILES = new Set([
@@ -39,155 +36,6 @@ const HEAD_SHARED_CALL_FILES = new Set([
   'evals/agy-model.ts',
   'evals/model-agents.ts',
 ])
-
-const HOST_TEXT_FILES: Record<AgentName, string> = {
-  claude: 'core/domain/model-text.ts',
-  codex: 'codex/src/texts.ts',
-  omp: 'omp/src/texts.ts',
-  agy: 'antigravity/src/texts.ts',
-}
-
-type MetaGraph = Map<string, Set<string>>
-
-function gitLines(root: string, args: string[]): string[] {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' })
-  if (r.status !== 0) return []
-  return r.stdout
-    .split('\n')
-    .map(l => l.trim())
-    .filter(Boolean)
-}
-
-function changedFilesSince(root: string, controlSha: string): Set<string> {
-  const diff = gitLines(root, ['diff', '--name-only', controlSha])
-  const untracked = gitLines(root, ['ls-files', '--others', '--exclude-standard'])
-  return new Set([...diff, ...untracked])
-}
-
-/** Builds the real import graph of `CONTROL_ENTRYPOINTS` from esbuild's metafile. */
-function buildMetaGraph(esbuildBin: string, cwd: string): MetaGraph {
-  const present = CONTROL_ENTRYPOINTS.filter(p => existsSync(join(cwd, p)))
-  if (present.length === 0) return new Map()
-  const d = mkdtempSync(join(tmpdir(), 'inbox-impact-meta-'))
-  const metaPath = join(d, 'meta.json')
-  try {
-    const r = spawnSync(
-      esbuildBin,
-      [
-        ...present,
-        '--bundle',
-        '--platform=node',
-        '--format=esm',
-        '--tsconfig-raw={}',
-        `--metafile=${metaPath}`,
-        `--outdir=${join(d, 'out')}`,
-        '--out-extension:.js=.mjs',
-      ],
-      { cwd, encoding: 'utf8', timeout: 60_000 },
-    )
-    if (r.status !== 0) throw new Error(`esbuild metafile failed: ${r.stderr}`)
-    const parsed = JSON.parse(readFileSync(metaPath, 'utf8')) as {
-      inputs?: Record<string, { imports?: { path?: string }[] }>
-    }
-    const graph: MetaGraph = new Map()
-    for (const [file, info] of Object.entries(parsed.inputs ?? {})) {
-      if (file.startsWith('<')) continue
-      const edges = new Set<string>()
-      for (const imp of info.imports ?? []) {
-        if (imp.path && !imp.path.startsWith('<')) edges.add(imp.path)
-      }
-      graph.set(file, edges)
-    }
-    return graph
-  } finally {
-    rmSync(d, { recursive: true, force: true })
-  }
-}
-
-function mergeGraphs(a: MetaGraph, b: MetaGraph): MetaGraph {
-  const out: MetaGraph = new Map()
-  for (const g of [a, b]) {
-    for (const [k, edges] of g) {
-      const target = out.get(k) ?? new Set<string>()
-      for (const e of edges) target.add(e)
-      out.set(k, target)
-    }
-  }
-  return out
-}
-
-function reachable(graph: MetaGraph, roots: readonly string[], blocked: ReadonlySet<string>): Set<string> {
-  const seen = new Set<string>()
-  const queue = roots.filter(r => graph.has(r) && !blocked.has(r))
-  while (queue.length > 0) {
-    const cur = queue.pop()
-    if (!cur || seen.has(cur) || blocked.has(cur)) continue
-    seen.add(cur)
-    for (const nxt of graph.get(cur) ?? []) {
-      if (!seen.has(nxt) && !blocked.has(nxt)) queue.push(nxt)
-    }
-  }
-  return seen
-}
-
-function otherHostFiles(host: AgentName): Set<string> {
-  const blocked = new Set<string>()
-  for (const h of AGENT_HOSTS) {
-    if (h !== host && h !== 'claude') blocked.add(HOST_TEXT_FILES[h])
-  }
-  if (host !== 'omp') blocked.add('evals/omp-probe.ts')
-  if (host !== 'agy') {
-    blocked.add('evals/agy-probe-hook.ts')
-    blocked.add('evals/agy-plugin.ts')
-    blocked.add('evals/agy-hook.ts')
-  }
-  return blocked
-}
-
-function gitCasesByName(root: string, sha: string, folder: string): Map<string, string> {
-  const files = gitLines(root, ['ls-tree', '--name-only', `${sha}:${folder}`]).filter(f => f.endsWith('.json'))
-  const map = new Map<string, string>()
-  for (const file of files) {
-    const r = spawnSync('git', ['-C', root, 'show', `${sha}:${folder}/${file}`], { encoding: 'utf8' })
-    if (r.status !== 0) continue
-    try {
-      const parsed: unknown = JSON.parse(r.stdout)
-      const list = Array.isArray(parsed) ? parsed : [parsed]
-      for (const item of list) {
-        if (item && typeof item === 'object' && 'name' in item && typeof item.name === 'string') {
-          map.set(item.name, JSON.stringify(item))
-        }
-      }
-    } catch {}
-  }
-  return map
-}
-
-function directReplayEdits(root: string, changedFiles: ReadonlySet<string>, replays: readonly Replay[]): string[] {
-  const editedFiles = [...changedFiles].filter(f => f.startsWith('evals/replays/') && f.endsWith('.ts'))
-  if (editedFiles.length === 0) return []
-  const fileTexts = new Map<string, string>()
-  for (const rel of editedFiles) {
-    const abs = join(root, rel)
-    if (existsSync(abs)) fileTexts.set(rel, readFileSync(abs, 'utf8'))
-  }
-  const direct: string[] = []
-  for (const r of replays) {
-    if (changedFiles.has(`evals/replays/${r.name}.ts`)) {
-      direct.push(r.name)
-      continue
-    }
-    const quotedSingle = `name: '${r.name}'`
-    const quotedDouble = `name: "${r.name}"`
-    for (const text of fileTexts.values()) {
-      if (text.includes(quotedSingle) || text.includes(quotedDouble)) {
-        direct.push(r.name)
-        break
-      }
-    }
-  }
-  return direct
-}
 
 type DetectImpactOptions = {
   root: string
@@ -209,10 +57,55 @@ type DetectImpactOptions = {
   isAA?: boolean
 }
 
+/** Host/product files that can reach a model in production without being bundled into any eval suite. */
+const NODE_HOST_MODEL_FILES = new Set([
+  'node-host/run.ts',
+  'node-host/detached-update.ts',
+  'node-host/background.ts',
+  'node-host/session-state.ts',
+  'node-host/press-files.ts',
+  'node-host/press-reads-file.ts',
+  'node-host/preview-pages.ts',
+  'node-host/question-history.ts',
+  'node-host/status-record-files.ts',
+])
+
+function isProductModelFile(f: string): boolean {
+  if (!/\.(?:ts|tsx)$/.test(f) || f.endsWith('.d.ts')) return false
+  if (NODE_HOST_MODEL_FILES.has(f)) return true
+  if (f === 'hooks/register.tsx') return true
+  if (f.startsWith('hooks/mod/')) {
+    return !/^hooks\/mod\/(?:mod-band\.tsx|mod-pane-|mod-ui|mod-drawn|mod-demo|mod-herdr|mod-ports|mod-local-presses|mod-command|mod-history|mod-publish|mod-summary|mod-plugin-files|mod-save|mod-session|mod-store|mod-load|mod-lifecycle|mod-upgrade|mod-old-fields|mod-consent|running-sessions)/.test(
+      f,
+    )
+  }
+  if (f.startsWith('codex/src/')) {
+    return !/^codex\/src\/(?:tab|row-actions|list-input|demo|server-demo|diagnostics|server-herdr|server-companion|companion-listener)/.test(
+      f,
+    )
+  }
+  if (f.startsWith('omp/src/')) {
+    return !/^omp\/src\/(?:panel|ask-form|theme|demo|commands|command-log|host-panel|host-herdr-ask)/.test(f)
+  }
+  if (f.startsWith('antigravity/src/')) {
+    return !/^antigravity\/src\/(?:install-|terminal-status|presence|unread)/.test(f)
+  }
+  if (f.startsWith('core/domain/')) {
+    return !/^core\/domain\/(?:clients|client-features|demo-delegates|press-labels|open-targets)/.test(f)
+  }
+  if (f.startsWith('core/runtime/')) {
+    return !/^core\/runtime\/(?:clipboard-commands|command-store|history-store|remote-command-state|remote-viewers|session-registry)/.test(
+      f,
+    )
+  }
+  return false
+}
+
 type ImpactReport = {
   scopes: ScopedBlock[]
   omittedHosts: string[]
   uncoveredFiles: string[]
+  uncoveredProductFiles: string[]
   sharedCallCodeChanges: string[]
   deletedCases: string[]
   hasAnyChange: boolean
@@ -298,16 +191,32 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
     (f.startsWith('evals/replays/') && f.endsWith('.ts')) ||
     f === 'evals/status-replays.ts'
 
+  const isModelReadOutsideSuites = (f: string) =>
+    f === 'hooks/compare-page/instructions.txt' || f === 'hooks/compare-page.html'
+
+  const isEvalFile = (f: string) => f.startsWith('evals/')
+
   const uncoveredFiles = [...changed]
-    .filter(f => !assignedBundled.has(f) && !HEAD_SHARED_CALL_FILES.has(f) && !isCaseOrReplayFile(f))
+    .filter(
+      f =>
+        !assignedBundled.has(f) &&
+        !HEAD_SHARED_CALL_FILES.has(f) &&
+        !isCaseOrReplayFile(f) &&
+        ((allBundled.has(f) && !ignoreInSlice.has(f)) || isEvalFile(f) || isModelReadOutsideSuites(f)),
+    )
     .sort()
-  const unassignedBundledHits = [...changed].filter(
-    f => allBundled.has(f) && !assignedBundled.has(f) && !ignoreInSlice.has(f),
-  )
-  for (const f of unassignedBundledHits) {
-    if (!uncoveredFiles.includes(f)) uncoveredFiles.push(f)
-  }
-  uncoveredFiles.sort()
+
+  const uncoveredSet = new Set(uncoveredFiles)
+  const uncoveredProductFiles = [...changed]
+    .filter(
+      f =>
+        !assignedBundled.has(f) &&
+        !HEAD_SHARED_CALL_FILES.has(f) &&
+        !uncoveredSet.has(f) &&
+        !isCaseOrReplayFile(f) &&
+        isProductModelFile(f),
+    )
+    .sort()
 
   const changedHits = (files: ReadonlySet<string>) => [...changed].filter(f => files.has(f)).sort()
   const omittedHosts: string[] = []
@@ -334,7 +243,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
       for (const c of opts.modelCases) {
         const a = opts.control.modelInputs(agent, c)
         const b = opts.candidate.modelInputs(agent, c)
-        if (a.prompt !== b.prompt || a.system !== b.system || JSON.stringify(a.ledger) !== JSON.stringify(b.ledger)) {
+        if (a.prompt !== b.prompt || JSON.stringify(a.ledger) !== JSON.stringify(b.ledger)) {
           differingTexts.push(c.name)
         }
       }
@@ -369,6 +278,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         impactedNames: [...impacted],
         directCaseEdits: directModel,
         differingTextNames: differingTexts,
+        isSharedTextEdit: sysChanged,
         reasons,
         cap,
         seed: (opts.seed ?? 1) ^ 0x101,
@@ -408,11 +318,9 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
       for (const cf of hostFiles) {
         const ctrlCase = opts.control.agentWithPrompt(cf)
         const candCase = opts.candidate.agentWithPrompt(cf)
-        if (
-          ctrlCase.prompt !== candCase.prompt ||
-          JSON.stringify(opts.control.agentReadsFor(agent, ctrlCase, opts.isGuided)) !==
-            JSON.stringify(opts.candidate.agentReadsFor(agent, candCase, opts.isGuided))
-        ) {
+        const ctrlReads = opts.control.agentReadsFor(agent, ctrlCase, opts.isGuided).slice(2)
+        const candReads = opts.candidate.agentReadsFor(agent, candCase, opts.isGuided).slice(2)
+        if (ctrlCase.prompt !== candCase.prompt || JSON.stringify(ctrlReads) !== JSON.stringify(candReads)) {
           differingTexts.push(cf.name)
         }
       }
@@ -447,6 +355,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         impactedNames: [...impacted],
         directCaseEdits: direct,
         differingTextNames: differingTexts,
+        isSharedTextEdit: textChanged,
         reasons,
         cap,
         seed: (opts.seed ?? 1) ^ 0x202,
@@ -466,8 +375,8 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
     const differingTexts: string[] = []
     if (!opts.isAA) {
       for (const r of opts.replays) {
-        const a = opts.control.statusProbeTexts(agent, r, without)
-        const b = opts.candidate.statusProbeTexts(agent, r, without)
+        const a = opts.control.statusProbeTexts(agent, r, without).slice(1)
+        const b = opts.candidate.statusProbeTexts(agent, r, without).slice(1)
         if (JSON.stringify(a) !== JSON.stringify(b)) differingTexts.push(r.name)
       }
     }
@@ -507,6 +416,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         impactedNames: [...impacted],
         directCaseEdits: directStatus,
         differingTextNames: differingTexts,
+        isSharedTextEdit: sysChanged,
         reasons,
         cap,
         seed: (opts.seed ?? 1) ^ 0x303,
@@ -515,12 +425,18 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
     )
   }
 
+  const hasAnyRelevantChange =
+    opts.isAA === true ||
+    uncoveredProductFiles.length > 0 ||
+    [...changed].some(f => allBundled.has(f) || isCaseOrReplayFile(f) || isEvalFile(f) || isModelReadOutsideSuites(f))
+
   return {
     scopes: blocks,
     omittedHosts,
     uncoveredFiles,
+    uncoveredProductFiles,
     sharedCallCodeChanges,
     deletedCases,
-    hasAnyChange: opts.isAA === true || changed.size > 0,
+    hasAnyChange: hasAnyRelevantChange,
   }
 }

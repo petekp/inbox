@@ -196,6 +196,10 @@ again, in the same words or in other words, and sets no other goal for the work 
 covered. It sets a goal again only once the work clearly changes, as when new work
 starts that the removed goal did not cover.
 
+**Goal bar**:
+The line under the goal, with a segment for each milestone not dropped
+and the count done.
+
 **Milestone**:
 An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,
 only when finishing the subject is part of the milestone's outcome. A subject

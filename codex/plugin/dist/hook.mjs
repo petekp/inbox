@@ -4921,6 +4921,7 @@ function goalPage(o, items) {
       // A met goal's head draws in its own section, since the work no longer serves the goal.
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
+      bar: null,
       milestones
     },
     canRestoreGoal: false
@@ -5154,7 +5155,7 @@ function inboxView({
   const placed2 = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks } = needsYouOrder(placed2);
   const numbers = questionNumbers(ledger, ledger.turn + 1);
-  const stateOf = (id) => {
+  const stateOf2 = (id) => {
     const closed2 = placedItems.get(id) ?? placedFindings.get(id);
     if (closed2) {
       const at = closedAt(closed2);
@@ -5201,7 +5202,7 @@ function inboxView({
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
-    const state = stateOf(row.id);
+    const state = stateOf2(row.id);
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions = actionsOf(
@@ -5469,6 +5470,22 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
   };
 }
 
+// ../core/view/goal-bar.ts
+var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
+var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
+function goalBar(milestones, isMet) {
+  const kept = milestones.filter((m) => m.place !== "dropped");
+  if (kept.length === 0) return null;
+  const done = kept.filter((m) => m.place === "done").length;
+  const count = `${done} of ${kept.length}`;
+  return {
+    segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    slots: Math.max(MILESTONES_MAX, kept.length),
+    count,
+    label: `${count} ${kept.length === 1 ? "milestone" : "milestones"} done`
+  };
+}
+
 // ../core/view/status-page-build.ts
 function openFoldRows(prefix, foldedOpen, ctx, depth) {
   if (foldedOpen.length === 0) return [];
@@ -5572,10 +5589,12 @@ function buildGoalWithRows(args) {
     return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
   };
   const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
+  const milestones = g.milestones.map((m, n) => withRows(m, partOf(n)));
   return {
     ...g,
     milestonesLine: g.isMet && g.milestones.every((m, n) => isSeenDone(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
-    milestones: g.milestones.map((m, n) => withRows(m, partOf(n)))
+    bar: goalBar(milestones, g.isMet),
+    milestones
   };
 }
 

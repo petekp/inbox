@@ -134,6 +134,9 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusGoalHint',
       'statusGoalKey',
       'statusSubmitLabel',
+      'statusSegmentWidth',
+      'statusBarCount',
+      'statusBarLabel',
       'statusLabel',
       'statusMark',
       'statusMarkColor',
@@ -222,6 +225,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     list(value.prClosed, isClosed) &&
     list(value.statusHeadingActions, isStatusAction) &&
     list(value.statusActions, isStatusAction) &&
+    list(value.statusSegments, s => record(s) && strings(s, ['id', 'state', 'color'])) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
     list(value.asks, isRow) &&
     list(value.findings, isRow) &&

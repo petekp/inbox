@@ -14,6 +14,7 @@ import {
   underLaterPt,
 } from '../../core/view/status-gaps'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
+import type { GoalBar } from '../../core/view/goal-bar'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import {
   countsText,
@@ -39,6 +40,25 @@ const noStatusOptions: StatusOptions = { folds: [], collapsed: [] }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
 const CLIENT_TABS: Record<Tab, string> = { needsYou: 'asks', findings: 'findings', prs: 'prs' }
+
+/** How much of the line's width a bar with every slot filled takes. Its count draws in the rest. */
+const BAR_SHARE = 75
+
+/** The goal's progress bar, with every slot the bar has, so a segment that comes or goes fades in its place. */
+function segmentsOf(bar: GoalBar | null) {
+  const slots = bar === null ? [] : Array.from({ length: bar.slots }, (_, n) => bar.segments[n])
+
+  return {
+    statusSegments: slots.map((s, n) => ({
+      id: String(n),
+      state: s?.state ?? 'spare',
+      color: s?.tone ? toneColor(s.tone) : '',
+    })),
+    statusSegmentWidth: bar === null ? '' : `${BAR_SHARE / bar.slots}%`,
+    statusBarCount: bar?.count ?? '',
+    statusBarLabel: bar?.label ?? '',
+  }
+}
 
 const targetOf = (press: StatusKey['press']): string =>
   'foldId' in press ? press.foldId : 'id' in press ? press.id : ''
@@ -299,6 +319,7 @@ export function projectStatus(
     statusIsMet: !empty && (goal?.isMet ?? false),
     statusTitle: empty ? empty.title : (goal?.text ?? NO_GOAL_TEXT),
     statusDetail: empty ? (empty.hint ?? '') : '',
+    ...segmentsOf(empty ? null : (goal?.bar ?? null)),
     statusNotes: empty
       ? []
       : goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),

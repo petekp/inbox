@@ -118,6 +118,8 @@ check "eval mutations" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-mut
     --format=esm --outfile="$2/check-mutations.mjs" --log-level=warning && node "$2/check-mutations.mjs"' _ "$DIR" "$cases"
 check "eval compare power" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-compare-power.ts" --bundle --platform=node \
     --format=esm --outfile="$2/check-compare-power.mjs" --log-level=warning && node "$2/check-compare-power.mjs"' _ "$DIR" "$cases"
+check "eval release gate" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-release-gate.ts" --bundle --platform=node \
+    --format=esm --outfile="$2/check-release-gate.mjs" --log-level=warning && node "$2/check-release-gate.mjs" "$1"' _ "$DIR" "$cases"
 rm -rf "$cases"
 
 # The patterns the Status replays' facts match a page with, with no model calls.

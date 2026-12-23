@@ -9,15 +9,25 @@ import {
   evaluateCompare,
   fisherOneSidedP,
   interleaveArmPlan,
-  isUnmeasurableStatusCase,
   minBlockableConfirmRuns,
   minFlaggableStage1Runs,
   selectConfirmCandidates,
   STAGE1_RUNS,
+  statusBlockExactP,
   stratifiedExactP,
 } from '../evals/compare-stats'
 import type { CaseCounts } from '../evals/compare-stats'
 import { formatImpactSummary, selectCompareScope } from '../evals/impact-sentinels'
+import {
+  applyCalibrationAdmissions,
+  CALIBRATION_RUNS,
+  EMPTY_ADMISSIONS,
+  evaluateReleaseGate,
+  RELEASE_CRITICAL,
+  RELEASE_RUNS,
+  releaseThreshold,
+  unadmittedEndpoints,
+} from '../evals/release-critical'
 
 test('fisherOneSidedP matches exact hypergeometric tail probabilities', () => {
   expect(fisherOneSidedP(0, 8, 0, 8)).toBe(1)
@@ -62,7 +72,7 @@ test('interleaveArmPlan schedules exact arm counts per item deterministically', 
   }
 })
 
-test('selectConfirmCandidates screens by Fisher p and excess fails, caps at top 3, and skips saturated status', () => {
+test('selectConfirmCandidates screens by Fisher p and excess fails and caps at top 3', () => {
   const n = STAGE1_RUNS
   const cases: CaseCounts[] = [
     { suite: 'model', host: 'claude', name: 'c0', candFails: 2, candN: n, ctrlFails: 0, ctrlN: n },
@@ -70,15 +80,13 @@ test('selectConfirmCandidates screens by Fisher p and excess fails, caps at top 
     { suite: 'model', host: 'claude', name: 'c2', candFails: 9, candN: n, ctrlFails: 0, ctrlN: n },
     { suite: 'model', host: 'claude', name: 'c3', candFails: 6, candN: n, ctrlFails: 0, ctrlN: n },
     { suite: 'model', host: 'claude', name: 'c4', candFails: 7, candN: n, ctrlFails: 1, ctrlN: n },
-    { suite: 'status', host: 'claude', name: 'sat', candFails: n, candN: n, ctrlFails: n - 2, ctrlN: n },
   ]
   const { confirm, overflow } = selectConfirmCandidates(cases)
   expect(confirm.map(c => c.name)).toEqual(['c2', 'c3', 'c4'])
   expect(overflow.map(c => c.name)).toEqual(['c1'])
-  expect(isUnmeasurableStatusCase(cases[5] as CaseCounts)).toBe(true)
 })
 
-test('evaluateCompare enforces block, review, strict-review, saturated status, incomplete, and stopped policies', () => {
+test('evaluateCompare enforces block, review, strict-review, incomplete, and stopped policies', () => {
   const cleanCase: CaseCounts = {
     suite: 'model',
     host: 'claude',
@@ -128,21 +136,6 @@ test('evaluateCompare enforces block, review, strict-review, saturated status, i
   expect(reviewStrict.verdict).toBe('review')
   expect(reviewStrict.exitCode).toBe(4)
 
-  const saturatedStatus = evaluateCompare({
-    stage1Cases: [
-      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 9, candN: 18, ctrlFails: 9, ctrlN: 18 },
-    ],
-    confirmRuns: [],
-    unconfirmedFlags: [],
-    hasHoldRegression: false,
-    hasIncomplete: false,
-    budgetExhausted: false,
-    stopped: null,
-    strictReview: true,
-  })
-  expect(saturatedStatus.verdict).toBe('review')
-  expect(saturatedStatus.exitCode).toBe(4)
-  expect(saturatedStatus.unmeasurableCases.length).toBe(1)
   expect(minFlaggableStage1Runs()).toBe(3)
   expect(minBlockableConfirmRuns()).toBe(6)
 
@@ -275,4 +268,158 @@ test('selectCompareScope caps broad impact to sentinels plus direct edits and re
   expect(manyDiff.selected.length).toBe(6)
   expect(sentinels.every(s => manyDiff.selected.includes(s))).toBe(true)
   expect(manyDiff.omittedDiffering.length).toBe(14)
+})
+
+test('evaluateReleaseGate blocks at 5/12 with union FWER <= 5% and enforces calibration admission', () => {
+  const th = releaseThreshold(RELEASE_RUNS, 0.1, RELEASE_CRITICAL.length)
+  expect(th.blocksAt).toBe(5)
+  expect(th.actualAlpha * RELEASE_CRITICAL.length).toBeLessThanOrEqual(0.05)
+
+  const clean = evaluateReleaseGate({
+    counts: RELEASE_CRITICAL.map(endpoint => ({ endpoint, graded: RELEASE_RUNS, failed: 1, ungraded: 0 })),
+    targetRuns: RELEASE_RUNS,
+    stopped: null,
+  })
+  expect(clean.verdict).toBe('pass')
+  expect(clean.exitCode).toBe(0)
+
+  const blocked = evaluateReleaseGate({
+    counts: RELEASE_CRITICAL.map((endpoint, i) => ({
+      endpoint,
+      graded: RELEASE_RUNS,
+      failed: i === 0 ? 5 : 0,
+      ungraded: 0,
+    })),
+    targetRuns: RELEASE_RUNS,
+    stopped: null,
+  })
+  expect(blocked.verdict).toBe('block')
+  expect(blocked.exitCode).toBe(1)
+
+  const calReject = evaluateReleaseGate({
+    counts: RELEASE_CRITICAL.map((endpoint, i) => ({
+      endpoint,
+      graded: CALIBRATION_RUNS,
+      failed: i === 0 ? 3 : 1,
+      ungraded: 0,
+    })),
+    targetRuns: CALIBRATION_RUNS,
+    stopped: null,
+    calibrate: true,
+  })
+  expect(calReject.verdict).toBe('block')
+  expect(calReject.endpoints[0]?.isAdmitted).toBe(false)
+  expect(calReject.endpoints[1]?.isAdmitted).toBe(true)
+
+  const partial = evaluateReleaseGate({
+    counts: RELEASE_CRITICAL.slice(0, 6).map(endpoint => ({
+      endpoint,
+      graded: RELEASE_RUNS,
+      failed: 0,
+      ungraded: 0,
+    })),
+    targetRuns: RELEASE_RUNS,
+    stopped: null,
+  })
+  expect(partial.verdict).toBe('partial pass')
+  expect(partial.omitted.length).toBe(4)
+
+  const hashes = Object.fromEntries(RELEASE_CRITICAL.map(ep => [ep.id, `hash-${ep.id}`]))
+  expect(unadmittedEndpoints(RELEASE_CRITICAL, EMPTY_ADMISSIONS, hashes).length).toBe(RELEASE_CRITICAL.length)
+  const { next, admitted, rejected } = applyCalibrationAdmissions(EMPTY_ADMISSIONS, calReject.endpoints, {
+    receipt: 'r.json',
+    commit: 'abc',
+    date: '2026-12-22',
+    inputHashes: hashes,
+  })
+  expect(admitted.length).toBe(9)
+  expect(rejected.length).toBe(1)
+  expect(unadmittedEndpoints(RELEASE_CRITICAL, next, hashes).map(u => u.id)).toEqual([RELEASE_CRITICAL[0]?.id])
+  const emptyEntry = { ...next, admitted: { ...next.admitted, [RELEASE_CRITICAL[1]?.id ?? '']: {} as never } }
+  expect(unadmittedEndpoints(RELEASE_CRITICAL.slice(1, 2), emptyEntry, hashes).length).toBe(1)
+  const changedHash = { ...hashes, [RELEASE_CRITICAL[1]?.id ?? '']: 'different-hash' }
+  expect(unadmittedEndpoints(RELEASE_CRITICAL.slice(1, 2), next, changedHash).length).toBe(1)
+})
+
+test('statusBlockExactP preserves within-run correlation and matches Fisher for binary scores', () => {
+  const binaryP = statusBlockExactP([{ candScores: [1, 1, 1, 1, 0, 0, 0, 0], ctrlScores: [0, 0, 0, 0, 0, 0, 0, 0] }])
+  expect(Math.abs(binaryP - fisherOneSidedP(4, 8, 0, 8))).toBeLessThan(1e-9)
+
+  const correlatedP = statusBlockExactP([
+    {
+      candScores: [10, ...new Array<number>(17).fill(0)],
+      ctrlScores: new Array<number>(18).fill(0),
+    },
+  ])
+  expect(Math.abs(correlatedP - 0.5)).toBeLessThan(1e-9)
+})
+
+test('selectCompareScope runs fixed sentinels and direct edits for shared-text edits without forcing review', () => {
+  const all = Array.from({ length: 30 }, (_, i) => `case-${i}`)
+  const sentinels = ['case-1', 'case-5', 'case-10']
+  const shared = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: ['case-22'],
+    differingTextNames: [],
+    isSharedTextEdit: true,
+    reasons: ['systemText changed'],
+    sentinels,
+    cap: 16,
+  })
+  expect(shared.isSentinelsOnly).toBe(true)
+  expect(shared.selected).toEqual(['case-1', 'case-5', 'case-10', 'case-22'])
+  expect(shared.deferred.length).toBe(26)
+  expect(shared.omittedDiffering).toEqual([])
+  expect(formatImpactSummary([shared])[0]).toContain('26 deferred')
+
+  const sharedWithExplicit = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: [],
+    isSharedTextEdit: true,
+    explicitNames: ['case-22'],
+    reasons: ['systemText changed'],
+    sentinels,
+    cap: 16,
+  })
+  expect(sharedWithExplicit.isSentinelsOnly).toBe(true)
+  expect(sharedWithExplicit.selected).toEqual(['case-1', 'case-5', 'case-10', 'case-22'])
+  expect(sharedWithExplicit.deferred.length).toBe(26)
+
+  const sharedPlusBroadPrompt = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: all,
+    isSharedTextEdit: true,
+    reasons: ['systemText changed', '30 differing prompt/input(s)'],
+    sentinels,
+    cap: 6,
+  })
+  expect(sharedPlusBroadPrompt.isSentinelsOnly).toBe(false)
+  expect(sharedPlusBroadPrompt.omittedDiffering.length).toBe(24)
+
+  const sharedPlusNarrowPrompt = selectCompareScope({
+    suite: 'status',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: ['case-19'],
+    isSharedTextEdit: true,
+    reasons: ['STATUS_SYSTEM changed', '1 differing replay prompt(s)'],
+    sentinels,
+    cap: 16,
+  })
+  expect(sharedPlusNarrowPrompt.isSentinelsOnly).toBe(true)
+  expect(sharedPlusNarrowPrompt.selected).toEqual(['case-1', 'case-5', 'case-10', 'case-19'])
+  expect(sharedPlusNarrowPrompt.deferred.length).toBe(26)
 })

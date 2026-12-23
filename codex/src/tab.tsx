@@ -86,7 +86,7 @@ function App({
       ) : (
         <StatusTab
           v={v}
-          drawn={status ?? { head: [], milestonesLine: [], goal: [], later: [], rows: [], folded: {} }}
+          drawn={status ?? { bar: [], head: [], milestonesLine: [], goal: [], later: [], rows: [], folded: {} }}
         />
       )}
       <footer>

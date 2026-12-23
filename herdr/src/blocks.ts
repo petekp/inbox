@@ -15,6 +15,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
 import type { DrawnSpan } from '../../core/view/inline'
+import type { NoteBlock } from './note-block'
 
 /**
  * A color the paint maps onto Herdr's theme. The first ten are the shared tones of `core/view/tones.ts`, so a tone means
@@ -409,28 +410,7 @@ type BlockKind =
       text: string
       change: ViewChange
     }
-  /**
-   * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
-   * at the panel's edge, not where rows' text starts. `isStrong` draws it
-   * as the head's title: the goal, or what the session is for.
-   */
-  | {
-      kind: 'note'
-      id: string
-      text: string
-      tone: Tone
-      /** Faint draws the text at the faint level in place of its tone's color, as a Prev line. */
-      level?: TextLevel
-      isHead: boolean
-      isAtEdge: boolean
-      isStrong: boolean
-      depth: number
-      /** Buttons drawn after the text on its last line, or under it when they do not fit. */
-      buttons?: Button[]
-      path?: PathSide
-      tree?: TreeStroke[]
-      gapAbove?: number
-    }
+  | NoteBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.
