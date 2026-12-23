@@ -15,7 +15,7 @@ import {
   startedAfresh,
   toAll,
 } from './agents'
-import { allOf } from './gpui-stand-in'
+import { allOf, type Painted } from './gpui-stand-in'
 import { drawn, stopDraw } from './stopped-draws'
 
 beforeEach(startedAfresh)
@@ -60,6 +60,34 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   await panel.settle()
   expect([ROW, other].map(id => isDrawn(panel, id))).toEqual([true, false])
   expect(panel.panel.input?.state).toBe(field)
+})
+
+test('rows left out keep the heights they settle at, whichever part of the list measured them', async () => {
+  const panel = await onAll()
+  const sizeOf = (n: Painted) => ({ width: 300, height: 20 * allOf(n).filter(k => k.text).length })
+  const listHeight = () => {
+    for (let draws = 0; draws < 20; draws += 1) {
+      later(20)
+      for (const n of allOf(panel.paint())) n.onSize?.(sizeOf(n), panel.cx)
+    }
+    later(60_000)
+    const list = allOf(panel.paint())
+    const boxes = list.filter(n => n.id?.startsWith('box '))
+    const spaces = list.filter(n => n.id?.startsWith('left out '))
+    const isDrawn = (n: Painted) => n.style.h !== undefined
+    const heights = [...boxes.flatMap(n => n.kids), ...spaces].filter(isDrawn).map(n => Number(n.style.h))
+    return { spaces: spaces.length, height: heights.reduce((sum, h) => sum + h, 0) }
+  }
+  const scrollTo = (y: number, viewport: number) => {
+    Object.assign(listOn(panel).scroll, { y, viewport })
+    panel.panel.scroll?.read()
+  }
+  scrollTo(0, 10)
+  const short = listHeight()
+  scrollTo(0, FAR)
+  const whole = listHeight()
+  expect(short.spaces).toBeGreaterThan(0)
+  expect(whole).toEqual({ spaces: 0, height: short.height })
 })
 
 test('a minute that passes changes the ages on screen and draws no more blocks', async () => {

@@ -47,6 +47,8 @@ export class Heights {
   wasForming = false
   private zoom: number | null = null
   private drawnKeys = new Set<string>()
+  private changed = new Set<string>()
+  private unsettled: ReadonlySet<string> = new Set()
 
   /** Notes that this draw draws an element that reports its size under `key`, or reads the size, so the size stays. */
   drawn(key: string) {
@@ -59,8 +61,18 @@ export class Heights {
    * size the draw reads stays, as the width of a copy drawn only until it measured.
    */
   startDraw() {
+    this.unsettled = this.changed
+    this.changed = new Set()
     for (const key of this.sizes.keys()) if (!this.drawnKeys.has(key)) this.sizes.delete(key)
     this.drawnKeys = new Set()
+  }
+
+  /**
+   * Whether the last finished draw brought no new size of block `id`. A new size can change how the block draws, as a
+   * title is cut once its words are measured, so a height measured beside one may not be the height it rests at.
+   */
+  isSettled(id: string): boolean {
+    return !this.unsettled.has(id)
   }
 
   /** A block's copy in its old place has no size of its own until it measures, and takes its original's until then. */
@@ -82,9 +94,10 @@ export class Heights {
    * again with the sizes it reads from the zoom, as whether the pane is narrow. A box whose height changed with its
    * width, as when the pane is resized, takes its new height in the next draw instead of gliding to it, so its text
    * does not lag the pane. With `isWidthDrawn`, a change of width alone is also true, for a box whose width the look
-   * reads to choose a form, as answer buttons' widths choose whether they sit side by side.
+   * reads to choose a form, as answer buttons' widths choose whether they sit side by side. `blockId` is the list block
+   * the box is part of.
    */
-  measure(key: string, reported: Size, zoom: number, isWidthDrawn = false): boolean {
+  measure(key: string, reported: Size, zoom: number, isWidthDrawn = false, blockId?: string): boolean {
     const size = { width: reported.width / zoom, height: reported.height / zoom }
     const isZoomChanged = this.zoom !== null && this.zoom !== zoom
     this.zoom = zoom
@@ -94,7 +107,10 @@ export class Heights {
     if (isRewrapped) this.resized.add(key)
     if (was?.height !== size.height) this.isChanged = true
 
-    return was?.height !== size.height || isZoomChanged || (isWidthDrawn && was?.width !== size.width)
+    const isDrawDue = was?.height !== size.height || isZoomChanged || (isWidthDrawn && was?.width !== size.width)
+    if (isDrawDue && blockId !== undefined) this.changed.add(blockId)
+
+    return isDrawDue
   }
 
   /** The keys whose height changed with their width since the last draw. Each draws once at its own height. */

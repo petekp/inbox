@@ -343,7 +343,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     (e, id, otherwise, isFollowing) => goingEl(e, id, p, x => otherwise(x, id), isFollowing),
   )
   const feeds = feedsOf(drawn, moves)
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i] }))
+  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
   const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
@@ -359,6 +359,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     const f = strokeFades[i]
     if (!s || !look || !f) throw new Error(`no look for block ${i}`)
     const b = s.block
+    const own: Paint = { ...p, sizeReport: (sizeKey, isWidthDrawn) => p.sizeReport(sizeKey, isWidthDrawn, b.id) }
     const passes = passing[i] ?? []
     const comesIn = runsIn(b)
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
@@ -371,7 +372,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
       .left(inset)
       .spring('left', HEIGHT_SPRING)
       .pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now))
-      .child(el(b, p))
+      .child(el(b, own))
     const swap = m?.blockSwap ?? null
     const isKindFaded =
       m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
@@ -392,7 +393,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
         contentEl(
           b,
           m,
-          p,
+          own,
           slide(drawing),
           contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []),
           fade,

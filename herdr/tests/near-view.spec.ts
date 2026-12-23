@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Block } from '../src/blocks'
 import { moveRows } from '../src/motion'
 import { NearView, type ListPart } from '../src/near-view'
@@ -10,6 +11,7 @@ import { NOW, demoScreen, uiOn } from './fixtures'
 const TALL = 50
 const SCREEN = 400
 const AT_REST = NOW + 60_000
+const DRAWS_TO_SETTLE = 2
 
 const line = (id: number, text = `line ${id}`): Block => ({
   kind: 'line',
@@ -20,7 +22,6 @@ const line = (id: number, text = `line ${id}`): Block => ({
   feedback: null,
 })
 const LINES = Array.from({ length: 100 }, (_, i) => line(i))
-const NONE: ReadonlySet<string> = new Set()
 
 type Draw = {
   blocks?: Block[]
@@ -34,23 +35,30 @@ type Draw = {
 
 function listOf() {
   const near = new NearView()
-  let drawnBefore = NONE
+  const drawsOf = new Map<string, number>()
+  let drawnBefore: ReadonlySet<string> = new Set()
+  let hasNewSizes = false
   const draw = (d: Draw = {}) => {
     const { blocks = LINES, y = 0, isFirst = false, isLastTry = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
-    const items = blocks.map(block => ({ block, above: 0, height: drawnBefore.has(block.id) ? TALL : undefined }))
+    const items = blocks.map(block => {
+      const draws = drawsOf.get(`${block.id} ${wrapsAt}`) ?? 0
+      return { block, above: 0, height: drawnBefore.has(block.id) ? TALL : undefined, isSettled: draws > DRAWS_TO_SETTLE }
+    })
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, wrapsAt } as const
     const rest = tracks ?? moveRows(blocks, NO_TRACKS, NOW, true).tracks
     const parts = near.partsOf(items, view, rest, now, { isFirst, isLastTry })
     const ids = parts.flatMap(p => (p.is === 'block' ? [blocks[p.index]?.id ?? ''] : []))
     drawnBefore = new Set([...drawnBefore, ...ids])
+    const keys = ids.map(id => `${id} ${wrapsAt}`)
+    hasNewSizes = keys.some(key => (drawsOf.get(key) ?? 0) < DRAWS_TO_SETTLE)
+    for (const key of keys) drawsOf.set(key, (drawsOf.get(key) ?? 0) + 1)
     return { parts, ids }
   }
-  const measureAll = () => {
-    let draws = 0
-    do draw()
-    while (near.nextAt !== null && ++draws < 20)
-    draw()
-    return draws
+  const measureAll = (d: Draw = {}) => {
+    const counts: number[] = []
+    do counts.push(draw(d).ids.length)
+    while ((near.nextAt !== null || hasNewSizes) && counts.length < 40)
+    return counts
   }
 
   return { near, draw, measureAll }
@@ -69,7 +77,7 @@ test("a page's first draw shows only the blocks in view, and the next draws meas
   const second = draw().ids
   expect(second.length).toBeGreaterThan(first.length)
   expect(second.length).toBeLessThan(LINES.length)
-  expect(measureAll()).toBeGreaterThan(1)
+  expect(measureAll().length).toBeGreaterThan(1)
   expect(near.nextAt).toBeNull()
 })
 
@@ -188,12 +196,18 @@ test('a new width draws only the blocks in view, then measures the rest a few at
   measureAll()
   const narrow = { y: 3_000, wrapsAt: '200 1' }
   expect(draw(narrow).ids).toEqual(idsIn(60, 68))
-  const counts: number[] = []
-  while (near.nextAt !== null && counts.length < 20) counts.push(draw(narrow).ids.length)
+  const counts = measureAll(narrow)
   expect(counts.length).toBeGreaterThan(2)
   expect(Math.max(...counts)).toBeLessThan(60)
   expect(near.nextAt).toBeNull()
   expect(draw(narrow).ids).toEqual(idsIn(52, 76))
+})
+
+test('a page left as soon as its blocks have settled opens again on the blocks in view alone', () => {
+  const { draw, near, measureAll } = listOf()
+  measureAll({ y: 4_600 })
+  near.forget()
+  expect(draw({ y: 4_600, isFirst: true }).ids).toEqual(idsIn(92, 100))
 })
 
 test('a page the person comes back to opens where it was', () => {
@@ -203,4 +217,15 @@ test('a page the person comes back to opens where it was', () => {
   const back = draw({ y: 2_000, isFirst: true })
   expect(back.ids).toEqual(idsIn(40, 48))
   expect(heightOf(back.parts)).toBe(LINES.length * TALL)
+})
+
+test('a page the person comes back to fills the view when tall blocks of it have become short', () => {
+  const { draw, measureAll, near } = listOf()
+  measureAll()
+  near.forget()
+  const blocks = LINES.map((b, i) => (i < 6 ? line(i, 'short') : b))
+  const { ids } = draw({ blocks, isFirst: true })
+  const shortest = ids.length * TALL - 6 * (TALL - LINE_PT - 2 * ROW_PAD_PT)
+  expect(shortest).toBeGreaterThanOrEqual(SCREEN)
+  expect(ids.length).toBeLessThan(20)
 })

@@ -169,9 +169,10 @@ export function renderInboxView(
     motion: new Map(),
     heights: next.heights,
     isAtOnce: key => isForming || resized.has(key),
-    sizeReport: (key, isWidthDrawn) => {
+    sizeReport: (key, isWidthDrawn, blockId) => {
       next.heights.drawn(key)
-      return (size, measureCx) => host.drawn.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify()
+      return (size, measureCx) =>
+        host.drawn.heights.measure(key, size, zoom, isWidthDrawn, blockId) && measureCx.notify()
     },
     now,
     newRows: newRowsOf(ui),
