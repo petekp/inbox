@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from 'bun:test'
 
 import { emptySession } from '../../core/view/session-files'
 import {
+  AT_SHELL,
   HERE,
   LEAD,
   SAME_ID,
@@ -107,35 +108,26 @@ test('a reply stays open when its session moves under a folded coordinator, whos
   expect(panel.panel.input?.state).toBe(field)
 })
 
-test('a blocked helper has one row, above the folded cards, that opens the page of its starter, and none once its own session was read', async () => {
-  const withHelper = (a: Agent, ref: string) => {
-    const envelope = JSON.parse(fileOf(a, now()))
-    const { overview } = envelope.session.ledger
-    const blocked = overview.children.find((c: { delegateState: string }) => c.delegateState === 'blocked')
-    overview.children = [{ ...blocked, ref }]
-    return JSON.stringify(envelope)
-  }
-  const withNoAsks = (a: Agent) => JSON.stringify({ ...JSON.parse(fileOf(a, now())), session: emptySession() })
+test('a helper has a row above the folded cards while its terminal is blocked, with no file read, and none once it ended or is back at its shell', async () => {
   const panel = await openedOn(LEAD)
-  const helperRows = () => {
+  const row = `open scoped-helper ${WORKER.address}`
+  const idsWhile = (status: string, program = terminalOf(WORKER).program, state = 'live') => {
+    const worker = { ...terminalOf(WORKER, program), status, state }
+    setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), worker])
     panel.paint()
     later(60_000)
-    return allOf(panel.paint()).flatMap(n => (n.id?.startsWith('open scoped-helper') ? [n.id] : []))
+    return allOf(panel.paint()).map(n => n.id)
   }
-  for (const a of [SAME_ID, HERE, WORKER]) sessionFiles.set(pathOf(a), withNoAsks(a))
-  sessionFiles.set(pathOf(LEAD), withHelper(LEAD, 'herdr:elsewhere'))
-  await reread(panel)
   toAll(panel)
   panel.click(headerOf(panel, LEAD))
-  const helperRow = `open scoped-helper ${keyOf(LEAD)} herdr:elsewhere`
-  expect(helperRows()).toEqual([helperRow])
-  const ids = allOf(panel.paint()).map(n => n.id)
-  expect(ids.indexOf(helperRow)).toBeLessThan(ids.indexOf(`press card ${keyOf(LEAD)}`))
-  panel.click(found(panel.paint(), helperRow))
+  expect(idsWhile('working')).not.toContain(row)
+  const ids = idsWhile('blocked')
+  expect(ids).toContain(row)
+  expect(ids.indexOf(row)).toBeLessThan(ids.indexOf(`press card ${keyOf(LEAD)}`))
+  expect(idsWhile('blocked', AT_SHELL)).not.toContain(row)
+  expect(idsWhile('blocked', undefined, 'exited')).not.toContain(row)
+  idsWhile('blocked')
+  panel.click(found(panel.paint(), row))
   panel.paint()
-  expect(panel.panel.page.key).toBe(keyOf(LEAD))
-  toAll(panel)
-  sessionFiles.set(pathOf(LEAD), withHelper(LEAD, 'herdr:t7'))
-  await reread(panel)
-  expect(helperRows()).toEqual([])
+  expect(panel.panel.page.key).toBe(keyOf(WORKER))
 })

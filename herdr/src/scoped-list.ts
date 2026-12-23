@@ -333,7 +333,7 @@ export class ScopedList {
   /** What the rows of `scope` are built from now. */
   inputsFor(sessions: Sessions, scope: Scope): RowInputs {
     const { provider } = this.host
-    const { summaries, degraded, unread, tree, followedKey } = sessions
+    const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
     const entries = new Map<SessionKey, RowSession>()
     for (const { sessionKey } of summaries) {
       const entry = provider.entryOf(sessionKey)
@@ -352,7 +352,7 @@ export class ScopedList {
     } = this
     return {
       scope,
-      listed: { summaries, degraded, unread },
+      listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
       followedKey,

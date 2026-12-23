@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk, type SummaryDelegate } from '../core/domain/session-tree'
 import type { DegradedSource } from '../core/view/degraded'
 import { sessionSentence, sessionsPage, type SessionsPage } from '../core/view/scoped-cards'
-import { buildScopedView } from '../core/view/scoped-view'
+import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
 
 const keyOf = (id: string) => sessionKeyOf('local', 'host-a', id)
 
@@ -63,6 +63,14 @@ const NOTHING_KEPT: Kept = { folds: new Map(), order: [] }
 
 const helper = (name: string, status: SummaryDelegate['status']) => ({ name, status, summary: null, ref: name })
 
+const terminal = (ref: string, id: string | null, isBlocked: boolean): LiveTerminal => ({
+  address: `${ref} ${id}`,
+  host: 'host-a',
+  ref,
+  sessionKey: id === null ? null : keyOf(id),
+  isBlocked,
+})
+
 const damaged = (id: string): DegradedSource => ({
   provider: 'local',
   host: 'host-a',
@@ -72,7 +80,7 @@ const damaged = (id: string): DegradedSource => ({
   affectedSessionKeys: [keyOf(id)],
 })
 
-type Reading = { unread?: string[]; damaged?: string; replyingTo?: string }
+type Reading = { unread?: string[]; damaged?: string; replyingTo?: string; terminals?: LiveTerminal[] }
 const pageOf = (summaries: SessionSummary[], kept: Kept = NOTHING_KEPT, o: Reading = {}) =>
   sessionsPage(
     buildScopedView({
@@ -80,6 +88,7 @@ const pageOf = (summaries: SessionSummary[], kept: Kept = NOTHING_KEPT, o: Readi
       scope: { kind: 'all' },
       unreadSessionKeys: (o.unread ?? []).map(keyOf),
       degradedSources: o.damaged === undefined ? [] : [damaged(o.damaged)],
+      terminals: o.terminals,
     }),
     kept.folds,
     kept.order,
@@ -214,56 +223,65 @@ describe('scoped-cards', () => {
     expect(rowsIn(page, 'Harbor')).toEqual([])
   })
 
-  test('puts a blocked helper above every card and fills its card, unless its own session was read', () => {
-    const delegates = [
-      helper('Rope', 'blocked'),
-      helper('Paint', 'blocked'),
-      helper('Nets', 'working'),
-      helper('Oars', 'finished'),
-    ]
-    const page = pageOf([
-      session('Harbor', null),
-      session('Docks', 'Harbor', { delegates }),
-      session('Rope shed', 'Docks', { helperRef: 'Rope', asks: [ask('allow', 10, 'permission')] }),
-      session('Paint shed', 'Docks', { helperRef: 'Paint', state: 'unreachable' }),
-      session('Sails', null, { hasCoordinatorLabel: true, delegates: [helper('Cloth', 'blocked')] }),
-    ])
+  test('puts a helper whose terminal is blocked above every card, whatever its session or its starter says', () => {
+    const page = pageOf(
+      [
+        session('Harbor', null),
+        session('Docks', 'Harbor', { delegates: ['Rope', 'Paint', 'Nets'].map(n => helper(n, 'blocked')) }),
+        session('Rope shed', 'Docks', { asks: [ask('allow', 10, 'permission')] }),
+        session('Paint shed', 'Docks', { asks: [ask('paint', 10)] }),
+        session('Net loft', 'Docks'),
+        session('Oars', 'Harbor', { hasCoordinatorLabel: true }),
+        session('Closed', 'Harbor', {
+          state: 'ended',
+          asks: [ask('left', 10)],
+          delegates: [helper('Glue', 'blocked')],
+        }),
+        session('Sails', null, {
+          hasCoordinatorLabel: true,
+          delegates: [helper('Cloth', 'blocked'), helper('Thread', 'working'), helper('Pins', 'finished')],
+        }),
+      ],
+      NOTHING_KEPT,
+      {
+        terminals: [
+          terminal('Rope', 'Rope shed', true),
+          terminal('Paint', 'Paint shed', true),
+          terminal('Nets', 'Net loft', false),
+          terminal('t9', 'Oars', true),
+          terminal('Thread', null, true),
+          terminal('Pins', null, true),
+        ],
+      },
+    )
 
     expect(page.blockedHelpers.map(h => [h.name, h.startedBy, h.opens])).toEqual([
+      ['Oars', 'Harbor · host-a', keyOf('Oars')],
       ['Paint', 'Docks · host-a', keyOf('Paint shed')],
+      ['Thread', 'Sails · host-a', keyOf('Sails')],
       ['Cloth', 'Sails · host-a', keyOf('Sails')],
     ])
-    expect(cardIn(page, 'Sails').isClear).toBe(false)
+    expect(page.cards.filter(c => c.isClear).map(c => c.name)).toEqual(['Harbor'])
     expect(cardIn(page, 'Sails').counts).toEqual({ questions: 0, tasks: 0 })
   })
 
-  test('takes the word of a helper that was read over what its starter last said, and fills the nearest card only', () => {
-    const docks = session('Docks', null, { hasCoordinatorLabel: true, delegates: [helper('Rope', 'blocked')] })
-    const pageWith = (changes: Partial<SessionSummary>, ...more: SessionSummary[]) => {
-      const page = pageOf([docks, session('Rope shed', 'Docks', { helperRef: 'Rope', ...changes }), ...more])
-      return { rows: page.blockedHelpers.map(h => h.opens), clear: page.cards.map(c => [c.name, c.isClear]) }
-    }
-    const isCoordinator = { hasCoordinatorLabel: true as const }
+  test("asks each terminal of a helper's name, and the starter only when its machine lists none", () => {
+    const rowsWith = (...terminals: LiveTerminal[]) =>
+      pageOf(
+        [
+          session('Docks', null, { delegates: [helper('Rope', 'blocked')] }),
+          session('Rope shed', 'Docks'),
+          session('Rope loft', 'Docks'),
+        ],
+        NOTHING_KEPT,
+        { terminals },
+      ).blockedHelpers.map(h => h.opens)
 
-    expect(pageWith({})).toEqual({ rows: [], clear: [['Docks', true]] })
-    expect(pageWith({ ...isCoordinator, asks: [ask('rope', 10)] })).toEqual({
-      rows: [],
-      clear: [
-        ['Docks', true],
-        ['Rope shed', false],
-      ],
-    })
-    expect(pageWith({ ...isCoordinator, state: 'unreachable' })).toEqual({
-      rows: [keyOf('Rope shed')],
-      clear: [
-        ['Docks', true],
-        ['Rope shed', false],
-      ],
-    })
-    expect(pageWith({ host: 'host-b' })).toEqual({ rows: [keyOf('Docks')], clear: [['Docks', false]] })
-    expect(pageWith({}, session('Rope loft', 'Docks', { helperRef: 'Rope', asks: [ask('loft', 10)] })).rows).toEqual([
-      keyOf('Docks'),
+    expect(rowsWith(terminal('Rope', 'Rope shed', false), terminal('Rope', 'Rope loft', true))).toEqual([
+      keyOf('Rope loft'),
     ])
+    expect(rowsWith(terminal('Rope', 'Rope shed', false))).toEqual([])
+    expect(rowsWith({ ...terminal('Rope', null, false), host: 'host-b' })).toEqual([keyOf('Docks')])
   })
 
   test('notes an unreachable session, or one that cannot be read, on its own card only', () => {

@@ -24,10 +24,11 @@ import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
+import type { LiveTerminal } from '../../core/view/scoped-view'
 import type { ShownPress } from '../../core/view/shown-press'
 import { isUnread, keepRead, type ReadHooks } from './entry-reads'
-import { delegateRef } from '../../core/domain/children'
 import { appHomeOf, hostOf, machineOf } from './machine'
+import { liveTerminalOf } from './terminal-records'
 import type { NoTarget, PressTarget, SendOptions, Sent } from './press-queue'
 import { readTarget, type PressQueue } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, type Held, type ReadContext, type ReadLease } from './reads'
@@ -58,8 +59,6 @@ export type CachedSession = {
   role: SessionRole | null
   explicitParentKey: SessionKey | null
   nativeParentKey: SessionKey | null
-  /** What the Status of the session that started this one calls it, from `delegateRef`. */
-  helperRef: string
   ended: boolean
   place: Place
   queue: PressQueue
@@ -122,6 +121,7 @@ function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTar
  */
 export class HerdrProvider {
   private readonly sessions = new Map<SessionKey, CachedSession>()
+  private terminals: readonly LiveTerminal[] = []
   private readonly homes: SessionHomes
   private readonly reads = new ReadGate()
   private refreshing: { done: Promise<boolean>; since: number } | null = null
@@ -138,6 +138,7 @@ export class HerdrProvider {
     now: number,
     followed: string | null = null,
   ): SessionKey[] {
+    this.terminals = rawTerminals.map(liveTerminalOf)
     const labeled = oneTerminalPerSession(
       rawTerminals.filter(t => {
         const sid = t.labels?.[SESSION_LABEL]
@@ -212,7 +213,6 @@ export class HerdrProvider {
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
-      const helperRef = delegateRef(t.name || t.address.slice(t.address.indexOf('/') + 1))
       const ended = t.program?.shell === true
       const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
       const { homeKey, place, queue } = this.homes.of(sessionKey, machine, appHome)
@@ -227,7 +227,6 @@ export class HerdrProvider {
           prev.role !== role ||
           prev.explicitParentKey !== explicitParentKey ||
           prev.nativeParentKey !== nativeParentKey ||
-          prev.helperRef !== helperRef ||
           prev.ended !== ended ||
           prev.place !== place
         prev.terminal = t.address
@@ -237,7 +236,6 @@ export class HerdrProvider {
         prev.role = role
         prev.explicitParentKey = explicitParentKey
         prev.nativeParentKey = nativeParentKey
-        prev.helperRef = helperRef
         prev.ended = ended
         prev.place = place
         prev.queue = queue
@@ -246,8 +244,7 @@ export class HerdrProvider {
           if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
-        const identity = { sessionKey, sessionId, machine, name, agent, role }
-        const facts = { ...identity, explicitParentKey, nativeParentKey, helperRef, ended }
+        const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
         const unread = { ...facts, readable: null, view: null, viewEndsAt: null, shown: null }
         this.sessions.set(sessionKey, {
           ...unread,
@@ -350,7 +347,12 @@ export class HerdrProvider {
    * `unread`: the sessions no read has reached yet. One on a machine found unreachable is in `degraded` instead, and so
    * is a live one whose file this build cannot read.
    */
-  list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[]; unread: SessionKey[] } {
+  list(_now: number): {
+    summaries: SessionSummary[]
+    degraded: DegradedSource[]
+    unread: SessionKey[]
+    terminals: readonly LiveTerminal[]
+  } {
     const summaries: SessionSummary[] = []
     const unread: SessionKey[] = []
     const degradedBySource = new Map<string, DegradedSource>()
@@ -375,7 +377,7 @@ export class HerdrProvider {
       else if (unreadable !== null && !entry.ended) addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey)
     }
 
-    return { summaries, degraded: [...degradedBySource.values()], unread }
+    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals }
   }
 
   entryOf(key: SessionKey): CachedSession | undefined {

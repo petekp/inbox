@@ -35,6 +35,7 @@ export const scopedViewOf = (sessions: Omit<Sessions, 'isUnreadable'>, scope: Sc
       scope,
       degradedSources: sessions.degraded,
       unreadSessionKeys: sessions.unread,
+      terminals: sessions.terminals,
       mode: 'desktop',
       focusedSessionKey: sessions.followedKey,
     },

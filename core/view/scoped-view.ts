@@ -83,9 +83,19 @@ export type ScopedStatusNode = {
   isUnread: boolean
   delegates: readonly SummaryDelegate[]
   hasCoordinatorLabel?: true
-  helperRef?: string
   asks: readonly ScopedAskRow[]
   children: ScopedStatusNode[]
+}
+
+/** A terminal as Herdr lists it now. It needs no saved session file, and says more than a client can publish. */
+export type LiveTerminal = {
+  address: string
+  host: string
+  /** What the Status of the session that started it calls it, from `delegateRef`. */
+  ref: string
+  sessionKey: SessionKey | null
+  /** Its agent waits on the person. */
+  isBlocked: boolean
 }
 
 export type ScopeChip = {
@@ -105,6 +115,8 @@ export type ScopedView = {
   degradedSources: ScopedDegradedSource[]
   /** Sessions in the scope that the look knows of but has not read yet. */
   unreadSessions: number
+  /** Every terminal Herdr lists, whatever the scope. Empty from a host that has no such list. */
+  terminals: readonly LiveTerminal[]
   counts: {
     asks: number
     findings: number
@@ -153,6 +165,7 @@ export function buildScopedView(
     scope: Scope
     degradedSources?: readonly DegradedSource[]
     unreadSessionKeys?: readonly SessionKey[]
+    terminals?: readonly LiveTerminal[]
     mode?: 'desktop' | 'mobile'
     focusedSessionKey?: SessionKey | null
   },
@@ -286,7 +299,6 @@ export function buildScopedView(
     isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
     hasCoordinatorLabel: node.summary.hasCoordinatorLabel,
-    helperRef: node.summary.helperRef,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
     children: node.children
       .filter(c => hasLiveSession(c) || c.summary.counts.needsYou > 0)
@@ -395,6 +407,7 @@ export function buildScopedView(
     canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
     unreadSessions,
+    terminals: input.terminals ?? [],
     counts: {
       asks: asks.length,
       findings: findings.length,

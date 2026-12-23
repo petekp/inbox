@@ -33,7 +33,6 @@ type SummaryInput = {
   role?: SessionRole
   explicitParentKey?: SessionKey | null
   nativeParentKey?: SessionKey | null
-  helperRef?: string
   state?: SessionState
   writtenAt: number
   pid?: number | null
@@ -281,7 +280,6 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     prs,
     delegates,
     ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),
-    ...(input.helperRef === undefined ? {} : { helperRef: input.helperRef }),
     unreachableSince: input.unreachableSince ?? null,
     unreachableWhy: input.unreachableWhy ?? null,
     capabilities: {

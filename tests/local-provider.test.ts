@@ -205,7 +205,6 @@ describe('local-provider', () => {
     const olderWithAsk = {
       ...sampleSummary('coord', 101, 1000),
       hasCoordinatorLabel: true as const,
-      helperRef: 'herdr:old',
       sessionKey: 'local:host-a:coord',
       asks: [
         {
@@ -229,7 +228,6 @@ describe('local-provider', () => {
     const newerAnswered: SessionSummary = {
       ...olderWithAsk,
       hasCoordinatorLabel: undefined,
-      helperRef: undefined,
       provider: 'herdr',
       sessionKey: 'herdr:host-a:coord',
       writtenAt: 3000,
@@ -244,8 +242,10 @@ describe('local-provider', () => {
     }
     const newerUnreachableChild: SessionSummary = {
       ...childPointingToLosingKey,
-      ...{ sessionKey: 'herdr:host-a:child', state: 'unreachable', writtenAt: 4000 },
-      ...{ hasCoordinatorLabel: true, helperRef: 'herdr:child' },
+      sessionKey: 'herdr:host-a:child',
+      state: 'unreachable',
+      writtenAt: 4000,
+      hasCoordinatorLabel: true,
     }
     let focusedHostKey = ''
     const fed = federateProviders([
@@ -270,8 +270,7 @@ describe('local-provider', () => {
     const mergedCoord = listed.summaries.find(s => s.sessionId === 'coord')
     const remappedChild = listed.summaries.find(s => s.sessionId === 'child')
     expect(mergedCoord?.asks).toEqual([])
-    expect([mergedCoord?.hasCoordinatorLabel, mergedCoord?.helperRef]).toEqual([undefined, undefined])
-    expect([remappedChild?.hasCoordinatorLabel, remappedChild?.helperRef]).toEqual([true, 'herdr:child'])
+    expect([mergedCoord, remappedChild].map(s => s?.hasCoordinatorLabel)).toEqual([undefined, true])
     expect(remappedChild?.explicitParentKey).toBe('herdr:host-a:coord')
     expect(await fed.focus?.('herdr:host-a:coord')).toBe(true)
     expect(focusedHostKey).toBe('local:host-a:coord')

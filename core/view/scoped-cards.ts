@@ -1,6 +1,7 @@
 import {
   partitionStatusNodes,
   scopedRowOrigin,
+  type LiveTerminal,
   type ScopedAskRow,
   type ScopedStatusNode,
   type ScopedView,
@@ -110,41 +111,43 @@ export function sessionSentence({ head, goal }: Pick<ScopedStatusNode, 'head' | 
   return head?.description || head?.title || goal || null
 }
 
-/** A blocked helper, and the session whose card it keeps from reading clear. */
-type HelperWait = { helper: BlockedHelper; holder: SessionKey }
+const isOpenDialog = ({ ask }: ScopedAskRow): boolean => ask.kind === 'permission' || ask.kind === 'dialog'
 
 /**
- * The session of `node`'s helper, which runs under `node` on the same machine. Null when All lists none, and when
- * several have the helper's name, since any of them could be the one that waits.
+ * The helpers of `node` that wait on the person, without one whose session already lists its open dialog. A helper's
+ * terminal says live whether it waits. What the Status of `node` says can be older, so it counts only for a helper with
+ * no terminal in the list.
  */
-function sessionOfHelper(node: ScopedStatusNode, { ref }: SummaryDelegate): ScopedStatusNode | null {
-  const named = node.children.filter(
-    c => ref !== undefined && c.helperRef === ref && c.host === node.host && c.state !== 'ended',
-  )
-  return named.length === 1 ? (named[0] ?? null) : null
-}
-
-/**
- * The helpers that `node`'s Status says are blocked. A Status can be older than the helper's own session, so once that
- * session is read, it alone says what it waits for.
- */
-function helperWaitsOf(node: ScopedStatusNode, isRead: (n: ScopedStatusNode) => boolean): HelperWait[] {
-  if (node.state === 'ended') return []
+function blockedHelpersOf(
+  node: ScopedStatusNode,
+  terminals: readonly LiveTerminal[],
+  nodes: ReadonlyMap<SessionKey, ScopedStatusNode>,
+): BlockedHelper[] {
   const startedBy = [sessionDisplayName(node.sessionName), scopedRowOrigin(node.host, null)].filter(Boolean).join(' · ')
-
-  return node.delegates.flatMap((delegate): HelperWait[] => {
-    const own = sessionOfHelper(node, delegate)
-    if (delegate.status !== 'blocked' || (own !== null && isRead(own))) return []
-    const helper = {
-      id: `scoped-helper ${node.sessionKey} ${delegate.ref ?? delegate.name}`,
-      name: delegate.name,
-      mark: delegateMark(delegate),
-      startedBy,
-      summary: delegate.summary,
-      opens: own?.sessionKey ?? node.sessionKey,
-    }
-    return [{ helper, holder: own !== null && isCoordinator(own) ? own.sessionKey : node.sessionKey }]
+  const running = node.delegates.filter(d => d.status !== 'finished')
+  const isOf = (t: LiveTerminal, d: SummaryDelegate) => t.host === node.host && t.ref === d.ref
+  const rowOf = (id: string, name: string, summary: string | null, opens: SessionKey): BlockedHelper => ({
+    id: `scoped-helper ${id}`,
+    name,
+    mark: delegateMark({ status: 'blocked' }),
+    startedBy,
+    summary,
+    opens,
   })
+
+  const live = terminals.flatMap((t): BlockedHelper[] => {
+    const own = t.sessionKey === null ? undefined : nodes.get(t.sessionKey)
+    const delegate = running.find(d => isOf(t, d))
+    const child = node.children.find(c => c === own)
+    const name = delegate?.name ?? (child && sessionDisplayName(child.sessionName))
+    if (!t.isBlocked || name === undefined || own?.asks.some(isOpenDialog)) return []
+    return [rowOf(t.address, name, delegate?.summary ?? null, own?.sessionKey ?? node.sessionKey)]
+  })
+  const unlisted = running.filter(d => d.status === 'blocked' && !terminals.some(t => isOf(t, d)))
+  return [
+    ...live,
+    ...unlisted.map(d => rowOf(`${node.sessionKey} ${d.ref ?? d.name}`, d.name, d.summary, node.sessionKey)),
+  ]
 }
 
 function originOf({ host, orphanedUnder }: ScopedStatusNode): string | null {
@@ -182,10 +185,10 @@ export function sessionsPage(
     const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
     return [...items].sort((a, b) => placeOf(a) - placeOf(b))
   }
-  const helperWaits = view.status.nodes
-    .flatMap(everyUnder)
-    .flatMap(n => helperWaitsOf(n, own => unreadNoteOf([own], unreadable) === null))
-  const holders = new Set(helperWaits.map(w => w.holder))
+  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
+  const live = [...nodes.values()].filter(n => n.state !== 'ended')
+  const waits = new Map(live.flatMap(n => blockedHelpersOf(n, view.terminals, nodes)).map(h => [h.id, h]))
+  const holders = new Set([...waits.values()].map(h => h.opens))
   const isWaiting = (nodes: readonly ScopedStatusNode[]) =>
     nodes.some(n => n.asks.length > 0 || holders.has(n.sessionKey))
   /** Sessions with something waiting on them or under them first, then by name. */
@@ -237,10 +240,7 @@ export function sessionsPage(
   const sessions = ordered(active).map(n => lineOf(n, everyUnder(n)))
   const isKept = isEveryRead || order.length > 0
   const shownIn = (l: SessionLine, isOpen: boolean) => [l.sessionKey, ...(isOpen ? l.asks.map(scopedAskId) : [])]
-  const blockedHelpers = inShownOrder(
-    helperWaits.map(w => w.helper),
-    h => h.id,
-  )
+  const blockedHelpers = inShownOrder([...waits.values()], h => h.id)
   const shown = [
     ...blockedHelpers.map(h => h.id),
     ...cards.flatMap(c => shownIn(c, c.isOpen)),

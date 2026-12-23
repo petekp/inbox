@@ -97,7 +97,7 @@ const SESSION: Rules<RowSession> = {
 
 const INPUTS: Rules<RowInputs> = {
   scope: byText,
-  listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items }),
+  listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
   sessions: mapOf(fieldsOf(SESSION)),

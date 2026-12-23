@@ -69,7 +69,7 @@ export type SummaryDelegate = {
   name: string
   status: 'working' | 'blocked' | 'finished'
   summary: string | null
-  /** The helper's id in its session's Status, which the `helperRef` of the helper's own session equals. */
+  /** The helper's id in its session's Status, which the `ref` of its `LiveTerminal` equals. */
   ref?: string
 }
 
@@ -108,8 +108,6 @@ export type SessionSummary = {
   delegates: readonly SummaryDelegate[]
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */
   hasCoordinatorLabel?: true
-  /** What the Status of the session that started this one calls it, in `ref`. */
-  helperRef?: string
   unreachableSince: number | null
   unreachableWhy: string | null
   capabilities: { canFocus: boolean; remoteActions: readonly string[] }

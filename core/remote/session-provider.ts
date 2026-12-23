@@ -86,7 +86,6 @@ function mergeSummary(prev: SessionSummary, next: SessionSummary): { summary: Se
       nativeParentKey: winner.nativeParentKey ?? fallback.nativeParentKey,
       role: winner.role !== 'standalone' ? winner.role : fallback.role,
       hasCoordinatorLabel: newer.hasCoordinatorLabel,
-      helperRef: newer.helperRef,
       project: winner.project ?? fallback.project,
       goal: winner.goal ?? fallback.goal,
       head: winner.head ?? fallback.head,

@@ -286,6 +286,7 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
   summaries: summaries => summaries.slice(1),
   degraded: degraded => [...degraded, ...degraded, { machine: 'm', reason: 'unreachable' }] as typeof degraded,
   unread: unread => [...unread, ...unread, WORKER] as typeof unread,
+  terminals: terminals => terminals.map(t => ({ ...t, isBlocked: true })),
 }
 
 const SESSION_CHANGES: Changes<Omit<RowSession, 'queue'>> = {
