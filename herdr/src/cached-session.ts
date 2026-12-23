@@ -1,6 +1,7 @@
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownPress } from '../../core/view/shown-press'
+import { CutTries } from './own-step'
 import type { Place } from './place'
 import type { PressQueue } from './press-queue'
 import { emptySummary, summarize, type Read } from './provider-summary'
@@ -39,6 +40,8 @@ export interface CachedSession extends Listed {}
  */
 export class CachedSession {
   heard = NOTHING_HEARD
+  /** When the pane may hear of the session again after Herdr cut it off, by the `revision` of `stored` it heard of. */
+  readonly tries = new CutTries<number>()
   summary: SessionSummary
   /** The `revision` of `stored` that `summary` is of. */
   summarized = 0

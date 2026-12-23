@@ -2,6 +2,7 @@ import type { SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { unreadableOf } from '../../core/remote/unreadable'
 import type { CachedSession } from './cached-session'
 import { isHeldNotTakingPresses } from './draw-press-reading'
+import { ownStep } from './own-step'
 import type { ReadClock } from './place'
 import { summarize } from './provider-summary'
 
@@ -34,7 +35,8 @@ export function isUnread(entry: CachedSession): boolean {
 
 /**
  * Tells this pane what changed in the stored session since it last heard, whichever pane's read changed it, then ends
- * the pane's presses the last read answers.
+ * the pane's presses the last read answers. The page on show and the summary each get a step of their own. A change
+ * counts as heard once its step ended, so the next read tells the pane again of one Herdr cut off.
  */
 export async function hearStored(
   entry: CachedSession,
@@ -43,15 +45,26 @@ export async function hearStored(
   isNewest = () => true,
 ): Promise<void> {
   const { stored, queue, sessionKey, summary, heard } = entry
-  const presses = pressesOf(entry)
-  const now = Date.now()
-  const { heldChanges } = stored
-  const { read, unreachable } = stored.held
-  entry.heard = { ...heard, heldChanges, isUnreachable: unreachable !== null }
-  if (heard.heldChanges !== heldChanges) {
-    queue.copies.took(read)
-    hooks.held?.(sessionKey)
+  const { revision } = stored
+  const isAnyWorkLeft = heard.heldChanges !== stored.heldChanges || entry.summarized !== revision
+  if (isAnyWorkLeft && !entry.tries.isDue(revision, Date.now())) return
+  const inStep = async (work: () => void): Promise<boolean> => {
+    const step = await ownStep(work, clock)
+    if (step === null) entry.tries.cutOff(revision, Date.now())
+    return step !== null && isNewest()
   }
+  const presses = pressesOf(entry)
+  if (heard.heldChanges !== stored.heldChanges) {
+    const { heldChanges } = stored
+    const isTold = await inStep(() => {
+      queue.copies.took(stored.held.read)
+      hooks.held?.(sessionKey)
+    })
+    if (!isTold) return
+    entry.heard = { ...entry.heard, heldChanges }
+  }
+  const { read, unreachable } = stored.held
+  entry.heard = { ...entry.heard, isUnreachable: unreachable !== null }
   const { view } = stored
   const isAnswered = read?.is === 'read' && view !== null && unreachable === null
   if (isAnswered && heard.isUnreachable) queue.restartWaits()
@@ -60,8 +73,14 @@ export async function hearStored(
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
     if (!isNewest()) return
   }
-  if (entry.summarized !== stored.revision || isSettling) summarize(entry, now)
-  if (isSettling) hooks.settled?.(sessionKey)
+  if (entry.summarized !== stored.revision || isSettling) {
+    const isSummarized = await inStep(() => {
+      summarize(entry, Date.now())
+      if (isSettling) hooks.settled?.(sessionKey)
+    })
+    if (!isSummarized) return
+  }
+  entry.tries.finished()
   const marks = marksOf(entry)
   const isChanged = marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary)
   entry.heard = { ...entry.heard, marks }

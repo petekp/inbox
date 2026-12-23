@@ -4,6 +4,7 @@ import { NO_HOLDS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK } from './controller'
+import { CutTries } from './own-step'
 import type { PlaceRead } from './place'
 import type { Read, SummaryFacts } from './provider-summary'
 import { heldAfter, type Held, type Unreachable } from './reads'
@@ -29,6 +30,8 @@ export class StoredSession {
   /** The last summary made of `view`, and what it was made from. */
   summary: { view: SessionView; unreachable: Unreachable | null; facts: SummaryFacts; summary: SessionSummary } | null =
     null
+  /** When the file may be read again after Herdr cut off the work on it. The file is named as `fileNameOf` names it. */
+  readonly tries = new CutTries<string | null>()
   private started = 0
   private newest = 0
 
@@ -46,11 +49,19 @@ export class StoredSession {
     this.take(got, now)
   }
 
+  /** Whether `take` builds the view for `got`. */
+  buildsView(got: PlaceRead, now: number): boolean {
+    return got.is === 'read' || (this.readable !== null && this.isViewOver(now))
+  }
+
+  private isViewOver(now: number): boolean {
+    return this.viewEndsAt !== null && this.viewEndsAt <= now
+  }
+
   /** Changes nothing until the view is built, since Herdr can stop a build that takes too long. */
   take(got: PlaceRead, now: number): void {
     const next = heldAfter(this.held, got, this.machine, now)
-    const isViewOver = this.viewEndsAt !== null && this.viewEndsAt <= now
-    if (next === null && !isViewOver) return
+    if (next === null && !this.isViewOver(now)) return
     const read = next?.read ?? this.readable
     const built = read?.is === 'read' ? this.built(read, now) : read?.is === 'missing' ? NO_VIEW : {}
     Object.assign(this, built)

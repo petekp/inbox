@@ -25,8 +25,8 @@ export class HostTasks {
 
   private schedule(ms: number, fire: () => void): Due {
     const due = { at: this.now + ms, fire, isCancelled: false }
-    if (!this.isClockStopped) this.due.push(due)
-    else if (ms === 0) setTimeout(() => due.isCancelled || fire(), 0)
+    if (ms === 0) setTimeout(() => due.isCancelled || fire(), 0)
+    else if (!this.isClockStopped) this.due.push(due)
     return due
   }
 
