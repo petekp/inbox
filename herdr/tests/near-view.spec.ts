@@ -42,7 +42,12 @@ function listOf() {
     const { blocks = LINES, y = 0, isFirst = false, isLastTry = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
     const items = blocks.map(block => {
       const draws = drawsOf.get(`${block.id} ${wrapsAt}`) ?? 0
-      return { block, above: 0, height: drawnBefore.has(block.id) ? TALL : undefined, isSettled: draws > DRAWS_TO_SETTLE }
+      return {
+        block,
+        above: 0,
+        height: drawnBefore.has(block.id) ? TALL : undefined,
+        isSettled: draws > DRAWS_TO_SETTLE,
+      }
     })
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, wrapsAt } as const
     const rest = tracks ?? moveRows(blocks, NO_TRACKS, NOW, true).tracks
