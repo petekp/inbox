@@ -26,7 +26,6 @@ import type { PanePages } from './pane-pages'
 import type { PaneWidth } from './pane-width'
 import type { Redraw } from './redraw'
 import type { RefusalNotice } from './refusal-notice'
-import { scopedViewOf } from './scope'
 import type { ScopedList } from './scoped-list'
 import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
 import type { SessionPage } from './session-page'
@@ -122,8 +121,8 @@ export function renderInboxView(
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
-  const scopedView = shownList && scopedViewOf(pages.sessions, shownList.scope)
-  const scoped = scopedView && list ? list.draw(scopedView, now, pages.sessions.followedKey) : null
+  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now) : null
+  const scopedView = scoped?.view ?? null
   const rows = scoped?.drawn ?? null
   next.pages = pages
   next.view = isInboxShown ? view : null
@@ -219,7 +218,7 @@ export function renderInboxView(
   const finish = (wakeAt: number | null, listPlace: ListPlace | null, blocks: readonly Block[]) => {
     host.drawn = next
     host.look.status = status
-    if (rows) list?.drew(rows)
+    if (scoped) list?.drew(scoped)
     host.turned(cx)
     if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null)
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)

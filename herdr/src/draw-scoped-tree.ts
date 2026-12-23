@@ -1,7 +1,6 @@
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
-import { shortAgo } from '../../core/view/rows'
 import { degradedNotices } from '../../core/view/degraded'
 import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -14,7 +13,8 @@ import type { Block, TreeStroke } from './blocks'
 import { button, emptyBlock } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
-import type { CachedSession } from './herdr-provider'
+import type { RowClock } from './row-clock'
+import type { RowSession } from './row-inputs'
 
 /** Whether `key` is the session whose own Group list `scope` is. */
 export const isRootOf = (scope: Scope, key: SessionKey): boolean => scope.kind === 'fleet' && scope.rootKey === key
@@ -26,8 +26,8 @@ const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
 type TreeAsks = {
   ui: ScopedRowUi
   actions: Map<string, ScopedActionTarget>
-  lookup: (k: SessionKey) => CachedSession | undefined
-  now: number
+  lookup: (k: SessionKey) => RowSession | undefined
+  clock: RowClock
   section?: readonly ScopedStatusNode[]
 }
 
@@ -124,7 +124,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
         isSelected: asks.ui.selectedKey === scopedAskId(askRow),
         actions: asks.actions,
         entry: asks.lookup(askRow.sessionKey),
-        age: askRow.ask.at > 0 ? shortAgo(Math.max(0, asks.now - askRow.ask.at)) : null,
+        age: asks.clock.ageOf(askRow.ask.at),
         context: null,
         depth,
         tree,

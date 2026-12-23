@@ -105,13 +105,13 @@ export const claimedPath = (path: string) => `${path}.withdrawn`
 
 /**
  * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
- * leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds the presses
+ * leave on their rows. `lines` is a new record each time one changes. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds the presses
  * out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
   outs: readonly Out[] = []
   shown: readonly ShownPress[] = []
-  lines: Record<string, RowLine> = {}
+  lines: Readonly<Record<string, RowLine>> = {}
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
@@ -145,6 +145,12 @@ export class PressQueue {
     if (!isSame) this.shown = shown
   }
 
+  private setLine(rowId: string, line: RowLine | null): void {
+    const { [rowId]: was, ...others } = this.lines
+    if (line !== null) this.lines = { ...others, [rowId]: line }
+    else if (was !== undefined) this.lines = others
+  }
+
   /**
    * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
    * what the look runs itself, writes the press file and wakes the host. While its host is not taking presses, the press
@@ -157,7 +163,7 @@ export class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
-      this.lines[rowId] = notSentLine(reason)
+      this.setLine(rowId, notSentLine(reason))
       this.pushEnded([{ sender, uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
       return { is: 'refused' }
     }
@@ -198,7 +204,7 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
-    delete this.lines[rowId]
+    this.setLine(rowId, null)
 
     return {
       is: 'sent',
@@ -264,7 +270,7 @@ export class PressQueue {
   private end(out: Out, line: RowLine): boolean {
     if (!this.outs.includes(out)) return false
     this.keep(this.outs.filter(o => o !== out))
-    if (!this.outs.some(o => o.rowId === out.rowId)) this.lines[out.rowId] = line
+    if (!this.outs.some(o => o.rowId === out.rowId)) this.setLine(out.rowId, line)
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
@@ -283,7 +289,7 @@ export class PressQueue {
   fade(): void {
     const now = this.io.now()
     for (const [rowId, line] of Object.entries(this.lines))
-      if ((this.fadesAtOf.get(line) ?? Infinity) <= now) delete this.lines[rowId]
+      if ((this.fadesAtOf.get(line) ?? Infinity) <= now) this.setLine(rowId, null)
     const shown = new Set(Object.values(this.lines))
     for (const line of this.fadesAtOf.keys()) if (!shown.has(line)) this.fadesAtOf.delete(line)
   }
@@ -388,7 +394,7 @@ export class PressQueue {
       const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
       const remaining = this.outs.filter(o => !checked.has(o) || keptIds.has(o.pressId))
       const remainingRows = new Set(remaining.map(o => o.rowId))
-      for (const out of checked) if (!remainingRows.has(out.rowId)) delete this.lines[out.rowId]
+      for (const out of checked) if (!remainingRows.has(out.rowId)) this.setLine(out.rowId, null)
       const remainingIds = new Set(remaining.map(o => o.pressId))
       for (const out of remaining) {
         if (out.behind === null || remainingIds.has(out.behind)) continue

@@ -9,6 +9,7 @@ import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
+import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
@@ -298,7 +299,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
     },
     tab: 'needsYou',
     selectedKey: null,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
 
@@ -329,7 +330,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     },
     tab: 'overview',
     selectedKey: null,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(emptyStatusDraw.blocks).toHaveLength(1)

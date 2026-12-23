@@ -7,8 +7,10 @@ import { isSelectableRow } from './blocks'
 import { drawAllScreen } from './draw-all'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { scopedFoldsIn } from './fold-all'
-import type { HerdrProvider } from './herdr-provider'
-import { NO_RESUME, type DrawnResume, type ResumeAll } from './resume-all'
+import { NO_RESUME, resumeAfter, type DrawnResume } from './resume-all'
+import { RowClock } from './row-clock'
+import { ROW_INPUTS, type RowInputs } from './row-inputs'
+import { scopedViewOf } from './scope'
 
 /** What a finished draw of a list showed: its cursor, its open field, and what its presses and keys act on. */
 export type DrawnRows = {
@@ -31,68 +33,72 @@ export const NO_ROWS: DrawnRows = {
   resume: NO_RESUME,
 }
 
-type RowsToDraw = {
+/**
+ * The rows of a list, with what the list keeps of them once the draw has finished, and when to draw again. `read` is
+ * what they were built from, which a later draw compares, or null when they must be built again.
+ */
+export type RowsDraw = ScopedDrawResult & {
   view: ScopedView
-  now: number
-  followedKey: SessionKey | null
-  selectedKey: string | null
-  typing: string | null
-  collapsedRows: ReadonlySet<string>
-  expandedFolds: ReadonlySet<string>
-  pressErrors: ReadonlyMap<string, string>
-  localResults: ReadonlyMap<string, LocalResult>
-  drafts: ReadonlyMap<string, string>
-  provider: HerdrProvider
-  resumeAll: ResumeAll
-  last: DrawnRows
+  drawn: DrawnRows
+  wakeAt: number | null
+  read: { inputs: RowInputs; clock: RowClock } | null
 }
 
-/** The rows of a list, with what the list keeps of them once the draw has finished, and when to draw again. */
-export type RowsDraw = ScopedDrawResult & { drawn: DrawnRows; wakeAt: number | null }
+/** The rows for `inputs` at `now`: those of the last finished draw while all they were built from reads the same. */
+export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): RowsDraw {
+  const read = last?.read
+  const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now)
+
+  return last !== null && isSame ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now))
+}
 
 /**
- * The rows of `view` at `now`. The cursor of a row that closed since the last finished draw goes to the row after it.
- * It changes nothing, since Herdr can stop the draw.
+ * The rows of a list. The cursor of a row that closed since the last finished draw goes to the row after it. It changes
+ * nothing, since Herdr can stop the draw.
  */
-export function drawRows(o: RowsToDraw): RowsDraw {
-  const { view, now, followedKey, last, provider, resumeAll, pressErrors } = o
-  const lookup = (key: SessionKey) => provider.entryOf(key)
-  const localResults = new Map([...o.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS))
-  const render = (selectedKey: string | null) =>
-    drawAllScreen({
+function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
+  const { listed, tree, scope, sessions, followedKey, resumeAll, lastRowIds } = inputs
+  const view = scopedViewOf({ ...listed, tree, followedKey }, scope)
+  const lookup = (key: SessionKey) => sessions.get(key)
+  const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
+  const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
+  const render = (selectedKey: string | null) => {
+    const { collapsedRows, expandedFolds, pressErrors, typing, drafts } = inputs
+    return drawAllScreen({
       view,
       followedKey,
-      resumeAll: resumeAll.drawInput(lookup, pressErrors),
+      resumeAll,
       selectedKey,
-      collapsedRows: o.collapsedRows,
-      expandedFolds: o.expandedFolds,
+      collapsedRows,
+      expandedFolds,
       pressErrors,
       localResults,
-      typing: o.typing,
-      drafts: o.drafts,
-      now,
+      typing,
+      drafts,
+      clock,
       lookup,
     })
+  }
   const rowIdsOf = (result: ScopedDrawResult) => result.blocks.filter(isSelectableRow).map(b => b.id)
-  const first = render(o.selectedKey)
+  const first = render(inputs.selectedKey)
   const rowIds = rowIdsOf(first)
   const goneKey =
-    o.selectedKey !== null && !rowIds.includes(o.selectedKey) && last.rowIds.includes(o.selectedKey)
-      ? o.selectedKey
+    inputs.selectedKey !== null && !rowIds.includes(inputs.selectedKey) && lastRowIds.includes(inputs.selectedKey)
+      ? inputs.selectedKey
       : null
   const nextKey =
     goneKey === null
-      ? o.selectedKey
+      ? inputs.selectedKey
       : rowAfterClose(
-          last.rowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
+          lastRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
           goneKey,
         )
   const result = goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
-  const { resume, wakeAt } = resumeAll.after(offered, isResultShown, now)
+  const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const drawn = {
     selectedKey: result.selectedKey ?? nextKey,
-    typing: o.typing !== null && result.replyTargets.has(o.typing) ? o.typing : null,
+    typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: goneKey === null ? rowIds : rowIdsOf(result),
     foldIds: scopedFoldsIn(result.blocks),
     actions: result.actions,
@@ -100,5 +106,7 @@ export function drawRows(o: RowsToDraw): RowsDraw {
     resume,
   }
 
-  return { ...result, drawn, wakeAt }
+  const isCursorOnRow = inputs.selectedKey === null || rowIds.includes(inputs.selectedKey)
+
+  return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? { inputs, clock } : null }
 }

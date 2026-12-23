@@ -157,7 +157,7 @@ function contentEl(
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken)
 
   return highlight
-    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p)))
+    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p)))
     .when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, e => e.relative())
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
@@ -195,11 +195,15 @@ export const contentBoxId = (id: string, m: RowMotion | undefined): string => `f
 
 /**
  * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's, as
- * when it was left out and has no measured height. It is never under the height its lines rewrap to as they move (`ReflowHold`).
+ * when it was left out and has no measured height. `measured` is its `fitHeight`. It is never under the height its lines rewrap to as they move (`ReflowHold`).
  */
-function contentBoxHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undefined {
+function contentBoxHeight(
+  b: Block,
+  m: RowMotion | undefined,
+  measured: number | undefined,
+  p: Paint,
+): number | undefined {
   const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
-  const measured = fitHeight(b, m, p)
   const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
   const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
   const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest
@@ -293,7 +297,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     const m = p.motion.get(b.id)
     const height = heights[i]
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start)
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start)
   })
   p.reflow.settle(
     drawn.map((b, i) => {

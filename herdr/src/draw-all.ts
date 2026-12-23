@@ -1,6 +1,5 @@
 import { statusSyncText } from '../../core/domain/status-freshness'
-import { showsResumeResult } from '../../core/view/scoped-resume'
-import type { ResumeAllDraw } from './resume-all'
+import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { bannerOf } from '../../core/view/banners'
@@ -13,8 +12,9 @@ import type { Block } from './blocks'
 import { button } from './blocks'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
-import type { CachedSession } from './herdr-provider'
 import { notTakingPressesBanners } from './draw-press-reading'
+import type { RowClock } from './row-clock'
+import type { RowSession } from './row-inputs'
 
 export function drawAllScreen(o: {
   view: ScopedView
@@ -28,10 +28,10 @@ export function drawAllScreen(o: {
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
-  now: number
-  lookup: (key: SessionKey) => CachedSession | undefined
+  clock: RowClock
+  lookup: (key: SessionKey) => RowSession | undefined
 }): ScopedDrawResult {
-  const { view, selectedKey, expandedFolds, now, lookup } = o
+  const { view, selectedKey, expandedFolds, clock, lookup } = o
   const followedKey = o.followedKey ?? null
   const collapsedRows = o.collapsedRows ?? new Set<string>()
   const pressErrors = o.pressErrors ?? new Map<string, string>()
@@ -45,7 +45,7 @@ export function drawAllScreen(o: {
     const rootEntry = lookup(fleetRootKey)
     const rootRead = rootEntry?.readable ?? null
     const sync = rootEntry?.view?.statusPage.sync
-    const page = sync ? { sync, syncText: statusSyncText(sync, now) } : null
+    const page = sync ? { sync, syncText: clock.of(now => statusSyncText(sync, now)) } : null
     const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, page) : null
     if (ovFail) {
       const isStaleTime = page?.sync.is === 'stale' && page.sync.why === 'quiet' && ovFail === page.syncText
@@ -87,19 +87,20 @@ export function drawAllScreen(o: {
       ...ui,
       view,
       tab,
-      now,
+      clock,
       lookup,
       section: { actions, replyTargets },
       resumeAll: o.resumeAll,
       localResults: o.localResults,
     })
-  const tree = (nodes: typeof active) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, now, section: nodes })
-  const showAsks = view.asks.length > 0 || showsResumeResult(o.resumeAll?.press ?? null, now)
+  const tree = (nodes: typeof active) =>
+    drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
+  const showAsks = view.asks.length > 0 || isResumeResultDue(o.resumeAll, clock)
   const asks = showAsks ? section('needsYou') : null
   const askBlocks = asks?.blocks ?? []
 
   if (!showAsks && active.length === 0 && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
-    const empty = emptyTabBlock(view, 'needsYou', now)
+    const empty = emptyTabBlock(view, 'needsYou', clock.now())
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
 
