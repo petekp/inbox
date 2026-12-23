@@ -25,3 +25,6 @@ Status: built.
     - Reason code does not close the row: a merged PR is often one of several for the same work. In a sample of recorded rows whose link had gone, some were right to stay open.
     - Reason the call is asked only once more: a row the call twice leaves alone stays as it is. The `<idle>` block still asks about it after a day.
     - Reason the line shows what happened to the PR and the row's words stay: the words are the call's judgment, and the PR's state is a fact code can show at once.
+33. **When the last delegate of a working row finishes, an answer with no line for the row is asked once more.** The call already reads a delegate that finished since the last one. When nothing else runs for its row, no open ask holds the row, and the answer leaves the row out, the call is asked once for DONE, SET or DROP, as in decision 32. The `children-finished` replay has the step.
+    - Reason: a working row says why it still works. After its last delegate finished, its words describe work nobody does any more.
+    - Reason code does not close the row: a delegate that stops has often only finished a part, and its session still checks or merges the work.

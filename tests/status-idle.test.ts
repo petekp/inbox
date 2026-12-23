@@ -159,3 +159,39 @@ test('of two open subjects with one name, a line naming them answers only the fi
 
   expect(retry?.prompt).toContain('no line for these subjects in <idle>: s4 Offline sync.')
 })
+
+test('a working subject whose last delegate finished since the last call is asked for once more when the answer has no line for it', () => {
+  const delegate = (o: SessionStatus, ref: string, endedAt: number | null) =>
+    withChild(
+      o,
+      {
+        ref,
+        kind: 'delegate',
+        name: `build ${ref}`,
+        startedAt: 20,
+        endedAt,
+        lastActivityAt: 20,
+        delegateState: endedAt === null ? 'working' : 'finished',
+      },
+      20,
+    )
+  const work = after(null, 'NEW: working | Export | parser built\nNEW: waits-on-other | Sync | needs the engine', 10)
+  const ran = after(delegate(delegate(work, 'a', 50), 'b', 60), 'LINK: c1 | s1\nLINK: c2 | s1', 30)
+  const asked = (
+    o: SessionStatus,
+    text = 'NO CHANGE\nGOAL: -',
+    asks: Parameters<typeof statusRetry>[0]['asks'] = [],
+  ) => {
+    const answer = parseStatus(text)
+    if (!answer) throw new Error('the answer has no line')
+
+    return statusRetry({ last: o, asks, tasks: [], now: 100 }, 'prompt', 'reply')(answer, text)?.prompt ?? null
+  }
+
+  expect(asked({ ...ran, lastCallReadAt: 40 })).toContain('s1 Export, since c1 build a finished')
+  expect(asked({ ...ran, lastCallReadAt: 40 }, 'SET: s1 | working | checks left\nGOAL: -')).toBeNull()
+  expect(asked({ ...ran, lastCallReadAt: 70 })).toBeNull()
+  expect(asked(delegate({ ...ran, lastCallReadAt: 40 }, 'b', null))).toBeNull()
+  expect(asked({ ...ran, lastCallReadAt: 40, askSubjects: { i1: ['s1'] } }, undefined, [askItem('i1')])).toBeNull()
+  expect(asked({ ...after(ran, 'LINK: c1 | s2\nLINK: c2 | s2', 80), lastCallReadAt: 40 })).toBeNull()
+})

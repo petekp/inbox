@@ -21,7 +21,7 @@ export function isChildRunning(c: Pick<Child, 'startedAt' | 'endedAt'>, now: num
 }
 
 /** Whether `c` is a delegate that finished after `at`, or at any time when `at` is null. */
-function isFinishedAfter(c: Child, at: number | null): boolean {
+export function isFinishedAfter(c: Child, at: number | null): boolean {
   return c.delegateState === 'finished' && c.endedAt !== null && (at === null || c.endedAt > at)
 }
 
