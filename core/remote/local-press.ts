@@ -5,6 +5,7 @@ import type { LocalPressOutcome } from '../domain/session-tree'
 import { startPress } from '../runtime/host-press'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import type { Session } from '../../types'
+import { missingCheck } from '../view/press-preconditions'
 import { pressDrainer } from './herdr-app'
 import type { ApplyPress, PressFiles, PressFound } from './herdr-app'
 import { isPressFile } from './herdr-press-file'
@@ -66,8 +67,8 @@ const refusedOutcome = (error: string): PressOutcome => ({
 
 /**
  * Applies a press a scoped inbox wrote to the session's local press folder, and passes its outcome to `record`, by
- * the file's id. Only a press the look has not run is admitted, and only one `remotePressProblem` allows. It runs
- * only within `REMOTE_PRESS_EXPIRY_MS` of when it was made and while its `when` holds. A press whose message the host
+ * the file's id. Only a press the look has not run is admitted, and only one `missingCheck` and
+ * `remotePressProblem` allow. It runs only within `REMOTE_PRESS_EXPIRY_MS` of when it was made and while its `when` holds. A press whose message the host
  * holds until the agent's turn ends is recorded applied once saved, and returns `waiting`. A message that may or may
  * not have reached the agent records nothing, which the scoped inbox reads as unconfirmed.
  */
@@ -81,6 +82,8 @@ export async function startLocalPress<S extends Session>(
     return done(refusedOutcome(reason))
   }
   if (!isPressFile(file) || file.result !== undefined) return refuse('Only a press can come from another inbox.')
+  const missing = missingCheck(file.press, file.when ?? [])
+  if (missing !== null) return refuse(missing)
   const when = withRemoteExpiry(file.when ?? [], file.pressedAt)
   const [s, now] = await Promise.all([host.read(), host.now()])
   const expired = failedCheck(

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { rowVersion } from '../../core/domain/preconditions'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
@@ -328,7 +329,8 @@ async function draftAfterReply(root: string, open: readonly string[], pendingSen
   replied.resolve()
   await h.server.ready
   await eventually(async () => (await agyStore.readState(h.dir, root)).conversationUnknownSince === NOW - 1_000)
-  const row = (await agyStore.readState(h.dir, root)).ledger.items[0]
+  const asked = await agyStore.readState(h.dir, root)
+  const row = asked.ledger.items[0]
   const { applyHerdr, heard } = h.captured
   if (!row || !applyHerdr || !heard) throw new Error('the server did not follow presses and saves')
   const started = await applyHerdr(root, {
@@ -336,6 +338,7 @@ async function draftAfterReply(root: string, open: readonly string[], pendingSen
     id: 'p1',
     pressedAt: NOW,
     press: { action: 'answer', id: row.id, option: 'Yes' },
+    when: [{ kind: 'row-version', row: row.id, version: rowVersion(asked, row.id) }],
     holds: NO_HOLDS,
   })
 

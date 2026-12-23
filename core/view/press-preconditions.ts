@@ -32,3 +32,23 @@ export function drawnPreconditions(view: { drawnVersions: DrawnVersions }, p: Ro
 
   return version === undefined ? [] : [{ kind: 'row-version', row: p.id, version }]
 }
+
+/**
+ * Why a press read from a file must not run, as its row reads it, or null when `when` has the check its action needs:
+ * an answer or a reply needs its row's version, and Merge needs its PR's head commit.
+ */
+export function missingCheck(p: RowPress | PrPress, when: readonly Precondition[]): string | null {
+  switch (p.action) {
+    case 'answer':
+    case 'type':
+      return when.some(c => c.kind === 'row-version' && c.row === p.id)
+        ? null
+        : 'This press does not name the version of its row. Nothing was sent. Update the inbox you pressed in, then press again.'
+    case 'pr-merge':
+      return when.some(c => c.kind === 'pr-head-sha' && c.ref === p.ref)
+        ? null
+        : 'This press does not name the commit to merge. Nothing was sent. Refresh the PRs tab, then press Merge again.'
+    default:
+      return null
+  }
+}
