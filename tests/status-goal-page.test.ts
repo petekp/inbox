@@ -1,7 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { SUBJECT_MARKS } from '../core/view/help'
+import { IDLE_MARK, SUBJECT_MARKS } from '../core/view/help'
 import { EMPTY } from '../core/domain/ledger'
 import { collapsedRows, settledCollapses, withCollapse } from '../core/view/collapse'
 import { allRows } from '../core/view/rows'
@@ -45,7 +45,7 @@ test('a goal shows its milestones as a path, its Edit comes before its milestone
   expect(p.head).not.toBeNull()
   expect(p.goal?.milestones.map(m => `${m.mark} ${m.name}`)).toEqual([
     '✓ Parsing works',
-    '● Errors explained',
+    '◐ Errors explained',
     '○ Demo script',
   ])
   expect(statusKeyRows(p).map(t => [t.id, t.keys.map(k => k.label)])).toEqual([
@@ -207,7 +207,7 @@ test('a queued milestone draws as worked on once work that serves it is working,
 
   expect(demo(served)).toMatchObject({ mark: SUBJECT_MARKS.queued.mark })
   expect(demo(after(looked, 'SET: s4 | working | logo drawn', 50))).toMatchObject({
-    mark: SUBJECT_MARKS.working.mark,
+    mark: IDLE_MARK.mark,
     text: 'after the logo',
     was: null,
   })
@@ -217,7 +217,7 @@ test('a queued milestone draws as worked on once work that serves it is working,
   expect(
     demo(after(looked, 'SET: s4 | working | logo drawn\nSET: m3 | queued | script after the logo', 50)),
   ).toMatchObject({
-    mark: SUBJECT_MARKS.working.mark,
+    mark: IDLE_MARK.mark,
     text: 'script after the logo',
   })
 })
