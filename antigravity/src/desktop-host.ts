@@ -13,7 +13,7 @@ import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { holdsOf, isMcpPress, replyTooLongError, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
-import { noteText } from '../../core/view/press-reducer'
+import { noteText, reopenOnFailure } from '../../core/view/press-reducer'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
@@ -32,6 +32,20 @@ import { readTranscriptSteps } from './transcript-file'
 
 const TRANSCRIPT_SETTLE_MS = 5_000
 const TRANSCRIPT_TAIL_BYTES = 256 * 1024
+const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
+
+function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
+  let ledger = s.ledger
+  let changed = false
+  const lastActions: AgyState['lastActions'] = { ...s.lastActions }
+  for (const [rowId, last] of Object.entries(s.lastActions)) {
+    if (last.delivery?.state !== 'held') continue
+    changed = true
+    lastActions[rowId] = { ...last, delivery: { state: 'failed', reason } }
+    if (last.kind === 'mark') ledger = reopenOnFailure(ledger, rowId, last.at)
+  }
+  return changed ? { ...s, lastActions, ledger } : s
+}
 
 export type DesktopHostOptions = {
   currentPage: () => Promise<string>
@@ -164,12 +178,13 @@ export function createDesktopHandlers({
     const run = storeOf(id)
       .update(s => {
         const live = deliveries.get(id)
-        return withAttemptsUncertain(
+        const unconfirmed = withAttemptsUncertain(
           s,
           x =>
             x.deliveryId === null ||
             (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
         )
+        return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
       })
       .then(() => undefined)
       .catch(() => undefined)

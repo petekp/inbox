@@ -273,3 +273,67 @@ test('a restarted desktop server marks a crashed process attempt unconfirmed ins
   expect((await agyStore.readState(s1.dir, CONV_A)).lastActions[qid]?.delivery?.state).toBe('unconfirmed')
   await s2.server.end()
 })
+
+test('a restarted desktop server refuses a held answer from an earlier process after crash or clean quit', async () => {
+  for (const isCleanQuit of [false, true]) {
+    const s1 = await makeDesktopServer(folders)
+    const fire = (payload: Record<string, unknown>) =>
+      handleHook(
+        JSON.stringify({
+          conversationId: CONV_A,
+          rootConversationId: CONV_A,
+          lastUserInput: '',
+          cwd: s1.dir,
+          ...payload,
+        }),
+        {
+          dir: s1.dir,
+          now: s1.clock,
+          run: async () => ({ code: 1, stdout: '', stderr: '' }),
+          activation: async () => DESKTOP,
+          startUpdate: () => undefined,
+          log: () => undefined,
+        },
+      )
+
+    await fire({ hookEventName: 'SessionStart' })
+    await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput: 'hi' })
+    await s1.tool(
+      'record',
+      { kind: 'question', ask: 'Ship it?', context: 'Ready.', options: ['Yes', 'No'] },
+      { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+    )
+    const v0 = (await s1.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+      structuredContent: { needsYou: { questions: { id: string }[] } }
+    }
+    const qid = v0.structuredContent.needsYou.questions[0]?.id ?? ''
+    await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+    await s1.tool(
+      'inbox_press',
+      { press: { action: 'answer', id: qid, option: 'Yes' }, thread: CONV_A },
+      { [CONV_META]: CONV_A },
+    )
+    if (isCleanQuit) await s1.server.end()
+
+    const s2 = await makeDesktopServer(folders, {
+      dir: s1.dir,
+      clock0: s1.clock() + 86_400_000,
+      process: '99999-next-day',
+    })
+    const v2 = (await s2.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+      structuredContent: {
+        pendingMessages: unknown[]
+        needsYou: { questions: { id: string; state: { is: string }; feedback?: { is: string; reason?: string } }[] }
+      }
+    }
+    expect(v2.structuredContent.pendingMessages).toEqual([])
+    const row = v2.structuredContent.needsYou.questions.find(q => q.id === qid)
+    expect(row?.state.is).toBe('open')
+    expect(row?.feedback?.is).toBe('notSent')
+    expect(row?.feedback?.reason).toBe('The Inbox pane closed before this was sent.')
+    const saved = await agyStore.readState(s1.dir, CONV_A)
+    expect(saved.lastActions[qid]?.delivery?.state).toBe('failed')
+    expect(saved.ledger.items.some(i => i.id === qid)).toBe(true)
+    await s2.server.end()
+  }
+})
