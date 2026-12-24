@@ -18,7 +18,7 @@ export class PressStart<C> {
     const { queue, sender, uiPressId, rowId } = press
     const check = (later: C) => {
       this.isEnded = !this.isTaken
-      const isNotSent = queue?.endUnstarted(sender, uiPressId, this.isTaken ? null : rowId) ?? false
+      const isNotSent = queue ? queue.endUnstarted(sender, uiPressId, this.isTaken ? null : rowId) : this.isEnded
       checked(later, isNotSent)
     }
     try {
