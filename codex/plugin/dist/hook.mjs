@@ -1487,7 +1487,7 @@ var MARK_LEGEND = [
 ];
 
 // ../core/view/status-links.ts
-var NO_LINK_TARGETS = { prs: [], knownPrs: [], findings: [], repo: null };
+var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
 var LINK_ROWS = 2;
 var MIN_SHARED_WORDS = 2;
 function namesFinding(name, title) {
@@ -1500,11 +1500,12 @@ var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attemp
 function linksOf(work, targets, waitsOn = []) {
   const text3 = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
   const named = namedPrs(text3, targets.knownPrs, targets.repo);
-  const refs = [...new Set([...waitsOn, ...named].map((ref) => ref.toLowerCase()))];
-  const prs = refs.flatMap((ref) => targets.prs.filter((pr) => pr.ref.toLowerCase() === ref)).map((pr) => ({
+  const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
+  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
+  const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
-    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
     state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
     to: { tab: "prs", id: pr.id },
     viewLabel: `View ${prNoun(pr.ref)}`
@@ -3064,17 +3065,25 @@ var NOT_SEEN = "not seen yet";
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
 function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && c.endedAt !== null && (at === null || c.endedAt > at);
+  return c.delegateState === "finished" && isEndedAfter(c, at);
 }
 function isChildShown(c, now, seenAt) {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
 }
-function withChild(last, c, now) {
+function withChild(last, c, now, isSameWork = false) {
   const o = last ?? EMPTY_SESSION_STATUS;
   const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
   const known = kept.find((x) => x.ref === c.ref);
-  if (known) return { ...o, children: kept.map((x) => x === known ? { ...x, ...c } : x) };
+  if (known) {
+    const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null;
+    const isSubjectWorking = o.subjects.some((s) => s.id === known.subjectId && s.status === "working");
+    const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId;
+    return { ...o, children: kept.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
+  }
   return {
     ...o,
     nextChildId: o.nextChildId + 1,
@@ -3107,11 +3116,12 @@ function isSubjectSeen(o, s) {
 // ../core/domain/children.ts
 var ACTIVITY_SAVE_MS = 3e4;
 var NAME_CHARS = 80;
-function childStarted(o, { ref, kind, name }, at, delegateState = null) {
+function childStarted(o, { ref, kind, name }, at, delegateState = null, isSameWork = false) {
   return withChild(
     o,
     { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState },
-    at
+    at,
+    isSameWork
   );
 }
 function childName(text3) {
@@ -3136,7 +3146,9 @@ function delegateSteps(command) {
   return [...command.matchAll(HERDR2)].map(([, verb, name, args]) => ({
     name,
     isPrompt: verb === "prompt",
-    isWaitForEnd: verb === "wait" && !/--until working/.test(args ?? "")
+    isWait: verb === "wait",
+    isWaitForEnd: verb === "wait" && !/--until working/.test(args ?? ""),
+    hasTimeLimit: /--timeout\b/.test(args ?? "")
   }));
 }
 var delegateRef = (name) => `herdr:${name}`;
@@ -3149,7 +3161,8 @@ function delegateRunning(o, step, at) {
       o,
       { ref, kind: "delegate", name: known && known.name !== step.name ? known.name : nameInWords(step.name) },
       at,
-      step.isPrompt ? "working" : null
+      step.isPrompt ? "working" : null,
+      step.isWait
     );
   const active = childActive(o, ref, at);
   return step.isPrompt ? delegateStateSet(active, ref, "working") : active;
@@ -3162,7 +3175,7 @@ function delegatesStarted(o, command, at) {
   return delegateSteps(command).reduce((x, step) => delegateRunning(x, step, at), o);
 }
 function delegateWaitsEnded(o, command, at) {
-  return delegateSteps(command).filter((step) => step.isWaitForEnd).reduce((x, step) => childEnded(x, delegateRef(step.name), at), o);
+  return delegateSteps(command).filter((step) => step.isWaitForEnd && !step.hasTimeLimit).reduce((x, step) => childEnded(x, delegateRef(step.name), at), o);
 }
 function delegateRefs(command) {
   return new Set(delegateSteps(command).map((step) => delegateRef(step.name)));
@@ -4834,6 +4847,19 @@ user person they said says answered chose picked wants asked confirmed`.split(/\
 // ../core/view/arrivals.ts
 var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
 
+// ../core/view/pr-ended.ts
+function endedLinkedPrs(s) {
+  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
+    const view = s.prViews.views[ref];
+    if (view !== void 0)
+      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
+    const mark = dismissal(s.lastActions, ref);
+    if (mark === null) return [];
+    const { how } = prCloseOf(mark);
+    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
+  });
+}
+
 // ../core/view/status-milestone-mark.ts
 var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
 var isChildWorkingFor = (m, o) => {
@@ -5875,6 +5901,14 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
         title: pr.title,
         isDraft: pr.isDraft,
         summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions))
+      })),
+      endedPrs: endedLinkedPrs(s).map((pr) => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: Number(parseRef(pr.ref).number),
+        title: pr.title ?? "",
+        isDraft: false,
+        summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL
       })),
       knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
       findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
@@ -7132,6 +7166,7 @@ Input:
 - <running>: work apart from the turn, such as a subagent, a background task, a workflow or a delegate session, that runs, or that finished since you last read the list, one per line: id | kind | name | the subject it belongs to, or - when it has none yet | running, blocked at a question or an approval, or finished
 - <asks>: the open questions and tasks the inbox shows the person, one per line: id | the ask | the subjects it holds up, or - when it has none yet | why the agent asked it, when it said
 - <prs>: the session's open PRs, one per line: ref | title | the subjects and milestones that wait on it, or - when none does yet
+- <ended-prs>: the PRs linked to open work that merged, or closed without merging, since you last read the list, one per line: ref | title | merged or closed | the subjects and milestones linked to it
 - <idle>: the subjects working or waiting on something that have not changed for a day or more and that no item in <asks> or <running> holds up, one per line: id | status | name | how long since it changed
 - <tasks>: the agent's own task list, when it keeps one. It is evidence, not the list: write each subject at the level of the feature. A pending task for another part of the product, one the person would name on its own, is a queued subject. A completed task's work is done, even while a later task, such as running its tests, is still pending.
 ${GOAL_INPUT}
@@ -7172,6 +7207,7 @@ Rules:
 - When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
 - Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise. When <reply> or an ask's reason reports something that happened to a subject's work since its text was written, such as a build that broke, where it stands changed: write SET, even when you also LINK an ask to it. Write the news, never the ask. An explanation or a detail is not news.
 - Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${heldResult}
+- Answer for each subject in <ended-prs> with one line, and for each milestone in it that no open subject serves. Write DONE for one of these when the PR that merged was the last of its work. Write SET with what is left when more of its work is still to come, such as another PR. When the PR closed without merging, write SET with where the work goes now, or DROP with why when it was left behind. An ended PR alone is no reason to close a subject it is not linked to.
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.

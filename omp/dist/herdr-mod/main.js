@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-24T01:36:15.556Z. 822227 characters follow.
+// Built at 2026-12-24T02:44:04.330Z. 823479 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1744,7 +1744,7 @@ function helpKeys(look) {
 }
 
 // ../core/view/status-links.ts
-var NO_LINK_TARGETS = { prs: [], knownPrs: [], findings: [], repo: null };
+var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
 var LINK_ROWS = 2;
 var MIN_SHARED_WORDS = 2;
 function namesFinding(name, title) {
@@ -1757,11 +1757,12 @@ var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attemp
 function linksOf(work, targets, waitsOn = []) {
   const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
   const named = namedPrs(text, targets.knownPrs, targets.repo);
-  const refs = [...new Set([...waitsOn, ...named].map((ref) => ref.toLowerCase()))];
-  const prs = refs.flatMap((ref) => targets.prs.filter((pr) => pr.ref.toLowerCase() === ref)).map((pr) => ({
+  const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
+  const linked = new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
+  const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
-    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
     state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
     to: { tab: "prs", id: pr.id },
     viewLabel: `View ${prNoun(pr.ref)}`
@@ -2608,6 +2609,38 @@ function outcomeLabel(c) {
   return c.askedAs ? "Now a question in Asks" : capitalized(shortOutcome(c.outcome));
 }
 
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+var STATUSES_ON_PERSON = new Set([
+  "DISCUSSIONS_NOT_RESOLVED",
+  "NEED_REBASE",
+  "JIRA_ASSOCIATION",
+  "SECURITY_POLICIES_VIOLATIONS",
+  "TITLE_NOT_MATCHING",
+  "COMMITS_STATUS",
+  "CI_MUST_PASS"
+]);
+
 // ../core/domain/pr-checks.ts
 function failingChecks(pr) {
   return pr.checks.filter((c) => c.bucket === "fail");
@@ -2752,38 +2785,6 @@ function took(ms) {
   const secs = Math.max(0, Math.round(ms / 1000));
   return secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`;
 }
-
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
-
-// ../core/domain/mr-query.ts
-var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
-  id resolvable resolved
-  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
-  last: notes(last: 1) { nodes { author { username } body url createdAt } }
-}`;
-var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
-var PAGE_SIZE = 100;
-var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
-  approvedBy { nodes { username } }
-  reviewers { nodes { mergeRequestInteraction { reviewState } } }
-  author { username }
-  commits(first: 1) { nodes { committedDate } }
-  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
-  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
-}
-${DISCUSSION_FIELDS}`;
-var STATUSES_ON_PERSON = new Set([
-  "DISCUSSIONS_NOT_RESOLVED",
-  "NEED_REBASE",
-  "JIRA_ASSOCIATION",
-  "SECURITY_POLICIES_VIOLATIONS",
-  "TITLE_NOT_MATCHING",
-  "COMMITS_STATUS",
-  "CI_MUST_PASS"
-]);
 
 // ../core/domain/pr-fetch.ts
 var MAX_PRS = 12;
@@ -3057,6 +3058,122 @@ var PR_TONES = {
   closed: "error"
 };
 
+// ../core/view/pr-views.ts
+var PR_DISMISSED_LABEL = "Dismissed";
+var PR_MERGED_LABEL = "Merged";
+var PR_CLOSED_LABEL = "Closed";
+function isTracked(prState, links, ref) {
+  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
+}
+function dismissal(lastActions, ref) {
+  const mark = lastActions[prMarkId(ref)];
+  return mark?.action === "pr-dismiss" ? mark : null;
+}
+function dismissedAt(lastActions, ref) {
+  return dismissal(lastActions, ref)?.at ?? null;
+}
+function isDismissed(lastActions, ref) {
+  return dismissedAt(lastActions, ref) !== null;
+}
+function openPrViews(drawn) {
+  return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
+}
+function prCloseOf(mark) {
+  if (mark.text === PR_MERGED_LABEL)
+    return { how: "update", outcome: PR_MERGED_LABEL };
+  if (mark.text === PR_CLOSED_LABEL)
+    return { how: "expired", outcome: PR_CLOSED_LABEL };
+  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
+}
+function settledPrState(mark, now, settleWindowMs, isUndoOut) {
+  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
+  return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
+}
+function drawnPrs(prState, links, lastActions, placing) {
+  const { now, settleWindowMs } = placing;
+  const ranked = links.prOrder?.refs ?? [];
+  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr) => {
+    if (isTracked(prState, links, pr.ref))
+      return [{ pr, state: { is: "open" } }];
+    const mark = dismissal(lastActions, pr.ref);
+    if (mark === null)
+      return [];
+    const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
+    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
+  });
+  return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
+}
+
+// ../core/view/pr-closed.ts
+var PR_REOPENING_LABEL = "Reopening…";
+var PR_REOPEN_FAILED_LABEL = "Could not reopen";
+var PR_MARK_PREFIX = prMarkId("");
+function lineTitle(ref, title) {
+  const number = prNumberText(ref);
+  return title ? `${number} ${title}` : number;
+}
+var prNotReturned = (ref) => `${forgeName(forgeOfRef(ref))} did not return it`;
+function reopenFailure(last, prState, links, ref) {
+  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
+  if (last?.action !== "pr-undo" || !isWithoutView)
+    return null;
+  if (last.result?.state === "failed")
+    return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
+  return last.result?.state === "done" ? prNotReturned(ref) : null;
+}
+function isReopening(last, prState, links, ref) {
+  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
+}
+function closedPrOf(ref, last, prState, links) {
+  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
+  if (isReopening(last, prState, links, ref))
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: PR_REOPENING_LABEL,
+      mark: { text: RUNNING_MARK, isRunning: true },
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: false
+    };
+  const failure = reopenFailure(last, prState, links, ref);
+  if (failure !== null)
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      isFailed: true,
+      mark: closedMark("dismissed", null),
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: true
+    };
+  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref))
+    return null;
+  const close = prCloseOf(last);
+  return {
+    ...line,
+    how: close.how,
+    outcomeLabel: close.outcome,
+    mark: closedMark(closedState(close), null),
+    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
+    closedAt: last.at,
+    canRestore: true
+  };
+}
+function closedPrs(prState, links, lastActions) {
+  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
+    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
+    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
+    return line ? [line] : [];
+  });
+  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
+  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
+}
+function drawnPrIds(drawn) {
+  return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
+}
+
 // ../core/view/closed-fold.ts
 var CLOSED_SHOWN = 3;
 var CLOSED_PAGE = 30;
@@ -3201,52 +3318,6 @@ function titleTintEndsAt(rows, v, seen, now) {
   }
   const next = Math.min(...ends.filter((at) => at > now), Infinity);
   return next === Infinity ? null : next;
-}
-
-// ../core/view/pr-views.ts
-var PR_DISMISSED_LABEL = "Dismissed";
-var PR_MERGED_LABEL = "Merged";
-var PR_CLOSED_LABEL = "Closed";
-function isTracked(prState, links, ref) {
-  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
-}
-function dismissal(lastActions, ref) {
-  const mark = lastActions[prMarkId(ref)];
-  return mark?.action === "pr-dismiss" ? mark : null;
-}
-function dismissedAt(lastActions, ref) {
-  return dismissal(lastActions, ref)?.at ?? null;
-}
-function isDismissed(lastActions, ref) {
-  return dismissedAt(lastActions, ref) !== null;
-}
-function openPrViews(drawn) {
-  return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
-}
-function prCloseOf(mark) {
-  if (mark.text === PR_MERGED_LABEL)
-    return { how: "update", outcome: PR_MERGED_LABEL };
-  if (mark.text === PR_CLOSED_LABEL)
-    return { how: "expired", outcome: PR_CLOSED_LABEL };
-  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
-}
-function settledPrState(mark, now, settleWindowMs, isUndoOut) {
-  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
-  return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
-}
-function drawnPrs(prState, links, lastActions, placing) {
-  const { now, settleWindowMs } = placing;
-  const ranked = links.prOrder?.refs ?? [];
-  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr) => {
-    if (isTracked(prState, links, pr.ref))
-      return [{ pr, state: { is: "open" } }];
-    const mark = dismissal(lastActions, pr.ref);
-    if (mark === null)
-      return [];
-    const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
-    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
-  });
-  return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
 }
 
 // ../core/view/press-reducer.ts
@@ -3729,76 +3800,6 @@ function prRefreshActions(row) {
   ]);
 }
 
-// ../core/view/pr-closed.ts
-var PR_REOPENING_LABEL = "Reopening…";
-var PR_REOPEN_FAILED_LABEL = "Could not reopen";
-var PR_MARK_PREFIX = prMarkId("");
-function lineTitle(ref, title) {
-  const number = prNumberText(ref);
-  return title ? `${number} ${title}` : number;
-}
-var prNotReturned = (ref) => `${forgeName(forgeOfRef(ref))} did not return it`;
-function reopenFailure(last, prState, links, ref) {
-  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
-  if (last?.action !== "pr-undo" || !isWithoutView)
-    return null;
-  if (last.result?.state === "failed")
-    return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
-  return last.result?.state === "done" ? prNotReturned(ref) : null;
-}
-function isReopening(last, prState, links, ref) {
-  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
-}
-function closedPrOf(ref, last, prState, links) {
-  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
-  if (isReopening(last, prState, links, ref))
-    return {
-      ...line,
-      how: "dismissed",
-      outcomeLabel: PR_REOPENING_LABEL,
-      mark: { text: RUNNING_MARK, isRunning: true },
-      title: lineTitle(ref, last.prTitle),
-      closedAt: last.dismissedAt ?? last.at,
-      canRestore: false
-    };
-  const failure = reopenFailure(last, prState, links, ref);
-  if (failure !== null)
-    return {
-      ...line,
-      how: "dismissed",
-      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
-      isFailed: true,
-      mark: closedMark("dismissed", null),
-      title: lineTitle(ref, last.prTitle),
-      closedAt: last.dismissedAt ?? last.at,
-      canRestore: true
-    };
-  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref))
-    return null;
-  const close = prCloseOf(last);
-  return {
-    ...line,
-    how: close.how,
-    outcomeLabel: close.outcome,
-    mark: closedMark(closedState(close), null),
-    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
-    closedAt: last.at,
-    canRestore: true
-  };
-}
-function closedPrs(prState, links, lastActions) {
-  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
-    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
-    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
-    return line ? [line] : [];
-  });
-  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
-  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
-}
-function drawnPrIds(drawn) {
-  return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
-}
-
 // ../core/view/pr-tab.ts
 function threadActions(pr, t, presses, outside = null) {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt);
@@ -3942,6 +3943,20 @@ function prClearActions(prState, links) {
       isOut: false
     }
   ];
+}
+
+// ../core/view/pr-ended.ts
+function endedLinkedPrs(s) {
+  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
+    const view = s.prViews.views[ref];
+    if (view !== undefined)
+      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
+    const mark = dismissal(s.lastActions, ref);
+    if (mark === null)
+      return [];
+    const { how } = prCloseOf(mark);
+    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
+  });
 }
 
 // ../core/view/status-milestone-mark.ts
@@ -4889,8 +4904,11 @@ function collapsedRows(s) {
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
 function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && c.endedAt !== null && (at === null || c.endedAt > at);
+  return c.delegateState === "finished" && isEndedAfter(c, at);
 }
 function isChildShown(c, now, seenAt) {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
@@ -5313,6 +5331,14 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
         title: pr.title,
         isDraft: pr.isDraft,
         summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions))
+      })),
+      endedPrs: endedLinkedPrs(s).map((pr) => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: Number(parseRef(pr.ref).number),
+        title: pr.title ?? "",
+        isDraft: false,
+        summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL
       })),
       knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
       findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
@@ -6179,7 +6205,9 @@ function withHoldsRead(before, step, now) {
 function showRow(ui, view, tab, id, by, now) {
   const shown = shownTab(ui, tab, now);
   const isCollapsed = collapsedOf(shown, view).includes(id);
-  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown);
+  const isOnClosedList = tab === "prs" && !drawnPrIds(view.prs.drawn).has(id) && view.prs.closed.some((line) => line.id === id);
+  const unfolded = isOnClosedList ? setFold(shown, "pr", true) : shown;
+  const opened = isCollapsed ? collapseRow(unfolded, view, id, false, now) : withCommands(unfolded);
   const index = tabWaits(opened.ui, view, tab).findIndex((r) => r.id === id);
   const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } });
   const commands = [
