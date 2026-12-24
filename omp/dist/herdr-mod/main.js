@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-24T02:44:04.330Z. 823479 characters follow.
+// Built at 2026-12-24T11:22:53.749Z. 823522 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7674,9 +7674,9 @@ function threadRow(screen, pr, t, presses) {
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...quote ? [{ part: "detail", text: quote, ...spansOf(quote), tone: null }] : [],
-      { part: "detail", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
-      ...reply ? [{ part: "detail", text: reply, ...spansOf(reply), tone: null }] : []
+      ...quote ? [{ part: "prText", text: quote, ...spansOf(quote), tone: null }] : [],
+      { part: "prText", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
+      ...reply ? [{ part: "prText", text: reply, ...spansOf(reply), tone: null }] : []
     ],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
@@ -7702,7 +7702,7 @@ function checkRow(screen, pr, c, presses) {
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
-    body: [{ part: "detail", text: text.meta, tone: "muted" }],
+    body: [{ part: "prText", text: text.meta, tone: "muted" }],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
       ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`))
@@ -8696,7 +8696,7 @@ var FAINT_TEXT = {
 };
 
 // ../core/view/row-parts.ts
-var SUPPORTING_PARTS = ["holdsUp", "context", "note", "reason"];
+var SUPPORTING_PARTS = ["holdsUp", "context", "detail", "note", "reason"];
 var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
 var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
@@ -8710,7 +8710,8 @@ var GAP_ABOVE = {
   holdsUp: () => UNDER_TITLE,
   context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   earlier: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
-  detail: () => UNDER_TITLE,
+  detail: () => gap("list"),
+  prText: () => UNDER_TITLE,
   file: (above) => above === "detail" ? gap("list") : UNDER_TITLE,
   answer: (above) => TITLE_PARTS.includes(above) ? gap("control") : above === "answer" || above === "note" ? gap("item") : gap("child"),
   note: () => gap("list"),
@@ -15411,7 +15412,7 @@ function askRowBlock(row, o) {
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
   const body = isOpen ? [
     ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
-    ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
+    ...row.ask.context ? [{ part: "context", text: row.ask.context, tone: "muted" }] : [],
     ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
   ] : [];
   return {
