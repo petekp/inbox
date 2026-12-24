@@ -98,12 +98,24 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'option',
 ])
 
+/** A view whose text can still hold terminal controls, which `drawableView` takes out before a look draws it. */
+export type UndrawableView = { readonly undrawable: SessionView }
+
 /**
  * What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. `otherMachine`
  * is the Herdr machine the session runs on, when a look on another computer shows it. `versionsOf` is the session a host
  * checks a press against, which each row's version is hashed from.
  */
-export function sessionView(
+export function sessionView(...session: Parameters<typeof undrawableView>): SessionView {
+  return drawableView(undrawableView(...session))
+}
+
+export function drawableView({ undrawable }: UndrawableView): SessionView {
+  return withDrawableText(undrawable, key => STORED_KEYS.has(key))
+}
+
+/** The first part of `sessionView`, for a host that has too little time in one call to do it all. */
+export function undrawableView(
   s: Session,
   now: number,
   settleWindowMs: number,
@@ -113,7 +125,7 @@ export function sessionView(
   inputs: SyncInputs = NO_SYNC_INPUTS,
   otherMachine: OtherMachine | null = null,
   versionsOf: Session = s,
-): SessionView {
+): UndrawableView {
   const l = s.ledger
   const lastActions = withoutStalePending(s.lastActions, now)
   const sync = viewSync(s, now, inputs)
@@ -140,7 +152,7 @@ export function sessionView(
   const { closed } = inbox.needsYou
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map(c => c.id)
   const rowIds = [...allRows(inbox).map(r => r.id), ...closedIds, GOAL_KEYS_ID, 'session']
-  const view: SessionView = {
+  const undrawable: SessionView = {
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -176,7 +188,7 @@ export function sessionView(
     ),
   }
 
-  return withDrawableText(view, key => STORED_KEYS.has(key))
+  return { undrawable }
 }
 
 /**

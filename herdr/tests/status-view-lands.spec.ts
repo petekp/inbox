@@ -23,7 +23,7 @@ function namedInStatus(name: string): Session {
 
 async function onStatusNaming(name: string): Promise<Panel> {
   const panel = await openPanel()
-  panel.publish(namedInStatus(name))
+  await panel.publish(namedInStatus(name))
   panel.click(found(panel.paint(), 'tab overview'))
   await panel.settle()
   return panel
