@@ -132,6 +132,15 @@ export function contrastRatio(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
+/**
+ * How far a selected row's fill stands off the page in every look, as the WCAG contrast of the fill on the page's
+ * background. The minimum is one step between the lightest grays of a terminal with 256 colors.
+ */
+export const SELECTED_FILL_CONTRAST = { min: 1.09, max: 1.3 }
+
+/** The text color's share in a selected row's fill, in the looks that mix it into the page: the Codex tab and the web and iOS app. */
+export const SELECTED_FILL_SHARE = { light: 0.06, dark: 0.08 }
+
 /** The contrast faint text reads at over its background: a step below muted text, at the 3:1 floor. */
 export const FAINT_TEXT_CONTRAST = 3
 
