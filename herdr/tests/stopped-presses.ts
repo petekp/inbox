@@ -77,8 +77,8 @@ export const pass = async (panel: Panel, ms: number) => {
   }
 }
 
-export const FRAMES = 4
-export const FRAME_MS = 300
+const FRAMES = 4
+const FRAME_MS = 300
 export const drawFrames = async (panel: Panel) => {
   for (let i = 0; i < FRAMES; i++) {
     later(FRAME_MS)

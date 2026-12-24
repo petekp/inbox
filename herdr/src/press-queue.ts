@@ -264,16 +264,18 @@ export class PressQueue {
   }
 
   /**
-   * Ends `out`, which no host applied, with `line` on its row unless a newer press on that row is still out, and gives
-   * whether it ended. A press ends once: one no longer out, as one a read already ended, ends nothing more. A line
-   * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
-   * error of an open that failed, and with none when they all ran.
+   * Ends `out`, which no host applied, with `line` on its row, and gives whether it ended. The row keeps what it shows
+   * while another of its presses is out, unless that one is older and never went out, as when Herdr stopped it. A press
+   * ends once: one no longer out, as one a read already ended, ends nothing more. A line that says the press was not
+   * sent ends it refused. One that says how the look's own opens went ends it with the error of an open that failed,
+   * and with none when they all ran.
    */
   private end(out: Out, line: RowLine, isMadeAgain = false): boolean {
     if (!this.outs.includes(out)) return false
-    const newer = this.outs.slice(this.outs.indexOf(out) + 1)
+    const older = new Set(this.outs.slice(0, this.outs.indexOf(out)))
     this.keep(this.outs.filter(o => o !== out))
-    if (!newer.some(o => o.rowId === out.rowId)) this.rowLines.set(out.rowId, line)
+    const isRowBusy = this.outs.some(o => o.rowId === out.rowId && (o.isStarted || !older.has(o)))
+    if (!isRowBusy) this.rowLines.set(out.rowId, line)
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text

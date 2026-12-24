@@ -47,13 +47,10 @@ export function rowFeedbackOf(
   const failed: RowLine | null = reason
     ? { text: reason, tone: 'error', source: { is: 'notSent', reason, retry: null } }
     : null
+  if (local && failed === null) return resultLine(local, entry?.machine ?? null)
   const line = entry?.queue.lines[rowId]
-  if (line?.unsent) {
-    const isInLine = failed === null || line.text.includes(failed.text)
-    return isInLine ? line : besideUnsent(failed, { ...line, text: line.unsent })
-  }
+  if (failed && line?.unsent) return besideUnsent(failed, { ...line, text: line.unsent })
   if (failed) return failed
-  if (local) return resultLine(local, entry?.machine ?? null)
   if (line) return line
   const activeOut = entry?.queue.outs.find(o => o.rowId === rowId && !o.shown)
   if (activeOut?.pending) {
