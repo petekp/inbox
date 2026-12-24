@@ -87,7 +87,7 @@ export default class Inbox extends View implements PagePane {
   movedAt = 0
   notice = new RefusalNotice()
   readonly steps = new PaneSteps({
-    prepare: cx => (this.coming ?? this.pages).page.prepareForStep(cx),
+    prepare: cx => this.scopes.provider.summarizePressed() || (this.coming ?? this.pages).page.prepareForStep(cx),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
     facts: () => drawnFacts(herdr, !!this.focus?.is_focused()),
     focused: focusedTerminal,
