@@ -39,7 +39,8 @@ const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
  * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
- * ?, backspace and escape do anything, and each closes it.
+ * ?, backspace and escape do anything, and each closes it. A key does nothing to a block that `isBehind` says shows
+ * something else than `blocks` holds.
  */
 export function keyMove(
   key: string,
@@ -47,6 +48,7 @@ export function keyMove(
   blocks: Block[],
   typing: string | null,
   isHelpShown = false,
+  isBehind: (blockId: string) => boolean = () => false,
 ): KeyMove {
   if (isHelpShown) return key === '?' || key === 'backspace' || key === 'escape' ? { is: 'help' } : null
   if (typing !== null) return key === 'escape' ? event({ type: 'close-field', id: typing, isDiscard: false }) : null
@@ -66,13 +68,17 @@ export function keyMove(
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })
   if (key === UNDO_KEY) return event({ type: 'undo-key' })
   const selected = blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)
-  if (key === 'enter') return selected?.opens ? { is: 'open', key: selected.opens } : null
-  if (key === COLLAPSE_KEY && selected?.isSelectable)
-    return event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed })
-  const lines = blocks.flatMap(b =>
-    b.kind === 'line' || b.kind === 'banner' ? b.buttons : b.kind === 'empty' ? (b.under?.buttons ?? []) : [],
-  )
-  const pressed = [...(selected?.buttons ?? []), ...lines].find(b => b.hotkey === key && !b.isOut)
+  const shownAsHeld = selected && !isBehind(selected.id) ? selected : null
+  if (key === 'enter') return shownAsHeld?.opens ? { is: 'open', key: shownAsHeld.opens } : null
+  if (key === COLLAPSE_KEY && shownAsHeld?.isSelectable)
+    return event({ type: 'collapse', id: shownAsHeld.id, isCollapsed: !shownAsHeld.isCollapsed })
+  const lineButtons = (b: Block): readonly Button[] =>
+    b.kind === 'line' || b.kind === 'banner' ? b.buttons : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
+  const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
+  const pressed = pressedOf(selected?.buttons ?? [])
+  if (pressed) return shownAsHeld ? { is: 'press', button: pressed } : null
+  const line = blocks.find(b => pressedOf(lineButtons(b)))
+  const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined
 
-  return pressed ? { is: 'press', button: pressed } : null
+  return linePressed ? { is: 'press', button: linePressed } : null
 }

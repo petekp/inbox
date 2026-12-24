@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Context, Element } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
 import { Textarea, TextareaState, v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
 import { REPLY_FIELD_LINES, TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
@@ -12,6 +12,7 @@ import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 import { fieldGuardEl } from './paint-guard'
+import type { PaneSteps } from './paint-steps'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
@@ -22,7 +23,7 @@ export type OpenField = {
   state: TextareaState
   /** Whether the person's keys go to it, rather than to a terminal. */
   hasKeys: boolean
-  /** Whether a finished draw showed it. Until then it takes letters but sends nothing. */
+  /** Whether a finished draw showed it. Until then it takes letters but sends nothing, as while its row is behind. */
   isShown: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
@@ -36,13 +37,12 @@ type FieldOf = {
   list: ScopedList | null
   hint: string | undefined
   onEdit: () => void
-  /** `cx` for what the person does in the field, from the one Herdr gives the event. */
-  own: (cx: Context) => PaneContext
+  steps: PaneSteps
 }
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { rowId, page, list, hint, onEdit, own }: FieldOf,
+  { rowId, page, list, hint, onEdit, steps }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
@@ -69,17 +69,17 @@ export function openField(
     before = text
     text = state.value()
     onEdit()
-    edited(text, own(cx))
+    edited(text, steps.inputContextOf(cx))
   })
   state.on('submit', (e, eventCx) => {
     if (e.shift || isClosed) return
-    const cx = own(eventCx)
+    const cx = steps.inputContextOf(eventCx)
     if (isEnterEdit(before, text)) {
       text = before
       state.set_value(before)
       edited(text, cx)
     }
-    if (!field.isShown) return
+    if (!field.isShown || steps.isBehind(rowId)) return
     if (list) list.sendDraft(rowId, cx)
     else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
   })

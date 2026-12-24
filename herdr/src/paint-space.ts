@@ -327,6 +327,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return `box ${p.motion.get(id)?.springId ?? id}`
   }
 
+  const blockIdOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index]?.id : undefined)
   const leftOutBy = (part: ListPart): readonly string[] =>
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
@@ -339,7 +340,11 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const rows: PageRow[] = []
     for (const part of parts) {
       yield
-      const row = (part.is === 'block' && last.get(part.index)) || { key: keyOf(part), draw: drawOf(part) }
+      const row = (part.is === 'block' && last.get(part.index)) || {
+        key: keyOf(part),
+        draw: drawOf(part),
+        blockId: blockIdOf(part),
+      }
       if (part.is === 'block') blockRows.set(part.index, row)
       rows.push(row)
     }

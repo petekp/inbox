@@ -5,8 +5,8 @@ import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowView } from './paint-row-view'
 import { StepTries, waitAfter } from './step-tries'
 
-/** A row of a page: the key its view is kept by, and what draws it. */
-export type PageRow = { key: string; draw: () => Element }
+/** A row of a page: the key its view is kept by, what draws it, and the block whose content it shows, if any. */
+export type PageRow = { key: string; draw: () => Element; blockId?: string }
 
 /** A page a step worked out, for draws to show. */
 export type Page = {
@@ -45,6 +45,9 @@ type PaneWork = {
 type PaneTask = (cx: PaneContext) => void
 
 type Releasable = { release(): unknown }
+
+/** The step to come, and when. */
+type NextStep = { at: number; timer: { cancel(): void } }
 
 /** The page last worked out. */
 type Latest = {
@@ -86,13 +89,15 @@ export class PaneSteps {
   /** The page on screen, or null before the first one. */
   onScreen: Page | null = null
   private readonly rows = new Map<string, Entity>()
+  /** What each row's last finished draw was, which is what it shows. */
+  private readonly shows = new Map<string, PageRow['draw']>()
   private readonly tries = new StepTries()
   private half: PageWork | null = null
   private dropped = 0
   private isAsked = true
   /** Whether more than the list's scroll asked for the next page. */
   private isAnew = true
-  private isStepSet = false
+  private nextStep: NextStep | null = null
   private factsOfStep = ''
   private wasFocused: string | null = null
   private handed: PaneTask[] = []
@@ -169,7 +174,7 @@ export class PaneSteps {
   scrollContextOf(cx: Context): PaneContext {
     return paneContext(cx, () => {
       this.isAsked = true
-      this.tries.startOver()
+      this.tries.heard()
     })
   }
 
@@ -251,7 +256,7 @@ export class PaneSteps {
   /** The person going to another terminal starts the waits over, as their input in the pane does. */
   private hearFocus(): void {
     const focused = this.work.focused()
-    if (focused !== this.wasFocused) this.tries.startOver()
+    if (focused !== this.wasFocused) this.tries.heard()
     this.wasFocused = focused
   }
 
@@ -266,7 +271,7 @@ export class PaneSteps {
 
   private askForInput(): void {
     this.askAnew()
-    this.tries.startOver()
+    this.tries.heard()
   }
 
   private askWhole(): void {
@@ -281,24 +286,43 @@ export class PaneSteps {
   }
 
   private drawRow(key: string): Element {
-    const el = this.latest?.draws.get(key)?.() ?? div()
+    const draw = this.latest?.draws.get(key)
+    const el = draw?.() ?? div()
+    if (draw) this.shows.set(key, draw)
     this.latest?.undrawn.delete(key)
     this.stuck.delete(key)
 
     return el
   }
 
-  /** Sets the next step in a call of its own, so Herdr takes a key or a click between two calls. */
+  /**
+   * Whether the row of block `blockId` shows something else than the page on screen holds, since Herdr stopped its draw.
+   * A click there acts on what the row shows. A key does nothing to it, as the page's keys act on what the page holds.
+   */
+  isBehind(blockId: string): boolean {
+    const row = this.onScreen?.rows.find(r => r.blockId === blockId)
+    return row !== undefined && this.shows.get(row.key) !== row.draw
+  }
+
   private setStep(cx: Context): void {
     if (this.tries.isWoken()) this.askWhole()
-    if (!this.isAsked || this.isStepSet) return
-    this.isStepSet = true
-    cx.timer.after(this.tries.msUntilNext(), own => this.stepIfAsked(own))
+    if (this.isAsked) this.stepIn(this.tries.msUntilNext(), cx)
+  }
+
+  /**
+   * Sets the next step in a call of its own, so Herdr takes a key or a click between two calls. One set for later comes
+   * forward, as when the person presses something during a long wait.
+   */
+  private stepIn(ms: number, cx: Context): void {
+    const at = Date.now() + ms
+    if (this.nextStep !== null && this.nextStep.at <= at) return
+    this.nextStep?.timer.cancel()
+    this.nextStep = { at, timer: cx.timer.after(ms, own => this.stepIfAsked(own)) }
   }
 
   private stepIfAsked(cx: Context): void {
     const startedAt = Date.now()
-    this.isStepSet = false
+    this.nextStep = null
     this.tries.sawOutside(cx)
     const { half } = this
     if (half !== null) return this.goOn(half, cx, startedAt)
@@ -312,8 +336,7 @@ export class PaneSteps {
     this.tries.starts('prepare', cx)
     if (!this.work.prepare(this.contextOf(cx))) return this.step(cx, startedAt)
     this.tries.ends()
-    this.isStepSet = true
-    cx.timer.after(0, own => this.stepIfAsked(own))
+    this.stepIn(0, cx)
   }
 
   /** The page on screen as the list's scroll changes it, or null when the next page needs all its work. */
@@ -343,8 +366,7 @@ export class PaneSteps {
     if (part?.done === true) return this.show(part.value, cx)
     this.tries.ends()
     this.half = work
-    this.isStepSet = true
-    cx.timer.after(0, own => this.stepIfAsked(own))
+    this.stepIn(0, cx)
   }
 
   private show(page: Page, cx: Context): void {
@@ -388,6 +410,7 @@ export class PaneSteps {
     for (const [key, view] of this.rows) {
       if (latest.draws.has(key)) continue
       this.rows.delete(key)
+      this.shows.delete(key)
       view.release()
     }
     for (const view of this.replaced.splice(0)) view.release()

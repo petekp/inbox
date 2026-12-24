@@ -29,6 +29,7 @@ import {
   openOn,
   pageWaitingFor,
   pressesSent,
+  rowStopped,
   sessionOf,
   stopStep,
   withItem,
@@ -128,6 +129,26 @@ for (const { name, on, idOf } of PAGES) {
       }
     })
   }
+
+  test(`a row of ${name} whose own draw was stopped takes a click for what it shows, and no key`, async () => {
+    const panel = await openOn(on)
+    const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
+    if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
+    later(1_000)
+    const { root } = drawn(panel)
+    const session = sessionOf(panel)
+    await panel.publish(withItem(session, 'd11', i => ({ ...i, options: ['Delete them', ...i.options] })))
+    const stopped = rowStopped(panel, idOf('d11'))
+    panel.press('b', stopped.root)
+    await panel.settle()
+    expect(pressesSent()).toEqual([])
+    panel.click(buttonIn(root, idOf('d11'), 'Flick'))
+    await panel.settle()
+
+    expect(pressesSent()).toMatchObject([
+      { press: { action: 'answer', id: 'd11', option: 'Flick' }, version: rowVersion(session, 'd11') },
+    ])
+  })
 
   test(`a reply sent from the field on ${name} names the question on screen when the draw of a new one was stopped`, async () => {
     for (const share of SHARES_DONE) {

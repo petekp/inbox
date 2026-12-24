@@ -320,8 +320,8 @@ export default class Inbox extends View implements PagePane {
     const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true)
     const onEdit = () => void (this.isTypedOn = true)
     const hint = this.drawn.hints[typing]
-    const own = (cx: Context) => this.steps.inputContextOf(cx)
-    this.input = openField({ rowId: typing, page, list, hint, onEdit, own }, hasKeys, focusedTerminal)
+    const { steps } = this
+    this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
     if (hasKeys) this.input.state.focus()
   }
 
@@ -453,7 +453,8 @@ export default class Inbox extends View implements PagePane {
       return cx.notify()
     }
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
-    const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown)
+    const isBehind = (id: string) => this.steps.isBehind(id)
+    const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown, isBehind)
     if (move === null) return void (this.isTypedOn ||= typing !== null)
     cx.stop_propagation()
     const { place } = drawn

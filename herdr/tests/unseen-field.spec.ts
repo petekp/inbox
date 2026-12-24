@@ -30,7 +30,10 @@ import {
   openCounted,
   openOn,
   pressesSent,
+  rowStopped,
+  sessionOf,
   stopStep,
+  withItem,
   type PageOn,
   type Panel,
 } from './stopped-draws'
@@ -139,6 +142,28 @@ for (const { name, on, idOf } of PAGES) {
     await panel.settle()
     expect([pressesSent(), field.value()]).toEqual([[], 'Pinch'])
 
+    drawnAgain(panel, later)
+    field.submit()
+    await panel.settle()
+    expect(pressesSent()).toMatchObject([{ press: { action: 'type', id: 'd11', text: 'Pinch' } }])
+  })
+}
+
+for (const { name, on, idOf } of PAGES) {
+  test(`Return on ${name} sends nothing while the field's row shows an older question`, async () => {
+    const rowId = idOf('d11')
+    const { panel, onScreen } = await readyOn(on, rowId)
+    panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
+    const field = fieldOn(panel)
+    typeIn(field, 'Pinch')
+    drawn(panel)
+    await panel.publish(withItem(sessionOf(panel), 'd11', i => ({ ...i, ask: 'Delete the old gestures?' })))
+    const { letDraw } = rowStopped(panel, rowId)
+    field.submit()
+    await panel.settle()
+    expect([pressesSent(), field.value()]).toEqual([[], 'Pinch'])
+
+    letDraw()
     drawnAgain(panel, later)
     field.submit()
     await panel.settle()

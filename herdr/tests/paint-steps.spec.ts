@@ -171,6 +171,33 @@ test('a press starts the waits over, and its step waits out the shortest one', a
   expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650, 4_300, 4_950, 5_950])
 })
 
+test('a press during a long wait brings forward the step a changed file set', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = 5
+  pane.ask()
+  await clock.advance(9_700)
+  pane.ask()
+  await clock.advance(1_000)
+  pane.press()
+  await clock.advance(20_000)
+  expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650, 9_150, 10_700])
+})
+
+test('a held key starts the waits over once', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = Infinity
+  while (clock.now < 41_000) {
+    pane.press()
+    await clock.advance(33)
+  }
+  expect(pane.pages.length).toBeLessThan(10)
+  pane.cutsLeft.page = 0
+  await clock.advance(1_100)
+  pane.press()
+  await clock.advance(1_000)
+  expect(pane.pages.at(-1)).toMatchObject({ isCut: false })
+})
+
 test('files that keep changing leave the waits as they are', async () => {
   const { clock, pane } = await opened()
   pane.cutsLeft.page = Infinity

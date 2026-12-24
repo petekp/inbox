@@ -17,6 +17,9 @@ const LONGEST_WAIT_MS = 10_000
 /** With no cut since the waits started over, the wait is the shortest. */
 export const waitAfter = (cuts: number): number => WAITS_MS[Math.max(0, cuts - 1)] ?? LONGEST_WAIT_MS
 
+/** Input after this long starts the waits over again. A cut step holds back the next key of a held one for half of it. */
+const INPUT_PAUSE_MS = 2 * CALL_LIMIT_MS
+
 /** Herdr draws no hidden pane. A try whose draw comes this long after its timer waited for the pane to show. */
 const HIDDEN_AFTER_MS = 1_000
 
@@ -24,7 +27,7 @@ const HIDDEN_AFTER_MS = 1_000
  * When the pane works out its next page. Herdr cuts off a call past 500 ms and tells the pane nothing, so each step sets
  * a timer as it starts, and one still running at a later call was cut off. The step after a cut is short, and a longer
  * one follows after the same wait. Only what the person does starts the waits over. A change to a session waits its turn,
- * since files that keep changing would otherwise have a cut step hold up the app every time.
+ * and a held key or a long scroll starts them over once, since a cut step would otherwise hold up the app every time.
  */
 export class StepTries {
   private timer: Timer | null = null
@@ -36,6 +39,9 @@ export class StepTries {
   private isAfterCut = false
   /** Until when pages stay short. */
   private longerAt = -Infinity
+  /** Whether the person's input started the waits over since the last whole page, and when it last came. */
+  private isHeard = false
+  private heardAt = -Infinity
   /** When the timer last asked for a step that no draw has started yet. */
   private wokenAt: number | null = null
 
@@ -68,15 +74,24 @@ export class StepTries {
   /** Ends the step of a page, which `isShort` says left out rows. */
   finished(isShort: boolean): void {
     if (!isShort) {
-      this.cuts = 0
-      this.longerAt = -Infinity
+      this.startOver()
+      this.isHeard = false
     } else if (this.isAfterCut) this.longerAt = Date.now() + waitAfter(this.cuts)
     this.isAfterCut = false
     this.cutAt = -Infinity
     this.ends()
   }
 
-  startOver(): void {
+  /** Starts the waits over for what the person did, but once until a whole page comes or their input pauses. */
+  heard(): void {
+    const isPaused = Date.now() - this.heardAt > INPUT_PAUSE_MS
+    this.heardAt = Date.now()
+    if (this.isHeard && !isPaused) return
+    this.isHeard = true
+    this.startOver()
+  }
+
+  private startOver(): void {
     this.cuts = 0
     this.longerAt = -Infinity
   }

@@ -5,7 +5,7 @@ import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import type { Item, Session } from '../../types'
 import { toAll } from './agents'
 import { countedMod, steps } from './counted-mod'
-import { allOf, hostTasks, openPanel, setExtraTerminals, writtenFiles } from './gpui-stand-in'
+import { allOf, appModules, hostTasks, openPanel, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
 
@@ -54,6 +54,18 @@ export function pageWaitingFor(panel: Panel): void {
   panel.drawOnce()
   hostTasks().runNext()
   expect(panel.panel.steps.page).not.toBe(page)
+}
+
+export function rowStopped(panel: Panel, blockId: string): { root: Painted; letDraw: () => void } {
+  const { steps: pageSteps } = panel.panel
+  const key = pageSteps.onScreen?.rows.find(row => row.blockId === blockId)?.key ?? ''
+  const { rows } = pageSteps as unknown as { rows: Map<string, { view: { render(): unknown } }> }
+  const view = rows.get(key)?.view
+  if (!view) throw new Error(`${blockId} has no view`)
+  const render = view.render.bind(view)
+  view.render = () => appModules['gpui-kit'].div()
+
+  return { root: panel.paint(), letDraw: () => void (view.render = render) }
 }
 
 export const drawnAgain = (panel: Panel, later: (ms: number) => void): Painted => {
