@@ -34,7 +34,7 @@ type Compared = { views: Map<Read, SessionView>; texts: Map<Read, BlockTexts> }
 
 /**
  * A read that landed with a move, with the look and the controller state of that moment. `since` is when the first read
- * or move after the last page came.
+ * since the last page landed.
  */
 type Noted = { look: Look; read: Read | null; ui: UiState; now: number; since: number; compared: Compared }
 
@@ -109,6 +109,8 @@ function blockTexts(read: Read, view: SessionView, { look, ui, now }: Noted): Bl
   return new Map(blocks.map(b => [b.id, JSON.stringify(b)]))
 }
 
+const isLate = ({ since }: Noted, now: number): boolean => now - since > LONGEST_WAIT_MS
+
 /** Runs the next part of comparing the noted read with `from`. Gives whether there was one. */
 function comparePart(from: Read | null, noted: Noted): boolean {
   if (from === null || noted.read === null || from === noted.read) return false
@@ -123,8 +125,8 @@ function comparePart(from: Read | null, noted: Noted): boolean {
 }
 
 /** The ids of the blocks the noted read changes from `from`, both drawn with the controller state of that moment. */
-export function* fetchedIds(from: Read | null, noted: Noted): PageWork<ReadonlySet<string>> {
-  while (comparePart(from, noted)) yield
+export function* fetchedIds(from: Read | null, noted: Noted, now = noted.now): PageWork<ReadonlySet<string>> {
+  while (!isLate(noted, now) && comparePart(from, noted)) yield
   const { texts } = noted.compared
   const before = from && texts.get(from)
   const after = noted.read && texts.get(noted.read)
@@ -132,8 +134,6 @@ export function* fetchedIds(from: Read | null, noted: Noted): PageWork<ReadonlyS
 
   return new Set([...after].flatMap(([id, text]) => (before.get(id) === text ? [] : [id])))
 }
-
-const isLate = ({ since }: Noted, now: number): boolean => now - since > LONGEST_WAIT_MS
 
 /**
  * The blocks a read changed between two draws. A read and the person's move can land between two draws, and what the
@@ -146,7 +146,9 @@ export class FetchedReads {
 
   /** Notes the read `read`, which lands with a move the next draw shows. */
   note(look: Look, read: Read | null, ui: UiState, now: number): void {
-    this.noted = notedRead(look, read, ui, now, this.noted?.since)
+    const { drawn, noted } = this
+    const isFirst = noted === null || noted.read === drawn.read
+    this.noted = notedRead(look, read, ui, now, isFirst ? now : noted.since)
   }
 
   /** Runs one part of comparing the noted read with the one on screen, unless the page has waited long enough. */
@@ -167,6 +169,6 @@ export class FetchedReads {
     this.drawn = { read, at: now, before }
     this.noted = null
 
-    return isAnswer || noted === null || isLate(noted, now) ? NONE_FETCHED : yield* fetchedIds(before, noted)
+    return isAnswer || noted === null ? NONE_FETCHED : yield* fetchedIds(before, noted, now)
   }
 }

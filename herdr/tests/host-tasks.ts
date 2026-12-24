@@ -2,7 +2,7 @@ const HOST_TASK_LIMIT = 1024
 
 export const NO_WAIT = { sleep: async () => undefined, timer: { after: () => ({ cancel() {} }) } }
 
-export const hostCall = { isRunning: false, stopped: 0 }
+export const hostCall = { isRunning: false, stopped: 0, count: 0 }
 
 function noteStop(error: unknown): void {
   if (!(error instanceof Error) || error.message !== 'interrupted') throw error
@@ -11,6 +11,7 @@ function noteStop(error: unknown): void {
 
 function inOneCall(run: () => void): void {
   hostCall.isRunning = true
+  hostCall.count += 1
   try {
     run()
   } catch (error) {

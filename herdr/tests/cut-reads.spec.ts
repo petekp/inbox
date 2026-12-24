@@ -16,6 +16,7 @@ import * as screen from '../src/screen'
 import { cutOff, RUNNING_CLOCK } from './cut-off'
 import { AGENT } from './fixtures'
 import { hostTasks, openPanel, sessionFiles } from './gpui-stand-in'
+import { hostCall } from './host-tasks'
 
 const NOW = 1_700_000_000_000
 const REFRESH_MS = 3_000
@@ -255,6 +256,28 @@ async function twoReads() {
   return { fetched, drew, to, note: () => fetched.note(panel, to, panel.page.ui, clock) }
 }
 
+test('a file that lands with a move is compared with the last one in calls of its own', async () => {
+  const { panel, cx, paint } = await openPanel()
+  paint()
+  later(16)
+  panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd12', by: 'key' }], cx as never)
+  closedInFile('d13')
+  await refreshOf(panel, cx)
+  const { undrawableReadView } = screen
+  const calls: number[] = []
+  const builds = spyOn(screen, 'undrawableReadView').mockImplementation((...args) => {
+    calls.push(hostCall.count)
+    return undrawableReadView(...args)
+  })
+  try {
+    paint()
+    expect(calls.length).toBeGreaterThan(1)
+    expect(new Set(calls).size).toBe(calls.length)
+  } finally {
+    builds.mockRestore()
+  }
+})
+
 test('comparing a read with the one before it goes on after a stop from the part Herdr stopped', async () => {
   const { fetched, drew, to, note } = await twoReads()
   note()
@@ -272,6 +295,13 @@ test('comparing a read with the one before it goes on after a stop from the part
   } finally {
     builds.mockRestore()
   }
+})
+
+test('a comparison that ends late still tells what the read changed', async () => {
+  const { fetched, drew, to, note } = await twoReads()
+  note()
+  while (fetched.preparePart(clock)) later(300)
+  expect(drew(to).has('d13')).toBe(true)
 })
 
 test('a page waits a second at most for a comparison, though a new read lands before each one ends', async () => {
