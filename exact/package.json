@@ -10,6 +10,8 @@
     "agent:stop": "bun tools/session.ts stop",
     "start": "bun bridge/server.ts",
     "open": "bun tools/open.ts",
+    "pair": "bun tools/pair.ts",
+    "devices": "bun tools/devices.ts",
     "fixture": "bun tools/fixture.ts",
     "test": "bun test tests"
   },

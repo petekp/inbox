@@ -1,20 +1,14 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { chmod, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
-import { finishOpening, isBrowserKey, OPENING_LIFETIME_MS, startOpening } from '../bridge/browser-keys'
-import { VIEW_SCHEMA } from '../wire-schema'
-import { openedBrowser, startFixture } from './fixture-server'
+import { makeCode } from '../bridge/access-codes'
+import { hashOf } from '../bridge/devices'
+import { HELPER_HEADER, VIEW_SCHEMA } from '../wire-schema'
+import { openedBrowser, PRIVATE, PRIVATE_HOST, SERVE_HEADERS, startFixture } from './fixture-server'
 
-const PRIVATE = { origin: 'https://mac.tail0000.ts.net:8443', user: 'person@example.com' }
-const PRIVATE_HOST = 'mac.tail0000.ts.net:8443'
-const SERVE_HEADERS = {
-  host: PRIVATE_HOST,
-  'tailscale-user-login': PRIVATE.user,
-  'x-forwarded-for': '100.64.0.7',
-  'x-forwarded-host': PRIVATE_HOST,
-  'x-forwarded-proto': 'https',
-}
+const APP_REFUSAL =
+  '{"error":"This version of Inbox can’t be paired. Install the newest Inbox app on this iPhone, then run “bun run pair” on the Mac that runs Inbox.","code":"not-paired"}'
 const PRESS = JSON.stringify({ session: 'a', key: 'b', operation: 'c'.repeat(32), text: '', shownSince: 0 })
 const ROUTES: [string, { method?: string; body?: string }][] = [
   ['/', {}],
@@ -28,12 +22,15 @@ const ROUTES: [string, { method?: string; body?: string }][] = [
   ['/api/viewer', { method: 'POST', body: '{}' }],
   ['/api/local', { method: 'POST', body: '{}' }],
   ['/api/receipt?id=1', {}],
-  ['/api/artifacts/' + '0'.repeat(64), {}],
 ]
+const ARTIFACT = '/api/artifacts/' + '0'.repeat(64)
+const ICON = '/assets/icon.png'
 
 let fixture: Awaited<ReturnType<typeof startFixture>>
 beforeAll(async () => {
   fixture = await startFixture({ privateEntrance: PRIVATE })
+  await mkdir(join(fixture.root, 'unused-dist/assets'), { recursive: true })
+  await writeFile(join(fixture.root, 'unused-dist/index.html'), '<title>Inbox page</title>')
 })
 afterAll(() => fixture.stop())
 
@@ -58,25 +55,86 @@ function sendRaw(lines: string[]): Promise<string> {
   return promise
 }
 
-test('every route refuses a request that brings no proof, a made-up key, or another device’s headers', async () => {
+const bearer = () => ({ authorization: `Bearer ${fixture.cookie.split('=')[1]}` })
+
+test('every route refuses a request that brings no key or a made-up one, and says it is not paired', async () => {
   const cookieName = fixture.cookie.split('=')[0]
   const callers: Record<string, string>[] = [
     {},
     { cookie: `${cookieName}=${'0'.repeat(64)}` },
     { cookie: `${cookieName}=` },
+    { cookie: `${cookieName}=../devices` },
+    { authorization: `Bearer ${'0'.repeat(64)}` },
+    { authorization: 'Bearer' },
+    SERVE_HEADERS,
+    { ...SERVE_HEADERS, cookie: `${cookieName}=${'0'.repeat(64)}` },
+    { ...SERVE_HEADERS, authorization: `Bearer ${'0'.repeat(64)}` },
+  ]
+  for (const [path, init] of [...ROUTES, ['/assets/icon.png/', {}], ['/assets/%69con.png', {}]] as typeof ROUTES)
+    for (const headers of callers) {
+      const response = await send(path, headers, init)
+      expect([path, headers, response.status]).toEqual([path, headers, 403])
+      expect(((await response.json()) as { code?: string }).code).toBe('not-paired')
+    }
+  for (const path of [ARTIFACT, ICON]) expect([path, (await send(path, {})).status]).toEqual([path, 403])
+})
+
+test('every route refuses a key without the owner’s login, and gives that caller no code', async () => {
+  const stranger = { ...SERVE_HEADERS, 'tailscale-user-login': 'other@example.com' }
+  const callers: Record<string, string>[] = [
     { 'tailscale-user-login': PRIVATE.user },
-    { ...SERVE_HEADERS, host: localHost() },
     { ...SERVE_HEADERS, host: localHost(), cookie: fixture.cookie },
     { host: PRIVATE_HOST },
     { host: PRIVATE_HOST, cookie: fixture.cookie },
-    { ...SERVE_HEADERS, 'tailscale-user-login': 'other@example.com' },
+    { host: PRIVATE_HOST, ...bearer() },
+    { ...stranger, cookie: fixture.cookie },
+    { ...stranger, ...bearer() },
   ]
-  for (const [path, init] of ROUTES)
+  for (const [path, init] of [...ROUTES, [ARTIFACT, {}], [ICON, {}], ['/pair', { method: 'POST' }]] as typeof ROUTES)
     for (const headers of callers) {
       const response = await send(path, headers, init)
       expect([path, headers, response.status]).toEqual([path, headers, 403])
       expect(Object.keys((await response.json()) as object)).toEqual(['error'])
     }
+})
+
+test('a key opens Inbox at both addresses, from the cookie and from the app’s header', async () => {
+  for (const proof of [{ cookie: fixture.cookie }, bearer()])
+    for (const headers of [proof, { ...SERVE_HEADERS, ...proof }])
+      expect([headers, (await send('/api/sessions', headers)).status]).toEqual([headers, 200])
+})
+
+test('the private address gives an app without a key the answer the install check expects', async () => {
+  const response = await send('/api/sessions', SERVE_HEADERS)
+  expect([response.status, response.headers.get(HELPER_HEADER), await response.text()]).toEqual([403, '1', APP_REFUSAL])
+})
+
+test('only a file’s address and the icon need no key, only for reading and only at the private address', async () => {
+  const icon = join(fixture.root, 'unused-dist/assets/icon.png')
+  const artifact = await send(ARTIFACT, SERVE_HEADERS)
+  expect([artifact.status, await artifact.text()]).toEqual([404, expect.not.stringContaining('Inbox page')])
+  const missing = await send(ICON, SERVE_HEADERS)
+  expect([missing.status, await missing.text()]).toEqual([404, expect.not.stringContaining('Inbox page')])
+  await writeFile(icon, 'picture')
+  expect(await (await send(ICON, SERVE_HEADERS)).text()).toBe('picture')
+  await rm(icon)
+
+  for (const path of [ARTIFACT, ICON])
+    for (const [headers, init] of [
+      [SERVE_HEADERS, { method: 'POST', body: '{}' }],
+      [{ ...SERVE_HEADERS, 'sec-fetch-site': 'cross-site' }, {}],
+      [{ ...SERVE_HEADERS, origin: 'https://evil.example' }, {}],
+    ] as [Record<string, string>, { method?: string; body?: string }][])
+      expect([path, headers, (await send(path, headers, init)).status]).toEqual([path, headers, 403])
+  for (const path of [
+    '/api/artifacts/' + '0'.repeat(63),
+    '/api/artifacts/' + '0'.repeat(65),
+    '/api/artifacts/' + 'A'.repeat(64),
+    ARTIFACT + '/',
+    '/assets/icon.png.map',
+    '/assets/other.png',
+  ])
+    expect([path, (await send(path, SERVE_HEADERS)).status]).toEqual([path, 403])
 })
 
 test('a request to any other host is refused, whatever proof it brings', async () => {
@@ -96,7 +154,8 @@ test('a request to any other host is refused, whatever proof it brings', async (
       expect([
         host,
         (await send(path, { host, cookie: fixture.cookie, 'tailscale-user-login': PRIVATE.user })).status,
-      ]).toEqual([host, 403])
+        (await send(path, { host, ...bearer(), 'tailscale-user-login': PRIVATE.user })).status,
+      ]).toEqual([host, 403, 403])
 
   const cookie = `Cookie: ${fixture.cookie}`
   const local = `Host: ${localHost()}`
@@ -112,7 +171,7 @@ test('a request to any other host is refused, whatever proof it brings', async (
 })
 
 test('a code for a browser is refused at every host but the local one', async () => {
-  const body = String(new URLSearchParams({ code: await startOpening(fixture.root) }))
+  const body = String(new URLSearchParams({ code: (await makeCode('open', fixture.root)).code }))
   const form = { 'content-type': 'application/x-www-form-urlencoded' }
   for (const headers of [{ host: 'evil.example' }, SERVE_HEADERS, { ...SERVE_HEADERS, host: localHost() }]) {
     const response = await send('/open', { ...form, ...headers }, { method: 'POST', body })
@@ -131,7 +190,7 @@ test('a private address with no owner set lets nobody in', async () => {
   const ownerless = await startFixture({ privateEntrance: { ...PRIVATE, user: '' } })
   try {
     for (const login of ['', PRIVATE.user]) {
-      const headers = { ...SERVE_HEADERS, 'tailscale-user-login': login }
+      const headers = { ...SERVE_HEADERS, 'tailscale-user-login': login, cookie: ownerless.cookie }
       expect((await fetch(ownerless.origin + '/api/sessions', { headers })).status).toBe(403)
     }
   } finally {
@@ -157,21 +216,22 @@ test('a page of another site or port is refused with the browser’s own key', a
   ] as Record<string, string>[]) {
     expect((await fixture.fetch('/api/press', { method: 'POST', body: PRESS, headers })).status).toBe(403)
     expect((await fixture.fetch('/', { headers: { ...headers, 'sec-fetch-dest': 'iframe' } })).status).toBe(403)
-    expect((await send('/api/sessions', { ...SERVE_HEADERS, ...headers })).status).toBe(403)
+    const paired = { ...SERVE_HEADERS, cookie: fixture.cookie, ...headers }
+    expect((await send('/api/sessions', paired)).status).toBe(403)
   }
   for (const site of ['none', 'same-origin'])
     expect((await fixture.fetch('/api/sessions', { headers: { 'sec-fetch-site': site } })).status).toBe(200)
 })
 
-test('the owner is let in through the private origin, and their own clients’ origins stay allowed', async () => {
-  for (const headers of [SERVE_HEADERS, { ...SERVE_HEADERS, origin: PRIVATE.origin, 'sec-fetch-site': 'same-origin' }])
-    expect((await send('/api/sessions', headers)).status).toBe(200)
-  const discovery = await send('/assets/runtime-origin.json', SERVE_HEADERS)
+test('a paired page at the private origin is let in, and learns that origin', async () => {
+  const paired = { ...SERVE_HEADERS, cookie: fixture.cookie, 'sec-fetch-site': 'same-origin' }
+  expect((await send('/api/sessions', { ...paired, origin: PRIVATE.origin })).status).toBe(200)
+  const discovery = await send('/assets/runtime-origin.json', paired)
   expect(await discovery.json()).toEqual({ origin: PRIVATE.origin })
 })
 
 test('a browser that trades its code gets a private cookie, then the page, at either local host', async () => {
-  const body = new URLSearchParams({ code: await startOpening(fixture.root) })
+  const body = new URLSearchParams({ code: (await makeCode('open', fixture.root)).code })
   const entered = await fetch(fixture.origin + '/open', { method: 'POST', body, headers: { origin: 'null' } })
   const [pair, ...attributes] = (entered.headers.get('set-cookie') ?? '').split('; ')
   if (!pair) throw new Error('no cookie')
@@ -195,8 +255,24 @@ test('a browser with no key sees the command to run, and an open page gets it as
   expect(page.headers.get('content-security-policy')).toContain("default-src 'none'")
   expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
   expect(await page.text()).toContain('bun run open')
-  const refused = (await (await send('/api/sessions', {})).json()) as { error: string }
+  const openPage = { 'sec-fetch-site': 'same-origin' }
+  const refused = (await (await send('/api/sessions', openPage)).json()) as { error: string }
   expect(refused.error).toContain('bun run open')
+})
+
+test('at the private address a browser with no key sees the pairing page, and an open page is told to reload', async () => {
+  const page = await send('/', { ...SERVE_HEADERS, accept: 'text/html,*/*' })
+  expect([page.status, page.headers.get('content-type')]).toEqual([403, 'text/html; charset=utf-8'])
+  expect(page.headers.get('content-security-policy')).toContain("form-action 'self'")
+  expect(page.headers.get('referrer-policy')).toBe('same-origin')
+  const text = await page.text()
+  expect(text).toContain('action="/pair"')
+  expect(text).toContain('bun run pair')
+  const refused = await send('/api/sessions', { ...SERVE_HEADERS, 'sec-fetch-site': 'same-origin' })
+  expect(await refused.json()).toEqual({
+    error: 'This browser is not paired. Reload the page to pair it.',
+    code: 'not-paired',
+  })
 })
 
 test('a link from another port shows a page that says how to open Inbox, and lets nothing in', async () => {
@@ -214,43 +290,40 @@ test('a link from another port shows a page that says how to open Inbox, and let
   expect([elsewhere.status, Object.keys((await elsewhere.json()) as object)]).toEqual([403, ['error']])
 })
 
-test('a removed key stops at once, and so does every key when the file is open to others', async () => {
-  const file = join(fixture.root, 'browser-keys.json')
+test('a removed device stops at once, and a damaged file stops only its own device', async () => {
   const cookie = await openedBrowser(fixture.origin, fixture.root)
-  const status = async () => (await send('/api/sessions', { cookie })).status
-  const saved = await readFile(file, 'utf8')
-  expect(await status()).toBe(200)
-  await chmod(file, 0o644)
-  expect(await status()).toBe(403)
-  await chmod(file, 0o600)
-  await writeFile(file, JSON.stringify((JSON.parse(saved) as unknown[]).slice(0, -1)))
-  expect(await status()).toBe(403)
-  await writeFile(file, saved)
-  expect(await status()).toBe(200)
-})
-
-test('no key or code is saved or logged as it was given, and only the person can read the files', async () => {
-  const code = await startOpening(fixture.root)
-  const key = await finishOpening(code, fixture.root)
-  if (key === null) throw new Error('no key')
-  expect((await stat(join(fixture.root, 'browser-keys.json'))).mode & 0o777).toBe(0o600)
-  for (const name of await readdir(fixture.root)) {
-    const text = await readFile(join(fixture.root, name), 'utf8').catch(() => '')
-    expect([name, text.includes(code) || text.includes(key)]).toEqual([name, false])
+  const file = join(fixture.root, 'devices', `${hashOf(cookie.split('=')[1] ?? '')}.json`)
+  const answer = async (headers: Record<string, string>) => {
+    const response = await send('/api/sessions', headers)
+    return [response.status, ((await response.json()) as { code?: string }).code]
   }
+  expect(await answer({ cookie })).toEqual([200, undefined])
+  await chmod(file, 0o644)
+  expect(await answer({ cookie })).toEqual([503, 'keys-unreadable'])
+  await chmod(file, 0o600)
+  await writeFile(file, 'damaged')
+  expect(await answer({ cookie })).toEqual([503, 'keys-unreadable'])
+  expect(await answer({ cookie: fixture.cookie })).toEqual([200, undefined])
+  await rm(file)
+  expect(await answer({ cookie })).toEqual([403, 'not-paired'])
 })
 
-test('a code works once, only while it is the last one made, and for two minutes', async () => {
-  const root = join(fixture.root, 'codes')
-  const old = await startOpening(root, 1000)
-  const code = await startOpening(root, 1000)
-  expect(await finishOpening(old, root, 1000)).toBeNull()
-  expect(await finishOpening(code, root, 1000 + OPENING_LIFETIME_MS)).toBeNull()
-  const traded = await Promise.all([finishOpening(code, root, 1000), finishOpening(code, root, 1000)])
-  const keys = traded.filter(key => key !== null)
-  expect(keys).toHaveLength(1)
-  expect(await isBrowserKey(String(keys[0]), root)).toBe(true)
-  expect(await isBrowserKey(code, root)).toBe(false)
-  await rm(join(root, 'browser-keys.json'))
-  expect(await isBrowserKey(String(keys[0]), root)).toBe(false)
+test('no key works while the devices’ folder is open to others or is a link', async () => {
+  const folder = join(fixture.root, 'devices')
+  const answer = async () => {
+    const response = await send('/api/sessions', { ...SERVE_HEADERS, cookie: fixture.cookie })
+    return [response.status, ((await response.json()) as { error?: string }).error]
+  }
+  const unreadable = 'Inbox can’t read its paired devices. Run “bun run devices” on the Mac that runs Inbox.'
+  await chmod(folder, 0o755)
+  expect((await answer())[0]).toBe(503)
+  await chmod(folder, 0o700)
+  await rename(folder, folder + '-moved')
+  const usualMask = process.umask(0o077)
+  await symlink(folder + '-moved', folder)
+  process.umask(usualMask)
+  expect(await answer()).toEqual([503, unreadable])
+  await rm(folder)
+  await rename(folder + '-moved', folder)
+  expect((await answer())[0]).toBe(200)
 })

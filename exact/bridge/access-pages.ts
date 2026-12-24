@@ -1,6 +1,7 @@
 const STYLE = `:root{color-scheme:light dark}
 body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto 0;padding:0 1.5rem}
-h1{font-size:1.25rem}code{font:14px ui-monospace,monospace}`
+h1{font-size:1.25rem}code{font:14px ui-monospace,monospace}
+label{display:block}input,button{font:inherit;padding:.5rem .75rem;margin:.25rem .5rem 0 0}input{width:9rem}`
 
 const page = (title: string, body: string, head = '') => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${head}
@@ -15,6 +16,20 @@ export const accessPage = () =>
   page(
     'Open Inbox from your terminal',
     `<p>This browser has no access to Inbox, or its access ended.</p>${RUN_OPEN}<p>Inbox then opens in your default browser, which keeps its access.</p>`,
+  )
+
+/** What a browser at the private address shows when it has no key, or one that was removed. */
+export const pairPage = (problem = '') =>
+  page(
+    'Pair this browser',
+    `<p>On the Mac that runs Inbox, run <code>bun run pair</code> in the <code>exact</code> folder. Then enter the code here.</p>${problem === '' ? '' : `<p role="alert">${problem}</p>`}<form method="post" action="/pair"><label for="code">Code</label><input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="\\s*([0-9]\\s*){8}" title="8 digits" required autofocus><button>Pair</button></form>`,
+  )
+
+/** What a browser shows when the helper cannot read this browser's saved access. */
+export const unreadablePage = () =>
+  page(
+    'Inbox can’t read its paired devices',
+    '<p>On the Mac that runs Inbox, go to its <code>exact</code> folder in a terminal and run <code>bun run devices</code>. It names the file to fix.</p>',
   )
 
 /** What a browser shows for a link from another page, whether or not it has a key. */

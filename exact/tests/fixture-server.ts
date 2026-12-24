@@ -3,8 +3,18 @@ import { closeSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Result } from '../app.contract'
-import { startOpening } from '../bridge/browser-keys'
+import { makeCode } from '../bridge/access-codes'
 import { HELPER_HEADER, VIEW_SCHEMA } from '../wire-schema'
+
+export const PRIVATE_HOST = 'mac.tail0000.ts.net:8443'
+export const PRIVATE = { origin: `https://${PRIVATE_HOST}`, user: 'person@example.com' }
+export const SERVE_HEADERS = {
+  host: PRIVATE_HOST,
+  'tailscale-user-login': PRIVATE.user,
+  'x-forwarded-for': '100.64.0.7',
+  'x-forwarded-host': PRIVATE_HOST,
+  'x-forwarded-proto': 'https',
+}
 
 export type FixtureFetch = (
   path: string,
@@ -12,7 +22,7 @@ export type FixtureFetch = (
 ) => Promise<Response>
 
 export async function openedBrowser(origin: string, root: string): Promise<string> {
-  const body = new URLSearchParams({ code: await startOpening(root) })
+  const body = new URLSearchParams({ code: (await makeCode('open', root)).code })
   const response = await fetch(origin + '/open', { method: 'POST', body, headers: { origin: 'null' } })
   const cookie = response.headers.get('set-cookie')?.split(';')[0]
   if (!cookie) throw new Error(`The fixture gave no browser key: ${response.status}`)

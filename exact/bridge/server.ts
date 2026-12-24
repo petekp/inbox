@@ -1,5 +1,6 @@
 import { VIEW_REQUEST_BYTES } from '../view-limits'
 import { HELPER_HEADER, VIEW_SCHEMA_HEADER } from '../wire-schema'
+import { accessRoute, json, refusalResponse } from './access-routes'
 import { artifactResponse } from './artifacts'
 import { parseViewSchema, viewRequest } from './view-request'
 import { helpView } from './help-view'
@@ -10,22 +11,11 @@ import { webDistMissingMessage, webDistStaleWarning, webDistStatus } from './web
 import { resolve, sep } from 'node:path'
 import { submitPress, readReceipt } from './commands'
 import { sessionDirectory, selectedView } from './catalog'
-import { accessRefusedPage, checkCaller, entranceOf, openBrowser } from './caller'
+import { checkCaller, entranceOf, ICON_PATH } from './caller'
 import { localOrigins, origin, port } from './connection-settings'
 import { appRoot, webDistRoot } from '../tools/paths'
 
 const dist = resolve(process.env.INBOX_DIST ?? webDistRoot)
-
-const json = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
-  Response.json(body, {
-    status,
-    headers: {
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      [HELPER_HEADER]: '1',
-      ...extraHeaders,
-    },
-  })
 
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -33,10 +23,10 @@ const server = Bun.serve({
   maxRequestBodySize: VIEW_REQUEST_BYTES + 1024,
   async fetch(request) {
     const entrance = entranceOf(request)
-    const isOpening = entrance === 'local' && request.method === 'POST' && new URL(request.url).pathname === '/open'
-    if (isOpening) return openBrowser(request)
+    const access = await accessRoute(request, entrance)
+    if (access !== null) return access
     const caller = await checkCaller(request, entrance)
-    if (!caller.ok) return caller.page === null ? json({ error: caller.error }, 403) : accessRefusedPage(caller.page)
+    if (!caller.ok) return refusalResponse(caller)
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/assets/runtime-origin.json')
       return json({ origin: caller.origin })
@@ -137,6 +127,7 @@ const server = Bun.serve({
         ? new Response(asset, { headers: { 'cache-control': 'no-cache' } })
         : new Response(asset)
     }
+    if (url.pathname === ICON_PATH) return json({ error: 'Not found.' }, 404)
     const index = Bun.file(resolve(dist, 'index.html'))
     if (await index.exists()) return new Response(index, { headers: { 'cache-control': 'no-cache' } })
     return new Response(webDistMissingMessage(origin, localOrigins.has(origin)), {
@@ -154,6 +145,7 @@ const server = Bun.serve({
 console.log(`Inbox is listening at http://127.0.0.1:${server.port}`)
 console.log(`Client origin: ${origin}`)
 console.log('Open it on this Mac with: bun run open')
+console.log('Pair a phone or another browser with: bun run pair')
 console.log(`App sources: ${appRoot}`)
 console.log(`Web bundle: ${dist}`)
 const initialDist = await webDistStatus(dist, appRoot)
