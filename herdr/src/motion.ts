@@ -11,6 +11,7 @@ import { movedOf } from './moved-blocks'
 import { closeAfterTurnBack, isTurnedBackOpen, stepSwap, swapWaitsUntil } from './form-swap'
 import { heldForm } from './held-form'
 import { trackedTimes } from './tracked-times'
+import type { PageWork } from './paint-steps'
 import { NO_TRACKS } from './tracks'
 import { isSwapStartable, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
 import type { BlockSwap } from './block-swap'
@@ -25,6 +26,16 @@ import type { RowMotion } from './block-motion'
 export type { RowMotion } from './block-motion'
 
 const NO_IDS: ReadonlySet<string> = new Set()
+
+/** How many rows one part of a page's step moves. */
+const ROWS_PER_PART = 20
+
+export type MovedRows = {
+  blocks: Block[]
+  tracks: Tracks
+  motion: ReadonlyMap<string, RowMotion>
+  nextAt: number | null
+}
 
 const targetOf = (b: Block): RowTarget =>
   b.kind !== 'row' ? 'closed' : b.settled ? 'settled' : isOpenRow(b) ? 'open' : 'closed'
@@ -54,9 +65,9 @@ const targetOf = (b: Block): RowTarget =>
  * once (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to
  * it, then and in the next draw. `sizes` gives the sizes the look measured, by key. `nextAt` is when a move ends, a box
  * opens or shuts, a box's glide comes to rest, or a step of a panel's fade starts or ends, so the look draws again
- * then.
+ * then. Each `yield` is where a page's step may pause, every few rows of a long list.
  */
-export function moveRows(
+export function* moveRows(
   blocks: Block[],
   last: Tracks,
   now: number,
@@ -66,7 +77,7 @@ export function moveRows(
   fetched: ReadonlySet<string> = NO_IDS,
   isPageForming = false,
   isAnswer = false,
-): { blocks: Block[]; tracks: Tracks; motion: ReadonlyMap<string, RowMotion>; nextAt: number | null } {
+): PageWork<MovedRows> {
   const noted = notedSizes(sizes)
   const heightOf = (key: string) => noted.sizes.get(key)
   const isInputTo = (id: string) => isInput && !fetched.has(id)
@@ -77,6 +88,7 @@ export function moveRows(
   const isDrawn = new Set(blocks.map(b => b.id))
   const stillAtRest = stillResting(blocks, was, moved, sizes, isPageForming, now)
   const stepping = blocks.filter(b => !stillAtRest.has(b.id))
+  yield
   const isFieldBack = (id: string) => !wasDrawn.has(id) || was.rows.get(id)?.track.state === 'leaving'
   const isFieldPressed = !isFirst && isInput && stepping.some(b => b.kind === 'field' && isFieldBack(b.id))
   const startsLeave = was.order.some(id => {
@@ -103,16 +115,16 @@ export function moveRows(
       return old && isClosing && isPanelShown(old, b.id) ? [[b.id, now + panelFadeWaitMs(old) + LEAVE_FADE_MS]] : []
     }),
   )
-  const swaps = new Map(
-    stepping.map(b => {
-      const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
-      const closingFrom = old?.track.state === 'closing' && old.panelHeldUntil > now ? old.opened : null
-      const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
-      const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
-      const from = closingFrom ?? old?.block
-      return [b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id))] as const
-    }),
-  )
+  const swaps = new Map<string, ReturnType<typeof stepSwap>>()
+  for (const [i, b] of stepping.entries()) {
+    if (i % ROWS_PER_PART === 0) yield
+    const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
+    const closingFrom = old?.track.state === 'closing' && old.panelHeldUntil > now ? old.opened : null
+    const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
+    const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
+    const from = closingFrom ?? old?.block
+    swaps.set(b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id)))
+  }
   const closeHoldsUntil = Math.max(
     0,
     ...[...swaps.values()].map(swapWaitsUntil),
@@ -163,7 +175,8 @@ export function moveRows(
     motion.set(block.id, res.rowMotion)
     return res
   }
-  for (const b of blocks) {
+  for (const [i, b] of blocks.entries()) {
+    if (i % ROWS_PER_PART === 0) yield
     noted.start()
     const rest = stillAtRest.get(b.id)
     if (rest) {
@@ -228,10 +241,12 @@ export function moveRows(
     const nowResting = drawn === b ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null
     if (nowResting) resting.set(b.id, nowResting)
   }
+  yield
   noted.start()
   const lastDrawn: Block[] = []
   const leaving = new Set<string>()
-  for (const id of was.order) {
+  for (const [i, id] of was.order.entries()) {
+    if (i > 0 && i % ROWS_PER_PART === 0) yield
     const old = was.rows.get(id)
     const copyId = copies.get(id)
     if (!old) continue
@@ -244,6 +259,7 @@ export function moveRows(
     add(block, track, old, old.springId ?? (copyId === undefined ? null : id))
     leaving.add(block.id)
   }
+  yield
   const listed = blocks.map(b => waiting.get(b.id) ?? b)
   const shown = withLeaving(
     listed,
@@ -259,6 +275,7 @@ export function moveRows(
       if (row) rows.set(id, { ...row, reshapedFrom: null })
       if (m) motion.set(id, { ...m, reshapedFrom: null })
     }
+  yield
   const counted = countLeavingLines(shown, rows, motion)
   const isUnchanged = (id: string) => stillAtRest.has(id) && stillAtRest.get(id)?.tracked === rows.get(id)
   const drawn = isStarting ? counted.map(b => (isUnchanged(b.id) ? b : heldForm(b, was, motion))) : counted

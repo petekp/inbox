@@ -333,7 +333,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, next.fades)
   yield
   const fetched = yield* next.fetched.drew(isInboxShown ? page.readSession : null, isAnswer, now)
-  const moved = moveRows(
+  const moved = yield* moveRows(
     held.blocks,
     last.tracks,
     now,

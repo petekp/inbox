@@ -22,7 +22,7 @@ import type { StrokeShown } from './stroke-fades'
 type ArmReturn = { at: number; id: string; from: number; to: number; row: number }
 
 const { blockEl } = await import('../src/paint-blocks')
-const { moveRows } = await import('../src/motion')
+const { moveRows } = await import('./move-rows')
 const { WAIT_OPACITY } = await import('../src/form-swap')
 const { fetchedIn } = await import('./fetched-steps')
 const { filledRows, offSpringBy } = await import('./off-spring')
