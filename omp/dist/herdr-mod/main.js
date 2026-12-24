@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T23:01:24.541Z. 818139 characters follow.
+// Built at 2026-12-24T01:36:15.556Z. 822227 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -5269,7 +5269,13 @@ var STORED_KEYS = new Set([
   "finding",
   "option"
 ]);
-function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
+function sessionView(...session) {
+  return drawableView(undrawableView(...session));
+}
+function drawableView({ undrawable }) {
+  return withDrawableText(undrawable, (key) => STORED_KEYS.has(key));
+}
+function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
   const l = s.ledger;
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
@@ -5294,7 +5300,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
   const { closed } = inbox.needsYou;
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map((c) => c.id);
   const rowIds = [...allRows(inbox).map((r) => r.id), ...closedIds, GOAL_KEYS_ID, "session"];
-  const view = {
+  const undrawable = {
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -5315,7 +5321,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     sync,
     drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
   };
-  return withDrawableText(view, (key) => STORED_KEYS.has(key));
+  return { undrawable };
 }
 function showsRunningMark(v, shown, isHelpShown, isUnfolded) {
   if (isHelpShown)
@@ -8528,12 +8534,14 @@ function messageOf(followed, read, unreachable) {
     return unreadableMessage(cause, followed.agent);
   return null;
 }
-var readView = (read, now, holds, notes, machine) => withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
+var readView = (...[read, ...rest]) => drawableReadView(read, undrawableReadView(read, ...rest));
+var undrawableReadView = (read, now, holds, notes, machine) => undrawableView(read.session, now, SETTLED_MS, holds, notes, false, {
   ...NO_SYNC_INPUTS,
   isReadFailed: read.isReadFailed,
   isFetchingPrs: read.isFetchingPrs,
   turnReadFailedAt: read.turnReadFailedAt
-}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published), read.openDialog, read.envelope.agent);
+}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published);
+var drawableReadView = (read, undrawable) => withDialogRow(drawableView(undrawable), read.openDialog, read.envelope.agent);
 var helpVersionOf = (read) => read?.envelope.version ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true) : null;
 function screenOf(followed, read, ui, o) {
   const unreachable = o.unreachable ?? null;
@@ -13948,6 +13956,7 @@ class SessionPage {
   ui;
   shownAt;
   read = null;
+  heardRead = null;
   shownRead = [];
   isGroupPicked = null;
   isOpened = false;
@@ -14004,13 +14013,14 @@ class SessionPage {
       return;
     const now = Date.now();
     const { read } = this.entry.held;
-    const isHeard = this.isOpened && read === this.read;
+    const isHeard = this.isOpened && read === this.heardRead;
     if (read?.is === "read" && !isHeard) {
       const ui = this.isOpened ? this.ui : this.openedUi();
       const view = this.adopted(read, ui, now);
       if (view !== null) {
         this.ui = ui;
         this.hear(read, cx, view);
+        this.heardRead = read;
       } else
         cx.timer.after(0, (cx) => this.isCurrent() && this.took(cx));
     } else if (isHeard)
@@ -14040,12 +14050,13 @@ class SessionPage {
   }
   took(cx) {
     const held = this.entry?.held.read ?? null;
-    const isNew = held !== this.read || !this.isOpened;
+    const isNew = held !== this.heardRead || !this.isOpened;
     if (isNew && held?.is === "read") {
       if (!this.isOpened)
         this.ui = this.openedUi();
       this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined);
       this.viewCache.prepare(cx);
+      this.heardRead = held;
     } else {
       this.read = held;
       this.pane.tookRead(this, Date.now());
@@ -14109,12 +14120,12 @@ class SessionPage {
     return true;
   }
   hearEnds(cx) {
-    if (this.readSession === null)
+    if (this.readSession === null || !this.queue.holdsEnded("session"))
       return false;
-    const ended = this.queue.takeEnded("session");
-    if (ended.length === 0)
+    const view = this.viewAt(Date.now());
+    if (view === null)
       return false;
-    this.advance(ended.map((e) => ({ type: "press-settled", pressId: e.uiPressId, outcome: e.outcome })), cx);
+    this.advance(this.queue.takeEnded("session").map((e) => ({ type: "press-settled", pressId: e.uiPressId, outcome: e.outcome })), cx, null, view);
     return true;
   }
   run(c, from, cx) {
@@ -14389,6 +14400,226 @@ class RefusalNotice {
   }
 }
 
+// src/own-step.ts
+async function ownStep(work, clock) {
+  const step = { hasStarted: false, end: null };
+  const run = async () => {
+    try {
+      await clock.sleep(0);
+      step.hasStarted = true;
+      step.end = { value: work() };
+    } catch (error) {
+      step.end = { error };
+    }
+  };
+  run();
+  do
+    await clock.sleep(0);
+  while (!step.hasStarted && step.end === null);
+  const { end } = step;
+  if (end !== null && "error" in end)
+    throw end.error;
+  return end;
+}
+var FIRST_WAIT_MS2 = 2000;
+var LONGEST_WAIT_MS = 60000;
+var LONGEST_WAIT_AFTER_CHANGE_MS = 1e4;
+
+class CutTries {
+  cut = null;
+  get isCut() {
+    return this.cut !== null;
+  }
+  isDue(work, now) {
+    if (this.cut === null)
+      return true;
+    const longest = work === this.cut.work ? LONGEST_WAIT_MS : LONGEST_WAIT_AFTER_CHANGE_MS;
+    return now >= this.cut.at + Math.min(longest, FIRST_WAIT_MS2 * 2 ** (this.cut.count - 1));
+  }
+  cutOff(work, now) {
+    this.cut = { work, count: (this.cut?.count ?? 0) + 1, at: now };
+  }
+  finished() {
+    this.cut = null;
+  }
+}
+
+// ../core/remote/herdr-read.ts
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var SOURCE_FIELDS = ["host", "agent", "sessionId", "terminal"];
+function lastPressOf2(x) {
+  if (!isRecord2(x) || typeof x.id !== "string")
+    return null;
+  if (x.outcome === "refused")
+    return typeof x.why === "string" ? { id: x.id, outcome: "refused", why: x.why } : null;
+  return x.outcome === "applied" || x.outcome === "stale" ? { id: x.id, outcome: x.outcome } : null;
+}
+function readSession(text) {
+  if (text === null)
+    return { is: "missing" };
+  let file;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return { is: "torn" };
+  }
+  if (!isRecord2(file))
+    return { is: "refused", reason: "not an object" };
+  const { format } = file;
+  if (typeof format === "number" && format > HERDR_FORMAT)
+    return { is: "newer", format };
+  if (format !== HERDR_FORMAT)
+    return { is: "refused", reason: `unknown format ${String(format)}` };
+  const missing = SOURCE_FIELDS.find((field) => typeof file[field] !== "string" || file[field].trim() === "");
+  if (missing)
+    return { is: "refused", reason: `no ${missing}` };
+  if (typeof file.writtenAt !== "number")
+    return { is: "refused", reason: "no writtenAt" };
+  if (!isRecord2(file.session))
+    return { is: "refused", reason: "no session" };
+  const envelope = file;
+  const saved = file.session;
+  const session = upgradeSession(saved);
+  return {
+    is: "read",
+    envelope,
+    signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
+    session,
+    published: asSaved(saved, session),
+    isTrimmed: file.trimmed === true,
+    savesCollapses: "collapsed" in file.session,
+    recordsLookCopies: file.recordsLookCopies === true,
+    lastPress: lastPressOf2(file.lastPress),
+    projectFolder: typeof file.projectFolder === "string" && isAbsolutePath(file.projectFolder) ? file.projectFolder : null,
+    isFetchingPrs: file.isFetchingPrs === true,
+    isReadFailed: file.isReadFailed === true,
+    isSendHeld: file.isSendHeld === true,
+    isNotTakingPresses: file.isNotTakingPresses === true,
+    turnReadFailedAt: typeof file.turnReadFailedAt === "number" ? file.turnReadFailedAt : null,
+    openDialog: file.openDialog === "question" || file.openDialog === "permission" ? { kind: file.openDialog, text: typeof file.openDialogText === "string" ? file.openDialogText : null } : null
+  };
+}
+var TORN_RETRY_MS = 30;
+var TORN_RETRIES = 5;
+var isTooLargeError = (error) => /exceeds (?:the )?1 MiB/.test(String(error));
+var failedRead = (error) => isTooLargeError(error) ? { is: "too-large" } : { is: "read-failed", reason: String(error) };
+async function readSessionFile(read, path, sleep, parse = readSession) {
+  for (let n = 0;; n++) {
+    const got = await read(path).then(parse, failedRead);
+    if (got.is !== "torn" || n >= TORN_RETRIES)
+      return got;
+    await sleep(TORN_RETRY_MS);
+  }
+}
+
+// src/place.ts
+var WINDOWS_MACHINE = { is: "unsupported" };
+var UNCHANGED = { is: "unchanged" };
+var fileOf = new WeakMap;
+var fileNameOf = (read) => (read && fileOf.get(read)) ?? null;
+async function parsed(text, file, clock, tries) {
+  if (!tries.isDue(file, Date.now()))
+    return UNCHANGED;
+  const step = await ownStep(() => readSession(text), clock);
+  if (step === null)
+    tries.cutOff(file, Date.now());
+  return step?.value ?? UNCHANGED;
+}
+var UNKNOWN_HOME = "app-home-not-read";
+var REMOTE_TIMEOUT_MS = 1e4;
+var CKSUM_READ_FAILED = 1;
+var READ_TIMEOUT_MS = 30000;
+function within(p, ms, clock) {
+  return new Promise((resolve, reject) => {
+    const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
+    p.then((value) => {
+      deadline.cancel();
+      resolve(value);
+    }, (e) => {
+      deadline.cancel();
+      reject(e);
+    });
+  });
+}
+function placesOn(calls, local, ioOn) {
+  const here = {
+    machine: null,
+    io: local,
+    appHome: calls.appHome,
+    async read(sessionId, clock, held = () => null, tries = new CutTries) {
+      const parse = async (text) => {
+        if (text === null)
+          return readSession(null);
+        if (text === fileNameOf(held()))
+          return UNCHANGED;
+        const read = await parsed(text, text, clock, tries);
+        if (read.is !== "unchanged")
+          fileOf.set(read, text);
+        return read;
+      };
+      const path = publishedSessionPath(calls.appHome(), sessionId);
+      return readSessionFile(calls.readTextFile, path, (ms) => clock.sleep(ms), parse);
+    }
+  };
+  const asked = new Map;
+  function remote(machine, labelledHome) {
+    const run = (argv, clock) => {
+      const [command = "", ...args] = argv;
+      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock);
+    };
+    async function homeOf(clock) {
+      const known = labelledHome ?? asked.get(machine);
+      if (known !== undefined)
+        return known;
+      const r = await run(REMOTE_APP_HOME, clock).catch((e) => String(e));
+      if (typeof r === "string")
+        return { is: "unreachable", why: r };
+      const found = r.stdout.trim();
+      if (r.code !== 0 || !found.startsWith("/"))
+        return { is: "read-failed", reason: `no app home on ${machine}` };
+      asked.set(machine, found);
+      return found;
+    }
+    return {
+      machine,
+      io: ioOn(machine),
+      appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
+      async read(sessionId, clock, held = () => null, tries = new CutTries) {
+        if (labelledHome !== null && isWindowsPath(labelledHome))
+          return WINDOWS_MACHINE;
+        const home = await homeOf(clock);
+        if (typeof home !== "string")
+          return home;
+        const path = publishedSessionPath(home, sessionId);
+        const summed = await run([...REMOTE_SUM, path], clock).catch((e) => String(e));
+        if (typeof summed === "string")
+          return { is: "unreachable", why: summed };
+        const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
+        if (sum !== "" && (sum === fileNameOf(held()) || !tries.isDue(sum, Date.now())))
+          return UNCHANGED;
+        let failure = null;
+        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
+          if (!isTooLargeError(e))
+            failure = String(e);
+          throw e;
+        });
+        const parse = async (text) => text === null ? readSession(null) : parsed(text, sum || text, clock, tries);
+        const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms), parse);
+        const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
+        if (failure !== null && !isUnreadableThere)
+          return { is: "unreachable", why: failure };
+        if (read.is === "unchanged")
+          return UNCHANGED;
+        const isKnownBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
+        if (isKnownBySum)
+          fileOf.set(read, sum);
+        return read;
+      }
+    };
+  }
+  return (machine, labelledHome = null) => machine === null ? here : remote(machine, labelledHome);
+}
+
 // src/session-store.ts
 var NO_VIEW = { readable: null, view: null, viewEndsAt: null };
 
@@ -14401,6 +14632,8 @@ class StoredSession {
   heldChanges = 0;
   revision = 0;
   summary = null;
+  tries = new CutTries;
+  agedViewTries = new CutTries;
   started = 0;
   newest = 0;
   constructor(machine) {
@@ -14409,29 +14642,59 @@ class StoredSession {
   startRead() {
     return ++this.started;
   }
-  endRead(number, got, now) {
-    if (number < this.newest)
+  async endRead(number, got, clock, held, isNewest) {
+    const isCurrent = () => number >= this.newest && isNewest();
+    const keep = (answer, viewed = {}) => {
+      if (!isCurrent())
+        return;
+      this.newest = number;
+      this.hold(answer, viewed);
+    };
+    const file = got.is === "read" ? fileNameOf(got) : null;
+    const isHeldAlready = () => file !== null && file === fileNameOf(held());
+    if (got.is !== "read")
+      keep(got);
+    else if (isHeldAlready())
+      keep(UNCHANGED);
+    else
+      await this.buildView(got, this.tries, clock, (viewed) => isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed));
+    const { readable, viewEndsAt } = this;
+    const isViewOver = viewEndsAt !== null && viewEndsAt <= Date.now();
+    if (readable === null || !isViewOver || !isCurrent())
       return;
-    this.newest = number;
-    this.take(got, now);
+    await this.buildView(readable, this.agedViewTries, clock, (viewed) => {
+      if (this.readable !== readable)
+        return;
+      Object.assign(this, viewed);
+      this.revision++;
+    });
   }
-  take(got, now) {
-    const next = heldAfter(this.held, got, this.machine, now);
-    const isViewOver = this.viewEndsAt !== null && this.viewEndsAt <= now;
-    if (next === null && !isViewOver)
+  async buildView(read, tries, clock, keep) {
+    const file = fileNameOf(read);
+    if (!tries.isDue(file, Date.now()))
       return;
-    const read = next?.read ?? this.readable;
-    const built = read?.is === "read" ? this.built(read, now) : read?.is === "missing" ? NO_VIEW : {};
-    Object.assign(this, built);
-    this.revision++;
+    const started = await ownStep(() => {
+      const now = Date.now();
+      return { now, undrawable: undrawableReadView(read, now, NO_HOLDS, {}, this.machine) };
+    }, clock);
+    const finished = started && await ownStep(() => {
+      const { now, undrawable } = started.value;
+      const view = drawableReadView(read, undrawable);
+      keep({ readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) });
+    }, clock);
+    if (finished === null)
+      tries.cutOff(file, Date.now());
+    else
+      tries.finished();
+  }
+  hold(got, viewed) {
+    const next = heldAfter(this.held, got, this.machine, Date.now());
     if (next === null)
       return;
+    Object.assign(this, next.read?.is === "missing" ? NO_VIEW : viewed);
     this.held = next;
+    this.revision++;
     this.heldChanges++;
-  }
-  built(read, now) {
-    const view = readView(read, now, NO_HOLDS, {}, this.machine);
-    return { readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) };
   }
   startFrom(other) {
     this.held = other.held;
@@ -17088,6 +17351,7 @@ var NOTHING_HEARD = { heldChanges: 0, isUnreachable: false, marks: null };
 class CachedSession {
   stored;
   heard = NOTHING_HEARD;
+  tries = new CutTries;
   summary;
   summarized = 0;
   pressed = null;
@@ -17118,15 +17382,29 @@ function isUnread(entry) {
 }
 async function hearStored(entry, clock, hooks, isNewest = () => true) {
   const { stored, queue, sessionKey, summary, heard } = entry;
+  const { revision } = stored;
+  const isRetelling = entry.tries.isCut;
+  if (!entry.tries.isDue(revision, Date.now()))
+    return;
+  const inStep = async (work) => {
+    const step = await ownStep(work, clock);
+    if (step === null)
+      entry.tries.cutOff(revision, Date.now());
+    return step !== null && isNewest();
+  };
   const presses = pressesOf(entry);
-  const now = Date.now();
-  const { heldChanges } = stored;
-  const { read, unreachable } = stored.held;
-  entry.heard = { ...heard, heldChanges, isUnreachable: unreachable !== null };
-  if (heard.heldChanges !== heldChanges) {
-    queue.copies.took(read);
-    hooks.held?.(sessionKey);
+  if (heard.heldChanges !== stored.heldChanges) {
+    const { heldChanges } = stored;
+    const isTold = await inStep(() => {
+      queue.copies.took(stored.held.read);
+      hooks.held?.(sessionKey);
+    });
+    if (!isTold)
+      return;
+    entry.heard = { ...entry.heard, heldChanges };
   }
+  const { read, unreachable } = stored.held;
+  entry.heard = { ...entry.heard, isUnreachable: unreachable !== null };
   const { view } = stored;
   const isAnswered = read?.is === "read" && view !== null && unreachable === null;
   if (isAnswered && heard.isUnreachable)
@@ -17137,12 +17415,18 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
     if (!isNewest())
       return;
   }
-  if (entry.summarized !== stored.revision || isSettling)
-    summarize(entry, now);
-  if (isSettling)
-    hooks.settled?.(sessionKey);
+  if (entry.summarized !== stored.revision || isSettling || isRetelling) {
+    const isSummarized = await inStep(() => {
+      summarize(entry, Date.now());
+      if (isSettling || isRetelling)
+        hooks.settled?.(sessionKey);
+    });
+    if (!isSummarized)
+      return;
+  }
+  entry.tries.finished();
   const marks = marksOf(entry);
-  const isChanged = marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary);
+  const isChanged = isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary);
   entry.heard = { ...entry.heard, marks };
   if (isChanged)
     hooks.changed?.();
@@ -17330,6 +17614,9 @@ class PressQueue {
   holdsLivePress() {
     const now = this.io.now();
     return this.outs.some((o) => o.expiresAt > now) || this.ended.length > 0 && this.lastExpiresAt > now;
+  }
+  holdsEnded(sender) {
+    return this.ended.some((e) => e.sender === sender);
   }
   takeEnded(sender) {
     const taken = this.ended.filter((e) => e.sender === sender);
@@ -17699,12 +17986,14 @@ class HerdrProvider {
       return;
     const { place, stored } = entry;
     const number = stored.startRead();
-    const got = await place.read(entry.sessionId, clock, () => isCheck ? stored.held.read : null);
+    const held = () => isCheck ? stored.held.read : null;
+    const got = await place.read(entry.sessionId, clock, held, stored.tries);
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease);
     if (!isNewest())
       return;
-    stored.endRead(number, got, Date.now());
-    await hearStored(entry, clock, hooks, isNewest);
+    await stored.endRead(number, got, clock, held, isNewest);
+    if (isNewest())
+      await hearStored(entry, clock, hooks, isNewest);
   }
   list(_now) {
     const summaries = [];
@@ -19068,173 +19357,6 @@ class ScopeController {
     const changes = this.lists.map((list) => list.settleReplies());
     return changes.includes(true);
   }
-}
-
-// ../core/remote/herdr-read.ts
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var SOURCE_FIELDS = ["host", "agent", "sessionId", "terminal"];
-function lastPressOf2(x) {
-  if (!isRecord2(x) || typeof x.id !== "string")
-    return null;
-  if (x.outcome === "refused")
-    return typeof x.why === "string" ? { id: x.id, outcome: "refused", why: x.why } : null;
-  return x.outcome === "applied" || x.outcome === "stale" ? { id: x.id, outcome: x.outcome } : null;
-}
-function readSession(text) {
-  if (text === null)
-    return { is: "missing" };
-  let file;
-  try {
-    file = JSON.parse(text);
-  } catch {
-    return { is: "torn" };
-  }
-  if (!isRecord2(file))
-    return { is: "refused", reason: "not an object" };
-  const { format } = file;
-  if (typeof format === "number" && format > HERDR_FORMAT)
-    return { is: "newer", format };
-  if (format !== HERDR_FORMAT)
-    return { is: "refused", reason: `unknown format ${String(format)}` };
-  const missing = SOURCE_FIELDS.find((field) => typeof file[field] !== "string" || file[field].trim() === "");
-  if (missing)
-    return { is: "refused", reason: `no ${missing}` };
-  if (typeof file.writtenAt !== "number")
-    return { is: "refused", reason: "no writtenAt" };
-  if (!isRecord2(file.session))
-    return { is: "refused", reason: "no session" };
-  const envelope = file;
-  const saved = file.session;
-  const session = upgradeSession(saved);
-  return {
-    is: "read",
-    envelope,
-    signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
-    session,
-    published: asSaved(saved, session),
-    isTrimmed: file.trimmed === true,
-    savesCollapses: "collapsed" in file.session,
-    recordsLookCopies: file.recordsLookCopies === true,
-    lastPress: lastPressOf2(file.lastPress),
-    projectFolder: typeof file.projectFolder === "string" && isAbsolutePath(file.projectFolder) ? file.projectFolder : null,
-    isFetchingPrs: file.isFetchingPrs === true,
-    isReadFailed: file.isReadFailed === true,
-    isSendHeld: file.isSendHeld === true,
-    isNotTakingPresses: file.isNotTakingPresses === true,
-    turnReadFailedAt: typeof file.turnReadFailedAt === "number" ? file.turnReadFailedAt : null,
-    openDialog: file.openDialog === "question" || file.openDialog === "permission" ? { kind: file.openDialog, text: typeof file.openDialogText === "string" ? file.openDialogText : null } : null
-  };
-}
-var TORN_RETRY_MS = 30;
-var TORN_RETRIES = 5;
-var isTooLargeError = (error) => /exceeds (?:the )?1 MiB/.test(String(error));
-var failedRead = (error) => isTooLargeError(error) ? { is: "too-large" } : { is: "read-failed", reason: String(error) };
-async function readSessionFile(read, path, sleep) {
-  for (let n = 0;; n++) {
-    const got = await read(path).then(readSession, failedRead);
-    if (got.is !== "torn" || n >= TORN_RETRIES)
-      return got;
-    await sleep(TORN_RETRY_MS);
-  }
-}
-
-// src/place.ts
-var WINDOWS_MACHINE = { is: "unsupported" };
-var UNKNOWN_HOME = "app-home-not-read";
-var REMOTE_TIMEOUT_MS = 1e4;
-var CKSUM_READ_FAILED = 1;
-var READ_TIMEOUT_MS = 30000;
-function within(p, ms, clock) {
-  return new Promise((resolve, reject) => {
-    const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
-    p.then((value) => {
-      deadline.cancel();
-      resolve(value);
-    }, (e) => {
-      deadline.cancel();
-      reject(e);
-    });
-  });
-}
-function placesOn(calls, local, ioOn) {
-  const fileOf = new WeakMap;
-  const heldFileOf = (held) => held === null ? undefined : fileOf.get(held);
-  const here = {
-    machine: null,
-    io: local,
-    appHome: calls.appHome,
-    async read(sessionId, clock, held = () => null) {
-      let heldText;
-      let text = null;
-      const readChanged = async (path) => {
-        text = null;
-        text = await calls.readTextFile(path);
-        heldText = heldFileOf(held());
-        return text === heldText ? null : text;
-      };
-      const path = publishedSessionPath(calls.appHome(), sessionId);
-      const read = await readSessionFile(readChanged, path, (ms) => clock.sleep(ms));
-      if (text !== null && text === heldText)
-        return { is: "unchanged" };
-      if (text !== null)
-        fileOf.set(read, text);
-      return read;
-    }
-  };
-  const asked = new Map;
-  function remote(machine, labelledHome) {
-    const run = (argv, clock) => {
-      const [command = "", ...args] = argv;
-      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock);
-    };
-    async function homeOf(clock) {
-      const known = labelledHome ?? asked.get(machine);
-      if (known !== undefined)
-        return known;
-      const r = await run(REMOTE_APP_HOME, clock).catch((e) => String(e));
-      if (typeof r === "string")
-        return { is: "unreachable", why: r };
-      const found = r.stdout.trim();
-      if (r.code !== 0 || !found.startsWith("/"))
-        return { is: "read-failed", reason: `no app home on ${machine}` };
-      asked.set(machine, found);
-      return found;
-    }
-    return {
-      machine,
-      io: ioOn(machine),
-      appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = () => null) {
-        if (labelledHome !== null && isWindowsPath(labelledHome))
-          return WINDOWS_MACHINE;
-        const home = await homeOf(clock);
-        if (typeof home !== "string")
-          return home;
-        const path = publishedSessionPath(home, sessionId);
-        const summed = await run([...REMOTE_SUM, path], clock).catch((e) => String(e));
-        if (typeof summed === "string")
-          return { is: "unreachable", why: summed };
-        const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
-        if (sum !== "" && sum === heldFileOf(held()))
-          return { is: "unchanged" };
-        let failure = null;
-        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
-          if (!isTooLargeError(e))
-            failure = String(e);
-          throw e;
-        });
-        const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms));
-        const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
-        if (failure !== null && !isUnreadableThere)
-          return { is: "unreachable", why: failure };
-        const isKnownBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
-        if (isKnownBySum)
-          fileOf.set(read, sum);
-        return read;
-      }
-    };
-  }
-  return (machine, labelledHome = null) => machine === null ? here : remote(machine, labelledHome);
 }
 
 // src/io.ts
