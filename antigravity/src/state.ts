@@ -63,6 +63,10 @@ export type AgyState = Session & {
   shownTab: ShownTab
   /** Status subject rows shown on screen since the last look end in the desktop side pane. */
   lookRows: Record<string, number>
+  /** The activation process identity (`<pid>-<start>`) that owns the currently running turn, if any. */
+  turnProcess?: string
+  /** The transcript `initialNumSteps` when the currently running turn began, if known. */
+  turnStartStep?: number
 }
 
 const AGY_FIELDS = {

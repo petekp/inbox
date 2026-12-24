@@ -127,6 +127,7 @@ export function makeServer(given: ServerDeps): Server {
     if (prepared.has(id)) return
     prepared.add(id)
     work.track(reconcileUpdateStatus(r.sessions.storeOf(id)))
+    if (r.mode === 'desktop') work.track(r.sessions.reconcileDesktopTurn(id))
     work.track(agyStore.pruneSessions(dir, id))
   }
 
@@ -219,6 +220,7 @@ export function makeServer(given: ServerDeps): Server {
         mode: 'desktop',
         sessions: agySessions(deps, { mode: 'desktop' }, work, {
           currentPage,
+          process: activation.process,
           build: deps.build,
           isNextBuild: deps.isNextBuild,
         }),
@@ -390,7 +392,20 @@ export function makeServer(given: ServerDeps): Server {
     const waited = new Promise<void>(resolve => (timer = setTimeout(resolve, END_WAIT_MS)))
     await Promise.race([work.settled(), waited])
     clearTimeout(timer)
-    if (!r || r.mode !== 'herdr') return
+    if (!r) return
+    if (r.mode === 'desktop') {
+      for (const id of prepared) {
+        await r.sessions
+          .storeOf(id)
+          .update(s =>
+            s.presence.isTurnRunning
+              ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
+              : s,
+          )
+          .catch(() => undefined)
+      }
+      return
+    }
     const id = await currentRoot(r)
     if (id === null) return
     const left = { kind: 'left' as const, session: id, next: '' }

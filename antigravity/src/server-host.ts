@@ -143,6 +143,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
         fetchPrsWhenDue,
         isFetchingPrs: id => prFetches.isFetching(id),
         isGhMissing: () => isGhMissing,
+        log: deps.log,
       })
     : null
 
@@ -272,6 +273,9 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     return desktopHost.onDelivery(id, deliveryId, outcome, holds, isDemo)
   }
 
+  const reconcileDesktopTurn = (id: string): Promise<void> =>
+    desktopHost ? desktopHost.reconcileTurn(id) : Promise.resolve()
+
   /** Applies a file the Herdr look wrote. Gives what waits for agy's turn to end. */
   const onHerdrFile = async (id: string, file: HerdrFile): Promise<StartedFile> =>
     startedFile(await startHerdrFile(hostFor(id), file, id), outcome => wakeAfterPress(id, outcome))
@@ -367,6 +371,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     onDesktopView,
     onDesktopPress,
     onDesktopDelivery,
+    reconcileDesktopTurn,
     heard,
     changed,
     ended,

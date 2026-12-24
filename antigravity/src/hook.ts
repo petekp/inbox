@@ -184,6 +184,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (git !== null && folder !== null) x = placed(x, folder, git)
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
+        const turnProcess = x.presence.isTurnRunning ? activation.process : undefined
+        if (x.turnProcess !== turnProcess) x = { ...x, turnProcess }
         // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
         if (!isDesktop && isCommand && !x.herdrPanelOpened) {
           x = { ...x, herdrPanelOpened: true }

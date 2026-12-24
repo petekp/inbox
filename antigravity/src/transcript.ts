@@ -137,6 +137,31 @@ export function lastReply(steps: readonly TranscriptStep[]): string {
   return turnReply(texts)
 }
 
+/**
+ * Whether the transcript shows that a running turn starting at `minStepIndex` has reached a definite terminal step
+ * whose Stop hook did not arrive (final reply with no tool calls and no running child, cancelled step, planner error,
+ * or permission denial). Returns false for any live turn (thinking, running a tool, awaiting next model step, or
+ * waiting on a subagent).
+ */
+export function isTranscriptTurnEnded(
+  steps: readonly TranscriptStep[],
+  minStepIndex: number,
+  hasRunningChild: boolean,
+): boolean {
+  const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
+  const after = lastUserAt === -1 ? steps.filter(step => step.index >= minStepIndex) : steps.slice(lastUserAt + 1)
+  const last = after.at(-1)
+  if (!last || last.index < minStepIndex) return false
+  if (last.status === 'CANCELED' || last.status === 'CANCELLED') return true
+  if (last.type === 'PLANNER_RESPONSE' && last.status === 'ERROR') return true
+  if (last.type === 'GENERIC' && last.status === 'ERROR' && last.error !== null && PERMISSION_DENIED.test(last.error))
+    return true
+  if (last.type === 'PLANNER_RESPONSE' && last.status === 'DONE' && last.toolCalls.length === 0 && !hasRunningChild)
+    return true
+
+  return false
+}
+
 /** The turn activity line for one of agy's tools, or null for inbox tools and tools the inbox does not report. */
 export function agyToolActivity(name: string, args: Record<string, unknown>): string | null {
   switch (name) {
