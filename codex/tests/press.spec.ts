@@ -130,8 +130,8 @@ test('Clear merged and closed dismisses every merged and closed PR but the branc
   assert.deepEqual(
     Object.entries(r.lasts).map(([id, l]) => [id, l.kind, l.action, l.text]),
     [
-      ['pr:acme/visor#29', 'mark', 'pr-dismiss', 'Dismissed'],
-      ['pr:acme/visor#33', 'mark', 'pr-dismiss', 'Dismissed'],
+      ['pr:acme/visor#29', 'mark', 'pr-dismiss', 'Merged'],
+      ['pr:acme/visor#33', 'mark', 'pr-dismiss', 'Closed'],
     ],
   )
   assert.deepEqual(r.effects, [])

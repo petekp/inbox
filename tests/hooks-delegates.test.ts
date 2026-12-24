@@ -20,6 +20,11 @@ test('a Herdr delegate runs as a child from the command that starts it until a w
   expect(delegates()).toEqual([['delegate', 'fixer', false]])
 
   await $.tool.call({ tool: 'Bash', command: 'herdr agent prompt fixer "go on"' })
+  w.otherToolAnswer = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bw0' }, text: '' }
+  await $.tool.call({ tool: 'Bash', command: 'herdr agent wait fixer --timeout 60000', run_in_background: true })
+  await $.prompt.submit({ text: notice('bw0', 'completed'), wait: false, origin: { kind: 'task-notification' } })
+  await clock.settle()
+  expect(delegates()).toEqual([['delegate', 'fixer', true]])
   w.otherToolAnswer = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bw1' }, text: '' }
   await $.tool.call({ tool: 'Bash', command: 'herdr agent wait fixer', run_in_background: true })
   expect(delegates()).toEqual([['delegate', 'fixer', true]])

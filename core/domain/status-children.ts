@@ -20,9 +20,14 @@ export function isChildRunning(c: Pick<Child, 'startedAt' | 'endedAt'>, now: num
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now)
 }
 
+/** Whether `c` ended after `at`, or at any time when `at` is null. */
+export function isEndedAfter(c: Child, at: number | null): boolean {
+  return c.endedAt !== null && (at === null || c.endedAt > at)
+}
+
 /** Whether `c` is a delegate that finished after `at`, or at any time when `at` is null. */
 function isFinishedAfter(c: Child, at: number | null): boolean {
-  return c.delegateState === 'finished' && c.endedAt !== null && (at === null || c.endedAt > at)
+  return c.delegateState === 'finished' && isEndedAfter(c, at)
 }
 
 /** Whether the page shows `c`: it runs, or it is a delegate that finished after the person last saw it, at `seenAt`. */
@@ -34,14 +39,22 @@ export function isChildShown(c: Child, now: number, seenAt: number | null): bool
 type ChildReport = Omit<Child, 'id' | 'subjectId' | 'delegateState'> & Partial<Pick<Child, 'delegateState'>>
 
 /**
- * Adds a child the host reports, or updates the one it holds with the same `ref`. A delegate prompted again keeps its
- * id and link. Children that ended more than `CHILD_KEPT_MS` before `now` are let go.
+ * Adds a child the host reports, or updates the one it holds with the same `ref`, which keeps its id. One that ended and
+ * starts again keeps its link only while its subject is working, since new work in a finished or waiting subject's
+ * delegate is often for another subject. The Status call then links it. With `isSameWork`, as for a wait on it, it
+ * always keeps its link. Children that ended more than `CHILD_KEPT_MS` before `now` are let go.
  */
-export function withChild(last: SessionStatus | null, c: ChildReport, now: number): SessionStatus {
+export function withChild(last: SessionStatus | null, c: ChildReport, now: number, isSameWork = false): SessionStatus {
   const o = last ?? EMPTY_SESSION_STATUS
   const kept = o.children.filter(x => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS)
   const known = kept.find(x => x.ref === c.ref)
-  if (known) return { ...o, children: kept.map(x => (x === known ? { ...x, ...c } : x)) }
+  if (known) {
+    const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null
+    const isSubjectWorking = o.subjects.some(s => s.id === known.subjectId && s.status === 'working')
+    const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId
+
+    return { ...o, children: kept.map(x => (x === known ? { ...x, ...c, subjectId } : x)) }
+  }
 
   return {
     ...o,

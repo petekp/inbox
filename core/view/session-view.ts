@@ -1,7 +1,8 @@
 import { isRowTabRunning } from './arrivals'
-import { drawnPrs, openPrViews } from './pr-views'
+import { drawnPrs, openPrViews, PR_CLOSED_LABEL, PR_MERGED_LABEL } from './pr-views'
 import { isPrTabRunning, prMarkId, prSummary, prSyncOf, threadSentIn } from './pr-rows'
 import { olderPrsText, sessionPrs } from '../domain/pr-fetch'
+import { parseRef } from '../domain/pr-refs'
 import { prOrderView } from './pr-order'
 import type { DrawnPr } from './pr-views'
 import type { PrOrderView } from './pr-order'
@@ -9,6 +10,7 @@ import { prRefreshView } from './pr-refresh'
 import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
 import { closedPrs, drawnPrIds } from './pr-closed'
+import { endedLinkedPrs } from './pr-ended'
 import type { ClosedPr } from './pr-closed'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
@@ -166,6 +168,14 @@ export function undrawableView(
           isDraft: pr.isDraft,
           summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
         })),
+      endedPrs: endedLinkedPrs(s).map(pr => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: Number(parseRef(pr.ref).number),
+        title: pr.title ?? '',
+        isDraft: false,
+        summary: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
+      })),
       knownPrs: [...new Set(tracked.map(pr => pr.ref))],
       findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
       repo,

@@ -55,6 +55,7 @@ Before any work, the page reads: "What this session's work is for, where each pa
   - the names of the last 10 finished subjects, so it does not add one again;
   - each open ask's id, its first 30 words and its linked subject;
   - each open PR's ref, the first 20 words of its title, and the subjects and milestones that wait on it (`core/domain/status-prs.ts:openStatusPrs`);
+  - each linked PR that merged or closed since the last applied Status call, with the open subjects and milestones linked to it (`core/view/pr-ended.ts:endedLinkedPrs`);
   - the running children, and each delegate that finished since the last applied Status call read the Status, while its subject is open, each marked running, blocked or finished;
   - the idle subjects: working or waiting ones with no change for a day or more, that no open ask holds up and no running child works for, each with its status and how long it has gone without a change, so the call closes, drops or keeps each one with a line (`core/domain/status-children.ts:idleSubjects`);
   - the host's task list, where there is one;
