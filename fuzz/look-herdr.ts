@@ -4,6 +4,7 @@ import { SESSION_LABEL } from '../core/remote/herdr-labels'
 import type { Painted } from '../herdr/tests/gpui-stand-in'
 import type { Block } from '../herdr/src/blocks'
 import type { Step } from '../herdr/tests/frames'
+import { whole } from '../herdr/tests/whole-work'
 import { frameAt } from '../herdr/tests/frame-grid'
 import type { SessionView } from '../core/view/session-view'
 import { notesOf } from '../core/view/ui-controller'
@@ -65,7 +66,7 @@ const { publishedSessionPath } = await import('../core/remote/herdr')
 const { pressFile } = await import('../core/remote/herdr-press-file')
 const { REREAD_MS, AGE_TICK_MS } = await import('../herdr/src/status-look')
 const { lookUiOf } = await import('../herdr/src/controller')
-const { fetchedIds } = await import('../herdr/src/fetched')
+const { fetchedIds, notedRead } = await import('../herdr/src/fetched')
 
 export const START = Date.UTC(2026, 10, 10, 12)
 
@@ -207,7 +208,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     const blocks = p.panel.blocks
     const { page } = p.panel
     const read = page.readSession
-    const fetched = isInput ? [...wasFetched] : [...fetchedIds(p.panel, drawnRead, read, page.ui, clock)]
+    const readNow = notedRead(p.panel, read, page.ui, clock)
+    const fetched = [...(isInput ? wasFetched : whole(fetchedIds(drawnRead, readNow)))]
     drawnRead = read
     if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
     const shownRead = read && withReadShown(read, page.queue.shown)

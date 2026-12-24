@@ -1,5 +1,4 @@
 import type { SessionView } from '../../core/view/session-view'
-import type { ShownPress } from '../../core/view/shown-press'
 import { noticeOf, notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { collapsedOf } from '../../core/view/ui-controller-selection'
@@ -21,14 +20,14 @@ type Read = Extract<ReadSession, { is: 'read' }>
 type Look = {
   followed: PageFollowed
   page: {
-    queue: Pick<PressQueue, 'outs' | 'lines' | 'copies'>
+    queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
     unreachable: Unreachable | null
     machine: string | null
   }
 }
 
-/** A read that landed with a move, the look and the controller state of that moment, and the presses then drawn applied. */
-type Noted = { look: Look; read: Read | null; ui: UiState; shown: readonly ShownPress[]; now: number }
+/** A read that landed with a move, with the look and the controller state of that moment. */
+type Noted = { look: Look; read: Read | null; ui: UiState; now: number }
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
 function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: SessionView | null, now: number) {
@@ -67,9 +66,17 @@ export function fittedScreen(
 
 const NONE_FETCHED: ReadonlySet<string> = new Set()
 
+/** Copies what can change before the step draws the read. */
+export function notedRead({ followed, page }: Look, read: Read | null, ui: UiState, now: number): Noted {
+  const { unreachable, machine, queue } = page
+  const { outs, lines, copies, shown } = queue
+
+  return { look: { followed, page: { queue: { outs, lines, copies, shown }, unreachable, machine } }, read, ui, now }
+}
+
 /** The blocks the look draws for `read` as it was at `noted`, each as text, by id. */
-function* blockTexts({ look, ui, shown, now }: Noted, read: Read): PageWork<ReadonlyMap<string, string>> {
-  const readShown = withReadShown(read, shown)
+function* blockTexts({ look, ui, now }: Noted, read: Read): PageWork<ReadonlyMap<string, string>> {
+  const readShown = withReadShown(read, look.page.queue.shown)
   const undrawable = undrawableReadView(readShown, now, holdsOf(ui, now), notesOf(ui), look.page.machine)
   yield
   const view = drawableReadView(readShown, undrawable)
@@ -81,7 +88,7 @@ function* blockTexts({ look, ui, shown, now }: Noted, read: Read): PageWork<Read
 }
 
 /** The ids of the blocks the noted read changes from `from`, both drawn with the controller state of that moment. */
-function* fetchedIds(from: Read | null, noted: Noted): PageWork<ReadonlySet<string>> {
+export function* fetchedIds(from: Read | null, noted: Noted): PageWork<ReadonlySet<string>> {
   const { read } = noted
   if (from === null || read === null || from === read) return NONE_FETCHED
   const before = yield* blockTexts(noted, from)
@@ -101,13 +108,8 @@ export class FetchedReads {
   private noted: Noted | null = null
 
   /** Notes the read `read`, which lands with a move the next draw shows. */
-  note({ followed, page }: Look & { page: { queue: PressQueue } }, read: Read | null, ui: UiState, now: number): void {
-    const { outs, lines, copies, shown } = page.queue
-    const look = {
-      followed,
-      page: { queue: { outs, lines, copies }, unreachable: page.unreachable, machine: page.machine },
-    }
-    this.noted = { look, read, ui, shown, now }
+  note(look: Look, read: Read | null, ui: UiState, now: number): void {
+    this.noted = notedRead(look, read, ui, now)
   }
 
   /**
