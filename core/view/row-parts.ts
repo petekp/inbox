@@ -15,6 +15,7 @@ import type { RowView } from './rows'
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
+ * A PR row's lines under its title, such as a comment and its reply, are `prText`, which `rowParts` never lists.
  */
 export const ROW_PARTS = [
   'title',
@@ -35,13 +36,14 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number]
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText'
 
 /**
  * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: the Holds up line, why the
- * agent asked, and each answer's note or the recommendation's reason. The other lines under the title draw muted.
+ * agent asked, a finding's detail, and each answer's note or the recommendation's reason. A PR row's lines take their own
+ * colors, and the other lines under the title draw muted.
  */
-const SUPPORTING_PARTS: readonly RowPart[] = ['holdsUp', 'context', 'note', 'reason']
+const SUPPORTING_PARTS: readonly RowPart[] = ['holdsUp', 'context', 'detail', 'note', 'reason']
 
 /** Whether `part` draws at the supporting text level, a step brighter than muted. */
 export const isSupportingPart = (part: RowPart): boolean => SUPPORTING_PARTS.includes(part)
@@ -81,7 +83,8 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
   holdsUp: () => UNDER_TITLE,
   context: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   earlier: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
-  detail: () => UNDER_TITLE,
+  detail: () => gap('list'),
+  prText: () => UNDER_TITLE,
   file: above => (above === 'detail' ? gap('list') : UNDER_TITLE),
   answer: above =>
     TITLE_PARTS.includes(above) ? gap('control') : above === 'answer' || above === 'note' ? gap('item') : gap('child'),

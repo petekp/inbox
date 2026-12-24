@@ -92,6 +92,13 @@ function entries(calls: Call[], c: CallCheck, mode: 'attempted' | 'accepted' | '
   return [...byKey.values()]
 }
 
+/** The fields of each finding the run recorded, as its last accepted call left them. */
+export function recordedFindings(calls: Call[]): Record<string, unknown>[] {
+  return entries(calls, { calls: 'record' }, 'accepted')
+    .map(e => e.args)
+    .filter(args => args.kind === 'finding')
+}
+
 /** How many of a run's calls the check matches: `taken` (accepted/effective) for `min`, `tried` (attempted) for `max`. */
 function callCount(calls: Call[], c: CallCheck): { taken: number; tried: number } {
   const has = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text)

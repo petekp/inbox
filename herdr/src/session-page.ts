@@ -50,6 +50,8 @@ export interface PagePane extends PressPane {
 export class SessionPage {
   /** The last read the controller heard, which the page draws. */
   read: HeldRead | null = null
+  /** The last read the controller heard and has a view of. Herdr can cut off either. */
+  private heardRead: HeldRead | null = null
   /** The presses drawn applied when the controller last heard a read. */
   private shownRead: readonly ShownPress[] = []
   /**
@@ -138,13 +140,14 @@ export class SessionPage {
     if (this.entry === null) return
     const now = Date.now()
     const { read } = this.entry.held
-    const isHeard = this.isOpened && read === this.read
+    const isHeard = this.isOpened && read === this.heardRead
     if (read?.is === 'read' && !isHeard) {
       const ui = this.isOpened ? this.ui : this.openedUi()
       const view = this.adopted(read, ui, now)
       if (view !== null) {
         this.ui = ui
         this.hear(read, cx, view)
+        this.heardRead = read
       } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
     } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
     else this.read = read
@@ -178,11 +181,12 @@ export class SessionPage {
   /** Takes what the provider holds of the session, once a read changed it, and draws. */
   took(cx: LookContext): void {
     const held = this.entry?.held.read ?? null
-    const isNew = held !== this.read || !this.isOpened
+    const isNew = held !== this.heardRead || !this.isOpened
     if (isNew && held?.is === 'read') {
       if (!this.isOpened) this.ui = this.openedUi()
       this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined)
       this.viewCache.prepare(cx)
+      this.heardRead = held
     } else {
       this.read = held
       this.pane.tookRead(this, Date.now())
@@ -255,13 +259,16 @@ export class SessionPage {
     return true
   }
 
+  /** Gets the view before it takes the ends, since Herdr can cut off a view build and the taken ends would be lost. */
   private hearEnds(cx: LookContext): boolean {
-    if (this.readSession === null) return false
-    const ended = this.queue.takeEnded('session')
-    if (ended.length === 0) return false
+    if (this.readSession === null || !this.queue.holdsEnded('session')) return false
+    const view = this.viewAt(Date.now())
+    if (view === null) return false
     this.advance(
-      ended.map(e => ({ type: 'press-settled', pressId: e.uiPressId, outcome: e.outcome })),
+      this.queue.takeEnded('session').map(e => ({ type: 'press-settled', pressId: e.uiPressId, outcome: e.outcome })),
       cx,
+      null,
+      view,
     )
     return true
   }

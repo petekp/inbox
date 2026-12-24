@@ -127,7 +127,7 @@ function subjectStall(x: Subject, isHeld: boolean, isWorkRunning: boolean, now: 
 }
 
 /** Whether `c` runs and waits on no one: not a delegate at a question or an approval, and not one that finished. */
-function isChildWorking(c: Child): boolean {
+export function isChildWorking(c: Child): boolean {
   return c.endedAt === null && c.delegateState !== 'blocked'
 }
 

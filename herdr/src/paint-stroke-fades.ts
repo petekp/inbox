@@ -100,9 +100,8 @@ export function strokeFadesOf(
   const isGainedAt = (j: number, depth: number, by: 1 | -1) => {
     const b = blocks[j]
     const was = moves[j]?.was
-    const has = (x: Block) => (by === 1 ? runsOn(x) : runsIn(x)).some(c => c.depth === depth)
 
-    return b !== undefined && was != null && has(b) && !has(was)
+    return b !== undefined && was != null && losesAt(b, was, depth, by)
   }
   const isLostAt = (j: number, depth: number, by: 1 | -1) => {
     const b = blocks[j]

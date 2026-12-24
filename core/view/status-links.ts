@@ -12,6 +12,8 @@ type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & { id: str
 export type LinkTargets = {
   /** The PRs the PRs tab draws open, each with the id its block takes there. */
   prs: readonly LinkedPr[]
+  /** The PRs the Status links to work that merged or closed since the last Status call, each with that as its `summary`. */
+  endedPrs: readonly LinkedPr[]
   /** Every PR the session tracks, so a bare number two of them share names neither. */
   knownPrs: string[]
   /** The findings the Finds tab still lists. */
@@ -20,7 +22,7 @@ export type LinkTargets = {
   repo: string | null
 }
 
-export const NO_LINK_TARGETS: LinkTargets = { prs: [], knownPrs: [], findings: [], repo: null }
+export const NO_LINK_TARGETS: LinkTargets = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null }
 
 /** The row a link opens: its tab and the id its cursor takes. */
 type StatusLinkTarget = { tab: 'prs' | 'findings'; id: string }
@@ -68,7 +70,10 @@ function namesFinding(name: string, title: string): boolean {
 /** A number that counts something other than PRs, as in "Option #1" or "Phase #2". */
 const COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi
 
-/** The PRs that `work` waits on, in `waitsOn`, then those its name or text names, then the findings its name is like. */
+/**
+ * The PRs that `work` waits on, in `waitsOn`, then the open ones its name or text names, then the findings its name is
+ * like. A PR in `waitsOn` that merged or closed keeps its line, which says so, until a Status call has read it.
+ */
 export function linksOf(
   work: { name: string; text: string },
   targets: LinkTargets,
@@ -76,17 +81,17 @@ export function linksOf(
 ): StatusLink[] {
   const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, ' ')
   const named = namedPrs(text, targets.knownPrs, targets.repo)
-  const refs = [...new Set([...waitsOn, ...named].map(ref => ref.toLowerCase()))]
-  const prs = refs
-    .flatMap(ref => targets.prs.filter(pr => pr.ref.toLowerCase() === ref))
-    .map((pr): StatusLink => ({
-      mark: '',
-      tone: null,
-      text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
-      state: pr.summary === null ? null : { text: pr.summary, tone: 'muted' },
-      to: { tab: 'prs', id: pr.id },
-      viewLabel: `View ${prNoun(pr.ref)}`,
-    }))
+  const prsFor = (refs: readonly string[], among: readonly LinkedPr[]) =>
+    refs.flatMap(ref => among.filter(pr => pr.ref.toLowerCase() === ref.toLowerCase()))
+  const linked = new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)])
+  const prs = [...linked].map((pr): StatusLink => ({
+    mark: '',
+    tone: null,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
+    state: pr.summary === null ? null : { text: pr.summary, tone: 'muted' },
+    to: { tab: 'prs', id: pr.id },
+    viewLabel: `View ${prNoun(pr.ref)}`,
+  }))
   const findings = targets.findings
     .filter(f => namesFinding(work.name, f.title))
     .map((f): StatusLink => {

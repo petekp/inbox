@@ -12,6 +12,11 @@ function isNamedAlike(a: string, b: string): boolean {
   return short.size > 0 && [...short].every(w => long.has(w))
 }
 
+/** The tone a milestone's mark draws with while no open ask gives it one. */
+const MARK_TONES = new Map(
+  [...Object.values(SUBJECT_MARKS), IDLE_MARK, WAITS_ON_YOU_MARK].map(({ mark, tone }) => [mark, tone]),
+)
+
 function isChildWorking(c: Child): boolean {
   return c.endedAt === null && c.delegateState !== 'blocked'
 }
@@ -272,13 +277,10 @@ function checkMilestones(
       const sub = o.subjects.find(x => x.id === mRow.subject?.id && x.into === null)
       if (!sub || o.serves[sub.id] !== m.id)
         problems.push(`milestone "${m.name}" draws invalid subject ${mRow.subject.id} in its place`)
-      if (mRow.mark !== mRow.subject.mark)
-        problems.push(
-          `milestone "${m.name}" in-place mark ${mRow.mark} disagrees with subject mark ${mRow.subject.mark}`,
-        )
       if (!isSeenDone(m) && mRow.text !== mRow.subject.text)
         problems.push(`milestone "${m.name}" in-place text disagrees with subject text`)
-      const wantTone = allHolds.length > 0 ? heldToneOf(allHolds.map(i => i.kind)) : mRow.subject.tone
+      const markTone = MARK_TONES.get(mRow.mark) ?? null
+      const wantTone = allHolds.length > 0 ? heldToneOf(allHolds.map(i => i.kind)) : markTone
       if (mRow.tone !== wantTone)
         problems.push(`milestone "${m.name}" in-place tone is ${mRow.tone}, expected ${wantTone}`)
     }
@@ -357,6 +359,9 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
     }
   }
 
-  problems.push(...checkMilestones(o, page, items, shownChildren, drawn), ...rowFailures(o, page, shownChildren))
+  problems.push(
+    ...checkMilestones(o, page, items, shownChildren, drawn),
+    ...rowFailures(o, page, shownChildren, session.presence.isTurnRunning),
+  )
   return problems
 }

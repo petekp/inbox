@@ -1,7 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { delegatesSettled } from '../core/domain/children'
+import { delegatesRan, delegatesSettled, delegatesStarted } from '../core/domain/children'
 import { childEnded, lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { startHerdrFile } from '../core/remote/herdr-app'
 import type { HerdrFileHost } from '../core/remote/herdr-app'
@@ -73,6 +73,28 @@ test('a delegate listed under an hc terminal ends finished once hc shows it read
   expect(done!.children.map(c => [c.endedAt !== null, c.delegateState])).toEqual([[true, 'finished']])
   const again = await at(done, 'working', 50 * MIN)
   expect(again!.children.map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'working']])
+})
+
+test('a wait on a delegate that ended keeps its link whatever its subject says, and a new prompt keeps it only while its subject is working', () => {
+  const started = delegatesStarted(after(null, 'NEW: working | Export | layout next', 10), 'herdr agent start pdf', 20)
+  const waiting = after(
+    delegatesRan(after(started, 'LINK: c1 | s1', 30), 'herdr agent wait pdf', 40),
+    'SET: s1 | waits-on-other | with the reviewer',
+    50,
+  )
+  const linkAfter = (command: string) => delegatesStarted(waiting, command, 60)?.children.map(c => c.subjectId)
+
+  expect(linkAfter('herdr agent wait pdf --until idle')).toEqual(['s1'])
+  expect(linkAfter('herdr agent prompt pdf "Fix the margins"')).toEqual([null])
+})
+
+test('a wait with a time limit leaves its delegate running, since it can return before the delegate stops', () => {
+  const started = delegatesStarted(after(null, 'NEW: working | Export | layout next', 10), 'herdr agent start pdf', 20)
+  const isRunningAfter = (command: string) => delegatesRan(started, command, 40)?.children.map(c => c.endedAt === null)
+
+  expect(isRunningAfter('herdr agent wait pdf --until idle --timeout 60000')).toEqual([true])
+  expect(isRunningAfter('herdr agent wait pdf --timeout=60000')).toEqual([true])
+  expect(isRunningAfter('herdr agent wait pdf --until idle')).toEqual([false])
 })
 
 test('inside a Herdr app terminal, nothing asks herdr, and hc is asked while the Status holds no delegate', async () => {

@@ -130,14 +130,15 @@ export const isTooLargeError = (error: unknown): boolean => /exceeds (?:the )?1 
 const failedRead = (error: unknown): ReadSession =>
   isTooLargeError(error) ? { is: 'too-large' } : { is: 'read-failed', reason: String(error) }
 
-/** Reads the session file at `path`, again after a torn read. */
-export async function readSessionFile(
+/** Reads the session file at `path`, again after a torn read. `parse` can give an answer of its own, which ends the read. */
+export async function readSessionFile<Other extends { is: string } = never>(
   read: (path: string) => Promise<string | null>,
   path: string,
   sleep: (ms: number) => Promise<unknown>,
-): Promise<ReadSession> {
+  parse: (text: string | null) => ReadSession | Promise<ReadSession | Other> = readSession,
+): Promise<ReadSession | Other> {
   for (let n = 0; ; n++) {
-    const got = await read(path).then(readSession, failedRead)
+    const got = await read(path).then(parse, failedRead)
     if (got.is !== 'torn' || n >= TORN_RETRIES) return got
     await sleep(TORN_RETRY_MS)
   }

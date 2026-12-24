@@ -98,7 +98,7 @@ export function askRowBlock(
   const body: BodyLine[] = isOpen
     ? [
         ...(o.context ? [{ part: 'context' as const, text: o.context, tone: 'muted' as const }] : []),
-        ...(row.ask.context ? [{ part: 'detail' as const, text: row.ask.context, tone: null }] : []),
+        ...(row.ask.context ? [{ part: 'context' as const, text: row.ask.context, tone: 'muted' as const }] : []),
         ...(row.ask.recReason
           ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
           : []),
