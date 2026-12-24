@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 import { SETTLED_MS } from '../../core/view/timing'
 import { START_BY_MS } from '../src/out'
 import type { PressQueue, Sent } from '../src/press-queue'
+import { PressStart } from '../src/press-start'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import { allOf, hostTasks, writtenFiles } from './gpui-stand-in'
@@ -143,6 +144,18 @@ test('a press on the All page that Herdr stopped just after it went out never re
 
   expect(queue.outs).toHaveLength(0)
   expect(JSON.stringify(panel.panel.blocks)).not.toContain(NOT_SENT)
+})
+
+test('a press whose session left the list before its task started reads "Not sent"', () => {
+  let check = () => {}
+  const timer = { after: (_ms: number, fn: (cx: null) => void) => void (check = () => fn(null)) }
+  const ended: boolean[] = []
+  const press = { queue: undefined, sender: 'scoped' as const, uiPressId: 1, rowId: ROW }
+  const start = new PressStart<null>(press, { timer }, (_cx, isNotSent) => ended.push(isNotSent))
+  check()
+
+  expect(ended).toEqual([true])
+  expect(start.isOver).toBe(true)
 })
 
 for (const { seconds, isSent } of [
