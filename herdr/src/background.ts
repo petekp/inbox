@@ -10,6 +10,8 @@ import { AGE_TICK_MS, LOOK_TICK_MS, REMOTE_REREAD_MS, REREAD_MS } from './status
 /** The parts of the look's context that its work between draws and its view cache use. */
 type LookContext = {
   spawn(body: (cx: LookContext) => unknown): unknown
+  /** As `PaneContext` says. */
+  startTask(body: (cx: LookContext) => Promise<void>, refused: (reason: string, later?: LookContext) => void): void
   sleep(ms?: number): Promise<void>
   timer: {
     every(ms: number, fn: (cx: LookContext) => void): unknown

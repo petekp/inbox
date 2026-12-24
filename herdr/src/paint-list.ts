@@ -1,11 +1,12 @@
 import { div } from 'gpui-kit'
-import type { Context, Element } from 'gpui-kit'
+import type { Context, Element, Entity } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block } from './blocks'
 import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { NearView } from './near-view'
+import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -87,17 +88,28 @@ export class ListScroll {
     this.startingOver.add(place)
   }
 
+  /** The places asked for since the last finished draw, for the next one to scroll to their tops. */
+  get startsOver(): ListPlace[] {
+    return [...this.startingOver]
+  }
+
   /**
-   * Scrolls the places asked for since the last finished draw to their tops, and reads `place`, the list a finished
-   * draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place. `revealed` is the block
+   * Scrolls `startedOver`, the places asked for before the draw was worked out, to their tops, and reads `place`, the
+   * list a finished draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place. `revealed` is the block
    * the controller moved to since the last finished draw, or null. A move within the list leaves the list where it is.
    */
-  drew(cx: ReadClock, place: ListPlace, blocks: readonly Block[], revealed: string | null): void {
-    for (const over of this.startingOver) {
+  drew(
+    cx: ReadClock,
+    place: ListPlace,
+    blocks: readonly Block[],
+    revealed: string | null,
+    startedOver: readonly ListPlace[],
+  ): void {
+    for (const over of startedOver) {
       this.lastReads.set(over, this.readAt(over))
       this.handles.get(over)?.scroll_to_item(0)
+      this.startingOver.delete(over)
     }
-    this.startingOver.clear()
     this.land(place, blocks, place === this.shown ? null : revealed)
     this.watch(cx, place)
   }
@@ -110,12 +122,12 @@ export class ListScroll {
    */
   private land(place: ListPlace, blocks: readonly Block[], opened: string | null): void {
     const id = opened ?? (this.landing?.place === place ? this.landing.id : null)
-    this.landing = null
-    const at = blocks.findIndex(b => b.id === id)
-    if (id === null || at < 0) return
-    if (opened !== null) this.landing = { place, id }
-    const block = opened !== null ? lastUnder(blocks, at) + 1 : at - 1
-    this.handles.get(place)?.scroll_to_item(CHILDREN_BEFORE + block)
+    const at = id === null ? -1 : blocks.findIndex(b => b.id === id)
+    if (at >= 0) {
+      const block = opened !== null ? lastUnder(blocks, at) + 1 : at - 1
+      this.handles.get(place)?.scroll_to_item(CHILDREN_BEFORE + block)
+    }
+    this.landing = opened !== null && at >= 0 ? { place, id: opened } : null
   }
 
   /** The place of `tab` of the session `homeKey` names. */
@@ -194,11 +206,15 @@ type ListParts = {
   p: Paint
   scroll: ListScroll | null
   place: ListPlace
-  rows: Element[]
+  rows: Entity[]
+  /** The pane's own context for what the person does on the list. */
+  own: (cx: Context) => PaneContext
+  /** The pane's own context for what follows a scroll. */
+  scrolling: (cx: Context) => PaneContext
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
-  onUse: (cx: Context) => void
-  onClick: (cx: Context) => void
+  onUse: (cx: PaneContext) => void
+  onClick: (cx: PaneContext) => void
 }
 
 /**
@@ -206,18 +222,20 @@ type ListParts = {
  * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the list again. While the person
  * drags the scroll bar the list gets no pointer moves, so the window's are read.
  */
-export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
+  const edgePaint = { ...p, now: Date.now() }
   /** Draws at once when a move needs it, then reads again once the list has moved. */
-  const moved = (cx: Context, isWatchedStill: boolean) => {
+  const moved = (eventCx: Context, isWatchedStill: boolean) => {
+    const cx = scrolling(eventCx)
     const read = scroll?.read()
     if (read?.isDue) cx.notify()
     if (read?.isMoved || isWatchedStill) scroll?.watch(cx)
   }
   const used = (cx: Context) => {
     moved(cx, true)
-    onUse(cx)
+    onUse(own(cx))
   }
 
   return div()
@@ -231,17 +249,17 @@ export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: Lis
         .absolute()
         .inset_0()
         .overflow_y_scroll()
-        .on_size_change(onHeight)
+        .on_size_change((size, cx) => onHeight(size, cx))
         .on_scroll_wheel((_e, cx) => used(cx))
         .on_mouse_move((_e, cx) => used(cx))
-        .on_click((_e, cx) => onClick(cx))
+        .on_click((_e, cx) => onClick(own(cx)))
         .on_window_mouse_move((e, cx) => {
           if (e.pressed_button === 'left') moved(cx, false)
         })
         .child(div().flex_none().h(EDGE))
         .children([...rows, div().flex_none().h(END_SPACE)]),
     )
-    .child(scrollFadeEl(p, 'top', edges.isAbove))
-    .child(scrollFadeEl(p, 'bottom', edges.isBelow))
+    .child(scrollFadeEl(edgePaint, 'top', edges.isAbove))
+    .child(scrollFadeEl(edgePaint, 'bottom', edges.isBelow))
     .child(Scrollbar.vertical(LIST_ID).absolute().inset_0())
 }

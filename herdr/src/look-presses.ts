@@ -9,16 +9,14 @@ import type { HerdrProvider } from './herdr-provider'
 import type { PressQueue } from './press-queue'
 import { runHere } from './run-here'
 import type { HereIo } from './run-here'
+import type { ScopeContext } from './scope-context'
 
 type Timer = { cancel(): void }
 
-/** The parts of the look's context that a session page and its presses use. */
-export type LookContext = {
-  spawn(body: (cx: LookContext) => Promise<void>): unknown
-  timer: { after(ms: number, fn: (cx: LookContext) => void): Timer }
-  notify(): void
-  write_to_clipboard(text: string): void
-}
+export type LookContext = ScopeContext
+
+/** A button the person pressed, and the view its page was drawn from. */
+export type PressedButton = { button: Button; view: SessionView | null }
 
 /** What the presses use of the page they were made on. */
 type PressedPage = {
@@ -50,13 +48,13 @@ export function sendPress(
   page: PressedPage,
   pane: PressPane,
   c: Extract<UiCommand, { kind: 'press' }>,
-  from: Button | null,
+  from: PressedButton | null,
   cx: LookContext,
 ): void {
   const { entry } = page
   if (entry === null) return
-  const options = pressSending(c, from ?? buttonOf(pane.blocks, c.press), entry.view)
-  const shown = pane.viewDrawn(page)
+  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view)
+  const shown = from?.view ?? pane.viewDrawn(page)
   const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
   const when = whenShown.length > 0 ? whenShown : c.when
   const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options)
@@ -67,21 +65,24 @@ export function sendPress(
   }
   if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
-  try {
-    cx.spawn(async cx => {
-      await sent.finish(
-        (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
-        () => cx.notify(),
-      )
-      fadeLines(queue, cx)
-      tellIfAway()
-      if (!page.isCurrent()) return cx.notify()
-      page.hearPresses(cx)
-      checkOuts(page, queue, cx)
-    })
-  } catch (e) {
-    sent.drop(String(e))
+  const send = async (cx: LookContext) => {
+    await sent.finish(
+      (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
+      () => cx.notify(),
+    )
+    fadeLines(queue, cx)
+    tellIfAway()
+    if (!page.isCurrent()) return cx.notify()
+    page.hearPresses(cx)
+    checkOuts(page, queue, cx)
   }
+  cx.startTask(send, (reason, later) => {
+    sent.drop(reason)
+    if (later === undefined) return
+    tellIfAway()
+    if (page.isCurrent()) page.hearPresses(later)
+    else later.notify()
+  })
 }
 
 /** Takes away each line of opens that ran with no host to tell once its time ends, until none is left, and draws. */

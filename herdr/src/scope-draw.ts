@@ -47,19 +47,23 @@ export const NO_ROWS: DrawnRows = {
 
 /**
  * The rows of a list, with what the list keeps of them once the draw has finished, and when to draw again. `read` is
- * what they were built from, which a later draw compares, or null when they must be built again.
+ * what they were built from, which a later draw compares, or null when they must be built again. `kept` is what the list
+ * keeps of All once they show, which gives the same rows again.
  */
 export type RowsDraw = ScopedDrawResult & {
   view: ScopedView
   drawn: DrawnRows
   wakeAt: number | null
-  read: { inputs: RowInputs; clock: RowClock } | null
+  read: { inputs: RowInputs; kept: Pick<RowInputs, 'cardFolds' | 'shownOrder' | 'isOpening'>; clock: RowClock } | null
 }
 
-/** The rows for `inputs` at `now`: those of the last finished draw while all they were built from reads the same. */
+const isBuiltFrom = ({ inputs, kept }: NonNullable<RowsDraw['read']>, now: RowInputs): boolean =>
+  ROW_INPUTS.isSame(inputs, now) || ROW_INPUTS.isSame({ ...inputs, ...kept }, now)
+
+/** The rows for `inputs` at `now`: those last worked out while all they were built from reads the same. */
 export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): RowsDraw {
   const read = last?.read
-  const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now)
+  const isSame = read != null && isBuiltFrom(read, inputs) && read.clock.readsSameAt(now)
 
   return last !== null && isSame ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now))
 }
@@ -125,9 +129,8 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   }
 
   const isCursorOnRow = selectedKey === null || isDrawnOrFolded
-  /** Drawing again from the folds and the order this draw gives shows the same rows, so it compares with those. */
   const { cardFolds, shownOrder } = drawn
-  const read = { inputs: { ...inputs, cardFolds, shownOrder, isOpening: false }, clock }
+  const read = { inputs, kept: { cardFolds, shownOrder, isOpening: false }, clock }
 
   return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? read : null }
 }

@@ -15,6 +15,7 @@ import { NOW, demoScreen, uiOn } from './fixtures'
 import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 import { listOn } from './list-on'
+import { ownContext } from './own-context'
 
 const savedOf = (commands: UiCommand[]) =>
   commands.flatMap(c => (c.kind === 'save-collapse' ? [{ id: c.id, isCollapsed: c.isCollapsed }] : []))
@@ -62,7 +63,7 @@ test('the w key on an All page that draws only Quiet folds it when open, as the 
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const { list, draw } = listOn(controller, { kind: 'all' })
-  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  const cx = ownContext({ ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } })
   controller.init(true, () => true, cx)
   const terminal = { address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' } }
   controller.syncTerminals(
@@ -116,7 +117,7 @@ test('an Option-click on a fold of an All page folds or opens every fold, the wa
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const { list, draw } = listOn(controller, { kind: 'all' })
-  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  const cx = ownContext({ ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } })
   controller.init(true, () => true, cx)
   const program = { name: 'Claude Code', shell: false }
   const terminals = ['s1', 's2'].map((s, i) => ({
@@ -138,11 +139,11 @@ test('an Option-click on a fold of an All page folds or opens every fold, the wa
   }
   const folds = ['all-finds', 'scoped-quiet']
   for (const id of folds) toggleOf(id)
-  list.handleButton(toggleOf('all-finds'), cx, { isAll: true })
+  list.handleButton(toggleOf('all-finds'), list.drawn, cx, { isAll: true })
   expect(folds.filter(id => list.expandedFolds.has(id))).toEqual(folds)
-  list.handleButton(toggleOf('scoped-quiet'), cx, { isAll: true })
+  list.handleButton(toggleOf('scoped-quiet'), list.drawn, cx, { isAll: true })
   expect(folds.filter(id => list.expandedFolds.has(id))).toEqual([])
-  list.handleButton(toggleOf('all-finds'), cx)
+  list.handleButton(toggleOf('all-finds'), list.drawn, cx)
   expect(folds.filter(id => list.expandedFolds.has(id))).toEqual(['all-finds'])
 })
 

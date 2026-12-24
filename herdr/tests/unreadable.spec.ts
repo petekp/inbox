@@ -9,6 +9,7 @@ import type { Followed } from '../src/follow'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { screenOf } from '../src/screen'
+import { found } from './agents'
 import { demoEnvelopeText, lookPresses, uiOn } from './fixtures'
 import { framesOf } from './frames'
 import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
@@ -212,6 +213,7 @@ test('a notice about a session Group cannot read scrolls with the rows, so the f
   ])
   panel.paint()
   await panel.settle()
+  panel.click(found(panel.paint(), 'tab group'))
   const root = panel.paint()
   const list = allOf(root).find(n => n.scroll !== null)
   if (!list) throw new Error('Missing list')

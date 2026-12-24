@@ -9,11 +9,13 @@ import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LastAction, Session } from '../../types'
 import type { Block } from '../src/blocks'
+import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { GIVE_UP_MS } from '../src/out'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 const now = 1_700_000_000_000
 
@@ -91,21 +93,15 @@ test('Resume all resumes every stopped session in the All scope and reports each
     claim: async () => true,
     wake: async () => undefined,
   }
-  type TestCx = {
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
-  }
   const tasks: Promise<void>[] = []
-  const cx: TestCx = {
+  const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       tasks.push(fn(cx))
     },
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const { list, draw } = listOn(controller, { kind: 'all' })
   controller.init(false, () => true, cx)
@@ -130,7 +126,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
 
   const resumeAll = ready.buttons[0]
   if (!resumeAll) throw new Error('expected Resume all')
-  list.handleButton(resumeAll, cx)
+  list.handleButton(resumeAll, list.drawn, cx)
   expect(headingOf(draw(now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resuming 2…', true]])
   await Promise.all(tasks)
 
@@ -195,7 +191,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
 
   const again = after.buttons[0]
   if (!again) throw new Error('expected Resume all again')
-  list.handleButton(again, cx)
+  list.handleButton(again, list.drawn, cx)
   await Promise.all(tasks)
   const pressAgain = pressFile(writes.at(-1)?.text ?? '')
   if (!pressAgain.ok) throw new Error('expected the second Resume’s press file')
@@ -233,21 +229,15 @@ test('Resume all counts a Resume its host took but never recorded as not confirm
     claim: async () => true,
     wake: async () => undefined,
   }
-  type TestCx = {
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
-  }
   const tasks: Promise<void>[] = []
-  const cx: TestCx = {
+  const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       tasks.push(fn(cx))
     },
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const { list, draw } = listOn(controller, { kind: 'all' })
   controller.init(false, () => true, cx)
@@ -268,7 +258,7 @@ test('Resume all counts a Resume its host took but never recorded as not confirm
   await controller.provider.refresh(NO_WAIT, false, now)
   const resumeAll = headingOf(draw(now).blocks).buttons[0]
   if (!resumeAll) throw new Error('expected Resume all')
-  list.handleButton(resumeAll, cx)
+  list.handleButton(resumeAll, list.drawn, cx)
   await Promise.all(tasks)
 
   const givenUp = now + GIVE_UP_MS + 1000

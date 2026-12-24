@@ -39,6 +39,16 @@ test('the tab row shows its words where they fit on one line, else its symbols, 
   expect(narrow.map(t => t.name)).toEqual(LABELS)
 })
 
+test('the tabs show their symbols when the width of their words comes while a page waits for its draw', async () => {
+  const sizes = sizesAt(WORDS_WIDTH + 2 * EDGE - 1)
+  const panel = await openPanel()
+  const onScreen = panel.paint()
+  panel.panel.steps.sized(true)
+  panel.drawAsked()
+  panel.measure(sizes, onScreen)
+  expect(tabsIn(panel.paint()).map(t => t.text)).toEqual(SYMBOLS)
+})
+
 test('the tabs keep their symbols across a switch to another session and back', async () => {
   const sizes = sizesAt(WORDS_WIDTH + 2 * EDGE - 1)
   const panel = await panelAt(WORDS_WIDTH + 2 * EDGE - 1)

@@ -3,7 +3,7 @@ import type { UiEvent } from '../../core/view/ui-controller-types'
 import { openPanel } from './gpui-stand-in'
 
 const screen = await import('../src/screen')
-const { readView } = screen
+const { undrawableReadView } = screen
 const { NOW } = await import('./fixtures')
 const { FRAME_MS } = await import('./frame-grid')
 
@@ -12,10 +12,10 @@ const builds = { inDraws: 0, outside: 0 }
 
 mock.module('../src/screen', () => ({
   ...screen,
-  readView: (...args: Parameters<typeof readView>) => {
+  undrawableReadView: (...args: Parameters<typeof undrawableReadView>) => {
     if (isDrawing) builds.inDraws += 1
     else builds.outside += 1
-    return readView(...args)
+    return undrawableReadView(...args)
   },
 }))
 
@@ -25,22 +25,24 @@ test('draws while only the clock moves never build the session view, past the ti
   let clock = NOW
   const now = spyOn(Date, 'now').mockImplementation(() => clock)
   try {
-    const { panel, paint, cx } = await openPanel()
+    const { paint, drawOnce } = await openPanel()
     const draw = () => {
+      paint()
       isDrawing = true
       try {
-        paint()
+        drawOnce()
       } finally {
         isDrawing = false
       }
     }
     draw()
-    builds.inDraws = 0
+    Object.assign(builds, { inDraws: 0, outside: 0 })
     for (; clock < NOW + RUN_MS; clock += FRAME_MS) draw()
-    builds.outside = 0
-    panel.page.viewCache.prepare(cx as never)
 
-    expect({ inDraws: builds.inDraws, isExpired: builds.outside > 0 }).toEqual({ inDraws: 0, isExpired: true })
+    expect({ inDraws: builds.inDraws, isBuiltInSteps: builds.outside > 0 }).toEqual({
+      inDraws: 0,
+      isBuiltInSteps: true,
+    })
   } finally {
     now.mockRestore()
   }
