@@ -2,7 +2,8 @@ import './gpui-stand-in'
 import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 
 import { SETTLED_MS } from '../../core/view/timing'
-import { START_BY_MS } from '../src/out'
+import type { Session } from '../../types'
+import { NEVER_STARTED, START_BY_MS } from '../src/out'
 import type { PressQueue, Sent } from '../src/press-queue'
 import { PressStart } from '../src/press-start'
 import { steps } from './counted-mod'
@@ -75,6 +76,23 @@ const pass = async (panel: Panel, ms: number) => {
   }
 }
 
+const FRAMES = 4
+const FRAME_MS = 300
+const drawFrames = async (panel: Panel) => {
+  for (let i = 0; i < FRAMES; i++) {
+    later(FRAME_MS)
+    panel.paint()
+    await panel.settle()
+  }
+}
+
+const withFreshPr = (session: Session): Session => {
+  const pr = session.prViews.views['acme/visor#29']
+  if (!pr) throw new Error('the sample has no PR 29')
+  const views = { ...session.prViews.views, [pr.ref]: { ...pr, fetchedAt: clock } }
+  return { ...session, prViews: { ...session.prViews, views } }
+}
+
 function wrapSend(queue: PressQueue, wrap: (send: () => Sent) => Sent) {
   const send = queue.send.bind(queue)
   queue.send = (...args) => {
@@ -140,6 +158,52 @@ for (const { page, by, key, label } of PRESSES)
       expect(pressesSent()).toHaveLength(1)
     })
   }
+
+for (const by of ['key', 'click'])
+  for (const [when, stop] of Object.entries(STOPS))
+    test(`Undo by ${by} on a session page that Herdr stopped ${when} says why and sends no Undo`, async () => {
+      const panel = await openOn('session')
+      if (rowAt(panel) !== ROW) panel.click(nodeIn(panel.paint(), n => n.id === `row ${ROW}`, ROW))
+      await pass(panel, SETTLED_MS)
+      panel.press('x', panel.paint())
+      await drawFrames(panel)
+      const root = panel.paint()
+      const undo = buttonIn(root, ROW, 'Undo')
+      wrapSend(queueOf(panel), stop)
+      await runStopped(panel, () => (by === 'key' ? panel.press('u', root) : panel.click(undo)))
+      await drawFrames(panel)
+      later(START_BY_MS)
+      hostTasks().runWaiting(START_BY_MS)
+      await panel.settle()
+
+      expect(queueOf(panel).outs.map(o => o.action)).not.toContain('undo')
+      const told = allOf(panel.paint()).filter(n => n.text === NEVER_STARTED)
+      expect(told).toHaveLength(1)
+      expect(pressesSent()).toMatchObject([{ press: { action: 'dismiss' } }])
+    })
+
+for (const [when, stop] of Object.entries(STOPS))
+  test(`a click on Merge that Herdr stopped ${when} reads "Not sent", and can be pressed again`, async () => {
+    const panel = await openOn('session')
+    panel.click(nodeIn(panel.paint(), n => n.id === 'tab prs', 'the PRs tab'))
+    const merge = async () => {
+      await panel.publish(withFreshPr(sessionOf(panel)))
+      await drawFrames(panel)
+      const button = nodeIn(panel.paint(), n => n.label === 'Merge', 'Merge')
+      return runStopped(panel, () => panel.click(button))
+    }
+    wrapSend(queueOf(panel), stop)
+    await merge()
+    await pass(panel, START_BY_MS)
+
+    expect(queueOf(panel).outs).toHaveLength(0)
+    expect(allOf(panel.paint()).map(n => n.text)).toContain(NOT_SENT)
+    expect(pressesSent()).toEqual([])
+
+    await merge()
+    await pass(panel, START_BY_MS)
+    expect(pressesSent()).toMatchObject([{ press: { action: 'pr-merge' } }])
+  })
 
 for (const { page, by, label } of [
   { page: PAGES[1], by: 'key', label: 'Dismiss' },
