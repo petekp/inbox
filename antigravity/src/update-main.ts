@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -25,6 +26,18 @@ import { refreshStatus, runUpdates } from './update'
 
 declare const VERSION: string
 
+function resolveAgyBinary(agyPath: string | null): string {
+  if (agyPath) return agyPath
+  const pathDirs = (process.env.PATH ?? '').split(':').filter(Boolean)
+  for (const d of pathDirs) {
+    const candidate = join(d, 'agy')
+    if (existsSync(candidate)) return candidate
+  }
+  const local = join(process.env.HOME || homedir(), '.local', 'bin', 'agy')
+
+  return existsSync(local) ? local : 'agy'
+}
+
 /** `update.mjs <sessionId>` runs the session's updates, and `update.mjs <sessionId> status-refresh` its mid-turn Status call. */
 async function main() {
   const sessionId = process.argv[2] ?? ''
@@ -33,7 +46,7 @@ async function main() {
   const dir = dataDir(process.env)
   agyStore.useQuestionHistory(questionHistoryPlace(process.env, dir, 'antigravity', agyStore.readState))
   const { agyPath } = await agyStore.readState(dir, sessionId)
-  const ask = acpAsk({ agy: agyPath ?? 'agy', dir, personCliDir: agyCliDir(process.env), env: process.env })
+  const ask = acpAsk({ agy: resolveAgyBinary(agyPath), dir, personCliDir: agyCliDir(process.env), env: process.env })
   const onWrite = eachOnWrite(
     herdrOnWrite(process.env, run, dir, Date.now, pluginRoot, VERSION),
     summaryOnWrite(process.env, dir, Date.now, null),

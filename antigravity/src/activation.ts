@@ -66,15 +66,30 @@ export type ActivationFacts = {
   process: string
   /** The agy binary path from `ps`, or null when unknown. */
   agyPath: string | null
+  /** Whether the parent process is the Antigravity desktop app's language server. */
+  isDesktop?: boolean
 }
 
 export type Activation =
-  | { isHost: true; terminal: string; process: string; agyPath: string | null }
+  | { isHost: true; mode: 'herdr'; terminal: string; process: string; agyPath: string | null }
+  | { isHost: true; mode: 'desktop'; process: string; agyPath: string | null }
   | { isHost: false; why: string }
   /** No decision was saved, since `ps` or `hc get` could not say: a later check may decide. */
   | { isHost: false; why: string; isUndecided: true }
 
 const isAgyProgram = (path: string) => /(^|\/)agy$/.test(path)
+const isLanguageServer = (path: string) => /(^|\/)language_server(?:\.exe)?$/.test(path)
+
+function isDesktopApp(command: string, program: string | null = null): boolean {
+  const first = program ?? command.trim().split(/\s+/)[0] ?? ''
+  if (!isLanguageServer(first)) return false
+
+  return (
+    /--override_ide_name(?:=|\s+)antigravity(?:\s|$)/.test(command) ||
+    /--app_data_dir(?:=|\s+)antigravity(?:\s|$)/.test(command) ||
+    /Antigravity\.app\/Contents\/Resources\/bin\/language_server/.test(first)
+  )
+}
 
 /**
  * The agy program and the words after it in a `ps` command line. `program` is argv[0] as `ps -o comm=` prints it, which
@@ -126,6 +141,7 @@ function nonInteractiveWhy(args: readonly string[]): string | null {
  * terminal's foreground program.
  */
 export function activation(f: ActivationFacts): Activation {
+  if (f.isDesktop) return { isHost: true, mode: 'desktop', process: f.process, agyPath: null }
   if (f.args === null) return { isHost: false, why: 'the parent process is not agy' }
   const mode = nonInteractiveWhy(f.args)
   if (mode !== null) return { isHost: false, why: mode }
@@ -135,6 +151,7 @@ export function activation(f: ActivationFacts): Activation {
 
   return {
     isHost: true,
+    mode: 'herdr',
     terminal: f.terminal,
     process: f.process,
     agyPath: f.agyPath,
@@ -165,10 +182,10 @@ async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null>
 }
 
 /**
- * The format of a saved decision. A build before format 2 could save an agy path cut at a space, so a decision saved
- * without it keeps its answer and reads the path again.
+ * The format of a saved decision. Format 2 added whole-path agy reads; format 3 adds Antigravity desktop host mode, so
+ * older `isHost: false` decisions are re-evaluated while older `isHost: true` Herdr decisions keep their answer.
  */
-const DECISION_FORMAT = 2
+const DECISION_FORMAT = 3
 
 function parseSavedDecision(text: string): { decision: Activation; isCurrent: boolean } | null {
   try {
@@ -176,15 +193,19 @@ function parseSavedDecision(text: string): { decision: Activation; isCurrent: bo
     if (typeof parsed !== 'object' || parsed === null) return null
     const record = parsed as Record<string, unknown>
     const isCurrent = record.format === DECISION_FORMAT
-    const isValidHost =
+    if (record.isHost === true && record.mode === 'desktop' && typeof record.process === 'string')
+      return { decision: { isHost: true, mode: 'desktop', process: record.process, agyPath: null }, isCurrent }
+    const isValidHerdrHost =
       record.isHost === true &&
+      (record.mode === 'herdr' || record.mode === undefined) &&
       typeof record.terminal === 'string' &&
       typeof record.process === 'string' &&
       (record.agyPath === null || typeof record.agyPath === 'string')
-    if (isValidHost)
+    if (isValidHerdrHost)
       return {
         decision: {
           isHost: true,
+          mode: 'herdr',
           terminal: record.terminal as string,
           process: record.process as string,
           agyPath: record.agyPath as string | null,
@@ -260,16 +281,36 @@ export async function hostActivation({
     .catch(() => null)
   if (decided?.isCurrent) return decided.decision
   if (agy.program === undefined) return { isHost: false, why: 'the parent process is not agy', isUndecided: true }
-  if (decided) {
+  if (decided?.decision.isHost) {
     const { decision } = decided
-    const upgraded = decision.isHost
-      ? { ...decision, agyPath: agyCommand(agy.command, agy.program)?.agyPath ?? null }
-      : decision
+    const upgraded =
+      decision.mode === 'herdr'
+        ? { ...decision, agyPath: agyCommand(agy.command, agy.program)?.agyPath ?? null }
+        : decision
     await atomicWritePrivateFile(saved, JSON.stringify({ ...upgraded, format: DECISION_FORMAT }))
     return upgraded
   }
+  if (decided && !isDesktopApp(agy.command, agy.program)) {
+    await atomicWritePrivateFile(saved, JSON.stringify({ ...decided.decision, format: DECISION_FORMAT }))
+    return decided.decision
+  }
 
   await pruneStaleDecisions(dir, fileName, isRunning)
+
+  if (isDesktopApp(agy.command, agy.program)) {
+    const decision = activation({
+      agyPid,
+      args: null,
+      terminal: null,
+      foregroundPid: null,
+      hasHerdrLook: false,
+      process: processId,
+      agyPath: null,
+      isDesktop: true,
+    })
+    await atomicWritePrivateFile(saved, JSON.stringify({ ...decision, format: DECISION_FORMAT }))
+    return decision
+  }
 
   const parsed = agyCommand(agy.command, agy.program)
   const args = parsed?.args ?? null

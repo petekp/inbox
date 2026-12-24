@@ -28,6 +28,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [Shared Node host adapters](looks/files-node-host.md)
 - [Shared modules for a question's body and previews](looks/files-shared-questions.md)
 - [Shared modules for the band, sync state and press checks](looks/files-shared-sync.md)
+- [Shared modules for MCP App tabs](looks/files-shared-mcp-tab.md)
 - [Shared parity record](looks/files-shared-clients.md)
 - [The shared UI controller](looks/files-shared-controller.md)
 - [The mod](looks/files-mod.md)
@@ -100,7 +101,7 @@ omp draws the terminal's text and handles, with its own keys and a panel it owns
 
 ### Antigravity
 
-Antigravity (the agy CLI) has no look of its own. It publishes its sessions to the Herdr look, so this table compares agy with the other hosts and the Herdr look. `CLIENTS` names it `antigravity`.
+Antigravity runs in two modes: in `Antigravity.app`, it renders the shared MCP App side pane (`aux_pane`) directly in the app; in the `agy` CLI, it publishes its sessions to the Herdr look. This table compares both modes with the other hosts and looks. `CLIENTS` names it `antigravity`.
 
 - [How Antigravity runs](looks/differences-antigravity.md)
 

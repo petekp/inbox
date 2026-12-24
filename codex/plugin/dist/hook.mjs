@@ -7470,6 +7470,12 @@ async function removeEndedSummary(env, dir, client, sessionId, waitMs = 1e3) {
   if (!isRemoved) await remove();
 }
 
+// ../core/runtime/mcp-tab.ts
+var TAB_OPEN_MS = 15e3;
+function isTabOpen(tabSeenAt, now) {
+  return tabSeenAt > 0 && now - tabSeenAt < TAB_OPEN_MS;
+}
+
 // src/dialog-reply.ts
 var DIALOG_TOOL = "request_user_input_async";
 var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
@@ -7512,12 +7518,11 @@ var CODEX2 = {
 };
 
 // src/core.ts
-var TAB_OPEN_MS = 15e3;
-function isTabOpen(s, now) {
-  return now - s.tabSeenAt < TAB_OPEN_MS;
+function isTabOpen2(s, now) {
+  return isTabOpen(s.tabSeenAt, now);
 }
 function notePrompt2(s, text3, now, delegate = null) {
-  return notePrompt(CODEX2, s, text3, isTabOpen(s, now), delegate, false);
+  return notePrompt(CODEX2, s, text3, isTabOpen2(s, now), delegate, false);
 }
 var PERSON_TRIGGERS = /* @__PURE__ */ new Set(["composer", "edit_user_message", "remote_ios"]);
 function withTypedTurn(s, turnId, trigger) {
@@ -7529,7 +7534,7 @@ function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
 }
 function endTurn2(s, reply, now) {
-  return endTurn(CODEX2, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) });
+  return endTurn(CODEX2, s, reply, isTabOpen2(s, now), { tab: screenTabOf(s.shownTab) });
 }
 var MAX_PROMPT_TURNS = 10;
 function noteHook(s, hook, now, turnId) {
