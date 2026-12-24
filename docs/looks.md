@@ -84,6 +84,7 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [The Status page and marks](looks/differences-status-and-marks.md)
 - [The Status call's text](looks/differences-status-call.md)
 - [Text levels](looks/differences-status-text.md)
+- [The selected row's fill](looks/differences-selected-row.md)
 - [Spacing](looks/differences-spacing.md)
 - [How each host runs](looks/differences-hosts.md)
 - [How each host runs its hooks](looks/differences-hosts-hooks.md)

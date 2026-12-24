@@ -86,7 +86,7 @@ async function toneVars() {
     logLevel: 'warning',
   })
   const tones = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)
-  const vars = t =>
+  const vars = (t, mode) =>
     [
       `--key: ${t.key};`,
       `--amber: ${t.needsYou};`,
@@ -99,11 +99,12 @@ async function toneVars() {
       `--error: ${t.error};`,
       `--error-mark: ${t.errorMark};`,
       `--supporting-share: ${tones.SUPPORTING_TEXT_SHARE * 100}%;`,
+      `--selected-share: ${tones.SELECTED_FILL_SHARE[mode] * 100}%;`,
       `--pressed-steps: ${tones.PRESSED_STEPS};`,
       `--filled-hover-step: ${tones.FILLED_HOVER_STEP * 100}%;`,
     ].join(' ')
 
-  return { light: vars(tones.LIGHT_TONES), dark: vars(tones.DARK_TONES) }
+  return { light: vars(tones.LIGHT_TONES, 'light'), dark: vars(tones.DARK_TONES, 'dark') }
 }
 
 const TAB_CSS = join(here, 'src', 'tab-css')
