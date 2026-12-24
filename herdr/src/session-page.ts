@@ -67,8 +67,14 @@ export class SessionPage {
   /** The row or PR the controller moved to, until a draw shows its tab. */
   revealed: { tab: ShownTab; id: string } | null = null
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
-  readonly viewCache = new ViewCache(() => this.readSession && this.shownFor(this.readSession))
-  /** A read the page takes once its view is built, or null. Until then the page shows the read before it. */
+  readonly viewCache = new ViewCache(() => {
+    const read = this.comingRead ?? this.readSession
+    return read && this.shownFor(read)
+  })
+  /**
+   * A read the page takes once its view is built, or null. Until then the page shows the read before it, though the
+   * queue may have let go of the presses this read answers. So no view is built of the read before it.
+   */
   private comingRead: Read | null = null
 
   constructor(
@@ -214,15 +220,25 @@ export class SessionPage {
    * read or press. Gives whether there was one.
    */
   prepareForStep(cx: LookContext): boolean {
+    if (this.viewCache.buildPart(cx)) return true
+    return this.comingRead === null ? this.hearShown(cx) : this.takeComing(cx)
+  }
+
+  /** Takes the read that waits, once its view is built. Gives whether it did. */
+  private takeComing(cx: LookContext): boolean {
     const read = this.comingRead
-    if (read === null) return this.viewCache.buildPart(cx) || this.hearShown(cx)
-    const shown = this.shownFor(read)
-    if (this.viewCache.buildPart(cx, shown)) return true
-    const view = this.viewCache.keptView(shown)
-    if (view === null) return false
+    const view = read && this.viewCache.keptView(this.shownFor(read))
+    if (read === null || view === null) return false
     this.take(read, view, cx)
 
     return true
+  }
+
+  /** Takes the read that waits for a step within this call, unless Herdr cut off the last build of a view. */
+  private takeComingNow(cx: LookContext): void {
+    if (this.comingRead === null) return
+    this.viewAt(Date.now())
+    this.takeComing(cx)
   }
 
   private hear(read: Read, cx: LookContext, view?: SessionView): void {
@@ -240,6 +256,7 @@ export class SessionPage {
 
   /** Gives the controller how the presses that ended since the last call went, and draws. */
   hearPresses(cx: LookContext): void {
+    if (this.queue.holdsEnded('session')) this.takeComingNow(cx)
     if (this.hearEnds(cx)) this.viewCache.prepare(cx)
     cx.notify()
   }
@@ -253,6 +270,7 @@ export class SessionPage {
    * hears of the presses that ended first, since the controller drops a press it takes for a repeat of one still out.
    */
   apply(events: UiEvent[], cx: LookContext, from: PressedButton | null = null): void {
+    this.takeComingNow(cx)
     const isEndHeard = this.hearEnds(cx) || this.hearShown(cx)
     const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)

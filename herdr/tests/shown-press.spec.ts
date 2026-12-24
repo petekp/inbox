@@ -216,6 +216,19 @@ test('an Undo opens its row at the press, and its host’s publish then draws th
   expect(after).toEqual(atPress)
 })
 
+test('u undoes an answer its host applied since the last draw', async () => {
+  const { panel, session, file } = await answered()
+  later(PRESS_GUARD_MS + 1)
+  const root = panel.paint()
+  await panel.publish(hostApplied(session, file), { lastPress: { id: file.id, outcome: 'applied' } })
+  panel.press('u', root)
+  panel.paint()
+  await panel.settle()
+
+  expect(rowOf(panel.panel.blocks, 'd11').settled).toBeNull()
+  expect(pressFiles().at(-1)?.press).toMatchObject({ action: 'undo', id: 'd11' })
+})
+
 test('an Undo its host refuses takes its row back to its settled form, with why in red', async () => {
   const { panel, answeredSession, settled, atPress, undo } = await undone()
   expect(rowOf(atPress, 'd11').settled).toBeNull()

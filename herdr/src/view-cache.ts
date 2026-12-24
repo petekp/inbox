@@ -74,8 +74,9 @@ export class ViewCache {
     return this.keptFor(s, Date.now())?.view ?? null
   }
 
-  /** Runs one part of building the view of `s`, when one is needed and due. Gives whether it ran one. */
-  buildPart(cx: LookContext, s = this.shown()): boolean {
+  /** Runs one part of building the view the next page shows, when one is needed and due. Gives whether it ran one. */
+  buildPart(cx: LookContext): boolean {
+    const s = this.shown()
     const now = Date.now()
     const isBuilt = s !== null && !this.isAged && this.current(s, now) !== null
     if (s === null || isBuilt || !this.tries.isDue(s.read, now)) return false

@@ -65,6 +65,17 @@ async function opened() {
   return panel
 }
 
+test('a press on a row the agent closed since the last draw selects no other row for the next key', async () => {
+  const panel = await opened()
+  const root = panel.paint()
+  expect(selectedIn(panel.panel.blocks)).toBe('d11')
+  await panel.publish(closedByAgent(demo(), 'd11', clock))
+  panel.press('b', root)
+  panel.paint()
+
+  expect(selectedIn(panel.panel.blocks)).toBeNull()
+})
+
 test('rows that arrive while the shown tab is empty move the look to their tab, once the list is quiet', async () => {
   const run = async (isPointing: boolean) => {
     const panel = await opened()
