@@ -182,6 +182,20 @@ test('a full list refuses a device and keeps the code, and the newest opened bro
   expect(devices.filter(({ kind }) => kind === 'pair')).toHaveLength(MAX_DEVICES)
 })
 
+test('two codes sent at once cannot both take the last place in the list', async () => {
+  const root = join(fixture.root, 'last-place')
+  for (let index = 1; index < MAX_DEVICES; index++)
+    await addDevice({ hash: hashOf(`${index}`), name: 'Safari', kind: 'pair', madeAt: index, code: '' }, root)
+  const first = await makeCode('pair', root)
+  const file = join(root, 'access-codes', `${first.id}.json`)
+  const saved = await readFile(file)
+  const second = await makeCode('pair', root)
+  await writeFile(file, saved, { mode: 0o600 })
+  const trades = await Promise.all([first, second].map(({ code }) => tradeCode('pair', code, 'Safari', root)))
+  expect(trades.map(({ state }) => state).sort()).toEqual(['done', 'full'])
+  expect((await listDevices(root)).devices).toHaveLength(MAX_DEVICES)
+})
+
 test('a code that cannot be used up gives no key and leaves no device', async () => {
   const { id, code } = await makeCode('pair', fixture.root)
   const folder = join(fixture.root, 'access-codes')

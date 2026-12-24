@@ -3,7 +3,7 @@ import { chmod, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { makeCode } from '../bridge/access-codes'
-import { hashOf } from '../bridge/devices'
+import { hashOf, listDevices } from '../bridge/devices'
 import { HELPER_HEADER, VIEW_SCHEMA } from '../wire-schema'
 import { openedBrowser, PRIVATE, PRIVATE_HOST, SERVE_HEADERS, startFixture } from './fixture-server'
 
@@ -301,8 +301,11 @@ test('a removed device stops at once, and a damaged file stops only its own devi
   await chmod(file, 0o644)
   expect(await answer({ cookie })).toEqual([503, 'keys-unreadable'])
   await chmod(file, 0o600)
-  await writeFile(file, 'damaged')
-  expect(await answer({ cookie })).toEqual([503, 'keys-unreadable'])
+  for (const text of ['damaged', 'null']) {
+    await writeFile(file, text)
+    expect([text, ...(await answer({ cookie }))]).toEqual([text, 503, 'keys-unreadable'])
+    expect((await listDevices(fixture.root)).damaged).toEqual([file])
+  }
   expect(await answer({ cookie: fixture.cookie })).toEqual([200, undefined])
   await rm(file)
   expect(await answer({ cookie })).toEqual([403, 'not-paired'])

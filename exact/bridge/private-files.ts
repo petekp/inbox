@@ -44,10 +44,13 @@ export async function readPrivate(file: string): Promise<unknown> {
   const info = await privateInfo(file)
   if (info === null) return null
   if (!info.isFile()) throw new UnreadablePathError(file)
+  let saved: unknown
   try {
-    return JSON.parse(await readFile(file, 'utf8'))
+    saved = JSON.parse(await readFile(file, 'utf8'))
   } catch (error) {
     if (isMissing(error)) return null
     throw new UnreadablePathError(file)
   }
+  if (saved === null) throw new UnreadablePathError(file)
+  return saved
 }
