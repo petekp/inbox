@@ -33,6 +33,7 @@ export function notedSizes(sizes: Sizes): { sizes: Sizes; start: () => void; rea
         widths.set(key, width)
         return width
       },
+      once: (_, work) => work(),
     },
     start: () => {
       heights = new Map()

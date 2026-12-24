@@ -12,7 +12,7 @@ import type { ListPart } from './near-view'
 import { isCopyId, titleId, widestAgeKey, widestWordKey } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
-import { feedsOf, strokeFadesOf } from './paint-stroke-fades'
+import { feedsOf, strokeFadesOf, strokeMovesOf } from './paint-stroke-fades'
 import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
@@ -219,21 +219,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     const from = m.box === 'open' ? p.boxes.fromOf(contentBoxId(b.id, m)) : undefined
     return opensAt + enterDelayMs(height, from ?? shutTo(height, m.shutForMs))
   })
-  const moves = drawn.map(b => {
-    const m = p.motion.get(b.id)
-    const isMoving = m?.box != null
-    const isLeaving = m?.state === 'leaving'
-
-    return {
-      isMoving,
-      isLeaving: isMoving && isLeaving,
-      isShut: m?.box === 'shut',
-      isGone: isMoving && isLeaving && m.box === 'shut',
-      isHiding: isMoving && (isLeaving || m.waitsForSpace),
-      was: m?.reshapedFrom ?? null,
-      reshapesTo: m?.reshapesTo ?? null,
-    }
-  })
+  const moves = strokeMovesOf(drawn, p.motion)
   const startsAt = joinedStarts(
     drawn,
     passing,
