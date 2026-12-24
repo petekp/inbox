@@ -6,7 +6,7 @@ import {
   type ScopedStatusNode,
   type ScopedView,
 } from './scoped-view'
-import { compareGroupedAsks } from './scoped-groups'
+import { compareAsksOwnFirst } from './scoped-groups'
 import { scopedAskId } from './scoped-plan'
 import { delegateMark, sessionMark } from './scoped-status'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
@@ -227,7 +227,7 @@ export function sessionsPage(
       name: sessionDisplayName(node.sessionName),
       origin: originOf(node),
       sentence: sessionSentence(node),
-      asks: inShownOrder(asks.sort(compareGroupedAsks), scopedAskId),
+      asks: inShownOrder(asks.sort(compareAsksOwnFirst(node.sessionKey)), scopedAskId),
       unread: unreadNoteOf(held, unreadable),
     }
   }

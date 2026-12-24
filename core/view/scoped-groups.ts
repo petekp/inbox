@@ -82,6 +82,14 @@ export function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   return compareAskRecency(a, b)
 }
 
+/** As `compareGroupedAsks`, with the asks of session `own` first among the questions, and among the tasks. */
+export function compareAsksOwnFirst(own: SessionKey): (a: ScopedAskRow, b: ScopedAskRow) => number {
+  const otherRank = (row: ScopedAskRow) => (row.sessionKey === own ? 0 : 1)
+
+  return (a, b) =>
+    askKindRank(a.ask.kind) - askKindRank(b.ask.kind) || otherRank(a) - otherRank(b) || compareGroupedAsks(a, b)
+}
+
 function compareUrgentAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   return compareAskRecency(a, b)
 }

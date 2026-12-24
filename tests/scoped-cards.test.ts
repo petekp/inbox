@@ -137,7 +137,7 @@ describe('scoped-cards', () => {
       ['Docks', 1, 'last', false],
       ['Atlas', 0, null, false],
     ])
-    expect(cardsIn(page).map(c => c.asks.map(r => r.ask.id))).toEqual([['tide', 'own'], ['cloth', 'thread'], [], []])
+    expect(cardsIn(page).map(c => c.asks.map(r => r.ask.id))).toEqual([['own', 'tide'], ['cloth', 'thread'], [], []])
     expect(cardIn(page, 'Sails').counts).toEqual({ questions: 1, tasks: 1 })
     expect(
       cardsIn(page)

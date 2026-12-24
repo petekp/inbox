@@ -187,7 +187,7 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
   const { list, draw } = listOn(controller, { kind: 'all' })
   const initialDraw = draw(now)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
-  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
 
   list.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
