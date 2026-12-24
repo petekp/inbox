@@ -4,13 +4,17 @@ export const NO_WAIT = { sleep: async () => undefined, timer: { after: () => ({ 
 
 export const hostCall = { isRunning: false, stopped: 0 }
 
+function noteStop(error: unknown): void {
+  if (!(error instanceof Error) || error.message !== 'interrupted') throw error
+  hostCall.stopped += 1
+}
+
 function inOneCall(run: () => void): void {
   hostCall.isRunning = true
   try {
     run()
   } catch (error) {
-    if (!(error instanceof Error) || error.message !== 'interrupted') throw error
-    hostCall.stopped += 1
+    noteStop(error)
   } finally {
     hostCall.isRunning = false
   }
@@ -74,10 +78,11 @@ export class HostTasks {
   spawn<C>(cx: C, body: (cx: C) => unknown) {
     const end = this.take('cx.spawn(fn)')
     let isDone = false
-    void (async () => body(cx))().finally(() => {
+    const ended = () => {
       isDone = true
       end()
-    })
+    }
+    void (async () => body(cx))().catch(noteStop).finally(ended)
     return { cancel: end, is_done: () => isDone }
   }
 

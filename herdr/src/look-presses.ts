@@ -6,8 +6,8 @@ import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
-import { START_BY_MS } from './out'
 import type { PressQueue } from './press-queue'
+import { PressStart } from './press-start'
 import { runHere } from './run-here'
 import type { HereIo } from './run-here'
 import type { ScopeContext } from './scope-context'
@@ -55,23 +55,25 @@ export function sendPress(
 ): void {
   const { entry } = page
   if (entry === null) return
-  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view)
-  const shown = from?.view ?? pane.viewDrawn(page)
-  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
-  const when = whenShown.length > 0 ? whenShown : c.when
   const { queue, machine, readable } = entry
+  const rowId = pressRowId(c.press)
   const tellIfAway = () => {
     const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
-    if (reason !== null) pane.refused(pressRowId(c.press), reason)
+    if (reason !== null) pane.refused(rowId, reason)
   }
   const tellEnd = (later: LookContext) => {
     tellIfAway()
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
   }
-  cx.timer.after(START_BY_MS, later => queue.endUnstarted('session', c.pressId) && tellEnd(later))
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options)
-  if (sent.is === 'refused') return tellIfAway()
+  const start = new PressStart({ queue, sender: 'session', uiPressId: c.pressId, rowId }, cx, tellEnd)
+  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view)
+  const shown = from?.view ?? pane.viewDrawn(page)
+  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
+  const when = whenShown.length > 0 ? whenShown : c.when
+  const sent = start.send(() => pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options))
+  start.heard()
+  if (sent === null || sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
   const send = async (cx: LookContext) => {
     await sent.finish(

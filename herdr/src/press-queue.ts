@@ -11,7 +11,7 @@ import type { LastPress } from '../../core/remote/herdr-read'
 import {
   GIVE_UP_MS,
   isButtonOut,
-  neverStartedLine,
+  NEVER_STARTED,
   nextOutCheckAt,
   notAppliedLine,
   notAppliedText,
@@ -147,8 +147,7 @@ export class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
-      this.setLine(rowId, notSentLine(reason))
-      this.pushEnded([{ sender, uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
+      this.endUntaken(sender, uiPressId, rowId, reason)
       return { is: 'refused' }
     }
     if ('refusal' in target) return refuse(target.refusal)
@@ -245,12 +244,20 @@ export class PressQueue {
   }
 
   /**
-   * Ends the press `uiPressId` of `sender` as not sent when nothing of it ran, as when Herdr stops a call between
-   * `send` and the start of its task. A task that starts later does nothing. Gives whether it ended the press.
+   * Ends the press `uiPressId` of `sender` as not sent when nothing of it ran, and gives whether it did. A task that
+   * starts later does nothing. `untakenRow` is the press's row when its `send` never finished, else null.
    */
-  endUnstarted(sender: PressSender, uiPressId: number): boolean {
+  endUnstarted(sender: PressSender, uiPressId: number, untakenRow: string | null): boolean {
     const out = this.outOf(sender, uiPressId)
-    return out !== undefined && !out.isStarted && this.end(out, neverStartedLine())
+    if (out !== undefined) return !out.isStarted && this.end(out, notSentLine(NEVER_STARTED))
+    if (untakenRow === null) return false
+    this.endUntaken(sender, uiPressId, untakenRow, NEVER_STARTED)
+    return true
+  }
+
+  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string): void {
+    this.setLine(rowId, notSentLine(error))
+    this.pushEnded([{ sender, uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
   }
 
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */

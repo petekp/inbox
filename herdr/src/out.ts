@@ -117,8 +117,8 @@ export const notAppliedLine = (out: Out, agent: string): RowLine =>
     ? resultLine(out.result, out.machine)
     : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
 
-/** A press Herdr stopped before any of it ran. */
-export const neverStartedLine = (): RowLine => notSentLine('Herdr was too busy to send this.')
+/** Why a press that Herdr stopped before any of it ran was not sent. */
+export const NEVER_STARTED = 'Herdr was too busy to send this.'
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
 const refusedLine = (why: string): RowLine => ({
