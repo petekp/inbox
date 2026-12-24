@@ -23,7 +23,8 @@ export type ListHost = {
   /** Reads every session once a press went out, and settles every list's sent replies. */
   readAfterPress(cx: ScopeContext): Promise<void>
   onField(isMove: boolean): void
-  onMoved(): void
+  /** Runs as the person acts on the list. A press leaves its selection and folds as they are. */
+  onMoved(isPress: boolean): void
   /** Tells the look why a press on row `blockId` was not applied. */
   onRefused(blockId: string, reason: string): void
 }
@@ -65,9 +66,9 @@ export class ScopedList {
     if (this.lastRows !== null) this.lastRows = { ...this.lastRows, read: null }
   }
 
-  private moved(): void {
+  private moved(isPress = false): void {
     this.moves += 1
-    this.host.onMoved()
+    this.host.onMoved(isPress)
   }
 
   private clearTyping(): void {
@@ -145,7 +146,7 @@ export class ScopedList {
     if (!isStarted) return
     this.typing = null
     this.typingHint = null
-    this.moved()
+    this.moved(true)
     const { sessionKey, rowId } = target
     const view = provider.entryOf(sessionKey)?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
@@ -253,7 +254,7 @@ export class ScopedList {
       return
     }
     if (button.id === RESUME_ALL_ID) {
-      this.moved()
+      this.moved(true)
       const { provider, presses } = this.host
       this.resumeAll.send(
         rows.resume.offered,
@@ -274,7 +275,7 @@ export class ScopedList {
 
   private pressTarget(target: ScopedActionTarget, cx: ScopeContext, hostActions?: HostActions): void {
     const { provider, presses } = this.host
-    this.moved()
+    this.moved(true)
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal)
       cx.notify()

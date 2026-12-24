@@ -22,7 +22,6 @@ import * as herdr from 'herdr'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonEvents, hasField, reopenEvents } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
@@ -31,7 +30,7 @@ import type { ReadHooks } from './entry-reads'
 import { follow, keptBesidePanes, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed, PageFollowed } from './follow'
-import { keyMove } from './keys'
+import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
 import { openField, type OpenField } from './paint-field'
@@ -94,13 +93,14 @@ export default class Inbox extends View implements PagePane {
     focused: focusedTerminal,
     isChecking,
   })
+  private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
-    onMoved: () => this.moved(Date.now()),
+    onMoved: isPress => this.moved(Date.now(), isPress),
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: cx => this.readHooks(cx),
     hasPage: homeKey => (this.coming ?? this.pages).kept.has(homeKey),
@@ -176,8 +176,9 @@ export default class Inbox extends View implements PagePane {
     return page === this.page && this.pages.isInboxShown
   }
 
-  private moved(now: number): void {
+  private moved(now: number, isPress: boolean): void {
     this.movedAt = now
+    if (!isPress) this.steps.moved()
     this.isFieldLost = false
     this.pages.moved()
     this.coming?.moved()
@@ -192,6 +193,7 @@ export default class Inbox extends View implements PagePane {
     this.isTypedOn = false
     this.isMoved = false
     this.movedAt = Date.now()
+    this.steps.moved(true)
     this.isFieldLost = false
     this.notice.forget()
     cx.notify()
@@ -228,6 +230,7 @@ export default class Inbox extends View implements PagePane {
       })
     }
     this.turnedTo = pages
+    this.keyMoves.turned(cx)
     if (!isLatest) return
     this.isMoved = false
     this.isPageChosen = false
@@ -266,9 +269,9 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** A field that a read opens or closes waits for the next draw, since a read can land while the look draws. */
-  applied(page: SessionPage, _events: readonly UiEvent[], isMove: boolean, now: number): void {
-    if (!this.isCurrent(page) || !isMove) return
-    this.moved(now)
+  applied(page: SessionPage, isPress: boolean, now: number): void {
+    if (!this.isCurrent(page)) return
+    this.moved(now, isPress)
     this.syncInput(true)
   }
 
@@ -442,7 +445,7 @@ export default class Inbox extends View implements PagePane {
    * nothing until they press escape or click.
    */
   onKey(drawn: DrawnKeys, key: string, cx: PaneContext): void {
-    const { page, list, isHelpShown } = drawn
+    const { page, list } = drawn
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
     if (isFieldClosing) return cx.stop_propagation()
     if (this.isFieldLost) {
@@ -453,19 +456,7 @@ export default class Inbox extends View implements PagePane {
       return cx.notify()
     }
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
-    const isBehind = (id: string) => this.steps.isBehind(id)
-    const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown, isBehind)
-    if (move === null) return void (this.isTypedOn ||= typing !== null)
-    cx.stop_propagation()
-    const { place } = drawn
-    if (move.is === 'help') this.movePage(place, pages => pages.toggleHelp(cx), cx)
-    else if (move.is === 'back') this.movePage(place, pages => pages.back(cx), cx)
-    else if (move.is === 'open') this.movePage(place, pages => pages.open(move.key, cx), cx)
-    else if (move.is === 'leave') this.focusTerminal()
-    else if (move.is === 'press') this.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
-    else if (move.is === 'tab') this.movePage(place, pages => pages.pick(move.tab, cx), cx)
-    else if (list) list.apply(move.event, cx)
-    else page.apply([move.event], cx)
+    if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
   }
 
   /** Gives focus to `terminal`, or the terminal the last finished draw followed. */

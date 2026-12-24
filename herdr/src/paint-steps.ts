@@ -99,6 +99,11 @@ export class PaneSteps {
   private isAnew = true
   private nextStep: NextStep | null = null
   private factsOfStep = ''
+  /**
+   * How often the person moved the selection, a fold or the page: by now, by their last move to a page or tab, by the
+   * last step, and by the page on screen.
+   */
+  private moves = { made: 0, toPage: 0, inStep: 0, onScreen: 0 }
   private wasFocused: string | null = null
   private handed: PaneTask[] = []
   private wake: (() => void) | null = null
@@ -235,6 +240,7 @@ export class PaneSteps {
     const screen = page.screen(page.rows.map(row => this.viewOf(row.key)))
     if (undrawn.has(PANE)) {
       this.onScreen = page
+      this.moves.onScreen = this.moves.inStep
       page.shown(cx)
       if (latest.isAllNew) latest.leaving = [...this.going]
       undrawn.delete(PANE)
@@ -295,11 +301,23 @@ export class PaneSteps {
     return el
   }
 
+  /** Takes a move of the selection, a fold or the page. Until a page drawn with it shows, no key acts on a row. */
+  moved(isToPage = false): void {
+    this.moves.made += 1
+    if (isToPage) this.moves.toPage = this.moves.made
+  }
+
+  /** Whether the person went to a page or tab that is not drawn yet. */
+  get isPageBehind(): boolean {
+    return this.moves.toPage > this.moves.onScreen
+  }
+
   /**
-   * Whether the row of block `blockId` shows something else than the page on screen holds, since Herdr stopped its draw.
-   * A click there acts on what the row shows. A key does nothing to it, as the page's keys act on what the page holds.
+   * Whether the screen does not show yet what a key would act on: a move the person made, or the row of block `blockId`
+   * as the page on screen holds it, since Herdr stopped its draw. A click acts on what is shown.
    */
-  isBehind(blockId: string): boolean {
+  isBehind(blockId?: string): boolean {
+    if (this.moves.made !== this.moves.onScreen) return true
     const row = this.onScreen?.rows.find(r => r.blockId === blockId)
     return row !== undefined && this.shows.get(row.key) !== row.draw
   }
@@ -349,6 +367,7 @@ export class PaneSteps {
     this.isAsked = false
     this.isAnew = false
     this.factsOfStep = this.facts()
+    this.moves.inStep = this.moves.made
     this.goOn(this.work.workOut(this.contextOf(cx), this.tries.isShort()), cx, startedAt)
   }
 

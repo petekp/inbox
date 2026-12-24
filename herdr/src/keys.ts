@@ -3,7 +3,10 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
 import { shownTabs } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isSelectableRow, type Block, type Button, type RowBlock } from './blocks'
-import type { LookTab, TabCell } from './draw'
+import type { LookTab } from './draw'
+
+/** A tab as the keys see it. */
+export type KeyTab = { id: LookTab; isSelected: boolean }
 
 /**
  * What a key does in the look: an event for the shared controller, a press of a drawn button, a move between pages or
@@ -25,7 +28,10 @@ const TAB_KEYS: ReadonlyMap<string, LookTab> = new Map<string, LookTab>([
   [String(shownTabs().length + 1), 'group'],
 ])
 
-function stepTab(tabs: TabCell[], by: 1 | -1): LookTab | null {
+/** Which way a key moves over the rows, or null for another key. */
+export const rowStepOf = (key: string): 1 | -1 | null => (key === 'j' ? 1 : key === 'k' ? -1 : null)
+
+function stepTab(tabs: KeyTab[], by: 1 | -1): LookTab | null {
   const at = tabs.findIndex(t => t.isSelected)
 
   return tabs[(at + by + tabs.length) % tabs.length]?.id ?? null
@@ -39,16 +45,16 @@ const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
  * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
- * ?, backspace and escape do anything, and each closes it. A key does nothing to a block that `isBehind` says shows
- * something else than `blocks` holds.
+ * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
+ * the screen shows something else than `blocks` holds for it, or lacks a move the person made.
  */
 export function keyMove(
   key: string,
-  tabs: TabCell[],
+  tabs: KeyTab[],
   blocks: Block[],
   typing: string | null,
   isHelpShown = false,
-  isBehind: (blockId: string) => boolean = () => false,
+  isBehind: (blockId?: string) => boolean = () => false,
 ): KeyMove {
   if (isHelpShown) return key === '?' || key === 'backspace' || key === 'escape' ? { is: 'help' } : null
   if (typing !== null) return key === 'escape' ? event({ type: 'close-field', id: typing, isDiscard: false }) : null
@@ -61,12 +67,13 @@ export function keyMove(
   }
   const numbered = tabs.find(t => t.id === TAB_KEYS.get(key))
   if (numbered) return { is: 'tab', tab: numbered.id }
-  if (key === 'j' || key === 'k') {
+  const rowStep = rowStepOf(key)
+  if (rowStep !== null) {
     const ids = blocks.filter(isSelectableRow).map(r => r.id)
-    return ids.length > 0 ? event({ type: 'step', by: key === 'j' ? 1 : -1, ids }) : null
+    return ids.length > 0 ? event({ type: 'step', by: rowStep, ids }) : null
   }
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })
-  if (key === UNDO_KEY) return event({ type: 'undo-key' })
+  if (key === UNDO_KEY) return isBehind() ? null : event({ type: 'undo-key' })
   const selected = blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)
   const shownAsHeld = selected && !isBehind(selected.id) ? selected : null
   if (key === 'enter') return shownAsHeld?.opens ? { is: 'open', key: shownAsHeld.opens } : null

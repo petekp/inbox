@@ -8,7 +8,7 @@ import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { CollapseSaves } from './collapse'
-import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove } from './controller'
+import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, type LookContext, type PressPane, type PressedButton } from './look-presses'
 import type { PressQueue } from './press-queue'
@@ -33,8 +33,8 @@ export interface PagePane extends PressPane {
   moving(page: SessionPage, now: number): void
   /** Runs once `page` took a read, before its controller hears of it. */
   tookRead(page: SessionPage, now: number): void
-  /** Runs once `events` changed `page`, before their commands. */
-  applied(page: SessionPage, events: readonly UiEvent[], isMove: boolean, now: number): void
+  /** Runs once the person's events changed `page`, before their commands. `isPress` says they only pressed a button. */
+  applied(page: SessionPage, isPress: boolean, now: number): void
   /** Scrolls `tab` of `page` to its top. */
   startOver(page: SessionPage, tab: ShownTab): void
   /** Reads session `key`. With `isCheck`, an unchanged file changes nothing. */
@@ -273,7 +273,7 @@ export class SessionPage {
     if (isMove) this.pane.moving(this, now)
     const applied = applyEvents(this.ui, view, events, now)
     this.ui = applied.ui
-    this.pane.applied(this, events, isMove, now)
+    if (isMove) this.pane.applied(this, events.every(isPressOnly), now)
     for (const c of applied.commands) this.run(c, from, cx)
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
     else this.ui = closed(this.ui)
