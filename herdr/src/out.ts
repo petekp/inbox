@@ -170,12 +170,12 @@ function isSavedOnRow(out: Out, view: SessionView): boolean {
 /**
  * The presses still out after a read of the session, and how the others ended. A press ends only once a host has
  * handled it. The host's `lastPress` ends the press it names: applied, stale when its row had already changed, or
- * refused, with why on its row. A started press ends applied when `lastPress` applied a press that waited behind it, since that
- * press's condition reads its row as the press before it leaves it. A host applies presses oldest first and press ids
- * sort by time, so a press older than `lastPress` whose file a host took was handled too, unreported. It ends applied
- * when its row changed, it waits `behind` no other press, and a press that saves a last action finds a new one on its
- * row named for it. It reads as not confirmed otherwise, since the host may have refused it. By `GIVE_UP_MS` after its
- * write, a taken press ends the same way. A press still in its folder by then goes to `toClaim` for the look to take
+ * refused, with why on its row. A started press ends applied when `lastPress` applied a press that waited behind it,
+ * since that press's condition reads its row as the press before it leaves it. A host applies presses oldest first and
+ * press ids sort by time, so a press older than `lastPress` whose file a host took was handled too, unreported. It ends
+ * applied when its row changed, it waits `behind` no other press, and a press that saves a last action finds a new one
+ * on its row named for it. It reads as not confirmed otherwise, since the host may have refused it. By `GIVE_UP_MS`
+ * after its write, a taken press ends the same way. A press still in its folder by then goes to `toClaim` for the look to take
  * back. A row that changed while the press's file still waits ends nothing, since another look or the agent can change
  * it first and the host can still refuse the press. A press whose opens still run here by `GIVE_UP_MS` has no file
  * yet: once its row changed it ends stale, and its file is never written.
