@@ -12,6 +12,7 @@ type DeliveryOutcome = { state: 'accepted'; queuedId: null } | { state: 'rejecte
 
 const handled = new Set<string>()
 const pendingReports = new Map<string, DeliveryOutcome>()
+const inFlightReports = new Set<string>()
 let chain: Promise<void> = Promise.resolve()
 let isHydrated = false
 
@@ -78,6 +79,7 @@ function isValidMessage(value: unknown): value is PendingMessage {
 export function clearDelivered(clearStorage = false): void {
   handled.clear()
   pendingReports.clear()
+  inFlightReports.clear()
   chain = Promise.resolve()
   isHydrated = false
   if (clearStorage) {
@@ -97,6 +99,8 @@ async function reportOutcome(
   onReply: (reply: PressReply, generation: number, thread: string | null) => void,
 ): Promise<void> {
   if (tabState.isDisposed || generation !== tabState.viewGeneration || tabState.thread !== expectedThread) return
+  if (inFlightReports.has(deliveryId)) return
+  inFlightReports.add(deliveryId)
   try {
     const reply = await callTool<PressReply>(
       'inbox_delivery',
@@ -121,6 +125,8 @@ async function reportOutcome(
     // Keep the outcome so a later poll retries `inbox_delivery` without re-sending `ui/message`.
     if (generation === tabState.viewGeneration && tabState.thread === expectedThread)
       pendingReports.set(deliveryId, outcome)
+  } finally {
+    inFlightReports.delete(deliveryId)
   }
 }
 
@@ -168,11 +174,13 @@ export function drainPendingMessages(
 
   if (toSend.length === 0 && toReport.length === 0) return
 
+  for (const r of toReport) {
+    if (tabState.isDisposed || generation !== tabState.viewGeneration || tabState.thread !== expectedThread) return
+    void reportOutcome(r.deliveryId, r.outcome, generation, expectedThread, onReply)
+  }
+  if (toSend.length === 0) return
+
   chain = chain.then(async () => {
-    for (const r of toReport) {
-      if (tabState.isDisposed || generation !== tabState.viewGeneration || tabState.thread !== expectedThread) return
-      await reportOutcome(r.deliveryId, r.outcome, generation, expectedThread, onReply)
-    }
     for (const msg of toSend) {
       if (tabState.isDisposed || generation !== tabState.viewGeneration || tabState.thread !== expectedThread) return
       let outcome: DeliveryOutcome
@@ -192,7 +200,7 @@ export function drainPendingMessages(
         outcome = { state: isTimedOut ? 'unconfirmed' : 'rejected', reason: msgText }
       }
       pendingReports.set(msg.deliveryId, outcome)
-      await reportOutcome(msg.deliveryId, outcome, generation, expectedThread, onReply)
+      void reportOutcome(msg.deliveryId, outcome, generation, expectedThread, onReply)
     }
   })
 }

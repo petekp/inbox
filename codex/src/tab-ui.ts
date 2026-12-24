@@ -354,7 +354,12 @@ function resetForConversation() {
 
 /** Takes a view the server sent: the controller reads it, with the answers to presses it carries, and the tab draws it. */
 function applyView(next: View, seq: number, answers: UiEvent[] = []) {
-  if (tabState.isDisposed || seq < tabState.shown) return
+  if (tabState.isDisposed) return
+  if (seq < tabState.shown) {
+    if (next.pendingMessages?.length && next.thread === tabState.thread)
+      drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
+    return
+  }
   let appliedAnswers = answers
   if (tabState.thread !== null && next.thread !== tabState.thread) {
     resetForConversation()
@@ -400,7 +405,12 @@ export async function read() {
       { demo: tabState.isDemo, tab: tabState.ui.tab, ...holdsOf(tabState.ui, Date.now()), shownRows: takeShownRows() },
       READ_TIMEOUT_MS,
     )
-    if (generation !== tabState.viewGeneration || seq < tabState.shown) return
+    if (tabState.isDisposed || generation !== tabState.viewGeneration) return
+    if (seq < tabState.shown) {
+      if (next.pendingMessages?.length && next.thread === tabState.thread)
+        drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
+      return
+    }
     tabState.requestedPage = next.devPage
     if (tabState.updateError?.page !== tabState.requestedPage) tabState.updateError = null
     const isPageOld = tabState.requestedPage !== PAGE
