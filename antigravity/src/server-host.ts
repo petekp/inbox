@@ -132,6 +132,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     ? createDesktopHandlers({
         dir,
         now,
+        after: deps.after,
         comparePage: deps.comparePage,
         desktop,
         work,
@@ -251,7 +252,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const wake = (id: string) => wakeAfterSettle(hostFor(id))
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
-    if (outcome.wakesAfterSettle) deps.after(settleWindowMs, () => work.track(wake(id)))
+    if (!outcome.wakesAfterSettle) return
+    deps.after(settleWindowMs, () => {
+      if (isDesktop && desktopHost) void desktopHost.wakeInBackground(id)
+      else work.track(wake(id))
+    })
   }
 
   const onDesktopView: NonNullable<typeof desktopHost>['onView'] = (id, opts) => {
@@ -303,7 +308,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     if (isDesktop) {
       desktopHost?.onSaved(id, s)
       const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
-      if (isTurnIdle) await wake(id)
+      if (isTurnIdle) void desktopHost?.wakeInBackground(id)
       fetchPrsWhenDue(id, s, s.shownTab === 'prs')
       work.track(linkedPrs.heard(id))
       return

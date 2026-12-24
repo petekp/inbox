@@ -34,6 +34,7 @@ export type DesktopHostOptions = {
 export function createDesktopHandlers({
   dir,
   now,
+  after,
   comparePage,
   desktop,
   work,
@@ -47,6 +48,7 @@ export function createDesktopHandlers({
 }: {
   dir: string
   now: () => number
+  after: (ms: number, fn: () => void) => () => void
   comparePage: string
   desktop: DesktopHostOptions
   work: Background
@@ -122,11 +124,25 @@ export function createDesktopHandlers({
     if (known) return known
     const made = desktopDelivery<AgyState>({
       now,
+      after,
       isTabOpen: (s, at) => isTabOpen(s.tabSeenAt, at),
     })
     deliveries.set(id, made)
 
     return made
+  }
+
+  function wakeInBackground(id: string): Promise<void> {
+    const existing = waking.get(id)
+    if (existing) return existing
+    const started = wake(id)
+      .catch(() => undefined)
+      .finally(() => {
+        if (waking.get(id) === started) waking.delete(id)
+      })
+    waking.set(id, started)
+    work.track(started)
+    return started
   }
 
   async function viewOf(id: string, holds: Holds = NO_HOLDS, known?: AgyState): Promise<McpTabView<AgyState>> {
@@ -159,29 +175,29 @@ export function createDesktopHandlers({
   ): Promise<McpTabView<AgyState>> {
     if (isDemo) return demo.serveDemo(id, demo.demoOf(id), holds)
     if (id === '') return viewOf('', holds)
+    const delivery = deliveryOf(id)
+    const at = now()
+    if (delivery.hasQueued()) {
+      const before = await storeOf(id).read()
+      const refused = delivery.expireIfClosed(before, at)
+      for (const did of refused) {
+        await inFlightSends.get(sendKey(id, did))?.catch(() => undefined)
+        await waitForRecorded(id, did)
+      }
+    }
     const s = await storeOf(id).update(x => {
       const shownTab = sentTab ?? x.shownTab
-      const looked = lookOnView(x, shownTab, now(), shownRows)
-      return { ...withHolds(looked, holds), tabSeenAt: now(), shownTab }
+      const looked = lookOnView(x, shownTab, at, shownRows)
+      return { ...withHolds(looked, holds), tabSeenAt: at, shownTab }
     })
-    const delivery = deliveryOf(id)
+    delivery.noteSeen(at)
     let didWake = false
     if (!delivery.hasQueued()) {
       didWake = true
       let resolveEnqueued = () => {}
       const enqueued = new Promise<void>(resolve => (resolveEnqueued = resolve))
       const unsub = delivery.onEnqueue(() => resolveEnqueued())
-      let wakeRun = waking.get(id)
-      if (!wakeRun) {
-        const started = wake(id)
-          .catch(() => undefined)
-          .finally(() => {
-            if (waking.get(id) === started) waking.delete(id)
-          })
-        waking.set(id, started)
-        work.track(started)
-        wakeRun = started
-      }
+      const wakeRun = wakeInBackground(id)
       await Promise.race([enqueued, wakeRun]).finally(unsub)
     }
     fetchPrsWhenDue(id, s, s.shownTab === 'prs')
@@ -329,6 +345,7 @@ export function createDesktopHandlers({
 
   return {
     deliveryOf,
+    wakeInBackground,
     onSaved: (id: string, s: AgyState) => deliveries.get(id)?.onSaved(s),
     onAfterUpdate,
     onView,

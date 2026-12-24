@@ -21,9 +21,10 @@ type QueuedEntry = {
 
 type DesktopDeliveryOptions<S extends DesktopHolding> = {
   now?: () => number
+  after?: (ms: number, fn: () => void) => () => void
   /** Whether the desktop pane has polled recently enough to accept a new outbound message. */
   isTabOpen?: (s: S, now: number) => boolean
-  /** How long a never-dispatched message waits before a closed pane rejects it. */
+  /** How long a never-dispatched message waits after the last pane poll before refusing it. */
   closedAfterMs?: number
 }
 
@@ -35,13 +36,21 @@ type DesktopDeliveryOptions<S extends DesktopHolding> = {
  */
 export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryOptions<S> = {}) {
   const now = opts.now ?? Date.now
+  const after = opts.after
   const isTabOpen = opts.isTabOpen
   const closedAfterMs = opts.closedAfterMs ?? 15_000
   const queue: QueuedEntry[] = []
   const waiters = new Map<string, { resolve: (outcome: SendOutcome) => void; wasDispatched: boolean }>()
   const enqueueListeners = new Set<(deliveryId: string) => void>()
   let awaitingArrival: { deliveryId: string; since: number } | null = null
+  let lastSeenAt = 0
+  let cancelExpiry: (() => void) | null = null
   let isStopped = false
+
+  const clearExpiry = () => {
+    cancelExpiry?.()
+    cancelExpiry = null
+  }
 
   const settle = (deliveryId: string, outcome: SendOutcome) => {
     const idx = queue.findIndex(e => e.deliveryId === deliveryId)
@@ -51,14 +60,45 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     if (!waiter) return
     waiters.delete(deliveryId)
     if (!isStopped) waiter.resolve(outcome)
+    if (!queue.some(e => !e.wasDispatched)) clearExpiry()
+  }
+
+  const refuseUndispatched = (): string[] => {
+    const stale = queue.filter(e => !e.wasDispatched).map(e => e.deliveryId)
+    for (const id of stale) settle(id, { state: 'rejected', reason: PANE_CLOSED_REASON })
+    return stale
+  }
+
+  const scheduleExpiry = () => {
+    clearExpiry()
+    if (isStopped || !after || !isTabOpen || !queue.some(e => !e.wasDispatched)) return
+    const at = now()
+    const elapsed = lastSeenAt > 0 ? at - lastSeenAt : closedAfterMs
+    const waitMs = Math.max(0, closedAfterMs - elapsed)
+    cancelExpiry = after(waitMs, () => {
+      cancelExpiry = null
+      if (isStopped || !queue.some(e => !e.wasDispatched)) return
+      const currentAt = now()
+      if (lastSeenAt === 0 || currentAt - lastSeenAt >= closedAfterMs) {
+        refuseUndispatched()
+        return
+      }
+      scheduleExpiry()
+    })
+  }
+
+  const noteSeen = (at: number): void => {
+    if (at > lastSeenAt) lastSeenAt = at
   }
 
   const deliver = (s: S, text: string, deliveryId: string): Promise<SendOutcome> => {
+    noteSeen(s.tabSeenAt)
     if (isStopped || s.endedAt !== null) return Promise.resolve({ state: 'rejected', reason: LEFT_REASON })
     if (isTabOpen && !isTabOpen(s, now())) return Promise.resolve({ state: 'rejected', reason: PANE_CLOSED_REASON })
     const outcome = new Promise<SendOutcome>(resolve => waiters.set(deliveryId, { resolve, wasDispatched: false }))
     if (!queue.some(e => e.deliveryId === deliveryId))
       queue.push({ deliveryId, text, enqueuedAt: now(), dispatchedAt: null, wasDispatched: false })
+    scheduleExpiry()
     for (const listener of enqueueListeners) listener(deliveryId)
 
     return outcome
@@ -70,11 +110,18 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     return () => enqueueListeners.delete(listener)
   }
 
+  /** Refuses undispatched queued entries if the pane was already stale before a fresh poll arrived. */
+  const expireIfClosed = (s: S, at: number): string[] => {
+    if (isStopped || !isTabOpen || isTabOpen(s, at)) return []
+    return refuseUndispatched()
+  }
+
   /**
    * Reconciles the queue against a newly saved session state: a message no longer in `s.sent` already arrived via
    * `PreInvocation`, an ended session rejects every remaining message, and a closed pane rejects undispatched entries.
    */
   const onSaved = (s: S): void => {
+    noteSeen(s.tabSeenAt)
     if (isStopped) return
     if (s.endedAt !== null) {
       const ids = [...new Set([...queue.map(e => e.deliveryId), ...waiters.keys()])]
@@ -82,13 +129,11 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
       awaitingArrival = null
       return
     }
-    if (awaitingArrival && !s.sent.some(x => x.deliveryId === awaitingArrival!.deliveryId)) awaitingArrival = null
+    const awaiting = awaitingArrival
+    if (awaiting && !s.sent.some(x => x.deliveryId === awaiting.deliveryId)) awaitingArrival = null
     const arrived = queue.filter(e => !s.sent.some(x => x.deliveryId === e.deliveryId)).map(e => e.deliveryId)
     for (const id of arrived) settle(id, { state: 'accepted', queuedId: null })
-    if (isTabOpen && !isTabOpen(s, now())) {
-      const stale = queue.filter(e => !e.wasDispatched && now() - e.enqueuedAt >= closedAfterMs).map(e => e.deliveryId)
-      for (const id of stale) settle(id, { state: 'rejected', reason: PANE_CLOSED_REASON })
-    }
+    if (isTabOpen && !isTabOpen(s, now())) refuseUndispatched()
   }
 
   /** The next ready message for the iframe to send via `ui/message`, preserving FIFO order and turn boundaries. */
@@ -96,9 +141,10 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     if (isStopped || s.endedAt !== null) return []
     onSaved(s)
     if (s.presence.isTurnRunning) return []
-    if (awaitingArrival) {
-      const stillInSent = s.sent.some(x => x.deliveryId === awaitingArrival!.deliveryId)
-      if (stillInSent && at - awaitingArrival.since < ARRIVAL_WAIT_MS) return []
+    const awaiting = awaitingArrival
+    if (awaiting) {
+      const stillInSent = s.sent.some(x => x.deliveryId === awaiting.deliveryId)
+      if (stillInSent && at - awaiting.since < ARRIVAL_WAIT_MS) return []
       awaitingArrival = null
     }
     const head = queue[0]
@@ -108,6 +154,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     head.wasDispatched = true
     const waiter = waiters.get(head.deliveryId)
     if (waiter) waiter.wasDispatched = true
+    if (!queue.some(e => !e.wasDispatched)) clearExpiry()
 
     return [{ deliveryId: head.deliveryId, text: head.text }]
   }
@@ -129,6 +176,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
 
   const stop = (): void => {
     isStopped = true
+    clearExpiry()
     const pending = [...waiters.entries()]
     queue.length = 0
     waiters.clear()
@@ -143,5 +191,5 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     }
   }
 
-  return { deliver, onEnqueue, pendingFor, hasQueued, report, onSaved, stop }
+  return { deliver, onEnqueue, pendingFor, hasQueued, noteSeen, expireIfClosed, report, onSaved, stop }
 }

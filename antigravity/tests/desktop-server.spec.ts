@@ -26,6 +26,7 @@ async function makeDesktopServer(tabHtml = '<html><head></head><body>ok</body></
   folders.push(dir)
   let clock = NOW
   const timers: { at: number; fn: () => void }[] = []
+  let onHeard: ((id: string) => void) | null = null
   const server = makeServer({
     dir,
     now: () => clock,
@@ -45,6 +46,12 @@ async function makeDesktopServer(tabHtml = '<html><head></head><body>ok</body></
     activation: async () => DESKTOP,
     hcs: ['hc'],
     every: () => () => undefined,
+    followDesktopSaves: heard => {
+      onHeard = heard
+      return () => {
+        onHeard = null
+      }
+    },
     tabHtml,
     build: 'abc123def456',
     log: () => undefined,
@@ -73,6 +80,11 @@ async function makeDesktopServer(tabHtml = '<html><head></head><body>ok</body></
       }
       await new Promise(r => setTimeout(r, 20))
     },
+    hear: async (id: string) => {
+      onHeard?.(id)
+      await new Promise(r => setTimeout(r, 30))
+    },
+    clock: () => clock,
   }
 }
 
@@ -313,4 +325,93 @@ test('concurrent desktop conversations under one language_server PID keep indepe
     terminationBehavior: 'terminate',
     injectSteps: [{ errorMessage: { userMessage: 'Open Inbox from the side pane + menu in Antigravity.' } }],
   })
+})
+
+test('an answer whose pane closes is refused within seconds and never sent on a later reopen', async () => {
+  const s = await makeDesktopServer()
+  await s.tool(
+    'record',
+    { kind: 'question', ask: 'Ship it?', context: 'Ready.', options: ['Yes', 'No'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  const initial = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { needsYou: { questions: { id: string }[] } }
+  }
+  const qid = initial.structuredContent.needsYou.questions[0]?.id ?? ''
+  await s.tool(
+    'inbox_press',
+    { press: { action: 'answer', id: qid, option: 'Yes' }, thread: CONV_A },
+    { [CONV_META]: CONV_A },
+  )
+
+  for (let i = 0; i < 16; i++) {
+    s.advance(1_000)
+    await s.fireDue()
+  }
+  const afterClose = await agyStore.readState(s.dir, CONV_A)
+  expect(afterClose.lastActions[qid]?.delivery?.state).toBe('failed')
+  expect(afterClose.sent).toEqual([])
+  expect(afterClose.ledger.items.some(item => item.id === qid)).toBe(true)
+
+  s.advance(3_600_000)
+  const reopened = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { pendingMessages: unknown[] }
+  }
+  expect(reopened.structuredContent.pendingMessages).toEqual([])
+  await s.server.end()
+})
+
+test('a desktop save never waits for delivery when wake releases a Done notice while the pane is closed', async () => {
+  const s = await makeDesktopServer()
+  const hookDeps: HookDeps = {
+    dir: s.dir,
+    now: s.clock,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    activation: async () => DESKTOP,
+    startUpdate: () => undefined,
+    log: () => undefined,
+  }
+  const fire = async (payload: Record<string, unknown>) => {
+    await handleHook(
+      JSON.stringify({ conversationId: CONV_A, rootConversationId: CONV_A, lastUserInput: '', cwd: s.dir, ...payload }),
+      hookDeps,
+    )
+    await s.hear(CONV_A)
+  }
+
+  await fire({ hookEventName: 'SessionStart' })
+  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput: 'hi' })
+  await s.tool(
+    'record',
+    { kind: 'task', ask: 'Run migration', steps: ['run it'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  const view = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { needsYou: { tasks: { id: string }[] } }
+  }
+  const tid = view.structuredContent.needsYou.tasks[0]?.id ?? ''
+  await s.tool('inbox_press', { press: { action: 'done', id: tid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+
+  for (let i = 0; i < 12; i++) {
+    s.advance(1_000)
+    await s.fireDue()
+  }
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+
+  for (let i = 0; i < 5; i++) {
+    s.advance(1_000)
+    await s.fireDue()
+  }
+  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3, lastUserInput: 'next' })
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+
+  const saved = await agyStore.readState(s.dir, CONV_A)
+  expect(saved.lastActions[tid]?.delivery?.state).toBe('failed')
+  expect(saved.sent).toEqual([])
+
+  const reopened = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { pendingMessages: unknown[] }
+  }
+  expect(reopened.structuredContent.pendingMessages).toEqual([])
+  await s.server.end()
 })
