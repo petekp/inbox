@@ -8,6 +8,7 @@ import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
+import { isTabOpen } from '../../core/runtime/mcp-tab'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { statusChanged } from '../../core/runtime/session-status'
@@ -29,6 +30,7 @@ import { answerOutsideHost } from './outside-command'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
+import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
 import { compactionOf, lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
@@ -118,39 +120,50 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     readViewers(dir, root),
     isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
   ])
+  const isDesktop = activation.mode === 'desktop'
   const tab = viewedTab(viewers.leases, now())
+  const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
+  const isOpen = tab !== null || desktopOpen
+  const effectiveTab = tab !== null ? screenTabOf(tab as ShownTab) : desktopOpen ? screenTabOf(saved.shownTab) : null
   const reply = isEnd && steps ? lastReply(steps) : ''
   const compaction = toldInbox !== null && steps ? compactionOf(steps, toldInbox) : null
+  const host = isDesktop ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
   const options = {
-    isOpen: tab !== null,
+    isOpen,
     reply,
-    tab: tab === null ? null : screenTabOf(tab as ShownTab),
+    tab: effectiveTab,
     compaction,
     delegate,
+    host,
   }
-  const processes = join(dir, 'processes')
-  const trackerPath = join(processes, `${activation.process}.json`)
+  const trackerDir = isDesktop ? join(dir, 'trackers') : join(dir, 'processes')
+  const trackerPath = join(
+    trackerDir,
+    isDesktop ? `${activation.process}__${encodeURIComponent(root)}.json` : `${activation.process}.json`,
+  )
   const applied: Applied = { notes: [], arrivals: [], update: 'none' }
   const left: { id: string; before: AgyState }[] = []
   let isCommand = false
   let isClaimedByCommand = false
   await withLock(`${trackerPath}.lock`, async () => {
     const known = await readTracker(trackerPath)
-    if (known === null && deps.isRunning) await pruneTrackers(processes, deps.isRunning)
+    if (known === null && deps.isRunning) await pruneTrackers(trackerDir, deps.isRunning)
     const tracker = known ?? NO_TRACKER
     const preview = turnEvents(tracker, e, saved.presence.isTurnRunning).events
-    for (const event of preview) {
-      if (event.kind !== 'left') continue
-      const store = agyStore.sessionStore(dir, event.session, now, async () => undefined)
-      await store.update(s => {
-        left.push({ id: event.session, before: s })
-        return applyTurnEvent(s, event, { now: now(), ...options }).state
-      })
+    if (!isDesktop) {
+      for (const event of preview) {
+        if (event.kind !== 'left') continue
+        const store = agyStore.sessionStore(dir, event.session, now, async () => undefined)
+        await store.update(s => {
+          left.push({ id: event.session, before: s })
+          return applyTurnEvent(s, event, { now: now(), ...options }).state
+        })
+      }
     }
     const isRootChange = isRootHook && tracker.root !== root
     const isStart = isRootChange || preview.some(event => event.kind === 'started' || event.kind === 'resumed')
     // Another session may have labelled this terminal since, so each start or change of session claims it again.
-    if (isStart) await deps.herdrTerminal?.start(root)
+    if (!isDesktop && isStart) await deps.herdrTerminal?.start(root)
     let next = tracker
     await agyStore
       .sessionStore(dir, root, now, async () => undefined)
@@ -172,7 +185,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
         // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
-        if (isCommand && !x.herdrPanelOpened) {
+        if (!isDesktop && isCommand && !x.herdrPanelOpened) {
           x = { ...x, herdrPanelOpened: true }
           isClaimedByCommand = true
         }
@@ -192,6 +205,11 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
 
   if (isCommand) {
+    if (isDesktop)
+      return commandAnswer(applied.notes, {
+        isShown: false,
+        text: 'Open Inbox from the side pane + menu in Antigravity.',
+      })
     const opened = await deps.openPanel?.()
     if (isClaimedByCommand && opened?.mayBeShown !== true)
       await agyStore

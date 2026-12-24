@@ -32,6 +32,7 @@ import type { InputKind } from '../../core/view/ui-controller-types'
 import type { TabView as View } from './core'
 import { tabState } from './tab-state'
 import type { Key, Row, Lists } from './tab-state'
+import { TAB_CONFIG } from './tab-config'
 import { drawnSettled, isTabInPlace } from './settle'
 import { dispatch, drawnTab, isGuarded, openRowId, pressRow } from './tab-ui'
 import { isUndoing, outOn, sendingSince, undoingIds } from './tab-press'
@@ -106,7 +107,7 @@ function itemRow(v: View, r: RowView): Row {
     ...askTree(r, actions.options, answerRow),
     ...actions,
     typing: {
-      hint: replyHint(r, 'Codex'),
+      hint: replyHint(r, TAB_CONFIG.agent),
       send: text => sendReply(id, text),
     },
     feedback: r.feedback,
@@ -141,7 +142,7 @@ function findingRow(v: View, r: RowView, f: Finding): Row {
     bodyEnd: () => (f.path ? 'file' : 'detail'),
     ...rowKeys(r),
     typing: {
-      hint: replyHint(r, 'Codex'),
+      hint: replyHint(r, TAB_CONFIG.agent),
       send: text => sendReply(id, text),
     },
     feedback: r.feedback,

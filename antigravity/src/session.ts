@@ -27,6 +27,7 @@ import type { TurnEvent } from './hook-events'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
+import type { Host } from '../../core/domain/model-text'
 import { ANTIGRAVITY } from './texts'
 import { agyDialogOutcome, agyToolActivity, textArg } from './transcript'
 import { refusedUnread, unreadIds } from './unread'
@@ -183,6 +184,7 @@ export function applyTurnEvent(
     tab = null,
     compaction = null,
     delegate = null,
+    host = ANTIGRAVITY,
   }: {
     now: number
     isOpen: boolean
@@ -190,6 +192,7 @@ export function applyTurnEvent(
     tab?: ScreenTab | null
     compaction?: number | null
     delegate?: DelegateRead
+    host?: Host
   },
 ): Applied {
   const plain = (state: AgyState, update: Applied['update'] = 'none'): Applied => ({
@@ -206,7 +209,7 @@ export function applyTurnEvent(
   switch (e.kind) {
     case 'started': {
       const next: AgyState = { ...withMeta(s, e), endedAt: null }
-      const note = startContext(ANTIGRAVITY, next, undefined)
+      const note = startContext(host, next, undefined)
 
       return {
         state: next,
@@ -225,7 +228,7 @@ export function applyTurnEvent(
       const next: AgyState = shouldMarkBehind
         ? { ...tracked, presence: { ...tracked.presence, ledgerState: 'behind' } }
         : tracked
-      const note = startContext(ANTIGRAVITY, next, unseen ? undefined : 'resume')
+      const note = startContext(host, next, unseen ? undefined : 'resume')
 
       return {
         state: next,
@@ -244,7 +247,7 @@ export function applyTurnEvent(
       const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1)
       const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s
       const base = withStepCount(withMeta(told, e), e.initialNumSteps)
-      const r = notePrompt(ANTIGRAVITY, base, e.text, isOpen, delegate)
+      const r = notePrompt(host, base, e.text, isOpen, delegate)
 
       return {
         state: r.sentBy === null ? messageTyped(r.state, now) : r.state,
@@ -314,7 +317,7 @@ export function applyTurnEvent(
       const isRunning = stepped.presence.isTurnRunning
       const isLateForCutOff = stepped.turn.cutOff !== undefined
       if (isRunning || isLateForCutOff) {
-        const ended = endTurn(ANTIGRAVITY, turnEnded(stepped, now, now), reply, isOpen, { tab })
+        const ended = endTurn(host, turnEnded(stepped, now, now), reply, isOpen, { tab })
         const { ledgerState } = ended.presence
         const presence = isRunning
           ? ended.presence

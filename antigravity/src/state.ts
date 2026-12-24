@@ -1,6 +1,7 @@
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
+import type { ShownTab } from '../../core/view/tabs'
 import type { Session } from '../../types'
 import { sessionFileStore } from '../../node-host/session-state'
 import type { HeldMessage } from './deliver'
@@ -56,6 +57,12 @@ export type AgyState = Session & {
   prFetchPid?: number
   /** The step index of the last compaction checkpoint after which the inbox sent the open items again. */
   compactionCheckpoint?: number
+  /** When the Antigravity desktop app's Inbox side pane last polled this conversation. */
+  tabSeenAt: number
+  /** The tab the Antigravity desktop app's Inbox side pane last reported showing. */
+  shownTab: ShownTab
+  /** Status subject rows shown on screen since the last look end in the desktop side pane. */
+  lookRows: Record<string, number>
 }
 
 const AGY_FIELDS = {
@@ -71,6 +78,9 @@ const AGY_FIELDS = {
   transcriptPath: null,
   agyPath: null,
   endedAt: null,
+  tabSeenAt: 0,
+  shownTab: 'overview' as ShownTab,
+  lookRows: {},
 } satisfies Partial<AgyState>
 
 export function emptyAgyState(sessionId: string): AgyState {

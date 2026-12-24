@@ -1,0 +1,103 @@
+// Builds the single-file SEP-1865 Preact MCP App HTML document shared by Codex and Antigravity desktop hosts.
+// Both builds compile codex/src/tab.tsx with TAB_HOST set to the target host and inline codex/src/tab-css/*.css
+// and core/view/tones.ts into codex/src/tab.html.
+
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export async function toneVars(root, esbuild) {
+  const out = await esbuild.build({
+    absWorkingDir: join(root, 'codex'),
+    entryPoints: ['../core/view/tones.ts'],
+    bundle: true,
+    format: 'esm',
+    platform: 'neutral',
+    write: false,
+    logLevel: 'warning',
+  })
+  const tones = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)
+  const vars = t =>
+    [
+      `--key: ${t.key};`,
+      `--amber: ${t.needsYou};`,
+      `--findings: ${t.findings};`,
+      `--tasks: ${t.tasks};`,
+      `--prs: ${t.prs};`,
+      `--done: ${t.done};`,
+      `--success: ${t.success};`,
+      `--opportunity: ${t.opportunity};`,
+      `--error: ${t.error};`,
+      `--error-mark: ${t.errorMark};`,
+      `--supporting-share: ${tones.SUPPORTING_TEXT_SHARE * 100}%;`,
+      `--pressed-steps: ${tones.PRESSED_STEPS};`,
+      `--filled-hover-step: ${tones.FILLED_HOVER_STEP * 100}%;`,
+    ].join(' ')
+
+  return { light: vars(tones.LIGHT_TONES), dark: vars(tones.DARK_TONES) }
+}
+
+export function assembleTabHtml(root, script, tones) {
+  const tabCss = join(root, 'codex', 'src', 'tab-css')
+  const html = readFileSync(join(root, 'codex', 'src', 'tab.html'), 'utf8')
+  const named = []
+  const page = html.replace(/^( *)\/\*TAB_CSS:([\w-]+)\*\/$/gm, (_, indent, name) => {
+    named.push(`${name}.css`)
+    return readFileSync(join(tabCss, `${name}.css`), 'utf8')
+      .trimEnd()
+      .replace(/^(?=.)/gm, indent)
+  })
+  const unnamed = readdirSync(tabCss).filter(file => file.endsWith('.css') && !named.includes(file))
+  if (unnamed.length > 0) throw new Error(`tab.html has no /*TAB_CSS:…*/ line for ${unnamed.join(', ')}.`)
+
+  return page
+    .replaceAll('/*TONES:light*/', () => tones.light)
+    .replaceAll('/*TONES:dark*/', () => tones.dark)
+    .replace('/*TAB_SCRIPT*/', () => script)
+}
+
+export async function buildTabScript({
+  root,
+  esbuild,
+  host,
+  version,
+  serverBuild,
+  isDemoButton = false,
+  isDemoRecording = false,
+}) {
+  if (!existsSync(join(root, 'codex', 'node_modules', 'preact')))
+    throw new Error('Missing codex/node_modules/preact. Run: npm --prefix codex ci')
+  const tab = await esbuild.build({
+    absWorkingDir: join(root, 'codex'),
+    nodePaths: [join(root, 'codex', 'node_modules')],
+    define: {
+      TAB_HOST: JSON.stringify(host),
+      SERVER_BUILD: JSON.stringify(serverBuild),
+      VERSION: JSON.stringify(version),
+      DEMO_BUTTON: JSON.stringify(isDemoButton),
+      DEMO_RECORDING: JSON.stringify(isDemoRecording),
+    },
+    entryPoints: ['src/tab.tsx'],
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    target: 'chrome120',
+    jsx: 'automatic',
+    jsxImportSource: 'preact',
+    minify: true,
+    legalComments: 'none',
+    logLevel: 'warning',
+    write: false,
+  })
+  const script = tab.outputFiles[0].text
+  // The script sits inside a <script> element, which the first "</script" in it would end.
+  if (/<\/script/i.test(script))
+    throw new Error('The tab script contains "</script", which would end its element early.')
+
+  return script
+}
+
+export async function buildMcpTab(opts) {
+  const [tones, script] = await Promise.all([toneVars(opts.root, opts.esbuild), buildTabScript(opts)])
+
+  return assembleTabHtml(opts.root, script, tones)
+}

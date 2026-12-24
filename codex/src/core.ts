@@ -1,7 +1,7 @@
-import type { HooksTrust } from '../../core/view/hooks-trust'
+import { isTabOpen as isMcpTabOpen, lookOnView as mcpLookOnView } from '../../core/runtime/mcp-tab'
+import type { HeardState, McpTabView } from '../../core/view/mcp-tab'
 import { withPersonTurn } from '../../core/domain/ledger-expiry'
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
-import { lookEndedOn, withLook } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { SessionView } from '../../core/view/session-view'
@@ -10,19 +10,15 @@ import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { withPressesShown } from '../../core/view/shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { answerMessage } from './dialog-reply'
-import type { SyncInputs } from '../../core/view/sync-state'
 import { screenTabOf } from '../../core/view/tabs'
 import type { Holds } from '../../core/view/timing'
 import { SETTLE_WINDOW_MS } from './settle'
 import type { Heard, SessionState } from './state'
 import { CODEX } from './texts'
-import type { OpenHerdrAsk } from '../../core/remote/herdr-ask'
 import type { DelegateRead } from '../../core/remote/hc-terminals'
 
-const TAB_OPEN_MS = 15_000
-
 export function isTabOpen(s: SessionState, now: number): boolean {
-  return now - s.tabSeenAt < TAB_OPEN_MS
+  return isMcpTabOpen(s.tabSeenAt, now)
 }
 
 /**
@@ -37,13 +33,7 @@ export function lookOnView(
   now: number,
   rows: Record<string, number>,
 ): SessionState {
-  const wasClosed = s.tabSeenAt > 0 && !isTabOpen(s, now)
-  const closed = wasClosed ? { ...lookEndedOn(s, s.tabSeenAt, s.lookRows), lookRows: {} } : s
-  const lookRows = { ...closed.lookRows }
-  for (const [id, at] of Object.entries(rows)) lookRows[id] = Math.max(lookRows[id] ?? at, at)
-  const isStatusShown = shownTab === 'overview'
-
-  return { ...withLook(closed, isStatusShown, now, lookRows), lookRows: isStatusShown ? lookRows : {} }
+  return mcpLookOnView(s, shownTab, now, rows)
 }
 
 /**
@@ -135,8 +125,6 @@ export function noteToolCall(s: SessionState, turnId: string | null, now: number
  * missed a turn since it last ran, or when it recorded two turns and Stop none,
  * so no reply reaches the inbox model.
  */
-type HeardState = 'heard' | 'none' | 'partial'
-
 export function heardState(h: Heard): HeardState {
   if (h.startAt === null && h.promptAt === null && h.stopAt === null) return 'none'
   const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt)
@@ -162,23 +150,7 @@ export type View = SessionView & {
  * `source` is what the server built the view from, so the tab can draw a press applied before the server answers it.
  * An older server sends none.
  */
-export type TabView = View & {
-  source?: ViewSource
-  hooksTrust?: HooksTrust
-  /** The question before the tab installs the inbox's Herdr mod, while no host has answered it. */
-  herdrAsk?: OpenHerdrAsk
-  thread: string
-  devPage: string
-  serverBuild?: string
-  serverLoadError?: string
-  isPluginFolderGone?: boolean
-  isNextBuild?: boolean
-  isFetchingPrs: boolean
-  isGhMissing: boolean
-}
-
-/** The session, holds and sync inputs a view was built from with `viewOf`. */
-type ViewSource = { session: SessionState; holds: Holds; inputs: SyncInputs }
+export type TabView = McpTabView<SessionState>
 
 export function viewOf(s: SessionState, now: number, holds: Holds = NO_HOLDS, inputs = NO_SYNC_INPUTS): View {
   return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now }
@@ -198,7 +170,12 @@ export function viewWithPresses(v: TabView, shown: readonly ShownPress[], now: n
   if (shown.length === 0 || source === undefined) return v
   const session = withPressesShown(source.session, shown, PRESS_HOST)
 
-  return { ...v, ...viewOf(session, now, holds ?? source.holds, source.inputs) }
+  return {
+    ...v,
+    ...sessionView(session, now, SETTLE_WINDOW_MS, holds ?? source.holds, {}, false, source.inputs),
+    heard: v.heard,
+    at: now,
+  }
 }
 
 /** Whether `p` would still change the session `v` was built from, as when the server has not applied it. */

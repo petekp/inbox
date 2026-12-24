@@ -3,18 +3,16 @@ import type { CompanionHandler } from '../../core/remote/companion-protocol'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
-import type { PrPress } from '../../core/view/pr-press'
 import { noteText } from '../../core/view/press-reducer'
-import type { RowPress } from '../../core/domain/presses'
 import { preconditionsOf } from '../../core/domain/preconditions'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
-import type { RowNote } from '../../types'
+import { isMcpPress } from '../../core/view/mcp-tab'
+import type { McpPressReply } from '../../core/view/mcp-tab'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { LocalApply } from '../../node-host/local-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { lookOnView, noteToolCall, viewOf } from './core'
-import type { TabView } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
 import type { OnWrite } from './host'
@@ -112,13 +110,7 @@ type Message = { jsonrpc: '2.0'; id?: number | string; method?: string; params?:
 
 const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
 
-export type PressReply = {
-  view: TabView
-  copy: { text: string; name: string } | null
-  error: string | null
-  note: RowNote['note'] | null
-  delivery?: 'unconfirmed'
-}
+export type PressReply = McpPressReply<SessionState>
 
 /**
  * Answers one message. `settled` resolves once the PR fetches, their state updates, the prune, the delegate check, the
@@ -232,8 +224,12 @@ export function makeServer(given: ServerDeps): Server {
           const r = await deps.herdrAsk.answer(asked.isYes === true)
           return { ...text(r.failure ?? 'Done'), structuredContent: r }
         }
-        if (asked.action === 'collapse' && typeof asked.id === 'string') {
+        if (asked.action === 'collapse' && typeof asked.id === 'string' && asked.id !== '') {
           const [row, isCollapsed, holds] = [asked.id, asked.isCollapsed === true, holdsOf(args)]
+          if (args.demo !== true && args.thread !== undefined && args.thread !== id) {
+            const view = await served(await readState(dir, id), id, false, holds)
+            return { ...text(noteText()), structuredContent: { view, copy: null, error: null, note: 'stale' } }
+          }
           const view =
             args.demo === true
               ? await collapseDemo(id, row, isCollapsed, holds)
@@ -245,7 +241,8 @@ export function makeServer(given: ServerDeps): Server {
                 )
           return { ...text('Done'), structuredContent: { view, copy: null, error: null, note: null } }
         }
-        const p = args.press as RowPress | PrPress
+        if (!isMcpPress(asked)) return { ...text('Not done: invalid press.'), isError: true }
+        const p = asked
         const holds = holdsOf(args)
         const when = preconditionsOf(args.when)
         if (when === null) return { ...text('when is not a list of known checks'), isError: true }

@@ -1,0 +1,147 @@
+import type { SendOutcome } from '../../core/runtime/session-presses'
+import type { PendingMessage } from '../../core/view/mcp-tab'
+import type { Session } from '../../types'
+import { LEFT_REASON } from './deliver'
+
+/** How long a dispatched message waits for `inbox_delivery` before a later poll may offer it again. */
+const REDISPATCH_MS = 15_000
+/** How long an accepted message holds back the next message waiting for `PreInvocation` to start its turn. */
+const ARRIVAL_WAIT_MS = 10_000
+const PANE_CLOSED_REASON = 'The Inbox pane is closed.'
+
+type DesktopHolding = Session & { sessionId: string; endedAt: number | null; tabSeenAt: number }
+
+type QueuedEntry = {
+  deliveryId: string
+  text: string
+  enqueuedAt: number
+  dispatchedAt: number | null
+  wasDispatched: boolean
+}
+
+type DesktopDeliveryOptions<S extends DesktopHolding> = {
+  now?: () => number
+  /** Whether the desktop pane has polled recently enough to accept a new outbound message. */
+  isTabOpen?: (s: S, now: number) => boolean
+  /** How long a never-dispatched message waits before a closed pane rejects it. */
+  closedAfterMs?: number
+}
+
+/**
+ * Per-conversation outbound delivery queue for the Antigravity desktop app, where press messages leave the server
+ * via `pendingMessages` on `inbox_press` / `inbox_view` responses and the iframe sends them over SEP-1865 `ui/message`.
+ * Messages wait while a turn is running (or while an accepted head still awaits `PreInvocation`) so Done notices and
+ * replies keep uniform turn boundaries.
+ */
+export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryOptions<S> = {}) {
+  const now = opts.now ?? Date.now
+  const isTabOpen = opts.isTabOpen
+  const closedAfterMs = opts.closedAfterMs ?? 15_000
+  const queue: QueuedEntry[] = []
+  const waiters = new Map<string, { resolve: (outcome: SendOutcome) => void; wasDispatched: boolean }>()
+  const enqueueListeners = new Set<(deliveryId: string) => void>()
+  let awaitingArrival: { deliveryId: string; since: number } | null = null
+  let isStopped = false
+
+  const settle = (deliveryId: string, outcome: SendOutcome) => {
+    const idx = queue.findIndex(e => e.deliveryId === deliveryId)
+    if (idx !== -1) queue.splice(idx, 1)
+    if (awaitingArrival?.deliveryId === deliveryId && outcome.state !== 'accepted') awaitingArrival = null
+    const waiter = waiters.get(deliveryId)
+    if (!waiter) return
+    waiters.delete(deliveryId)
+    if (!isStopped) waiter.resolve(outcome)
+  }
+
+  const deliver = (s: S, text: string, deliveryId: string): Promise<SendOutcome> => {
+    if (isStopped || s.endedAt !== null) return Promise.resolve({ state: 'rejected', reason: LEFT_REASON })
+    if (isTabOpen && !isTabOpen(s, now())) return Promise.resolve({ state: 'rejected', reason: PANE_CLOSED_REASON })
+    const outcome = new Promise<SendOutcome>(resolve => waiters.set(deliveryId, { resolve, wasDispatched: false }))
+    if (!queue.some(e => e.deliveryId === deliveryId))
+      queue.push({ deliveryId, text, enqueuedAt: now(), dispatchedAt: null, wasDispatched: false })
+    for (const listener of enqueueListeners) listener(deliveryId)
+
+    return outcome
+  }
+
+  /** Resolves when `deliver` enqueues a message, or when the returned unsubscribe runs. */
+  const onEnqueue = (listener: (deliveryId: string) => void): (() => void) => {
+    enqueueListeners.add(listener)
+    return () => enqueueListeners.delete(listener)
+  }
+
+  /**
+   * Reconciles the queue against a newly saved session state: a message no longer in `s.sent` already arrived via
+   * `PreInvocation`, an ended session rejects every remaining message, and a closed pane rejects undispatched entries.
+   */
+  const onSaved = (s: S): void => {
+    if (isStopped) return
+    if (s.endedAt !== null) {
+      const ids = [...new Set([...queue.map(e => e.deliveryId), ...waiters.keys()])]
+      for (const id of ids) settle(id, { state: 'rejected', reason: LEFT_REASON })
+      awaitingArrival = null
+      return
+    }
+    if (awaitingArrival && !s.sent.some(x => x.deliveryId === awaitingArrival!.deliveryId)) awaitingArrival = null
+    const arrived = queue.filter(e => !s.sent.some(x => x.deliveryId === e.deliveryId)).map(e => e.deliveryId)
+    for (const id of arrived) settle(id, { state: 'accepted', queuedId: null })
+    if (isTabOpen && !isTabOpen(s, now())) {
+      const stale = queue.filter(e => !e.wasDispatched && now() - e.enqueuedAt >= closedAfterMs).map(e => e.deliveryId)
+      for (const id of stale) settle(id, { state: 'rejected', reason: PANE_CLOSED_REASON })
+    }
+  }
+
+  /** The next ready message for the iframe to send via `ui/message`, preserving FIFO order and turn boundaries. */
+  const pendingFor = (s: S, at: number): PendingMessage[] => {
+    if (isStopped || s.endedAt !== null) return []
+    onSaved(s)
+    if (s.presence.isTurnRunning) return []
+    if (awaitingArrival) {
+      const stillInSent = s.sent.some(x => x.deliveryId === awaitingArrival!.deliveryId)
+      if (stillInSent && at - awaitingArrival.since < ARRIVAL_WAIT_MS) return []
+      awaitingArrival = null
+    }
+    const head = queue[0]
+    if (!head) return []
+    if (head.dispatchedAt !== null && at - head.dispatchedAt < REDISPATCH_MS) return []
+    head.dispatchedAt = at
+    head.wasDispatched = true
+    const waiter = waiters.get(head.deliveryId)
+    if (waiter) waiter.wasDispatched = true
+
+    return [{ deliveryId: head.deliveryId, text: head.text }]
+  }
+
+  /**
+   * Settles a delivery from the iframe's `inbox_delivery` tool call only when it matches the dispatched head.
+   * Returns whether the report settled an active queue entry.
+   */
+  const report = (deliveryId: string, outcome: SendOutcome): boolean => {
+    const head = queue[0]
+    if (!head || head.deliveryId !== deliveryId || !head.wasDispatched) return false
+    if (outcome.state === 'accepted') awaitingArrival = { deliveryId, since: now() }
+    settle(deliveryId, outcome)
+    return true
+  }
+
+  /** Whether any message is currently waiting in the queue. */
+  const hasQueued = (): boolean => queue.length > 0
+
+  const stop = (): void => {
+    isStopped = true
+    const pending = [...waiters.entries()]
+    queue.length = 0
+    waiters.clear()
+    enqueueListeners.clear()
+    awaitingArrival = null
+    for (const [, waiter] of pending) {
+      waiter.resolve(
+        waiter.wasDispatched
+          ? { state: 'unconfirmed', reason: LEFT_REASON }
+          : { state: 'rejected', reason: LEFT_REASON },
+      )
+    }
+  }
+
+  return { deliver, onEnqueue, pendingFor, hasQueued, report, onSaved, stop }
+}

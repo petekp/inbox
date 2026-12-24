@@ -1,29 +1,18 @@
-import { createHash } from 'node:crypto'
-
 import { agentTools } from '../../core/runtime/tools'
 import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../../core/domain/tool-schemas'
-import { isShownTab } from '../../core/view/tabs'
-import { listInputOf } from '../../core/view/timing'
-import type { Holds } from '../../core/view/timing'
-import type { ShownTab } from '../../core/view/tabs'
+import {
+  HOLDS_SCHEMA_PROPERTIES,
+  holdsOf,
+  shownRowsOf,
+  shownTabOf,
+  TAB_ADDRESS,
+  TAB_MIME,
+} from '../../core/view/mcp-tab'
+import { pageName, stamped } from '../../node-host/mcp-tab'
 import type { ToolFields } from '../../types'
 import { CODEX, INBOX_DESCRIPTION, VIEW_DESCRIPTION } from './texts'
 
-/**
- * The name a build's page goes by. A tab whose page has another name than the server's swaps to the server's page.
- * Tabs from earlier builds take only a name shaped `ui://inbox/tab-` and 12 hex digits (`swapPage` in tab.tsx), so the
- * name keeps that shape.
- */
-export function pageName(tabHtml: string): string {
-  return `ui://inbox/tab-${createHash('sha256').update(tabHtml).digest('hex').slice(0, 12)}`
-}
-
-/**
- * Codex removes an open tab once the server's tool list names another address for its page, so every build lists
- * this one. A tab then swaps to the new build's page itself.
- */
-export const TAB_ADDRESS = 'ui://inbox/view'
-export const TAB_MIME = 'text/html;profile=mcp-app'
+export { holdsOf, pageName, shownRowsOf, shownTabOf, stamped, TAB_ADDRESS, TAB_MIME }
 
 const APP_ONLY = { ui: { visibility: ['app'] } }
 
@@ -41,10 +30,8 @@ export const TOOLS = [
       properties: {
         demo: { type: 'boolean' },
         tab: { type: 'string' },
-        replies: { type: 'object' },
-        discarded: { type: 'object' },
-        shownSince: { type: 'number' },
         shownRows: { type: 'object' },
+        ...HOLDS_SCHEMA_PROPERTIES,
       },
     },
     _meta: {
@@ -61,9 +48,7 @@ export const TOOLS = [
         press: { type: 'object' },
         thread: { type: 'string' },
         demo: { type: 'boolean' },
-        replies: { type: 'object' },
-        discarded: { type: 'object' },
-        shownSince: { type: 'number' },
+        ...HOLDS_SCHEMA_PROPERTIES,
       },
       required: ['press'],
     },
@@ -94,51 +79,6 @@ export function noteToolsListed(): void {
  */
 export function listedToolFields(): ToolFields {
   return (globalThis as Listed)[LISTED_FIELDS] ?? V0_3_TOOL_FIELDS
-}
-
-/**
- * The tab's replies in progress and discarded holds, each a time by row id, and when the tab began showing its tab.
- * Anything else in the arguments is dropped.
- */
-function times(raw: unknown): Record<string, number> {
-  return typeof raw !== 'object' || raw === null
-    ? {}
-    : Object.fromEntries(
-        Object.entries(raw).filter((e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1])),
-      )
-}
-
-/** When the tab last had each Status subject row on screen since its last request, by the row's id. */
-export function shownRowsOf(args: Record<string, unknown>): Record<string, number> {
-  return times(args.shownRows)
-}
-
-const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : [])
-
-export function holdsOf(args: Record<string, unknown>): Holds {
-  const shownSince = typeof args.shownSince === 'number' && Number.isFinite(args.shownSince) ? args.shownSince : null
-
-  return {
-    replies: times(args.replies),
-    drafted: strings(args.drafted),
-    discarded: times(args.discarded),
-    shownSince,
-    listInput: listInputOf(args.listInput),
-    undoShown: strings(args.undoShown),
-    undoOut: strings(args.undoOut),
-  }
-}
-
-/** The tab the page says it shows, or null for anything that is not a tab. */
-export function shownTabOf(raw: unknown): ShownTab | null {
-  return isShownTab(raw) ? raw : null
-}
-
-export function stamped(tabHtml: string): string {
-  return tabHtml.replace(
-    '</head>',
-    () => `<script>window.__inboxPage = ${JSON.stringify(pageName(tabHtml))}</script></head>`,
-  )
 }
 
 /**

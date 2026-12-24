@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Window } from 'happy-dom'
+import { h, render } from 'preact'
+
+import { emptySession } from '../../core/view/session-files'
+import { sessionView } from '../../core/view/session-view'
+import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import type { SessionState } from '../src/state'
+import { emptyState } from '../src/state'
+
+function installGlobals(window: Window) {
+  const prev = {
+    window: (globalThis as { window?: unknown }).window,
+    document: (globalThis as { document?: unknown }).document,
+    parent: (globalThis as { parent?: unknown }).parent,
+    matchMedia: (globalThis as { matchMedia?: unknown }).matchMedia,
+  }
+  const matchMedia = () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })
+  Object.assign(globalThis, { window, document: window.document, parent: window.parent, matchMedia })
+  return async () => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete (globalThis as Record<string, unknown>)[k]
+      else (globalThis as Record<string, unknown>)[k] = v
+    }
+    await window.happyDOM.close()
+  }
+}
+
+test('drainPendingMessages sends FIFO, deduplicates, retries failed reports without resending, and rejects without message capability', async () => {
+  const window = new Window({ url: 'https://inbox.test/' })
+  const restore = installGlobals(window)
+  try {
+    const posted: { id?: number; method: string; params: Record<string, unknown> }[] = []
+    let failReport = false
+    window.parent.postMessage = msg => {
+      const req = msg as { id?: number; method: string; params: Record<string, unknown> }
+      posted.push(req)
+      if (typeof req.id !== 'number') return
+      queueMicrotask(() => {
+        if (req.method === 'tools/call' && req.params.name === 'inbox_delivery' && failReport) {
+          window.dispatchEvent(
+            new window.MessageEvent('message', {
+              data: { jsonrpc: '2.0', id: req.id, error: { code: -32000, message: 'boom' } },
+            }),
+          )
+          return
+        }
+        const result =
+          req.method === 'ui/message' ? {} : { structuredContent: { view: null, copy: null, error: null, note: null } }
+        window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: req.id, result } }))
+      })
+    }
+    const { tabState } = await import('../src/tab-state')
+    const { clearDelivered, drainPendingMessages } = await import('../src/tab-delivery')
+    clearDelivered()
+    tabState.isDisposed = false
+    tabState.isConnected = false
+    tabState.thread = null
+    tabState.hostCapabilities = {}
+
+    // Not connected / no thread / no message capability: sends nothing and does not mark handled.
+    drainPendingMessages([{ deliveryId: 'd1', text: 'first' }], () => undefined)
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(posted.length, 0)
+
+    // With message capability: sends once per deliveryId and reports accepted.
+    tabState.isConnected = true
+    tabState.thread = 'conv-1'
+    tabState.hostCapabilities = { message: { text: {} } }
+    drainPendingMessages(
+      [
+        { deliveryId: 'd1', text: 'first' },
+        { deliveryId: 'd1', text: 'first' },
+      ],
+      () => undefined,
+    )
+    await new Promise(r => setTimeout(r, 40))
+    assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
+    const firstReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')[0]!
+    assert.deepEqual((firstReport.params.arguments as { outcome: unknown }).outcome, {
+      state: 'accepted',
+      queuedId: null,
+    })
+
+    // Failed inbox_delivery retries reporting without re-sending ui/message.
+    failReport = true
+    drainPendingMessages([{ deliveryId: 'r1', text: 'once' }], () => undefined)
+    await new Promise(r => setTimeout(r, 40))
+    assert.equal(posted.filter(m => m.method === 'ui/message').length, 2)
+    assert.equal(posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').length, 2)
+
+    failReport = false
+    drainPendingMessages([{ deliveryId: 'r1', text: 'once' }], () => undefined)
+    await new Promise(r => setTimeout(r, 40))
+    assert.equal(posted.filter(m => m.method === 'ui/message').length, 2)
+    assert.equal(posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').length, 3)
+
+    // Missing message capability on a connected real conversation reports rejected.
+    tabState.hostCapabilities = {}
+    drainPendingMessages([{ deliveryId: 'r2', text: 'blocked' }], () => undefined)
+    await new Promise(r => setTimeout(r, 40))
+    const lastReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').at(-1)!
+      .params.arguments as { deliveryId: string; outcome: { state: string } }
+    assert.equal(lastReport.deliveryId, 'r2')
+    assert.equal(lastReport.outcome.state, 'rejected')
+  } finally {
+    await restore()
+  }
+})
+
+test('NeedsYou draws a stop banner with Resume when supportsResume is true', async () => {
+  const window = new Window({ url: 'https://inbox.test/' })
+  const restore = installGlobals(window)
+  try {
+    const { NeedsYou } = await import('../src/tab-groups')
+    const now = 1_800_000_000_000
+    const base = emptyState('s1')
+    const session: SessionState = {
+      ...base,
+      ...emptySession(),
+      stop: {
+        kind: 'api-error',
+        apiError: { cause: 'rate-limit', text: '429' },
+        detail: 'rate_limit',
+        resets: null,
+        at: now - 5_000,
+      },
+    }
+    const view = {
+      ...sessionView(session, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS),
+      heard: 'heard' as const,
+      at: now,
+      source: { session, holds: NO_HOLDS, inputs: NO_SYNC_INPUTS },
+      thread: 's1',
+      devPage: 'ui://inbox/tab-000000000000',
+      isFetchingPrs: false,
+      isGhMissing: false,
+      supportsResume: true,
+    }
+    const root = window.document.createElement('div')
+    render(
+      h(NeedsYou, {
+        v: view,
+        lists: {
+          questions: [],
+          tasks: [],
+          findings: [],
+          findingGroups: [],
+          counts: { needsYou: 0, findings: 0, prs: 0 },
+        } as never,
+        folds: {},
+        now,
+      }),
+      root,
+    )
+    assert.match(root.textContent ?? '', /Resume/)
+  } finally {
+    await restore()
+  }
+})
+
+test('viewWithPresses preserves heard when source session has no Codex heard object', async () => {
+  const { viewWithPresses } = await import('../src/core')
+  const now = 1_800_000_000_000
+  const agyLike = { ...emptyState('s1'), ...emptySession() }
+  delete (agyLike as { heard?: unknown }).heard
+  const v = {
+    ...sessionView(agyLike, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS),
+    heard: 'heard' as const,
+    at: now,
+    source: { session: agyLike, holds: NO_HOLDS, inputs: NO_SYNC_INPUTS },
+    thread: 's1',
+    devPage: '',
+    isFetchingPrs: false,
+    isGhMissing: false,
+  }
+  const next = viewWithPresses(v, [{ press: { action: 'dismiss', id: 'missing' }, at: now }], now)
+  assert.equal(next.heard, 'heard')
+})

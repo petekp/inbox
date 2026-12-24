@@ -1,0 +1,411 @@
+import { preconditionsOf } from '../../core/domain/preconditions'
+import type { Precondition } from '../../core/domain/preconditions'
+import type { RowPress } from '../../core/domain/presses'
+import { startPress } from '../../core/runtime/host-press'
+import type { PressOutcome } from '../../core/runtime/host-press'
+import { isTabOpen, lookOnView } from '../../core/runtime/mcp-tab'
+import { reconcileUpdateStatus } from '../../core/runtime/session-host'
+import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
+import { withHolds } from '../../core/runtime/session-presses'
+import type { SendOutcome } from '../../core/runtime/session-presses'
+import { withCollapse } from '../../core/view/collapse'
+import { holdsOf, isMcpPress, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
+import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
+import { noteText } from '../../core/view/press-reducer'
+import { isPrPress } from '../../core/view/pr-press'
+import type { PrPress } from '../../core/view/pr-press'
+import type { ShownTab } from '../../core/view/tabs'
+import { NO_HOLDS } from '../../core/view/timing'
+import type { Holds } from '../../core/view/timing'
+import type { Background } from '../../node-host/background'
+import { pageName, stamped } from '../../node-host/mcp-tab'
+import { desktopDelivery } from './desktop-delivery'
+import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
+import { paneSessionOf } from './server-tools'
+import { agyStore } from './state'
+import type { AgyState } from './state'
+
+export type DesktopHostOptions = {
+  currentPage: () => Promise<string>
+  build?: string
+  isNextBuild?: boolean
+}
+
+export function createDesktopHandlers({
+  dir,
+  now,
+  comparePage,
+  desktop,
+  work,
+  storeOf,
+  hostFor,
+  wake,
+  wakeAfterPress,
+  fetchPrsWhenDue,
+  isFetchingPrs,
+  isGhMissing,
+}: {
+  dir: string
+  now: () => number
+  comparePage: string
+  desktop: DesktopHostOptions
+  work: Background
+  storeOf: (id: string) => Pick<UpdateHost<AgyState>, 'read' | 'update' | 'exclusive'>
+  hostFor: (id: string) => Omit<SessionHost<AgyState>, 'ask'>
+  wake: (id: string) => Promise<void>
+  wakeAfterPress: (id: string, outcome: PressOutcome) => void
+  fetchPrsWhenDue: (id: string, s: AgyState, isTabShown: boolean) => void
+  isFetchingPrs: (id: string) => boolean
+  isGhMissing: () => boolean
+}) {
+  const deliveries = new Map<string, ReturnType<typeof desktopDelivery<AgyState>>>()
+  const inFlightSends = new Map<string, Promise<unknown>>()
+  const waking = new Map<string, Promise<void>>()
+  const afterUpdateListeners = new Map<string, Set<(s: AgyState) => void>>()
+  const stopListeners = new Set<() => void>()
+  const RECORD_WAIT_MS = 500
+  const demo = makeDesktopDemo({
+    now,
+    comparePage,
+    currentPage: desktop.currentPage,
+    build: desktop.build,
+    isNextBuild: desktop.isNextBuild,
+  })
+
+  function onAfterUpdate(id: string, saved: AgyState) {
+    const listeners = afterUpdateListeners.get(id)
+    if (!listeners) return
+    for (const listener of listeners) listener(saved)
+  }
+
+  function isAttempting(s: AgyState, deliveryId: string) {
+    return s.sent.some(x => x.deliveryId === deliveryId && x.phase === 'attempting')
+  }
+
+  async function waitForRecorded(id: string, deliveryId: string): Promise<void> {
+    let done = () => {}
+    const waited = new Promise<void>(resolve => {
+      let isSettled = false
+      done = () => {
+        if (isSettled) return
+        isSettled = true
+        resolve()
+      }
+    })
+    const onUpdate = (saved: AgyState) => {
+      if (!isAttempting(saved, deliveryId)) done()
+    }
+    let listeners = afterUpdateListeners.get(id)
+    if (!listeners) {
+      listeners = new Set()
+      afterUpdateListeners.set(id, listeners)
+    }
+    listeners.add(onUpdate)
+    stopListeners.add(done)
+    const timer = setTimeout(done, RECORD_WAIT_MS)
+    try {
+      const current = await storeOf(id).read()
+      if (!isAttempting(current, deliveryId)) done()
+      await waited
+    } finally {
+      clearTimeout(timer)
+      stopListeners.delete(done)
+      listeners.delete(onUpdate)
+      if (listeners.size === 0) afterUpdateListeners.delete(id)
+    }
+  }
+
+  const sendKey = (id: string, deliveryId: string) => `${id}\0${deliveryId}`
+
+  function deliveryOf(id: string) {
+    const known = deliveries.get(id)
+    if (known) return known
+    const made = desktopDelivery<AgyState>({
+      now,
+      isTabOpen: (s, at) => isTabOpen(s.tabSeenAt, at),
+    })
+    deliveries.set(id, made)
+
+    return made
+  }
+
+  async function viewOf(id: string, holds: Holds = NO_HOLDS, known?: AgyState): Promise<McpTabView<AgyState>> {
+    const devPage = pageName(await desktop.currentPage())
+    if (id === '') return blankDesktopView(now(), devPage, desktop.build, desktop.isNextBuild)
+    const saved = known ?? (await agyStore.readState(dir, id))
+    const current = saved.presence.isUpdating
+      ? await reconcileUpdateStatus(storeOf(id)).then(() => storeOf(id).read())
+      : saved
+    const pendingMessages = deliveryOf(id).pendingFor(current, now())
+
+    return buildDesktopView(current, id, now(), holds, false, {
+      build: desktop.build,
+      isNextBuild: desktop.isNextBuild,
+      isFetchingPrs: isFetchingPrs(id),
+      isGhMissing: isGhMissing(),
+      devPage,
+      pendingMessages,
+    })
+  }
+
+  async function onView(
+    id: string,
+    {
+      demo: isDemo,
+      sentTab,
+      holds,
+      shownRows,
+    }: { demo: boolean; sentTab: ShownTab | null; holds: Holds; shownRows: Record<string, number> },
+  ): Promise<McpTabView<AgyState>> {
+    if (isDemo) return demo.serveDemo(id, demo.demoOf(id), holds)
+    if (id === '') return viewOf('', holds)
+    const s = await storeOf(id).update(x => {
+      const shownTab = sentTab ?? x.shownTab
+      const looked = lookOnView(x, shownTab, now(), shownRows)
+      return { ...withHolds(looked, holds), tabSeenAt: now(), shownTab }
+    })
+    const delivery = deliveryOf(id)
+    let didWake = false
+    if (!delivery.hasQueued()) {
+      didWake = true
+      let resolveEnqueued = () => {}
+      const enqueued = new Promise<void>(resolve => (resolveEnqueued = resolve))
+      const unsub = delivery.onEnqueue(() => resolveEnqueued())
+      let wakeRun = waking.get(id)
+      if (!wakeRun) {
+        const started = wake(id)
+          .catch(() => undefined)
+          .finally(() => {
+            if (waking.get(id) === started) waking.delete(id)
+          })
+        waking.set(id, started)
+        work.track(started)
+        wakeRun = started
+      }
+      await Promise.race([enqueued, wakeRun]).finally(unsub)
+    }
+    fetchPrsWhenDue(id, s, s.shownTab === 'prs')
+    return viewOf(id, holds, didWake ? undefined : s)
+  }
+
+  async function onPress(
+    id: string,
+    p: RowPress | PrPress | { action: 'collapse'; id: string; isCollapsed: boolean },
+    {
+      demo: isDemo,
+      thread,
+      holds,
+      when,
+      pressedAt,
+    }: { demo: boolean; thread: unknown; holds: Holds; when: readonly Precondition[]; pressedAt?: number },
+  ): Promise<McpPressReply<AgyState>> {
+    if ('action' in p && p.action === 'collapse') {
+      if (isDemo) {
+        const view = await demo.collapseDemo(id, p.id, p.isCollapsed, holds)
+        return { view, copy: null, error: null, note: null, pendingMessages: [] }
+      }
+      if (id === '') {
+        const view = await viewOf('', holds)
+        return {
+          view,
+          copy: null,
+          error: 'Send a message first to start this conversation.',
+          note: null,
+          pendingMessages: [],
+        }
+      }
+      if (thread !== id) {
+        const view = await viewOf(id, holds)
+        return { view, copy: null, error: null, note: 'stale', pendingMessages: view.pendingMessages }
+      }
+      const view = await viewOf(id, holds, await storeOf(id).update(s => withCollapse(s, p.id, p.isCollapsed, now())))
+      return { view, copy: null, error: null, note: null, pendingMessages: view.pendingMessages }
+    }
+    const pressInput = p as RowPress | PrPress
+    if (isDemo) return demo.onDemoPress(id, pressInput, thread, holds, pressedAt)
+    if (id === '') {
+      const view = await viewOf('', holds)
+      return {
+        view,
+        copy: null,
+        error: 'Send a message first to start this conversation.',
+        note: null,
+        pendingMessages: [],
+      }
+    }
+    const started = await startPress(hostFor(id), pressInput, thread !== id, holds, undefined, when, pressedAt)
+    const hasSend = started.effects?.some(e => e.kind === 'send') === true
+    const deliveryId = started.deliveryId
+    if (!hasSend || deliveryId === undefined || (!isPrPress(pressInput) && pressInput.action === 'undo')) {
+      const outcome = await started.finish()
+      wakeAfterPress(id, outcome)
+      const view = await viewOf(id, holds)
+      const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome
+      return {
+        view,
+        ...rest,
+        ...(isUnconfirmed ? { delivery: 'unconfirmed' as const } : {}),
+        pendingMessages: view.pendingMessages,
+      }
+    }
+    const delivery = deliveryOf(id)
+    let winner: 'enqueued' | 'finished' | null = null
+    let finishedOutcome: PressOutcome | null = null
+    let resolveEnqueued = () => {}
+    const enqueued = new Promise<void>(resolve => (resolveEnqueued = resolve))
+    const unsub = delivery.onEnqueue(did => {
+      if (did === deliveryId) {
+        winner ??= 'enqueued'
+        resolveEnqueued()
+      }
+    })
+    const key = sendKey(id, deliveryId)
+    const finished = started.finish().then(outcome => {
+      finishedOutcome = outcome
+      winner ??= 'finished'
+      return outcome
+    })
+    inFlightSends.set(key, finished)
+    work.track(
+      finished
+        .then(outcome => wakeAfterPress(id, outcome))
+        .catch(() => undefined)
+        .finally(() => {
+          if (inFlightSends.get(key) === finished) inFlightSends.delete(key)
+        }),
+    )
+    await Promise.race([enqueued, finished]).finally(unsub)
+    const view = await viewOf(id, holds)
+    const outcome = finishedOutcome as PressOutcome | null
+    if (winner === 'finished' && outcome !== null) {
+      const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome
+      return {
+        view,
+        ...rest,
+        ...(isUnconfirmed ? { delivery: 'unconfirmed' as const } : {}),
+        pendingMessages: view.pendingMessages,
+      }
+    }
+
+    return { view, copy: null, error: null, note: null, pendingMessages: view.pendingMessages }
+  }
+
+  async function onDelivery(
+    id: string,
+    deliveryId: string,
+    outcome: SendOutcome,
+    holds: Holds,
+    isDemo = false,
+  ): Promise<McpPressReply<AgyState>> {
+    if (isDemo) {
+      const view = await demo.serveDemo(id, demo.demoOf(id), holds)
+      return { view, copy: null, error: null, note: null, pendingMessages: [] }
+    }
+    let settled = false
+    if (id !== '') {
+      const key = sendKey(id, deliveryId)
+      settled = deliveryOf(id).report(deliveryId, outcome)
+      if (settled || inFlightSends.has(key)) {
+        await inFlightSends.get(key)?.catch(() => undefined)
+        await waitForRecorded(id, deliveryId)
+      }
+    }
+    const view = await viewOf(id, holds)
+
+    return {
+      view,
+      copy: null,
+      error:
+        !settled || outcome.state === 'accepted'
+          ? null
+          : outcome.state === 'rejected'
+            ? `Not sent: ${outcome.reason}`
+            : null,
+      ...(settled && outcome.state === 'unconfirmed' ? { delivery: 'unconfirmed' as const } : {}),
+      note: null,
+      pendingMessages: view.pendingMessages,
+    }
+  }
+
+  return {
+    deliveryOf,
+    onSaved: (id: string, s: AgyState) => deliveries.get(id)?.onSaved(s),
+    onAfterUpdate,
+    onView,
+    onPress,
+    onDelivery,
+    stop: () => {
+      for (const delivery of deliveries.values()) delivery.stop()
+      for (const done of [...stopListeners]) done()
+      stopListeners.clear()
+      afterUpdateListeners.clear()
+    },
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
+
+/** Routes Antigravity desktop `aux_pane` RPC tool calls (`inbox_tab_page`, `inbox_view`, `inbox_press`, `inbox_delivery`). */
+export async function callDesktopTool(
+  name: string,
+  args: Record<string, unknown>,
+  params: unknown,
+  {
+    currentPage,
+    prepare,
+    sessions,
+  }: {
+    currentPage: () => Promise<string>
+    prepare: (id: string) => void
+    sessions: {
+      onDesktopView: ReturnType<typeof createDesktopHandlers>['onView']
+      onDesktopPress: ReturnType<typeof createDesktopHandlers>['onPress']
+      onDesktopDelivery: ReturnType<typeof createDesktopHandlers>['onDelivery']
+    }
+  },
+) {
+  if (name === 'inbox_tab_page')
+    return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
+  if (name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery') return null
+  const id = paneSessionOf(params)
+  if (id === null) return { ...text('Not done: this call names no valid conversation.'), isError: true }
+  if (name === 'inbox_view') {
+    if (id !== '') prepare(id)
+    const view = await sessions.onDesktopView(id, {
+      demo: args.demo === true,
+      sentTab: shownTabOf(args.tab),
+      holds: holdsOf(args),
+      shownRows: shownRowsOf(args),
+    })
+    return { ...text(args.demo === true ? 'Inbox demo' : 'Inbox view'), structuredContent: view }
+  }
+  if (name === 'inbox_press') {
+    if (id !== '') prepare(id)
+    const asked = isRecord(args.press) ? args.press : null
+    const when = preconditionsOf(args.when)
+    if (when === null) return { ...text('when is not a list of known checks'), isError: true }
+    const isCollapse = asked?.action === 'collapse' && typeof asked.id === 'string' && asked.id !== ''
+    if (!isCollapse && !isMcpPress(asked)) return { ...text('Not done: invalid press.'), isError: true }
+    const p = isCollapse
+      ? { action: 'collapse' as const, id: asked.id as string, isCollapsed: asked.isCollapsed === true }
+      : (asked as RowPress | PrPress)
+    const reply = await sessions.onDesktopPress(id, p, {
+      demo: args.demo === true,
+      thread: args.thread,
+      holds: holdsOf(args),
+      when,
+      pressedAt: typeof args.pressedAt === 'number' ? args.pressedAt : undefined,
+    })
+    return { ...text(reply.error ?? (reply.note ? noteText() : 'Done')), structuredContent: reply }
+  }
+  const deliveryId = typeof args.deliveryId === 'string' ? args.deliveryId : ''
+  const raw = isRecord(args.outcome) ? args.outcome : null
+  const state = raw?.state
+  if (deliveryId === '' || (state !== 'accepted' && state !== 'rejected' && state !== 'unconfirmed'))
+    return { ...text('Not done: invalid delivery report.'), isError: true }
+  const reason = typeof raw?.reason === 'string' && raw.reason ? raw.reason : 'The host refused the message.'
+  const outcome = state === 'accepted' ? ({ state: 'accepted', queuedId: null } as const) : ({ state, reason } as const)
+  const reply = await sessions.onDesktopDelivery(id, deliveryId, outcome, holdsOf(args), args.demo === true)
+  return { ...text(reply.error ?? 'Done'), structuredContent: reply }
+}
