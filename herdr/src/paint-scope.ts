@@ -204,8 +204,11 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       next.heights.drawn(key)
       return (size, rowCx) => {
         const { heights } = host.drawn
+        // Herdr reports a size once, so a finished page that waits for its draw takes it too.
+        const waiting = steps.page?.memory.heights
         const isFirstWidth = isWidthDrawn === true && heights.widthOf(key) === undefined
         const isDrawDue = heights.measure(key, size, zoom, isWidthDrawn, blockId)
+        if (waiting !== heights) waiting?.measure(key, size, zoom, isWidthDrawn, blockId)
         // A row that hides its words until their widths are known shows them in the next frame, not after a whole step.
         if (isFirstWidth) rowCx.notify()
         steps.sized(isDrawDue)
