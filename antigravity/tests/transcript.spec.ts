@@ -259,7 +259,7 @@ test('conversationTurns unwraps prompts, skips SYSTEM_SDK and inbox tools, keeps
   expect(flat).toContain('Agent: Deployed.')
 })
 
-test('isTranscriptTurnEnded identifies finished, cancelled, and denied turns without falsely ending live turns', () => {
+test('isTranscriptTurnEnded matches only a final tool-free reply without falsely ending live or denied turns', () => {
   const step = (row: Record<string, unknown>) => readTranscript(JSON.stringify(row)).steps
   const user0 = step({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'hi' })
   const oldReply = [
@@ -316,21 +316,11 @@ test('isTranscriptTurnEnded identifies finished, cancelled, and denied turns wit
 
   expect(
     isTranscriptTurnEnded(
-      [
-        ...user2,
-        ...step({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'CANCELED', content: '' }),
-      ],
-      3,
-      false,
-    ),
-  ).toBe(true)
-  expect(
-    isTranscriptTurnEnded(
       [...user2, ...step({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'ERROR', content: '' })],
       3,
       false,
     ),
-  ).toBe(true)
+  ).toBe(false)
   expect(
     isTranscriptTurnEnded(
       [
@@ -347,5 +337,5 @@ test('isTranscriptTurnEnded identifies finished, cancelled, and denied turns wit
       3,
       false,
     ),
-  ).toBe(true)
+  ).toBe(false)
 })

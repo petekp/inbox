@@ -188,9 +188,22 @@ test('desktop recovers a turn left running by quit, crash, or lost Stop without 
         source: 'MODEL',
         type: 'GENERIC',
         status: 'ERROR',
-        error: 'permission check failed: user denied permission',
+        error: 'permission check failed: rule denies rm',
         content: '',
       },
+    ],
+    s.clock() - 20_000,
+  )
+  const afterDeny = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { pendingMessages: unknown[] }
+  }
+  expect(afterDeny.structuredContent.pendingMessages).toEqual([])
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'work' },
+      { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: 'All set.' },
     ],
     s.clock() - 1_000,
   )
