@@ -388,7 +388,7 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     tabState.isReadDraw = false
     tabState.answeredRows = new Set()
   }
-  if (next.pendingMessages) drainPendingMessages(next.pendingMessages, onDeliveryReply)
+  drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
 }
 
 export async function read() {

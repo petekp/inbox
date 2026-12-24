@@ -8,7 +8,7 @@ import type { PressOutcome } from '../../core/runtime/host-press'
 import { isTabOpen, lookOnView } from '../../core/runtime/mcp-tab'
 import { reconcileUpdateStatus } from '../../core/runtime/session-host'
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
-import { withHolds } from '../../core/runtime/session-presses'
+import { withAttemptsUncertain, withHolds } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { holdsOf, isMcpPress, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
@@ -74,6 +74,7 @@ export function createDesktopHandlers({
   const deliveries = new Map<string, ReturnType<typeof desktopDelivery<AgyState>>>()
   const inFlightSends = new Map<string, Promise<unknown>>()
   const waking = new Map<string, Promise<void>>()
+  const recovered = new Map<string, Promise<void>>()
   const afterUpdateListeners = new Map<string, Set<(s: AgyState) => void>>()
   const stopListeners = new Set<() => void>()
   const RECORD_WAIT_MS = 500
@@ -156,14 +157,35 @@ export function createDesktopHandlers({
     return started
   }
 
+  function recoverOnce(id: string): Promise<void> {
+    if (id === '') return Promise.resolve()
+    const existing = recovered.get(id)
+    if (existing) return existing
+    const run = storeOf(id)
+      .update(s => {
+        const live = deliveries.get(id)
+        return withAttemptsUncertain(
+          s,
+          x =>
+            x.deliveryId === null ||
+            (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
+        )
+      })
+      .then(() => undefined)
+      .catch(() => undefined)
+    recovered.set(id, run)
+    return run
+  }
+
   async function viewOf(id: string, holds: Holds = NO_HOLDS, known?: AgyState): Promise<McpTabView<AgyState>> {
     const devPage = pageName(await desktop.currentPage())
     if (id === '') return blankDesktopView(now(), devPage, desktop.build, desktop.isNextBuild)
-    const saved = known ?? (await agyStore.readState(dir, id))
+    const delivery = deliveryOf(id)
+    const saved = known && !delivery.hasQueued() ? known : await agyStore.readState(dir, id)
     const current = saved.presence.isUpdating
       ? await reconcileUpdateStatus(storeOf(id)).then(() => storeOf(id).read())
       : saved
-    const pendingMessages = deliveryOf(id).pendingFor(current, now())
+    const pendingMessages = delivery.pendingFor(current, now())
 
     return buildDesktopView(current, id, now(), holds, false, {
       build: desktop.build,
@@ -177,6 +199,7 @@ export function createDesktopHandlers({
 
   async function reconcileTurn(id: string): Promise<void> {
     if (id === '') return
+    await recoverOnce(id)
     const s = await storeOf(id).read()
     if (!s.presence.isTurnRunning) return
     if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) {
@@ -288,6 +311,7 @@ export function createDesktopHandlers({
         pendingMessages: [],
       }
     }
+    await recoverOnce(id)
     const started = await startPress(hostFor(id), pressInput, thread !== id, holds, undefined, when, pressedAt)
     const hasSend = started.effects?.some(e => e.kind === 'send') === true
     const deliveryId = started.deliveryId

@@ -54,57 +54,65 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
     }
     const { tabState } = await import('../src/tab-state')
     const { clearDelivered, drainPendingMessages } = await import('../src/tab-delivery')
-    clearDelivered()
+    clearDelivered(true)
     tabState.isDisposed = false
     tabState.isConnected = false
     tabState.thread = null
     tabState.hostCapabilities = {}
 
-    // Not connected / no thread / no message capability: sends nothing and does not mark handled.
     drainPendingMessages([{ deliveryId: 'd1', text: 'first' }], () => undefined)
     await new Promise(r => setTimeout(r, 20))
     assert.equal(posted.length, 0)
 
-    // With message capability: sends once per deliveryId and reports accepted.
     tabState.isConnected = true
     tabState.thread = 'conv-1'
     tabState.hostCapabilities = { message: { text: {} } }
+    drainPendingMessages([{ deliveryId: 'wrong-thread', text: 'skip' }], () => undefined, 'conv-2')
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(posted.length, 0)
+
     drainPendingMessages(
       [
         { deliveryId: 'd1', text: 'first' },
         { deliveryId: 'd1', text: 'first' },
       ],
       () => undefined,
+      'conv-1',
     )
     await new Promise(r => setTimeout(r, 40))
     assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
-    const firstReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')[0]!
+    const firstReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')[0]
+    assert.ok(firstReport)
     assert.deepEqual((firstReport.params.arguments as { outcome: unknown }).outcome, {
       state: 'accepted',
       queuedId: null,
     })
 
-    // Failed inbox_delivery retries reporting without re-sending ui/message.
+    clearDelivered(false)
+    drainPendingMessages([{ deliveryId: 'd1', text: 'first' }], () => undefined, 'conv-1')
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
+
     failReport = true
-    drainPendingMessages([{ deliveryId: 'r1', text: 'once' }], () => undefined)
+    drainPendingMessages([{ deliveryId: 'r1', text: 'once' }], () => undefined, 'conv-1')
     await new Promise(r => setTimeout(r, 40))
     assert.equal(posted.filter(m => m.method === 'ui/message').length, 2)
     assert.equal(posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').length, 2)
 
     failReport = false
-    drainPendingMessages([{ deliveryId: 'r1', text: 'once' }], () => undefined)
+    drainPendingMessages([], () => undefined, 'conv-1')
     await new Promise(r => setTimeout(r, 40))
     assert.equal(posted.filter(m => m.method === 'ui/message').length, 2)
     assert.equal(posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').length, 3)
 
-    // Missing message capability on a connected real conversation reports rejected.
     tabState.hostCapabilities = {}
-    drainPendingMessages([{ deliveryId: 'r2', text: 'blocked' }], () => undefined)
+    drainPendingMessages([{ deliveryId: 'r2', text: 'blocked' }], () => undefined, 'conv-1')
     await new Promise(r => setTimeout(r, 40))
-    const lastReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').at(-1)!
-      .params.arguments as { deliveryId: string; outcome: { state: string } }
-    assert.equal(lastReport.deliveryId, 'r2')
-    assert.equal(lastReport.outcome.state, 'rejected')
+    const lastReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').at(-1)
+    assert.ok(lastReport)
+    const lastArgs = lastReport.params.arguments as { deliveryId: string; outcome: { state: string } }
+    assert.equal(lastArgs.deliveryId, 'r2')
+    assert.equal(lastArgs.outcome.state, 'rejected')
   } finally {
     await restore()
   }

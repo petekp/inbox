@@ -3,18 +3,21 @@ import type { PendingMessage } from '../../core/view/mcp-tab'
 import type { Session } from '../../types'
 import { LEFT_REASON } from './deliver'
 
-/** How long a dispatched message waits for `inbox_delivery` before a later poll may offer it again. */
-const REDISPATCH_MS = 15_000
+/** How long a dispatched message waits for `inbox_delivery` or `PreInvocation` before settling as unconfirmed. */
+const DISPATCH_TIMEOUT_MS = 20_000
 /** How long an accepted message holds back the next message waiting for `PreInvocation` to start its turn. */
 const ARRIVAL_WAIT_MS = 10_000
 const PANE_CLOSED_REASON = 'The Inbox pane is closed.'
+const UNCONFIRMED_REASON = 'The Inbox pane did not confirm delivery.'
 
-type DesktopHolding = Session & { sessionId: string; endedAt: number | null; tabSeenAt: number }
+type DesktopHolding = Session & { sessionId: string; endedAt: number | null; tabSeenAt: number; writtenAt?: number }
 
 type QueuedEntry = {
   deliveryId: string
   text: string
   enqueuedAt: number
+  enqueuedWrittenAt: number
+  seenInSaved: boolean
   dispatchedAt: number | null
   wasDispatched: boolean
 }
@@ -31,8 +34,8 @@ type DesktopDeliveryOptions<S extends DesktopHolding> = {
 /**
  * Per-conversation outbound delivery queue for the Antigravity desktop app, where press messages leave the server
  * via `pendingMessages` on `inbox_press` / `inbox_view` responses and the iframe sends them over SEP-1865 `ui/message`.
- * Messages wait while a turn is running (or while an accepted head still awaits `PreInvocation`) so Done notices and
- * replies keep uniform turn boundaries.
+ * Each message is offered at most once, and messages wait while a turn is running (or while an accepted head still
+ * awaits `PreInvocation`) so Done notices and replies keep uniform turn boundaries.
  */
 export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryOptions<S> = {}) {
   const now = opts.now ?? Date.now
@@ -45,6 +48,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
   let awaitingArrival: { deliveryId: string; since: number } | null = null
   let lastSeenAt = 0
   let cancelExpiry: (() => void) | null = null
+  let cancelDispatchTimeout: (() => void) | null = null
   let isStopped = false
 
   const clearExpiry = () => {
@@ -52,9 +56,17 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     cancelExpiry = null
   }
 
+  const clearDispatchTimeout = () => {
+    cancelDispatchTimeout?.()
+    cancelDispatchTimeout = null
+  }
+
   const settle = (deliveryId: string, outcome: SendOutcome) => {
     const idx = queue.findIndex(e => e.deliveryId === deliveryId)
-    if (idx !== -1) queue.splice(idx, 1)
+    if (idx !== -1) {
+      if (idx === 0) clearDispatchTimeout()
+      queue.splice(idx, 1)
+    }
     if (awaitingArrival?.deliveryId === deliveryId && outcome.state !== 'accepted') awaitingArrival = null
     const waiter = waiters.get(deliveryId)
     if (!waiter) return
@@ -87,6 +99,19 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     })
   }
 
+  const scheduleDispatchTimeout = (deliveryId: string, dispatchedAt: number) => {
+    clearDispatchTimeout()
+    if (isStopped || !after) return
+    const waitMs = Math.max(0, DISPATCH_TIMEOUT_MS - (now() - dispatchedAt))
+    cancelDispatchTimeout = after(waitMs, () => {
+      cancelDispatchTimeout = null
+      if (isStopped) return
+      const head = queue[0]
+      if (head && head.deliveryId === deliveryId && head.wasDispatched)
+        settle(deliveryId, { state: 'unconfirmed', reason: UNCONFIRMED_REASON })
+    })
+  }
+
   const noteSeen = (at: number): void => {
     if (at > lastSeenAt) lastSeenAt = at
   }
@@ -97,7 +122,15 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     if (isTabOpen && !isTabOpen(s, now())) return Promise.resolve({ state: 'rejected', reason: PANE_CLOSED_REASON })
     const outcome = new Promise<SendOutcome>(resolve => waiters.set(deliveryId, { resolve, wasDispatched: false }))
     if (!queue.some(e => e.deliveryId === deliveryId))
-      queue.push({ deliveryId, text, enqueuedAt: now(), dispatchedAt: null, wasDispatched: false })
+      queue.push({
+        deliveryId,
+        text,
+        enqueuedAt: now(),
+        enqueuedWrittenAt: s.writtenAt ?? 0,
+        seenInSaved: s.sent.some(x => x.deliveryId === deliveryId),
+        dispatchedAt: null,
+        wasDispatched: false,
+      })
     scheduleExpiry()
     for (const listener of enqueueListeners) listener(deliveryId)
 
@@ -117,8 +150,9 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
   }
 
   /**
-   * Reconciles the queue against a newly saved session state: a message no longer in `s.sent` already arrived via
-   * `PreInvocation`, an ended session rejects every remaining message, and a closed pane rejects undispatched entries.
+   * Reconciles the queue against a newly saved session state: a dispatched message previously seen in `s.sent` that
+   * has disappeared arrived via `PreInvocation`, an ended session rejects every remaining message, and a closed pane
+   * rejects undispatched entries.
    */
   const onSaved = (s: S): void => {
     noteSeen(s.tabSeenAt)
@@ -131,12 +165,21 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     }
     const awaiting = awaitingArrival
     if (awaiting && !s.sent.some(x => x.deliveryId === awaiting.deliveryId)) awaitingArrival = null
-    const arrived = queue.filter(e => !s.sent.some(x => x.deliveryId === e.deliveryId)).map(e => e.deliveryId)
+    const arrived: string[] = []
+    for (const e of queue) {
+      const inSent = s.sent.some(x => x.deliveryId === e.deliveryId)
+      if (inSent) {
+        e.seenInSaved = true
+        continue
+      }
+      const isFresh = s.writtenAt === undefined || s.writtenAt >= e.enqueuedWrittenAt
+      if (e.wasDispatched && e.seenInSaved && isFresh) arrived.push(e.deliveryId)
+    }
     for (const id of arrived) settle(id, { state: 'accepted', queuedId: null })
     if (isTabOpen && !isTabOpen(s, now())) refuseUndispatched()
   }
 
-  /** The next ready message for the iframe to send via `ui/message`, preserving FIFO order and turn boundaries. */
+  /** The next ready message for the iframe to send via `ui/message`, offered at most once in FIFO order. */
   const pendingFor = (s: S, at: number): PendingMessage[] => {
     if (isStopped || s.endedAt !== null) return []
     onSaved(s)
@@ -149,12 +192,17 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     }
     const head = queue[0]
     if (!head) return []
-    if (head.dispatchedAt !== null && at - head.dispatchedAt < REDISPATCH_MS) return []
+    if (head.wasDispatched) {
+      if (head.dispatchedAt !== null && at - head.dispatchedAt >= DISPATCH_TIMEOUT_MS)
+        settle(head.deliveryId, { state: 'unconfirmed', reason: UNCONFIRMED_REASON })
+      return []
+    }
     head.dispatchedAt = at
     head.wasDispatched = true
     const waiter = waiters.get(head.deliveryId)
     if (waiter) waiter.wasDispatched = true
     if (!queue.some(e => !e.wasDispatched)) clearExpiry()
+    scheduleDispatchTimeout(head.deliveryId, at)
 
     return [{ deliveryId: head.deliveryId, text: head.text }]
   }
@@ -174,9 +222,14 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
   /** Whether any message is currently waiting in the queue. */
   const hasQueued = (): boolean => queue.length > 0
 
+  /** Whether this delivery queue owns an active attempt for `deliveryId`. */
+  const hasDelivery = (deliveryId: string): boolean =>
+    waiters.has(deliveryId) || queue.some(e => e.deliveryId === deliveryId)
+
   const stop = (): void => {
     isStopped = true
     clearExpiry()
+    clearDispatchTimeout()
     const pending = [...waiters.entries()]
     queue.length = 0
     waiters.clear()
@@ -191,5 +244,5 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     }
   }
 
-  return { deliver, onEnqueue, pendingFor, hasQueued, noteSeen, expireIfClosed, report, onSaved, stop }
+  return { deliver, onEnqueue, pendingFor, hasQueued, hasDelivery, noteSeen, expireIfClosed, report, onSaved, stop }
 }
