@@ -79,6 +79,11 @@ export class SentReplies {
     reply.refusal = refusal
   }
 
+  /** Stops waiting for the task that sends the reply under `uiPressId`, which Herdr can have stopped. */
+  stopWaiting(uiPressId: number): void {
+    if (this.sent.get(uiPressId)?.isSending) this.sendEnded(uiPressId, null)
+  }
+
   /**
    * Ends each sent reply the look finished sending whose press left its session's queue, once the session's view
    * settles it. The newest reply on a row sets its press error to how the press ended, and only it lets the draft go.

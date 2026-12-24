@@ -121,7 +121,7 @@ export class ScopedList {
     const { provider } = this.host
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
-    const apply = (runCx: ScopeContext) =>
+    const apply = (runCx: ScopeContext, onTaken: () => void) =>
       provider.apply(
         target.sessionKey,
         { action: 'type', id: target.rowId, text: trimmed },
@@ -131,6 +131,7 @@ export class ScopedList {
           uiPressId,
           now: Date.now(),
           onSent: () => runCx.notify(),
+          onTaken,
           keepsOutcome: true,
         },
       )
@@ -200,27 +201,31 @@ export class ScopedList {
     cx: ScopeContext,
     press: { sessionKey: SessionKey; rowId: string; uiPressId: number },
     run: {
-      apply: (cx: ScopeContext) => Promise<PressOutcome>
+      apply: (cx: ScopeContext, onTaken: () => void) => Promise<PressOutcome>
       settle: (outcome: PressOutcome, cx: ScopeContext) => Promise<void>
     },
     refusedLater = (reason: string) => this.refused(errorKey, reason),
   ): boolean {
     const { sessionKey, rowId, uiPressId } = press
     const queue = this.host.provider.entryOf(sessionKey)?.queue
-    const start = new PressStart({ queue, sender: 'scoped', uiPressId, rowId }, cx, later => {
+    const checked = (later: ScopeContext, isNotSent: boolean) => {
+      if (!isNotSent) return this.sentReplies.stopWaiting(uiPressId)
       queue?.forget('scoped', uiPressId)
       refusedLater(notSentLine(NEVER_STARTED).text)
       later.notify()
-    })
+    }
+    const start = new PressStart({ queue, sender: 'scoped', uiPressId, rowId }, cx, checked)
     const send = async (runCx: ScopeContext) => {
-      const sending = start.send(() => run.apply(runCx))
-      if (sending === null) return
-      const outcome = await sending
-      start.heard()
-      await run.settle(outcome, runCx)
+      if (!start.isOver) await run.settle(await run.apply(runCx, start.taken), runCx)
     }
 
-    return this.startPress(errorKey, cx, send, refusedLater)
+    const isStarted = this.startPress(errorKey, cx, send, reason => {
+      start.taken()
+      refusedLater(reason)
+    })
+    if (!isStarted) start.taken()
+
+    return isStarted
   }
 
   private toggleFold(id: string, cx: ScopeContext): void {
@@ -333,13 +338,14 @@ export class ScopedList {
     }
     const uiPressId = presses.nextId++
     const { sessionKey } = target
-    const apply = (runCx: ScopeContext) =>
+    const apply = (runCx: ScopeContext, onTaken: () => void) =>
       provider.apply(sessionKey, press, {
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
         now: Date.now(),
         onSent: () => runCx.notify(),
+        onTaken,
       })
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') this.refused(errorKey, outcome.reason)

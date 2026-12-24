@@ -124,6 +124,20 @@ export class ResumeAll {
     if (!press || press.sessions.length === 0 || this.drawn.offered === null) return
     const keys = press.sessions.map(s => s.sessionKey)
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
+    const starts = keys.map(key => {
+      const uiPressId = nextPressId()
+      const queue = provider.entryOf(key)?.queue
+      const checked = (later: C, isNotSent: boolean) => {
+        this.sending.delete(key)
+        if (isNotSent) {
+          queue?.forget('scoped', uiPressId)
+          errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text)
+        }
+        later.notify()
+      }
+      const press = { queue, sender: 'scoped', uiPressId, rowId: RESUME.id } as const
+      return { key, uiPressId, start: new PressStart(press, cx, checked) }
+    })
     for (const key of keys) {
       errors.delete(errorKeyOf(key))
       this.unconfirmed.delete(key)
@@ -132,32 +146,17 @@ export class ResumeAll {
     this.drawn = { press, offered: null }
     this.lineAtSend.clear()
     for (const key of keys) this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session)
-    const starts = keys.map(key => {
-      const uiPressId = nextPressId()
-      const queue = provider.entryOf(key)?.queue
-      const start = new PressStart<C>({ queue, sender: 'scoped', uiPressId, rowId: RESUME.id }, cx, later => {
-        queue?.forget('scoped', uiPressId)
-        errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text)
-        this.sending.delete(key)
-        later.notify()
-      })
-      return { key, uiPressId, start }
-    })
     const sendOne = async ({ key, uiPressId, start }: (typeof starts)[number]) => {
-      const sending = start.send(() =>
-        provider.apply(key, RESUME, {
+      if (start.isOver) return
+      const outcome = await provider
+        .apply(key, RESUME, {
           preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
           label: 'Resume',
           uiPressId,
           now: Date.now(),
-        }),
-      )
-      if (sending === null) return
-      const outcome = await sending.catch((e: unknown) => ({
-        is: 'not-taken' as const,
-        reason: notAppliedText(String(e)).text,
-      }))
-      start.heard()
+          onTaken: start.taken,
+        })
+        .catch((e: unknown) => ({ is: 'not-taken' as const, reason: notAppliedText(String(e)).text }))
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') errors.set(errorKeyOf(key), outcome.reason)
       if (outcome.is === 'unknown') this.unconfirmed.add(key)
       this.sending.delete(key)
@@ -167,7 +166,8 @@ export class ResumeAll {
       await afterSend(runCx)
     }
     cx.startTask(sendAll, (reason, later) => {
-      for (const key of keys) {
+      for (const { key, start } of starts) {
+        start.taken()
         errors.set(errorKeyOf(key), notAppliedText(reason).text)
         this.sending.delete(key)
       }

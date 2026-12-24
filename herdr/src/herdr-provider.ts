@@ -398,12 +398,17 @@ export class HerdrProvider {
       now: number
       /** Called once the press is out, so the scope draws it at once. */
       onSent?: () => void
+      /** Called as soon as the queue took the press or refused it, or the session is no longer open. */
+      onTaken?: () => void
       /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
       keepsOutcome?: boolean
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
-    if (!entry) return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    if (!entry) {
+      o.onTaken?.()
+      return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    }
     const { queue } = entry
     const { uiPressId } = o
     const isMark = press.action === 'answer' || press.action === 'done' || press.action === 'dismiss'
@@ -415,6 +420,7 @@ export class HerdrProvider {
       reply: press.action === 'type' ? press.text : undefined,
       sender: 'scoped',
       uiPressId,
+      onTaken: o.onTaken,
     })
     if (sent.is === 'refused') {
       queue.takeRefusalFor('scoped', uiPressId)

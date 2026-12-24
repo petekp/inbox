@@ -118,6 +118,33 @@ for (const { page, by, key, label } of PRESSES)
     })
   }
 
+test('a press on the All page that Herdr stopped just after it went out never reads "Not sent" once applied', async () => {
+  const panel = await openOn('all')
+  const queue = queueOf(panel)
+  wrapSend(queue, send => {
+    const sent = send()
+    if (sent.is === 'refused') return sent
+    const finish: typeof sent.finish = (...args) => {
+      const finished = sent.finish(...args)
+      stopNow()
+      return finished
+    }
+    return { ...sent, finish }
+  })
+  panel.press('x', panel.paint())
+  await panel.settle()
+  steps.stopAt = Infinity
+  hostCall.isRunning = false
+  expect(pressesSent()).toHaveLength(1)
+  const id = queue.outs[0]?.pressId
+  if (id === undefined) throw new Error('the press is not out')
+  await panel.publish(sessionOf(panel), { lastPress: { id, outcome: 'applied' } })
+  await pass(panel, START_BY_MS)
+
+  expect(queue.outs).toHaveLength(0)
+  expect(JSON.stringify(panel.panel.blocks)).not.toContain(NOT_SENT)
+})
+
 for (const { seconds, isSent } of [
   { seconds: 4.9, isSent: true },
   { seconds: 5.1, isSent: false },

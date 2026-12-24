@@ -61,7 +61,8 @@ export function sendPress(
     const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
     if (reason !== null) pane.refused(rowId, reason)
   }
-  const tellEnd = (later: LookContext) => {
+  const tellEnd = (later: LookContext, isEnded = true) => {
+    if (!isEnded) return
     tellIfAway()
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
@@ -71,9 +72,9 @@ export function sendPress(
   const shown = from?.view ?? pane.viewDrawn(page)
   const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
   const when = whenShown.length > 0 ? whenShown : c.when
-  const sent = start.send(() => pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options))
-  start.heard()
-  if (sent === null || sent.is === 'refused') return tellIfAway()
+  const sending = { ...options, onTaken: start.taken }
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending)
+  if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
   const send = async (cx: LookContext) => {
     await sent.finish(

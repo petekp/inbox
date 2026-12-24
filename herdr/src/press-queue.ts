@@ -83,6 +83,8 @@ export type SendOptions = {
   reply?: string
   sender: PressSender
   uiPressId: number
+  /** Runs as soon as the press is out or refused. */
+  onTaken?: () => void
 }
 
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
@@ -148,6 +150,7 @@ export class PressQueue {
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
       this.endUntaken(sender, uiPressId, rowId, reason)
+      o.onTaken?.()
       return { is: 'refused' }
     }
     if ('refusal' in target) return refuse(target.refusal)
@@ -188,6 +191,7 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
+    o.onTaken?.()
     this.setLine(rowId, null)
 
     return {
