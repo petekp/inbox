@@ -19,7 +19,7 @@ import {
   writeTextFile,
 } from 'herdr'
 import * as herdr from 'herdr'
-import { sessionKeyOf, type SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -49,7 +49,7 @@ import type { ScopedList } from './scoped-list'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
-import { hostOf } from './machine'
+import { LastSession } from './last-session'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
@@ -83,8 +83,7 @@ export default class Inbox extends View implements PagePane {
   private isAway = false
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
-  /** The session that ran last on the followed terminal, whose page stays once it ended. */
-  private lastSession: { terminal: string; key: SessionKey } | null = null
+  private readonly lastSession = new LastSession()
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   notice = new RefusalNotice()
@@ -370,7 +369,7 @@ export default class Inbox extends View implements PagePane {
     this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab)
     if (this.tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
-      return this.nextPages().sync(this.followedKey, false, Date.now(), cx)
+      return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx)
     }
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.atTerminal = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
@@ -380,27 +379,13 @@ export default class Inbox extends View implements PagePane {
       this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === last)
       this.last = this.atTerminal.terminal
     }
-    this.noteSession()
+    this.lastSession.follow(this.atTerminal)
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx, Date.now(), this.last)
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
     this.width.tracked(cx)
     labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
     if (this.isMoved) this.isPageChosen = false
-    this.nextPages().sync(this.followedKey, this.isMoved, Date.now(), cx)
-  }
-
-  /** The session on the terminal the look follows, or the one that ended there while the look followed it, or null. */
-  private get followedKey(): SessionKey | null {
-    return this.lastSession?.key ?? null
-  }
-
-  private noteSession(): void {
-    const at = this.atTerminal
-    const terminal = at.is === 'no-terminal' ? null : at.terminal
-    const isOtherAgent = at.is === 'no-inbox' && at.isCodexOnSharedDaemon === true
-    if (at.is === 'session')
-      this.lastSession = { terminal: at.terminal, key: sessionKeyOf('herdr', hostOf(at.machine), at.sessionId) }
-    else if (terminal !== this.lastSession?.terminal || isOtherAgent) this.lastSession = null
+    this.nextPages().sync(this.lastSession.key, this.isMoved, Date.now(), cx)
   }
 
   /** Gives the look the keys. */
