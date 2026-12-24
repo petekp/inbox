@@ -90,7 +90,7 @@ export const RECORD_SCHEMA = {
     detail: {
       type: 'string',
       description:
-        'For a finding: why it matters, then what you would do and where, in about 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says.',
+        'For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says.',
     },
     path: { type: 'string', description: 'For a finding: the file it is about, if one.' },
   }),
