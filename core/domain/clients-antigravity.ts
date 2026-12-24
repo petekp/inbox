@@ -57,7 +57,7 @@ export const ANTIGRAVITY: Client = {
     'turn-working': {
       kind: 'different',
       reason:
-        'In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status, so a turn that loses its Stop hook is ended on restart, on server exit, or once the transcript settles on a terminal step for 5 s.',
+        'In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status, so desktop mode ends a turn on Stop, restart, server exit, or a tool-free PLANNER_RESPONSE DONE settled for 5 s; if Stop is omitted after a cancel or interactive permission denial, the turn stays running until the next message or restart.',
     },
     'host-task-list': { kind: 'full' },
     'hooks-need-trust': {
