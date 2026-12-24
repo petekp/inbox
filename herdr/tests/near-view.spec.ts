@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { Block } from '../src/blocks'
-import { moveRows } from '../src/motion'
+import { moveRows } from './move-rows'
 import { NearView, type ListPart } from '../src/near-view'
 import { NO_TRACKS } from '../src/tracks'
 import { tabBlocks } from '../src/draw'
@@ -28,7 +28,6 @@ type Draw = {
   blocks?: Block[]
   y?: number
   isFirst?: boolean
-  isLastTry?: boolean
   wrapsAt?: string
   tracks?: typeof NO_TRACKS
   now?: number
@@ -40,7 +39,7 @@ function listOf() {
   let drawnBefore: ReadonlySet<string> = new Set()
   let hasNewSizes = false
   const draw = (d: Draw = {}) => {
-    const { blocks = LINES, y = 0, isFirst = false, isLastTry = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
+    const { blocks = LINES, y = 0, isFirst = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
     const items = blocks.map(block => {
       const draws = drawsOf.get(`${block.id} ${wrapsAt}`) ?? 0
       return {
@@ -52,7 +51,7 @@ function listOf() {
     })
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, wrapsAt } as const
     const rest = tracks ?? moveRows(blocks, NO_TRACKS, NOW, true).tracks
-    const parts = near.partsOf(items, view, rest, now, { isFirst, isLastTry })
+    const parts = near.partsOf(items, view, rest, now, isFirst)
     const ids = parts.flatMap(p => (p.is === 'block' ? [blocks[p.index]?.id ?? ''] : []))
     drawnBefore = new Set([...drawnBefore, ...ids])
     const keys = ids.map(id => `${id} ${wrapsAt}`)
@@ -148,13 +147,6 @@ test('blocks that opened out of sight stay left out as their glide ends', () => 
     if (draw({ blocks: moved.blocks, tracks, now: AT_REST + ms }).ids.includes('b40')) drawnAt.push(ms)
   }
   expect(drawnAt).toEqual([])
-})
-
-test('the last try after stopped draws shows only the blocks in view, though others have yet to be measured', () => {
-  const { draw } = listOf()
-  draw({ isFirst: true })
-  expect(draw().ids.length).toBeGreaterThan(SCREEN / TALL)
-  expect(draw({ isLastTry: true }).ids).toEqual(idsIn(0, SCREEN / TALL))
 })
 
 test('a block that shows is drawn as it leaves with taller ones above it that had only begun to open', () => {

@@ -186,5 +186,6 @@ test('a press drawn applied in one pane shows in no other', async () => {
   const sent = pressing.provider.send(entry, press, { holds: NO_HOLDS, when: [] }, options)
 
   expect(sent.is).toBe('sent')
+  pressing.provider.summarizePressed()
   expect([pressing.asks(), other.asks()]).toEqual([[], ['Ship it?']])
 })

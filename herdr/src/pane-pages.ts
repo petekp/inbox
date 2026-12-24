@@ -179,7 +179,7 @@ export class PanePages {
     if (tab !== 'group') this.heldGroup = null
     this.settle('back', cx)
     if (tab === 'group') return
-    if (page.viewAt(Date.now()) === null) page.ui = { ...page.ui, tab }
+    if (page.view === null) page.ui = { ...page.ui, tab }
     else page.apply([{ type: 'show-tab', tab }], cx)
   }
 

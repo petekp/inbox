@@ -3,7 +3,9 @@ import type { PressKind } from '../../types'
 import { sendingFeedback } from '../../core/view/unshown-press'
 import { rowSignature } from '../src/out'
 import type { Out } from '../src/out'
-import type { PressQueue, PressTarget, QueueIo } from '../src/press-queue'
+import type { PressQueue } from '../src/press-queue'
+import type { PressTarget } from '../src/press-target'
+import type { QueueIo } from '../src/queue-io'
 import { AGENT, NOW, demoScreen } from './fixtures'
 
 export function fakeIo(overrides: Partial<QueueIo> = {}) {
@@ -67,6 +69,7 @@ export function outOn(onRow: string, overrides: Partial<Out> = {}): Out {
     result: null,
     machine: null,
     before: rowSignature(view, onRow),
+    isStarted: true,
     isWritten: true,
     expiresAt: Infinity,
     waitingSince: NOW,

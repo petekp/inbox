@@ -23,6 +23,7 @@ import { writtenFiles } from './gpui-stand-in'
 import { copyPlace, hostTasks, openPanel } from './gpui-stand-in'
 import { HostTasks, NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 import { demoEnvelopeText } from './fixtures'
 import { fakeIo } from './queue-fixtures'
 
@@ -79,7 +80,7 @@ function contextOn(tasks: HostTasks) {
     for (const t of ticks) if (t.ms === ms) t.fn(cx)
   }
 
-  return { cx, failures, tick }
+  return { cx: ownContext(cx as never), failures, tick }
 }
 
 function fillPool(tasks: HostTasks, leave = 0): () => void {
@@ -434,10 +435,10 @@ test('a row press Herdr refuses to send shows why on its row, and the next press
   const dismiss = row().buttons.find(b => b.label === 'Dismiss')
   if (dismiss === undefined) throw new Error('no Dismiss button')
   const free = fillPool(tasks)
-  list.handleButton(dismiss, cx)
+  list.handleButton(dismiss, list.drawn, cx)
   free()
   expect(row().feedback?.text).toStartWith('Not applied: ')
-  list.handleButton(dismiss, cx)
+  list.handleButton(dismiss, list.drawn, cx)
   await settle()
   expect(sent()).toEqual([{ action: 'dismiss', id: 'q1' }])
   expect(row).toThrow(`no row ${rowId}`)
@@ -482,7 +483,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   }
   const open = pr().buttons.find(b => b.does.is === 'press' && b.does.kind === 'local')
   if (open === undefined) throw new Error('no open button')
-  const press = () => list.handleButton(open, cx, { hereIo: () => io })
+  const press = () => list.handleButton(open, list.drawn, cx, { hereIo: () => io })
   press()
   expect(pr().feedback?.text).toStartWith('Opening ')
   await settle()
@@ -511,11 +512,13 @@ test('a fold Herdr refuses to save throws nothing, and is saved on the next try'
     writtenFiles.filter(f => f.text.includes('"collapse"') && f.text.includes(`"row":"${row}"`)).length
   const before = saved(first)
   const free = fillPool(hostTasks())
-  expect(() => panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, cx as never)).not.toThrow()
+  expect(() =>
+    panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, panel.steps.contextOf(cx as never)),
+  ).not.toThrow()
   free()
   await settlePanel()
   expect(saved(first)).toBe(before)
-  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, cx as never)
+  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, panel.steps.contextOf(cx as never))
   await settlePanel()
   expect(saved(first)).toBe(before + 1)
 })

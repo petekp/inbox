@@ -7,6 +7,7 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import type { ReadHooks } from '../src/entry-reads'
+import { FetchedReads } from '../src/fetched'
 import { HerdrProvider } from '../src/herdr-provider'
 import { ownStep } from '../src/own-step'
 import { placesOn } from '../src/place'
@@ -14,7 +15,8 @@ import * as summaries from '../src/provider-summary'
 import * as screen from '../src/screen'
 import { cutOff, RUNNING_CLOCK } from './cut-off'
 import { AGENT } from './fixtures'
-import { openPanel, sessionFiles } from './gpui-stand-in'
+import { hostTasks, openPanel, sessionFiles } from './gpui-stand-in'
+import { hostCall } from './host-tasks'
 
 const NOW = 1_700_000_000_000
 const REFRESH_MS = 3_000
@@ -162,24 +164,13 @@ type Panel = Awaited<ReturnType<typeof openPanel>>
 const refreshOf = (panel: Panel['panel'], cx: Panel['cx']) =>
   panel.scopes.provider.refresh(RUNNING_CLOCK, true, Date.now(), panel.readHooks(cx as never))
 
-test('the open page builds the view of a change again after Herdr cut that off', async () => {
-  const { panel, cx } = await openPanel()
-  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
-  sessionFiles.set(
-    'here /app/inbox/sessions/s1.json',
-    JSON.stringify(herdrEnvelope(source, demoSession(NOW + 1, AGENT))),
-  )
-  const prepares = spyOn(panel.page.viewCache, 'prepare').mockImplementationOnce(() => cutOff())
-  for (const count of [1, 2, 2]) {
-    later(REFRESH_MS)
-    await refreshOf(panel, cx)
-    expect(prepares).toHaveBeenCalledTimes(count)
-  }
-})
-
 test('the open page hears how a press went after Herdr cut it off as it heard', async () => {
-  const { panel, cx } = await openPanel()
-  panel.page.apply([{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never], cx as never)
+  const { panel, cx, paint } = await openPanel()
+  paint()
+  panel.page.apply(
+    [{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never],
+    panel.steps.contextOf(cx as never),
+  )
   await new Promise(resolve => setTimeout(resolve, 20))
   const { queue } = panel.page
   const [out] = queue.outs
@@ -190,37 +181,146 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
     'here /app/inbox/sessions/s1.json',
     JSON.stringify({ ...herdrEnvelope(source, demoSession(NOW, AGENT)), lastPress }),
   )
-  const settled = panel.page.settled.bind(panel.page)
-  spyOn(panel.page, 'settled').mockImplementationOnce(cx => {
-    spyOn(panel.page, 'viewAt').mockImplementationOnce(() => cutOff())
-    settled(cx)
-  })
-  for (const pressesOut of [1, 0]) {
+  spyOn(panel.page, 'settled').mockImplementationOnce(() => cutOff())
+  expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(1)
+  later(REFRESH_MS)
+  await refreshOf(panel, cx)
+  paint()
+  expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(0)
+})
+
+const closedInFile = (id: string) => {
+  const demo = demoSession(NOW, AGENT)
+  const closed = { ...demo, ledger: closeItem(demo.ledger, id, { how: 'claude', outcome: 'handled' }, NOW) }
+  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
+  sessionFiles.set('here /app/inbox/sessions/s1.json', JSON.stringify(herdrEnvelope(source, closed)))
+}
+
+const PAGE_CUTS = {
+  'building its view': { cut: () => CUTS['building its view'](), triedAfter: 2000 },
+  'taking the terminal controls out of its view': {
+    cut: () => CUTS['taking the terminal controls out of its view'](),
+    triedAfter: 2000,
+  },
+  'hearing of it': {
+    cut: (panel: Panel['panel']) => spyOn(panel, 'tookRead').mockImplementation(() => cutOff()),
+    triedAfter: 150,
+  },
+}
+
+for (const [work, { cut, triedAfter }] of Object.entries(PAGE_CUTS))
+  test(`the open page moves on from a row its agent closed, though Herdr first cut it off while ${work}`, async () => {
+    const { panel, cx, paint } = await openPanel()
+    paint()
+    panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], cx as never)
+    paint()
+    closedInFile('d13')
     later(REFRESH_MS)
     await refreshOf(panel, cx)
-    expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(pressesOut)
+    const selected = () => panel.blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? [b.id] : []))
+    const cuts = cut(panel)
+    try {
+      paint()
+      expect(cuts).toHaveBeenCalled()
+      expect(selected()).toEqual(['d13'])
+    } finally {
+      cuts.mockRestore()
+    }
+    later(triedAfter)
+    hostTasks().runWaiting(triedAfter)
+    paint()
+
+    expect(selected()).toHaveLength(1)
+    expect(selected()).not.toContain('d13')
+  })
+
+async function twoReads() {
+  const { panel, cx, paint } = await openPanel()
+  paint()
+  const from = panel.page.readSession
+  closedInFile('d13')
+  later(REFRESH_MS)
+  await refreshOf(panel, cx)
+  paint()
+  const to = panel.page.readSession
+  if (from === null || to === null || from === to) throw new Error('no second read')
+  const fetched = new FetchedReads()
+  const drew = (read: typeof from) => {
+    const work = fetched.drew(read, false, clock)
+    let part = work.next()
+    while (!part.done) part = work.next()
+    return part.value
+  }
+  drew(from)
+  later(16)
+  return { fetched, drew, to, note: () => fetched.note(panel, to, panel.page.ui, clock) }
+}
+
+test('a file that lands with a move is compared with the last one in calls of its own', async () => {
+  const { panel, cx, paint } = await openPanel()
+  paint()
+  later(16)
+  panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd12', by: 'key' }], cx as never)
+  closedInFile('d13')
+  await refreshOf(panel, cx)
+  const { undrawableReadView } = screen
+  const calls: number[] = []
+  const builds = spyOn(screen, 'undrawableReadView').mockImplementation((...args) => {
+    calls.push(hostCall.count)
+    return undrawableReadView(...args)
+  })
+  try {
+    paint()
+    expect(calls.length).toBeGreaterThan(1)
+    expect(new Set(calls).size).toBe(calls.length)
+  } finally {
+    builds.mockRestore()
   }
 })
 
-test('the open page moves on from a row its agent closed, though Herdr first cut it off as it heard', async () => {
-  const { panel, cx, paint } = await openPanel()
-  panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], cx as never)
-  paint()
-  const demo = demoSession(NOW, AGENT)
-  const closed = { ...demo, ledger: closeItem(demo.ledger, 'd13', { how: 'claude', outcome: 'handled' }, NOW) }
-  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
-  sessionFiles.set('here /app/inbox/sessions/s1.json', JSON.stringify(herdrEnvelope(source, closed)))
-  const hearing = spyOn(panel, 'tookRead').mockImplementationOnce(() => cutOff())
-  for (const refreshes of [1, 2]) {
-    later(REFRESH_MS)
-    await refreshOf(panel, cx)
-    expect(hearing).toHaveBeenCalledTimes(refreshes)
+test('comparing a read with the one before it goes on after a stop from the part Herdr stopped', async () => {
+  const { fetched, drew, to, note } = await twoReads()
+  note()
+  expect(fetched.preparePart(clock)).toBe(true)
+  const { undrawableReadView } = screen
+  const builds = spyOn(screen, 'undrawableReadView')
+  try {
+    expect(fetched.preparePart(clock)).toBe(true)
+    builds.mockImplementationOnce(() => cutOff())
+    expect(() => fetched.preparePart(clock)).toThrow('interrupted')
+    builds.mockImplementation(undrawableReadView)
+    while (fetched.preparePart(clock));
+    expect(drew(to).has('d13')).toBe(true)
+    expect(builds).toHaveBeenCalledTimes(2)
+  } finally {
+    builds.mockRestore()
   }
-  paint()
-  const selected = panel.blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? [b.id] : []))
+})
 
-  expect(selected).toHaveLength(1)
-  expect(selected).not.toContain('d13')
+test('a comparison that ends late still tells what the read changed', async () => {
+  const { fetched, drew, to, note } = await twoReads()
+  note()
+  while (fetched.preparePart(clock)) later(300)
+  expect(drew(to).has('d13')).toBe(true)
+})
+
+test('a page waits a second at most for a comparison, though a new read lands before each one ends', async () => {
+  const { fetched, drew, to, note } = await twoReads()
+  const builds = spyOn(screen, 'undrawableReadView')
+  try {
+    for (let ms = 0; ms <= 1_000; ms += 250) {
+      note()
+      expect(fetched.preparePart(clock)).toBe(true)
+      later(250)
+    }
+    note()
+    const before = builds.mock.calls.length
+    expect(fetched.preparePart(clock)).toBe(false)
+    expect(drew(to).size).toBe(0)
+    expect(builds).toHaveBeenCalledTimes(before)
+  } finally {
+    builds.mockRestore()
+  }
 })
 
 const READ_CUTS = ['parsing its file', 'building its view', 'taking the terminal controls out of its view'] as const

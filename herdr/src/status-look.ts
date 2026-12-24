@@ -15,7 +15,7 @@ import { padOf, spacesOf } from './paint-gaps'
 import { LINE_HEIGHT } from './paint-theme'
 import { newPressId, pressPath } from './press-file'
 import { addressOn, machineOf } from './machine'
-import type { QueueIo } from './press-queue'
+import type { QueueIo } from './queue-io'
 import type { Place } from './place'
 
 /** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */

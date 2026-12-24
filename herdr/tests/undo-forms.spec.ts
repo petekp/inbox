@@ -186,7 +186,7 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
 test('a row Undo turns back while its lines fade out eases the trunk beside its title back with those lines', async () => {
   const { allOf, columnOf } = await import('./gpui-stand-in')
   const { paintOf } = await import('./frame-paint')
-  const { moveRows } = await import('../src/motion')
+  const { moveRows } = await import('./move-rows')
   const { NO_TRACKS } = await import('../src/tracks')
   const { Heights } = await import('../src/heights')
   const { HeldFades } = await import('../src/held-fades')
@@ -211,6 +211,7 @@ test('a row Undo turns back while its lines fade out eases the trunk beside its 
   let tracks = NO_TRACKS
   const drawn: { at: number; trunk: unknown; form: unknown }[] = []
   const draw = ([at, blocks, isInput]: [number, Block[], boolean]) => {
+    fades.begin()
     const moved = moveRows(blocks, tracks, start + at, tracks === NO_TRACKS, isInput, heights)
     tracks = moved.tracks
     const paint = paintOf(moved.motion, heights, () => false, start + at, new Map(), undefined, fades, new BoxAims())

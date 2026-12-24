@@ -72,9 +72,13 @@ export class BoxAims {
     return a !== undefined && a.drawnIn === this.draw ? a.from : undefined
   }
 
+  /** Starts a draw. */
+  begin(): void {
+    this.draw += 1
+  }
+
   /** Ends a draw, and forgets each box it did not aim, which a later draw starts anew. */
   drew(): void {
     for (const [id, a] of this.aims) if (a.drawnIn !== this.draw) this.aims.delete(id)
-    this.draw += 1
   }
 }

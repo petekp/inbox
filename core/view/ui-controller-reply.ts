@@ -194,10 +194,11 @@ export function pressSettled(
     next = isRowListed
       ? { ...next, notes: { ...next.notes, [row]: { note: 'stale', at: now } } }
       : { ...next, notice: { text: noteText(), at: now, isError: false } }
-  if (outcome.error !== null && !isNotSentShown(view, row))
+  const errorShown = outcome.isMadeAgain || isNotSentShown(view, row) ? null : outcome.error
+  if (errorShown !== null)
     next = isRowListed
-      ? { ...next, errors: { ...next.errors, [row]: { text: outcome.error, at: now } } }
-      : { ...next, notice: { text: outcome.error, at: now, isError: true } }
+      ? { ...next, errors: { ...next.errors, [row]: { text: errorShown, at: now } } }
+      : { ...next, notice: { text: errorShown, at: now, isError: true } }
   const isConfirmed = isPressConfirmed(outcome)
   const sent = next.sentReplies[row]
   if (sent?.pressId === pressId) {
@@ -211,7 +212,8 @@ export function pressSettled(
   next = restored.ui
   if (outcome.isDemoSent)
     next = { ...next, demoReplies: [...next.demoReplies, { pressId, dueAt: now + DEMO_REPLY_MS }] }
-  const isReplyBack = out.isReply && (outcome.error !== null || outcome.note === 'stale')
+  const isReplyRefused = out.isReply && (outcome.error !== null || outcome.note === 'stale')
+  const isReplyBack = isReplyRefused && !outcome.isMadeAgain
   if (!(isReplyBack || outcome.isRowFailed) || !hasNotMoved(next, out)) return withCommands(next, ...restored.commands)
   const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex(r => r.id === row) : -1
   const back = isRowTab(out.tab) ? withCursor(next, out.tab, { id: row, index, guard: null }) : next

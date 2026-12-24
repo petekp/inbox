@@ -65,6 +65,23 @@ async function opened() {
   return panel
 }
 
+test('a press on a row the agent closed since the last draw moves on as any press does, and the next key presses no row it has not drawn', async () => {
+  const selectedAfter = async (isClosed: boolean) => {
+    const panel = await opened()
+    const root = panel.paint()
+    if (isClosed) await panel.publish(closedByAgent(demo(), 'd11', clock))
+    panel.press('b', root)
+    panel.press('b', root)
+    expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d11'])
+    panel.paint()
+
+    return selectedIn(panel.panel.blocks)
+  }
+
+  expect(await selectedAfter(true)).toBe('d12')
+  expect(await selectedAfter(false)).toBe('d12')
+})
+
 test('rows that arrive while the shown tab is empty move the look to their tab, once the list is quiet', async () => {
   const run = async (isPointing: boolean) => {
     const panel = await opened()
@@ -250,7 +267,7 @@ for (const change of ['unchanged', 'changed']) {
     const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
     if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
     const reads = spyOn(place, 'read')
-    panel.panel.pages.open('herdr:local:s1', panel.cx as never)
+    panel.panel.pages.open('herdr:local:s1', panel.panel.steps.contextOf(panel.cx as never))
     panel.paint()
     await panel.settle()
     expect(reads).toHaveBeenCalledTimes(1)

@@ -155,6 +155,14 @@ export function pressSending(
 export const isLookMove = (e: UiEvent): boolean =>
   PERSON_EVENTS.has(e.type) && e.type !== 'list-input' && e.type !== 'edit-draft'
 
+/** Whether `e` only presses a button, which leaves the selection, the folds and the page as they are. */
+export const isPressOnly = (e: UiEvent): boolean => e.type === 'press' || e.type === 'undo-key'
+
+const PICKS: ReadonlySet<UiEvent['type']> = new Set(['show-tab', 'show-row', 'select', 'title-press', 'open-field'])
+
+/** Whether `e` picks the tab or the row the person goes to, whatever was selected before. */
+export const isPick = (e: UiEvent): boolean => PICKS.has(e.type)
+
 /** The placeholder of each field the drawn buttons open, by row. */
 export const fieldHints = (blocks: readonly Block[]): Record<string, string> =>
   Object.fromEntries(buttonsIn(blocks).flatMap(b => (b.does.is === 'type' ? [[b.does.rowId, b.does.hint]] : [])))

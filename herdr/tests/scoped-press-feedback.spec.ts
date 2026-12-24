@@ -108,6 +108,7 @@ test('an answer pressed in Group leaves its row at the press, and the row return
     { action: 'answer', id: question.id, option },
     { preconditions: [], label: option, uiPressId: 1, now: start, onSent: () => drawsAsked++ },
   )
+  provider.summarizePressed()
   expect(asks()).not.toContain(question.id)
   expect(drawsAsked).toBe(1)
   await pressed
