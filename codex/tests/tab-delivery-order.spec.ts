@@ -109,6 +109,21 @@ test('out-of-order read still drains pendingMessages for the same conversation a
     await tick()
 
     assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
+
+    const switchMsg = posted.find(m => m.method === 'ui/message')
+    void ui.read()
+    await tick()
+    answer(reads().at(-1), { structuredContent: makeView([], 'conv-2') })
+    await tick()
+    answer(switchMsg, {})
+    await tick()
+    void ui.read()
+    await tick()
+    answer(reads().at(-1), { structuredContent: makeView([], 'conv-2') })
+    await tick()
+
+    const reports = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')
+    assert.deepEqual(reports, [])
   } finally {
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete (globalThis as Record<string, unknown>)[k]
