@@ -271,8 +271,9 @@ export class PressQueue {
    */
   private end(out: Out, line: RowLine, isMadeAgain = false): boolean {
     if (!this.outs.includes(out)) return false
+    const newer = this.outs.slice(this.outs.indexOf(out) + 1)
     this.keep(this.outs.filter(o => o !== out))
-    if (!this.outs.some(o => o.rowId === out.rowId)) this.rowLines.set(out.rowId, line)
+    if (!newer.some(o => o.rowId === out.rowId)) this.rowLines.set(out.rowId, line)
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text

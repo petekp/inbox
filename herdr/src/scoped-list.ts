@@ -210,9 +210,13 @@ export class ScopedList {
       if (end !== 'went-out') queue?.forget('scoped', uiPressId)
       if (end !== 'not-sent') return this.sentReplies.stopWaiting(uiPressId)
       const { text, unsent } = neverStartedLine(press)
+      const laterError = this.pressErrors.get(errorKey)
       refusedLater(text)
-      const isOnRow = unsent !== undefined && queue !== undefined
-      if (isOnRow) this.pressErrors.delete(errorKey)
+      const isInQueueLine = unsent !== undefined && queue !== undefined
+      if (isInQueueLine) {
+        if (laterError === undefined) this.pressErrors.delete(errorKey)
+        else this.pressErrors.set(errorKey, laterError)
+      }
       later.notify()
     }
     const start = new PressStart({ queue, sender: 'scoped', uiPressId, press }, cx, checked)

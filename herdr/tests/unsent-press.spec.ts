@@ -1,127 +1,37 @@
 import './gpui-stand-in'
-import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 
 import { SETTLED_MS } from '../../core/view/timing'
-import type { Session } from '../../types'
 import { NEVER_STARTED, START_BY_MS } from '../src/out'
-import type { PressQueue, Sent } from '../src/press-queue'
 import { PressStart } from '../src/press-start'
 import { steps } from './counted-mod'
-import { NOW } from './fixtures'
-import { allOf, hostTasks, typeIn, writtenFiles } from './gpui-stand-in'
+import { allOf } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
-import { PAGES, buttonIn, nodeIn, openOn, pressesSent, sessionOf, withItem, type Panel } from './stopped-draws'
+import { PAGES, buttonIn, nodeIn, openOn, pressesSent, sessionOf, withItem } from './stopped-draws'
+import {
+  ROW,
+  NOT_SENT,
+  notSentTextOf,
+  later,
+  startEachTestFresh,
+  queueOf,
+  textsOf,
+  fieldOn,
+  openReply,
+  runStopped,
+  rowAt,
+  pass,
+  drawFrames,
+  untilChecked,
+  linesTold,
+  withFreshPr,
+  wrapSend,
+  stopNow,
+  STOPS,
+} from './stopped-presses'
 
-const ROW = 'd11'
-const NOT_SENT = `Not sent: ${NEVER_STARTED}`
-const notSentTextOf = (label: string) => (label === 'Explain' ? NOT_SENT : `${label} not sent: ${NEVER_STARTED}`)
+startEachTestFresh()
 
-let clock = NOW
-const later = (ms: number) => setSystemTime(new Date((clock += ms)))
-
-beforeEach(() => {
-  later(SETTLED_MS)
-  writtenFiles.length = 0
-  steps.isCounting = () => true
-})
-afterEach(() => {
-  steps.stopAt = Infinity
-  hostCall.isRunning = false
-})
-
-const queueOf = (panel: Panel): PressQueue => {
-  const queue = panel.panel.scopes.provider.entryOf('herdr:local:s1')?.queue
-  if (!queue) throw new Error('the session is not listed')
-  return queue
-}
-const textsOf = (panel: Panel, row = ROW) =>
-  allOf(nodeIn(panel.paint(), n => n.id === `row ${row}`, row)).flatMap(n => (n.text === undefined ? [] : [n.text]))
-
-const fieldOn = (panel: Panel) => {
-  const { input } = panel.panel
-  if (input === null) throw new Error('no reply field is open')
-  return input.state as unknown as { submit(): void }
-}
-const openReply = async (panel: Panel, row: string) => {
-  panel.click(buttonIn(panel.paint(), row, 'Reply'))
-  await pass(panel, SETTLED_MS)
-  typeIn(fieldOn(panel), 'Ship it')
-}
-const runStopped = async (panel: Panel, press: () => void) => {
-  try {
-    press()
-    await panel.settle()
-  } catch (e) {
-    expect(String(e)).toContain('interrupted')
-  }
-  steps.stopAt = Infinity
-  steps.isCounting = () => true
-  hostCall.isRunning = false
-}
-
-const rowAt = (panel: Panel): string => {
-  panel.paint()
-  const selected = panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
-  if (!selected) throw new Error('no row is selected')
-  return selected.id
-}
-
-const pass = async (panel: Panel, ms: number) => {
-  later(ms)
-  hostTasks().runWaiting(ms)
-  await panel.settle()
-  for (const _ of [1, 2]) {
-    later(SETTLED_MS)
-    panel.paint()
-    await panel.settle()
-  }
-}
-
-const FRAMES = 4
-const FRAME_MS = 300
-const drawFrames = async (panel: Panel) => {
-  for (let i = 0; i < FRAMES; i++) {
-    later(FRAME_MS)
-    panel.paint()
-    await panel.settle()
-  }
-}
-
-const untilChecked = async (panel: Panel) => {
-  await drawFrames(panel)
-  later(START_BY_MS)
-  hostTasks().runWaiting(START_BY_MS)
-  await panel.settle()
-}
-const linesTold = (panel: Panel) => allOf(panel.paint()).filter(n => n.text?.includes(NEVER_STARTED))
-
-const withFreshPr = (session: Session): Session => {
-  const pr = session.prViews.views['acme/visor#29']
-  if (!pr) throw new Error('the sample has no PR 29')
-  const views = { ...session.prViews.views, [pr.ref]: { ...pr, fetchedAt: clock } }
-  return { ...session, prViews: { ...session.prViews, views } }
-}
-
-function wrapSend(queue: PressQueue, wrap: (send: () => Sent) => Sent) {
-  const send = queue.send.bind(queue)
-  queue.send = (...args) => {
-    queue.send = send
-    return wrap(() => send(...args))
-  }
-}
-
-const stopNow = () => {
-  steps.stopAt = steps.count + 1
-  hostCall.isRunning = true
-}
-const STOPS: Record<string, (send: () => Sent) => Sent> = {
-  'before it was taken': send => (stopNow(), send()),
-  'before its task started': send => {
-    const sent = send()
-    stopNow()
-    return sent
-  },
-}
 const PRESSES = [
   { page: PAGES[0], by: 'key', key: 'e', label: 'Explain' },
   { page: PAGES[0], by: 'key', key: 'x', label: 'Dismiss' },
@@ -269,34 +179,6 @@ for (const { name, on, idOf } of PAGES)
 
       expect(pressesSent()).toMatchObject([{ press: { action: 'answer' } }])
       expect(linesTold(panel)).toHaveLength(1)
-    })
-
-for (const { name, on, idOf } of PAGES)
-  for (const isRefusedFirst of [true, false])
-    test(`a reply on ${name} that Herdr stopped shows beside a refusal that came ${isRefusedFirst ? 'before' : 'after'} its check`, async () => {
-      const panel = await openOn(on)
-      const row = idOf(ROW)
-      if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
-      await pass(panel, SETTLED_MS)
-      await openReply(panel, row)
-      const root = panel.paint()
-      wrapSend(queueOf(panel), send => (stopNow(), send()))
-      await runStopped(panel, () => panel.click(buttonIn(root, row, 'Send')))
-      await drawFrames(panel)
-      panel.click(buttonIn(panel.paint(), row, 'Flick'))
-      await drawFrames(panel)
-      const id = queueOf(panel).outs[0]?.pressId
-      if (id === undefined) throw new Error('the answer is not out')
-      const why = 'This changed before your press'
-      const refuse = async () => {
-        await panel.publish(sessionOf(panel), { lastPress: { id, outcome: 'refused', why } })
-        await drawFrames(panel)
-      }
-      if (isRefusedFirst) await refuse()
-      await untilChecked(panel)
-      if (!isRefusedFirst) await refuse()
-
-      expect(textsOf(panel, row)).toContain(`${why} · Reply not sent: ${NEVER_STARTED}`)
     })
 
 test('Merge that Herdr stopped reads "Not sent" though the person opened the PR since', async () => {

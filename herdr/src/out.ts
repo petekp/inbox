@@ -81,7 +81,7 @@ export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; unse
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)
 
 /** Whether no other press on its row can stand in for `p`: none sends the words of a reply, or merges a PR. */
-export const needsSamePress = (p: RowPress | PrPress): boolean => p.action === 'type' || p.action === 'pr-merge'
+const needsSamePress = (p: RowPress | PrPress): boolean => p.action === 'type' || p.action === 'pr-merge'
 
 /** Names the presses that make press `p` again: those on its row, or as `needsSamePress` says only the same. */
 export const againKeyOf = (p: RowPress | PrPress): string =>
