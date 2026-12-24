@@ -1,5 +1,5 @@
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
-import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { CardFolds, ShownOrder } from '../../core/view/scoped-cards'
 import type { ShownTab } from '../../core/view/tabs'
 import { pressRowId } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -13,7 +13,7 @@ import { notAppliedText } from './out'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import type { RowInputs, RowSession } from './row-inputs'
+import { withSessionsOf, type RowInputs, type RowSession } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
@@ -26,7 +26,8 @@ export type ListHost = {
   /** Reads every session once a press went out, and settles every list's sent replies. */
   readAfterPress(cx: ScopeContext): Promise<void>
   onField(isMove: boolean): void
-  onMoved(): void
+  /** Runs as the person acts on the list. A press leaves its selection and folds as they are. */
+  onMoved(isPress: boolean): void
   /** Tells the look why a press on row `blockId` was not applied. */
   onRefused(blockId: string, reason: string): void
 }
@@ -51,16 +52,22 @@ export class ScopedList {
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
   private readonly resumeAll = new ResumeAll()
-  private drawn: DrawnRows = NO_ROWS
-  /** The rows built last, or null once the pane went to another page. */
-  private built: RowsDraw | null = null
+  drawn: DrawnRows = NO_ROWS
+  /** The rows last worked out, even when Herdr cut off the rest of that step, or null once the pane went to another page. */
+  private lastRows: RowsDraw | null = null
+  /** The selection, field and card folds the last rows were worked out with. A move since then keeps its own. */
+  private workedOutWith: { selectedKey: string | null; typing: string | null; cardFolds: CardFolds } = {
+    selectedKey: null,
+    typing: null,
+    cardFolds: new Map(),
+  }
   private moves = 0
 
   constructor(private readonly host: ListHost) {}
 
   /** Closes the open field as the pane goes to another page. Its draft stays. */
   leave(): void {
-    this.built = null
+    this.lastRows = null
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -79,13 +86,13 @@ export class ScopedList {
    * the person comes to the list with it, unless a reply they were typing is open there.
    */
   rest(): void {
-    this.built = null
+    this.lastRows = null
     if (this.typing === null) this.isOpening = true
   }
 
-  private moved(): void {
+  private moved(isPress = false): void {
     this.moves += 1
-    this.host.onMoved()
+    this.host.onMoved(isPress)
   }
 
   private clearTyping(): void {
@@ -122,10 +129,11 @@ export class ScopedList {
     cx.notify()
   }
 
-  sendDraft(blockId: string, cx: ScopeContext): void {
+  /** Sends the draft of row `blockId`, as `rows` showed the row. */
+  sendDraft(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
-    const target = this.drawn.replyTargets.get(blockId)
+    const target = rows.replyTargets.get(blockId)
     if (!target) {
       this.refused(blockId, 'This item is no longer open.')
       this.clearTyping()
@@ -135,7 +143,7 @@ export class ScopedList {
     const { provider } = this.host
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
-    const isStarted = this.startPress(blockId, cx, async runCx => {
+    const send = async (runCx: ScopeContext) => {
       const outcome = await provider.apply(
         target.sessionKey,
         { action: 'type', id: target.rowId, text: trimmed },
@@ -153,11 +161,16 @@ export class ScopedList {
       if (outcome.is === 'unknown') this.refused(blockId, outcome.reason)
       if (this.settleReplies()) runCx.notify()
       await this.host.readAfterPress(runCx)
+    }
+    const isStarted = this.startPress(blockId, cx, send, reason => {
+      this.sentReplies.sendEnded(uiPressId, reason)
+      this.host.onRefused(blockId, reason)
+      this.settleReplies()
     })
     if (!isStarted) return
     this.typing = null
     this.typingHint = null
-    this.moved()
+    this.moved(true)
     const { sessionKey, rowId } = target
     const view = provider.entryOf(sessionKey)?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
@@ -172,19 +185,30 @@ export class ScopedList {
 
   /**
    * Starts the task that sends a press, with the row's last error cleared. When Herdr refuses to start it, the press
-   * ends at once as not applied, with the reason on the row under `errorKey`, and the caller keeps what it shows.
+   * ends at once as not applied, with the reason on the row under `errorKey`, and the caller keeps what it shows. Herdr
+   * can refuse a click's task just after the click, and then `refusedLater` takes back what the caller showed.
    */
-  private startPress(errorKey: string, cx: ScopeContext, body: (cx: ScopeContext) => Promise<void>): boolean {
+  private startPress(
+    errorKey: string,
+    cx: ScopeContext,
+    body: (cx: ScopeContext) => Promise<void>,
+    refusedLater = (reason: string) => {
+      this.localResults.delete(errorKey)
+      this.refused(errorKey, reason)
+    },
+  ): boolean {
     this.pressErrors.delete(errorKey)
     this.localResults.delete(errorKey)
-    try {
-      cx.spawn(body)
-      return true
-    } catch (e) {
-      this.refused(errorKey, notAppliedText(String(e)).text)
-      cx.notify()
-      return false
-    }
+    let isStarted = true
+    cx.startTask(body, (why, later) => {
+      const reason = notAppliedText(why).text
+      if (later) refusedLater(reason)
+      else this.refused(errorKey, reason)
+      isStarted = false
+      ;(later ?? cx).notify()
+    })
+
+    return isStarted
   }
 
   private isFoldOpen(id: string): boolean {
@@ -193,33 +217,34 @@ export class ScopedList {
     return card === null ? this.expandedFolds.has(id) : this.cardFolds.get(card) === true
   }
 
-  private setFold(id: string, isOpen: boolean): void {
+  /** Folds or opens fold `id` of `rows`. */
+  private setFold(id: string, isOpen: boolean, rows: DrawnRows): void {
     const card = cardKeyOf(id)
     if (card !== null) {
-      const isTypingInCard = this.typing !== null && this.drawn.cardKeys.get(this.typing) === card
+      const isTypingInCard = this.typing !== null && rows.cardKeys.get(this.typing) === card
       if (isTypingInCard && !isOpen) this.clearTyping()
       this.cardFolds.set(card, isOpen)
     } else if (isOpen) this.expandedFolds.add(id)
     else this.expandedFolds.delete(id)
   }
 
-  private toggleFold(id: string, cx: ScopeContext): void {
-    this.setFold(id, !this.isFoldOpen(id))
+  private toggleFold(id: string, cx: ScopeContext, rows = this.drawn): void {
+    this.setFold(id, !this.isFoldOpen(id), rows)
     this.moved()
     cx.notify()
   }
 
-  toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null): void {
-    const { foldIds } = this.drawn
+  toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null, rows = this.drawn): void {
+    const { foldIds } = rows
     const isOpen = scopedFoldAllOpens(foldIds, id => this.isFoldOpen(id), isOpening)
-    for (const id of foldIds) this.setFold(id, isOpen)
+    for (const id of foldIds) this.setFold(id, isOpen, rows)
     this.moved()
     cx.notify()
   }
 
-  toggleCollapse(blockId: string, cx: ScopeContext): void {
+  toggleCollapse(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     if (isScopedFold(blockId)) {
-      this.toggleFold(blockId, cx)
+      this.toggleFold(blockId, cx, rows)
       return
     }
     this.clearTyping()
@@ -244,10 +269,10 @@ export class ScopedList {
   }
 
   /** Moves the cursor to the next of the shown rows `ids`, also from a row that a folded card hides. */
-  stepRow(ids: readonly string[], by: 1 | -1, cx: ScopeContext): void {
+  stepRow(ids: readonly string[], by: 1 | -1, cx: ScopeContext, rows = this.drawn): void {
     if (ids.length === 0) return
     this.clearTyping()
-    const { everyRowId } = this.drawn
+    const { everyRowId } = rows
     const place = this.selectedKey === null ? -1 : everyRowId.indexOf(this.selectedKey)
     const ahead = by === 1 ? everyRowId.slice(place + 1) : everyRowId.slice(0, Math.max(place, 0)).reverse()
     this.selectedKey = ahead.find(id => ids.includes(id)) ?? ids.at(by === 1 ? 0 : -1) ?? null
@@ -255,26 +280,28 @@ export class ScopedList {
     cx.notify()
   }
 
-  /** Runs what a key does in a list. The other events have no meaning here. */
-  apply(event: UiEvent, cx: ScopeContext): void {
+  /** Runs what a key does on `rows`. The other events have no meaning here. */
+  apply(event: UiEvent, cx: ScopeContext, rows = this.drawn): void {
     if (event.type === 'close-field') this.closeField(event.isDiscard, cx)
-    else if (event.type === 'step') this.stepRow(event.ids, event.by, cx)
-    else if (event.type === 'collapse') this.toggleCollapse(event.id, cx)
-    else if (event.type === 'fold-all') this.toggleAllFolds(cx, event.isOpening)
+    else if (event.type === 'step') this.stepRow(event.ids, event.by, cx, rows)
+    else if (event.type === 'collapse') this.toggleCollapse(event.id, cx, rows)
+    else if (event.type === 'fold-all') this.toggleAllFolds(cx, event.isOpening, rows)
   }
 
-  handleButton(button: Button, cx: ScopeContext, hostActions?: HostActions): void {
+  /** Runs what `button` does, as `rows` showed it. By now other rows can have its id. */
+  handleButton(button: Button, rows: DrawnRows, cx: ScopeContext, hostActions?: HostActions): void {
     const { does } = button
     if (does.is === 'view' && 'toggleFold' in does.change) {
       const id = does.change.toggleFold
-      if (hostActions?.isAll) this.toggleAllFolds(cx, !this.isFoldOpen(id))
-      else this.toggleFold(id, cx)
+      if (hostActions?.isAll) this.toggleAllFolds(cx, !this.isFoldOpen(id), rows)
+      else this.toggleFold(id, cx, rows)
       return
     }
     if (button.id === RESUME_ALL_ID) {
-      this.moved()
+      this.moved(true)
       const { provider, presses } = this.host
       this.resumeAll.send(
+        rows.resume.offered,
         provider,
         this.pressErrors,
         () => presses.nextId++,
@@ -284,15 +311,15 @@ export class ScopedList {
       return
     }
     if (does.is === 'type') return this.openField(does.rowId, does.hint, cx)
-    if (does.is === 'send') return this.sendDraft(does.rowId, cx)
+    if (does.is === 'send') return this.sendDraft(does.rowId, cx, rows)
     if (does.is === 'leave') return this.closeField(does.isDiscard, cx)
-    const target = this.drawn.actions.get(button.id)
+    const target = rows.actions.get(button.id)
     if (target) this.pressTarget(target, cx, hostActions)
   }
 
   private pressTarget(target: ScopedActionTarget, cx: ScopeContext, hostActions?: HostActions): void {
     const { provider, presses } = this.host
-    this.moved()
+    this.moved(true)
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal)
       cx.notify()
@@ -303,9 +330,13 @@ export class ScopedList {
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`
     if (target.opens) {
       const entry = provider.entryOf(target.sessionKey)
-      const io = hostActions?.hereIo?.(entry?.readable?.projectFolder ?? null, entry?.machine ?? null)
-      if (io && openHere(this.localResults, errorKey, target.opens, io, body => this.startPress(errorKey, cx, body)))
-        cx.notify()
+      const { opens } = target
+      const hereIo = hostActions?.hereIo
+      if (!hereIo) return
+      const ioOf = (runCx: ScopeContext) =>
+        hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx)
+      const start = (body: (runCx: ScopeContext) => Promise<void>) => this.startPress(errorKey, cx, body)
+      if (openHere(this.localResults, errorKey, opens, ioOf, start)) cx.notify()
       return
     }
     const uiPressId = presses.nextId++
@@ -394,26 +425,36 @@ export class ScopedList {
   }
 
   /**
-   * The rows of the list, built again only when what they are built from changed. The look calls this where a read or a
-   * move changes it, so the draw after it builds none, and a draw Herdr stops leaves the rows for the next one.
+   * Works out the list's rows, with `isAfterCut` from the sessions the last try had. Presses act on them once `drew` says
+   * they are in place.
    */
-  rows(sessions: Sessions, scope: Scope, tab: ShownTab, now: number): RowsDraw {
+  draw(sessions: Sessions, scope: Scope, tab: ShownTab, now: number, isAfterCut: boolean): RowsDraw {
     this.dropStrayDrafts()
-    this.built = rowsFor(this.built, this.inputsFor(sessions, scope, tab), now)
+    const inputs = this.inputsFor(sessions, scope, tab)
+    const last = this.lastRows?.read.inputs
+    this.workedOutWith = {
+      selectedKey: this.selectedKey,
+      typing: this.typing,
+      cardFolds: new Map(this.cardFolds),
+    }
+    this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
 
-    return this.built
+    return this.lastRows
   }
 
   /** Keeps what a finished draw showed. */
   drew(rows: RowsDraw): void {
     const { drawn } = rows
+    const { selectedKey, typing, cardFolds } = this.workedOutWith
     this.drawn = drawn
-    this.selectedKey = drawn.selectedKey
-    this.typing = drawn.typing
-    if (drawn.typing === null) this.typingHint = null
-    for (const [key, isOpen] of drawn.cardFolds) this.cardFolds.set(key, isOpen)
+    if (this.selectedKey === selectedKey) this.selectedKey = drawn.selectedKey
+    if (this.typing === typing) this.typing = drawn.typing
+    if (this.typing === null) this.typingHint = null
+    for (const [key, isOpen] of drawn.cardFolds) {
+      if (this.cardFolds.get(key) === cardFolds.get(key)) this.cardFolds.set(key, isOpen)
+    }
     this.shownOrder = drawn.shownOrder
-    this.isOpening = false
+    if (rows === this.lastRows) this.isOpening = false
     this.resumeAll.drew(drawn.resume)
   }
 }

@@ -132,5 +132,18 @@ const INPUTS: Rules<RowInputs> = {
   lastRowIds: { isSame: () => true },
 }
 
+const heldQueue = mapOf<RowSession>({ isSame: (was, now) => SESSION.queue.isSame(was.queue, now.queue) })
+
+/**
+ * `now` with the sessions `was` had, for a try after one Herdr cut off, so files that keep changing cannot make each try
+ * start over. A press or an answer since then changes a queue, and takes the sessions as they are now.
+ */
+export function withSessionsOf(was: RowInputs, now: RowInputs): RowInputs {
+  if (!INPUTS.scope.isSame(was.scope, now.scope) || !heldQueue.isSame(was.sessions, now.sessions)) return now
+  const { listed, tree, sessions } = was
+
+  return { ...now, listed, tree, sessions }
+}
+
 /** The rules every input is kept and compared by. An input or a session field with no rule fails the type check. */
 export const ROW_INPUTS = fieldsOf(INPUTS)

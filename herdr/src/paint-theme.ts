@@ -40,6 +40,7 @@ import type { TextareaState } from 'gpui-base'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
+import type { Sizes } from './heights'
 import type { ListItem, ListPart } from './near-view'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
@@ -193,6 +194,17 @@ export function flatten(c: Color, under: Color): Color {
  * darker or brighter point, as two translucent strokes would.
  */
 export function mixInto(c: Color, under: Color, share: number): Color {
+  const name = `${c} ${under} ${share}`
+  const mixed = MIXED.get(name) ?? mix(c, under, share)
+  MIXED.set(name, mixed)
+
+  return mixed
+}
+
+/** The colors mixed so far. The theme's colors and the look's fixed shares decide them, so there are few. */
+const MIXED = new Map<string, Color>()
+
+function mix(c: Color, under: Color, share: number): Color {
   const channel = (at: number) =>
     Math.round(parseInt(c.slice(at, at + 2), 16) * share + parseInt(under.slice(at, at + 2), 16) * (1 - share))
 
@@ -324,12 +336,12 @@ export type Paint = {
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the
    * draw before this one took heights at once as its page formed.
    */
-  heights: {
-    get: (key: string) => number | undefined
-    widthOf: (key: string) => number | undefined
+  heights: Sizes & {
     wasForming: boolean
     /** Whether the last finished draw brought no new size of a block, by id. */
     isSettled: (id: string) => boolean
+    /** Notes the ids of the blocks this draw leaves out of the list. */
+    leaveOut: (ids: readonly string[]) => void
   }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
@@ -417,7 +429,7 @@ export const paneFit = (
 /** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
 export const onSize =
   <V, K extends keyof V>(view: V, key: K, read: (size: { width: number; height: number }) => V[K]) =>
-  (size: { width: number; height: number }, cx: Context) => {
+  (size: { width: number; height: number }, cx: { notify(): void }) => {
     const value = read(size)
     if (value === view[key]) return
     view[key] = value

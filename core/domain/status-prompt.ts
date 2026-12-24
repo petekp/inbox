@@ -8,8 +8,8 @@ import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules, pendingChangeRule } from
 import type { GoalPartId } from './status-prompt-goal'
 import { clipMiddle, numberBlocks } from './text'
 import { LINK_RULES } from './status-link-rules'
-import { prsText } from './status-prs'
-import type { StatusPr } from './status-prs'
+import { endedPrsText, prsText } from './status-prs'
+import type { EndedPr, StatusPr } from './status-prs'
 import {
   HEAD_FOCUS_RULES,
   HELD_RESULT_RULE,
@@ -50,6 +50,7 @@ Input:
 - <running>: work apart from the turn, such as a subagent, a background task, a workflow or a delegate session, that runs, or that finished since you last read the list, one per line: id | kind | name | the subject it belongs to, or - when it has none yet | running, blocked at a question or an approval, or finished
 - <asks>: the open questions and tasks the inbox shows the person, one per line: id | the ask | the subjects it holds up, or - when it has none yet | why the agent asked it, when it said
 - <prs>: the session's open PRs, one per line: ref | title | the subjects and milestones that wait on it, or - when none does yet
+- <ended-prs>: the PRs linked to open work that merged, or closed without merging, since you last read the list, one per line: ref | title | merged or closed | the subjects and milestones linked to it
 - <idle>: the subjects working or waiting on something that have not changed for a day or more and that no item in <asks> or <running> holds up, one per line: id | status | name | how long since it changed
 - <tasks>: the agent's own task list, when it keeps one. It is evidence, not the list: write each subject at the level of the feature. A pending task for another part of the product, one the person would name on its own, is a queued subject. A completed task's work is done, even while a later task, such as running its tests, is still pending.
 ${GOAL_INPUT}
@@ -90,6 +91,7 @@ Rules:
 - When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
 - Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise. When <reply> or an ask's reason reports something that happened to a subject's work since its text was written, such as a build that broke, where it stands changed: write SET, even when you also LINK an ask to it. Write the news, never the ask. An explanation or a detail is not news.
 - Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${heldResult}
+- Answer for each subject in <ended-prs> with one line, and for each milestone in it that no open subject serves. Write DONE for one of these when the PR that merged was the last of its work. Write SET with what is left when more of its work is still to come, such as another PR. When the PR closed without merging, write SET with where the work goes now, or DROP with why when it was left behind. An ended PR alone is no reason to close a subject it is not linked to.
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
@@ -115,12 +117,14 @@ export function hostStatusSystem(names: Host): string {
 
 /**
  * What the Status call reads besides the exchange: the Status before it, the open asks, the session's open PRs, the
- * agent's task list, and the time the running children are read at. A record an earlier build saved has no `prs`.
+ * linked PRs that ended, the agent's task list, and the time the running children are read at. A record an earlier build
+ * saved has no `prs` or no `endedPrs`.
  */
 export type StatusCallInput = {
   last: SessionStatus | null
   asks: readonly Item[]
   prs?: readonly StatusPr[]
+  endedPrs?: readonly EndedPr[]
   tasks: HostTask[]
   now: number
 }
@@ -131,11 +135,12 @@ function headText(o: SessionStatus | null): string {
   return `${o.head.title} | ${o.head.description || '(no description yet)'}`
 }
 
-function statusBlocks({ last, asks, prs = [], tasks, now }: StatusCallInput): string[] {
+function statusBlocks({ last, asks, prs = [], endedPrs = [], tasks, now }: StatusCallInput): string[] {
   const { open, finished } = subjectsText(last, now)
   const running = runningText(last, now)
   const held = asksText(last, asks)
   const waitedOn = prsText(last, prs)
+  const ended = endedPrsText(last, endedPrs)
   const list = tasksText(tasks)
   const idle = idleText(last, asks, now)
 
@@ -147,6 +152,7 @@ function statusBlocks({ last, asks, prs = [], tasks, now }: StatusCallInput): st
     ...(running === '' ? [] : [`<running>${NL}${running}${NL}</running>`]),
     ...(held === '' ? [] : [`<asks>${NL}${held}${NL}</asks>`]),
     ...(waitedOn === '' ? [] : [`<prs>${NL}${waitedOn}${NL}</prs>`]),
+    ...(ended === '' ? [] : [`<ended-prs>${NL}${ended}${NL}</ended-prs>`]),
     ...(idle === '' ? [] : [`<idle>${NL}${idle}${NL}</idle>`]),
     ...(list === '' ? [] : [`<tasks>${NL}${list}${NL}</tasks>`]),
   ]

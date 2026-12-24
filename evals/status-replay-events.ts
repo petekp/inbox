@@ -17,6 +17,8 @@ export type HostEvent =
   | { child: 'focus'; ref: string; focus: string }
   /** The person shows the Status tab for this many seconds. */
   | { look: number }
+  /** A fetch finds the PR with `ref` merged, or closed without merging. */
+  | { pr: 'merged' | 'closed'; ref: string }
   /** An ask opens or closes, in a replay that runs no ledger call. */
   | { askOpens: { id: string; ask: string; kind?: Item['kind']; options?: string[] } }
   | { askCloses: string }
@@ -55,6 +57,12 @@ export function withEvent(s: Session, e: HostEvent, now: number): Session {
     if (e.child === 'finish') return withStatus(herdrShows(o, e.ref, { status: 'done', focus: null }, now))
     if (e.child === 'focus') return withStatus(herdrShows(o, e.ref, { status: 'working', focus: e.focus }, now))
     return withStatus(e.child === 'act' ? childWorked(o, e.ref, now) : childEnded(o, e.ref, now))
+  }
+  if ('pr' in e) {
+    const view = s.prViews.views[e.ref]
+    if (view === undefined) throw new Error(`the replay has no open PR ${e.ref}`)
+    const ended = { ...view, state: e.pr === 'merged' ? 'MERGED' : 'CLOSED' }
+    return { ...s, prViews: { ...s.prViews, views: { ...s.prViews.views, [e.ref]: ended } } }
   }
   if ('look' in e) return withStatus(lookEnded(lookStarted(o, now), now + e.look * 1000, 'all'))
   if ('press' in e) {

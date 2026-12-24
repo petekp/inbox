@@ -6,15 +6,14 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { demoSession } from '../../core/view/demo'
 import { SETTLED_MS } from '../../core/view/timing'
 import { HERE, nameOn } from './agents'
+import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import {
   allOf,
-  elements,
   focusTerminal,
   focusedByLook,
   giveKeysElsewhere,
   keysHolder,
-  openPanel,
   sessionFiles,
   setExtraTerminals,
   typeIn,
@@ -22,7 +21,20 @@ import {
 } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import type { SessionPage } from '../src/session-page'
-import { PAGES, SHARES_PAINTED, agentAt, buttonIn, drawn, nodeIn, openOn, pressesSent, stopDraw } from './stopped-draws'
+import {
+  PAGES,
+  SHARES_DONE,
+  SHARES_OF_PAGE,
+  agentAt,
+  buttonIn,
+  drawn,
+  drawnAgain,
+  nodeIn,
+  openCounted,
+  openOn,
+  pressesSent,
+  stopStep,
+} from './stopped-draws'
 import type { PageOn, Panel } from './stopped-draws'
 
 const OTHER = agentAt('t5', { [SESSION_LABEL]: 's-other', [HOME_LABEL]: '/app' })
@@ -35,13 +47,13 @@ beforeEach(() => {
   writtenFiles.length = 0
 })
 afterEach(() => {
-  elements.stopAt = Infinity
+  steps.stopAt = Infinity
   setExtraTerminals([])
   focusTerminal('t1')
 })
 
 async function openedBeside(): Promise<Panel> {
-  const panel = await openPanel()
+  const panel = await openCounted()
   setExtraTerminals([OTHER])
   const from = { host: 'claude-code' as const, agent: 'Claude', sessionId: 's-other', terminal: 't5', writtenAt: NOW }
   sessionFiles.set(
@@ -101,7 +113,7 @@ const FIELD_MOVES: { name: string; move: (panel: Panel, root: Painted) => void; 
 for (const { name, move, text } of FIELD_MOVES) {
   test(`${name} goes to the reply field on screen when the draw of another session was stopped`, async () => {
     const count = await turnCount()
-    for (const share of SHARES_PAINTED) {
+    for (const share of SHARES_DONE) {
       writtenFiles.length = 0
       const panel = await openedBeside()
       const left = panel.panel.page
@@ -110,7 +122,7 @@ for (const { name, move, text } of FIELD_MOVES) {
       const field = fieldOn(panel)
       typeIn(field, 'Pin ')
       focusTerminal('t5')
-      stopDraw(panel, share, count)
+      stopStep(panel, share, count)
       move(panel, onScreen.root)
 
       expect(pressesSent()).toEqual([])
@@ -118,7 +130,7 @@ for (const { name, move, text } of FIELD_MOVES) {
       expect(keysHolder() as unknown).toBe(field)
       expect(left.ui.drafts.d11?.text).toBe(text)
 
-      panel.paint()
+      drawnAgain(panel, later)
       await panel.settle()
       expect([panel.panel.page.key, panel.panel.input, left.ui.typing]).toEqual(['herdr:local:s-other', null, null])
       expect(left.ui.drafts.d11?.text).toBe(text)
@@ -129,13 +141,13 @@ for (const { name, move, text } of FIELD_MOVES) {
 
 test('a reply sent from the field on screen when the draw of another session was stopped goes to its question', async () => {
   const count = await turnCount()
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_DONE) {
     writtenFiles.length = 0
     const panel = await openedBeside()
     panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
     panel.paint()
     focusTerminal('t5')
-    stopDraw(panel, share, count)
+    stopStep(panel, share, count)
     const field = fieldOn(panel)
     typeIn(field, 'Pinch only')
     ;(field as unknown as { submit(): void }).submit()
@@ -196,17 +208,16 @@ for (const { name, on, idOf } of PAGES) {
     test(`Reply on ${name} opens its field when the draw of ${chosen}, chosen after it, was stopped`, async () => {
       const rowId = idOf('d11')
       const twin = await openOn(on)
-      choose(twin, readyToReply(twin, rowId).root)
-      const { count } = drawn(twin)
-      for (const share of SHARES_PAINTED) {
+      const ready = readyToReply(twin, rowId)
+      const { count } = drawn(twin, () => choose(twin, ready.root))
+      for (const share of SHARES_DONE) {
         const panel = await openOn(on)
         const onScreen = readyToReply(panel, rowId)
         const { page, list } = panel.panel.pages
-        choose(panel, onScreen.root)
-        stopDraw(panel, share, count)
+        stopStep(panel, share, count, () => choose(panel, onScreen.root))
         panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
         typeIn(fieldOn(panel), 'Pinch')
-        const root = panel.paint()
+        const root = drawnAgain(panel, later)
 
         expect(allOf(nodeIn(root, n => n.id === `row ${rowId}`, 'd11')).some(n => n.field !== null)).toBe(true)
         expect([panel.panel.pages.page === page, panel.panel.pages.list === list]).toEqual([true, true])
@@ -218,9 +229,9 @@ for (const { name, on, idOf } of PAGES) {
     test(`letters go to the open field on ${name} when the draw of ${chosen}, chosen after it, was stopped`, async () => {
       const rowId = idOf('d11')
       const twin = await openOn(on)
-      choose(twin, readyToReply(twin, rowId).root)
-      const { count } = drawn(twin)
-      for (const share of SHARES_PAINTED) {
+      const ready = readyToReply(twin, rowId)
+      const { count } = drawn(twin, () => choose(twin, ready.root))
+      for (const share of SHARES_DONE) {
         writtenFiles.length = 0
         const panel = await openOn(on)
         panel.click(buttonIn(readyToReply(panel, rowId).root, rowId, 'Reply'))
@@ -228,9 +239,10 @@ for (const { name, on, idOf } of PAGES) {
         const field = fieldOn(panel)
         const { page, list, under } = panel.panel.pages
         const drafts = (list ?? under?.list)?.drafts
-        if (chosen === 'Help') panel.click(nodeIn(onScreen.root, n => n.id === 'help', 'Help'))
-        else choose(panel, onScreen.root)
-        stopDraw(panel, share, count)
+        stopStep(panel, share, count, () => {
+          if (chosen === 'Help') panel.click(nodeIn(onScreen.root, n => n.id === 'help', 'Help'))
+          else choose(panel, onScreen.root)
+        })
         for (const key of ['a', 'b', '1']) panel.press(key, onScreen.root)
         typeIn(field, 'Pin')
         await panel.settle()
@@ -246,11 +258,11 @@ for (const { name, on, idOf } of PAGES) {
 
 test('Escape gives the keys to the terminal of the session on screen when the draw of another was stopped', async () => {
   const count = await turnCount()
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_DONE) {
     const panel = await openedBeside()
     const onScreen = drawn(panel)
     focusTerminal('t5')
-    stopDraw(panel, share, count)
+    stopStep(panel, share, count)
     focusedByLook.length = 0
     panel.press('escape', onScreen.root)
 
@@ -269,8 +281,7 @@ function heldTimer(page: SessionPage) {
 test('a page chosen in a stopped draw keeps no timer once a Reply on screen holds the pane where it is', async () => {
   const panel = await openedBeside()
   const onScreen = readyToReply(panel, 'd11')
-  panel.click(nodeIn(onScreen.root, n => n.id === 'back', 'back'))
-  stopDraw(panel, 0, 1)
+  stopStep(panel, 0, 1, () => panel.click(nodeIn(onScreen.root, n => n.id === 'back', 'back')))
   const timer = heldTimer(panel.panel.nextPages().page)
   panel.click(buttonIn(onScreen.root, 'd11', 'Reply'))
 
@@ -282,9 +293,9 @@ test('a move on All after a stopped draw ends the highlight on the session the p
   panel.click(nodeIn(panel.paint(), n => n.id === 'back', 'back'))
   const { root } = drawn(panel)
   expect(panel.panel.pages.stack.leftKey).toBe('herdr:local:s1')
-  stopDraw(panel, 0, 1)
+  stopStep(panel, 0, 1)
   panel.press('j', root)
-  panel.paint()
+  drawnAgain(panel, later)
 
   expect(panel.panel.pages.stack.leftKey).toBeNull()
 })
@@ -296,12 +307,13 @@ test('the keys stay in the terminal the person went back to after a stopped draw
   panel.click(nodeIn(panel.paint(), n => n.id === 'help', 'Help'))
   const { root } = drawn(panel)
   await panel.settle()
-  panel.press('?', root)
-  focusTerminal('t5')
-  stopDraw(panel, 0, 1)
+  stopStep(panel, 0, 1, () => {
+    panel.press('?', root)
+    focusTerminal('t5')
+  })
   focusTerminal('t1')
   giveKeysElsewhere()
-  panel.paint()
+  drawnAgain(panel, later)
   await panel.settle()
 
   expect(keysHolder()).toBeNull()
@@ -309,7 +321,7 @@ test('the keys stay in the terminal the person went back to after a stopped draw
 
 test('a pane that goes back to its terminal after a stopped draw of another session keeps its field', async () => {
   const count = await turnCount()
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_OF_PAGE) {
     const panel = await openedBeside()
     panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
     panel.paint()
@@ -319,11 +331,12 @@ test('a pane that goes back to its terminal after a stopped draw of another sess
     if (!list) throw new Error('the panel shows no session')
     list.y = 120
     typeIn(field, 'Pinch')
+    panel.paint()
     focusTerminal('t5')
-    stopDraw(panel, share, count)
+    stopStep(panel, share, count)
     const timer = heldTimer(panel.panel.nextPages().page)
     focusTerminal('t1')
-    panel.paint()
+    drawnAgain(panel, later)
     expect([timer.cancelled, list.y]).toEqual([1, 120])
 
     expect([panel.panel.page.key, panel.panel.page.ui.typing]).toEqual(['herdr:local:s1', 'd11'])
@@ -337,12 +350,16 @@ test('a list the look sends to its top stays where it is on screen until a draw 
   if (scroll === null || page.homeKey === null) throw new Error('the panel shows no session')
   const list = scroll.of(scroll.placeOf(page.homeKey, 'needsYou')) as unknown as { y: number }
   const { count } = drawn(panel)
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_DONE) {
     list.y = 120
-    panel.panel.page.run({ kind: 'tab-shown', tab: 'needsYou', startsOver: true }, null, panel.cx as never)
-    stopDraw(panel, share, count)
+    panel.panel.page.run(
+      { kind: 'tab-shown', tab: 'needsYou', startsOver: true },
+      null,
+      panel.panel.steps.contextOf(panel.cx as never),
+    )
+    stopStep(panel, share, count)
     expect(list.y).toBe(120)
-    panel.paint()
+    drawnAgain(panel, later)
     expect(list.y).toBe(0)
   }
 })
@@ -361,9 +378,9 @@ test('Reply on the page the person left turns to the terminal they went to, once
   const rowId = 'd11'
   const onScreen = readyToReply(panel, rowId)
   focusTerminal('t5')
-  stopDraw(panel, 0, 1)
+  stopStep(panel, 0, 1)
   panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
-  panel.paint()
+  drawnAgain(panel, later)
   await panel.settle()
 
   expect([panel.panel.page.key, panel.panel.input]).toEqual(['herdr:local:s-other', null])
@@ -373,8 +390,8 @@ test('a session counts as looked at from its first draw, stopped or not', async 
   for (const isStopped of [false, true]) {
     const panel = await openedBeside()
     focusTerminal('t5')
-    if (isStopped) stopDraw(panel, 0, 1)
-    panel.paint()
+    if (isStopped) stopStep(panel, 0, 1)
+    drawnAgain(panel, later)
 
     expect([panel.panel.page.key, panel.panel.page.ui.shownSince]).toEqual(['herdr:local:s-other', clock])
   }

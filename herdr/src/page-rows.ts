@@ -1,27 +1,29 @@
 import { steppedIndex } from '../../core/view/action-plan'
+import type { SessionView } from '../../core/view/session-view'
 import type { UiEvent } from '../../core/view/ui-controller-types'
-import { openRowOf } from '../../core/view/ui-controller-selection'
-import type { Block } from './blocks'
+import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
 import { titleClickEvents } from './controller'
 import type { LookContext } from './look-presses'
-import type { ScopeContext } from './scope-context'
+import type { DrawnRows } from './scope-draw'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
-type RowContext = LookContext & ScopeContext
+/** A list with what each of its rows and buttons stood for as they were drawn. */
+type DrawnList = { list: ScopedList; rows: DrawnRows }
 
 /** What one draw showed that a press or a key can act on. */
 export type DrawnOn = {
   page: SessionPage
+  /** The view the page's own rows were drawn from, or null while All or Help covers the page. */
+  view: SessionView | null
   /** All's list, which covers the page, or null. */
-  list: ScopedList | null
+  all: DrawnList | null
   /** The rows of the sessions the page's session runs, with the ids of their blocks and buttons, or null. */
-  runs: { list: ScopedList; ids: ReadonlySet<string> } | null
+  runs: (DrawnList & { ids: ReadonlySet<string> }) | null
 }
 
 /** The list that has block or button `id`, or null for one of the page's own. */
-export const listOf = ({ list, runs }: DrawnOn, id: string): ScopedList | null =>
-  list ?? (runs?.ids.has(id) ? runs.list : null)
+export const listOf = ({ all, runs }: DrawnOn, id: string): DrawnList | null => all ?? (runs?.ids.has(id) ? runs : null)
 
 /**
  * A click on the title of the page's own row `id`. While the cursor is on a row of another session, the page draws no
@@ -30,7 +32,7 @@ export const listOf = ({ list, runs }: DrawnOn, id: string): ScopedList | null =
 export function clickOwnTitle(
   { page, runs }: DrawnOn,
   { id, isCollapsed, isAll }: { id: string; isCollapsed: boolean; isAll: boolean },
-  cx: RowContext,
+  cx: LookContext,
 ): void {
   const isCursorElsewhere = runs !== null && runs.list.selectedKey !== null
   const view = page.viewAt(Date.now())
@@ -43,40 +45,36 @@ export function clickOwnTitle(
 }
 
 /** The list that has the open text field, or null when the page has it or none is open. */
-const typingListOf = ({ list, runs }: DrawnOn): ScopedList | null =>
-  list ?? (runs !== null && runs.list.typing !== null ? runs.list : null)
+const typingListOf = ({ all, runs }: DrawnOn): DrawnList | null =>
+  all ?? (runs !== null && runs.list.typing !== null ? runs : null)
 
 /** The row whose text field is open in the lists of what was drawn, or `own`, the page's. */
 export const typingIn = (on: DrawnOn, own: string | null): string | null => {
-  const list = typingListOf(on)
-  return list ? list.typing : own
+  const from = typingListOf(on)
+  return from ? from.list.typing : own
 }
 
-/** Runs what a key does on the rows in `blocks`, on the page or the list that has the row it names. */
-export function applyKeyEvent(on: DrawnOn, blocks: readonly Block[], event: UiEvent, cx: RowContext): void {
-  if (event.type === 'step') return stepRows(on, blocks, event, cx)
-  const list =
-    event.type === 'collapse' ? listOf(on, event.id) : event.type === 'close-field' ? typingListOf(on) : on.list
-  if (list) list.apply(event, cx)
+/** Runs what a key does on the rows drawn, on the page or the list that has the row it names. */
+export function applyKeyEvent(on: DrawnOn, event: UiEvent, cx: LookContext): void {
+  if (event.type === 'step') return stepRows(on, event, cx)
+  const from =
+    event.type === 'collapse' ? listOf(on, event.id) : event.type === 'close-field' ? typingListOf(on) : on.all
+  if (from) from.list.apply(event, cx, from.rows)
   else on.page.apply([event], cx)
 }
 
-/** Moves the cursor to the next row of `event.ids`, drawn in `blocks`, whichever session's it is. */
-function stepRows(
-  { page, list, runs }: DrawnOn,
-  blocks: readonly Block[],
-  event: Extract<UiEvent, { type: 'step' }>,
-  cx: RowContext,
-): void {
-  if (list) return list.apply(event, cx)
+/** Moves the cursor from the row it is on now to the next of `event.ids`, whichever session's it is. */
+function stepRows({ page, all, runs }: DrawnOn, event: Extract<UiEvent, { type: 'step' }>, cx: LookContext): void {
+  if (all) return all.list.apply(event, cx, all.rows)
   if (runs === null) return page.apply([event], cx)
   const { ids, by } = event
-  const at = ids.findIndex(id => blocks.some(b => b.kind === 'row' && b.id === id && b.isSelected))
-  const from = ids[at]
+  const view = page.viewAt(Date.now())
+  const from = runs.list.selectedKey ?? (view && selectedOf(page.ui, view, page.ui.tab))
+  const at = from === null ? -1 : ids.indexOf(from)
   const to = ids[steppedIndex(at, by, ids.length)]
   if (to === undefined) return
-  if (runs.ids.has(to)) return runs.list.stepRow([to], by, cx)
-  const isFromOwn = from !== undefined && !runs.ids.has(from)
+  if (runs.ids.has(to)) return runs.list.stepRow([to], by, cx, runs.rows)
+  const isFromOwn = from !== null && at >= 0 && !runs.ids.has(from)
   const own = ids.filter(id => !runs.ids.has(id))
   page.apply([isFromOwn ? { ...event, ids: own } : { type: 'select', tab: page.ui.tab, id: to, by: 'key' }], cx)
 }

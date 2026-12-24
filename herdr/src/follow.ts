@@ -3,8 +3,7 @@ import { HOME_LABEL, PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-
 import { isSessionFile } from '../../core/view/session-files'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { reportedApp } from '../../core/remote/session-parent'
-import { sessionKeyOf, type SessionKey } from '../../core/domain/session-tree'
-import { addressOn, appHomeOf, hostOf, machineOf } from './machine'
+import { addressOn, appHomeOf, machineOf } from './machine'
 
 /** What the look reads from Herdr's live data to pick a terminal. Each field is the part of Herdr's own value it uses. */
 export type Where = {
@@ -48,18 +47,6 @@ export type Followed =
 
 /** What a page's session is doing: what the look follows, or a session Herdr no longer lists. */
 export type PageFollowed = Followed | { is: 'gone' }
-
-/** The session that ran last on the terminal the look follows. */
-export type LastSession = { terminal: string; key: SessionKey }
-
-/** The session on the terminal `at`, or `last` while its terminal is followed and runs no other agent. */
-export function sessionLastAt(at: Followed, last: LastSession | null): LastSession | null {
-  if (at.is === 'session')
-    return { terminal: at.terminal, key: sessionKeyOf('herdr', hostOf(at.machine), at.sessionId) }
-  const terminal = at.is === 'no-terminal' ? null : at.terminal
-  const isOtherAgent = at.is === 'no-inbox' && at.isCodexOnSharedDaemon === true
-  return terminal === last?.terminal && !isOtherAgent ? last : null
-}
 
 /** A Codex CLI that `t` runs in its foreground on this machine. A terminal on another machine has an address with its name. */
 function codexOf(t: Where['terminals'][number] | undefined): ForegroundProcess | null {
@@ -114,6 +101,21 @@ export function besidePanesOf(stored: unknown, panes: readonly Pane[], ownPane?:
   )
   const listed = ownPane === undefined || open.includes(ownPane) ? open : [...open, ownPane]
   return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) }
+}
+
+/** What Herdr keeps for every mod. An app without it has neither. */
+type SharedFacts = { shared?(key: string): unknown; setShared?(key: string, value: unknown): unknown }
+
+/** `besidePanesOf` for the list Herdr keeps, which a task of `cx` writes when it changed. */
+export function keptBesidePanes(
+  { shared, setShared }: SharedFacts,
+  panes: readonly Pane[],
+  ownPane: string | undefined,
+  cx: { spawn(body: () => Promise<unknown>): unknown },
+): string[] {
+  const { listed, isChanged } = besidePanesOf(shared?.(BESIDE_PANES_KEY), panes, ownPane)
+  if (isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, listed))
+  return listed
 }
 
 /** The pane of the look a host split beside `beside`, which the host names in that terminal's `inbox.panel` label. */

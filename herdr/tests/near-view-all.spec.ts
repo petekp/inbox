@@ -16,7 +16,7 @@ import {
   toOpenCards,
 } from './agents'
 import { allOf, type Painted } from './gpui-stand-in'
-import { drawn, stopDraw } from './stopped-draws'
+import { drawnAgain, openCounted, stopStep } from './stopped-draws'
 
 beforeEach(startedAfresh)
 
@@ -30,8 +30,8 @@ const listOn = (panel: Panel) => {
   return { scroll, windowPointer }
 }
 
-async function onAll() {
-  const panel = await openedOn(LEAD)
+async function onAll(open?: () => Promise<Panel>) {
+  const panel = await openedOn(LEAD, open)
   toOpenCards(panel)
   Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
   panel.panel.scroll?.read()
@@ -88,6 +88,32 @@ test('rows left out keep the heights they settle at, whichever part of the list 
   const whole = listHeight()
   expect(short.spaces).toBeGreaterThan(0)
   expect(whole).toEqual({ spaces: 0, height: short.height })
+})
+
+test('a row scrolled out of view and back draws at once as it did before it left', async () => {
+  const panel = await onAll()
+  const row = scopedRow(LEAD, 'd13')
+  listOn(panel).scroll.viewport = 600
+  panel.panel.scroll?.read()
+  const measured = () => {
+    for (let draws = 0; draws < 10; draws += 1) measure(panel)
+    later(60_000)
+    measure(panel)
+  }
+  const scrollTo = (y: number) => {
+    listOn(panel).scroll.y = y
+    panel.panel.scroll?.read()
+  }
+  const isHiddenCopy = ({ style }: Painted) => style.isAbsolute === true && style.opacity === 0
+  const shapeOf = (n: Painted): unknown => [n.text, n.style, n.kids.filter(k => !isHiddenCopy(k)).map(shapeOf)]
+  const rowShape = () => shapeOf(found(panel.paint(), row))
+  measured()
+  const before = rowShape()
+  scrollTo(FAR / 2)
+  for (let draws = 0; draws < 3; draws += 1) measure(panel)
+  expect(isDrawn(panel, row)).toBe(false)
+  scrollTo(0)
+  expect(rowShape()).toEqual(before)
 })
 
 test('a minute that passes changes the ages on screen and draws no more blocks', async () => {
@@ -187,10 +213,9 @@ test('a coordinator’s page opened again draws the rows at its top at once, whe
 })
 
 test('a drag past the blocks on screen asks for a draw again after Herdr stopped the draw of more', async () => {
-  const panel = await onAll()
+  const panel = await onAll(openCounted)
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const { count } = drawn(panel)
   const { scroll, windowPointer } = listOn(panel)
   const drag = () => {
     const before = panel.cx.notifies
@@ -198,10 +223,35 @@ test('a drag past the blocks on screen asks for a draw again after Herdr stopped
     return panel.cx.notifies - before
   }
   scroll.y = 1_500
+  stopStep(panel, 0, 1, () => expect(drag()).toBe(1))
   expect(drag()).toBe(1)
-  stopDraw(panel, 1, count)
-  expect(drag()).toBe(1)
-  panel.paint()
+  drawnAgain(panel, later)
   panel.paint()
   expect(drag()).toBe(0)
+})
+
+test('a list that only scrolled shows what a page worked out whole shows there', async () => {
+  const panel = await onAll()
+  const root = () => allOf(panel.drawAsked())
+  const looksOf = (nodes: Painted[]) =>
+    nodes.map(n => [n.id, n.text, n.style, [...n.springs], [...n.transitions], [...n.delays], [...n.easeIns]])
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  measure(panel)
+  const places = [150, 700, 1_400, 2_100, 1_400, 700, 0]
+  const shown = places.map(y => {
+    const { scroll, windowPointer } = listOn(panel)
+    const { heights } = panel.panel.drawn
+    scroll.y = y
+    windowPointer({ pressed_button: 'left' }, panel.cx)
+    root()
+    const picked = looksOf(root())
+    const isPickedOnly = panel.panel.drawn.heights === heights
+    expect(picked).toEqual(looksOf(allOf(panel.paint())))
+    measure(panel)
+    panel.paint()
+
+    return { isPickedOnly, ids: picked.length }
+  })
+  expect(shown.filter(s => s.isPickedOnly).length).toBeGreaterThan(3)
 })

@@ -58,8 +58,8 @@ export class ScopeController implements ListHost {
     this.hooks.onField?.(isMove)
   }
 
-  onMoved(): void {
-    this.hooks.onMoved?.()
+  onMoved(isPress: boolean): void {
+    this.hooks.onMoved?.(isPress)
   }
 
   onRefused(blockId: string, reason: string): void {

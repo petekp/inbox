@@ -1,6 +1,9 @@
 /** A box's size in px. */
 type Size = { width: number; height: number }
 
+/** A size with the list block its box is part of, if any. */
+type Measured = Size & { blockId: string | undefined }
+
 /** What follows a block's id in the id of the copy it leaves behind when it moves to another place, and the time it moved. */
 const MOVED_FROM = '~from '
 
@@ -26,20 +29,26 @@ export function zoomOf(settings: Record<string, unknown>): number {
 }
 
 /** The sizes the look last measured, by key: each box's height and width. */
-export type Sizes = { get: (key: string) => number | undefined; widthOf: (key: string) => number | undefined }
+export type Sizes = {
+  get: (key: string) => number | undefined
+  widthOf: (key: string) => number | undefined
+  /** What `work` gives, which `name` and the sizes it reads decide. The look works it out once while no size changes. */
+  once: <T>(name: string, work: () => T) => T
+}
 
 /** No measured sizes, as before a look's first measure. */
-export const NO_SIZES: Sizes = { get: () => undefined, widthOf: () => undefined }
+export const NO_SIZES: Sizes = { get: () => undefined, widthOf: () => undefined, once: (_, work) => work() }
 
 /**
  * The size each list block and each row's panel last measured, by key, at zoom 1, the scale every size the look sets
  * is in. A block's box draws at its measured height so a change to its content glides from the old height to the new
  * one. A size stays while an element that reports it is drawn, since gpui-kit reports a size again only when it
  * changes. A size the last finished draw neither read nor drew an element for goes, since gpui-kit reports an
- * element's size afresh when it is drawn again.
+ * element's size afresh when it is drawn again. The sizes of a block the draw left out stay, so the block draws at once
+ * as it was when it comes back.
  */
 export class Heights {
-  private sizes = new Map<string, Size>()
+  private sizes = new Map<string, Measured>()
   private resized = new Set<string>()
   private isChanged = false
   private formingSince: number | null = null
@@ -47,24 +56,37 @@ export class Heights {
   wasForming = false
   private zoom: number | null = null
   private drawnKeys = new Set<string>()
+  private leftOut: ReadonlySet<string> = new Set()
   private changed = new Set<string>()
   private unsettled: ReadonlySet<string> = new Set()
+  private worked = new Map<string, unknown>()
 
   /** Notes that this draw draws an element that reports its size under `key`, or reads the size, so the size stays. */
   drawn(key: string) {
+    if (this.drawnKeys.has(key)) return
     this.drawnKeys.add(key)
     this.drawnKeys.add(originalKey(key))
   }
 
+  /** Notes the ids of the blocks this draw leaves out of the list. */
+  leaveOut(ids: readonly string[]) {
+    this.leftOut = new Set(ids)
+  }
+
   /**
-   * Forgets the sizes the last finished draw neither read nor drew an element for, and starts noting this draw's. A
-   * size the draw reads stays, as the width of a copy drawn only until it measured.
+   * Forgets the sizes the last finished draw neither read nor drew an element for, but for those of the blocks it left
+   * out, and starts noting this draw's. A size the draw reads stays, as the width of a copy drawn only until it measured.
    */
   startDraw() {
     this.unsettled = this.changed
     this.changed = new Set()
-    for (const key of this.sizes.keys()) if (!this.drawnKeys.has(key)) this.sizes.delete(key)
+    for (const [key, { blockId }] of this.sizes) {
+      const isLeftOut = blockId !== undefined && this.leftOut.has(blockId)
+      if (!isLeftOut && !this.drawnKeys.has(key)) this.sizes.delete(key)
+    }
     this.drawnKeys = new Set()
+    this.leftOut = new Set()
+    this.worked = new Map()
   }
 
   /**
@@ -79,6 +101,11 @@ export class Heights {
   get(key: string): number | undefined {
     this.drawn(key)
     return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.height
+  }
+
+  once<T>(name: string, work: () => T): T {
+    if (!this.worked.has(name)) this.worked.set(name, work())
+    return this.worked.get(name) as T
   }
 
   /** The width a box last measured, at zoom 1, or its original's for a copy that has not measured yet, as `get`. */
@@ -102,7 +129,8 @@ export class Heights {
     const isZoomChanged = this.zoom !== null && this.zoom !== zoom
     this.zoom = zoom
     const was = this.sizes.get(key)
-    this.sizes.set(key, { width: size.width, height: size.height })
+    this.sizes.set(key, { ...size, blockId })
+    this.worked = new Map()
     const isRewrapped = was !== undefined && was.width !== size.width && was.height !== size.height
     if (isRewrapped) this.resized.add(key)
     if (was?.height !== size.height) this.isChanged = true

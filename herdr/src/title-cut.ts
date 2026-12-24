@@ -54,7 +54,10 @@ function lastWordAt(title: string): number {
  * punctuation alone on its last line. That title breaks before its last word instead, which takes the same lines. A
  * title with no space, such as one in Chinese, breaks before the character its punctuation follows.
  */
-export function wrappedTitleOf(r: RowBlock, sizes: Sizes): string {
+export const wrappedTitleOf = (r: RowBlock, sizes: Sizes): string =>
+  sizes.once(`wrapped ${r.id} ${r.title}`, () => wrapTitle(r, sizes))
+
+function wrapTitle(r: RowBlock, sizes: Sizes): string {
   const whole = sizes.get(wholeId(r.id))
   const bare = sizes.get(bareId(r.id, bareOf(r.title)))
   const at = lastWordAt(r.title)
@@ -99,7 +102,10 @@ function isCutMeasured(r: RowBlock, sizes: Sizes): boolean {
  * after it is wider than a line, so the second line holds that word and the rest, cut inside it. A title with no word
  * that fits draws on one line, cut inside its first word.
  */
-export function cutTitleOf(r: RowBlock, sizes: Sizes): ShortTitle {
+export const cutTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
+  sizes.once(`cut ${r.id} ${r.title}`, () => cutTitle(r, sizes))
+
+function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
   const whole = sizes.get(wholeId(r.id))
   if (whole !== undefined && whole <= CUT_ROOM)
     return { text: wrappedTitleOf(r, sizes), isOneLine: false, isClipped: false, height: whole }
@@ -134,7 +140,10 @@ export function cutTitleOf(r: RowBlock, sizes: Sizes): ShortTitle {
  * instead of drawing whole for a frame. Before any cut is measured, or when not even the first word fits, it is the
  * whole title, which the look truncates inside a word.
  */
-export function oneLineTitleOf(r: RowBlock, sizes: Sizes): ShortTitle {
+export const oneLineTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
+  sizes.once(`one line ${r.id} ${r.title}`, () => oneLineTitle(r, sizes))
+
+function oneLineTitle(r: RowBlock, sizes: Sizes): ShortTitle {
   const whole = sizes.get(wholeId(r.id))
   const isCutKnown = wordCuts(r.title).every(cut => sizes.get(cutId(r.id, cut)) !== undefined)
   const isCut = whole !== undefined && whole > LINE_ROOM && isCutKnown
@@ -176,7 +185,10 @@ type TitleCopy = { key: string; text: string }
  * cut in its first draw. A change of the whole title's width alone draws again, so the cuts are measured at the new
  * width.
  */
-export function titleCopiesOf(r: RowBlock, sizes: Sizes): TitleCopy[] {
+export const titleCopiesOf = (r: RowBlock, sizes: Sizes): TitleCopy[] =>
+  sizes.once(`copies ${r.id} ${r.title}`, () => copyTitle(r, sizes))
+
+function copyTitle(r: RowBlock, sizes: Sizes): TitleCopy[] {
   const whole = sizes.get(wholeId(r.id))
   const mayWrap = whole === undefined || whole > LINE_ROOM
   const bare = bareOf(r.title)
@@ -186,4 +198,11 @@ export function titleCopiesOf(r: RowBlock, sizes: Sizes): TitleCopy[] {
   const cuts = isCutDrawn ? wordCuts(r.title).map(cut => ({ key: cutId(r.id, cut), text: cut })) : []
 
   return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts]
+}
+
+/** Works out what a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). */
+export function workOutTitle(r: RowBlock, fromShown: RowBlock | null, sizes: Sizes): void {
+  shortTitleOf(r, fromShown, sizes)
+  wrappedTitleOf(r, sizes)
+  titleCopiesOf(r, sizes)
 }

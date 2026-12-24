@@ -7,10 +7,12 @@ import { pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
 import { GIVE_UP_MS } from '../src/out'
+import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 test('A coordinator’s page supports inline Reply on asks and findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
@@ -109,20 +111,14 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   }
 
   const fieldCalls: boolean[] = []
-  type TestCx = {
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
-  }
-  const cx: TestCx = {
+  const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       void fn(cx)
     },
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
 
   const controller = new ScopeController(
     placesOn(calls, io, () => io),
@@ -188,11 +184,11 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
 
   const replyBtn = rowOf(draw(now).blocks, blockId).buttons.find(b => b.label === 'Reply')
   if (!replyBtn) throw new Error('no Reply button')
-  list.handleButton(replyBtn, cx)
+  list.handleButton(replyBtn, list.drawn, cx)
   expect(list.typing).toBe(blockId)
   const discardBtn = rowOf(draw(now).blocks, blockId).field?.buttons.find(b => b.label === 'Discard')
   if (!discardBtn) throw new Error('no Discard button')
-  list.handleButton(discardBtn, cx)
+  list.handleButton(discardBtn, list.drawn, cx)
   expect(list.typing).toBeNull()
   expect(list.drafts.has(blockId)).toBe(false)
 
@@ -205,7 +201,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   list.selectRow(blockId, cx)
   const rowReplyBtn = rowOf(draw(now).blocks, blockId).buttons.find(b => b.label === 'Reply')
   if (!rowReplyBtn) throw new Error('no Reply button')
-  list.handleButton(rowReplyBtn, cx)
+  list.handleButton(rowReplyBtn, list.drawn, cx)
   expect(list.selectedKey).toBe(blockId)
   expect(list.typing).toBe(blockId)
   expect(rowOf(draw(now).blocks, blockId).field?.rowId).toBe(blockId)
@@ -245,7 +241,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   list.selectRow(findBlockId, cx)
   const findReplyBtn = rowOf(draw(now, 'findings').blocks, findBlockId).buttons.find(b => b.label === 'Reply')
   if (!findReplyBtn) throw new Error('no Reply button')
-  list.handleButton(findReplyBtn, cx)
+  list.handleButton(findReplyBtn, list.drawn, cx)
   list.editDraft(findBlockId, 'I fixed the rail', cx)
   writeResult = { unsure: 'ssh timeout' }
   list.sendDraft(findBlockId, cx)
@@ -282,7 +278,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   fresh.list.selectRow(findBlockId, cx)
   const freshFindReply = rowOf(fresh.draw(now, 'findings').blocks, findBlockId).buttons.find(b => b.label === 'Reply')
   if (!freshFindReply) throw new Error('no Reply button')
-  fresh.list.handleButton(freshFindReply, cx)
+  fresh.list.handleButton(freshFindReply, list.drawn, cx)
   fresh.list.editDraft(findBlockId, 'I fixed the rail', cx)
   writeResult = null
   writes.length = 0
@@ -355,20 +351,14 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     claim: async () => true,
     wake: async () => undefined,
   }
-  type TestCx = {
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
-  }
-  const cx: TestCx = {
+  const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       void fn(cx)
     },
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
   const controller = new ScopeController(placesOn(calls, io, () => io))
   controller.init(false, () => true, cx)
   controller.syncTerminals(

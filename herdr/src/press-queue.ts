@@ -313,6 +313,10 @@ export class PressQueue {
     return this.outs.some(o => o.expiresAt > now) || (this.ended.length > 0 && this.lastExpiresAt > now)
   }
 
+  holdsEnded(sender: PressSender): boolean {
+    return this.ended.some(e => e.sender === sender)
+  }
+
   /** How the presses `sender` sent ended since the last call, oldest first. */
   takeEnded(sender: PressSender): Ended[] {
     const taken = this.ended.filter(e => e.sender === sender)

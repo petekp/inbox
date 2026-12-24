@@ -1,3 +1,4 @@
+import { drawnPrIds } from './pr-closed'
 import type { SessionView } from './session-view'
 import { isRowTab } from './tabs'
 import { SETTLED_MS, withListInput } from './timing'
@@ -154,7 +155,10 @@ function withHoldsRead(before: UiState, step: UiStep, now: number): UiStep {
 function showRow(ui: UiState, view: SessionView, tab: Tab, id: string, by: InputKind, now: number): UiStep {
   const shown = shownTab(ui, tab, now)
   const isCollapsed = collapsedOf(shown, view).includes(id)
-  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown)
+  const isOnClosedList =
+    tab === 'prs' && !drawnPrIds(view.prs.drawn).has(id) && view.prs.closed.some(line => line.id === id)
+  const unfolded = isOnClosedList ? setFold(shown, 'pr', true) : shown
+  const opened = isCollapsed ? collapseRow(unfolded, view, id, false, now) : withCommands(unfolded)
   const index = tabWaits(opened.ui, view, tab).findIndex(r => r.id === id)
   const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } })
   const commands: UiCommand[] = [

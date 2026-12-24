@@ -11,6 +11,7 @@ const followed = (joinedTo: number, joinedMs: number) => {
   fades.drew()
   const shown: { column: number; joined: number }[] = []
   for (let now = DRAW_MS; now <= 10 * DRAW_MS; now += DRAW_MS) {
+    fades.begin()
     fades.fade('joined', joinedTo, joinedMs, now, now)
     fades.goes('column', now, () => fades.join('column', 'joined', now))
     fades.drew()

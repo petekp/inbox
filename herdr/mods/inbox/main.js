@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T21:28:15.292Z. 815828 characters follow.
+// Built at 2026-12-24T11:22:53.749Z. 823522 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1744,7 +1744,7 @@ function helpKeys(look) {
 }
 
 // ../core/view/status-links.ts
-var NO_LINK_TARGETS = { prs: [], knownPrs: [], findings: [], repo: null };
+var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
 var LINK_ROWS = 2;
 var MIN_SHARED_WORDS = 2;
 function namesFinding(name, title) {
@@ -1757,11 +1757,12 @@ var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attemp
 function linksOf(work, targets, waitsOn = []) {
   const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
   const named = namedPrs(text, targets.knownPrs, targets.repo);
-  const refs = [...new Set([...waitsOn, ...named].map((ref) => ref.toLowerCase()))];
-  const prs = refs.flatMap((ref) => targets.prs.filter((pr) => pr.ref.toLowerCase() === ref)).map((pr) => ({
+  const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
+  const linked = new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
+  const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
-    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
     state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
     to: { tab: "prs", id: pr.id },
     viewLabel: `View ${prNoun(pr.ref)}`
@@ -2608,6 +2609,38 @@ function outcomeLabel(c) {
   return c.askedAs ? "Now a question in Asks" : capitalized(shortOutcome(c.outcome));
 }
 
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+var STATUSES_ON_PERSON = new Set([
+  "DISCUSSIONS_NOT_RESOLVED",
+  "NEED_REBASE",
+  "JIRA_ASSOCIATION",
+  "SECURITY_POLICIES_VIOLATIONS",
+  "TITLE_NOT_MATCHING",
+  "COMMITS_STATUS",
+  "CI_MUST_PASS"
+]);
+
 // ../core/domain/pr-checks.ts
 function failingChecks(pr) {
   return pr.checks.filter((c) => c.bucket === "fail");
@@ -2752,38 +2785,6 @@ function took(ms) {
   const secs = Math.max(0, Math.round(ms / 1000));
   return secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`;
 }
-
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
-
-// ../core/domain/mr-query.ts
-var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
-  id resolvable resolved
-  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
-  last: notes(last: 1) { nodes { author { username } body url createdAt } }
-}`;
-var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
-var PAGE_SIZE = 100;
-var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
-  approvedBy { nodes { username } }
-  reviewers { nodes { mergeRequestInteraction { reviewState } } }
-  author { username }
-  commits(first: 1) { nodes { committedDate } }
-  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
-  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
-}
-${DISCUSSION_FIELDS}`;
-var STATUSES_ON_PERSON = new Set([
-  "DISCUSSIONS_NOT_RESOLVED",
-  "NEED_REBASE",
-  "JIRA_ASSOCIATION",
-  "SECURITY_POLICIES_VIOLATIONS",
-  "TITLE_NOT_MATCHING",
-  "COMMITS_STATUS",
-  "CI_MUST_PASS"
-]);
 
 // ../core/domain/pr-fetch.ts
 var MAX_PRS = 12;
@@ -3057,6 +3058,122 @@ var PR_TONES = {
   closed: "error"
 };
 
+// ../core/view/pr-views.ts
+var PR_DISMISSED_LABEL = "Dismissed";
+var PR_MERGED_LABEL = "Merged";
+var PR_CLOSED_LABEL = "Closed";
+function isTracked(prState, links, ref) {
+  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
+}
+function dismissal(lastActions, ref) {
+  const mark = lastActions[prMarkId(ref)];
+  return mark?.action === "pr-dismiss" ? mark : null;
+}
+function dismissedAt(lastActions, ref) {
+  return dismissal(lastActions, ref)?.at ?? null;
+}
+function isDismissed(lastActions, ref) {
+  return dismissedAt(lastActions, ref) !== null;
+}
+function openPrViews(drawn) {
+  return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
+}
+function prCloseOf(mark) {
+  if (mark.text === PR_MERGED_LABEL)
+    return { how: "update", outcome: PR_MERGED_LABEL };
+  if (mark.text === PR_CLOSED_LABEL)
+    return { how: "expired", outcome: PR_CLOSED_LABEL };
+  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
+}
+function settledPrState(mark, now, settleWindowMs, isUndoOut) {
+  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
+  return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
+}
+function drawnPrs(prState, links, lastActions, placing) {
+  const { now, settleWindowMs } = placing;
+  const ranked = links.prOrder?.refs ?? [];
+  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr) => {
+    if (isTracked(prState, links, pr.ref))
+      return [{ pr, state: { is: "open" } }];
+    const mark = dismissal(lastActions, pr.ref);
+    if (mark === null)
+      return [];
+    const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
+    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
+  });
+  return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
+}
+
+// ../core/view/pr-closed.ts
+var PR_REOPENING_LABEL = "Reopening…";
+var PR_REOPEN_FAILED_LABEL = "Could not reopen";
+var PR_MARK_PREFIX = prMarkId("");
+function lineTitle(ref, title) {
+  const number = prNumberText(ref);
+  return title ? `${number} ${title}` : number;
+}
+var prNotReturned = (ref) => `${forgeName(forgeOfRef(ref))} did not return it`;
+function reopenFailure(last, prState, links, ref) {
+  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
+  if (last?.action !== "pr-undo" || !isWithoutView)
+    return null;
+  if (last.result?.state === "failed")
+    return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
+  return last.result?.state === "done" ? prNotReturned(ref) : null;
+}
+function isReopening(last, prState, links, ref) {
+  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
+}
+function closedPrOf(ref, last, prState, links) {
+  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
+  if (isReopening(last, prState, links, ref))
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: PR_REOPENING_LABEL,
+      mark: { text: RUNNING_MARK, isRunning: true },
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: false
+    };
+  const failure = reopenFailure(last, prState, links, ref);
+  if (failure !== null)
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      isFailed: true,
+      mark: closedMark("dismissed", null),
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: true
+    };
+  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref))
+    return null;
+  const close = prCloseOf(last);
+  return {
+    ...line,
+    how: close.how,
+    outcomeLabel: close.outcome,
+    mark: closedMark(closedState(close), null),
+    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
+    closedAt: last.at,
+    canRestore: true
+  };
+}
+function closedPrs(prState, links, lastActions) {
+  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
+    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
+    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
+    return line ? [line] : [];
+  });
+  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
+  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
+}
+function drawnPrIds(drawn) {
+  return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
+}
+
 // ../core/view/closed-fold.ts
 var CLOSED_SHOWN = 3;
 var CLOSED_PAGE = 30;
@@ -3201,52 +3318,6 @@ function titleTintEndsAt(rows, v, seen, now) {
   }
   const next = Math.min(...ends.filter((at) => at > now), Infinity);
   return next === Infinity ? null : next;
-}
-
-// ../core/view/pr-views.ts
-var PR_DISMISSED_LABEL = "Dismissed";
-var PR_MERGED_LABEL = "Merged";
-var PR_CLOSED_LABEL = "Closed";
-function isTracked(prState, links, ref) {
-  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
-}
-function dismissal(lastActions, ref) {
-  const mark = lastActions[prMarkId(ref)];
-  return mark?.action === "pr-dismiss" ? mark : null;
-}
-function dismissedAt(lastActions, ref) {
-  return dismissal(lastActions, ref)?.at ?? null;
-}
-function isDismissed(lastActions, ref) {
-  return dismissedAt(lastActions, ref) !== null;
-}
-function openPrViews(drawn) {
-  return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
-}
-function prCloseOf(mark) {
-  if (mark.text === PR_MERGED_LABEL)
-    return { how: "update", outcome: PR_MERGED_LABEL };
-  if (mark.text === PR_CLOSED_LABEL)
-    return { how: "expired", outcome: PR_CLOSED_LABEL };
-  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
-}
-function settledPrState(mark, now, settleWindowMs, isUndoOut) {
-  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
-  return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
-}
-function drawnPrs(prState, links, lastActions, placing) {
-  const { now, settleWindowMs } = placing;
-  const ranked = links.prOrder?.refs ?? [];
-  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr) => {
-    if (isTracked(prState, links, pr.ref))
-      return [{ pr, state: { is: "open" } }];
-    const mark = dismissal(lastActions, pr.ref);
-    if (mark === null)
-      return [];
-    const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
-    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
-  });
-  return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
 }
 
 // ../core/view/press-reducer.ts
@@ -3729,76 +3800,6 @@ function prRefreshActions(row) {
   ]);
 }
 
-// ../core/view/pr-closed.ts
-var PR_REOPENING_LABEL = "Reopening…";
-var PR_REOPEN_FAILED_LABEL = "Could not reopen";
-var PR_MARK_PREFIX = prMarkId("");
-function lineTitle(ref, title) {
-  const number = prNumberText(ref);
-  return title ? `${number} ${title}` : number;
-}
-var prNotReturned = (ref) => `${forgeName(forgeOfRef(ref))} did not return it`;
-function reopenFailure(last, prState, links, ref) {
-  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
-  if (last?.action !== "pr-undo" || !isWithoutView)
-    return null;
-  if (last.result?.state === "failed")
-    return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
-  return last.result?.state === "done" ? prNotReturned(ref) : null;
-}
-function isReopening(last, prState, links, ref) {
-  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
-}
-function closedPrOf(ref, last, prState, links) {
-  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
-  if (isReopening(last, prState, links, ref))
-    return {
-      ...line,
-      how: "dismissed",
-      outcomeLabel: PR_REOPENING_LABEL,
-      mark: { text: RUNNING_MARK, isRunning: true },
-      title: lineTitle(ref, last.prTitle),
-      closedAt: last.dismissedAt ?? last.at,
-      canRestore: false
-    };
-  const failure = reopenFailure(last, prState, links, ref);
-  if (failure !== null)
-    return {
-      ...line,
-      how: "dismissed",
-      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
-      isFailed: true,
-      mark: closedMark("dismissed", null),
-      title: lineTitle(ref, last.prTitle),
-      closedAt: last.dismissedAt ?? last.at,
-      canRestore: true
-    };
-  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref))
-    return null;
-  const close = prCloseOf(last);
-  return {
-    ...line,
-    how: close.how,
-    outcomeLabel: close.outcome,
-    mark: closedMark(closedState(close), null),
-    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
-    closedAt: last.at,
-    canRestore: true
-  };
-}
-function closedPrs(prState, links, lastActions) {
-  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
-    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
-    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
-    return line ? [line] : [];
-  });
-  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
-  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
-}
-function drawnPrIds(drawn) {
-  return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
-}
-
 // ../core/view/pr-tab.ts
 function threadActions(pr, t, presses, outside = null) {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt);
@@ -3944,6 +3945,46 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/view/pr-ended.ts
+function endedLinkedPrs(s) {
+  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
+    const view = s.prViews.views[ref];
+    if (view !== undefined)
+      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
+    const mark = dismissal(s.lastActions, ref);
+    if (mark === null)
+      return [];
+    const { how } = prCloseOf(mark);
+    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
+  });
+}
+
+// ../core/view/status-milestone-mark.ts
+var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
+var isChildWorkingFor = (m, o) => {
+  const serving = servingOf(m, o);
+  return o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
+};
+function withStatusOfWork(m, o) {
+  if (!isOpen(m))
+    return m;
+  const openWork = servingOf(m, o).filter(isOpen);
+  const isWaiting = (x) => x.status === "waits-on-other";
+  const isAnyWorking = isChildWorkingFor(m, o) || openWork.some((x) => x.status === "working");
+  const isEveryWaiting = openWork.length > 0 && openWork.every(isWaiting);
+  const hasStartedByWaiting = m.status === "queued" && openWork.some(isWaiting);
+  if (isAnyWorking)
+    return { ...m, status: "working" };
+  return isEveryWaiting || hasStartedByWaiting ? { ...m, status: "waits-on-other" } : m;
+}
+function isWorkRunningFor(m, o, items, isTurnRunning) {
+  const serving = servingOf(m, o);
+  const isHeld = (id) => items.some((i) => o.askSubjects[i.id]?.includes(id));
+  const isWorkFree = serving.some((x) => x.status === "working" && !isHeld(x.id));
+  const isOnlyMilestoneFree = !serving.some(isOpen) && ![m.id, ...serving.map((x) => x.id)].some(isHeld);
+  return isChildWorkingFor(m, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
+}
+
 // ../core/view/status-path.ts
 var LATER_TEXT = "Later";
 function milestonePath(shown) {
@@ -4027,7 +4068,7 @@ function heldWorkOf(o, askId) {
   const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
   return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, heldWork) {
+function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
@@ -4042,10 +4083,11 @@ function milestoneRow(step, o, items, heldWork) {
     return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
+  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
   return {
     id: m.id,
-    ...SUBJECT_MARKS[m.status],
+    ...isIdle ? IDLE_MARK : SUBJECT_MARKS[m.status],
     ...isHeld ? { tone: heldToneOf(holds.map((i) => i.kind)) } : {},
     name: m.name,
     place: step.place,
@@ -4060,19 +4102,20 @@ function milestoneRow(step, o, items, heldWork) {
     subject: null
   };
 }
-function goalPage(o, items) {
+function goalPage(o, items, isTurnRunning) {
   const g = o?.goal ?? null;
   if (o === null || g === null)
     return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
-  const kept = o.milestones.filter((m) => m.status !== "dropped");
-  const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
+  const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
+  const kept = drawn.filter((m) => m.status !== "dropped");
+  const shown = drawn.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
   const isMet = g.metAt !== null;
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -4861,8 +4904,11 @@ function collapsedRows(s) {
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
 function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && c.endedAt !== null && (at === null || c.endedAt > at);
+  return c.delegateState === "finished" && isEndedAfter(c, at);
 }
 function isChildShown(c, now, seenAt) {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
@@ -4922,15 +4968,21 @@ function headPart(head, goal, subjects, rows) {
   return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
 }
 var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
-function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
+function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = []) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject")
     return m;
+  const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark;
+  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark;
+  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen);
+  const hasNoPieceStarted = row.mark === SUBJECT_MARKS.queued.mark && others.every((x) => x.status === "queued" || x.status === "dropped");
+  const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark;
+  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m;
   const work = [...under.map((r) => ("branch" in r) ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
-    mark: row.mark,
-    tone: isHeldTone(m.tone) ? m.tone : row.tone,
+    mark,
+    tone: isHeldTone(m.tone) ? m.tone : tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
@@ -5046,7 +5098,8 @@ function buildGoalWithRows(args) {
       const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
       const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
       const restRows = workRows(rest);
-      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
+      const others = o?.subjects.filter((x) => x.into === null && isOther(x) && o.serves[x.id] === m.id);
+      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest), others);
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
     const work = workRows(p);
@@ -5081,7 +5134,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
   const askSettingMarkOf = (x) => isHeld(x) ? askSettingMark(asksLinkedTo(s.ledger.items, o?.askSubjects ?? {}, x.id)) : null;
   const placeOf = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
   const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt;
-  const goalParts = goalPage(o, s.ledger.items);
+  const isTurnRunning = s.presence.isTurnRunning && turn.is === "fresh";
+  const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : undefined;
   const milestoneOf = (x) => {
@@ -5148,7 +5202,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
     milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
     running,
-    isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
+    isTurnRunning,
     now
   };
   const loose = running.flatMap((child) => {
@@ -5233,7 +5287,13 @@ var STORED_KEYS = new Set([
   "finding",
   "option"
 ]);
-function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
+function sessionView(...session) {
+  return drawableView(undrawableView(...session));
+}
+function drawableView({ undrawable }) {
+  return withDrawableText(undrawable, (key) => STORED_KEYS.has(key));
+}
+function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
   const l = s.ledger;
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
@@ -5258,7 +5318,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
   const { closed } = inbox.needsYou;
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map((c) => c.id);
   const rowIds = [...allRows(inbox).map((r) => r.id), ...closedIds, GOAL_KEYS_ID, "session"];
-  const view = {
+  const undrawable = {
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -5272,6 +5332,14 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
         isDraft: pr.isDraft,
         summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions))
       })),
+      endedPrs: endedLinkedPrs(s).map((pr) => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: Number(parseRef(pr.ref).number),
+        title: pr.title ?? "",
+        isDraft: false,
+        summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL
+      })),
       knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
       findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
       repo
@@ -5279,7 +5347,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     sync,
     drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
   };
-  return withDrawableText(view, (key) => STORED_KEYS.has(key));
+  return { undrawable };
 }
 function showsRunningMark(v, shown, isHelpShown, isUnfolded) {
   if (isHelpShown)
@@ -6137,7 +6205,9 @@ function withHoldsRead(before, step, now) {
 function showRow(ui, view, tab, id, by, now) {
   const shown = shownTab(ui, tab, now);
   const isCollapsed = collapsedOf(shown, view).includes(id);
-  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown);
+  const isOnClosedList = tab === "prs" && !drawnPrIds(view.prs.drawn).has(id) && view.prs.closed.some((line) => line.id === id);
+  const unfolded = isOnClosedList ? setFold(shown, "pr", true) : shown;
+  const opened = isCollapsed ? collapseRow(unfolded, view, id, false, now) : withCommands(unfolded);
   const index = tabWaits(opened.ui, view, tab).findIndex((r) => r.id === id);
   const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } });
   const commands = [
@@ -7604,9 +7674,9 @@ function threadRow(screen, pr, t, presses) {
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...quote ? [{ part: "detail", text: quote, ...spansOf(quote), tone: null }] : [],
-      { part: "detail", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
-      ...reply ? [{ part: "detail", text: reply, ...spansOf(reply), tone: null }] : []
+      ...quote ? [{ part: "prText", text: quote, ...spansOf(quote), tone: null }] : [],
+      { part: "prText", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
+      ...reply ? [{ part: "prText", text: reply, ...spansOf(reply), tone: null }] : []
     ],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
@@ -7632,7 +7702,7 @@ function checkRow(screen, pr, c, presses) {
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
-    body: [{ part: "detail", text: text.meta, tone: "muted" }],
+    body: [{ part: "prText", text: text.meta, tone: "muted" }],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
       ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`))
@@ -8492,12 +8562,14 @@ function messageOf(followed, read, unreachable) {
     return unreadableMessage(cause, followed.agent);
   return null;
 }
-var readView = (read, now, holds, notes, machine) => withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
+var readView = (...[read, ...rest]) => drawableReadView(read, undrawableReadView(read, ...rest));
+var undrawableReadView = (read, now, holds, notes, machine) => undrawableView(read.session, now, SETTLED_MS, holds, notes, false, {
   ...NO_SYNC_INPUTS,
   isReadFailed: read.isReadFailed,
   isFetchingPrs: read.isFetchingPrs,
   turnReadFailedAt: read.turnReadFailedAt
-}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published), read.openDialog, read.envelope.agent);
+}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published);
+var drawableReadView = (read, undrawable) => withDialogRow(drawableView(undrawable), read.openDialog, read.envelope.agent);
 var helpVersionOf = (read) => read?.envelope.version ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true) : null;
 function screenOf(followed, read, ui, o) {
   const unreachable = o.unreachable ?? null;
@@ -8624,7 +8696,7 @@ var FAINT_TEXT = {
 };
 
 // ../core/view/row-parts.ts
-var SUPPORTING_PARTS = ["holdsUp", "context", "note", "reason"];
+var SUPPORTING_PARTS = ["holdsUp", "context", "detail", "note", "reason"];
 var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
 var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
@@ -8638,7 +8710,8 @@ var GAP_ABOVE = {
   holdsUp: () => UNDER_TITLE,
   context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   earlier: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
-  detail: () => UNDER_TITLE,
+  detail: () => gap("list"),
+  prText: () => UNDER_TITLE,
   file: (above) => above === "detail" ? gap("list") : UNDER_TITLE,
   answer: (above) => TITLE_PARTS.includes(above) ? gap("control") : above === "answer" || above === "note" ? gap("item") : gap("child"),
   note: () => gap("list"),
@@ -10558,12 +10631,15 @@ function passingOf(blocks, isShut) {
       return false;
     return depthOf2(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth);
   };
+  const isShutAt = blocks.map(isShut);
   const nearest = depths.map((depth) => nearestAround(blocks.map((_, j) => isNearest(j, depth))));
   for (const i of blocks.keys()) {
     out.push(depths.flatMap((depth, d) => {
       const from = nearest[d]?.above[i];
       const into = nearest[d]?.below[i];
-      if (has(ons[i], depth) || from === undefined || into === undefined || !has(ins[into], depth))
+      const isStartOnly = isShutAt[i] === true && !has(ins[i], depth);
+      const isOwnLine = has(ons[i], depth) && !isStartOnly;
+      if (isOwnLine || from === undefined || into === undefined || !has(ins[into], depth))
         return [];
       const c = [...ons[from] ?? [], ...out[from] ?? []].find((o) => o.depth === depth);
       return c ? [c] : [];
@@ -10586,8 +10662,7 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
   const isGainedAt = (j, depth, by) => {
     const b = blocks[j];
     const was = moves[j]?.was;
-    const has = (x) => (by === 1 ? runsOn(x) : runsIn(x)).some((c) => c.depth === depth);
-    return b !== undefined && was != null && has(b) && !has(was);
+    return b !== undefined && was != null && losesAt(b, was, depth, by);
   };
   const isLostAt = (j, depth, by) => {
     const b = blocks[j];
@@ -13910,6 +13985,7 @@ class SessionPage {
   ui;
   shownAt;
   read = null;
+  heardRead = null;
   shownRead = [];
   isGroupPicked = null;
   isOpened = false;
@@ -13966,13 +14042,14 @@ class SessionPage {
       return;
     const now = Date.now();
     const { read } = this.entry.held;
-    const isHeard = this.isOpened && read === this.read;
+    const isHeard = this.isOpened && read === this.heardRead;
     if (read?.is === "read" && !isHeard) {
       const ui = this.isOpened ? this.ui : this.openedUi();
       const view = this.adopted(read, ui, now);
       if (view !== null) {
         this.ui = ui;
         this.hear(read, cx, view);
+        this.heardRead = read;
       } else
         cx.timer.after(0, (cx) => this.isCurrent() && this.took(cx));
     } else if (isHeard)
@@ -14002,12 +14079,13 @@ class SessionPage {
   }
   took(cx) {
     const held = this.entry?.held.read ?? null;
-    const isNew = held !== this.read || !this.isOpened;
+    const isNew = held !== this.heardRead || !this.isOpened;
     if (isNew && held?.is === "read") {
       if (!this.isOpened)
         this.ui = this.openedUi();
       this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined);
       this.viewCache.prepare(cx);
+      this.heardRead = held;
     } else {
       this.read = held;
       this.pane.tookRead(this, Date.now());
@@ -14071,12 +14149,12 @@ class SessionPage {
     return true;
   }
   hearEnds(cx) {
-    if (this.readSession === null)
+    if (this.readSession === null || !this.queue.holdsEnded("session"))
       return false;
-    const ended = this.queue.takeEnded("session");
-    if (ended.length === 0)
+    const view = this.viewAt(Date.now());
+    if (view === null)
       return false;
-    this.advance(ended.map((e) => ({ type: "press-settled", pressId: e.uiPressId, outcome: e.outcome })), cx);
+    this.advance(this.queue.takeEnded("session").map((e) => ({ type: "press-settled", pressId: e.uiPressId, outcome: e.outcome })), cx, null, view);
     return true;
   }
   run(c, from, cx) {
@@ -14351,6 +14429,226 @@ class RefusalNotice {
   }
 }
 
+// src/own-step.ts
+async function ownStep(work, clock) {
+  const step = { hasStarted: false, end: null };
+  const run = async () => {
+    try {
+      await clock.sleep(0);
+      step.hasStarted = true;
+      step.end = { value: work() };
+    } catch (error) {
+      step.end = { error };
+    }
+  };
+  run();
+  do
+    await clock.sleep(0);
+  while (!step.hasStarted && step.end === null);
+  const { end } = step;
+  if (end !== null && "error" in end)
+    throw end.error;
+  return end;
+}
+var FIRST_WAIT_MS2 = 2000;
+var LONGEST_WAIT_MS = 60000;
+var LONGEST_WAIT_AFTER_CHANGE_MS = 1e4;
+
+class CutTries {
+  cut = null;
+  get isCut() {
+    return this.cut !== null;
+  }
+  isDue(work, now) {
+    if (this.cut === null)
+      return true;
+    const longest = work === this.cut.work ? LONGEST_WAIT_MS : LONGEST_WAIT_AFTER_CHANGE_MS;
+    return now >= this.cut.at + Math.min(longest, FIRST_WAIT_MS2 * 2 ** (this.cut.count - 1));
+  }
+  cutOff(work, now) {
+    this.cut = { work, count: (this.cut?.count ?? 0) + 1, at: now };
+  }
+  finished() {
+    this.cut = null;
+  }
+}
+
+// ../core/remote/herdr-read.ts
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var SOURCE_FIELDS = ["host", "agent", "sessionId", "terminal"];
+function lastPressOf2(x) {
+  if (!isRecord2(x) || typeof x.id !== "string")
+    return null;
+  if (x.outcome === "refused")
+    return typeof x.why === "string" ? { id: x.id, outcome: "refused", why: x.why } : null;
+  return x.outcome === "applied" || x.outcome === "stale" ? { id: x.id, outcome: x.outcome } : null;
+}
+function readSession(text) {
+  if (text === null)
+    return { is: "missing" };
+  let file;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return { is: "torn" };
+  }
+  if (!isRecord2(file))
+    return { is: "refused", reason: "not an object" };
+  const { format } = file;
+  if (typeof format === "number" && format > HERDR_FORMAT)
+    return { is: "newer", format };
+  if (format !== HERDR_FORMAT)
+    return { is: "refused", reason: `unknown format ${String(format)}` };
+  const missing = SOURCE_FIELDS.find((field) => typeof file[field] !== "string" || file[field].trim() === "");
+  if (missing)
+    return { is: "refused", reason: `no ${missing}` };
+  if (typeof file.writtenAt !== "number")
+    return { is: "refused", reason: "no writtenAt" };
+  if (!isRecord2(file.session))
+    return { is: "refused", reason: "no session" };
+  const envelope = file;
+  const saved = file.session;
+  const session = upgradeSession(saved);
+  return {
+    is: "read",
+    envelope,
+    signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
+    session,
+    published: asSaved(saved, session),
+    isTrimmed: file.trimmed === true,
+    savesCollapses: "collapsed" in file.session,
+    recordsLookCopies: file.recordsLookCopies === true,
+    lastPress: lastPressOf2(file.lastPress),
+    projectFolder: typeof file.projectFolder === "string" && isAbsolutePath(file.projectFolder) ? file.projectFolder : null,
+    isFetchingPrs: file.isFetchingPrs === true,
+    isReadFailed: file.isReadFailed === true,
+    isSendHeld: file.isSendHeld === true,
+    isNotTakingPresses: file.isNotTakingPresses === true,
+    turnReadFailedAt: typeof file.turnReadFailedAt === "number" ? file.turnReadFailedAt : null,
+    openDialog: file.openDialog === "question" || file.openDialog === "permission" ? { kind: file.openDialog, text: typeof file.openDialogText === "string" ? file.openDialogText : null } : null
+  };
+}
+var TORN_RETRY_MS = 30;
+var TORN_RETRIES = 5;
+var isTooLargeError = (error) => /exceeds (?:the )?1 MiB/.test(String(error));
+var failedRead = (error) => isTooLargeError(error) ? { is: "too-large" } : { is: "read-failed", reason: String(error) };
+async function readSessionFile(read, path, sleep, parse = readSession) {
+  for (let n = 0;; n++) {
+    const got = await read(path).then(parse, failedRead);
+    if (got.is !== "torn" || n >= TORN_RETRIES)
+      return got;
+    await sleep(TORN_RETRY_MS);
+  }
+}
+
+// src/place.ts
+var WINDOWS_MACHINE = { is: "unsupported" };
+var UNCHANGED = { is: "unchanged" };
+var fileOf = new WeakMap;
+var fileNameOf = (read) => (read && fileOf.get(read)) ?? null;
+async function parsed(text, file, clock, tries) {
+  if (!tries.isDue(file, Date.now()))
+    return UNCHANGED;
+  const step = await ownStep(() => readSession(text), clock);
+  if (step === null)
+    tries.cutOff(file, Date.now());
+  return step?.value ?? UNCHANGED;
+}
+var UNKNOWN_HOME = "app-home-not-read";
+var REMOTE_TIMEOUT_MS = 1e4;
+var CKSUM_READ_FAILED = 1;
+var READ_TIMEOUT_MS = 30000;
+function within(p, ms, clock) {
+  return new Promise((resolve, reject) => {
+    const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
+    p.then((value) => {
+      deadline.cancel();
+      resolve(value);
+    }, (e) => {
+      deadline.cancel();
+      reject(e);
+    });
+  });
+}
+function placesOn(calls, local, ioOn) {
+  const here = {
+    machine: null,
+    io: local,
+    appHome: calls.appHome,
+    async read(sessionId, clock, held = () => null, tries = new CutTries) {
+      const parse = async (text) => {
+        if (text === null)
+          return readSession(null);
+        if (text === fileNameOf(held()))
+          return UNCHANGED;
+        const read = await parsed(text, text, clock, tries);
+        if (read.is !== "unchanged")
+          fileOf.set(read, text);
+        return read;
+      };
+      const path = publishedSessionPath(calls.appHome(), sessionId);
+      return readSessionFile(calls.readTextFile, path, (ms) => clock.sleep(ms), parse);
+    }
+  };
+  const asked = new Map;
+  function remote(machine, labelledHome) {
+    const run = (argv, clock) => {
+      const [command = "", ...args] = argv;
+      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock);
+    };
+    async function homeOf(clock) {
+      const known = labelledHome ?? asked.get(machine);
+      if (known !== undefined)
+        return known;
+      const r = await run(REMOTE_APP_HOME, clock).catch((e) => String(e));
+      if (typeof r === "string")
+        return { is: "unreachable", why: r };
+      const found = r.stdout.trim();
+      if (r.code !== 0 || !found.startsWith("/"))
+        return { is: "read-failed", reason: `no app home on ${machine}` };
+      asked.set(machine, found);
+      return found;
+    }
+    return {
+      machine,
+      io: ioOn(machine),
+      appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
+      async read(sessionId, clock, held = () => null, tries = new CutTries) {
+        if (labelledHome !== null && isWindowsPath(labelledHome))
+          return WINDOWS_MACHINE;
+        const home = await homeOf(clock);
+        if (typeof home !== "string")
+          return home;
+        const path = publishedSessionPath(home, sessionId);
+        const summed = await run([...REMOTE_SUM, path], clock).catch((e) => String(e));
+        if (typeof summed === "string")
+          return { is: "unreachable", why: summed };
+        const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
+        if (sum !== "" && (sum === fileNameOf(held()) || !tries.isDue(sum, Date.now())))
+          return UNCHANGED;
+        let failure = null;
+        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
+          if (!isTooLargeError(e))
+            failure = String(e);
+          throw e;
+        });
+        const parse = async (text) => text === null ? readSession(null) : parsed(text, sum || text, clock, tries);
+        const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms), parse);
+        const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
+        if (failure !== null && !isUnreadableThere)
+          return { is: "unreachable", why: failure };
+        if (read.is === "unchanged")
+          return UNCHANGED;
+        const isKnownBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
+        if (isKnownBySum)
+          fileOf.set(read, sum);
+        return read;
+      }
+    };
+  }
+  return (machine, labelledHome = null) => machine === null ? here : remote(machine, labelledHome);
+}
+
 // src/session-store.ts
 var NO_VIEW = { readable: null, view: null, viewEndsAt: null };
 
@@ -14363,6 +14661,8 @@ class StoredSession {
   heldChanges = 0;
   revision = 0;
   summary = null;
+  tries = new CutTries;
+  agedViewTries = new CutTries;
   started = 0;
   newest = 0;
   constructor(machine) {
@@ -14371,29 +14671,59 @@ class StoredSession {
   startRead() {
     return ++this.started;
   }
-  endRead(number, got, now) {
-    if (number < this.newest)
+  async endRead(number, got, clock, held, isNewest) {
+    const isCurrent = () => number >= this.newest && isNewest();
+    const keep = (answer, viewed = {}) => {
+      if (!isCurrent())
+        return;
+      this.newest = number;
+      this.hold(answer, viewed);
+    };
+    const file = got.is === "read" ? fileNameOf(got) : null;
+    const isHeldAlready = () => file !== null && file === fileNameOf(held());
+    if (got.is !== "read")
+      keep(got);
+    else if (isHeldAlready())
+      keep(UNCHANGED);
+    else
+      await this.buildView(got, this.tries, clock, (viewed) => isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed));
+    const { readable, viewEndsAt } = this;
+    const isViewOver = viewEndsAt !== null && viewEndsAt <= Date.now();
+    if (readable === null || !isViewOver || !isCurrent())
       return;
-    this.newest = number;
-    this.take(got, now);
+    await this.buildView(readable, this.agedViewTries, clock, (viewed) => {
+      if (this.readable !== readable)
+        return;
+      Object.assign(this, viewed);
+      this.revision++;
+    });
   }
-  take(got, now) {
-    const next = heldAfter(this.held, got, this.machine, now);
-    const isViewOver = this.viewEndsAt !== null && this.viewEndsAt <= now;
-    if (next === null && !isViewOver)
+  async buildView(read, tries, clock, keep) {
+    const file = fileNameOf(read);
+    if (!tries.isDue(file, Date.now()))
       return;
-    const read = next?.read ?? this.readable;
-    const built = read?.is === "read" ? this.built(read, now) : read?.is === "missing" ? NO_VIEW : {};
-    Object.assign(this, built);
-    this.revision++;
+    const started = await ownStep(() => {
+      const now = Date.now();
+      return { now, undrawable: undrawableReadView(read, now, NO_HOLDS, {}, this.machine) };
+    }, clock);
+    const finished = started && await ownStep(() => {
+      const { now, undrawable } = started.value;
+      const view = drawableReadView(read, undrawable);
+      keep({ readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) });
+    }, clock);
+    if (finished === null)
+      tries.cutOff(file, Date.now());
+    else
+      tries.finished();
+  }
+  hold(got, viewed) {
+    const next = heldAfter(this.held, got, this.machine, Date.now());
     if (next === null)
       return;
+    Object.assign(this, next.read?.is === "missing" ? NO_VIEW : viewed);
     this.held = next;
+    this.revision++;
     this.heldChanges++;
-  }
-  built(read, now) {
-    const view = readView(read, now, NO_HOLDS, {}, this.machine);
-    return { readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) };
   }
   startFrom(other) {
     this.held = other.held;
@@ -15082,7 +15412,7 @@ function askRowBlock(row, o) {
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
   const body = isOpen ? [
     ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
-    ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
+    ...row.ask.context ? [{ part: "context", text: row.ask.context, tone: "muted" }] : [],
     ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
   ] : [];
   return {
@@ -17050,6 +17380,7 @@ var NOTHING_HEARD = { heldChanges: 0, isUnreachable: false, marks: null };
 class CachedSession {
   stored;
   heard = NOTHING_HEARD;
+  tries = new CutTries;
   summary;
   summarized = 0;
   pressed = null;
@@ -17080,15 +17411,29 @@ function isUnread(entry) {
 }
 async function hearStored(entry, clock, hooks, isNewest = () => true) {
   const { stored, queue, sessionKey, summary, heard } = entry;
+  const { revision } = stored;
+  const isRetelling = entry.tries.isCut;
+  if (!entry.tries.isDue(revision, Date.now()))
+    return;
+  const inStep = async (work) => {
+    const step = await ownStep(work, clock);
+    if (step === null)
+      entry.tries.cutOff(revision, Date.now());
+    return step !== null && isNewest();
+  };
   const presses = pressesOf(entry);
-  const now = Date.now();
-  const { heldChanges } = stored;
-  const { read, unreachable } = stored.held;
-  entry.heard = { ...heard, heldChanges, isUnreachable: unreachable !== null };
-  if (heard.heldChanges !== heldChanges) {
-    queue.copies.took(read);
-    hooks.held?.(sessionKey);
+  if (heard.heldChanges !== stored.heldChanges) {
+    const { heldChanges } = stored;
+    const isTold = await inStep(() => {
+      queue.copies.took(stored.held.read);
+      hooks.held?.(sessionKey);
+    });
+    if (!isTold)
+      return;
+    entry.heard = { ...entry.heard, heldChanges };
   }
+  const { read, unreachable } = stored.held;
+  entry.heard = { ...entry.heard, isUnreachable: unreachable !== null };
   const { view } = stored;
   const isAnswered = read?.is === "read" && view !== null && unreachable === null;
   if (isAnswered && heard.isUnreachable)
@@ -17099,12 +17444,18 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
     if (!isNewest())
       return;
   }
-  if (entry.summarized !== stored.revision || isSettling)
-    summarize(entry, now);
-  if (isSettling)
-    hooks.settled?.(sessionKey);
+  if (entry.summarized !== stored.revision || isSettling || isRetelling) {
+    const isSummarized = await inStep(() => {
+      summarize(entry, Date.now());
+      if (isSettling || isRetelling)
+        hooks.settled?.(sessionKey);
+    });
+    if (!isSummarized)
+      return;
+  }
+  entry.tries.finished();
   const marks = marksOf(entry);
-  const isChanged = marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary);
+  const isChanged = isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary);
   entry.heard = { ...entry.heard, marks };
   if (isChanged)
     hooks.changed?.();
@@ -17292,6 +17643,9 @@ class PressQueue {
   holdsLivePress() {
     const now = this.io.now();
     return this.outs.some((o) => o.expiresAt > now) || this.ended.length > 0 && this.lastExpiresAt > now;
+  }
+  holdsEnded(sender) {
+    return this.ended.some((e) => e.sender === sender);
   }
   takeEnded(sender) {
     const taken = this.ended.filter((e) => e.sender === sender);
@@ -17661,12 +18015,14 @@ class HerdrProvider {
       return;
     const { place, stored } = entry;
     const number = stored.startRead();
-    const got = await place.read(entry.sessionId, clock, () => isCheck ? stored.held.read : null);
+    const held = () => isCheck ? stored.held.read : null;
+    const got = await place.read(entry.sessionId, clock, held, stored.tries);
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease);
     if (!isNewest())
       return;
-    stored.endRead(number, got, Date.now());
-    await hearStored(entry, clock, hooks, isNewest);
+    await stored.endRead(number, got, clock, held, isNewest);
+    if (isNewest())
+      await hearStored(entry, clock, hooks, isNewest);
   }
   list(_now) {
     const summaries = [];
@@ -19030,173 +19386,6 @@ class ScopeController {
     const changes = this.lists.map((list) => list.settleReplies());
     return changes.includes(true);
   }
-}
-
-// ../core/remote/herdr-read.ts
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var SOURCE_FIELDS = ["host", "agent", "sessionId", "terminal"];
-function lastPressOf2(x) {
-  if (!isRecord2(x) || typeof x.id !== "string")
-    return null;
-  if (x.outcome === "refused")
-    return typeof x.why === "string" ? { id: x.id, outcome: "refused", why: x.why } : null;
-  return x.outcome === "applied" || x.outcome === "stale" ? { id: x.id, outcome: x.outcome } : null;
-}
-function readSession(text) {
-  if (text === null)
-    return { is: "missing" };
-  let file;
-  try {
-    file = JSON.parse(text);
-  } catch {
-    return { is: "torn" };
-  }
-  if (!isRecord2(file))
-    return { is: "refused", reason: "not an object" };
-  const { format } = file;
-  if (typeof format === "number" && format > HERDR_FORMAT)
-    return { is: "newer", format };
-  if (format !== HERDR_FORMAT)
-    return { is: "refused", reason: `unknown format ${String(format)}` };
-  const missing = SOURCE_FIELDS.find((field) => typeof file[field] !== "string" || file[field].trim() === "");
-  if (missing)
-    return { is: "refused", reason: `no ${missing}` };
-  if (typeof file.writtenAt !== "number")
-    return { is: "refused", reason: "no writtenAt" };
-  if (!isRecord2(file.session))
-    return { is: "refused", reason: "no session" };
-  const envelope = file;
-  const saved = file.session;
-  const session = upgradeSession(saved);
-  return {
-    is: "read",
-    envelope,
-    signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
-    session,
-    published: asSaved(saved, session),
-    isTrimmed: file.trimmed === true,
-    savesCollapses: "collapsed" in file.session,
-    recordsLookCopies: file.recordsLookCopies === true,
-    lastPress: lastPressOf2(file.lastPress),
-    projectFolder: typeof file.projectFolder === "string" && isAbsolutePath(file.projectFolder) ? file.projectFolder : null,
-    isFetchingPrs: file.isFetchingPrs === true,
-    isReadFailed: file.isReadFailed === true,
-    isSendHeld: file.isSendHeld === true,
-    isNotTakingPresses: file.isNotTakingPresses === true,
-    turnReadFailedAt: typeof file.turnReadFailedAt === "number" ? file.turnReadFailedAt : null,
-    openDialog: file.openDialog === "question" || file.openDialog === "permission" ? { kind: file.openDialog, text: typeof file.openDialogText === "string" ? file.openDialogText : null } : null
-  };
-}
-var TORN_RETRY_MS = 30;
-var TORN_RETRIES = 5;
-var isTooLargeError = (error) => /exceeds (?:the )?1 MiB/.test(String(error));
-var failedRead = (error) => isTooLargeError(error) ? { is: "too-large" } : { is: "read-failed", reason: String(error) };
-async function readSessionFile(read, path, sleep) {
-  for (let n = 0;; n++) {
-    const got = await read(path).then(readSession, failedRead);
-    if (got.is !== "torn" || n >= TORN_RETRIES)
-      return got;
-    await sleep(TORN_RETRY_MS);
-  }
-}
-
-// src/place.ts
-var WINDOWS_MACHINE = { is: "unsupported" };
-var UNKNOWN_HOME = "app-home-not-read";
-var REMOTE_TIMEOUT_MS = 1e4;
-var CKSUM_READ_FAILED = 1;
-var READ_TIMEOUT_MS = 30000;
-function within(p, ms, clock) {
-  return new Promise((resolve, reject) => {
-    const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
-    p.then((value) => {
-      deadline.cancel();
-      resolve(value);
-    }, (e) => {
-      deadline.cancel();
-      reject(e);
-    });
-  });
-}
-function placesOn(calls, local, ioOn) {
-  const fileOf = new WeakMap;
-  const heldFileOf = (held) => held === null ? undefined : fileOf.get(held);
-  const here = {
-    machine: null,
-    io: local,
-    appHome: calls.appHome,
-    async read(sessionId, clock, held = () => null) {
-      let heldText;
-      let text = null;
-      const readChanged = async (path) => {
-        text = null;
-        text = await calls.readTextFile(path);
-        heldText = heldFileOf(held());
-        return text === heldText ? null : text;
-      };
-      const path = publishedSessionPath(calls.appHome(), sessionId);
-      const read = await readSessionFile(readChanged, path, (ms) => clock.sleep(ms));
-      if (text !== null && text === heldText)
-        return { is: "unchanged" };
-      if (text !== null)
-        fileOf.set(read, text);
-      return read;
-    }
-  };
-  const asked = new Map;
-  function remote(machine, labelledHome) {
-    const run = (argv, clock) => {
-      const [command = "", ...args] = argv;
-      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock);
-    };
-    async function homeOf(clock) {
-      const known = labelledHome ?? asked.get(machine);
-      if (known !== undefined)
-        return known;
-      const r = await run(REMOTE_APP_HOME, clock).catch((e) => String(e));
-      if (typeof r === "string")
-        return { is: "unreachable", why: r };
-      const found = r.stdout.trim();
-      if (r.code !== 0 || !found.startsWith("/"))
-        return { is: "read-failed", reason: `no app home on ${machine}` };
-      asked.set(machine, found);
-      return found;
-    }
-    return {
-      machine,
-      io: ioOn(machine),
-      appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = () => null) {
-        if (labelledHome !== null && isWindowsPath(labelledHome))
-          return WINDOWS_MACHINE;
-        const home = await homeOf(clock);
-        if (typeof home !== "string")
-          return home;
-        const path = publishedSessionPath(home, sessionId);
-        const summed = await run([...REMOTE_SUM, path], clock).catch((e) => String(e));
-        if (typeof summed === "string")
-          return { is: "unreachable", why: summed };
-        const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
-        if (sum !== "" && sum === heldFileOf(held()))
-          return { is: "unchanged" };
-        let failure = null;
-        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
-          if (!isTooLargeError(e))
-            failure = String(e);
-          throw e;
-        });
-        const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms));
-        const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
-        if (failure !== null && !isUnreadableThere)
-          return { is: "unreachable", why: failure };
-        const isKnownBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
-        if (isKnownBySum)
-          fileOf.set(read, sum);
-        return read;
-      }
-    };
-  }
-  return (machine, labelledHome = null) => machine === null ? here : remote(machine, labelledHome);
 }
 
 // src/io.ts

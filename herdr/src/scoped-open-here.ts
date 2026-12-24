@@ -11,16 +11,16 @@ type RunContext = { notify(): void; sleep(ms: number): Promise<unknown> }
  * went under `key`, from "Opening x…" to "✓ Opened x" or why one could not run, and the row draws it until
  * `SETTLED_MS` after. `start` starts the task that runs them, and gives false when Herdr refused to start it.
  */
-export function openHere(
+export function openHere<C extends RunContext>(
   results: Map<string, LocalResult>,
   key: string,
   opens: HereEffect[],
-  io: HereIo,
-  start: (body: (cx: RunContext) => Promise<void>) => boolean,
+  ioOf: (cx: C) => HereIo,
+  start: (body: (cx: C) => Promise<void>) => boolean,
 ): boolean {
   const pending = pendingResult(opens, Date.now())
   const isStarted = start(async runCx => {
-    const result = await runHere(opens, pending, io).catch((e: unknown): LocalResult => ({
+    const result = await runHere(opens, pending, ioOf(runCx)).catch((e: unknown): LocalResult => ({
       ...pending,
       state: 'failed',
       parts: pending.parts.slice(0, 1).map(p => ({ ...p, error: String(e) })),

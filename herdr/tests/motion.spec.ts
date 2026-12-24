@@ -344,7 +344,7 @@ async function nextPanelWait(isPressed: boolean) {
     tick()
     if (isPressed) panel.click(allOf(row!).find(n => n.label === 'Dismiss')!)
     panel.paint()
-    panel.publish(dismissedSession(rowId, at))
+    await panel.publish(dismissedSession(rowId, at))
     tick()
     panel.measure(() => ({ width: 300, height: 40 }))
     for (let ms = NEXT_FRAME_MS; ms <= ROW_STATE_MS.closing; ms += NEXT_FRAME_MS) {

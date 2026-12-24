@@ -14,9 +14,10 @@ import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
-import type { DrawnSpan } from '../../core/view/inline'
 import type { CardBlock } from './card-block'
 import type { NoteBlock } from './note-block'
+import { styledWordsOf } from './styled-words'
+import type { StyledWord } from './styled-words'
 
 /**
  * A color the paint maps onto Herdr's theme. The first ten are the shared tones of `core/view/tones.ts`, so a tone means
@@ -120,20 +121,20 @@ export const sessionButtons = (id: string, key: SessionButton | null): Button[] 
 export type Field = { rowId: string; buttons: Button[] }
 
 /** A line under a row's title. */
-/** `text`'s spans when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
-export function spansOf(text: string): { spans?: DrawnSpan[] } {
+/** `text`'s words when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
+export function spansOf(text: string): { words?: StyledWord[] } {
   const spans = drawnSpans(text)
   const isStyled = spans.some(s => s.bold || s.italic || s.strike || s.code || s.link)
 
-  return isStyled ? { spans } : {}
+  return isStyled ? { words: styledWordsOf(spans) } : {}
 }
 
 export type BodyLine = {
   part: BodyPart
   lead?: string
   text: string
-  /** `text` as the spans of its inline Markdown, for the agent's words, which the line draws in place of `text`. */
-  spans?: DrawnSpan[]
+  /** `text` as the words of its inline Markdown, which the line draws in place of `text`. */
+  words?: StyledWord[]
   tone: Tone
   tree?: 'trunk' | 'tee' | 'last'
   isOptionNote?: true
@@ -142,10 +143,10 @@ export type BodyLine = {
   optionId?: string
 }
 
-/** The parts of a row the look draws as lines under its title. A PR row's lines are its `detail`. */
+/** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'earlier' | 'detail' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
+  'holdsUp' | 'context' | 'earlier' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
 >
 
 export type RowBlock = {

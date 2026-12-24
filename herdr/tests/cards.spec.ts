@@ -28,6 +28,7 @@ import {
   toOpenCards,
 } from './agents'
 import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
+import { pageWaitingFor } from './stopped-draws'
 
 beforeEach(startedAfresh)
 
@@ -52,6 +53,15 @@ test("a press on a coordinator's header folds and opens its own rows, a second c
   for (const a of [LEAD, WORKER]) expect(headerOf(panel, a).label).toStartWith('Unfold')
   panel.click(headerOf(panel, LEAD))
   expect(rowsOf(panel, LEAD)).toBe(count)
+})
+
+test('a card folded while a finished page waits for its draw stays folded', async () => {
+  const panel = await openedOn(LEAD)
+  toAll(panel)
+  const header = headerOf(panel, LEAD)
+  pageWaitingFor(panel)
+  panel.click(header)
+  expect(rowsOf(panel, LEAD)).toBe(0)
 })
 
 test("Open page on a folded card goes to that coordinator's page, and the card is still folded on the way back", async () => {

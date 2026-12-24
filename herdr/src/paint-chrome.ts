@@ -186,6 +186,9 @@ const FILL = PathBuilder.fill()
   )
   .build()
 
+/** The names of the fades at the list's edges. */
+export const SCROLL_FADES = { top: 'scroll fade top', bottom: 'scroll fade bottom' }
+
 /**
  * A fade from the pane's background to clear, over the list's padding at one edge, where rows that scroll under the edge
  * fade out. It fades in while rows sit past that edge, `isShown`, and out once the list reaches the edge.
@@ -193,7 +196,7 @@ const FILL = PathBuilder.fill()
 export function scrollFadeEl(p: Paint, edge: 'top' | 'bottom', isShown: boolean): Element {
   const isTop = edge === 'top'
   const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0))
-  const name = `scroll fade ${edge}`
+  const name = SCROLL_FADES[edge]
   const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS }
   const path = window.paint_path(FILL, fade).id(name)
 

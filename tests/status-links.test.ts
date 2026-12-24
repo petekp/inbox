@@ -36,6 +36,7 @@ const finding = (id: string, title: string): Finding => ({ id, kind: 'issue', ti
 
 const targets = (over: Partial<LinkTargets> = {}): LinkTargets => ({
   prs: [openPr()],
+  endedPrs: [],
   knownPrs: [REF],
   findings: [],
   repo: null,

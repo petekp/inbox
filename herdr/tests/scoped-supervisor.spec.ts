@@ -18,6 +18,7 @@ import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from '.
 import type { Painted } from './gpui-stand-in'
 import { LEAD, WORKER, buttonOf, openedOn, scopedRow } from './agents'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 function makeController(files: Map<string, string>, now: number) {
   const calls = {
@@ -133,7 +134,7 @@ test('A fleet.parent label alone puts a session’s asks on its coordinator’s 
   ])
 
   const controller = makeController(files, now)
-  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  const cx = ownContext({ ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } })
   const terms = [
     {
       address: 't-meta',

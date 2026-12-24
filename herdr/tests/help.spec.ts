@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { helpBlocks } from '../src/draw-help'
 import { helpWordKey } from '../src/paint-theme'
-import './gpui-stand-in'
+import { allOf } from './gpui-stand-in'
 
 test('Help moves its words under its keys when its widest word would not fit beside them', async () => {
   const { layoutAtRest } = await import('./frames')
@@ -32,4 +32,17 @@ test('Help moves its words under its keys when its widest word would not fit bes
   expect(drawn(144, narrowRoom - HELP_COLUMN + 4)).toEqual({ isUnder: true, ...seen })
   expect(drawn(144, narrowRoom - HELP_COLUMN)).toEqual({ isUnder: false, ...seen })
   expect(drawn(144, null)).toMatchObject({ opacity: 0, keyOpacity: 0 })
+})
+
+test('a Help line asks for its own next frame when its width first arrives, and not again', async () => {
+  const { openPanel } = await import('./gpui-stand-in')
+  const panel = await openPanel()
+  panel.press('?')
+  const copy = allOf(panel.paint()).find(n => n.id?.startsWith('help word '))
+  if (!copy) throw new Error('Help drew no copy of its words')
+  let asked = 0
+  const row = { notify: () => (asked += 1) }
+  copy.onSize?.({ width: 40, height: 0 }, row)
+  copy.onSize?.({ width: 44, height: 0 }, row)
+  expect(asked).toBe(1)
 })

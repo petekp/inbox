@@ -1,9 +1,10 @@
 import { publishedSessionPath } from '../../core/remote/herdr'
-import { isTooLargeError, readSessionFile } from '../../core/remote/herdr-read'
+import { isTooLargeError, readSession, readSessionFile } from '../../core/remote/herdr-read'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { HerdrCalls } from './io'
 import { REMOTE_APP_HOME, REMOTE_SUM } from './machine'
 import { isWindowsPath } from '../../core/domain/local-paths'
+import { CutTries, ownStep } from './own-step'
 import type { QueueIo } from './press-queue'
 import type { HeldRead } from './reads'
 
@@ -39,9 +40,36 @@ export type Place = {
   appHome(): string
   /**
    * Gives `unchanged` while the file is still as the read `held` gives found it. It asks `held` once it has the file,
-   * since another pane can have read the same change meanwhile.
+   * since another pane can have read the same change meanwhile. It also gives `unchanged` for a file Herdr cut off the
+   * parsing of, and until `tries` says that file is due again.
    */
-  read(sessionId: string, clock: ReadClock, held?: () => HeldRead | null): Promise<PlaceRead>
+  read(
+    sessionId: string,
+    clock: ReadClock,
+    held?: () => HeldRead | null,
+    tries?: CutTries<string | null>,
+  ): Promise<PlaceRead>
+}
+
+export const UNCHANGED = { is: 'unchanged' } as const
+
+/** The file each read came from: its text on this computer, its checksum on another machine. */
+const fileOf = new WeakMap<HeldRead, string>()
+
+/** Names the file `read` came from, or null when nothing was read or its machine gave no checksum. */
+export const fileNameOf = (read: HeldRead | null): string | null => (read && fileOf.get(read)) ?? null
+
+/** Parses `text` in a step of its own. `file` names it to `tries`. */
+async function parsed(
+  text: string,
+  file: string,
+  clock: ReadClock,
+  tries: CutTries<string | null>,
+): Promise<ReadSession | typeof UNCHANGED> {
+  if (!tries.isDue(file, Date.now())) return UNCHANGED
+  const step = await ownStep(() => readSession(text), clock)
+  if (step === null) tries.cutOff(file, Date.now())
+  return step?.value ?? UNCHANGED
 }
 
 /** Before a read finds the app home on another machine: a relative path, which a remote write refuses. */
@@ -82,28 +110,20 @@ function within<T>(p: Promise<T>, ms: number, clock: ReadClock): Promise<T> {
  * its host names in `labelledHome`, else asks that machine at its first read and keeps the answer for the machine.
  */
 export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: string) => QueueIo) {
-  /** The file each read came from: its text on this computer, its checksum on another machine. */
-  const fileOf = new WeakMap<HeldRead, string>()
-  const heldFileOf = (held: HeldRead | null) => (held === null ? undefined : fileOf.get(held))
-
   const here: Place = {
     machine: null,
     io: local,
     appHome: calls.appHome,
-    async read(sessionId, clock, held = () => null) {
-      let heldText: string | undefined
-      let text = null as string | null
-      const readChanged = async (path: string) => {
-        text = null
-        text = await calls.readTextFile(path)
-        heldText = heldFileOf(held())
-        return text === heldText ? null : text
+    async read(sessionId, clock, held = () => null, tries = new CutTries()) {
+      const parse = async (text: string | null) => {
+        if (text === null) return readSession(null)
+        if (text === fileNameOf(held())) return UNCHANGED
+        const read = await parsed(text, text, clock, tries)
+        if (read.is !== 'unchanged') fileOf.set(read, text)
+        return read
       }
       const path = publishedSessionPath(calls.appHome(), sessionId)
-      const read = await readSessionFile(readChanged, path, ms => clock.sleep(ms))
-      if (text !== null && text === heldText) return { is: 'unchanged' }
-      if (text !== null) fileOf.set(read, text)
-      return read
+      return readSessionFile(calls.readTextFile, path, ms => clock.sleep(ms), parse)
     },
   }
   const asked = new Map<string, string>()
@@ -129,7 +149,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = () => null) {
+      async read(sessionId, clock, held = () => null, tries = new CutTries()) {
         if (labelledHome !== null && isWindowsPath(labelledHome)) return WINDOWS_MACHINE
         const home = await homeOf(clock)
         if (typeof home !== 'string') return home
@@ -137,16 +157,19 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         const summed = await run([...REMOTE_SUM, path], clock).catch((e: unknown) => String(e))
         if (typeof summed === 'string') return { is: 'unreachable', why: summed }
         const sum = summed.code === 0 ? summed.stdout.split(' ').slice(0, 2).join(' ') : ''
-        if (sum !== '' && sum === heldFileOf(held())) return { is: 'unchanged' }
+        if (sum !== '' && (sum === fileNameOf(held()) || !tries.isDue(sum, Date.now()))) return UNCHANGED
         let failure: string | null = null
         const readText = (p: string) =>
           within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e: unknown) => {
             if (!isTooLargeError(e)) failure = String(e)
             throw e
           })
-        const read = await readSessionFile(readText, path, ms => clock.sleep(ms))
+        const parse = async (text: string | null) =>
+          text === null ? readSession(null) : parsed(text, sum || text, clock, tries)
+        const read = await readSessionFile(readText, path, ms => clock.sleep(ms), parse)
         const isUnreadableThere = summed.code === CKSUM_READ_FAILED
         if (failure !== null && !isUnreadableThere) return { is: 'unreachable', why: failure }
+        if (read.is === 'unchanged') return UNCHANGED
         const isKnownBySum = sum !== '' && read.is !== 'torn' && read.is !== 'missing'
         if (isKnownBySum) fileOf.set(read, sum)
         return read
