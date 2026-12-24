@@ -44,12 +44,10 @@ const editDraft = ({ rowId, page, list }: Drafted, text: string, cx: PaneContext
 }
 
 /** Puts a key typed before the row's field is made into its draft, which the field opens with. Gives whether it did. */
-export function typeAhead(of: Drafted, { keystroke, key_char, modifiers }: TypedKey, cx: PaneContext): boolean {
+export function typeAhead(of: Drafted, { keystroke, key_char }: TypedKey, cx: PaneContext): boolean {
   const draft = draftOf(of)
   const isBackspace = keystroke === 'backspace'
-  // Windows spells AltGr, which types characters, as control and alt.
-  const isChord = modifiers.platform || (modifiers.control && !modifiers.alt)
-  const isLetter = !isChord && key_char !== undefined && key_char >= ' '
+  const isLetter = key_char !== undefined && key_char >= ' '
   if (isBackspace) editDraft(of, [...draft].slice(0, -1).join(''), cx)
   else if (isLetter) editDraft(of, draft + key_char, cx)
   return isBackspace || isLetter

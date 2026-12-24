@@ -10,7 +10,6 @@ import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
-import { keyEvent, PLAIN_CLICK } from './input-events'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
 
@@ -489,6 +488,10 @@ export async function openPanel(built?: InboxClass) {
 
     return root
   }
+  const PLAIN_CLICK = {
+    click_count: 1,
+    modifiers: { shift: false, control: false, alt: false, platform: false, function: false },
+  }
   const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}, clickCount = 1) => {
     const event = { click_count: clickCount, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
     const reached = mouseDown(target)
@@ -516,7 +519,7 @@ export async function openPanel(built?: InboxClass) {
   const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
-      ?.keyDown?.(keyEvent(key), cx)
+      ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)
   }
 
   const sizeReports = new SizeReports()
