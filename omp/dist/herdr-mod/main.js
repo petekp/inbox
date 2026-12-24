@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-24T11:22:53.749Z. 823522 characters follow.
+// Built at 2026-12-24T12:26:55.241Z. 823522 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4435,7 +4435,7 @@ var RECORD_LIMITS = {
   why: 120,
   steps: 4000,
   title: 120,
-  detail: 600,
+  detail: 240,
   path: 300
 };
 var MAX_OPTIONS = 8;
