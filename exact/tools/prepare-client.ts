@@ -9,6 +9,7 @@ import {
   MUTED_TEXT,
   FILLED_HOVER_STEP,
   PRESSED_STEPS,
+  SELECTED_FILL_SHARE,
   supportingOver,
   THEME_BACKGROUND,
   THEME_TEXT,
@@ -29,8 +30,8 @@ export function buildForma(): string {
     lightDark(fadedOver(lightInk, lUnder, lShare), fadedOver(darkInk, dUnder, dShare))
   const hover = [0.04, 0.06] as const
   const soft = [0.08, 0.12] as const
-  const lightSelected = fadedOver(lightInk, lightBg, 0.06)
-  const darkSelected = fadedOver(darkInk, darkBg, 0.08)
+  const lightSelected = fadedOver(lightInk, lightBg, SELECTED_FILL_SHARE.light)
+  const darkSelected = fadedOver(darkInk, darkBg, SELECTED_FILL_SHARE.dark)
 
   const toneTokens = (
     [
