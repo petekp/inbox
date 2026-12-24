@@ -432,7 +432,7 @@ export default class Inbox extends View implements PagePane {
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
     if (does.is === 'copy') return page.queue.copies.copy(does, cx)
-    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.viewAt(Date.now()), does.rowId) : []
+    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.view, does.rowId) : []
     page.apply([...reopened, ...buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)], cx, {
       button,
       view,

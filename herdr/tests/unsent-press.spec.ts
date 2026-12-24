@@ -19,6 +19,7 @@ const later = (ms: number) => setSystemTime(new Date((clock += ms)))
 beforeEach(() => {
   later(SETTLED_MS)
   writtenFiles.length = 0
+  steps.isCounting = () => true
 })
 afterEach(() => {
   steps.stopAt = Infinity

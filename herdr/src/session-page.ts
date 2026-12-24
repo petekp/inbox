@@ -51,6 +51,10 @@ export class SessionPage {
   read: HeldRead | null = null
   /** The last read the controller heard and has a view of. Herdr can cut off either. */
   private heardRead: HeldRead | null = null
+  /** The view last built of the read on show. Another read may wait by then, or the queue have other presses. */
+  private viewed: { read: Read; view: SessionView } | null = null
+  /** Moves of the selection that count from where a press the controller has not heard of yet leads. */
+  private waitingSteps: UiEvent[] = []
   /** The presses drawn applied when the controller last heard a read. */
   private shownRead: readonly ShownPress[] = []
   /**
@@ -111,9 +115,12 @@ export class SessionPage {
     return this.read?.is === 'read' ? this.read : null
   }
 
-  /** The session's view at `now`, with the rows and notes the controller holds, or null before a read. */
-  viewAt(now: number): SessionView | null {
-    return this.viewCache.at(now)
+  /**
+   * The view the person's events act on, or null before a read. It is the last one built of the read on show, so an
+   * event builds none: a step builds the next.
+   */
+  get view(): SessionView | null {
+    return this.viewed !== null && this.viewed.read === this.read ? this.viewed.view : null
   }
 
   /**
@@ -181,6 +188,7 @@ export class SessionPage {
     this.wake = null
     this.viewCache.rest()
     this.comingRead = null
+    this.waitingSteps = []
   }
 
   private shownFor(read: Read): NonNullable<Shown> {
@@ -220,8 +228,31 @@ export class SessionPage {
    * read or press. Gives whether there was one.
    */
   prepareForStep(cx: LookContext): boolean {
+    const read = this.readSession
+    const isPressedOnly = read !== null && this.comingRead === null && this.isShownNew
+    if (isPressedOnly) this.adopted(read, this.ui, Date.now())
     if (this.viewCache.buildPart(cx)) return true
-    return this.comingRead === null ? this.hearShown(cx) : this.takeComing(cx)
+    const isHeard = this.comingRead === null ? this.tookBuilt() && this.hearShown(cx) : this.takeComing(cx)
+    return isHeard || this.runWaitingSteps(cx)
+  }
+
+  /** Takes the view built for the read on show and the presses drawn applied, unless its build waits. */
+  private tookBuilt(): boolean {
+    const read = this.readSession
+    const view = read && this.viewCache.keptView(this.shownFor(read))
+    if (read === null || view === null) return false
+    this.viewed = { read, view }
+
+    return true
+  }
+
+  private runWaitingSteps(cx: LookContext): boolean {
+    if (this.waitingSteps.length === 0 || this.isShownNew) return false
+    const steps = this.waitingSteps
+    this.waitingSteps = []
+    this.advance(steps, cx)
+
+    return true
   }
 
   /** Takes the read that waits, once its view is built. Gives whether it did. */
@@ -234,18 +265,12 @@ export class SessionPage {
     return true
   }
 
-  /** Takes the read that waits for a step within this call, unless Herdr cut off the last build of a view. */
-  private takeComingNow(cx: LookContext): void {
-    if (this.comingRead === null) return
-    this.viewAt(Date.now())
-    this.takeComing(cx)
-  }
-
-  private hear(read: Read, cx: LookContext, view?: SessionView): void {
+  private hear(read: Read, cx: LookContext, view: SessionView): void {
     this.isOpened = true
     this.read = read
+    this.viewed = { read, view }
     this.pane.tookRead(this, Date.now())
-    this.advance([{ type: 'read', host: hostFactsOf(read) }], cx, null, view)
+    this.advance([{ type: 'read', host: hostFactsOf(read) }], cx)
   }
 
   /** Gives the controller how its presses went, once a read checked them, and draws. */
@@ -256,7 +281,6 @@ export class SessionPage {
 
   /** Gives the controller how the presses that ended since the last call went, and draws. */
   hearPresses(cx: LookContext): void {
-    if (this.queue.holdsEnded('session')) this.takeComingNow(cx)
     if (this.hearEnds(cx)) this.viewCache.prepare(cx)
     cx.notify()
   }
@@ -268,10 +292,16 @@ export class SessionPage {
   /**
    * Runs `events` through the shared controller, as `advance` does, and draws when they changed what is drawn. It
    * hears of the presses that ended first, since the controller drops a press it takes for a repeat of one still out.
+   * A move of the selection waits for the step that tells the controller of the last press, which can move it too.
    */
   apply(events: UiEvent[], cx: LookContext, from: PressedButton | null = null): void {
-    this.takeComingNow(cx)
-    const isEndHeard = this.hearEnds(cx) || this.hearShown(cx)
+    const isWaiting = this.isShownNew || this.waitingSteps.length > 0
+    if (isWaiting && events.every(e => e.type === 'step')) {
+      this.waitingSteps.push(...events)
+      this.pane.applied(this, false, Date.now())
+      return cx.notify()
+    }
+    const isEndHeard = this.hearEnds(cx)
     const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)
     if (isDrawn) cx.notify()
@@ -282,9 +312,9 @@ export class SessionPage {
    * whether that changed what is drawn: list use and typing do so only when their commands do. An event from a button
    * drawn before the pane left the page runs here too, so its press goes to this page's session.
    */
-  private advance(events: UiEvent[], cx: LookContext, from: PressedButton | null = null, given?: SessionView): boolean {
+  private advance(events: UiEvent[], cx: LookContext, from: PressedButton | null = null): boolean {
     const now = Date.now()
-    const view = given ?? this.viewAt(now)
+    const { view } = this
     if (view === null) return false
     const isMove = events.some(isLookMove)
     if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
@@ -313,16 +343,11 @@ export class SessionPage {
     return true
   }
 
-  /** Gets the view before it takes the ends, since Herdr can cut off a view build and the taken ends would be lost. */
   private hearEnds(cx: LookContext): boolean {
-    if (this.readSession === null || !this.queue.holdsEnded('session')) return false
-    const view = this.viewAt(Date.now())
-    if (view === null) return false
+    if (this.view === null || !this.queue.holdsEnded('session')) return false
     this.advance(
       this.queue.takeEnded('session').map(e => ({ type: 'press-settled', pressId: e.uiPressId, outcome: e.outcome })),
       cx,
-      null,
-      view,
     )
     return true
   }

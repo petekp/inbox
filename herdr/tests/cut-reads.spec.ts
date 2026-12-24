@@ -179,11 +179,7 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
     'here /app/inbox/sessions/s1.json',
     JSON.stringify({ ...herdrEnvelope(source, demoSession(NOW, AGENT)), lastPress }),
   )
-  const settled = panel.page.settled.bind(panel.page)
-  spyOn(panel.page, 'settled').mockImplementationOnce(cx => {
-    spyOn(panel.page, 'viewAt').mockImplementationOnce(() => cutOff())
-    settled(cx)
-  })
+  spyOn(panel.page, 'settled').mockImplementationOnce(() => cutOff())
   for (const pressesOut of [1, 0]) {
     later(REFRESH_MS)
     await refreshOf(panel, cx)

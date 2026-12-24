@@ -72,6 +72,22 @@ test('two keys for one row before a draw both act, since a press moves nothing',
   expect(pressesSent()).toMatchObject([{ press: { action: 'explain', id: 'd11' } }, { press: { action: 'answer' } }])
 })
 
+test('j right after Dismiss, before a draw, moves on from the row that Dismiss selects', async () => {
+  const selectedAfter = async (isDrawnBetween: boolean) => {
+    const panel = await openOn('session')
+    pressAll(panel, ['x'])
+    if (isDrawnBetween) drawnLater(panel)
+    pressAll(panel, ['j'])
+    drawnLater(panel)
+    await panel.settle()
+    return rowsOn(panel).find(b => b.isSelected)?.id
+  }
+  const drawnBetween = await selectedAfter(true)
+
+  expect(drawnBetween).toBe('d13')
+  expect(await selectedAfter(false)).toBe(drawnBetween)
+})
+
 const MOVES: { keys: string[]; to: ReturnType<typeof placeOf> }[] = [
   { keys: ['right', 'right'], to: { page: 'session', tab: 'prs', isHelpShown: false } },
   { keys: ['right', 'left'], to: { page: 'session', tab: 'needsYou', isHelpShown: false } },

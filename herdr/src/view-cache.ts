@@ -47,18 +47,6 @@ export class ViewCache {
 
   constructor(private readonly shown: () => Shown) {}
 
-  /**
-   * The view the look shows at `now`, for an event that cannot wait. One that came before `buildPart` ran builds it in
-   * this call, unless Herdr cut off the last build.
-   */
-  at(now: number): SessionView | null {
-    const s = this.shown()
-    if (s === null) return null
-    const isWaiting = !this.tries.isDue(s.read, now)
-
-    return ((isWaiting ? this.kept : this.current(s, now)) ?? this.build(s, now)).view
-  }
-
   /** The view a page shows, which is an older one while a build waits. */
   drawn(now: number, cx: LookContext): SessionView | null {
     const s = this.shown()
@@ -153,15 +141,6 @@ export class ViewCache {
     this.kept = { ...k, ui: s.ui, until }
 
     return this.kept
-  }
-
-  private build(s: NonNullable<Shown>, now: number): Kept {
-    this.tries.cutOff(s.read, now)
-    const { undrawable, ...builtFor } = start(s, now)
-    const kept = this.keep(builtFor, drawableReadView(s.read, undrawable), now)
-    this.tries.finished()
-
-    return kept
   }
 
   private keep(builtFor: BuiltFor, view: SessionView, now: number): Kept {
