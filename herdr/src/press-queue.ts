@@ -11,6 +11,7 @@ import type { LastPress } from '../../core/remote/herdr-read'
 import {
   GIVE_UP_MS,
   isButtonOut,
+  neverStartedLine,
   nextOutCheckAt,
   notAppliedLine,
   notAppliedText,
@@ -23,6 +24,7 @@ import {
 import type { Ended, Out, PressSender, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import type { ReadClock } from './place'
+import type { QueueIo } from './queue-io'
 import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
@@ -33,21 +35,6 @@ import type { ShownPress } from '../../core/view/shown-press'
 import { notTakingPressesReason } from '../../core/view/press-reading'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { CommandCopies } from './draw-press-reading'
-
-/**
- * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
- * worked, why not when it was not written, or `unsure` with why when the machine gave no answer and the file may still
- * land), whether a file is gone (null when the machine gave no answer), taking a press file back (false when a host
- * already has it), and waking the host on the session's terminal.
- */
-export type QueueIo = {
-  now(): number
-  random(): number
-  write(path: string, text: string): Promise<string | null | { unsure: string }>
-  isGone(path: string): Promise<boolean | null>
-  claim(path: string): Promise<boolean>
-  wake(terminal: string, pressId: string): Promise<void>
-}
 
 /** Where a press goes: its session, the terminal that session's file names, and what the press file carries. */
 export type PressTarget = {
@@ -99,9 +86,6 @@ export type SendOptions = {
 }
 
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
-
-/** Where a press file goes when the look takes it back: a name no host lists, since hosts read only `.json` names. */
-export const claimedPath = (path: string) => `${path}.withdrawn`
 
 /**
  * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
@@ -193,6 +177,7 @@ export class PressQueue {
       result: null,
       machine: target.machine,
       before: rowSignature(target.view, rowId),
+      isStarted: false,
       isWritten: false,
       expiresAt,
       waitingSince: null,
@@ -222,10 +207,12 @@ export class PressQueue {
     runHere: RunHere,
     ran: () => void,
   ): Promise<void> {
+    if (!this.outs.includes(out)) return
     const pending = out.pending?.is === 'local' ? out.pending.result : null
     let failed: Awaited<ReturnType<QueueIo['write']>>
     try {
       if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
+        out.isStarted = true
         out.waitingSince = this.io.now()
         out.result = await runHere(effects, pending)
         ran()
@@ -242,6 +229,7 @@ export class PressQueue {
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
       const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
+      out.isStarted = true
       failed = await this.io.write(out.path, text)
     } catch (e) {
       failed = String(e)
@@ -254,6 +242,15 @@ export class PressQueue {
     out.isWritten = true
     out.waitingSince = this.io.now()
     await this.io.wake(target.terminal, out.pressId)
+  }
+
+  /**
+   * Ends the press `uiPressId` of `sender` as not sent when nothing of it ran, as when Herdr stops a call between
+   * `send` and the start of its task. A task that starts later does nothing. Gives whether it ended the press.
+   */
+  endUnstarted(sender: PressSender, uiPressId: number): boolean {
+    const out = this.outOf(sender, uiPressId)
+    return out !== undefined && !out.isStarted && this.end(out, neverStartedLine())
   }
 
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */

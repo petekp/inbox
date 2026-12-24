@@ -6,6 +6,7 @@ import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
+import { START_BY_MS } from './out'
 import type { PressQueue } from './press-queue'
 import { runHere } from './run-here'
 import type { HereIo } from './run-here'
@@ -42,7 +43,8 @@ export interface PressPane {
 /**
  * Sends a press the controller of `page` made to that page's session. A read can land that no finished draw has shown,
  * so the host checks the press against the view on screen, not the read. The look runs its opens and copies, with the
- * task's clipboard, then writes the press file and wakes the host on the terminal the session file names.
+ * task's clipboard, then writes the press file and wakes the host on the terminal the session file names. The timer that
+ * ends a press whose task never started comes before the press, since Herdr can stop this call anywhere.
  */
 export function sendPress(
   page: PressedPage,
@@ -57,12 +59,18 @@ export function sendPress(
   const shown = from?.view ?? pane.viewDrawn(page)
   const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
   const when = whenShown.length > 0 ? whenShown : c.when
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options)
   const { queue, machine, readable } = entry
   const tellIfAway = () => {
     const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
     if (reason !== null) pane.refused(pressRowId(c.press), reason)
   }
+  const tellEnd = (later: LookContext) => {
+    tellIfAway()
+    if (page.isCurrent()) page.hearPresses(later)
+    else later.notify()
+  }
+  cx.timer.after(START_BY_MS, later => queue.endUnstarted('session', c.pressId) && tellEnd(later))
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options)
   if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
   const send = async (cx: LookContext) => {
@@ -78,10 +86,7 @@ export function sendPress(
   }
   cx.startTask(send, (reason, later) => {
     sent.drop(reason)
-    if (later === undefined) return
-    tellIfAway()
-    if (page.isCurrent()) page.hearPresses(later)
-    else later.notify()
+    if (later !== undefined) tellEnd(later)
   })
 }
 
