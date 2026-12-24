@@ -77,7 +77,8 @@ export class SessionPage {
   })
   /**
    * A read the page takes once its view is built, or null. Until then the page shows the read before it, though the
-   * queue may have let go of the presses this read answers. So no view is built of the read before it.
+   * queue may have let go of the presses this read answers. So no view is built of the read before it. A newer read waits
+   * until a view whose build has begun is on a page, so files that keep landing cannot hold back every page.
    */
   private comingRead: Read | null = null
 
@@ -206,7 +207,7 @@ export class SessionPage {
     if (isNew && held?.is === 'read') {
       if (!this.isOpened) this.ui = this.openedUi()
       const view = this.adopted(held, this.ui, Date.now())
-      if (view === null) this.comingRead = held
+      if (view === null) this.comingRead ??= held
       else this.take(held, view, cx)
     } else {
       this.comingRead = null
@@ -220,7 +221,18 @@ export class SessionPage {
     this.hear(read, cx, view)
     this.viewCache.prepare(cx)
     this.heardRead = read
-    this.comingRead = null
+    this.comingRead = this.newestRead === read ? null : this.newestRead
+  }
+
+  private get newestRead(): Read | null {
+    const read = this.entry?.held.read
+    return read?.is === 'read' ? read : null
+  }
+
+  /** Moves on to the newest read, unless the view of the one before it is under way. */
+  private pickComing(): void {
+    const read = this.comingRead
+    if (read !== null && !this.viewCache.hasBegun(this.shownFor(read))) this.comingRead = this.newestRead
   }
 
   /**
@@ -229,6 +241,9 @@ export class SessionPage {
    */
   prepareForStep(cx: LookContext): boolean {
     const read = this.readSession
+    const isPageDue = this.comingRead !== null && read !== null && this.viewCache.isUnusedOf(read)
+    if (isPageDue) return this.runWaitingSteps(cx)
+    this.pickComing()
     const isPressedOnly = read !== null && this.comingRead === null && this.isShownNew
     if (isPressedOnly) this.adopted(read, this.ui, Date.now())
     if (this.viewCache.buildPart(cx)) return true
@@ -375,9 +390,14 @@ export class SessionPage {
     else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(this, c.tab)
   }
 
-  /** Runs once a finished draw showed `revealed`. A move since that draw was worked out waits for the next. */
-  tookRevealed(revealed: SessionPage['revealed']): void {
+  /**
+   * Runs once a finished draw showed the page, and `revealed` on it. A move since that draw was worked out waits for the
+   * next, and so does a read.
+   */
+  drew(revealed: SessionPage['revealed'], cx: LookContext): void {
     if (this.revealed === revealed) this.revealed = null
+    const isReadDue = this.comingRead !== null && this.viewCache.isDue(this.comingRead)
+    if (isReadDue) cx.timer.after(0, cx => cx.notify())
   }
 
   private saveCollapse(row: string, isCollapsed: boolean, cx: LookContext): void {

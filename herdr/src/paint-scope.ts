@@ -415,7 +415,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         isPickedAgain ? [] : startsOver,
       )
       if (isPickedAgain) return
-      if (isInboxShown) page.tookRevealed(revealed)
+      page.drew(isInboxShown ? revealed : null, paneCx(shownCx))
       showed(paneCx(shownCx))
     },
     screen: rowViews =>
