@@ -22,7 +22,7 @@ import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { foldChevronEl } from './paint-chevron'
-import { NO_BREAK_SPACE, labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
+import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId } from './box-heights'
 import { sizeEl } from './paint-space'
 import { padOf } from './paint-gaps'
@@ -38,6 +38,7 @@ import { feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
 import { countFade } from './count-left'
 import type { CountLeft } from './count-left'
+import { NO_BREAK_SPACE } from './styled-words'
 
 /**
  * A PR's title, with its number muted at the line's right end, then where it stands and

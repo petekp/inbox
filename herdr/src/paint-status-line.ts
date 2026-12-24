@@ -32,9 +32,7 @@ import { foldChevronEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
 import { helpLineEl } from './paint-help-line'
 import { sessionLinkEl } from './paint-session-link'
-
-/** Joins two words so a line never breaks between them. */
-export const NO_BREAK_SPACE = '\u00a0'
+import { NO_BREAK_SPACE } from './styled-words'
 
 /**
  * One part of a line built from parts, such as a PR's status line or a Status line's name and stall. gpui-kit has no

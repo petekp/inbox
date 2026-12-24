@@ -255,7 +255,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           const [first, second] = args
           if (key === 'when') return first ? (second as (e: unknown) => unknown)(proxy) : proxy
           if (key === 'child') adopt(first)
-          if (key === 'children') (first as unknown[]).forEach(adopt)
+          if (key === 'children')
+            for (const kid of first as unknown[]) adopt(typeof kid === 'string' ? textEl(kid) : kid)
           if (key === 'id') node.id = String(first)
           if (key === 'track_scroll') node.scroll = first as StandInScroll
           if (key === 'accessibility_label') node.label = String(first)
@@ -301,6 +302,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
 
   return proxy
 }
+
+const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
 
 const nodeOf = (e: unknown): Painted | null =>
   typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
