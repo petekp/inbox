@@ -86,6 +86,14 @@ const drawFrames = async (panel: Panel) => {
   }
 }
 
+const untilChecked = async (panel: Panel) => {
+  await drawFrames(panel)
+  later(START_BY_MS)
+  hostTasks().runWaiting(START_BY_MS)
+  await panel.settle()
+}
+const linesTold = (panel: Panel) => allOf(panel.paint()).filter(n => n.text?.includes(NEVER_STARTED))
+
 const withFreshPr = (session: Session): Session => {
   const pr = session.prViews.views['acme/visor#29']
   if (!pr) throw new Error('the sample has no PR 29')
@@ -171,14 +179,10 @@ for (const by of ['key', 'click'])
       const undo = buttonIn(root, ROW, 'Undo')
       wrapSend(queueOf(panel), stop)
       await runStopped(panel, () => (by === 'key' ? panel.press('u', root) : panel.click(undo)))
-      await drawFrames(panel)
-      later(START_BY_MS)
-      hostTasks().runWaiting(START_BY_MS)
-      await panel.settle()
+      await untilChecked(panel)
 
       expect(queueOf(panel).outs.map(o => o.action)).not.toContain('undo')
-      const told = allOf(panel.paint()).filter(n => n.text === NEVER_STARTED)
-      expect(told).toHaveLength(1)
+      expect(linesTold(panel)).toHaveLength(1)
       expect(pressesSent()).toMatchObject([{ press: { action: 'dismiss' } }])
     })
 
@@ -238,13 +242,70 @@ for (const { page, by, label } of [
     }
     await press()
     expect(pressesSent()).toHaveLength(1)
-    await pass(panel, START_BY_MS)
+    await untilChecked(panel)
 
+    expect(linesTold(panel)).toHaveLength(0)
     expect(JSON.stringify(panel.panel.blocks)).not.toContain(NOT_SENT)
     expect(JSON.stringify(queueOf(panel).lines)).not.toContain(NOT_SENT)
     expect(pressesSent()).toHaveLength(1)
   })
 }
+
+for (const { label, key } of [
+  { label: 'Dismiss', key: 'x' },
+  { label: 'Flick', key: 'b' },
+])
+  test(`${label} that Herdr stopped on a session page and the person made again on the All page never reads "Not sent"`, async () => {
+    const panel = await openOn('session')
+    if (rowAt(panel) !== ROW) panel.click(nodeIn(panel.paint(), n => n.id === `row ${ROW}`, ROW))
+    await pass(panel, SETTLED_MS)
+    const root = panel.paint()
+    wrapSend(queueOf(panel), send => (stopNow(), send()))
+    await runStopped(panel, () => panel.press(key, root))
+    expect(pressesSent()).toEqual([])
+    panel.press('backspace', panel.paint())
+    await drawFrames(panel)
+    const onAll = PAGES[1]?.idOf(ROW) ?? ''
+    if (rowAt(panel) !== onAll) panel.click(nodeIn(panel.paint(), n => n.id === `row ${onAll}`, onAll))
+    await drawFrames(panel)
+    panel.click(buttonIn(panel.paint(), onAll, label))
+    await panel.settle()
+    expect(pressesSent()).toHaveLength(1)
+    await untilChecked(panel)
+    expect(linesTold(panel)).toHaveLength(0)
+
+    panel.press('enter', panel.paint())
+    await drawFrames(panel)
+    expect(panel.panel.pages.list).toBe(null)
+    expect(linesTold(panel)).toHaveLength(0)
+    expect(pressesSent()).toHaveLength(1)
+  })
+
+test('a press whose task starts after the person made another on its row on the All page says nothing', async () => {
+  const panel = await openOn('session')
+  if (rowAt(panel) !== ROW) panel.click(nodeIn(panel.paint(), n => n.id === `row ${ROW}`, ROW))
+  await pass(panel, SETTLED_MS)
+  let start = () => {}
+  const started = new Promise<void>(resolve => (start = resolve))
+  wrapSend(queueOf(panel), send => {
+    const sent = send()
+    if (sent.is === 'refused') return sent
+    return { ...sent, finish: (...args) => started.then(() => sent.finish(...args)) }
+  })
+  panel.press('e', panel.paint())
+  panel.press('backspace', panel.paint())
+  await drawFrames(panel)
+  const onAll = PAGES[1]?.idOf(ROW) ?? ''
+  if (rowAt(panel) !== onAll) panel.click(nodeIn(panel.paint(), n => n.id === `row ${onAll}`, onAll))
+  await drawFrames(panel)
+  panel.click(buttonIn(panel.paint(), onAll, 'Dismiss'))
+  await untilChecked(panel)
+  start()
+  await panel.settle()
+
+  expect(linesTold(panel)).toHaveLength(0)
+  expect(pressesSent()).toMatchObject([{ press: { action: 'dismiss' } }])
+})
 
 for (const label of ['Explain', 'Reply'])
   for (const by of ['key', 'click'])

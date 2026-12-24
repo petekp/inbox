@@ -71,6 +71,13 @@ type LatePress = {
 /** How a press ended that had `START_BY_MS` to start. `made-again` had a later press on its row, which shows its own end. */
 export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
 
+const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
+  error,
+  note: null,
+  isUnconfirmed: false,
+  ...(isMadeAgain ? { isMadeAgain } : {}),
+})
+
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
@@ -248,16 +255,16 @@ export class PressQueue {
     if (out ? out.isStarted : isTaken) return 'went-out'
     const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestOn(rowId))
     const { lines } = this
-    if (out) this.end(out, notSentLine(NEVER_STARTED))
-    else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED)
+    if (out) this.end(out, notSentLine(NEVER_STARTED), isMadeAgain)
+    else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain)
     if (!isMadeAgain) return 'not-sent'
     this.lines = lines
     return 'made-again'
   }
 
-  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string): void {
+  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string, isMadeAgain = false): void {
     this.setLine(rowId, notSentLine(error))
-    this.pushEnded([{ sender, uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
+    this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
   }
 
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */
@@ -271,7 +278,7 @@ export class PressQueue {
    * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
    * error of an open that failed, and with none when they all ran.
    */
-  private end(out: Out, line: RowLine): boolean {
+  private end(out: Out, line: RowLine, isMadeAgain = false): boolean {
     if (!this.outs.includes(out)) return false
     this.keep(this.outs.filter(o => o !== out))
     if (!this.outs.some(o => o.rowId === out.rowId)) this.setLine(out.rowId, line)
@@ -279,7 +286,7 @@ export class PressQueue {
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
     const { sender, uiPressId } = out
-    this.pushEnded([{ sender, uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
+    this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
     return true
   }
 

@@ -53,8 +53,9 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
   if (page.entry === null) return null
   const { queue } = page.entry
   const rowId = pressRowId(c.press)
+  let isMadeAgain = false
   const tellIfAway = () => {
-    const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
+    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf('session', c.pressId)
     if (reason !== null) pane.refused(rowId, reason)
   }
   const tellEnd = (later: LookContext) => {
@@ -64,6 +65,7 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
   }
   const press = { queue, sender: 'session', uiPressId: c.pressId, rowId } as const
   const start = new PressStart(press, cx, (later, end) => {
+    isMadeAgain = end === 'made-again'
     if (end !== 'went-out') tellEnd(later)
   })
 
