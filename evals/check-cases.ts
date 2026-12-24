@@ -76,6 +76,7 @@ const AGENT_CHECK_KEYS = new Set([
   'notRan',
   'noIds',
   'findingWords',
+  'saysTestsNotRun',
   'agents',
 ])
 
