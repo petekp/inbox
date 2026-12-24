@@ -92,7 +92,9 @@ test('rows left out keep the heights they settle at, whichever part of the list 
 
 test('a row scrolled out of view and back draws at once as it did before it left', async () => {
   const panel = await onAll()
-  const top = scopedRow(HERE, 'd15')
+  const row = scopedRow(LEAD, 'd13')
+  listOn(panel).scroll.viewport = 600
+  panel.panel.scroll?.read()
   const measured = () => {
     for (let draws = 0; draws < 10; draws += 1) measure(panel)
     later(60_000)
@@ -104,12 +106,12 @@ test('a row scrolled out of view and back draws at once as it did before it left
   }
   const isHiddenCopy = ({ style }: Painted) => style.isAbsolute === true && style.opacity === 0
   const shapeOf = (n: Painted): unknown => [n.text, n.style, n.kids.filter(k => !isHiddenCopy(k)).map(shapeOf)]
-  const rowShape = () => shapeOf(found(panel.paint(), top))
+  const rowShape = () => shapeOf(found(panel.paint(), row))
   measured()
   const before = rowShape()
   scrollTo(FAR / 2)
   for (let draws = 0; draws < 3; draws += 1) measure(panel)
-  expect(isDrawn(panel, top)).toBe(false)
+  expect(isDrawn(panel, row)).toBe(false)
   scrollTo(0)
   expect(rowShape()).toEqual(before)
 })
