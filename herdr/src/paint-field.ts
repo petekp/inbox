@@ -25,6 +25,8 @@ export type OpenField = {
   isShown: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
+  /** Ends what its letters do, and gives its text field, which the rows on screen may still show. */
+  close: () => TextareaState
 }
 
 type FieldOf = {
@@ -47,7 +49,12 @@ export function openField(
   })
   state.set_auto_grow(1, REPLY_FIELD_LINES)
   const terminal = focusedTerminal()
-  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal }
+  let isClosed = false
+  const close = () => {
+    isClosed = true
+    return state
+  }
+  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
   const edited = (value: string, cx: Context) => {
     if (list) list.editDraft(rowId, value, cx)
     else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
@@ -55,13 +62,14 @@ export function openField(
   let text = state.value()
   let before = text
   state.on('change', (_e, cx) => {
+    if (isClosed) return
     before = text
     text = state.value()
     onEdit()
     edited(text, cx)
   })
   state.on('submit', (e, cx) => {
-    if (e.shift) return
+    if (e.shift || isClosed) return
     if (isEnterEdit(before, text)) {
       text = before
       state.set_value(before)

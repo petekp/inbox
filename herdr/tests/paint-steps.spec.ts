@@ -1,0 +1,371 @@
+import { afterEach, expect, setSystemTime, test } from 'bun:test'
+
+import type { Page, PageWork } from '../src/paint-steps'
+import { NOW } from './fixtures'
+import { appModules } from './gpui-stand-in'
+import { HostTasks } from './host-tasks'
+
+const div = appModules['gpui-kit'].div as () => never
+const { PaneSteps } = await import('../src/paint-steps')
+
+const CUT_MS = 500
+
+afterEach(() => setSystemTime())
+
+type Context = Parameters<InstanceType<typeof PaneSteps>['render']>[0]
+type Entity = Parameters<Page['screen']>[0][number]
+type View = { render(cx: unknown): unknown }
+
+function paneOn(clock: HostTasks) {
+  const pane = {
+    pages: [] as { at: number; isShort: boolean; isCut: boolean }[],
+    rowDraws: [] as number[],
+    cutsLeft: { page: 0, prepare: 0, row: 0 },
+    leavesOut: false,
+    hasRow: false,
+    nextAt: null as number | null,
+    facts: 'as they were',
+    partMs: [] as number[],
+    calls: [] as string[],
+    isAtRest: false,
+  }
+  let isHidden = false
+  let isDrawAsked = false
+  const cut = (part: keyof typeof pane.cutsLeft, ms = CUT_MS) => {
+    if (pane.cutsLeft[part] === 0) return
+    pane.cutsLeft[part] -= 1
+    clock.now += ms
+    throw new Error('interrupted')
+  }
+  const workOut = function* (_cx: unknown, isShort: boolean): PageWork {
+    pane.pages.push({ at: clock.now, isShort, isCut: pane.cutsLeft.page > 0 })
+    pane.calls.push('page')
+    for (const ms of pane.partMs) {
+      pane.calls.push(`part at ${clock.now}`)
+      clock.now += ms
+      setTime()
+      yield
+    }
+    cut('page')
+    const draw = () => {
+      pane.rowDraws.push(clock.now)
+      cut('row', 50)
+      return div()
+    }
+
+    const again = function* (): PageWork {
+      pane.calls.push('rows picked again')
+      yield
+      return page
+    }
+    const page: Page = {
+      rows: pane.hasRow ? [{ key: 'row', draw }] : [],
+      memory: {} as never,
+      isShort: isShort && pane.leavesOut,
+      scrolled: () => (pane.isAtRest ? again() : null),
+      screen: rows => (rows.forEach(drawRow), div()),
+      shown: () => void pane.calls.push('shown'),
+      drew: () => {
+        const { nextAt } = pane
+        pane.nextAt = null
+        return nextAt
+      },
+    }
+
+    return page
+  }
+  const steps = new PaneSteps({
+    prepare: () => (cut('prepare'), false),
+    workOut,
+    facts: () => pane.facts,
+    isChecking: () => false,
+  })
+  const drawRow = (row: Entity) => {
+    try {
+      ;(row as unknown as View).render(cx)
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'interrupted') throw error
+    }
+  }
+  const setTime = () => setSystemTime(new Date(NOW + clock.now))
+  const draw = () => {
+    if (isHidden || !isDrawAsked) return
+    isDrawAsked = false
+    setTime()
+    steps.render(cx)
+  }
+  const cx = {
+    notify: () => {
+      if (!isDrawAsked) clock.after(null, 0, draw)
+      isDrawAsked = true
+    },
+    timer: { after: (ms: number, fn: (own: unknown) => void) => clock.after(null, ms, () => (setTime(), fn(cx))) },
+    spawn: (body: (own: unknown) => unknown) => clock.spawn(cx, body),
+    new: (Class: new () => View & { init(props: unknown, cx: unknown): void }, props: unknown) => {
+      const view = new Class()
+      view.init(props, cx)
+      return Object.assign(view, { release: () => undefined })
+    },
+  } as unknown as Context
+
+  return Object.assign(pane, {
+    steps,
+    open: async () => {
+      setTime()
+      steps.init(cx)
+      await clock.advance(0)
+      pane.pages.length = 0
+      pane.rowDraws.length = 0
+    },
+    ask: () => (setTime(), steps.contextOf(cx).notify()),
+    scroll: () => (setTime(), steps.scrollContextOf(cx).notify()),
+    keyAt: (ms: number, run: () => void) => clock.after(null, ms, () => (pane.calls.push('key'), run())),
+    redraw: () => cx.notify(),
+    show: (isShown: boolean) => {
+      isHidden = !isShown
+      draw()
+    },
+  })
+}
+
+async function opened(clock = new HostTasks(false)) {
+  const pane = paneOn(clock)
+  await pane.open()
+  return { clock, pane }
+}
+
+const startsOf = (pane: { pages: { at: number }[] }) => pane.pages.map(p => p.at)
+
+test('a step Herdr cuts off is tried again with no press, and then no more', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = 1
+  pane.ask()
+  await clock.advance(60_000)
+  expect(pane.pages).toEqual([
+    { at: 0, isShort: false, isCut: true },
+    { at: 650, isShort: true, isCut: false },
+  ])
+})
+
+test('a pane whose every step is cut off waits longer each time, up to 10 seconds, for as long as it shows', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = Infinity
+  pane.ask()
+  await clock.advance(41_000)
+  expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650, 9_150, 19_650, 30_150, 40_650])
+})
+
+test('a press starts the waits over, and its step waits out the shortest one', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = Infinity
+  pane.ask()
+  await clock.advance(4_200)
+  pane.ask()
+  await clock.advance(1_000)
+  pane.cutsLeft.page = 0
+  await clock.advance(20_000)
+  expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650, 4_300, 4_950, 5_950])
+})
+
+test('a page that left out rows after a cut is followed by a longer one after the same wait', async () => {
+  const { clock, pane } = await opened()
+  pane.leavesOut = true
+  pane.cutsLeft.page = 2
+  pane.ask()
+  await clock.advance(60_000)
+  expect(pane.pages.slice(2)).toEqual([
+    { at: 1_650, isShort: true, isCut: false },
+    { at: 2_150, isShort: false, isCut: false },
+  ])
+})
+
+test('a scroll makes the page after a short one a longer one at once', async () => {
+  const { clock, pane } = await opened()
+  pane.leavesOut = true
+  pane.cutsLeft.page = 2
+  pane.ask()
+  await clock.advance(1_700)
+  pane.ask()
+  await clock.advance(60_000)
+  expect(pane.pages.slice(2)).toEqual([
+    { at: 1_650, isShort: true, isCut: false },
+    { at: 1_700, isShort: false, isCut: false },
+  ])
+})
+
+test('a cut before the page is worked out leaves the next page whole', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.prepare = 1
+  pane.ask()
+  await clock.advance(60_000)
+  expect(pane.pages).toEqual([{ at: 650, isShort: false, isCut: false }])
+})
+
+test('a hidden pane tries nothing, and has all its tries again once it shows', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = 4
+  pane.ask()
+  await clock.advance(4_200)
+  pane.show(false)
+  await clock.advance(30_000 - clock.now)
+  expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650])
+  pane.cutsLeft.page = 2
+  pane.show(true)
+  await clock.advance(60_000)
+  expect(startsOf(pane).slice(4)).toEqual([30_000, 30_650, 31_650])
+})
+
+test('a pane closed during a wait leaves no timer and tries no more', async () => {
+  const { clock, pane } = await opened()
+  const before = clock.outstanding
+  pane.cutsLeft.page = 1
+  pane.ask()
+  await clock.advance(550)
+  expect(clock.outstanding).toBe(before + 1)
+  pane.steps.close()
+  expect(clock.outstanding).toBe(before)
+  await clock.advance(60_000)
+  expect(startsOf(pane)).toEqual([0])
+})
+
+test('of two panes at once, only the one whose step was cut off tries again', async () => {
+  const { clock, pane } = await opened()
+  const { pane: other } = await opened(clock)
+  pane.cutsLeft.page = 1
+  pane.ask()
+  other.ask()
+  await clock.advance(60_000)
+  expect([pane.pages.length, other.pages.length]).toEqual([2, 1])
+})
+
+test('a draw works out no page while nothing changes, and one once Herdr tells it something new', async () => {
+  const { clock, pane } = await opened()
+  pane.redraw()
+  await clock.advance(1_000)
+  expect(startsOf(pane)).toEqual([])
+  pane.facts = 'another terminal has the keys'
+  pane.redraw()
+  await clock.advance(1_000)
+  expect(startsOf(pane)).toEqual([1_000])
+})
+
+test('a page that moves is followed by the next one at the time it names, with no input', async () => {
+  const { clock, pane } = await opened()
+  pane.nextAt = NOW + 16
+  pane.ask()
+  await clock.advance(1_000)
+  expect(startsOf(pane)).toEqual([0, 16])
+})
+
+test('a row whose draw Herdr stops is drawn again without working out its page again', async () => {
+  const { clock, pane } = await opened()
+  pane.hasRow = true
+  pane.cutsLeft.row = 1
+  pane.ask()
+  await clock.advance(60_000)
+  expect([startsOf(pane), pane.rowDraws]).toEqual([[0], [0, 200]])
+})
+
+test('the events of one draw share the step after them, which shows what each one brought at once', async () => {
+  const { clock, pane } = await opened()
+  const came: string[] = []
+  const event = (name: string) => (cx: Context) => {
+    came.push(name)
+    cx.notify()
+    void Promise.resolve().then(() => came.push(`${name} answered, page ${pane.pages.length}`))
+  }
+  pane.steps.hand(event('mouse down'))
+  pane.steps.hand(event('click'))
+  await clock.advance(1_000)
+  expect(came).toEqual(['mouse down', 'mouse down answered, page 0', 'click', 'click answered, page 0'])
+  expect(pane.pages).toHaveLength(1)
+})
+
+test('a page that takes long lets a key in between its parts, and a quick one takes one call', async () => {
+  const { clock, pane } = await opened()
+  pane.calls.length = 0
+  pane.partMs = [120, 120, 120]
+  pane.keyAt(10, () => undefined)
+  pane.ask()
+  await clock.advance(1_000)
+  expect(pane.calls.filter(call => call !== 'key')).toEqual([
+    'page',
+    'part at 0',
+    'part at 120',
+    'part at 240',
+    'shown',
+  ])
+  expect(pane.calls.indexOf('key')).toBeLessThan(pane.calls.indexOf('part at 240'))
+  pane.calls.length = 0
+  pane.partMs = [2, 2, 2]
+  pane.keyAt(1, () => undefined)
+  pane.ask()
+  await clock.advance(1_000)
+  expect(pane.calls.indexOf('key')).toBeGreaterThan(pane.calls.indexOf('part at 1004'))
+})
+
+test('a press between two parts of a page starts it anew, and a scroll lets it go on', async () => {
+  const { clock, pane } = await opened()
+  pane.partMs = [120, 120, 120]
+  pane.keyAt(10, pane.ask)
+  pane.ask()
+  await clock.advance(1_000)
+  expect(startsOf(pane)).toEqual([0, 240])
+  expect(pane.calls.slice(-5)).toEqual(['page', 'part at 240', 'part at 360', 'part at 480', 'shown'])
+  pane.pages.length = 0
+  pane.keyAt(10, pane.scroll)
+  pane.ask()
+  await clock.advance(1_000)
+  expect(startsOf(pane)).toEqual([1_000, 1_360])
+})
+
+test('changes that never stop drop two half-made pages at most before one shows', async () => {
+  const { clock, pane } = await opened()
+  pane.calls.length = 0
+  pane.partMs = [120, 120, 120]
+  for (let ms = 10; ms < 2_000; ms += 10) pane.keyAt(ms, pane.ask)
+  pane.ask()
+  await clock.advance(3_000)
+  const tillShown = pane.calls.slice(0, pane.calls.indexOf('shown'))
+  expect(tillShown.filter(call => call === 'page')).toHaveLength(3)
+})
+
+test('a page cut off in a later part is worked out anew', async () => {
+  const { clock, pane } = await opened()
+  pane.partMs = [120, 120]
+  pane.cutsLeft.page = 1
+  pane.ask()
+  await clock.advance(60_000)
+  expect(pane.pages.map(page => page.isShort)).toEqual([false, true])
+})
+
+test('a scroll at rest picks rows again with no page worked out', async () => {
+  const { clock, pane } = await opened()
+  Object.assign(pane, { isAtRest: true, hasRow: true })
+  pane.ask()
+  await clock.advance(1_000)
+  pane.calls.length = 0
+  pane.scroll()
+  await clock.advance(1_000)
+  expect(pane.calls).toEqual(['rows picked again', 'shown'])
+  pane.scroll()
+  pane.ask()
+  await clock.advance(1_000)
+  expect(pane.calls.slice(2)).toEqual(['page', 'shown'])
+})
+
+test('what the rows on screen show goes only once a page has drawn every row anew', async () => {
+  const { clock, pane } = await opened()
+  Object.assign(pane, { isAtRest: true, hasRow: true })
+  pane.ask()
+  await clock.advance(1_000)
+  pane.calls.length = 0
+  pane.steps.releaseOnceDrawn({ release: () => pane.calls.push('let go') })
+  pane.scroll()
+  await clock.advance(1_000)
+  expect(pane.calls).toEqual(['rows picked again', 'shown'])
+  pane.cutsLeft.row = 1
+  pane.ask()
+  await clock.advance(1_000)
+  expect(pane.calls.slice(2)).toEqual(['page', 'shown', 'let go'])
+})

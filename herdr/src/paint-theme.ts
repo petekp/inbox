@@ -335,6 +335,8 @@ export type Paint = {
     wasForming: boolean
     /** Whether the last finished draw brought no new size of a block, by id. */
     isSettled: (id: string) => boolean
+    /** Notes the ids of the blocks this draw leaves out of the list. */
+    leaveOut: (ids: readonly string[]) => void
   }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,

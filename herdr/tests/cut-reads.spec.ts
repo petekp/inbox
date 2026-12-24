@@ -14,7 +14,7 @@ import * as summaries from '../src/provider-summary'
 import * as screen from '../src/screen'
 import { cutOff, RUNNING_CLOCK } from './cut-off'
 import { AGENT } from './fixtures'
-import { openPanel, sessionFiles } from './gpui-stand-in'
+import { hostTasks, openPanel, sessionFiles } from './gpui-stand-in'
 
 const NOW = 1_700_000_000_000
 const REFRESH_MS = 3_000
@@ -162,23 +162,9 @@ type Panel = Awaited<ReturnType<typeof openPanel>>
 const refreshOf = (panel: Panel['panel'], cx: Panel['cx']) =>
   panel.scopes.provider.refresh(RUNNING_CLOCK, true, Date.now(), panel.readHooks(cx as never))
 
-test('the open page builds the view of a change again after Herdr cut that off', async () => {
-  const { panel, cx } = await openPanel()
-  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
-  sessionFiles.set(
-    'here /app/inbox/sessions/s1.json',
-    JSON.stringify(herdrEnvelope(source, demoSession(NOW + 1, AGENT))),
-  )
-  const prepares = spyOn(panel.page.viewCache, 'prepare').mockImplementationOnce(() => cutOff())
-  for (const count of [1, 2, 2]) {
-    later(REFRESH_MS)
-    await refreshOf(panel, cx)
-    expect(prepares).toHaveBeenCalledTimes(count)
-  }
-})
-
 test('the open page hears how a press went after Herdr cut it off as it heard', async () => {
-  const { panel, cx } = await openPanel()
+  const { panel, cx, paint } = await openPanel()
+  paint()
   panel.page.apply([{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never], cx as never)
   await new Promise(resolve => setTimeout(resolve, 20))
   const { queue } = panel.page
@@ -202,26 +188,50 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
   }
 })
 
-test('the open page moves on from a row its agent closed, though Herdr first cut it off as it heard', async () => {
-  const { panel, cx, paint } = await openPanel()
-  panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], cx as never)
-  paint()
+const closedInFile = (id: string) => {
   const demo = demoSession(NOW, AGENT)
-  const closed = { ...demo, ledger: closeItem(demo.ledger, 'd13', { how: 'claude', outcome: 'handled' }, NOW) }
+  const closed = { ...demo, ledger: closeItem(demo.ledger, id, { how: 'claude', outcome: 'handled' }, NOW) }
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
   sessionFiles.set('here /app/inbox/sessions/s1.json', JSON.stringify(herdrEnvelope(source, closed)))
-  const hearing = spyOn(panel, 'tookRead').mockImplementationOnce(() => cutOff())
-  for (const refreshes of [1, 2]) {
+}
+
+const PAGE_CUTS = {
+  'building its view': { cut: () => CUTS['building its view'](), triedAfter: 2000 },
+  'taking the terminal controls out of its view': {
+    cut: () => CUTS['taking the terminal controls out of its view'](),
+    triedAfter: 2000,
+  },
+  'hearing of it': {
+    cut: (panel: Panel['panel']) => spyOn(panel, 'tookRead').mockImplementation(() => cutOff()),
+    triedAfter: 150,
+  },
+}
+
+for (const [work, { cut, triedAfter }] of Object.entries(PAGE_CUTS))
+  test(`the open page moves on from a row its agent closed, though Herdr first cut it off while ${work}`, async () => {
+    const { panel, cx, paint } = await openPanel()
+    paint()
+    panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], cx as never)
+    paint()
+    closedInFile('d13')
     later(REFRESH_MS)
     await refreshOf(panel, cx)
-    expect(hearing).toHaveBeenCalledTimes(refreshes)
-  }
-  paint()
-  const selected = panel.blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? [b.id] : []))
+    const selected = () => panel.blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? [b.id] : []))
+    const cuts = cut(panel)
+    try {
+      paint()
+      expect(cuts).toHaveBeenCalled()
+      expect(selected()).toEqual(['d13'])
+    } finally {
+      cuts.mockRestore()
+    }
+    later(triedAfter)
+    hostTasks().runWaiting(triedAfter)
+    paint()
 
-  expect(selected).toHaveLength(1)
-  expect(selected).not.toContain('d13')
-})
+    expect(selected()).toHaveLength(1)
+    expect(selected()).not.toContain('d13')
+  })
 
 const READ_CUTS = ['parsing its file', 'building its view', 'taking the terminal controls out of its view'] as const
 

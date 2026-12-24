@@ -232,8 +232,10 @@ test('an open the look ran while its host takes no presses shows how it went, th
   await panel.settle()
   await panel.publish(readOf(panel).session, { isNotTakingPresses: true })
   const fades: ((cx: unknown) => void)[] = []
-  const timer = (panel.cx as { timer: { after: unknown } }).timer
+  const { timer } = panel.cx
+  const { after } = timer
   timer.after = (ms: number, fn: (cx: unknown) => void) => {
+    if (ms === 0) return after(ms, fn as never)
     if (ms === SETTLED_MS) fades.push(fn)
     return { cancel() {}, is_done: () => false }
   }

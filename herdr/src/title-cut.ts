@@ -199,3 +199,10 @@ function copyTitle(r: RowBlock, sizes: Sizes): TitleCopy[] {
 
   return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts]
 }
+
+/** Works out what a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). */
+export function workOutTitle(r: RowBlock, fromShown: RowBlock | null, sizes: Sizes): void {
+  shortTitleOf(r, fromShown, sizes)
+  wrappedTitleOf(r, sizes)
+  titleCopiesOf(r, sizes)
+}

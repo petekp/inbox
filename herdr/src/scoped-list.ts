@@ -10,7 +10,7 @@ import { notAppliedText } from './out'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import type { RowInputs, RowSession } from './row-inputs'
+import { withSessionsOf, type RowInputs, type RowSession } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
@@ -44,8 +44,10 @@ export class ScopedList {
   readonly sentReplies = new SentReplies()
   private readonly resumeAll = new ResumeAll()
   private drawn: DrawnRows = NO_ROWS
-  /** The rows of the last finished draw, or null once the pane went to another page. */
+  /** The rows last worked out, even when Herdr cut off the rest of that step, or null once the pane went to another page. */
   private lastRows: RowsDraw | null = null
+  /** The selection and field the last rows were worked out with. A move since then keeps its own. */
+  private workedOutWith: { selectedKey: string | null; typing: string | null } = { selectedKey: null, typing: null }
   private moves = 0
 
   constructor(private readonly host: ListHost) {}
@@ -339,20 +341,28 @@ export class ScopedList {
     }
   }
 
-  /** Draws the list. It keeps what the draw shows once `drew` says it has finished, since Herdr can stop it. */
-  draw(sessions: Sessions, scope: Scope, now: number): RowsDraw {
+  /**
+   * Works out the list's rows, with `isAfterCut` from the sessions the last try had. Presses act on them once `drew` says
+   * they are in place.
+   */
+  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean): RowsDraw {
     this.dropStrayDrafts()
-    return rowsFor(this.lastRows, this.inputsFor(sessions, scope), now)
+    const inputs = this.inputsFor(sessions, scope)
+    const last = this.lastRows?.read?.inputs
+    this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
+    this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
+
+    return this.lastRows
   }
 
   /** Keeps what a finished draw showed. */
   drew(rows: RowsDraw): void {
     const { drawn } = rows
-    this.lastRows = rows
+    const { selectedKey, typing } = this.workedOutWith
     this.drawn = drawn
-    this.selectedKey = drawn.selectedKey
-    this.typing = drawn.typing
-    if (drawn.typing === null) this.typingHint = null
+    if (this.selectedKey === selectedKey) this.selectedKey = drawn.selectedKey
+    if (this.typing === typing) this.typing = drawn.typing
+    if (this.typing === null) this.typingHint = null
     this.resumeAll.drew(drawn.resume)
   }
 }

@@ -274,6 +274,25 @@ export function strokeFadesOf(
 }
 
 /**
+ * `f` with the fades of every stroke block `b` draws worked out here, once. A walk along a column grows with the list,
+ * and Herdr stops a row's own draw past 50 ms, so a row's draw walks none.
+ */
+export function workedOut(f: StrokeFades, b: Block, passes: Column[], feeds: Column[]): StrokeFades {
+  const tree = 'tree' in b ? (b.tree ?? []) : []
+  const depths = new Set([...runsIn(b), ...runsOn(b), ...tree, ...passes, ...feeds].map(c => c.depth).concat(0))
+  const at = (part: 'above' | 'below' | 'arm') => {
+    const found = new Map([...depths].map(depth => [depth, f[part](depth)]))
+    return (depth: number): Fade => {
+      const fade = found.get(depth)
+      if (fade === undefined) throw new Error(`no fade worked out at depth ${depth}`)
+      return fade
+    }
+  }
+
+  return { ...f, above: at('above'), below: at('below'), arm: at('arm') }
+}
+
+/**
  * The columns a parent that stays runs down to rows that leave, once its own form has lost them, as a fold shuts: those
  * the next block, while it leaves, runs in under the parent's mark.
  */

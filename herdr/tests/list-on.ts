@@ -10,7 +10,7 @@ export const groupScope = (rootKey: SessionKey): Scope => ({ kind: 'fleet', root
 export const listOn = (controller: ScopeController, scope: Scope, followedKey: SessionKey | null = null) => {
   const list = scope.kind === 'fleet' ? controller.groupOf(scope.rootKey) : controller.all
   const draw = (now: number) => {
-    const result = list.draw(sessionsAt(controller.provider, followedKey, now), scope, now)
+    const result = list.draw(sessionsAt(controller.provider, followedKey, now), scope, now, false)
     list.drew(result)
     return result
   }

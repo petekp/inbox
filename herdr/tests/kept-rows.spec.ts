@@ -123,12 +123,13 @@ async function world(isGroup: boolean) {
   const at = { now: NOW, followedKey: null as string | null }
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {
-    const rows = list.draw(sessions(), scope, at.now)
+    const rows = list.draw(sessions(), scope, at.now, false)
     frozen(rows.view)
     frozen(rows.blocks)
     list.drew(rows)
     return rows
   }
+  const cut = () => list.draw(sessions(), scope, at.now, true)
   const inputs = () => list.inputsFor(sessions(), scope)
   const fresh = () => rowsFor(null, inputs(), at.now)
   const buttonOn = (rowId: string, label: string): Button => {
@@ -157,6 +158,7 @@ async function world(isGroup: boolean) {
     at,
     buttonOn,
     controller,
+    cut,
     cx,
     disk,
     draw,
@@ -331,6 +333,42 @@ test('a change to any one input builds the rows again', async () => {
   ]
   const kept = changed.filter(([, now]) => rowsFor(last, now, NOW) === last).map(([name]) => name)
   expect(kept).toEqual([])
+})
+
+test('rows of a draw Herdr cut off are built again once the clock has turned what they say', async () => {
+  const w = await world(false)
+  w.draw()
+  w.list.toggleAllFolds(w.cx)
+  const { cut } = w
+  const undrawn = cut()
+  expect(cut()).toBe(undrawn)
+  w.at.now += 60_000
+  const later = cut()
+  expect(shownBy(later)).toEqual(shownBy(w.fresh()))
+  expect(Bun.deepEquals(shownBy(later), shownBy(undrawn))).toBe(false)
+})
+
+test('a try after a cut shows the sessions the last try had, and the next draw the ones read since', async () => {
+  const w = await world(false)
+  w.draw()
+  w.list.toggleAllFolds(w.cx)
+  const first = w.cut()
+  w.publish('worker', stopped())
+  await w.read()
+  expect(w.cut()).toBe(first)
+  const next = w.draw()
+  expect(next).not.toBe(first)
+  expect(shownBy(next)).toEqual(shownBy(w.fresh()))
+})
+
+test('a try after a cut takes the sessions as they are once a press changed one', async () => {
+  const w = await world(false)
+  const dismiss = w.buttonOn(ROW, 'Dismiss')
+  w.cut()
+  w.publish('halted', emptySession())
+  await w.read()
+  await w.press(dismiss)
+  expect(shownBy(w.cut())).toEqual(shownBy(w.fresh()))
 })
 
 test('rows that took the time itself are built again', () => {

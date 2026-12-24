@@ -1,0 +1,358 @@
+import { div } from 'gpui-kit'
+import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
+import type { DrawMemory } from './draw-memory'
+import { steppingContext } from './paint-context'
+import { RowView } from './paint-row-view'
+import { StepTries } from './step-tries'
+
+/** A row of a page: the key its view is kept by, and what draws it. */
+export type PageRow = { key: string; draw: () => Element }
+
+/** A page a step worked out, for draws to show. */
+export type Page = {
+  rows: PageRow[]
+  /** What presses, keys, size reports and the next step read of the page on screen. */
+  memory: DrawMemory
+  /** Whether it leaves out rows that a longer step would draw. */
+  isShort: boolean
+  /** The same page with the rows in view by now, which takes a fraction of the work, or null while anything moves. */
+  scrolled(): PageWork | null
+  /** The pane around its rows. */
+  screen(rows: Entity[]): Element
+  /** Runs as the first draw of the page ends, and again when Herdr cut off that draw. Presses act on the page from then. */
+  shown(cx: Context): void
+  /** Runs once Herdr has drawn all its rows too. Gives when to work out the next page, or null. */
+  drew(cx: Context): number | null
+}
+
+/** A page in the making. Each `yield` is a place where Herdr may take a key or a click before the rest. */
+export type PageWork<T = Page> = Generator<void, T>
+
+/** What the pane works out its pages with. */
+type PaneWork = {
+  /** Runs one part of what the next page needs, in a call of its own. Gives whether there was one. */
+  prepare(cx: Context): boolean
+  /** With `isShort`, the page has no moves and only the rows in view, and shows the sessions the last try began with. */
+  workOut(cx: Context, isShort: boolean): PageWork
+  /** What Herdr tells the pane only by drawing it. */
+  facts(): string
+  /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
+  isChecking(): boolean
+}
+
+type PaneTask = (cx: Context) => void
+
+type Releasable = { release(): unknown }
+
+/** The page last worked out. */
+type Latest = {
+  page: Page
+  draws: ReadonlyMap<string, PageRow['draw']>
+  /** The rows Herdr has yet to draw to their end, and `PANE` until it drew the pane around them. */
+  undrawn: Set<string>
+  isDrawn: boolean
+  /** Whether it draws every row anew, so none still shows what an earlier page held. */
+  isAllNew: boolean
+  /** What to let go of once Herdr drew it. */
+  leaving: readonly Releasable[]
+}
+
+/** How long a call goes on to the next part of a page. The rest waits for a call of its own. */
+const CALL_MS = 50
+/** How many pages in a row a change may drop half made. The next one is worked out in one call, so one always comes. */
+const MOST_DROPPED = 2
+
+const PANE = 'the pane itself'
+/** How long after a draw Herdr cut off the pane asks for it again. */
+const DRAW_AGAIN_MS = 150
+
+/** gpui-kit's types declare `cx.new` as a constructor of the context, though it is a method. */
+type MakesViews = { new: (Class: ViewClass, props: unknown) => Entity }
+const newView = (cx: Context, Class: ViewClass, props: unknown): Entity =>
+  (cx as unknown as MakesViews).new(Class, props)
+
+/**
+ * Works out each page in a timer's step, which Herdr gives 500 ms, and draws the last finished one. Herdr stops a draw
+ * past 50 ms and shows an error over the pane, so a draw only makes elements, and each row has a view of its own. A
+ * step Herdr cuts off leaves the last page and its presses as they were, and `StepTries` says when to try again.
+ *
+ * The whole app waits while a call runs, so a long step takes several. A change between two of them drops the half-made
+ * page, since what it was worked out from may be gone.
+ */
+export class PaneSteps {
+  private latest: Latest | null = null
+  /** The page on screen, or null before the first one. */
+  onScreen: Page | null = null
+  private readonly rows = new Map<string, Entity>()
+  private readonly tries = new StepTries()
+  private half: PageWork | null = null
+  private dropped = 0
+  private isAsked = true
+  /** Whether more than the list's scroll asked for the next page. */
+  private isAnew = true
+  private isStepSet = false
+  private factsOfStep = ''
+  private handed: PaneTask[] = []
+  private wake: (() => void) | null = null
+  private readonly going = new Set<Releasable>()
+
+  constructor(private readonly work: PaneWork) {}
+
+  /** The page the pane shows next, or shows by now. */
+  get page(): Page | null {
+    return this.latest?.page ?? null
+  }
+
+  private get isUndrawn(): boolean {
+    return this.latest !== null && !this.latest.isDrawn
+  }
+
+  /** Lets rows wake the pane, and works out the first page. */
+  init(cx: Context): void {
+    if (!this.work.isChecking()) this.wakeOnAsk(cx)
+    this.tries.starts('prepare', cx)
+    this.step(cx, Date.now())
+  }
+
+  private wakeOnAsk(cx: Context): void {
+    cx.spawn(async paneCx => {
+      for (;;) {
+        await new Promise<void>(resolve => {
+          this.wake = resolve
+        })
+        paneCx.notify()
+      }
+    })
+  }
+
+  /** `cx` for an event or task of the pane's own. */
+  contextOf<C extends Context>(cx: C): C {
+    return steppingContext(cx, () => this.askAnew())
+  }
+
+  /** `cx` for what follows the list's scroll, which only the last part of a page reads, so a half-made page goes on. */
+  scrollContextOf<C extends Context>(cx: C): C {
+    return steppingContext(cx, () => {
+      this.isAsked = true
+      this.tries.startOver()
+    })
+  }
+
+  /**
+   * Takes a size a row reported, and asks for a step when `isDrawDue`. It leaves the waits after a cut as they are. A
+   * half-made page began without the size.
+   */
+  sized(isDrawDue: boolean): void {
+    if (!isDrawDue && this.half === null) return
+    this.dropHalf()
+    this.askWhole()
+    this.wakePane()
+  }
+
+  private dropHalf(): void {
+    if (this.half === null) return
+    this.half = null
+    this.dropped += 1
+  }
+
+  /**
+   * Runs a row's event as a task of the pane. Herdr ends the tasks and calls a row's event starts once the row goes, and
+   * lets no other view own them. Only a timer that a draw of the pane sets is the pane's.
+   */
+  hand(task: PaneTask): void {
+    this.handed.push(task)
+    this.wakePane()
+  }
+
+  /** Lets go of `held` once Herdr has drawn every row without it. Until then the rows on screen may show it. */
+  releaseOnceDrawn(held: Releasable): void {
+    this.going.add(held)
+  }
+
+  /** Asks for no more steps, once the pane closes. */
+  close(): void {
+    this.tries.close()
+  }
+
+  private wakePane(): void {
+    const { wake } = this
+    this.wake = null
+    wake?.()
+  }
+
+  render(cx: Context): Element {
+    this.tries.sawOutside(cx)
+    const { latest } = this
+    if (!this.work.isChecking()) this.setCalls(cx)
+    if (latest === null) return div()
+    const { page, undrawn } = latest
+    const screen = page.screen(page.rows.map(row => this.viewOf(row.key)))
+    if (undrawn.has(PANE)) {
+      this.onScreen = page
+      page.shown(cx)
+      if (latest.isAllNew) latest.leaving = [...this.going]
+      undrawn.delete(PANE)
+    }
+
+    return screen
+  }
+
+  /** Sets the calls that follow this draw. */
+  private setCalls(cx: Context): void {
+    const { handed } = this
+    this.handed = []
+    for (const task of handed) cx.timer.after(0, own => this.runHanded(task, task === handed.at(-1), own))
+    if (this.isUndrawn) cx.timer.after(0, own => this.drew(own))
+    else if (this.facts() !== this.factsOfStep) this.askAnew()
+    this.setStep(cx)
+  }
+
+  private facts(): string {
+    return this.work.facts()
+  }
+
+  private askAnew(): void {
+    this.dropHalf()
+    this.askWhole()
+    this.tries.startOver()
+  }
+
+  private askWhole(): void {
+    this.isAsked = true
+    this.isAnew = true
+  }
+
+  private viewOf(key: string): Entity {
+    const view = this.rows.get(key)
+    if (view === undefined) throw new Error(`no view for the row ${key}`)
+    return view
+  }
+
+  private drawRow(key: string): Element {
+    const el = this.latest?.draws.get(key)?.() ?? div()
+    this.latest?.undrawn.delete(key)
+
+    return el
+  }
+
+  /** Sets the next step in a call of its own, so Herdr takes a key or a click between two calls. */
+  private setStep(cx: Context): void {
+    if (this.tries.isWoken()) this.askWhole()
+    if (!this.isAsked || this.isStepSet) return
+    this.isStepSet = true
+    cx.timer.after(this.tries.msUntilNext(), own => this.stepIfAsked(own))
+  }
+
+  /**
+   * Runs an event a draw handed over. The step follows the last of them, so the next page shows what each one did.
+   */
+  private runHanded(task: PaneTask, isLast: boolean, cx: Context): void {
+    task(this.contextOf(cx))
+    if (isLast) this.setStep(cx)
+  }
+
+  private stepIfAsked(cx: Context): void {
+    const startedAt = Date.now()
+    this.isStepSet = false
+    this.tries.sawOutside(cx)
+    const { half } = this
+    if (half !== null) return this.goOn(half, cx, startedAt)
+    if (!this.isAsked || this.isUndrawn) return
+    if (this.tries.msUntilNext() > 0) return this.setStep(cx)
+    const scrolled = this.scrolledPage()
+    if (scrolled !== null) {
+      this.isAsked = false
+      return this.goOn(scrolled, cx, startedAt)
+    }
+    this.tries.starts('prepare', cx)
+    if (!this.work.prepare(this.contextOf(cx))) return this.step(cx, startedAt)
+    this.tries.ends()
+    this.isStepSet = true
+    cx.timer.after(0, own => this.stepIfAsked(own))
+  }
+
+  /** The page on screen as the list's scroll changes it, or null when the next page needs all its work. */
+  private scrolledPage(): PageWork | null {
+    const isWhole = this.isAnew || this.tries.isShort() || this.facts() !== this.factsOfStep
+    return isWhole ? null : (this.page?.scrolled() ?? null)
+  }
+
+  private step(cx: Context, startedAt: number): void {
+    this.isAsked = false
+    this.isAnew = false
+    this.factsOfStep = this.facts()
+    this.goOn(this.work.workOut(this.contextOf(cx), this.tries.isShort()), cx, startedAt)
+  }
+
+  /**
+   * Works out as much of a page as fits the call that began at `startedAt`, and shows it once it is whole. A call that
+   * goes on with a page always works out a part of it.
+   */
+  private goOn(work: PageWork, cx: Context, startedAt: number): void {
+    this.tries.starts('page', cx)
+    const isBegun = this.half === work
+    this.half = null
+    const until = this.dropped < MOST_DROPPED ? startedAt + CALL_MS : Infinity
+    let part = isBegun ? work.next() : null
+    while (part?.done !== true && Date.now() < until) part = work.next()
+    if (part?.done === true) return this.show(part.value, cx)
+    this.tries.ends()
+    this.half = work
+    this.isStepSet = true
+    cx.timer.after(0, own => this.stepIfAsked(own))
+  }
+
+  private show(page: Page, cx: Context): void {
+    this.dropped = 0
+    const draws = new Map(page.rows.map(row => [row.key, row.draw]))
+    const changed = [...draws].flatMap(([key, draw]) => (this.isDrawnBy(key, draw) ? [] : [key]))
+    for (const key of changed) {
+      const kept = this.rows.get(key)
+      if (kept) cx.notify(kept)
+      else this.rows.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }))
+    }
+    const undrawn = new Set([PANE, ...changed])
+    const isAllNew = changed.length === draws.size
+    this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] }
+    this.tries.finished(page.isShort)
+    cx.notify()
+  }
+
+  private isDrawnBy(key: string, draw: PageRow['draw']): boolean {
+    const { latest } = this
+    return latest !== null && latest.draws.get(key) === draw && !latest.undrawn.has(key)
+  }
+
+  private drew(cx: Context): void {
+    const { latest } = this
+    if (latest === null || latest.isDrawn) return
+    if (latest.undrawn.size > 0) {
+      cx.timer.after(DRAW_AGAIN_MS, own => this.drawAgain(own))
+      return
+    }
+    this.tries.starts('drew', cx)
+    for (const [key, view] of this.rows) {
+      if (latest.draws.has(key)) continue
+      this.rows.delete(key)
+      view.release()
+    }
+    for (const held of latest.leaving) {
+      this.going.delete(held)
+      held.release()
+    }
+    const wakeAt = latest.page.drew(this.contextOf(cx))
+    latest.isDrawn = true
+    this.tries.ends()
+    this.tries.wakeAt(wakeAt, latest.page.isShort, cx)
+    if (this.facts() !== this.factsOfStep) this.askAnew()
+    this.setStep(cx)
+  }
+
+  private drawAgain(cx: Context): void {
+    for (const key of this.latest?.undrawn ?? []) {
+      const view = this.rows.get(key)
+      if (view) cx.notify(view)
+    }
+    cx.notify()
+  }
+}

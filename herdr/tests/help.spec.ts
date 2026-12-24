@@ -95,3 +95,16 @@ test('a Help column moves its words under its keys when its widest word would no
   expect(drawn(300, 300 - TEXT_X - EDGE - tabsColumn)).toEqual({ keys: false, tabs: false, ...seen })
   expect(drawn(144, null)).toMatchObject({ opacity: 0, keyOpacity: 0 })
 })
+
+test('a Help line asks for its own next frame when its width first arrives, and not again', async () => {
+  const { openPanel } = await import('./gpui-stand-in')
+  const panel = await openPanel()
+  panel.press('?')
+  const copy = allOf(panel.paint()).find(n => n.id?.startsWith('help word '))
+  if (!copy) throw new Error('Help drew no copy of its words')
+  let asked = 0
+  const row = { notify: () => (asked += 1) }
+  copy.onSize?.({ width: 40, height: 0 }, row)
+  copy.onSize?.({ width: 44, height: 0 }, row)
+  expect(asked).toBe(1)
+})

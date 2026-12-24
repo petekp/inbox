@@ -15,7 +15,7 @@ import { checkOuts, sendPress, type LookContext, type PressPane } from './look-p
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
-import { ViewCache } from './view-cache'
+import { ViewCache, type Shown } from './view-cache'
 import type { HomeKey } from './session-homes'
 import { SCROLLED_SESSIONS } from './list-places'
 import { scheduleWake } from './wake'
@@ -66,12 +66,11 @@ export class SessionPage {
   /** The next read for the presses still out, and the controller's next wake. */
   outTimer: Timer | null = null
   /** The row or PR the controller moved to, until a draw shows its tab. */
-  private revealed: { tab: ShownTab; id: string } | null = null
+  revealed: { tab: ShownTab; id: string } | null = null
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
-  readonly viewCache = new ViewCache(() => {
-    const { readSession: read, ui, queue, machine } = this
-    return read && { read, ui, shown: queue.shown, machine }
-  })
+  readonly viewCache = new ViewCache(() => this.readSession && this.shownFor(this.readSession))
+  /** A read the page takes once its view is built, or null. Until then the page shows the read before it. */
+  private comingRead: Read | null = null
 
   constructor(
     public entry: CachedSession | null,
@@ -129,11 +128,11 @@ export class SessionPage {
   }
 
   /**
-   * Brings the page into view, in the draw that shows it. It shows what the provider holds of the session at once, with
-   * the view built for the Group and All pages. A page that holds a row, such as one with a draft, needs a view of its
-   * own: that draw shows the page as it was, and a timer builds the view, since a build can overrun a draw. A page
-   * whose file did not change while Group or All covered it still hears of the presses that ended meanwhile. A page the
-   * person comes back to keeps the tab they left, where a page they open can move to Asks.
+   * Brings the page into view. It shows what the provider holds of the session at once, with the view built for the Group
+   * and All pages. A page that holds a row, such as one with a draft, needs a view of its own, and shows as it was until
+   * `prepareForStep` has built that. A page whose file did not change while Group or All covered it still hears of the
+   * presses that ended meanwhile. A page the person comes back to keeps the tab they left, where a page they open can
+   * move to Asks.
    */
   enter(cx: LookContext, isBack = false): void {
     this.isReturn = isBack
@@ -176,22 +175,55 @@ export class SessionPage {
     this.wake?.timer.cancel()
     this.wake = null
     this.viewCache.rest()
+    this.comingRead = null
   }
 
-  /** Takes what the provider holds of the session, once a read changed it, and draws. */
+  private shownFor(read: Read): NonNullable<Shown> {
+    const { ui, queue, machine } = this
+    return { read, ui, shown: queue.shown, machine }
+  }
+
+  /**
+   * Takes what the provider holds of the session, once a read changed it, and draws. A page that needs a view of its own
+   * takes the read in `prepareForStep`.
+   */
   took(cx: LookContext): void {
     const held = this.entry?.held.read ?? null
     const isNew = held !== this.heardRead || !this.isOpened
     if (isNew && held?.is === 'read') {
       if (!this.isOpened) this.ui = this.openedUi()
-      this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined)
-      this.viewCache.prepare(cx)
-      this.heardRead = held
+      const view = this.adopted(held, this.ui, Date.now())
+      if (view === null) this.comingRead = held
+      else this.take(held, view, cx)
     } else {
+      this.comingRead = null
       this.read = held
       this.pane.tookRead(this, Date.now())
     }
     cx.notify()
+  }
+
+  private take(read: Read, view: SessionView, cx: LookContext): void {
+    this.hear(read, cx, view)
+    this.viewCache.prepare(cx)
+    this.heardRead = read
+    this.comingRead = null
+  }
+
+  /**
+   * Runs one part of what the page needs before a step draws it: a build of its view, or its controller hearing of a new
+   * read or press. Gives whether there was one.
+   */
+  prepareForStep(cx: LookContext): boolean {
+    const read = this.comingRead
+    if (read === null) return this.viewCache.buildPart(cx) || this.hearShown(cx)
+    const shown = this.shownFor(read)
+    if (this.viewCache.buildPart(cx, shown)) return true
+    const view = this.viewCache.keptView(shown)
+    if (view === null) return false
+    this.take(read, view, cx)
+
+    return true
   }
 
   private hear(read: Read, cx: LookContext, view?: SessionView): void {
@@ -209,7 +241,7 @@ export class SessionPage {
 
   /** Gives the controller how the presses that ended since the last call went, and draws. */
   hearPresses(cx: LookContext): void {
-    if (this.hearEnds(cx) || this.hearShown(cx)) this.viewCache.prepare(cx)
+    if (this.hearEnds(cx)) this.viewCache.prepare(cx)
     cx.notify()
   }
 
@@ -222,7 +254,7 @@ export class SessionPage {
    * hears of the presses that ended first, since the controller drops a press it takes for a repeat of one still out.
    */
   apply(events: UiEvent[], cx: LookContext, from: Button | null = null): void {
-    const isEndHeard = this.hearEnds(cx)
+    const isEndHeard = this.hearEnds(cx) || this.hearShown(cx)
     const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)
     if (isDrawn) cx.notify()
@@ -248,13 +280,18 @@ export class SessionPage {
     else this.ui = closed(this.ui)
     const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
 
-    return this.hearEnds(cx) || this.hearShown(cx) || isDrawn
+    return this.hearEnds(cx) || this.isShownNew || isDrawn
+  }
+
+  /** Whether the presses the look draws applied changed since the controller last heard a read. */
+  private get isShownNew(): boolean {
+    return this.readSession !== null && this.shownRead !== this.queue.shown
   }
 
   /** Gives the controller a read when the presses the look draws applied changed, as their host's publish would. */
   private hearShown(cx: LookContext): boolean {
     const read = this.readSession
-    if (read === null || this.shownRead === this.queue.shown) return false
+    if (read === null || !this.isShownNew) return false
     this.advance([{ type: 'read', host: hostFactsOf(read) }], cx)
     return true
   }
@@ -281,11 +318,9 @@ export class SessionPage {
     else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(this, c.tab)
   }
 
-  /** The row or PR of the tab on show that the controller moved to since the last call, or null. */
-  takeRevealed(): string | null {
-    const { revealed } = this
-    this.revealed = null
-    return revealed?.tab === this.ui.tab ? revealed.id : null
+  /** Runs once a finished draw showed `revealed`. A move since that draw was worked out waits for the next. */
+  tookRevealed(revealed: SessionPage['revealed']): void {
+    if (this.revealed === revealed) this.revealed = null
   }
 
   private saveCollapse(row: string, isCollapsed: boolean, cx: LookContext): void {

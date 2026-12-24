@@ -67,6 +67,8 @@ export function resumeAfter(
  */
 export class ResumeAll {
   private drawn: DrawnResume = NO_RESUME
+  /** The last press when a draw was last worked out. One made since stays the last. */
+  private workedOutWith: ResumeAllPress | null = null
   /** Sessions whose Resume the look has not finished writing. */
   private readonly sending = new Set<SessionKey>()
   /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
@@ -93,12 +95,13 @@ export class ResumeAll {
       },
     }
     const { press } = this.drawn
+    this.workedOutWith = press
     return { press, look, isIdle: press === null && this.sending.size === 0 }
   }
 
   /** Keeps what a finished draw showed. */
   drew(drawn: DrawnResume): void {
-    this.drawn = drawn
+    if (this.drawn.press === this.workedOutWith) this.drawn = drawn
   }
 
   /** Sends Resume to every session the last draw offered, in one task, with each failure on its own row. */

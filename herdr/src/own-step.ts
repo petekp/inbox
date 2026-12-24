@@ -43,9 +43,13 @@ export class CutTries<Work> {
   }
 
   isDue(work: Work, now: number): boolean {
-    if (this.cut === null) return true
+    return now >= this.dueAt(work)
+  }
+
+  dueAt(work: Work): number {
+    if (this.cut === null) return -Infinity
     const longest = work === this.cut.work ? LONGEST_WAIT_MS : LONGEST_WAIT_AFTER_CHANGE_MS
-    return now >= this.cut.at + Math.min(longest, FIRST_WAIT_MS * 2 ** (this.cut.count - 1))
+    return this.cut.at + Math.min(longest, FIRST_WAIT_MS * 2 ** (this.cut.count - 1))
   }
 
   cutOff(work: Work, now: number): void {

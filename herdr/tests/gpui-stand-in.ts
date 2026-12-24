@@ -172,6 +172,19 @@ export const giveKeysElsewhere = () => {
 }
 
 type StandInContext = ReturnType<typeof standInContext>
+type NestedView = { init(props: unknown): void; render(): unknown }
+
+class StandInEntity {
+  readonly view: NestedView
+  constructor(View: new () => NestedView, props: unknown) {
+    if (isRendering) throw new Error('cx.new cannot run during render or layout')
+    this.view = new View()
+    this.view.init(props)
+  }
+  release() {
+    return true
+  }
+}
 
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
@@ -198,18 +211,16 @@ function standInContext() {
     sleep: (ms?: number) => tasks.sleep(ms),
     timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
+    new: (View: new () => NestedView, props: unknown) => new StandInEntity(View, props),
   }
 
   return cx
 }
 
 const NODE = Symbol('painted')
-export const elements = { made: 0, stopAt: Infinity }
 const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
-  elements.made += 1
-  if (elements.made > elements.stopAt) throw new Error('interrupted')
   const node: Painted = {
     id: null,
     label: null,
@@ -305,8 +316,10 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
 
 const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
 
-const nodeOf = (e: unknown): Painted | null =>
-  typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
+const nodeOf = (e: unknown): Painted | null => {
+  if (e instanceof StandInEntity) return nodeOf(e.view.render())
+  return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
+}
 
 export const columnOf = (kids: unknown[], lineHeight: string): Painted =>
   nodeOf(
@@ -456,8 +469,16 @@ export async function openPanel(built?: InboxClass) {
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
+  const drawOnce = () => rendered(() => nodeOf(panel.render(cx as never))) as Painted
+  const drawAsked = () => {
+    const root = drawOnce()
+    tasks.runNext()
+    return root
+  }
   const paint = () => {
-    const root = nodeOf(rendered(() => panel.render(cx as never))) as Painted
+    panel.steps?.sized(true)
+    drawAsked()
+    const root = drawAsked()
     motionIds = checkMotionIds(root, motionIds, Date.now())
 
     return root
@@ -475,6 +496,7 @@ export async function openPanel(built?: InboxClass) {
       at.click?.(event, cx)
       if (at === reached) break
     }
+    drawAsked()
   }
   /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
   const mouseDown = (target: Painted): Painted => {
@@ -523,5 +545,5 @@ export async function openPanel(built?: InboxClass) {
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
 
-  return { panel, paint, mouseDown, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, drawOnce, drawAsked, mouseDown, click, press, settle, measure, publish, run, cx }
 }
