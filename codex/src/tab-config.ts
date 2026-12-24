@@ -1,4 +1,5 @@
 import type { ClientId } from '../../core/domain/client-features'
+import { MAX_MCP_REPLY_CHARS } from '../../core/view/mcp-tab'
 
 type TabHostId = 'codex' | 'antigravity'
 
@@ -8,6 +9,7 @@ type TabConfig = {
   agent: string
   connectError: string
   goneText: string
+  maxReplyChars?: number
 }
 
 const CONFIGS: Record<TabHostId, TabConfig> = {
@@ -26,6 +28,7 @@ const CONFIGS: Record<TabHostId, TabConfig> = {
     connectError: 'The inbox could not connect to Antigravity.',
     goneText:
       'Restart the inbox MCP server in Antigravity to load the installed inbox. Its files were moved or removed, so it still runs the version Antigravity started with.',
+    maxReplyChars: MAX_MCP_REPLY_CHARS,
   },
 }
 

@@ -11,7 +11,7 @@ import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { withAttemptsUncertain, withHolds } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
-import { holdsOf, isMcpPress, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
+import { holdsOf, isMcpPress, replyTooLongError, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
 import { noteText } from '../../core/view/press-reducer'
 import { isPrPress } from '../../core/view/pr-press'
@@ -310,6 +310,11 @@ export function createDesktopHandlers({
         note: null,
         pendingMessages: [],
       }
+    }
+    const tooLong = replyTooLongError(pressInput)
+    if (tooLong !== null) {
+      const view = await viewOf(id, holds)
+      return { view, copy: null, error: tooLong, note: null, pendingMessages: view.pendingMessages }
     }
     await recoverOnce(id)
     const started = await startPress(hostFor(id), pressInput, thread !== id, holds, undefined, when, pressedAt)

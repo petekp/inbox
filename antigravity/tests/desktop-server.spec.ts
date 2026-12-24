@@ -284,3 +284,27 @@ test('desktop server refuses all four pane-only tools when the call carries root
   expect(after.lastActions[qid]).toBeUndefined()
   await s.server.end()
 })
+
+test('desktop server returns a clear structured error for an over-limit reply instead of an MCP error', async () => {
+  const s = await makeDesktopServer(folders)
+  await s.tool(
+    'record',
+    { kind: 'question', ask: 'Notes?', context: 'Any details.', options: ['None'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  const view = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { needsYou: { questions: { id: string }[] } }
+  }
+  const qid = view.structuredContent.needsYou.questions[0]?.id ?? ''
+  const over = (
+    await s.tool(
+      'inbox_press',
+      { press: { action: 'type', id: qid, text: 'x'.repeat(8_001) }, thread: CONV_A },
+      { [CONV_META]: CONV_A },
+    )
+  )?.result as { isError?: boolean; structuredContent: { error: string | null; pendingMessages?: unknown[] } }
+  expect(over.isError).toBeUndefined()
+  expect(over.structuredContent.error).toContain('too long')
+  expect(over.structuredContent.pendingMessages).toEqual([])
+  await s.server.end()
+})

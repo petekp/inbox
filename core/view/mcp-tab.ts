@@ -26,8 +26,17 @@ const hasExactKeys = (obj: Record<string, unknown>, allowed: readonly string[]) 
   return keys.length === allowed.length && keys.every(k => allowed.includes(k))
 }
 
-const isNonEmptyText = (v: unknown, max = 8000): v is string =>
-  typeof v === 'string' && v.trim() !== '' && v.length <= max
+const isNonEmptyText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+
+/** Maximum character length for a typed reply in the Antigravity desktop pane. */
+export const MAX_MCP_REPLY_CHARS = 8_000
+
+/** Returns a clear row error when a typed reply exceeds `MAX_MCP_REPLY_CHARS`, or null otherwise. */
+export function replyTooLongError(p: RowPress | PrPress): string | null {
+  return p.action === 'type' && p.text.length > MAX_MCP_REPLY_CHARS
+    ? `Reply is too long (at most ${MAX_MCP_REPLY_CHARS.toLocaleString('en-US')} characters).`
+    : null
+}
 
 const ROW_PLAIN_ACTIONS = new Set([
   'explain',
@@ -50,7 +59,7 @@ const PR_THREAD_ACTIONS = new Set(['thread-address', 'thread-draft', 'thread-dis
 const PR_PLAIN_ACTIONS = new Set(['pr-conflicts', 'pr-address-all', 'pr-merge', 'pr-open', 'pr-dismiss', 'pr-undo'])
 const PR_CHECK_ACTIONS = new Set(['check-fix', 'check-rerun', 'log'])
 
-/** Validates a `RowPress` or `PrPress` received from an MCP App tab before calling `startPress`. */
+/** Validates the shape and types of a `RowPress` or `PrPress` received from an MCP App tab before calling `startPress`. */
 export function isMcpPress(value: unknown): value is RowPress | PrPress {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const p = value as Record<string, unknown>
@@ -58,26 +67,25 @@ export function isMcpPress(value: unknown): value is RowPress | PrPress {
   if (typeof action !== 'string') return false
   if (PR_TAB_ACTIONS.has(action)) return hasExactKeys(p, ['action'])
   if (PR_THREAD_ACTIONS.has(action))
-    return hasExactKeys(p, ['action', 'ref', 'thread']) && isNonEmptyText(p.ref, 256) && isNonEmptyText(p.thread, 1024)
-  if (PR_PLAIN_ACTIONS.has(action)) return hasExactKeys(p, ['action', 'ref']) && isNonEmptyText(p.ref, 256)
+    return hasExactKeys(p, ['action', 'ref', 'thread']) && isNonEmptyText(p.ref) && isNonEmptyText(p.thread)
+  if (PR_PLAIN_ACTIONS.has(action)) return hasExactKeys(p, ['action', 'ref']) && isNonEmptyText(p.ref)
   if (PR_CHECK_ACTIONS.has(action))
-    return hasExactKeys(p, ['action', 'ref', 'check']) && isNonEmptyText(p.ref, 256) && isNonEmptyText(p.check, 1024)
+    return hasExactKeys(p, ['action', 'ref', 'check']) && isNonEmptyText(p.ref) && isNonEmptyText(p.check)
   if (action === 'answer')
-    return hasExactKeys(p, ['action', 'id', 'option']) && isNonEmptyText(p.id, 256) && isNonEmptyText(p.option)
+    return hasExactKeys(p, ['action', 'id', 'option']) && isNonEmptyText(p.id) && isNonEmptyText(p.option)
   if (action === 'type')
-    return hasExactKeys(p, ['action', 'id', 'text']) && isNonEmptyText(p.id, 256) && isNonEmptyText(p.text)
+    return hasExactKeys(p, ['action', 'id', 'text']) && isNonEmptyText(p.id) && isNonEmptyText(p.text)
   if (action === 'step')
     return (
       hasExactKeys(p, ['action', 'id', 'step', 'label']) &&
-      isNonEmptyText(p.id, 256) &&
+      isNonEmptyText(p.id) &&
       typeof p.step === 'number' &&
       Number.isInteger(p.step) &&
       p.step >= 0 &&
-      p.step < 256 &&
-      isNonEmptyText(p.label, 256)
+      isNonEmptyText(p.label)
     )
   if (action === 'resume') return hasExactKeys(p, ['action', 'id']) && p.id === 'session'
-  if (ROW_PLAIN_ACTIONS.has(action)) return hasExactKeys(p, ['action', 'id']) && isNonEmptyText(p.id, 256)
+  if (ROW_PLAIN_ACTIONS.has(action)) return hasExactKeys(p, ['action', 'id']) && isNonEmptyText(p.id)
 
   return false
 }

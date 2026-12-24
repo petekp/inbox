@@ -187,3 +187,60 @@ test('viewWithPresses preserves heard when source session has no Codex heard obj
   const next = viewWithPresses(v, [{ press: { action: 'dismiss', id: 'missing' }, at: now }], now)
   assert.equal(next.heard, 'heard')
 })
+
+test('isMcpPress keeps Codex long replies and step labels while replyTooLongError reports the limit and keeps the draft', async () => {
+  const { isMcpPress, replyTooLongError } = await import('../../core/view/mcp-tab')
+  const { reduceUi } = await import('../../core/view/ui-controller')
+  const { freshUi } = await import('../../core/view/ui-controller-types')
+
+  const longReply = { action: 'type' as const, id: 'i1', text: 'x'.repeat(8_001) }
+  assert.equal(isMcpPress(longReply), true)
+  assert.equal(isMcpPress({ action: 'step', id: 'i1', step: 0, label: 'x'.repeat(257) }), true)
+  const err = replyTooLongError(longReply)
+  assert.ok(err && err.includes('too long'))
+  assert.equal(replyTooLongError({ action: 'type', id: 'i1', text: 'x'.repeat(8_000) }), null)
+
+  const now = 1_800_000_000_000
+  const session: SessionState = {
+    ...emptyState('s1'),
+    ...emptySession(),
+    ledger: {
+      ...emptySession().ledger,
+      items: [
+        {
+          id: 'i1',
+          kind: 'question',
+          label: 'Notes?',
+          ask: 'Notes?',
+          context: 'Details.',
+          options: ['Ok'],
+          rec: null,
+          helps: [],
+          turn: 1,
+          from: 'record',
+          at: now,
+        },
+      ],
+    },
+  }
+  const view = sessionView(session, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS)
+  let ui = freshUi({ undoClock: 'session', runningMarks: 'pulse', titleTint: 'self', countsClicks: true }, 'needsYou')
+  ui = reduceUi(ui, view, { type: 'open-field', id: 'i1' }, now).ui
+  ui = reduceUi(ui, view, { type: 'edit-draft', id: 'i1', text: longReply.text }, now).ui
+  const pressed = reduceUi(ui, view, { type: 'press', press: longReply, by: 'key' }, now)
+  const pressCmd = pressed.commands.find(c => c.kind === 'press')
+  assert.ok(pressCmd && pressCmd.kind === 'press')
+  const settled = reduceUi(
+    pressed.ui,
+    view,
+    {
+      type: 'press-settled',
+      pressId: pressCmd.pressId,
+      outcome: { error: err, note: null, isUnconfirmed: false, isRowFailed: false },
+    },
+    now + 10,
+  )
+  assert.equal(settled.ui.typing, 'i1')
+  assert.equal(settled.ui.drafts['i1']?.text, longReply.text)
+  assert.equal(settled.ui.errors['i1']?.text, err)
+})
