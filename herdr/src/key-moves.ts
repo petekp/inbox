@@ -28,8 +28,10 @@ function tabsOf(pages: PanePages): KeyTab[] {
   return ids.map(id => ({ id, isSelected: id === shown }))
 }
 
-function apply(on: Pick<PanePages, 'page' | 'list'>, event: UiEvent, cx: LookContext): void {
-  if (on.list) on.list.apply(event, cx)
+type MovesOn = Pick<PanePages, 'page' | 'list'> & Partial<Pick<DrawnOn, 'rows'>>
+
+function apply(on: MovesOn, event: UiEvent, cx: LookContext): void {
+  if (on.list) on.list.apply(event, cx, on.rows ?? on.list.drawn)
   else on.page.apply([event], cx)
 }
 

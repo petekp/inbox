@@ -233,9 +233,9 @@ export class ScopedList {
     cx.notify()
   }
 
-  toggleCollapse(blockId: string, cx: ScopeContext): void {
+  toggleCollapse(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     if (isScopedFold(blockId)) {
-      this.toggleFold(blockId, cx)
+      this.toggleFold(blockId, cx, rows)
       return
     }
     this.clearTyping()
@@ -260,10 +260,10 @@ export class ScopedList {
   }
 
   /** Moves the cursor to the next of the shown rows `ids`, also from a row that a folded card hides. */
-  stepRow(ids: readonly string[], by: 1 | -1, cx: ScopeContext): void {
+  stepRow(ids: readonly string[], by: 1 | -1, cx: ScopeContext, rows = this.drawn): void {
     if (ids.length === 0) return
     this.clearTyping()
-    const { everyRowId } = this.drawn
+    const { everyRowId } = rows
     const place = this.selectedKey === null ? -1 : everyRowId.indexOf(this.selectedKey)
     const ahead = by === 1 ? everyRowId.slice(place + 1) : everyRowId.slice(0, Math.max(place, 0)).reverse()
     this.selectedKey = ahead.find(id => ids.includes(id)) ?? ids.at(by === 1 ? 0 : -1) ?? null
@@ -271,12 +271,12 @@ export class ScopedList {
     cx.notify()
   }
 
-  /** Runs what a key does in a list. The other events have no meaning here. */
-  apply(event: UiEvent, cx: ScopeContext): void {
+  /** Runs what a key does on `rows`. The other events have no meaning here. */
+  apply(event: UiEvent, cx: ScopeContext, rows = this.drawn): void {
     if (event.type === 'close-field') this.closeField(event.isDiscard, cx)
-    else if (event.type === 'step') this.stepRow(event.ids, event.by, cx)
-    else if (event.type === 'collapse') this.toggleCollapse(event.id, cx)
-    else if (event.type === 'fold-all') this.toggleAllFolds(cx, event.isOpening)
+    else if (event.type === 'step') this.stepRow(event.ids, event.by, cx, rows)
+    else if (event.type === 'collapse') this.toggleCollapse(event.id, cx, rows)
+    else if (event.type === 'fold-all') this.toggleAllFolds(cx, event.isOpening, rows)
   }
 
   /** Runs what `button` does, as `rows` showed it. By now other rows can have its id. */
