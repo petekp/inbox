@@ -1,5 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
+import type { PaneContext } from '../src/paint-context'
 import type { Page, PageWork } from '../src/paint-steps'
 import { NOW } from './fixtures'
 import { appModules } from './gpui-stand-in'
@@ -25,6 +26,7 @@ function paneOn(clock: HostTasks) {
     hasRow: false,
     nextAt: null as number | null,
     facts: 'as they were',
+    focused: 't1',
     partMs: [] as number[],
     calls: [] as string[],
     isAtRest: false,
@@ -78,6 +80,7 @@ function paneOn(clock: HostTasks) {
     prepare: () => (cut('prepare'), false),
     workOut,
     facts: () => pane.facts,
+    focused: () => pane.focused,
     isChecking: () => false,
   })
   const drawRow = (row: Entity) => {
@@ -118,6 +121,7 @@ function paneOn(clock: HostTasks) {
       pane.rowDraws.length = 0
     },
     ask: () => (setTime(), steps.contextOf(cx).notify()),
+    press: () => (setTime(), steps.inputContextOf(cx).notify()),
     scroll: () => (setTime(), steps.scrollContextOf(cx).notify()),
     keyAt: (ms: number, run: () => void) => clock.after(null, ms, () => (pane.calls.push('key'), run())),
     redraw: () => cx.notify(),
@@ -160,11 +164,40 @@ test('a press starts the waits over, and its step waits out the shortest one', a
   pane.cutsLeft.page = Infinity
   pane.ask()
   await clock.advance(4_200)
-  pane.ask()
+  pane.press()
   await clock.advance(1_000)
   pane.cutsLeft.page = 0
   await clock.advance(20_000)
   expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650, 4_300, 4_950, 5_950])
+})
+
+test('files that keep changing leave the waits as they are', async () => {
+  const { clock, pane } = await opened()
+  pane.cutsLeft.page = Infinity
+  while (clock.now < 41_000) {
+    pane.ask()
+    await clock.advance(1_000)
+  }
+  expect(startsOf(pane)).toEqual([0, 650, 1_650, 3_650, 9_150, 19_650, 30_150, 40_650])
+})
+
+test('a row that never finishes its draw holds back no later page', async () => {
+  const { clock, pane } = await opened()
+  pane.hasRow = true
+  pane.cutsLeft.row = Infinity
+  pane.ask()
+  await clock.advance(5_000)
+  const before = pane.pages.length
+  pane.ask()
+  await clock.advance(1_000)
+  expect(pane.pages.length).toBeGreaterThan(before)
+  await clock.advance(60_000)
+  expect(pane.rowDraws.length).toBeLessThan(20)
+  pane.cutsLeft.row = 0
+  await clock.advance(11_000)
+  const drawn = pane.rowDraws.length
+  await clock.advance(60_000)
+  expect(pane.rowDraws.length).toBe(drawn)
 })
 
 test('a page that left out rows after a cut is followed by a longer one after the same wait', async () => {
@@ -179,13 +212,13 @@ test('a page that left out rows after a cut is followed by a longer one after th
   ])
 })
 
-test('a scroll makes the page after a short one a longer one at once', async () => {
+test('a press makes the page after a short one a longer one at once', async () => {
   const { clock, pane } = await opened()
   pane.leavesOut = true
   pane.cutsLeft.page = 2
   pane.ask()
   await clock.advance(1_700)
-  pane.ask()
+  pane.press()
   await clock.advance(60_000)
   expect(pane.pages.slice(2)).toEqual([
     { at: 1_650, isShort: true, isCut: false },
@@ -266,10 +299,10 @@ test('a row whose draw Herdr stops is drawn again without working out its page a
   expect([startsOf(pane), pane.rowDraws]).toEqual([[0], [0, 200]])
 })
 
-test('the events of one draw share the step after them, which shows what each one brought at once', async () => {
+test('the events of one draw share the step after them, which starts once each has run', async () => {
   const { clock, pane } = await opened()
   const came: string[] = []
-  const event = (name: string) => (cx: Context) => {
+  const event = (name: string) => (cx: PaneContext) => {
     came.push(name)
     cx.notify()
     void Promise.resolve().then(() => came.push(`${name} answered, page ${pane.pages.length}`))
@@ -277,7 +310,7 @@ test('the events of one draw share the step after them, which shows what each on
   pane.steps.hand(event('mouse down'))
   pane.steps.hand(event('click'))
   await clock.advance(1_000)
-  expect(came).toEqual(['mouse down', 'mouse down answered, page 0', 'click', 'click answered, page 0'])
+  expect(came).toEqual(['mouse down', 'click', 'mouse down answered, page 0', 'click answered, page 0'])
   expect(pane.pages).toHaveLength(1)
 })
 

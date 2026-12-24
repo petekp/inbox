@@ -424,7 +424,7 @@ export const paneFit = (
 /** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
 export const onSize =
   <V, K extends keyof V>(view: V, key: K, read: (size: { width: number; height: number }) => V[K]) =>
-  (size: { width: number; height: number }, cx: Context) => {
+  (size: { width: number; height: number }, cx: { notify(): void }) => {
     const value = read(size)
     if (value === view[key]) return
     view[key] = value

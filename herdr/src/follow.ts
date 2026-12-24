@@ -103,6 +103,21 @@ export function besidePanesOf(stored: unknown, panes: readonly Pane[], ownPane?:
   return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) }
 }
 
+/** What Herdr keeps for every mod. An app without it has neither. */
+type SharedFacts = { shared?(key: string): unknown; setShared?(key: string, value: unknown): unknown }
+
+/** `besidePanesOf` for the list Herdr keeps, which a task of `cx` writes when it changed. */
+export function keptBesidePanes(
+  { shared, setShared }: SharedFacts,
+  panes: readonly Pane[],
+  ownPane: string | undefined,
+  cx: { spawn(body: () => Promise<unknown>): unknown },
+): string[] {
+  const { listed, isChanged } = besidePanesOf(shared?.(BESIDE_PANES_KEY), panes, ownPane)
+  if (isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, listed))
+  return listed
+}
+
 /** The pane of the look a host split beside `beside`, which the host names in that terminal's `inbox.panel` label. */
 export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], terminals: readonly Labelled[]) {
   const labelled = terminals.find(t => t.address === beside)?.labels?.[PANEL_LABEL]

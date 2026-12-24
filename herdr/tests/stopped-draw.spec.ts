@@ -27,6 +27,7 @@ import {
   nodeIn,
   openCounted,
   openOn,
+  pageWaitingFor,
   pressesSent,
   sessionOf,
   stopStep,
@@ -45,8 +46,63 @@ afterEach(() => {
   setExtraTerminals([])
 })
 
+test('an answer pressed as the pane hides goes out at the next look at its tab, with no draw', async () => {
+  const panel = await openOn('session')
+  const row = nodeIn(drawn(panel).root, n => n.id === 'row d11', 'd11')
+  if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
+  later(1_000)
+  const { root } = drawn(panel)
+  const click = { click_count: 1, modifiers: {} }
+  buttonIn(root, 'd11', 'Flick').click?.(click as never, panel.cx)
+  await panel.settle()
+  const sentBefore = pressesSent()
+  panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+  await panel.settle()
+
+  expect([sentBefore, pressesSent()]).toMatchObject([[], [{ press: { action: 'answer', option: 'Flick' } }]])
+})
+
+test('a click on Merge names the head commit on screen while a page with a newer one waits for its draw', async () => {
+  const panel = await openOn('session')
+  const withHead = (headSha: string) => {
+    const session = sessionOf(panel)
+    const pr = session.prViews.views['acme/visor#29']
+    if (!pr) throw new Error('the sample has no PR 29')
+    const views = { ...session.prViews.views, [pr.ref]: { ...pr, headSha, fetchedAt: clock } }
+    return { ...session, prViews: { ...session.prViews, views } }
+  }
+  await panel.publish(withHead('aaa111'))
+  panel.click(nodeIn(panel.paint(), n => n.id === 'tab prs', 'the PRs tab'))
+  later(1_000)
+  const { root } = drawn(panel)
+  await panel.publish(withHead('bbb222'))
+  pageWaitingFor(panel)
+  panel.click(nodeIn(root, n => n.label === 'Merge', 'Merge'))
+  await panel.settle()
+
+  expect(pressesSent()).toMatchObject([{ press: { action: 'pr-merge', ref: 'acme/visor#29' }, head: 'aaa111' }])
+})
+
 for (const { name, on, idOf } of PAGES) {
   for (const by of ['click', 'key'] as const) {
+    test(`a ${by} on an answer of ${name} sends the answer on screen while a page with new ones waits for its draw`, async () => {
+      const panel = await openOn(on)
+      const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
+      if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
+      later(1_000)
+      const { root } = drawn(panel)
+      const session = sessionOf(panel)
+      await panel.publish(withItem(session, 'd11', i => ({ ...i, options: ['Delete them', ...i.options] })))
+      pageWaitingFor(panel)
+      if (by === 'click') panel.click(buttonIn(root, idOf('d11'), 'Flick'))
+      else panel.press('b', root)
+      await panel.settle()
+
+      expect(pressesSent()).toMatchObject([
+        { press: { action: 'answer', id: 'd11', option: 'Flick' }, version: rowVersion(session, 'd11') },
+      ])
+    })
+
     test(`a ${by} on an answer of ${name} sends the answer on screen when the draw of new ones was stopped`, async () => {
       for (const share of SHARES_DONE) {
         writtenFiles.length = 0

@@ -6,6 +6,7 @@ import type { Block } from './blocks'
 import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { NearView } from './near-view'
+import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -206,14 +207,14 @@ type ListParts = {
   scroll: ListScroll | null
   place: ListPlace
   rows: Entity[]
-  /** The pane's own context for an event on the list. */
-  own: (cx: Context) => Context
+  /** The pane's own context for what the person does on the list. */
+  own: (cx: Context) => PaneContext
   /** The pane's own context for what follows a scroll. */
-  scrolling: (cx: Context) => Context
+  scrolling: (cx: Context) => PaneContext
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
-  onUse: (cx: Context) => void
-  onClick: (cx: Context) => void
+  onUse: (cx: PaneContext) => void
+  onClick: (cx: PaneContext) => void
 }
 
 /**
@@ -248,7 +249,7 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
         .absolute()
         .inset_0()
         .overflow_y_scroll()
-        .on_size_change((size, cx) => onHeight(size, own(cx)))
+        .on_size_change((size, cx) => onHeight(size, cx))
         .on_scroll_wheel((_e, cx) => used(cx))
         .on_mouse_move((_e, cx) => used(cx))
         .on_click((_e, cx) => onClick(own(cx)))

@@ -7,6 +7,7 @@ import type { Field } from './blocks'
 import { buttonEvents } from './controller'
 import { isEnterEdit } from './enter-edit'
 import type { FieldOpening } from './field-wait'
+import type { PaneContext } from './paint-context'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
@@ -35,11 +36,13 @@ type FieldOf = {
   list: ScopedList | null
   hint: string | undefined
   onEdit: () => void
+  /** `cx` for what the person does in the field, from the one Herdr gives the event. */
+  own: (cx: Context) => PaneContext
 }
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { rowId, page, list, hint, onEdit }: FieldOf,
+  { rowId, page, list, hint, onEdit, own }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
@@ -55,7 +58,7 @@ export function openField(
     return state
   }
   const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
-  const edited = (value: string, cx: Context) => {
+  const edited = (value: string, cx: PaneContext) => {
     if (list) list.editDraft(rowId, value, cx)
     else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
   }
@@ -66,10 +69,11 @@ export function openField(
     before = text
     text = state.value()
     onEdit()
-    edited(text, cx)
+    edited(text, own(cx))
   })
-  state.on('submit', (e, cx) => {
+  state.on('submit', (e, eventCx) => {
     if (e.shift || isClosed) return
+    const cx = own(eventCx)
     if (isEnterEdit(before, text)) {
       text = before
       state.set_value(before)

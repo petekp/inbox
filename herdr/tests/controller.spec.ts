@@ -250,7 +250,7 @@ for (const change of ['unchanged', 'changed']) {
     const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
     if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
     const reads = spyOn(place, 'read')
-    panel.panel.pages.open('herdr:local:s1', panel.cx as never)
+    panel.panel.pages.open('herdr:local:s1', panel.panel.steps.contextOf(panel.cx as never))
     panel.paint()
     await panel.settle()
     expect(reads).toHaveBeenCalledTimes(1)

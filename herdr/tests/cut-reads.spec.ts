@@ -165,7 +165,10 @@ const refreshOf = (panel: Panel['panel'], cx: Panel['cx']) =>
 test('the open page hears how a press went after Herdr cut it off as it heard', async () => {
   const { panel, cx, paint } = await openPanel()
   paint()
-  panel.page.apply([{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never], cx as never)
+  panel.page.apply(
+    [{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never],
+    panel.steps.contextOf(cx as never),
+  )
   await new Promise(resolve => setTimeout(resolve, 20))
   const { queue } = panel.page
   const [out] = queue.outs

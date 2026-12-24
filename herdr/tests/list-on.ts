@@ -16,7 +16,7 @@ export const listOn = (controller: ScopeController, scope: Scope, followedKey: S
   }
   const pressKey = (key: string, blocks: Block[], cx: ScopeContext, actions?: HostActions): boolean => {
     const move = keyMove(key, [], blocks, list.typing)
-    if (move?.is === 'press') list.handleButton(move.button, cx, actions)
+    if (move?.is === 'press') list.handleButton(move.button, list.drawn, cx, actions)
     if (move?.is === 'event') list.apply(move.event, cx)
     return move?.is === 'press' || move?.is === 'event'
   }

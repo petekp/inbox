@@ -48,6 +48,14 @@ export function stopStep(panel: Panel, share: number, count: number, move: () =>
   expect(hostCall.stopped).toBe(1)
 }
 
+export function pageWaitingFor(panel: Panel): void {
+  const { page } = panel.panel.steps
+  panel.panel.steps.sized(true)
+  panel.drawOnce()
+  hostTasks().runNext()
+  expect(panel.panel.steps.page).not.toBe(page)
+}
+
 export const drawnAgain = (panel: Panel, later: (ms: number) => void): Painted => {
   later(NEXT_TRY_MS)
   hostTasks().runWaiting(NEXT_TRY_MS)
@@ -89,6 +97,7 @@ export const pressesSent = () =>
             session: f.path.split('/').at(-2),
             press: read.file.press,
             version: read.file.when?.find(w => w.kind === 'row-version')?.version,
+            head: read.file.when?.find(w => w.kind === 'pr-head-sha')?.sha,
           },
         ]
       : []

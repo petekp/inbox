@@ -7,11 +7,10 @@ import { keptUiStates } from '../../core/view/ui-controller'
 import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
-import type { Button } from './blocks'
 import type { CollapseSaves } from './collapse'
 import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove } from './controller'
 import type { CachedSession } from './cached-session'
-import { checkOuts, sendPress, type LookContext, type PressPane } from './look-presses'
+import { checkOuts, sendPress, type LookContext, type PressPane, type PressedButton } from './look-presses'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -253,7 +252,7 @@ export class SessionPage {
    * Runs `events` through the shared controller, as `advance` does, and draws when they changed what is drawn. It
    * hears of the presses that ended first, since the controller drops a press it takes for a repeat of one still out.
    */
-  apply(events: UiEvent[], cx: LookContext, from: Button | null = null): void {
+  apply(events: UiEvent[], cx: LookContext, from: PressedButton | null = null): void {
     const isEndHeard = this.hearEnds(cx) || this.hearShown(cx)
     const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)
@@ -265,7 +264,7 @@ export class SessionPage {
    * whether that changed what is drawn: list use and typing do so only when their commands do. An event from a button
    * drawn before the pane left the page runs here too, so its press goes to this page's session.
    */
-  private advance(events: UiEvent[], cx: LookContext, from: Button | null = null, given?: SessionView): boolean {
+  private advance(events: UiEvent[], cx: LookContext, from: PressedButton | null = null, given?: SessionView): boolean {
     const now = Date.now()
     const view = given ?? this.viewAt(now)
     if (view === null) return false
@@ -310,7 +309,7 @@ export class SessionPage {
     return true
   }
 
-  run(c: UiCommand, from: Button | null, cx: LookContext): void {
+  run(c: UiCommand, from: PressedButton | null, cx: LookContext): void {
     if (c.kind === 'press') sendPress(this, this.pane, c, from, cx)
     else if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
     else if (c.kind === 'read') this.load(cx)

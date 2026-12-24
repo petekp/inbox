@@ -543,7 +543,7 @@ export async function openPanel(built?: InboxClass) {
     return hearStored(entry, cx, panel.readHooks(cx as never))
   }
 
-  const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
+  const run = (events: UiEvent[]) => panel.page.apply(events, panel.steps.contextOf(cx as never))
 
   return { panel, paint, drawOnce, drawAsked, mouseDown, click, press, settle, measure, publish, run, cx }
 }

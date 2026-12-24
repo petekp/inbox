@@ -1,8 +1,8 @@
-import type { HereIo } from './run-here'
 import type { Context, FocusHandle } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
 import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
+import type { SessionView } from '../../core/view/session-view'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { Block, Button } from './blocks'
 import { NO_DRAW, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
@@ -10,6 +10,7 @@ import { helpBlocks } from './draw-help'
 import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
 import { copied, nextMemory, type DrawMemory } from './draw-memory'
+import { zoomOf } from './heights'
 import { fittedScreen } from './fetched'
 import type { Followed } from './follow'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
@@ -23,6 +24,7 @@ import { SCROLL_FADES } from './paint-chrome'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
+import type { PaneContext } from './paint-context'
 import { spacedRows } from './paint-space'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -30,6 +32,7 @@ import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
 import type { PaneWidth } from './pane-width'
 import type { RefusalNotice } from './refusal-notice'
+import type { DrawnRows } from './scope-draw'
 import type { ScopedList } from './scoped-list'
 import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
 import type { SessionPage } from './session-page'
@@ -57,18 +60,22 @@ type InboxRenderHost = {
   scroll: ListScroll | null
   /** Whether the open text field went while the person typed in it. */
   isFieldLost: boolean
-  turned(cx: Context): void
-  movePage(place: string, move: (pages: PanePages) => void, cx: Context): void
-  takeKeys(cx: Context): void
+  turned(cx: PaneContext): void
+  movePage(place: string, move: (pages: PanePages) => void, cx: PaneContext): void
+  takeKeys(cx: PaneContext): void
   focusTerminal(terminal?: string): void
-  hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
   /** Presses `button` on the page and list it was drawn on. */
-  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: Context): void
-  onKey(drawn: DrawnKeys, key: string, cx: Context): void
+  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
+  onKey(drawn: DrawnKeys, key: string, cx: PaneContext): void
 }
 
-/** The page a draw showed, and its list of sessions, or null on a session's own tabs. */
-export type DrawnOn = { page: SessionPage; list: ScopedList | null }
+/**
+ * What a press acts on: the page one draw showed and the view it was drawn from, and its list of sessions with what
+ * each row and button stood for, or null on a session's own tabs.
+ */
+export type DrawnOn = { page: SessionPage; view: SessionView | null } & (
+  { list: ScopedList; rows: DrawnRows } | { list: null; rows: null }
+)
 
 /** What a key acts on: the page one draw showed, with its tabs and blocks. */
 export type DrawnKeys = DrawnOn & {
@@ -109,16 +116,21 @@ const leftOutOf = ({ lastDrawn }: NearView): Paint['wasLeftOut'] => {
   return id => lastDrawn !== null && !lastDrawn.has(id)
 }
 
+type PaintEnv = { t: Theme; mono: string; zoom: number }
+
+/** What Herdr's `theme()` and `settings()` say of how the look draws. */
+export function paintEnvOf(theme: unknown, settings: Record<string, unknown>): PaintEnv {
+  const mono = (theme as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
+
+  return { t: theme as Theme, mono, zoom: zoomOf(settings) }
+}
+
 /** Works out the page to show, with what draws it. `isShort` is as in `PaneSteps`. */
-export function* workOutPage(
-  host: InboxRenderHost,
-  env: { t: Theme; mono: string; zoom: number },
-  cx: Context,
-  isShort: boolean,
-): PageWork {
+export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneContext, isShort: boolean): PageWork {
   const { t, mono, zoom } = env
   const { steps } = host
   const paneCx = (eventCx: Context) => steps.contextOf(eventCx)
+  const inputCx = (eventCx: Context) => steps.inputContextOf(eventCx)
   const now = Date.now()
   const pages = host.nextPages()
   const { page, isHelpShown, isInboxShown } = pages
@@ -158,24 +170,19 @@ export function* workOutPage(
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
-  const drawnOn = {
-    page,
-    list,
-    isHelpShown,
-    place,
-    typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page),
-  }
+  const drawnOn: DrawnOn = { page, view: next.view, ...(list && rows ? { list, rows } : { list: null, rows: null }) }
+  const typing = isHelpShown ? null : rows ? rows.typing : pages.typingOn(page)
+  const drawnKeys = { ...drawnOn, isHelpShown, place, typing }
   const listScroll = list ? host.scroll : null
-  type Run = (cx: Context, run: (cx: Context) => void) => void
-  const takeKeys = (keysCx: Context) => {
+  type Run = (cx: Context, run: (cx: PaneContext) => void) => void
+  const takeKeys = (keysCx: PaneContext) => {
     const field = isHelpShown ? null : host.input
     if (field) field.state.focus()
     else host.takeKeys(keysCx)
   }
   const eventsBy = (by: Run): Pick<Paint, 'takeKeys' | 'press' | 'collapse' | 'select' | 'pick' | 'open'> => ({
     takeKeys: on => by(on, takeKeys),
-    press: (b, on, isAll) =>
-      by(on, c => host.pressButton({ page, list }, b, { isKey: false, isAll: isAll === true }, c)),
+    press: (b, on, isAll) => by(on, c => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
     collapse: (id, isCollapsed, on, isAll) =>
       by(on, c =>
         list ? list.toggleCollapse(id, c) : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), c),
@@ -188,7 +195,7 @@ export function* workOutPage(
   const paint: Paint = {
     t,
     mono,
-    ...eventsBy((_on, run) => steps.hand(run)),
+    ...eventsBy((on, run) => steps.inRow(on, run)),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
     heights: next.heights,
@@ -222,12 +229,13 @@ export function* workOutPage(
   }
   host.width.windowWidth = window.viewport_size().width
   const takeWidth = onSize(host, 'paneWidth', s => s.width)
+  const takeHeight = onSize(host, 'listHeight', s => s.height)
   const rootEl = () =>
     rootScreenEl(t, (size, sizeCx) => {
       host.width.measured(size.width, paneCx(sizeCx))
       takeWidth(size, paneCx(sizeCx))
     })
-  const topPaint = (): Paint => ({ ...paint, ...eventsBy((on, run) => run(paneCx(on))) })
+  const topPaint = (): Paint => ({ ...paint, ...eventsBy((on, run) => run(inputCx(on))) })
 
   const { bar, otherTerminal, hasGroup } = pages
   const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === 'inbox')
@@ -238,8 +246,8 @@ export function* workOutPage(
       {
         bar,
         isHelpShown,
-        onBack: on => host.movePage(place, to => to.back(paneCx(on)), paneCx(on)),
-        onHelp: on => host.movePage(place, to => to.toggleHelp(paneCx(on)), paneCx(on)),
+        onBack: on => host.movePage(place, to => to.back(inputCx(on)), inputCx(on)),
+        onHelp: on => host.movePage(place, to => to.toggleHelp(inputCx(on)), inputCx(on)),
       },
       topPaint(),
     ),
@@ -249,7 +257,7 @@ export function* workOutPage(
     banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
     note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
   })
-  const showed = (shownCx: Context) => {
+  const showed = (shownCx: PaneContext) => {
     host.look.status = status
     if (scoped) list?.drew(scoped)
     host.turned(shownCx)
@@ -279,8 +287,8 @@ export function* workOutPage(
           top: top(),
           message: messageView,
           paint: topPaint(),
-          own: paneCx,
-          onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: [] }, key, keyCx),
+          own: inputCx,
+          onKey: (key, keyCx) => host.onKey({ ...drawnKeys, tabs: cells, blocks: [] }, key, keyCx),
         })
       },
       drew: () => {
@@ -362,7 +370,7 @@ export function* workOutPage(
       return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain)
     }
   } else next.near.forget()
-  const listInput = (listCx: Context) => {
+  const listInput = (listCx: PaneContext) => {
     if (list) return list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)
@@ -410,11 +418,11 @@ export function* workOutPage(
         listPlace,
         rows: rowViews,
         paint: topPaint(),
-        own: paneCx,
+        own: inputCx,
         scrolling: eventCx => steps.scrollContextOf(eventCx),
         scroll: host.scroll,
-        onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
-        onListHeight: onSize(host, 'listHeight', s => s.height),
+        onKey: (key, keyCx) => host.onKey({ ...drawnKeys, tabs: cells, blocks: shown }, key, keyCx),
+        onListHeight: (size, sizeCx) => takeHeight(size, paneCx(sizeCx)),
         onListUse: listInput,
         onListClick: takeKeys,
       }),

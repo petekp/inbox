@@ -9,17 +9,18 @@ import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import type { Button } from '../src/blocks'
 import type { HerdrTerminalRecord } from '../src/herdr-provider'
+import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { RESUME_ALL_ID } from '../src/resume-all'
 import { RowClock } from '../src/row-clock'
 import { ROW_INPUTS, type RowInputs, type RowSession } from '../src/row-inputs'
 import { rowsFor, type RowsDraw } from '../src/scope-draw'
 import { sessionsAt } from '../src/scope'
-import type { ScopeContext } from '../src/scope-context'
 import { ScopeController } from '../src/scope-controller'
 import { AGENT, NOW } from './fixtures'
 import { NO_WAIT } from './host-tasks'
 import { groupScope } from './list-on'
+import { ownContext } from './own-context'
 import { opts } from './queue-fixtures'
 
 const LEAD = 'herdr:local:lead'
@@ -88,12 +89,12 @@ async function world(isGroup: boolean) {
     wake: async () => undefined,
   }
   const tasks: Promise<void>[] = []
-  const cx: ScopeContext = {
+  const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
     spawn: body => void tasks.push(body(cx)),
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
   const controller = new ScopeController(placesOn(calls, io, () => io))
   controller.init(false, () => true, cx)
   const terminals = new Map<string, HerdrTerminalRecord>(
@@ -145,7 +146,7 @@ async function world(isGroup: boolean) {
     return pr.id
   }
   const press = async (button: Button, hostActions = {}) => {
-    list.handleButton(button, cx, hostActions)
+    list.handleButton(button, list.drawn, cx, hostActions)
     await Promise.all(tasks)
   }
   const terminal = (id: string, changes: (t: HerdrTerminalRecord) => HerdrTerminalRecord) => {

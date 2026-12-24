@@ -24,6 +24,7 @@ import { placingTimes, viewInputsKey, type ViewInputs } from '../src/view-inputs
 import { NOW, demoEnvelopeText, demoScreen, dismissedSession, uiOn } from './fixtures'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 const FILE = '/app/inbox/sessions/s1.json'
 const FOLDS: FoldKind[] = ['question', 'task', 'issue', 'opportunity', 'pr']
@@ -302,7 +303,7 @@ test('the reread between draws only checks the file', () => {
     checkLook: async () => {},
     scroll: null,
   }
-  startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
+  startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, ownContext(cx))
   ticks.get(REREAD_MS)?.()
 
   expect(loads).toEqual([true])
@@ -351,7 +352,7 @@ for (const { tab, areFindingsOpen } of [
     })
     setSystemTime(NOW)
     const terminals = [terminal('t-root', 's-root'), terminal('t-child', 's-child', { 'fleet.parent': 't-root' })]
-    controller.syncTerminals(terminals, false, cx, NOW)
+    controller.syncTerminals(terminals, false, ownContext(cx), NOW)
     await controller.provider.refresh(NO_WAIT, false, NOW)
     const rootKey = 'herdr:local:s-root'
     const { list, draw } = listOn(controller, groupScope(rootKey), rootKey)
@@ -377,7 +378,11 @@ for (const { tab, areFindingsOpen } of [
       checkLook: async () => {},
       scroll: null,
     }
-    startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
+    startBackground(
+      look,
+      { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] },
+      ownContext(cx),
+    )
     const [turned, drew]: [number[], number[]] = [[], []]
     let drawn = drawnAt(NOW)
     draws = 0

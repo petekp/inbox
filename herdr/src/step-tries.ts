@@ -12,10 +12,10 @@ const CALL_LIMIT_MS = 500
  * as the pane shows. A cut step can hold up the whole app for 500 ms, so the waits grow.
  */
 const WAITS_MS = [150, 500, 1_500, 5_000, 10_000] as const
-const [SHORTEST_WAIT_MS] = WAITS_MS
 const LONGEST_WAIT_MS = 10_000
 
-const waitAfter = (cuts: number): number => WAITS_MS[Math.max(0, cuts - 1)] ?? LONGEST_WAIT_MS
+/** With no cut since the waits started over, the wait is the shortest. */
+export const waitAfter = (cuts: number): number => WAITS_MS[Math.max(0, cuts - 1)] ?? LONGEST_WAIT_MS
 
 /** Herdr draws no hidden pane. A try whose draw comes this long after its timer waited for the pane to show. */
 const HIDDEN_AFTER_MS = 1_000
@@ -23,7 +23,8 @@ const HIDDEN_AFTER_MS = 1_000
 /**
  * When the pane works out its next page. Herdr cuts off a call past 500 ms and tells the pane nothing, so each step sets
  * a timer as it starts, and one still running at a later call was cut off. The step after a cut is short, and a longer
- * one follows after the same wait. A press, a key, a scroll or a change to what the page shows starts the waits over.
+ * one follows after the same wait. Only what the person does starts the waits over. A change to a session waits its turn,
+ * since files that keep changing would otherwise have a cut step hold up the app every time.
  */
 export class StepTries {
   private timer: Timer | null = null
@@ -71,6 +72,7 @@ export class StepTries {
       this.longerAt = -Infinity
     } else if (this.isAfterCut) this.longerAt = Date.now() + waitAfter(this.cuts)
     this.isAfterCut = false
+    this.cutAt = -Infinity
     this.ends()
   }
 
@@ -79,9 +81,9 @@ export class StepTries {
     this.longerAt = -Infinity
   }
 
-  /** How long the next step waits: not at all, or until the shortest wait after a cut is over. */
+  /** How long the next step waits: not at all, or until the wait after a cut is over. */
   msUntilNext(): number {
-    return Math.max(0, this.cutAt + SHORTEST_WAIT_MS - Date.now())
+    return Math.max(0, this.cutAt + waitAfter(this.cuts) - Date.now())
   }
 
   /** Asks for a step at `at`, and for a longer one than a short page had. */

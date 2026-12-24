@@ -76,7 +76,7 @@ Checked on 2026-12-23 with Herdr app 0.1.21 in a VM with 4 cores, with scratch m
 - A render that is stopped, throws, or returns nothing shows an error over the view's last picture. A stopped timer shows nothing. No `catch` or `finally` of a stopped call runs.
 - A view made with `cx.new` in `init`, an event or a timer can be kept and drawn as a child. Herdr gives each such view its own 50 ms, shows its error over that view alone, and draws it again only once it changed.
 - An element from an earlier render cannot be used again: "this element belongs to a previous render pass".
-- When a kept view goes, Herdr ends the tasks its events started. Only a timer that a view sets in its own render belongs to that view.
+- When a kept view goes, Herdr ends the tasks its events started, and drops the events of a text field that one of its events opened. Only a timer that a view sets in its own render belongs to that view.
 - The app has one thread for the scripts and the window. A key typed in a terminal waits until a running call ends.
 
 ## `herdr-app check` and missing exports

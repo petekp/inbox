@@ -13,6 +13,7 @@ import {
   fieldOf,
   focusTerminal,
   giveKeysElsewhere,
+  hostTasks,
   keysHolder,
   sessionFiles,
   setExtraTerminals,
@@ -75,6 +76,7 @@ async function readyOn(on: PageOn, rowId: string) {
 
 for (const { name, on, idOf } of PAGES) {
   const rowId = idOf('d11')
+
   const MOVES = [
     { move: 'its row was clicked shut', click: (panel: Panel, root: Painted) => panel.click(titleIn(root, rowId)) },
     {
@@ -213,6 +215,29 @@ test('the pane takes the keys when the page turns under a field the person click
 
   expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual(['herdr:local:s-other', null, 'panel'])
 })
+
+for (const { name, on, idOf } of PAGES.filter(p => p.on !== 'session')) {
+  test(`typing in the field on ${name} turns Cancel to Discard with nothing else asking for a page`, async () => {
+    const { panel, onScreen } = await readyOn(on, idOf('d11'))
+    panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
+    const leaveIn = (root: Painted) =>
+      allOf(rowIn(root, idOf('d11'))).flatMap(n => (['Cancel', 'Discard'].includes(n.label ?? '') ? [n.label] : []))
+    const goOn = () => {
+      for (let i = 0; i < 4; i += 1) {
+        panel.drawOnce()
+        hostTasks().runNext()
+        later(SETTLED_MS)
+        hostTasks().runWaiting(SETTLED_MS)
+      }
+      return panel.drawOnce()
+    }
+    drawn(panel)
+    expect(leaveIn(goOn())).toEqual(['Cancel'])
+    typeIn(fieldOn(panel), 'Pinch')
+
+    expect(leaveIn(goOn())).toEqual(['Discard'])
+  })
+}
 
 const typeInField = (panel: Panel) => typeIn(fieldOn(panel), 'Pinch it')
 const pressInPane = (panel: Panel, root: Painted) => {
