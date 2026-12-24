@@ -363,7 +363,7 @@ for (const { name, on, idOf } of PAGES) {
 }
 
 for (const { name, on, idOf } of PAGES) {
-  const beforeField = async (letters: string, clicks: 1 | 2 = 1) => {
+  const beforeField = async (letters: Iterable<string>, clicks: 1 | 2 = 1) => {
     const { panel, onScreen } = await readyOn(on, idOf('d11'))
     hostTasks().roundsPerDraw = 0
     for (let i = 0; i < clicks; i++) {
@@ -386,6 +386,12 @@ for (const { name, on, idOf } of PAGES) {
     expect(fieldOn(panel).value()).toBe('xb')
     expect(keysHolder()).toBe(fieldOn(panel))
     expect(pressesSent()).toEqual([])
+  })
+
+  test(`a cmd or ctrl chord on ${name} before the field is made types nothing into the reply, and an alt one does`, async () => {
+    const panel = await beforeField(['x', 'cmd-v', 'ctrl-a', 'alt-ß'])
+    await drawAll(panel)
+    expect(fieldOn(panel).value()).toBe('xß')
   })
 
   test(`letters typed on ${name} after each of two clicks on Reply, before the field is made, all go into it`, async () => {

@@ -63,7 +63,7 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
   }
-  const press = { queue, sender: 'session', uiPressId: c.pressId, rowId } as const
+  const press = { queue, sender: 'session', uiPressId: c.pressId, press: c.press } as const
   const start = new PressStart(press, cx, (later, end) => {
     isMadeAgain = end === 'made-again'
     if (end !== 'went-out') tellEnd(later)

@@ -51,8 +51,8 @@ const topEls = ({ bar, tabs, otherTerminal, banners, note }: PageTop, p: Paint):
   ),
 ]
 
-/** A key as the person pressed it, and the character it types. */
-export type TypedKey = Pick<KeyEvent, 'keystroke' | 'key_char'>
+/** A key as the person pressed it, and the character it would type. */
+export type TypedKey = Pick<KeyEvent, 'keystroke' | 'key_char' | 'modifiers'>
 
 type ScreenArgs = {
   root: ReturnType<typeof rootScreenEl>

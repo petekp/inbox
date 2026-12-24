@@ -251,6 +251,49 @@ for (const { page, by, label } of [
   })
 }
 
+for (const { name, on, idOf } of PAGES.filter(p => p.on !== 'session'))
+  for (const [when, stop] of Object.entries(STOPS))
+    test(`a reply on ${name} that Herdr stopped ${when} reads "Not sent" though the person answered its row since`, async () => {
+      const panel = await openOn(on)
+      const row = idOf(ROW)
+      if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
+      await pass(panel, SETTLED_MS)
+      await openReply(panel, row)
+      const root = panel.paint()
+      wrapSend(queueOf(panel), stop)
+      await runStopped(panel, () => panel.click(buttonIn(root, row, 'Send')))
+      await drawFrames(panel)
+      panel.click(buttonIn(panel.paint(), row, 'Flick'))
+      await untilChecked(panel)
+
+      expect(pressesSent()).toMatchObject([{ press: { action: 'answer' } }])
+      expect(linesTold(panel)).toHaveLength(1)
+    })
+
+test('Merge that Herdr stopped reads "Not sent" though the person opened the PR since', async () => {
+  const panel = await openOn('session')
+  panel.click(nodeIn(panel.paint(), n => n.id === 'tab prs', 'the PRs tab'))
+  await panel.publish(withFreshPr(sessionOf(panel)))
+  await drawFrames(panel)
+  const root = panel.paint()
+  const merge = nodeIn(root, n => n.id === 'button acme/visor#29 0', 'Merge')
+  wrapSend(queueOf(panel), STOPS['before its task started'] ?? (send => send()))
+  await runStopped(panel, () => panel.click(merge))
+  await drawFrames(panel)
+  panel.click(nodeIn(panel.paint(), n => n.id === 'button acme/visor#29 1', 'Open PR'))
+  await untilChecked(panel)
+  await drawFrames(panel)
+  expect(linesTold(panel)).toHaveLength(1)
+
+  const id = queueOf(panel).outs[0]?.pressId
+  if (id === undefined) throw new Error('no press on the PR is out')
+  await panel.publish(sessionOf(panel), { lastPress: { id, outcome: 'applied' } })
+  await drawFrames(panel)
+
+  expect(queueOf(panel).outs).toHaveLength(0)
+  expect(linesTold(panel)).toHaveLength(1)
+})
+
 for (const { label, key } of [
   { label: 'Dismiss', key: 'x' },
   { label: 'Flick', key: 'b' },
@@ -369,7 +412,12 @@ test('a press whose session left the list before its task started reads "Not sen
   let check = () => {}
   const timer = { after: (_ms: number, fn: (cx: null) => void) => void (check = () => fn(null)) }
   const ended: string[] = []
-  const press = { queue: undefined, sender: 'scoped' as const, uiPressId: 1, rowId: ROW }
+  const press = {
+    queue: undefined,
+    sender: 'scoped' as const,
+    uiPressId: 1,
+    press: { action: 'explain' as const, id: ROW },
+  }
   const start = new PressStart<null>(press, { timer }, (_cx, end) => ended.push(end))
   check()
 

@@ -134,8 +134,8 @@ export class ResumeAll {
         if (end === 'not-sent') errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text)
         later.notify()
       }
-      const press = { queue, sender: 'scoped', uiPressId, rowId: RESUME.id } as const
-      return { key, uiPressId, start: new PressStart(press, cx, checked) }
+      const sent = { queue, sender: 'scoped', uiPressId, press: RESUME } as const
+      return { key, uiPressId, start: new PressStart(sent, cx, checked) }
     })
     for (const key of keys) {
       errors.delete(errorKeyOf(key))

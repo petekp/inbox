@@ -71,11 +71,21 @@ export type Out = {
 /** What a list's row reads of a press that is out: the fields that never change once it is sent. */
 export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
 
-/** A line the look draws on a row in place of the one the publish gave, and the press result it reads. */
-export type RowLine = { text: string; tone: FeedbackTone; source: Feedback }
+/**
+ * A line the look draws on a row in place of the one the publish gave, and the press result it reads. One that
+ * `staysAsOthersEnd` leaves only as the person presses again, not as a press that was out beside it ends.
+ */
+export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; staysAsOthersEnd?: boolean }
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)
+
+/** Whether no other press on its row can stand in for `p`: none sends the words of a reply, or merges a PR. */
+export const needsSamePress = (p: RowPress | PrPress): boolean => p.action === 'type' || p.action === 'pr-merge'
+
+/** Names the presses that make press `p` again: those on its row, or as `needsSamePress` says only the same. */
+export const againKeyOf = (p: RowPress | PrPress): string =>
+  needsSamePress(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p)
 
 /** What the host's publishes can change for a press on a row: its last press, its state, and the goal's text. */
 export function rowSignature(view: SessionView, rowId: string): string {
