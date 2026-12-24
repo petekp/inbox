@@ -8,7 +8,7 @@ import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { CollapseSaves } from './collapse'
-import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove, isPressOnly } from './controller'
+import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, type LookContext, type PressPane, type PressedButton } from './look-presses'
 import type { PressQueue } from './press-queue'
@@ -279,9 +279,12 @@ export class SessionPage {
     checkOuts(this, this.queue, cx)
   }
 
-  /** Gives the controller how the presses that ended since the last call went, and draws. */
+  /**
+   * Gives the controller how the presses that ended since the last call went, and draws. While a read waits it hears of
+   * them with that read, whose view shows what they did.
+   */
   hearPresses(cx: LookContext): void {
-    if (this.hearEnds(cx)) this.viewCache.prepare(cx)
+    if (this.comingRead === null && this.hearEnds(cx)) this.viewCache.prepare(cx)
     cx.notify()
   }
 
@@ -292,7 +295,8 @@ export class SessionPage {
   /**
    * Runs `events` through the shared controller, as `advance` does, and draws when they changed what is drawn. It
    * hears of the presses that ended first, since the controller drops a press it takes for a repeat of one still out.
-   * A move of the selection waits for the step that tells the controller of the last press, which can move it too.
+   * A move of the selection waits for the step that tells the controller of the last press, which can move it too, and
+   * goes when the person picks a row or a tab before that step.
    */
   apply(events: UiEvent[], cx: LookContext, from: PressedButton | null = null): void {
     const isWaiting = this.isShownNew || this.waitingSteps.length > 0
@@ -301,6 +305,7 @@ export class SessionPage {
       this.pane.applied(this, false, Date.now())
       return cx.notify()
     }
+    if (events.some(isPick)) this.waitingSteps = []
     const isEndHeard = this.hearEnds(cx)
     const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)
@@ -333,6 +338,11 @@ export class SessionPage {
   /** Whether the presses the look draws applied changed since the controller last heard a read. */
   private get isShownNew(): boolean {
     return this.readSession !== null && this.shownRead !== this.queue.shown
+  }
+
+  /** Whether the look draws a press applied that the controller has not heard of. */
+  get hasNewPress(): boolean {
+    return this.readSession !== null && this.queue.shown.some(s => !this.shownRead.includes(s))
   }
 
   /** Gives the controller a read when the presses the look draws applied changed, as their host's publish would. */

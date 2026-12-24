@@ -180,11 +180,11 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
     JSON.stringify({ ...herdrEnvelope(source, demoSession(NOW, AGENT)), lastPress }),
   )
   spyOn(panel.page, 'settled').mockImplementationOnce(() => cutOff())
-  for (const pressesOut of [1, 0]) {
-    later(REFRESH_MS)
-    await refreshOf(panel, cx)
-    expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(pressesOut)
-  }
+  expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(1)
+  later(REFRESH_MS)
+  await refreshOf(panel, cx)
+  paint()
+  expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(0)
 })
 
 const closedInFile = (id: string) => {

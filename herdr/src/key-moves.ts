@@ -56,7 +56,9 @@ export class KeyMoves {
       return true
     }
     const tabs = ahead ? tabsOf(ahead) : drawn.tabs
-    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, id => pane.steps.isBehind(id))
+    const isBehind = (blockId?: string) =>
+      pane.steps.isBehind(blockId) || (blockId === undefined && drawn.page.hasNewPress)
+    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind)
     if (move === null) return false
     cx.stop_propagation()
     const toPage = (turn: (pages: PanePages) => void) => {
