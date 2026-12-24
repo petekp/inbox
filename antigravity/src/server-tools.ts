@@ -103,24 +103,24 @@ export function agentSessionOf(params: unknown, mode: 'herdr' | 'desktop'): stri
   return typeof conv === 'string' && isSafeId(conv) ? conv : null
 }
 
+/** Whether a tool call carries `root_conversation_id`, which Antigravity attaches to model calls and omits on pane calls. */
+export function isModelMeta(params: unknown): boolean {
+  const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {}
+
+  return ROOT_META in meta && meta[ROOT_META] !== undefined
+}
+
 /**
  * The conversation id for an `aux_pane` RPC call (`inbox_view`, `inbox_press`, `inbox_delivery`).
- * Returns `''` only for an explicitly blank new chat before its first message, and `null` when missing, conflicting,
- * or invalid as a session filename.
+ * Refuses any call carrying `root_conversation_id` (model-shaped calls), returns `''` only for an explicitly blank new
+ * chat before its first message, and `null` when missing or invalid as a session filename.
  */
 export function paneSessionOf(params: unknown): string | null {
+  if (isModelMeta(params)) return null
   const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {}
-  const root = meta[ROOT_META]
   const conv = meta[CONVERSATION_META]
-  const hasRoot = typeof root === 'string' && root !== ''
-  const hasConv = typeof conv === 'string' && conv !== ''
-  if (hasRoot && !isSafeId(root)) return null
-  if (hasConv && !isSafeId(conv)) return null
-  if ((hasRoot && conv === '') || (hasConv && root === '')) return null
-  if (hasRoot && hasConv && root !== conv) return null
-  if (hasRoot) return root
-  if (hasConv) return conv
-  if (conv === '' && (root === undefined || root === '')) return ''
+  if (typeof conv === 'string' && isSafeId(conv)) return conv
+  if (conv === '') return ''
 
   return null
 }

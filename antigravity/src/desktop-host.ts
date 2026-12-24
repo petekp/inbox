@@ -23,7 +23,7 @@ import type { Background } from '../../node-host/background'
 import { pageName, stamped } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
-import { paneSessionOf } from './server-tools'
+import { isModelMeta, paneSessionOf } from './server-tools'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
@@ -446,9 +446,11 @@ export async function callDesktopTool(
     }
   },
 ) {
+  if (name !== 'inbox_tab_page' && name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery')
+    return null
+  if (isModelMeta(params)) return { ...text('Not done: pane tools cannot be called by the agent.'), isError: true }
   if (name === 'inbox_tab_page')
     return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
-  if (name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery') return null
   const id = paneSessionOf(params)
   if (id === null) return { ...text('Not done: this call names no valid conversation.'), isError: true }
   if (name === 'inbox_view') {

@@ -252,3 +252,35 @@ test('concurrent desktop conversations under one language_server PID keep indepe
     injectSteps: [{ errorMessage: { userMessage: 'Open Inbox from the side pane + menu in Antigravity.' } }],
   })
 })
+
+test('desktop server refuses all four pane-only tools when the call carries root_conversation_id', async () => {
+  const s = await makeDesktopServer(folders)
+  await s.tool(
+    'record',
+    { kind: 'question', ask: 'Ship it?', context: 'Ready.', options: ['Yes', 'No'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  const view = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { needsYou: { questions: { id: string }[] } }
+  }
+  const qid = view.structuredContent.needsYou.questions[0]?.id ?? ''
+  const modelMeta = { [ROOT_META]: CONV_A, [CONV_META]: CONV_A }
+
+  const rTab = (await s.tool('inbox_tab_page', {}, modelMeta))?.result as { isError?: boolean }
+  const rView = (await s.tool('inbox_view', { tab: 'needsYou' }, modelMeta))?.result as { isError?: boolean }
+  const rPress = (
+    await s.tool('inbox_press', { press: { action: 'answer', id: qid, option: 'Yes' }, thread: CONV_A }, modelMeta)
+  )?.result as { isError?: boolean }
+  const rDelivery = (await s.tool('inbox_delivery', { deliveryId: 'd1', outcome: { state: 'accepted' } }, modelMeta))
+    ?.result as { isError?: boolean }
+
+  expect(rTab.isError).toBe(true)
+  expect(rView.isError).toBe(true)
+  expect(rPress.isError).toBe(true)
+  expect(rDelivery.isError).toBe(true)
+
+  const after = await agyStore.readState(s.dir, CONV_A)
+  expect(after.ledger.items.some(i => i.id === qid)).toBe(true)
+  expect(after.lastActions[qid]).toBeUndefined()
+  await s.server.end()
+})
