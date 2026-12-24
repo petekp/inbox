@@ -64,7 +64,10 @@ type Latest = {
 
 /** How long a call goes on to the next part of a page. The rest waits for a call of its own. */
 const CALL_MS = 50
-/** How many pages in a row a change may drop half made. The next one is worked out in one call, so one always comes. */
+/**
+ * How many pages in a row a change may drop half made. The next one is worked out in one call. When Herdr stops that call,
+ * the pages after it are worked out in parts again.
+ */
 const MOST_DROPPED = 2
 
 const PANE = 'the pane itself'
@@ -379,7 +382,9 @@ export class PaneSteps {
     this.tries.starts('page', cx)
     const isBegun = this.half === work
     this.half = null
-    const until = this.dropped < MOST_DROPPED ? startedAt + CALL_MS : Infinity
+    const isInOneCall = this.dropped >= MOST_DROPPED
+    if (isInOneCall) this.dropped = 0
+    const until = isInOneCall ? Infinity : startedAt + CALL_MS
     let part = isBegun ? work.next() : null
     while (part?.done !== true && Date.now() < until) part = work.next()
     if (part?.done === true) return this.show(part.value, cx)

@@ -7,6 +7,7 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import type { ReadHooks } from '../src/entry-reads'
+import { FetchedReads } from '../src/fetched'
 import { HerdrProvider } from '../src/herdr-provider'
 import { ownStep } from '../src/own-step'
 import { placesOn } from '../src/place'
@@ -231,6 +232,66 @@ for (const [work, { cut, triedAfter }] of Object.entries(PAGE_CUTS))
     expect(selected()).toHaveLength(1)
     expect(selected()).not.toContain('d13')
   })
+
+async function twoReads() {
+  const { panel, cx, paint } = await openPanel()
+  paint()
+  const from = panel.page.readSession
+  closedInFile('d13')
+  later(REFRESH_MS)
+  await refreshOf(panel, cx)
+  paint()
+  const to = panel.page.readSession
+  if (from === null || to === null || from === to) throw new Error('no second read')
+  const fetched = new FetchedReads()
+  const drew = (read: typeof from) => {
+    const work = fetched.drew(read, false, clock)
+    let part = work.next()
+    while (!part.done) part = work.next()
+    return part.value
+  }
+  drew(from)
+  later(16)
+  return { fetched, drew, to, note: () => fetched.note(panel, to, panel.page.ui, clock) }
+}
+
+test('comparing a read with the one before it goes on after a stop from the part Herdr stopped', async () => {
+  const { fetched, drew, to, note } = await twoReads()
+  note()
+  expect(fetched.preparePart(clock)).toBe(true)
+  const { undrawableReadView } = screen
+  const builds = spyOn(screen, 'undrawableReadView')
+  try {
+    expect(fetched.preparePart(clock)).toBe(true)
+    builds.mockImplementationOnce(() => cutOff())
+    expect(() => fetched.preparePart(clock)).toThrow('interrupted')
+    builds.mockImplementation(undrawableReadView)
+    while (fetched.preparePart(clock));
+    expect(drew(to).has('d13')).toBe(true)
+    expect(builds).toHaveBeenCalledTimes(2)
+  } finally {
+    builds.mockRestore()
+  }
+})
+
+test('a page waits a second at most for a comparison, though a new read lands before each one ends', async () => {
+  const { fetched, drew, to, note } = await twoReads()
+  const builds = spyOn(screen, 'undrawableReadView')
+  try {
+    for (let ms = 0; ms <= 1_000; ms += 250) {
+      note()
+      expect(fetched.preparePart(clock)).toBe(true)
+      later(250)
+    }
+    note()
+    const before = builds.mock.calls.length
+    expect(fetched.preparePart(clock)).toBe(false)
+    expect(drew(to).size).toBe(0)
+    expect(builds).toHaveBeenCalledTimes(before)
+  } finally {
+    builds.mockRestore()
+  }
+})
 
 const READ_CUTS = ['parsing its file', 'building its view', 'taking the terminal controls out of its view'] as const
 
