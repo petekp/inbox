@@ -15,24 +15,10 @@ import {
   type UiStep,
   withCommands,
 } from './ui-controller-types'
-import type { FoldKind, LastAction, SentReply, Tab } from '../../types'
+import { isReplyTaken } from './ui-controller-sent-reply'
+import type { FoldKind, Tab } from '../../types'
 
 const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
-
-/** Whether `last`, a row's last action as its host published it, is `sent`. */
-export const isReplySaved = (sent: SentReply, last: LastAction | undefined): boolean =>
-  last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text
-
-/**
- * Whether the host took the reply sent on row `r`, though its press is still out: the row reads that reply as queued or
- * arrived. Herdr can cut off the look as it hears how a press ended, and the look then hears it up to a minute later.
- */
-function isReplyTaken(ui: UiState, view: SessionView, r: RowView): boolean {
-  const sent = ui.sentReplies[r.id]
-  const isRead = r.feedback?.is === 'queued' || r.feedback?.is === 'done'
-
-  return isRead && (sent === undefined || isReplySaved(sent, view.lastActions[r.id]))
-}
 
 /**
  * The rows handed off to the agent, whose reply waits on it. A row whose reply press is still out is left out until the
@@ -105,9 +91,17 @@ export function isGuardedRow(ui: UiState, tab: ShownTab, id: string, now: number
   return cursorId === id && guard !== null && now < guard.at + PRESS_GUARD_MS
 }
 
-/** Whether a press by `by` on row `id` falls inside the guard of the input that opened it. */
+/**
+ * Whether a press by `by` on row `id` falls inside the guard of the input that opened it. A key press also does just
+ * after the person's own press moved the cursor to the row.
+ */
 export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: InputKind, now: number): boolean {
-  return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by
+  if (!isRowTab(tab)) return false
+  const { id: cursorId, guard, pressMovedAt } = ui.selection[tab]
+  const isJustMoved = pressMovedAt !== undefined && now < pressMovedAt + PRESS_GUARD_MS
+  const isKeyHeld = by === 'key' && cursorId === id && isJustMoved
+
+  return isKeyHeld || (isGuardedRow(ui, tab, id, now) && guard?.by === by)
 }
 
 /**
@@ -143,14 +137,17 @@ function isClosedByPerson(ui: UiState, view: SessionView, id: string, now: numbe
 
 /**
  * `ui` with `tab`'s cursor moved off row `closedId`, from `index`, and the reveal the shown tab needs. When a click
- * closed the row or sent its reply, the row the cursor moves to is guarded, so a double click does not land on it.
+ * closed the row or sent its reply, the row the cursor moves to is guarded, so a double click does not land on it. When
+ * any press of the person's did, that row also holds off keys, so a second key press does not answer it.
  */
-function movedOff(ui: UiState, waits: RowWait[], tab: Tab, closedId: string, index: number, now: number): UiStep {
-  const next = waitingFrom(waits, index)
+function movedOff(ui: UiState, view: SessionView, tab: Tab, closedId: string, index: number, now: number): UiStep {
+  const next = waitingFrom(tabWaits(ui, view, tab), index)
   const isClosedByClick = Object.values(ui.pressesOut).some(p => p.rowId === closedId && p.by === 'click')
   const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === 'click'
   const guard = isClosedByClick || isRepliedByClick ? { by: 'click' as const, at: now } : null
-  const moved = withCursor(ui, tab, { id: next.id, index: next.index, guard })
+  const isMovedByPress = ui.repliedOn?.id === closedId || isClosedByPerson(ui, view, closedId, now)
+  const cursor: UiCursor = { ...next, guard, ...(isMovedByPress ? { pressMovedAt: now } : {}) }
+  const moved = withCursor(ui, tab, cursor)
   const isShown = ui.tab === tab && next.id !== null
 
   return withCommands(
@@ -167,10 +164,9 @@ export function moveOnFromReply(ui: UiState, view: SessionView, now: number): Ui
   const repliedOn = ui.repliedOn ?? null
   if (repliedOn === null || !handedOffIds(ui, view).includes(repliedOn.id)) return withCommands(ui)
   const { tab, id } = repliedOn
-  const waits = tabWaits(ui, view, tab)
-  const index = waits.findIndex(r => r.id === id)
+  const index = tabWaits(ui, view, tab).findIndex(r => r.id === id)
 
-  return movedOff(ui, waits, tab, id, index, now)
+  return movedOff(ui, view, tab, id, index, now)
 }
 
 /** Whether the person moved the cursor, opened a field or pressed something since the reply still out on row `id`. */
@@ -209,7 +205,7 @@ export function readCursors(
       const isHeld = hasStopped && !isClosedByPerson(next, view, cursor.id, now) && isListInUse(next, now)
       if (isHeld) next = { ...next, heldClose: { ...next.heldClose, [tab]: cursor.id } }
       else {
-        const moved = movedOff(next, waits, tab, cursor.id, isGone ? cursor.index : index, now)
+        const moved = movedOff(next, view, tab, cursor.id, isGone ? cursor.index : index, now)
         next = moved.ui
         commands = [...commands, ...moved.commands]
       }
@@ -245,7 +241,7 @@ export function settleHeldClose(ui: UiState, view: SessionView, now: number): Ui
     const isStillWaiting = waits[index]?.isWaiting === true
     if (cursor.id !== id || isStillWaiting) step = { ui: cleared, commands: step.commands }
     else if (index < 0 || !isListInUse(step.ui, now)) {
-      const moved = movedOff(cleared, waits, tab, id, index >= 0 ? index : cursor.index, now)
+      const moved = movedOff(cleared, view, tab, id, index >= 0 ? index : cursor.index, now)
       step = { ui: moved.ui, commands: [...step.commands, ...moved.commands] }
     }
   }
@@ -304,7 +300,8 @@ export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: s
 
 /**
  * Records a collapse the person made, pins the cursor so no other row opens, and closes the row's field. A row whose
- * reply waits on the agent opens or folds for as long as the cursor stays on it, and saves nothing.
+ * reply waits on the agent opens or folds for as long as the cursor stays on it, and saves nothing. Collapsing the row
+ * of a reply still on its way counts as a move, so the cursor stays once the host takes the reply.
  */
 export function collapseRow(ui: UiState, view: SessionView, id: string, isCollapsed: boolean, now: number): UiStep {
   const tab = ui.tab
@@ -314,6 +311,7 @@ export function collapseRow(ui: UiState, view: SessionView, id: string, isCollap
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing })
   }
   let next: UiState = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } }
+  if (isCollapsed && next.repliedOn?.id === id) next = { ...next, repliedOn: null }
   if (isHandedOff && isRowTab(tab)) next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } }
   if (isCollapsed && next.typing === id) next = { ...next, typing: null }
   if (isCollapsed && isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)

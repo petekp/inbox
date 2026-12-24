@@ -12,14 +12,8 @@ import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
 import { draftedRows, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
-import {
-  isGuardedPress,
-  isReplySaved,
-  selectedOf,
-  selectRestored,
-  tabWaits,
-  withCursor,
-} from './ui-controller-selection'
+import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
+import { isReplySaved } from './ui-controller-sent-reply'
 import {
   DEMO_REPLY_MS,
   type InputKind,
@@ -99,7 +93,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const pressId = ui.nextPressId
   const atBefore = view.lastActions[rowId]?.at ?? null
   const lastBefore = lastActionKey(view, rowId)
-  const out: PressOut = { pressId, rowId, tab: ui.tab, action, isReply, at: now, lastBefore, by }
+  const out: PressOut = { pressId, rowId, tab: ui.tab, action, isReply, at: now, atBefore, lastBefore, by }
   const { [rowId]: _error, ...errors } = ui.errors
   const { [rowId]: _note, ...notes } = ui.notes
   let next: UiState = {
@@ -249,8 +243,9 @@ export function expirePresses(ui: UiState, view: SessionView, now: number): UiSt
   const ended = Object.values(ui.pressesOut).filter(isEnded)
   if (ended.length === 0) return ui
   const pressesOut = Object.fromEntries(Object.entries(ui.pressesOut).filter(([, o]) => !isEnded(o)))
+  const isReplyEnded = ended.some(o => o.pressId === ui.repliedOn?.pressId)
 
-  return { ...ui, pressesOut }
+  return { ...ui, pressesOut, repliedOn: isReplyEnded ? null : ui.repliedOn }
 }
 
 type SentFate = 'wait' | 'release' | 'keep'
