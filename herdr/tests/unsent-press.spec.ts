@@ -182,6 +182,37 @@ for (const { page, by, label } of [
   })
 }
 
+for (const label of ['Explain', 'Reply'])
+  for (const by of ['key', 'click'])
+    test(`${label} by ${by} on a session page that Herdr stopped once its button was out reads "Not sent", and can be pressed again`, async () => {
+      const panel = await openOn('session')
+      if (rowAt(panel) !== ROW) panel.click(nodeIn(panel.paint(), n => n.id === `row ${ROW}`, ROW))
+      await pass(panel, SETTLED_MS)
+      if (label === 'Reply') await openReply(panel, ROW)
+      const press = () => {
+        const root = panel.paint()
+        return runStopped(panel, () => {
+          if (by === 'click') panel.click(buttonIn(root, ROW, label === 'Reply' ? 'Send' : label))
+          else if (label === 'Reply') fieldOn(panel).submit()
+          else panel.press('e', root)
+        })
+      }
+      steps.isCounting = () => {
+        const isOut = Object.keys(panel.panel.page.ui.pressesOut).length > 0
+        if (isOut) hostCall.isRunning = true
+        return isOut
+      }
+      steps.stopAt = steps.count + 1
+      await press()
+      expect(pressesSent()).toEqual([])
+      await pass(panel, START_BY_MS)
+      expect(textsOf(panel)).toContain(NOT_SENT)
+
+      if (label === 'Reply') expect(panel.panel.input?.state.value()).toBe('Ship it')
+      await press()
+      expect(pressesSent()).toHaveLength(1)
+    })
+
 test('a press on the All page that Herdr stopped just after it went out never reads "Not sent" once applied', async () => {
   const panel = await openOn('all')
   const queue = queueOf(panel)

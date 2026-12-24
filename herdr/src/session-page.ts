@@ -10,7 +10,7 @@ import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-
 import type { CollapseSaves } from './collapse'
 import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
-import { checkOuts, sendPress, type LookContext, type PressPane, type PressedButton } from './look-presses'
+import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -325,9 +325,15 @@ export class SessionPage {
     if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
     if (isMove) this.pane.moving(this, now)
     const applied = applyEvents(this.ui, view, events, now)
+    // A press Herdr stops here keeps its id, so the next one gets another.
+    this.ui = { ...this.ui, nextPressId: applied.ui.nextPressId }
+    const sends = applied.commands.map(c => {
+      const timed = c.kind === 'press' ? timePress(this, this.pane, c, cx) : null
+      return () => (c.kind === 'press' ? sendPress(this, this.pane, c, timed, from, cx) : this.run(c, cx))
+    })
     this.ui = applied.ui
     if (isMove) this.pane.applied(this, events.every(isPressOnly), now)
-    for (const c of applied.commands) this.run(c, from, cx)
+    for (const send of sends) send()
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
     else this.ui = closed(this.ui)
     const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
@@ -362,9 +368,8 @@ export class SessionPage {
     return true
   }
 
-  run(c: UiCommand, from: PressedButton | null, cx: LookContext): void {
-    if (c.kind === 'press') sendPress(this, this.pane, c, from, cx)
-    else if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
+  run(c: Exclude<UiCommand, { kind: 'press' }>, cx: LookContext): void {
+    if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
     else if (c.kind === 'read') this.load(cx)
     else if (c.kind === 'reveal') this.revealed = { tab: c.tab, id: c.id }
     else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(this, c.tab)

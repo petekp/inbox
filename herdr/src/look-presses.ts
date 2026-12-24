@@ -40,36 +40,53 @@ export interface PressPane {
   refused(blockId: string, reason: string): void
 }
 
+type PressCommand = Extract<UiCommand, { kind: 'press' }>
+
+/** A press's timer, and what tells the person how it ended when its page or its row is no longer shown. */
+type TimedPress = { start: PressStart<LookContext>; tellIfAway(): void; tellEnd(cx: LookContext): void }
+
 /**
- * Sends a press the controller of `page` made to that page's session. A read can land that no finished draw has shown,
- * so the host checks the press against the view on screen, not the read. The look runs its opens and copies, with the
- * task's clipboard, then writes the press file and wakes the host on the terminal the session file names. The timer that
- * ends a press whose task never started comes before the press, since Herdr can stop this call anywhere.
+ * Sets the timer that ends press `c` when it never went out. It comes before the controller of `page` takes the press,
+ * since Herdr can stop this call anywhere, and the controller sends no press again while it is out.
  */
-export function sendPress(
-  page: PressedPage,
-  pane: PressPane,
-  c: Extract<UiCommand, { kind: 'press' }>,
-  from: PressedButton | null,
-  cx: LookContext,
-): void {
-  const { entry } = page
-  if (entry === null) return
-  const { queue, machine, readable } = entry
+export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, cx: LookContext): TimedPress | null {
+  if (page.entry === null) return null
+  const { queue } = page.entry
   const rowId = pressRowId(c.press)
   const tellIfAway = () => {
     const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
     if (reason !== null) pane.refused(rowId, reason)
   }
-  const tellEnd = (later: LookContext, isEnded = true) => {
-    if (!isEnded) return
+  const tellEnd = (later: LookContext) => {
     tellIfAway()
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
   }
-  const start = new PressStart({ queue, sender: 'session', uiPressId: c.pressId, rowId }, cx, (later, end) =>
-    tellEnd(later, end !== 'went-out'),
-  )
+  const press = { queue, sender: 'session', uiPressId: c.pressId, rowId } as const
+  const start = new PressStart(press, cx, (later, end) => {
+    if (end !== 'went-out') tellEnd(later)
+  })
+
+  return { start, tellIfAway, tellEnd }
+}
+
+/**
+ * Sends a press the controller of `page` made to that page's session. A read can land that no finished draw has shown,
+ * so the host checks the press against the view on screen, not the read. The look runs its opens and copies, with the
+ * task's clipboard, then writes the press file and wakes the host on the terminal the session file names.
+ */
+export function sendPress(
+  page: PressedPage,
+  pane: PressPane,
+  c: PressCommand,
+  timed: TimedPress | null,
+  from: PressedButton | null,
+  cx: LookContext,
+): void {
+  const { entry } = page
+  if (entry === null || timed === null) return
+  const { queue, machine, readable } = entry
+  const { start, tellIfAway, tellEnd } = timed
   const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view)
   const shown = from?.view ?? pane.viewDrawn(page)
   const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)

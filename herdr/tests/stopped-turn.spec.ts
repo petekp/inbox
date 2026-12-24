@@ -349,7 +349,6 @@ test('a list the look sends to its top stays where it is on screen until a draw 
     list.y = 120
     panel.panel.page.run(
       { kind: 'tab-shown', tab: 'needsYou', startsOver: true },
-      null,
       panel.panel.steps.contextOf(panel.cx as never),
     )
     stopStep(panel, share, count)
