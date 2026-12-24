@@ -21,7 +21,7 @@ export type Trade =
 /** How long a code of each kind can be traded for a key. */
 export const CODE_LIFETIME_MS: Record<AccessKind, number> = { open: 2 * 60_000, pair: 5 * 60_000 }
 export const PAIR_CODE = /^[0-9]{8}$/
-export const MAX_WRONG_TRIES = 5
+const MAX_WRONG_TRIES = 5
 export const MAX_DEVICES = 32
 const CODE_ID = /^[a-f0-9]{32}$/
 const CODE_FILE = /^([a-f0-9]{32})\.json$/

@@ -11,7 +11,7 @@ import { runtimeRoot } from './paths'
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 type HelperState = 'ready' | 'other-folder' | 'older' | 'none'
-export type Offer = { state: 'let-in'; device: Device } | { state: 'ended' | 'stopped' | Exclude<HelperState, 'ready'> }
+type Offer = { state: 'let-in'; device: Device } | { state: 'ended' | 'stopped' | Exclude<HelperState, 'ready'> }
 
 const askHelper = async (address: string) => {
   const answer = await fetch(address).catch(() => null)
