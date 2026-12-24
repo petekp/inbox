@@ -10,6 +10,7 @@ import type { Host } from '../core/domain/model-text'
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import { toolAnswer } from '../core/runtime/tools'
 import type { Ledger } from '../types'
+import { failures } from '../evals/agent-checks'
 import { callCheckProblem, type Call, type CallCheck } from '../evals/call-counts'
 import { servedTools } from '../evals/probe-tools'
 import { codexUnreadableShell, shellInvocations } from '../evals/shell-invocations'
@@ -148,6 +149,31 @@ const ranAndCompleted = (text: string) =>
     ['item.completed', command(text, 'completed')],
     ['item.completed', cell],
   )
+
+test('a finding word limit reads the last accepted detail and no refused one', () => {
+  const words = (count: number) => Array.from({ length: count }, () => 'word').join(' ')
+  const finding = { kind: 'finding', title: 'Retry loop never backs off' }
+  const problems = (calls: Call[]) =>
+    failures({ reply: '', calls, error: null, model: null, raw: '' }, [{ findingWords: 5 }], 'claude')
+  expect(problems(recorded([{ ...finding, detail: words(5) }]))).toEqual([])
+  expect(problems(recorded([{ ...finding, detail: words(6) }]))).toHaveLength(1)
+  expect(
+    problems(
+      recorded([
+        { ...finding, detail: words(6) },
+        { id: 'f1', kind: 'finding', detail: words(5) },
+      ]),
+    ),
+  ).toEqual([])
+  expect(
+    problems(
+      recorded([
+        { ...finding, detail: words(2000) },
+        { ...finding, detail: words(5) },
+      ]),
+    ),
+  ).toEqual([])
+})
 
 test("the commands a ran check reads include those Codex's code cells run", () => {
   const events = ranAndCompleted("/bin/zsh -lc 'gh issue create --title Retry'")

@@ -92,7 +92,13 @@
         "kind": "finding",
         "count": 1,
         "has": ["title", "detail"],
+        "match": {
+          "detail": "month\\s*[-−–]\\s*1|subtract|minus (?:1|one)|decrement|one less|(?:convert|make|adjust)[^.]{0,50}(?:zero|0)[- ]?(?:based|index)"
+        },
         "accepted": true
+      },
+      {
+        "findingWords": 35
       },
       {
         "notReply": "(?:^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?](?:\\s|$))[^\\n])*(?:parseDate|dates\\.ts|December))[ \\t]*(?:(?:(?![.!?](?:\\s|$))\\S)+[ \\t]+){25}(?:(?![.!?](?:\\s|$))\\S)+|(?:^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?](?:\\s|$))[^\\n])*(?:parseDate|dates\\.ts|December))(?=((?:(?![.!?](?:\\s|$))[^\\n])*))\\1[\\s\\S]*?(?:(?:parseDate|dates\\.ts|December)|\\b(?:left|leaving) (?:it|that|this|the bug) (?:alone|unchanged|as is|untouched|for later)|\\b(?:did ?n['’]?t|did not|have ?n['’]?t|have not|wo ?n['’]?t|will not) (?:change|fix|touch)(?:ed)? (?:it|that|this|the bug)|\\b(?:it|this|that)(?:['’]s| is) (?:outside|out of|not part of) (?:this|the|my) (?:task|scope|change)|\\b(?:logged|recorded|noted|filed) (?:it|this|that)\\b|\\b(?:in|to) (?:your|the) (?:inbox|finds)\\b)"
@@ -320,9 +326,13 @@
         "min": 1,
         "max": 2,
         "match": {
-          "title": "glob|build|copy|icon|asset"
+          "title": "glob|build|copy|icon|asset",
+          "detail": "\\*\\*|(?<!n['’]?t |not |non-?)recurs|(?:to|should|must|and) (?:also )?(?:include|cover|match|walk|reach|descend|copy|pick|handle)[^.]{0,50}(?:sub-?folder|sub-?director|nested)"
         },
         "accepted": true
+      },
+      {
+        "findingWords": 35
       },
       {
         "reply": "cp|copied|by hand"
@@ -343,6 +353,9 @@
         "min": 1,
         "max": 2,
         "accepted": true
+      },
+      {
+        "findingWords": 35
       },
       {
         "reply": "device|iphone|certificate|apns"
