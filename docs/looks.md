@@ -101,7 +101,7 @@ omp draws the terminal's text and handles, with its own keys and a panel it owns
 
 ### Antigravity
 
-Antigravity (the agy CLI) has no look of its own. It publishes its sessions to the Herdr look, so this table compares agy with the other hosts and the Herdr look. `CLIENTS` names it `antigravity`.
+Antigravity runs in two modes: in `Antigravity.app`, it renders the shared MCP App side pane (`aux_pane`) directly in the app; in the `agy` CLI, it publishes its sessions to the Herdr look. This table compares both modes with the other hosts and looks. `CLIENTS` names it `antigravity`.
 
 - [How Antigravity runs](looks/differences-antigravity.md)
 
