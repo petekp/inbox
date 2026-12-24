@@ -208,29 +208,30 @@ component App
       column position="absolute" left=0 top=0 bottom=0 width=260 box-sizing="border-box" display=(wideWeb ? "flex" : "none") padding="12px 10px" gap=8 background-color="surface.rail" border-right="1px solid surface.soft" testId="session-rail"
         text "Sessions" role="heading" aria-level=2 font-size=15 line-height="24px" font-weight=600 padding="0 6px"
         SessionList(entries=matches, search=search, selected=selectedSession, error=dirError, loading=(not current(directory) and dirError == ""), rail=true, restoreTop=listRestore, onScroll=listScrolled(true), onSearch=searchSessions, onSelect=selectSession)
-      if needsPairing
-        PairScreen(code=pairCode, busy=pending(paired), problem=pairProblem, onEdit=editPairCode, onPair=pairThisDevice)
       if wideWeb
         TabBar(hidden=false, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=true, onPick=pick)
-      column display=(needsPairing ? "none" : "flex") flex=1 min-height=0 position="relative" margin-left=(wideWeb ? 260 : 0)
-        for t in nav.tabs key=t.name
-          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
-            for e in t.stack key=e.id
-              column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0
-                display="flex" flex-direction="column"
-                header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-bottom="1px solid surface.soft"
-                  ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=toggleSessions)
-                  row flex=1
-                  button press=toggleHelp aria-label=(helpShown ? "Close help" : "Help") testId=`help-${t.name}`
-                    text (helpShown ? "Done" : "?")
-                  button press=manualRefresh aria-label="Refresh Inbox" testId=`refresh-${t.name}`
-                    text "Refresh"
-                if failed(savedNavigation) or failed(navigationSaved)
-                  text (failed(savedNavigation) ? "Can’t read your saved navigation. Refresh to try again." : "Couldn’t save your place. Keep Inbox open.") color="-exact-system-red"
-                if e.name == "sessions" and wideWeb
-                  text "Choose a session from the list." padding=24 color="-exact-secondary-label"
-                else
-                  InboxBody(wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=prGuarded, onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=viewport.prefersReducedMotion, inbox=inbox, showAutoReconnect=connView.showAutoReconnect, showReconnecting=connView.showReconnecting, isOffline=isOffline, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, matching=matchingInbox and visualFrame.session == selectedSession, draftsLoaded=draftsLoaded, connection=connectionLabel, readError=readError, actionError=(foldErrorSession == selectedSession and foldError != "" ? foldError : mutationError), receiptError=(submittedSession == selectedSession and receiptId != "" ? receiptError : ""), selected=selected, openAsk=statusOpenAsk, statusGuarded=statusGuarded, optionsShown=activePlace.options, folds=activePlace.folds, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, busy=(pending(sent) or pending(forgotten)), saved=drafts.filter(d => d.session == selectedSession and d.text.trim() != "" and (d.id != replyId or not replyVisible)), replyOpen=replyVisible, replyTitle=replyTitle, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=canSendReply, replyMessage=replyNotice, onScroll=scrolled(e.id, t.name), onToggle=clickRow, onFold=clickFold, onEarlier=showEarlier, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply)
+      if needsPairing
+        PairScreen(code=pairCode, busy=pending(paired), problem=pairProblem, onEdit=editPairCode, onPair=pairThisDevice)
+      else
+        column flex=1 min-height=0 position="relative" margin-left=(wideWeb ? 260 : 0)
+          for t in nav.tabs key=t.name
+            column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+              for e in t.stack key=e.id
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-bottom="1px solid surface.soft"
+                    ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=toggleSessions)
+                    row flex=1
+                    button press=toggleHelp aria-label=(helpShown ? "Close help" : "Help") testId=`help-${t.name}`
+                      text (helpShown ? "Done" : "?")
+                    button press=manualRefresh aria-label="Refresh Inbox" testId=`refresh-${t.name}`
+                      text "Refresh"
+                  if failed(savedNavigation) or failed(navigationSaved)
+                    text (failed(savedNavigation) ? "Can’t read your saved navigation. Refresh to try again." : "Couldn’t save your place. Keep Inbox open.") color="-exact-system-red"
+                  if e.name == "sessions" and wideWeb
+                    text "Choose a session from the list." padding=24 color="-exact-secondary-label"
+                  else
+                    InboxBody(wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=prGuarded, onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=viewport.prefersReducedMotion, inbox=inbox, showAutoReconnect=connView.showAutoReconnect, showReconnecting=connView.showReconnecting, isOffline=isOffline, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, matching=matchingInbox and visualFrame.session == selectedSession, draftsLoaded=draftsLoaded, connection=connectionLabel, readError=readError, actionError=(foldErrorSession == selectedSession and foldError != "" ? foldError : mutationError), receiptError=(submittedSession == selectedSession and receiptId != "" ? receiptError : ""), selected=selected, openAsk=statusOpenAsk, statusGuarded=statusGuarded, optionsShown=activePlace.options, folds=activePlace.folds, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, busy=(pending(sent) or pending(forgotten)), saved=drafts.filter(d => d.session == selectedSession and d.text.trim() != "" and (d.id != replyId or not replyVisible)), replyOpen=replyVisible, replyTitle=replyTitle, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=canSendReply, replyMessage=replyNotice, onScroll=scrolled(e.id, t.name), onToggle=clickRow, onFold=clickFold, onEarlier=showEarlier, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply)
       LocalOpenTarget(sequence=localSequence, index=localIndex, onOpened=localOpened)
       if not wideWeb
         ScopeSheet(open=(inSessions and not needsPairing), entries=matches, search=search, selected=selectedSession, error=dirError, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScroll=listScrolled(false), onSearch=searchSessions, onSelect=selectSession, onClose=closeSessions)

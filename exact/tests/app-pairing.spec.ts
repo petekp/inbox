@@ -9,6 +9,7 @@ import { startFixture } from './fixture-server'
 let fixture: Awaited<ReturnType<typeof startFixture>>
 let address: ReturnType<typeof Bun.serve>
 let answer: typeof appAnswer
+let grants = ''
 let instead: (() => Response) | null = null
 beforeAll(async () => {
   fixture = await startFixture()
@@ -29,7 +30,9 @@ beforeAll(async () => {
   mock.module('@exact/clipboard', () => ({ writeText: async () => undefined }))
   mock.module('../client-shared.js', () => clientRules)
   process.env.API_BASE_URL = address.url.origin
-  answer = (await import('../app')).answer
+  const app = await import('../app')
+  answer = app.answer
+  grants = app.grants
 })
 afterAll(async () => {
   delete process.env.API_BASE_URL
@@ -53,6 +56,7 @@ const appWith = (saved: string | null) => {
 }
 
 test('the app is not paired until a code gives it a key, which it then sends', async () => {
+  expect(grants.split('\n')).toContain(`secret.keep ${DEVICE_KEY_NAME}`)
   const app = appWith(null)
   await expect(app.sessions()).rejects.toMatchObject({ reason: 'not-paired' })
   const { code } = await makeCode('pair', fixture.root)

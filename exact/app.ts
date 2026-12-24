@@ -18,7 +18,7 @@ import {
   storeDrafts,
   discardSavedDraft,
 } from './client-recovery'
-import { codeDigits, DEVICE_KEY_NAME, deviceKeyHeader, saveDeviceKey } from './device-key'
+import { codeDigits, deviceKeyHeader, saveDeviceKey } from './device-key'
 import { writeText } from '@exact/clipboard'
 import {
   advanceMotion,
@@ -71,7 +71,7 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep ${DEVICE_KEY_NAME}`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key`
 let deviceStore: Store | null = null
 const viewingTimes = new Map<string, number>()
 
