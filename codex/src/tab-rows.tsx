@@ -128,7 +128,7 @@ function findingRow(v: View, r: RowView, f: Finding): Row {
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
     body: () => (
       <div>
-        <p class="pre-line" {...partAttrs('title', 'detail')}>
+        <p class="pre-line supporting" {...partAttrs('title', 'detail')}>
           {inlineHtml(r.detail ?? '')}
         </p>
         {f.path ? (

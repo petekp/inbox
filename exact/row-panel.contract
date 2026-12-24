@@ -49,7 +49,7 @@ component RowPanel
           if panel.earlierParts.length > 0
             AskTreeBranch(parts=panel.earlierParts, para="earlier", onSelection=onSelection, tree=panel.hasTree, hasPrev=(panel.holdsUpParts.length > 0 or context.length > 0), hasNext=hasShownOptions(panel, optionsOpen), supporting=false)
           if panel.detailParts.length > 0
-            column color="ink.primary" white-space="pre-line" padding-top=(panel.holdsUpParts.length > 0 or context.length > 0 or panel.earlierParts.length > 0 ? 6 : 0)
+            column color="ink.supporting" white-space="pre-line" padding-top=(panel.holdsUpParts.length > 0 or context.length > 0 or panel.earlierParts.length > 0 ? 6 : 4)
               SelectableText(para="detail", parts=panel.detailParts, onSelection=onSelection)
           if panel.fileName != ""
             row gap=6 flex-wrap="wrap" align-items="center" padding-top=4
