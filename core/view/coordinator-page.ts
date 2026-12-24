@@ -49,7 +49,7 @@ function waitMarkOf(asks: readonly ScopedAskRow[], isHelperBlocked: boolean): Wa
   return listed ? scopedAskMark(listed) : null
 }
 
-/** A session a coordinator runs, as one line at the end of the coordinator's Status. */
+/** A session a coordinator runs, as one line at the end of the coordinator's Status, with the sessions it runs under it. */
 export type RunSession = {
   sessionKey: SessionKey
   name: string
@@ -59,9 +59,16 @@ export type RunSession = {
   isWaiting: boolean
   /** It runs sessions of its own, so its line is marked as All marks a coordinator. */
   isCoordinator: boolean
+  /** Nothing waits in the session or under it, and each of those sessions was read. */
+  isClear: boolean
   isEnded: boolean
+  /** Why this session's own line may miss something. Those under it say so on theirs. */
   unread: UnreadNote | null
+  under: RunSession[]
 }
+
+/** A session a coordinator runs and every one under it. */
+export const everyRunSession = (s: RunSession): RunSession[] => [s, ...s.under.flatMap(everyRunSession)]
 
 /** A helper that waits in its own terminal. `opens` is null when the page on screen is where it would lead. */
 export type PageBlockedAgent = Omit<BlockedAgent, 'opens'> & { opens: SessionKey | null }
@@ -130,7 +137,13 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
     opens: a.opens === rootKey ? null : a.opens,
   }))
 
-  const lines = roots.flatMap(runBy).map((node): RunSession => {
+  const byNeed = (a: RunSession, b: RunSession) =>
+    Number(a.isEnded) - Number(b.isEnded) ||
+    Number(b.isWaiting) - Number(a.isWaiting) ||
+    a.name.localeCompare(b.name) ||
+    a.sessionKey.localeCompare(b.sessionKey)
+  const ordered = (lines: RunSession[]) => inShownOrder(lines.sort(byNeed), s => s.sessionKey)
+  const lineOf = (node: ScopedStatusNode): RunSession => {
     const held = everyUnder(node)
     const isHelperBlocked = held.some(n => holders.has(n.sessionKey))
     const waitMark = waitMarkOf(
@@ -138,22 +151,20 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
       isHelperBlocked,
     )
     const isReached = node.state !== 'unreachable'
+    const isEnded = node.state === 'ended'
     return {
       sessionKey: node.sessionKey,
       name: sessionDisplayName(node.sessionName),
       mark: isReached && waitMark ? waitMark : sessionMark(node),
       isWaiting: waitMark !== null,
       isCoordinator: isCoordinator(node),
-      isEnded: node.state === 'ended',
-      unread: unreadNoteOf(held, unreadable),
+      isClear: waitMark === null && unreadNoteOf(held, unreadable) === null,
+      isEnded,
+      unread: unreadNoteOf([node], unreadable),
+      under: isEnded ? [] : ordered(runBy(node).map(lineOf)),
     }
-  })
-  const byNeed = (a: RunSession, b: RunSession) =>
-    Number(a.isEnded) - Number(b.isEnded) ||
-    Number(b.isWaiting) - Number(a.isWaiting) ||
-    a.name.localeCompare(b.name) ||
-    a.sessionKey.localeCompare(b.sessionKey)
-  const sessions = inShownOrder(lines.sort(byNeed), s => s.sessionKey)
+  }
+  const sessions = ordered(roots.flatMap(runBy).map(lineOf))
   const isRootUnread = roots.some(n => n.sessionKey === rootKey && n.isUnread && n.state !== 'ended')
 
   return {
@@ -173,7 +184,7 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
           ...blockedAgents.map(a => a.id),
           ...listedAsks.map(scopedAskId),
           ...listedFindings.map(scopedFindingId),
-          ...sessions.map(s => s.sessionKey),
+          ...sessions.flatMap(everyRunSession).map(s => s.sessionKey),
         ]
       : order,
   }
@@ -203,6 +214,16 @@ export function helperSessions(
       return key ? [[child.id, key]] : []
     }),
   )
+}
+
+/** The name of each helper's session, by the helper's id, as every page gives it. `sessions` is those of the page. */
+export function helperNames(
+  helpers: ReadonlyMap<string, SessionKey>,
+  sessions: readonly RunSession[],
+): ReadonlyMap<string, string> {
+  const nameOf = new Map(sessions.flatMap(everyRunSession).map(s => [s.sessionKey, s.name]))
+
+  return new Map([...helpers].flatMap(([id, key]) => [nameOf.get(key)].flatMap(name => (name ? [[id, name]] : []))))
 }
 
 /**

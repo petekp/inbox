@@ -1,22 +1,13 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import {
-  RUN_SESSIONS_TITLE,
-  coordinatorPage,
-  helperSessions,
-  prSessionNames,
-  scopedFindingId,
-  withoutLooseHelpers,
-  type RunSession,
-} from '../../core/view/coordinator-page'
+import { coordinatorPage, prSessionNames, scopedFindingId, type RunSession } from '../../core/view/coordinator-page'
 import { prMarkId } from '../../core/view/pr-rows'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { scopedRowSource } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
-import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import type { Child, FoldKind } from '../../types'
-import type { Block, StatusLine } from './blocks'
+import type { FoldKind } from '../../types'
+import type { Block } from './blocks'
 import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
 import { withBlockedAgents } from './draw-cards'
@@ -25,6 +16,7 @@ import { addReplyTarget, drawScopedScreen, type ScopedDrawResult } from './draw-
 import { askRowBlock } from './draw-scoped-ask'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree'
+import { withRunSessions } from './draw-run-sessions'
 import { isResumeResultDue } from './resume-all'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
 
@@ -196,103 +188,6 @@ export function withPrSessions(blocks: Block[], under: CoordinatorRows | null, o
     const names = b.kind === 'pr' ? (named.get(b.id) ?? []) : []
     return b.kind === 'pr' && names.length > 0 ? { ...b, unlisted: [...b.unlisted, `Also in ${names.join(', ')}`] } : b
   })
-}
-
-const noteOf = ({ isEnded, unread }: RunSession) => unread ?? (isEnded ? 'ended' : null)
-
-/** A session the coordinator runs, by its name alone. A coordinator's tile is filled or outlined as its card on All is. */
-function sessionLine(s: RunSession): StatusLine {
-  const note = noteOf(s)
-  const isClear = !s.isWaiting && s.unread === null
-
-  return {
-    kind: 'status',
-    id: `run ${s.sessionKey}`,
-    depth: 0,
-    mark: s.mark,
-    ...(s.isCoordinator ? { tile: isClear ? 'clear' : 'filled' } : {}),
-    name: s.name,
-    isBold: false,
-    nameLevel: s.isEnded ? 'muted' : 'supporting',
-    stall: note === null ? null : { text: note, tone: 'muted' },
-    under: [],
-    buttons: [],
-    opens: s.sessionKey,
-  }
-}
-
-/** `view` with the helpers left out of its Status that serve no work there and have a line among the sessions it runs. */
-export function withoutListedHelpers(
-  view: SessionView,
-  children: readonly Child[],
-  { sessions, host, terminals }: CoordinatorRows,
-): SessionView {
-  const run = new Set(sessions.map(s => s.sessionKey))
-  const helpers = [...helperSessions(children, host, terminals)]
-  const listed = new Set(helpers.flatMap(([id, key]) => (run.has(key) ? [id] : [])))
-
-  return { ...view, statusPage: withoutLooseHelpers(view.statusPage, listed) }
-}
-
-/** Which row of a drawn Status shows each session the coordinator runs, by the row's id. */
-function sessionsInStatus(
-  blocks: readonly Block[],
-  view: SessionView,
-  children: readonly Child[],
-  { sessions, host, terminals }: CoordinatorRows,
-): ReadonlyMap<string, RunSession> {
-  const drawn = new Map(blocks.map(b => [b.id, b]))
-  const placeOf = new Map(
-    (view.statusPage.goal?.milestones ?? []).flatMap(m => (m.subject ? [[m.subject.id, m.id]] : [])),
-  )
-  const helpers = helperSessions(children, host, terminals)
-
-  return new Map(
-    children.flatMap((child): [string, RunSession][] => {
-      const session = sessions.find(s => s.sessionKey === helpers.get(child.id))
-      if (session === undefined) return []
-      if (drawn.has(child.id)) return [[child.id, session]]
-      const subject = child.subjectId === null ? undefined : drawn.get(placeOf.get(child.subjectId) ?? child.subjectId)
-      const isAlone = children.filter(c => c.subjectId === child.subjectId).length === 1
-      const isSubjectItsRow = isAlone && subject?.kind === 'status' && subject.fold === undefined
-      return isSubjectItsRow ? [[subject.id, session]] : []
-    }),
-  )
-}
-
-/**
- * A coordinator's Status with the sessions it runs at its end. A helper the Status lists under a piece of work opens its
- * page from that row, and the list at the end leaves it out, so each session shows once.
- */
-export function withRunSessions(
-  blocks: readonly Block[],
-  view: SessionView | null,
-  children: readonly Child[],
-  under: CoordinatorRows,
-): Block[] {
-  const listed = view === null ? new Map<string, RunSession>() : sessionsInStatus(blocks, view, children, under)
-  const linked = blocks.map((b): Block => {
-    const session = listed.get(b.id)
-    if (session === undefined || b.kind !== 'status') return b
-    const note = noteOf(session)
-    const isMarkedWaiting = b.mark?.tone === 'needsYou'
-    return {
-      ...b,
-      opens: session.sessionKey,
-      mark: session.isWaiting && !isMarkedWaiting ? session.mark : b.mark,
-      stall: b.stall ?? (note === null ? null : { text: note, tone: 'muted' }),
-    }
-  })
-  const shown = new Set([...listed.values()].map(s => s.sessionKey))
-  const others = under.sessions.filter(s => !shown.has(s.sessionKey))
-  if (others.length === 0) return linked
-
-  return [
-    ...linked,
-    { kind: 'gap', id: 'gap run sessions' },
-    { kind: 'rule', id: 'run sessions', text: RUN_SESSIONS_TITLE },
-    ...others.map(sessionLine),
-  ]
 }
 
 const lineOf = (id: string, text: string, isStrong: boolean): Block => ({

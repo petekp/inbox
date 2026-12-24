@@ -259,7 +259,7 @@ describe('scoped-cards', () => {
     )
 
     expect(page.blockedAgents.map(a => [a.name, a.startedBy, a.opens])).toEqual([
-      ['Paint', 'Docks · host-a', keyOf('Paint shed')],
+      ['Paint shed', 'Docks · host-a', keyOf('Paint shed')],
       ['Oars', 'Harbor · host-a', keyOf('Oars')],
       ['Lighthouse', null, keyOf('Lighthouse')],
       ['Thread', 'Sails · host-a', keyOf('Sails')],
@@ -303,7 +303,7 @@ describe('scoped-cards', () => {
       { terminals: [terminal('Rope', 'Rope shed', true)] },
     )
 
-    expect(page.blockedAgents.map(a => [a.name, a.startedBy])).toEqual([['Rope', 'Harbor · host-a']])
+    expect(page.blockedAgents.map(a => [a.name, a.startedBy])).toEqual([['Rope shed', 'Harbor · host-a']])
   })
 
   test('notes an unreachable session, or one that cannot be read, on its own card only', () => {

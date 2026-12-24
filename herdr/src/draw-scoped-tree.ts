@@ -2,6 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { degradedNotices } from '../../core/view/degraded'
+import type { TreePlace } from '../../core/view/scoped-cards'
 import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
@@ -16,8 +17,21 @@ import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
-export const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
+const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
   ancestors.flatMap((hasMore, depth) => (hasMore ? [{ depth, is: 'past' as const }] : []))
+
+/** The connectors beside a session's own line: past it, to it, and down to the lines under it. */
+export const treeStrokes = ({ depth, branch, ancestorHasMore }: TreePlace, hasUnder: boolean): TreeStroke[] => [
+  ...pastStrokes(ancestorHasMore),
+  ...(branch === null ? [] : [{ depth: depth - 1, is: branch }]),
+  ...(hasUnder ? [{ depth, is: 'down' as const }] : []),
+]
+
+/** The connectors beside the rows under a session's own line. */
+export const strokesBeside = ({ depth, branch, ancestorHasMore }: TreePlace): TreeStroke[] => [
+  ...pastStrokes(ancestorHasMore),
+  ...(branch === 'mid' ? [{ depth: depth - 1, is: 'past' as const }] : []),
+]
 
 /** What a Status tree draws its asks' rows with, as the Asks tab draws them. */
 type TreeAsks = {

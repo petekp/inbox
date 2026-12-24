@@ -1,11 +1,12 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { buildSessionTree, type SessionSummary } from '../core/domain/session-tree'
+import { buildSessionTree, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import {
   coordinatorPage,
   hasCoordinatorPage,
   withoutLooseHelpers,
   type CoordinatorPage,
+  type RunSession,
 } from '../core/view/coordinator-page'
 import type { ShownOrder } from '../core/view/scoped-cards'
 import { scopedAskMark } from '../core/view/scoped-plan'
@@ -31,6 +32,7 @@ const pageOf = (summaries: SessionSummary[], o: Reading = {}) =>
 
 const asksIn = (page: CoordinatorPage) => page.questions.map(row => [row.sessionName, row.ask.id])
 const sessionsIn = (page: CoordinatorPage) => page.sessions.map(s => s.name)
+const treeOf = (sessions: RunSession[]): unknown[] => sessions.map(s => [s.name, ...treeOf(s.under)])
 
 describe('coordinator-page', () => {
   test('adds what every session under the coordinator holds, at any depth, and none of its own', () => {
@@ -69,6 +71,29 @@ describe('coordinator-page', () => {
       [false, false, false],
       [false, false, true],
     ])
+  })
+
+  test('lists the sessions each session runs under it, the waiting ones first, and holds their order too', () => {
+    const at = (cloth: SummaryAsk[], thread: SummaryAsk[]) => [
+      session('Harbor', null),
+      session('Anchors', 'Harbor'),
+      session('Sails', 'Harbor'),
+      session('Sail cloth', 'Sails', { asks: cloth }),
+      session('Sail thread', 'Sails', { asks: thread }),
+      session('Spools', 'Sail thread'),
+    ]
+    const before = pageOf(at([], [ask('spin', 30)]))
+    const sails = ['Sails', ['Sail thread', ['Spools']], ['Sail cloth']]
+
+    expect(treeOf(before.sessions)).toEqual([sails, ['Anchors']])
+    expect(treeOf(pageOf(at([ask('stitch', 40)], []), { order: before.order }).sessions)).toEqual([sails, ['Anchors']])
+  })
+
+  test('says that a session was not read on its own line only, and keeps the tile above it filled', () => {
+    const summaries = [session('Harbor', null), session('Sails', 'Harbor'), session('Sail cloth', 'Sails')]
+    const [sails] = pageOf(summaries, { unread: ['Sail cloth'] }).sessions
+
+    expect([sails?.unread, sails?.isClear, sails?.under[0]?.unread]).toEqual([null, false, 'reading'])
   })
 
   test('marks a session with what waits in it or under it at any depth: ? for a question, □ while only tasks wait', () => {

@@ -11,7 +11,7 @@ import { cardIdOf } from './card-block'
 import type { CardBlock } from './card-block'
 import { addReplyTarget, type ScopedActionTarget, type ScopedReplyTarget } from './draw-scoped'
 import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
-import { pastStrokes } from './draw-scoped-tree'
+import { strokesBeside, treeStrokes } from './draw-scoped-tree'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
@@ -70,18 +70,13 @@ function askBlock(row: ScopedAskRow, line: SessionLine, depth: number, tree: Tre
  */
 function cardBlocks(card: SessionCard, o: PageRows): Block[] {
   const { depth, hasCardsUnder } = card
-  const past = pastStrokes(card.ancestorHasMore)
   const id = cardIdOf(card.sessionKey)
   const header: CardBlock = {
     kind: 'card',
     id,
     opens: card.sessionKey,
     depth,
-    tree: [
-      ...past,
-      ...(card.branch === null ? [] : [{ depth: depth - 1, is: card.branch }]),
-      ...(hasCardsUnder ? [{ depth, is: 'down' as const }] : []),
-    ],
+    tree: treeStrokes(card, hasCardsUnder),
     name: card.name,
     origin: card.origin,
     sentence: card.sentence,
@@ -98,7 +93,7 @@ function cardBlocks(card: SessionCard, o: PageRows): Block[] {
           }),
   }
   if (!card.isOpen) return [header]
-  const beside = card.branch === 'mid' ? [...past, { depth: depth - 1, is: 'past' as const }] : past
+  const beside = strokesBeside(card)
   const tree = hasCardsUnder ? [...beside, { depth, is: 'mid' as const }] : beside
 
   return [header, ...card.asks.map(row => askBlock(row, card, hasCardsUnder ? depth + 1 : depth, tree, o))]

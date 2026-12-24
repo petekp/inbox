@@ -30,25 +30,39 @@ export type SessionLine = {
   unread: UnreadNote | null
 }
 
+/** Where a session's line sits among those of the coordinators above it, for the connectors a look draws beside it. */
+export type TreePlace = {
+  /** How many coordinators run this one, one above the other. */
+  depth: number
+  /** Whether this is the last line among its siblings. Null for one at the top. */
+  branch: 'mid' | 'last' | null
+  /** For each depth above the line's own, whether the line it hangs from there has a sibling below. */
+  ancestorHasMore: boolean[]
+}
+
+export const TOP_PLACE: TreePlace = { depth: 0, branch: null, ancestorHasMore: [] }
+
+/** The place of a line under the one at `parent`. `hasMore` says whether a sibling follows it. */
+export const placeUnder = ({ depth, branch, ancestorHasMore }: TreePlace, hasMore: boolean): TreePlace => ({
+  depth: depth + 1,
+  branch: hasMore ? 'mid' : 'last',
+  ancestorHasMore: branch === null ? [] : [...ancestorHasMore, branch === 'mid'],
+})
+
 /**
  * A coordinator as All draws it: a header that folds the rows of what the card holds. A card holds its coordinator and
  * the sessions under it, down to the next coordinator, which has its own card. So each ask is in one card only.
  */
-export type SessionCard = SessionLine & {
-  kind: 'card'
-  /** How many coordinators run this one, one above the other. */
-  depth: number
-  /** Whether this is the last card among its siblings. Null for a card at the top. */
-  branch: 'mid' | 'last' | null
-  /** For each depth above the card's own, whether the card it hangs from there has a sibling below. */
-  ancestorHasMore: boolean[]
-  /** Whether the cards of the coordinators it runs follow. */
-  hasCardsUnder: boolean
-  counts: { questions: number; tasks: number }
-  /** Nothing the card holds waits on the person, and every session it holds was read. */
-  isClear: boolean
-  isOpen: boolean
-}
+export type SessionCard = SessionLine &
+  TreePlace & {
+    kind: 'card'
+    /** Whether the cards of the coordinators it runs follow. */
+    hasCardsUnder: boolean
+    counts: { questions: number; tasks: number }
+    /** Nothing the card holds waits on the person, and every session it holds was read. */
+    isClear: boolean
+    isOpen: boolean
+  }
 
 /** A session that is no coordinator and that none runs, as All draws it. */
 type OtherSession = SessionLine & { kind: 'session' }
@@ -145,7 +159,7 @@ export function blockedAgentsOf(
     const starter = live.find(n => n.children.some(c => c === own)) ?? live.find(n => helperOf(n, t))
     if (!starter && !(own && isCoordinator(own))) return []
     const helper = starter && helperOf(starter, t)
-    const name = helper?.name ?? (own && sessionDisplayName(own.sessionName))
+    const name = own ? sessionDisplayName(own.sessionName) : helper?.name
     const opens = own ?? starter
     if (name === undefined || !opens) return []
     return [
@@ -253,11 +267,11 @@ export function sessionsPage(
       unread: unreadNoteOf(held, unreadable),
     }
   }
-  const cardsOf = (nodes: readonly ScopedStatusNode[], ancestorHasMore: boolean[], depth: number): SessionCard[] =>
+  const cardsOf = (nodes: readonly ScopedStatusNode[], parent: TreePlace | null): SessionCard[] =>
     ordered(nodes).flatMap((node, i): SessionCard[] => {
+      const place = parent === null ? TOP_PLACE : placeUnder(parent, i < nodes.length - 1)
       const held = heldBy(node)
       const line = lineOf(node, held)
-      const hasMore = i < nodes.length - 1
       const nested = coordinatorsUnder(node)
       const questions = line.asks.filter(r => r.ask.kind === 'question').length
       const isRowShown = line.asks.some(r => wasShown(scopedAskId(r)))
@@ -265,21 +279,19 @@ export function sessionsPage(
       const card: SessionCard = {
         kind: 'card',
         ...line,
-        depth,
-        branch: depth === 0 ? null : hasMore ? 'mid' : 'last',
-        ancestorHasMore,
+        ...place,
         hasCardsUnder: nested.length > 0,
         counts: { questions, tasks: line.asks.length - questions },
         isClear: !isWaiting(held) && line.unread === null,
         isOpen: isReplyOpen || (folds.get(node.sessionKey) ?? isRowShown),
       }
-      return [card, ...cardsOf(nested, depth === 0 ? [] : [...ancestorHasMore, hasMore], depth + 1)]
+      return [card, ...cardsOf(nested, place)]
     })
 
   const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !isCoordinator(n)))
   const unopened = ordered([...view.status.nodes.filter(isCoordinator), ...active]).flatMap(
     (n): SessionsPage['sessions'] =>
-      isCoordinator(n) ? cardsOf([n], [], 0) : [{ kind: 'session', ...lineOf(n, everyUnder(n)) }],
+      isCoordinator(n) ? cardsOf([n], null) : [{ kind: 'session', ...lineOf(n, everyUnder(n)) }],
   )
   const isEveryRead = view.unreadSessions === 0
   const opensFirst = isEveryRead && order.length === 0

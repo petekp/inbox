@@ -42,7 +42,8 @@ import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { closedFoldBlocks } from './draw-closed'
-import { runPrs, withRunSessions, withoutListedHelpers, type CoordinatorRows } from './draw-coordinator'
+import { runPrs, type CoordinatorRows } from './draw-coordinator'
+import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
@@ -411,7 +412,7 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const { under } = screen
-    const view = under === null ? screen.view : withoutListedHelpers(screen.view, screen.helpers, under)
+    const view = under === null ? screen.view : coordinatorStatus(screen.view, screen.helpers, under)
     const own = statusBlocks(view, {
       isUnfolded: id => ui.statusUnfolded.includes(id),
       isCollapsed: id => screen.view.collapsed.includes(id),
