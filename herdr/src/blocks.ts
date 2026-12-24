@@ -142,10 +142,10 @@ export type BodyLine = {
   optionId?: string
 }
 
-/** The parts of a row the look draws as lines under its title. A PR row's lines are its `detail`. */
+/** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'earlier' | 'detail' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
+  'holdsUp' | 'context' | 'earlier' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
 >
 
 export type RowBlock = {
