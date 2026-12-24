@@ -109,6 +109,8 @@ writeFileSync(join(here, 'plugin', 'dist', 'run-node.sh'), runNode)
 cpSync(join(here, '..', 'herdr', 'mods', 'inbox'), join(here, 'plugin', 'dist', 'herdr-mod'), { recursive: true })
 // install.mjs copies the skills to the plugin's root, where agy's `/` menu lists each as `/inbox:<skill>`.
 cpSync(join(here, 'skills'), join(here, 'plugin', 'dist', 'skills'), { recursive: true })
+// install.mjs copies assets/logo.svg to the plugin's root for plugin.json's "logo" field.
+cpSync(join(here, 'assets'), join(here, 'plugin', 'dist', 'assets'), { recursive: true })
 // A checkout that follows next holds .next-build in its root; the build carries it, and install.mjs copies it.
 const checkoutMark = join(here, '..', '.next-build')
 const builtMark = join(here, 'plugin', '.next-build')

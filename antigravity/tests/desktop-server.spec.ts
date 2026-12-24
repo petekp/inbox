@@ -80,12 +80,18 @@ test('desktop server advertises resources, aux_pane entrypoint with hideFloating
   const s = await makeDesktopServer()
   const init = (await s.call('initialize', { protocolVersion: '2025-11-25' }))!.result as {
     capabilities: Record<string, unknown>
+    serverInfo: { icons?: { src: string; mimeType: string; sizes: string[] }[] }
   }
   expect(init.capabilities).toEqual({ tools: { listChanged: true }, resources: { listChanged: true } })
+  expect(init.serverInfo.icons?.[0]?.mimeType).toBe('image/svg+xml')
 
-  const tools = ((await s.call('tools/list'))!.result as { tools: { name: string; _meta?: Record<string, unknown> }[] })
-    .tools
+  const tools = (
+    (await s.call('tools/list'))!.result as {
+      tools: { name: string; _meta?: Record<string, unknown>; icons?: { src: string; mimeType: string }[] }[]
+    }
+  ).tools
   const view = tools.find(t => t.name === 'inbox_view')
+  expect(view?.icons?.[0]?.mimeType).toBe('image/svg+xml')
   expect(view?._meta).toEqual({
     ui: { resourceUri: TAB_ADDRESS, visibility: ['app'] },
     'com.google.antigravity/ui': {

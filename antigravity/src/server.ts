@@ -6,7 +6,7 @@ import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { isAgentTool } from '../../core/runtime/tools'
-import { TAB_ADDRESS, TAB_MIME } from '../../core/view/mcp-tab'
+import { MCP_TAB_ICONS, TAB_ADDRESS, TAB_MIME } from '../../core/view/mcp-tab'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { toolCallText } from '../../core/runtime/tool-answer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
@@ -330,7 +330,7 @@ export function makeServer(given: ServerDeps): Server {
           capabilities: deps.tabHtml
             ? { tools: { listChanged: true }, resources: { listChanged: true } }
             : { tools: {} },
-          serverInfo: { name: 'inbox', version: deps.version },
+          serverInfo: { name: 'inbox', version: deps.version, ...(deps.tabHtml ? { icons: MCP_TAB_ICONS } : {}) },
         })
       // While activation is undecided, the process most likely runs the host, so its tools are listed.
       case 'tools/list': {

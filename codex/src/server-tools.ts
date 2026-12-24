@@ -3,6 +3,7 @@ import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import {
   HOLDS_SCHEMA_PROPERTIES,
   holdsOf,
+  MCP_TAB_ICONS,
   shownRowsOf,
   shownTabOf,
   TAB_ADDRESS,
@@ -25,6 +26,7 @@ export const TOOLS = [
     name: 'inbox_view',
     title: 'Inbox',
     description: VIEW_DESCRIPTION,
+    icons: MCP_TAB_ICONS,
     inputSchema: {
       type: 'object',
       properties: {

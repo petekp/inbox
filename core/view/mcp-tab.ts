@@ -90,6 +90,15 @@ export function isMcpPress(value: unknown): value is RowPress | PrPress {
 export const TAB_ADDRESS = 'ui://inbox/view'
 export const TAB_MIME = 'text/html;profile=mcp-app'
 
+/** Monochrome adaptive `i▮` SVG icon for MCP App `serverInfo.icons` and entrypoint tool `icons`. */
+export const MCP_TAB_ICONS = [
+  {
+    src: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgdmlld0JveD0iMCAwIDEyOCAxMjgiIGZpbGw9Im5vbmUiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0iSW5ib3giPjxzdHlsZT5yZWN0e2ZpbGw6IzExMTExMX1AbWVkaWEocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7cmVjdHtmaWxsOiNmZmZmZmZ9fTwvc3R5bGU+PHJlY3QgeD0iMzYiIHk9IjIyIiB3aWR0aD0iMTQiIGhlaWdodD0iMTQiLz48cmVjdCB4PSIxNiIgeT0iNDYiIHdpZHRoPSIzNCIgaGVpZ2h0PSIxMiIvPjxyZWN0IHg9IjM2IiB5PSI0NiIgd2lkdGg9IjE0IiBoZWlnaHQ9IjQ4Ii8+PHJlY3QgeD0iMTYiIHk9Ijk0IiB3aWR0aD0iNDQiIGhlaWdodD0iMTIiLz48cmVjdCB4PSI2OCIgeT0iMjIiIHdpZHRoPSI0NCIgaGVpZ2h0PSI4NCIvPjwvc3ZnPg==',
+    mimeType: 'image/svg+xml',
+    sizes: ['any'],
+  },
+] as const
+
 /** A message queued by a host server that its MCP App iframe sends via `ui/message`. */
 export type PendingMessage = { deliveryId: string; text: string }
 

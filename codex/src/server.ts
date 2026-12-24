@@ -6,7 +6,7 @@ import type { AskBelow } from '../../core/domain/ask-match'
 import { noteText } from '../../core/view/press-reducer'
 import { preconditionsOf } from '../../core/domain/preconditions'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
-import { isMcpPress } from '../../core/view/mcp-tab'
+import { isMcpPress, MCP_TAB_ICONS } from '../../core/view/mcp-tab'
 import type { McpPressReply } from '../../core/view/mcp-tab'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
@@ -265,7 +265,7 @@ export function makeServer(given: ServerDeps): Server {
         return ok({
           protocolVersion: (params?.protocolVersion as string) ?? '2025-06-18',
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: 'inbox', version: VERSION },
+          serverInfo: { name: 'inbox', version: VERSION, icons: MCP_TAB_ICONS },
         })
       case 'tools/list':
         noteToolsListed()

@@ -91,9 +91,12 @@ async function main() {
       displayName: 'Inbox',
       description: 'Questions, tasks, findings, PRs, and Status beside your Antigravity conversation.',
       version: VERSION,
+      logo: 'assets/logo.svg',
     }),
   )
   await atomicWritePrivateFile(join(root, 'hooks.json'), json(hooks))
+  await mkdir(join(root, 'assets'), { recursive: true })
+  await copyFile(join(dist, 'assets', 'logo.svg'), join(root, 'assets', 'logo.svg'))
   // agy finds a plugin's skills in its root's `skills` folder.
   await mkdir(join(root, 'skills', 'open'), { recursive: true })
   await copyFile(join(dist, 'skills', 'open', 'SKILL.md'), join(root, 'skills', 'open', 'SKILL.md'))

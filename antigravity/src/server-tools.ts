@@ -1,5 +1,5 @@
 import { agentTools } from '../../core/runtime/tools'
-import { HOLDS_SCHEMA_PROPERTIES, TAB_ADDRESS } from '../../core/view/mcp-tab'
+import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, TAB_ADDRESS } from '../../core/view/mcp-tab'
 import { isSessionFile } from '../../core/view/session-files'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
 
@@ -29,6 +29,7 @@ export const DESKTOP_TOOLS = [
     name: 'inbox_view',
     title: 'Inbox',
     description: 'For the Inbox side pane only: what the pane shows for this conversation, or its demo.',
+    icons: MCP_TAB_ICONS,
     inputSchema: {
       type: 'object',
       properties: {
