@@ -6,6 +6,7 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
+import { openRowOf } from '../../core/view/ui-controller-selection'
 import type { ReadHooks } from '../src/entry-reads'
 import { HerdrProvider } from '../src/herdr-provider'
 import { ownStep } from '../src/own-step'
@@ -200,6 +201,54 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
     await refreshOf(panel, cx)
     expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(pressesOut)
   }
+})
+
+test('a second reply its host queued folds its row, though Herdr cuts off the page each time it hears how the press went', async () => {
+  const { panel, cx } = await openPanel()
+  const file = 'here /app/inbox/sessions/s1.json'
+  const demo = demoSession(NOW, AGENT)
+  const publish = (reply: string, at: number, lastPress: object | null) => {
+    const last = {
+      ...{ kind: 'handoff' as const, action: 'type', text: 'Reply', reply, at },
+      ...{ turnsStarted: demo.presence.turnsStarted, delivery: { state: 'queued' as const, message: reply } },
+    }
+    const session = {
+      ...demo,
+      presence: { ...demo.presence, turnsApplied: demo.presence.turnsStarted },
+      lastActions: { ...demo.lastActions, d13: last },
+    }
+    const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: at }
+    sessionFiles.set(file, JSON.stringify({ ...herdrEnvelope(source, session), lastPress }))
+  }
+  const isOpen = () => {
+    const view = panel.page.viewAt(Date.now())
+    if (view === null) throw new Error('the page has no view')
+    return openRowOf(panel.page.ui, view, 'needsYou') === 'd13'
+  }
+  publish('Ship it', NOW + 1, null)
+  later(REFRESH_MS)
+  await refreshOf(panel, cx)
+  panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], cx as never)
+  panel.page.apply([{ type: 'collapse', id: 'd13', isCollapsed: false }], cx as never)
+  expect(isOpen()).toBe(true)
+  const press = { action: 'type' as const, id: 'd13', text: 'Ship it after lunch' }
+  panel.page.apply([{ type: 'press', press, by: 'key' }], cx as never)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(isOpen()).toBe(true)
+  const [out] = panel.page.queue.outs
+  if (!out) throw new Error('the reply is not out')
+  publish(press.text, clock, { id: out.pressId, outcome: 'applied' })
+  const cuts = spyOn(panel.page, 'settled').mockImplementation(() => cutOff())
+  try {
+    for (const _ of [1, 2, 3]) {
+      later(REFRESH_MS)
+      await refreshOf(panel, cx)
+      expect(isOpen()).toBe(false)
+    }
+  } finally {
+    cuts.mockRestore()
+  }
+  expect(panel.page.queue.outs).toHaveLength(0)
 })
 
 test('the open page moves on from a row its agent closed, though Herdr first cut it off as it heard', async () => {

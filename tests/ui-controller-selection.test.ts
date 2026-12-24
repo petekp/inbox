@@ -271,8 +271,9 @@ test('a selected row whose reply is queued draws collapsed, and each title press
     LATER,
   )
   expect(openRow(s, again.ui, LATER)).toBe('i2')
-  const taken = { type: 'press-settled', pressId: opened.ui.nextPressId, outcome: SENT } as const
-  expect(openRow(s, send(again.ui, s, taken, LATER).ui, LATER)).toBe(null)
+  const taken = send(again.ui, s, { type: 'press-settled', pressId: opened.ui.nextPressId, outcome: SENT }, LATER)
+  expect(collapsedOf(taken.ui, viewOf(s, taken.ui, LATER))).toContain('i2')
+  expect(openRow(s, taken.ui, LATER)).toBe('i3')
 })
 
 test('a row whose reply is queued folds again once the cursor leaves it', () => {
@@ -285,20 +286,50 @@ test('a row whose reply is queued folds again once the cursor leaves it', () => 
   expect(openRow(s, back.ui, LATER)).toBe(null)
 })
 
-test('a reply keeps its row open while its press is out, folds it once the host takes it, and opens it again once the agent’s reply leaves it open', () => {
-  const picked = send(openOn(THREE).ui, THREE, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
-  const replied = send(
-    picked.ui,
-    THREE,
-    { type: 'press', press: { action: 'type', id: 'i2', text: 'go' }, by: 'key' },
-    LATER,
-  )
-  expect(openRow(THREE, replied.ui, LATER)).toBe('i2')
+const settle = { type: 'press-settled', pressId: 1, outcome: SENT } as const
+const repliedOn = (id: string, by: 'key' | 'click' = 'key', s = THREE) => {
+  const picked = send(openOn(s).ui, s, { type: 'select', tab: 'needsYou', id, by: 'key' }, LATER)
+
+  return send(picked.ui, s, { type: 'press', press: { action: 'type', id, text: 'go with B' }, by }, LATER).ui
+}
+const taken = (ui: UiState, s: Session) => send(read(ui, s, LATER).ui, s, settle, LATER).ui
+
+test('a reply keeps its row open while its press is out, then folds it and opens the next row once the host takes it', () => {
+  const replied = repliedOn('i2')
+  expect(openRow(THREE, replied, LATER)).toBe('i2')
   const handedOff = withLastAction(THREE, 'i2', queuedReply)
-  const queued = send(replied.ui, handedOff, { type: 'press-settled', pressId: 1, outcome: SENT }, LATER)
-  expect(openRow(handedOff, queued.ui, LATER)).toBe(null)
+  const queued = taken(replied, handedOff)
+  expect(openRow(handedOff, queued, LATER)).toBe('i3')
   const answered = { ...handedOff, presence: { ...handedOff.presence, turnsStarted: 1, turnsApplied: 1 } }
-  const back = send(queued.ui, answered, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
+  const back = send(queued, answered, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
   expect(collapsedOf(back.ui, viewOf(answered, back.ui, LATER))).not.toContain('i2')
   expect(openRow(answered, back.ui, LATER)).toBe('i2')
+  expect(taken(repliedOn('i3'), withLastAction(THREE, 'i3', queuedReply)).selection.needsYou.id).toBe('i2')
+})
+
+test('a second reply on a row still handed off moves on too, guards the next row after a click, and opens nothing when no row waits', () => {
+  const again = { ...queuedReply, at: LATER }
+  const first = withLastAction(THREE, 'i2', { ...queuedReply, reply: 'go with A' })
+  const clicked = read(repliedOn('i2', 'click', first), first, LATER).ui
+  expect(clicked.selection.needsYou.id).toBe('i2')
+  const moved = send(read(clicked, withLastAction(THREE, 'i2', again), LATER).ui, first, settle, LATER)
+  expect(moved.commands).toContainEqual({ kind: 'reveal', tab: 'needsYou', id: 'i3', closedId: 'i2' })
+  expect(isGuardedPress(moved.ui, 'needsYou', 'i3', 'click', LATER + 1)).toBe(true)
+  const one = withLastAction(sessionWith({ items: [question('i1')] }), 'i1', queuedReply)
+  const alone = taken(repliedOn('i1', 'key', one), one)
+  expect(openRow(one, alone, LATER)).toBe(null)
+  const asked = withItems(one, [question('i1'), question('i2')])
+  expect(openRow(asked, read(alone, asked, LATER + 10).ui, LATER + 10)).toBe('i2')
+})
+
+test('the cursor stays once the host takes a reply when the person moved, opened a field or was refused', () => {
+  const s = withLastAction(THREE, 'i2', queuedReply)
+  const select = (ui: UiState, id: string) =>
+    send(ui, THREE, { type: 'select', tab: 'needsYou', id, by: 'key' }, LATER).ui
+  const away = select(repliedOn('i2'), 'i1')
+  const typing = send(repliedOn('i2'), THREE, { type: 'open-field', id: 'i2' }, LATER).ui
+  const cursors = [away, select(away, 'i2'), typing].map(ui => taken(ui, s).selection.needsYou.id)
+  expect(cursors).toEqual(['i1', 'i2', 'i2'])
+  const refused = send(repliedOn('i2'), THREE, { ...settle, outcome: { ...SENT, error: 'No session' } }, LATER)
+  expect([openRow(THREE, refused.ui, LATER), refused.ui.typing]).toEqual(['i2', 'i2'])
 })

@@ -1066,6 +1066,11 @@ export type UiState = {
    * it, and folds again once the cursor leaves it.
    */
   handOffOpened: { tab: Tab; id: string } | null
+  /**
+   * The row with the cursor that the person last replied on, and the reply's press. The cursor moves on once the host
+   * takes the reply. Null once the cursor leaves the row, a field opens, another press goes out or the reply is refused.
+   */
+  repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
   unfolded: FoldKind[]
   /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
