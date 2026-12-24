@@ -29,7 +29,7 @@ import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
-import { contentBoxId } from './paint-space'
+import { contentBoxId } from './box-heights'
 import { helpLineEl } from './paint-help-line'
 import { sessionLinkEl } from './paint-session-link'
 

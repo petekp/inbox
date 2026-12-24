@@ -9,13 +9,8 @@ import type { Paint } from './paint-theme'
 import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
 import type { ListPart } from './near-view'
-import { isCopyId, panelId, prHeadId, restId, titleId, widestAgeKey, widestWordKey } from './heights'
-import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
-import { heldLineDrop, lineRise } from './held-line'
-import { addedRise, droppedDrop } from './body-lines'
-import { warningBoxId, warningRise } from './warning-line'
-import { underId } from './under-line'
-import { shortTitleOf } from './title-cut'
+import { isCopyId, titleId, widestAgeKey, widestWordKey } from './heights'
+import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf } from './paint-stroke-fades'
 import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
@@ -25,7 +20,6 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
 import { AT_ONCE_SPRING } from './unseen-space'
 import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
-import type { BlockSwapMotion } from './block-swap'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
 
@@ -67,20 +61,6 @@ export function fitEl(key: string, p: Paint, el: Element, isPaneSized = false): 
 }
 
 /**
- * The height a row's title box moves to: the title's measured height while the row is open or holds its height, which
- * is undefined until its first measure, and never under the height its short form rests at. Else that height, which
- * is undefined until the whole title is measured (`shortTitleOf`), or its measure in the draw after a page formed.
- */
-const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
-  const m = p.motion.get(r.id)
-  const rest = shortTitleOf(r, m?.swap?.from ?? null, p.heights).height
-  const measured = p.heights.get(titleId(r.id))
-  if (!isOpenRow(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
-
-  return measured === undefined || rest === undefined ? measured : Math.max(measured, rest)
-}
-
-/**
  * A row's title in a box whose height springs to `titleHeightOf`. The box clips, `TEXT_PILL_PAD_X` past the line on each
  * side so the open title's pill is whole when nothing follows the title on its line. An opening title fades to its wrapped
  * form once its box comes to rest, and a closing title fades to its closed form while its box holds, before the box shrinks
@@ -97,46 +77,6 @@ export function titleEl(r: RowBlock, p: Paint, el: Element): Element {
     .mx(-TEXT_PILL_PAD_X)
     .px(TEXT_PILL_PAD_X)
     .child(sizeEl(key, p, el))
-}
-
-/**
- * The height a block's content box moves to: its measured height, less a closing row's panel while `isPanelLeftOut`.
- * A row's height is its padding, its title's and the rest's, each measured on its own, so the row's box springs in step
- * with its title's box. A PR's is its title's, its status line box's and the lines' under it, so its box springs in step
- * with its status line's box. A block that changed kind takes its former form's height until its new form measures, so its
- * box glides between the two. Undefined until the block's first measure.
- */
-function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undefined {
-  const id = b.id
-  const panel = m?.isPanelLeftOut ? (p.heights.get(panelId(id)) ?? 0) : 0
-  const former = () => (m?.former ? fitHeight(m.former, undefined, p) : undefined)
-  if (b.kind === 'pr') {
-    const head = p.heights.get(prHeadId(id))
-    const status = p.heights.get(underId(id))
-    const tail = PR_TAIL_PARTS.map(part => prTailHeight(b, part, m, p) ?? p.heights.get(prTailId(part, id)))
-    const warning = p.heights.get(warningBoxId(id))
-    if (head === undefined || status === undefined || warning === undefined || tail.some(h => h === undefined))
-      return former()
-    const lines = tail.reduce((sum: number, h) => sum + (h ?? 0), warning + warningRise(b, m, p))
-
-    return head + (prStatusHeight(b, m, p) ?? status) + lines
-  }
-  if (b.kind !== 'row') {
-    const formKey = m?.blockSwap?.formKey ?? null
-    const measured = p.heights.get(formKey ?? id) ?? (formKey !== null ? m?.blockSwap?.fromHeight : undefined)
-
-    return measured === undefined ? former() : measured - panel + warningRise(b, m, p)
-  }
-  const title = titleHeightOf(b, p)
-  const rest = p.heights.get(restId(id))
-
-  if (title === undefined || rest === undefined) return former()
-
-  const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p)
-
-  const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights)
-
-  return 2 * padOf(b) + title + rest - panel - drop + rise
 }
 
 /**
@@ -196,28 +136,6 @@ function reflowCopyEl(b: Block, drawing: string, el: (b: Block, p: Paint) => Ele
     )
 }
 
-/** The name of the box block `id`'s content sits in, whose height springs. */
-export const contentBoxId = (id: string, m: RowMotion | undefined): string => `fit ${m?.springId ?? id}`
-
-/**
- * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's, as
- * when it was left out and has no measured height. `measured` is its `fitHeight`. It is never under the height its lines rewrap to as they move (`ReflowHold`).
- */
-function contentBoxHeight(
-  b: Block,
-  m: RowMotion | undefined,
-  measured: number | undefined,
-  p: Paint,
-): number | undefined {
-  const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
-  const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
-  const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
-  const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest
-  const floor = m?.box === 'shut' ? undefined : p.reflow.floorOf(b.id, p)
-
-  return height === undefined || floor === undefined ? height : Math.max(height, floor)
-}
-
 /**
  * A block's space, as a box whose height springs, so a change of the space glides from where it is drawn. In a draw
  * that takes heights at once, it takes its height from padding, which sets no target to spring from. The columns that
@@ -246,28 +164,6 @@ function emptyBoxEl(s: Space, height: number, p: Paint): Element {
     .flex_none()
     .child(spaceEl(s, p, []))
     .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height, shutsAtOnce(b.id, p)))
-}
-
-/** Half of a banner's border: the most a banner's box may still hide as its new form starts to fade in. */
-const BANNER_SLACK_PX = 0.5
-
-/**
- * The heights a block that changes whole fades between (`kindFadeEl`): its new form's, once measured, the height its box
- * springs from, and when that box took its aim. A block that keeps its kind measures its new form under the swap's
- * `formKey` and springs from the height the swap kept, since its own key still holds its former form's height. A banner
- * ends in its border, so its new form waits until its box shows the border.
- */
-function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
-  const height = s.isOut
-    ? undefined
-    : s.formKey !== null
-      ? p.heights.get(s.formKey)
-      : fitHeight(b, { ...m, former: null }, p)
-  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height
-
-  const slackPx = b.kind === 'banner' ? BANNER_SLACK_PX : undefined
-
-  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx }
 }
 
 /**
