@@ -65,11 +65,14 @@ export async function buildTabScript({
   isDemoButton = false,
   isDemoRecording = false,
 }) {
-  if (!existsSync(join(root, 'codex', 'node_modules', 'preact')))
-    throw new Error('Missing codex/node_modules/preact. Run: npm --prefix codex ci')
+  const moduleDirs = [join(root, 'codex', 'node_modules'), join(root, 'node_modules')].filter(dir =>
+    existsSync(join(dir, 'preact')),
+  )
+  if (moduleDirs.length === 0)
+    throw new Error('Missing preact in node_modules or codex/node_modules. Run: npm ci --ignore-scripts')
   const tab = await esbuild.build({
     absWorkingDir: join(root, 'codex'),
-    nodePaths: [join(root, 'codex', 'node_modules')],
+    nodePaths: moduleDirs,
     define: {
       TAB_HOST: JSON.stringify(host),
       SERVER_BUILD: JSON.stringify(serverBuild),
