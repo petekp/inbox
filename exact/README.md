@@ -36,9 +36,21 @@ It binds only to `127.0.0.1:8877`. Open it on this Mac with:
 bun run open
 ```
 
-This opens Inbox in your default browser and gives that browser its own access. Run it once for each browser. The access lasts until you clear the browser's cookies, or 400 days. After that, or in another browser, a page says "Open Inbox from your terminal", and you run the command again. To give another browser access, make it the default first.
+This opens Inbox in your default browser and gives that browser its own access. Run it once for each browser. The access lasts until you clear the browser's cookies, or 400 days. After that, or in another browser, a page says "Open Inbox from your terminal", and you run the command again. To give another browser access, make it the default first. The newest 32 browsers keep their access.
 
-The address is `http://127.0.0.1:8877`, not `localhost`, since a browser keeps access for each separately. The helper saves a hash of each browser's key in `browser-keys.json` in `.scratch/exact-prototype`. Delete that file to end every browser's access at once.
+The address is `http://127.0.0.1:8877`, not `localhost`, since a browser keeps access for each separately.
+
+Pair each phone, tablet and browser that uses the private address once:
+
+```sh
+bun run pair
+```
+
+It shows a code of 8 digits. Open the Inbox app or the private address on the device, and enter the code there. The code works once, within five minutes, and five wrong tries end it. A page saved to the home screen before its browser was paired needs its own code.
+
+To see the devices that have access, run `bun run devices`. To remove one, pass its id, as in `bun run devices remove 3fa9c1`. A removed device stops at its next request. At most 32 devices can be paired.
+
+Every request needs a device's key. The two exceptions work only at the private address and still need the owner's login: the short-lived address of a file you open from a row, and the app's icon. The helper saves a hash of each key in the `devices` folder of `.scratch/exact-prototype`, one file for each device. Only your account may read that folder. When it can be read by others, no device gets in until you set its mode back to `0700`.
 
 Configure the same origin as `API_BASE_URL` in an untracked `.env.local`, then build both clients:
 
@@ -63,7 +75,7 @@ After reviewing the machine's existing Serve configuration, a separate private l
 tailscale serve --bg --https=8443 http://127.0.0.1:8877
 ```
 
-The installed Tailscale client carries requests from the browser and iOS device. The helper answers only at its own local address and the private origin. On the private origin it checks the login that Tailscale names and the browser's origin. It exposes Inbox reads and validated presses; Core's unrestricted API stays local.
+The installed Tailscale client carries requests from the browser and iOS device. The helper answers only at its own local address and the private origin. On the private origin it checks the device's key, the login that Tailscale names and the browser's origin. It exposes Inbox reads and validated presses; Core's unrestricted API stays local.
 
 The current installation can also keep its origin, owner login and port in `.scratch/exact-prototype/private-connection.json`. Environment variables take precedence. This file and `.env.local` contain installation details and remain outside Git.
 
@@ -73,7 +85,7 @@ Use the wrapper for Exact commands so builds keep their scoped caches, disable f
 bun tools/exact.ts agent ios --sim "$INBOX_SIMULATOR_ID" "clock data" "clock +10" tree
 ```
 
-An app built with a local `API_BASE_URL`, such as a fixture's, is refused, since only a browser can get access at the Mac's own address. To open a fixture in a browser, run `INBOX_RUNTIME_ROOT="$FIXTURE_ROOT" bun run open`.
+An app built with a local `API_BASE_URL`, such as a fixture's, shows the pairing screen too. Run `pair` with that helper's folder and port, as in `INBOX_RUNTIME_ROOT="$FIXTURE_ROOT" INBOX_PORT="$FIXTURE_PORT" bun run pair`. A helper with a private origin pairs devices only there. An app that uses the Mac's own address cannot open files from a row. To open a fixture in a browser, run `open` with the same settings.
 
 The wrapper keeps the simulator window hidden. The simulator itself is managed by macOS and must be shut down and removed separately when disposable verification ends. An iOS Simulator build does not establish signing or installation on a physical iPhone.
 
