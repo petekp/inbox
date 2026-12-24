@@ -23,7 +23,10 @@ const RESUME: RowPress = { action: 'resume', id: 'session' }
 /** The key a session's Resume reports its failure under, the one its row's own Resume uses. */
 const errorKeyOf = (key: SessionKey): string => `scoped:${key}/session`
 
-type Spawning<C> = { notify(): void; spawn(body: (cx: C) => Promise<void>): unknown }
+type Starting<C> = {
+  notify(): void
+  startTask(body: (cx: C) => Promise<void>, refused: (reason: string, later?: { notify(): void }) => void): void
+}
 
 /**
  * What the scoped draw needs of Resume all: the last press, what the look knows of each session's Resume, and whether
@@ -67,6 +70,8 @@ export function resumeAfter(
  */
 export class ResumeAll {
   private drawn: DrawnResume = NO_RESUME
+  /** The last press when a draw was last worked out. One made since stays the last. */
+  private workedOutWith: ResumeAllPress | null = null
   /** Sessions whose Resume the look has not finished writing. */
   private readonly sending = new Set<SessionKey>()
   /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
@@ -93,24 +98,28 @@ export class ResumeAll {
       },
     }
     const { press } = this.drawn
+    this.workedOutWith = press
     return { press, look, isIdle: press === null && this.sending.size === 0 }
   }
 
   /** Keeps what a finished draw showed. */
   drew(drawn: DrawnResume): void {
-    this.drawn = drawn
+    if (this.drawn.press === this.workedOutWith) this.drawn = drawn
   }
 
-  /** Sends Resume to every session the last draw offered, in one task, with each failure on its own row. */
+  /**
+   * Sends Resume to every session `press` offered when the person clicked it, in one task, with each failure on its own
+   * row. It sends nothing once the look offers none, as after a first click.
+   */
   send<C>(
+    press: ResumeAllPress | null,
     provider: HerdrProvider,
     errors: Map<string, string>,
     nextPressId: () => number,
     afterSend: (cx: C) => Promise<void>,
-    cx: Spawning<C>,
+    cx: Starting<C>,
   ): void {
-    const { offered: press } = this.drawn
-    if (!press || press.sessions.length === 0) return
+    if (!press || press.sessions.length === 0 || this.drawn.offered === null) return
     const keys = press.sessions.map(s => s.sessionKey)
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
     for (const key of keys) {
@@ -134,17 +143,17 @@ export class ResumeAll {
       if (outcome.is === 'unknown') this.unconfirmed.add(key)
       this.sending.delete(key)
     }
-    try {
-      cx.spawn(async runCx => {
-        await Promise.all(keys.map(sendOne))
-        await afterSend(runCx)
-      })
-    } catch (e) {
+    const sendAll = async (runCx: C) => {
+      await Promise.all(keys.map(sendOne))
+      await afterSend(runCx)
+    }
+    cx.startTask(sendAll, (reason, later) => {
       for (const key of keys) {
-        errors.set(errorKeyOf(key), notAppliedText(String(e)).text)
+        errors.set(errorKeyOf(key), notAppliedText(reason).text)
         this.sending.delete(key)
       }
-    }
+      later?.notify()
+    })
     cx.notify()
   }
 }

@@ -55,8 +55,8 @@ let clock = NOW
 export const now = () => clock
 export const later = (ms: number) => setSystemTime(new Date((clock += ms)))
 
-export async function openedOn(at: Agent): Promise<Panel> {
-  const panel = await openPanel()
+export async function openedOn(at: Agent, open: () => Promise<Panel> = openPanel): Promise<Panel> {
+  const panel = await open()
   for (const a of [LEAD, HERE, SAME_ID, WORKER]) sessionFiles.set(pathOf(a), fileOf(a, clock))
   setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
   await goTo(panel, at)

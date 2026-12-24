@@ -4,10 +4,14 @@ import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import type { Item, Session } from '../../types'
 import { toAll } from './agents'
-import { allOf, elements, openPanel, setExtraTerminals, writtenFiles } from './gpui-stand-in'
+import { countedMod, steps } from './counted-mod'
+import { allOf, appModules, hostTasks, openPanel, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { hostCall } from './host-tasks'
 
-export const SHARES_PAINTED = [0, 0.25, 0.5, 0.75, 0.95, 1]
+export const SHARES_OF_PAGE = [0.25, 0.5, 0.75, 0.95]
+export const SHARES_DONE = [0, ...SHARES_OF_PAGE]
+const NEXT_TRY_MS = 150
 const SESSION = 'herdr:local:s1'
 export type PageOn = 'session' | 'all' | 'group'
 export const PAGES: { name: string; on: PageOn; idOf: (row: string) => string }[] = [
@@ -18,18 +22,56 @@ export const PAGES: { name: string; on: PageOn; idOf: (row: string) => string }[
 
 export type Panel = Awaited<ReturnType<typeof openPanel>>
 
-export function drawn(panel: Panel): { root: Painted; count: number } {
-  elements.made = 0
-  const root = panel.paint()
+const triesOf = (panel: Panel) => (panel.panel.steps as unknown as { tries: { running: string | null } }).tries
 
-  return { root, count: elements.made }
+function countNextStep(panel: Panel): void {
+  const { page } = panel.panel.steps
+  steps.count = 0
+  steps.isCounting = () => panel.panel.steps.page === page && ['prepare', 'page'].includes(triesOf(panel).running ?? '')
 }
 
-export function stopDraw(panel: Panel, share: number, count: number): void {
-  elements.made = 0
-  elements.stopAt = Math.min(count - 1, Math.floor(count * share))
-  expect(() => panel.paint()).toThrow('interrupted')
-  elements.stopAt = Infinity
+export function drawn(panel: Panel, move: () => void = () => undefined): { root: Painted; count: number } {
+  countNextStep(panel)
+  move()
+  const root = panel.paint()
+
+  return { root, count: steps.count }
+}
+
+export function stopStep(panel: Panel, share: number, count: number, move: () => void = () => undefined): void {
+  countNextStep(panel)
+  steps.stopAt = Math.max(1, Math.min(count - 1, Math.floor(count * share)))
+  hostCall.stopped = 0
+  move()
+  panel.paint()
+  steps.stopAt = Infinity
+  expect(hostCall.stopped).toBe(1)
+}
+
+export function pageWaitingFor(panel: Panel): void {
+  const { page } = panel.panel.steps
+  panel.panel.steps.sized(true)
+  panel.drawOnce()
+  hostTasks().runNext()
+  expect(panel.panel.steps.page).not.toBe(page)
+}
+
+export function rowStopped(panel: Panel, blockId: string): { root: Painted; letDraw: () => void } {
+  const { steps: pageSteps } = panel.panel
+  const key = pageSteps.onScreen?.rows.find(row => row.blockId === blockId)?.key ?? ''
+  const { rows } = pageSteps as unknown as { rows: Map<string, { view: { render(): unknown } }> }
+  const view = rows.get(key)?.view
+  if (!view) throw new Error(`${blockId} has no view`)
+  const render = view.render.bind(view)
+  view.render = () => appModules['gpui-kit'].div()
+
+  return { root: panel.paint(), letDraw: () => void (view.render = render) }
+}
+
+export const drawnAgain = (panel: Panel, later: (ms: number) => void): Painted => {
+  later(NEXT_TRY_MS)
+  hostTasks().runWaiting(NEXT_TRY_MS)
+  return panel.paint()
 }
 
 export function nodeIn(root: Painted, is: (n: Painted) => boolean, what: string): Painted {
@@ -67,6 +109,7 @@ export const pressesSent = () =>
             session: f.path.split('/').at(-2),
             press: read.file.press,
             version: read.file.when?.find(w => w.kind === 'row-version')?.version,
+            head: read.file.when?.find(w => w.kind === 'pr-head-sha')?.sha,
           },
         ]
       : []
@@ -80,8 +123,10 @@ export const agentAt = (address: string, labels: Record<string, string>) => ({
   report: { app: 'claude-code' },
 })
 
+export const openCounted = async (): Promise<Panel> => openPanel(await countedMod())
+
 export async function openOn(on: PageOn): Promise<Panel> {
-  const panel = await openPanel()
+  const panel = await openCounted()
   const child = { [SESSION_LABEL]: 's-child', 'fleet.parent': 't1', 'fleet.role': 'coordinator' }
   setExtraTerminals([on === 'session' ? agentAt('t5', { [SESSION_LABEL]: 's-other' }) : agentAt('t4', child)])
   panel.paint()

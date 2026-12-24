@@ -48,10 +48,10 @@ mock.module('../herdr/src/motion', () => ({
   ...motion,
   moveRows: (...args: Parameters<typeof realMoveRows>) => {
     wasMoved = true
-    wasFirst = args[3]
-    wasInput = args[4] ?? false
-    wasAnswer = args[8] ?? false
-    wasFetched = args[6] ?? new Set()
+    wasFirst ||= args[3]
+    wasInput ||= args[4] ?? false
+    wasAnswer ||= args[8] ?? false
+    wasFetched = new Set([...wasFetched, ...(args[6] ?? [])])
     return realMoveRows(...args)
   },
 }))
@@ -147,9 +147,10 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     return { cancel: () => void (t.isCancelled = true) }
   }
   const lateMs = c.lateMs ?? 0
+  const { after: afterThisDraw } = p.cx.timer
   Object.assign(p.cx, {
     timer: {
-      after: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, null),
+      after: (ms: number, fn: Timer['fn']) => (ms === 0 ? afterThisDraw(ms, fn) : add(ms + lateMs, fn, null)),
       every: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, ms),
     },
   })
@@ -194,12 +195,11 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     draw()
   }
   const draw = () => {
-    wasInput = false
-    wasAnswer = false
-    wasFirst = false
-    wasMoved = false
-    wasFetched = new Set()
-    const root = p.paint()
+    const isWorkedOut = wasMoved
+    if (isWorkedOut) record(p.drawOnce())
+    record(p.paint())
+  }
+  const record = (root: Painted) => {
     const isInput = wasInput
     const isMessageShown = !wasMoved && !wasMessage
     wasMessage = !wasMoved
@@ -212,6 +212,12 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
     const shownRead = read && withReadShown(read, page.queue.shown)
     const view = shownRead && readView(shownRead, clock, holdsOf(page.ui, clock), notesOf(page.ui), page.machine)
+    const isAnswer = wasAnswer
+    wasInput = false
+    wasAnswer = false
+    wasFirst = false
+    wasMoved = false
+    wasFetched = new Set()
     if (isInputDue) inputAt.push(clock - START)
     isInputDue = false
     draws.push({
@@ -228,7 +234,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     const isSameMs = last !== undefined && last[0] === clock - START
     if (isSameMs) steps.pop()
     const kind =
-      (isInput && !wasAnswer) || (isSameMs && last[2] === 'input')
+      (isInput && !isAnswer) || (isSameMs && last[2] === 'input')
         ? 'input'
         : isInput || (isSameMs && last[2] === 'answer')
           ? 'answer'

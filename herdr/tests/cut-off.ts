@@ -13,5 +13,5 @@ export const RUNNING_CLOCK = {
 /** Ends the work that calls it as Herdr does: later calls run, and nothing after it in the work counts. */
 export function cutOff(): never {
   void expect(new Promise(resolve => setTimeout(resolve, 10))).resolves.toBeUndefined()
-  throw new Error('cut off')
+  throw new Error('interrupted')
 }

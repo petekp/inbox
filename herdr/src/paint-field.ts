@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Context, Element } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
 import { Textarea, TextareaState, v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
 import { REPLY_FIELD_LINES, TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
@@ -7,10 +7,12 @@ import type { Field } from './blocks'
 import { buttonEvents } from './controller'
 import { isEnterEdit } from './enter-edit'
 import type { FieldOpening } from './field-wait'
+import type { PaneContext } from './paint-context'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 import { fieldGuardEl } from './paint-guard'
+import type { PaneSteps } from './paint-steps'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
@@ -21,10 +23,12 @@ export type OpenField = {
   state: TextareaState
   /** Whether the person's keys go to it, rather than to a terminal. */
   hasKeys: boolean
-  /** Whether a finished draw showed it. Until then it takes letters but sends nothing. */
+  /** Whether a finished draw showed it. Until then it takes letters but sends nothing, as while its row is behind. */
   isShown: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
+  /** Ends what its letters do, and gives its text field, which the rows on screen may still show. */
+  close: () => TextareaState
 }
 
 type FieldOf = {
@@ -33,11 +37,12 @@ type FieldOf = {
   list: ScopedList | null
   hint: string | undefined
   onEdit: () => void
+  steps: PaneSteps
 }
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { rowId, page, list, hint, onEdit }: FieldOf,
+  { rowId, page, list, hint, onEdit, steps }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
@@ -47,27 +52,34 @@ export function openField(
   })
   state.set_auto_grow(1, REPLY_FIELD_LINES)
   const terminal = focusedTerminal()
-  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal }
-  const edited = (value: string, cx: Context) => {
+  let isClosed = false
+  const close = () => {
+    isClosed = true
+    return state
+  }
+  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
+  const edited = (value: string, cx: PaneContext) => {
     if (list) list.editDraft(rowId, value, cx)
     else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
   }
   let text = state.value()
   let before = text
   state.on('change', (_e, cx) => {
+    if (isClosed) return
     before = text
     text = state.value()
     onEdit()
-    edited(text, cx)
+    edited(text, steps.inputContextOf(cx))
   })
-  state.on('submit', (e, cx) => {
-    if (e.shift) return
+  state.on('submit', (e, eventCx) => {
+    if (e.shift || isClosed) return
+    const cx = steps.inputContextOf(eventCx)
     if (isEnterEdit(before, text)) {
       text = before
       state.set_value(before)
       edited(text, cx)
     }
-    if (!field.isShown) return
+    if (!field.isShown || steps.isBehind(rowId)) return
     if (list) list.sendDraft(rowId, cx)
     else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
   })

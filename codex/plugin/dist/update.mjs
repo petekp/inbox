@@ -226,7 +226,7 @@ var RECORD_LIMITS = {
   why: 120,
   steps: 4e3,
   title: 120,
-  detail: 240,
+  detail: 600,
   path: 300
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
@@ -5127,7 +5127,7 @@ var RECORD_SCHEMA = {
     title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
     detail: {
       type: "string",
-      description: "For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."
+      description: "For a finding: why it matters and what you would do, in one or two sentences."
     },
     path: { type: "string", description: "For a finding: the file it is about, if one." }
   }),

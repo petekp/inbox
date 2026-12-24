@@ -96,6 +96,18 @@ export class HeldFades {
     return next.handed
   }
 
+  /** Whether every fade but those named in `except` has ended by `now`, with none that waits or is stopped. */
+  isAtRest(now: number, except: readonly string[]): boolean {
+    const isOver = ({ since, handed }: Held | Joined, shown: number) =>
+      now >= since + handed.ms || shown === handed.opacity
+    const isHeldOver = (h: Held) => h.waiting === null && !h.isStopped && isOver(h, shownAt(h, now))
+
+    return (
+      [...this.held].every(([name, h]) => except.includes(name) || isHeldOver(h)) &&
+      [...this.joined.values()].every(j => isOver(j, j.shownAt(now)))
+    )
+  }
+
   /** The opacity the fade named `name` shows at `now`, or null for a fade the last draws did not draw. */
   shownOf(name: string, now: number): number | null {
     const h = this.held.get(name)
@@ -243,6 +255,11 @@ export class HeldFades {
     return handed
   }
 
+  /** Starts a draw. Herdr can draw a page again after `drew`, and that page's fades are then handed out as they were. */
+  begin(): void {
+    this.draw += 1
+  }
+
   /**
    * Ends a draw. Forgets each fade and element it did not draw, and gives when the next draw is due, or null: when a
    * held fade starts, or the frame after an element joined a fade midway. A stopped fade starts no sooner than its stop
@@ -251,7 +268,6 @@ export class HeldFades {
   drew(): number | null {
     for (const [name, h] of this.held) if (h.drawnIn !== this.draw) this.held.delete(name)
     for (const [id, j] of this.joined) if (j.drawnIn !== this.draw) this.joined.delete(id)
-    this.draw += 1
     const starts = [...this.held.values()].flatMap(h => (h.waiting && !h.isStopped ? [h.waiting.at] : []))
     if (this.midwayAt !== null) starts.push(this.midwayAt)
     this.midwayAt = null

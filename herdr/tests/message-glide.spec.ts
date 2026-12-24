@@ -67,7 +67,9 @@ function framesOf(steps: [number, Message][], ms = 1500, reports: Reports = {}):
       fades: held,
       boxes: boxAims,
     } as unknown as Paint
-    const root = columnOf([look.draw(message, paint, key => resized.has(key)).el], LINE)
+    held.begin()
+    boxAims.begin()
+    const root = columnOf([look.draw(message, paint, key => resized.has(key)).draw()], LINE)
     held.drew()
     boxAims.drew()
     springs.declare(root)

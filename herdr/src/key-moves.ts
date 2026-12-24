@@ -1,0 +1,92 @@
+import type { UiEvent } from '../../core/view/ui-controller-types'
+import { shownTabs } from '../../core/view/tabs'
+import { isSelectableRow, type Block, type Button } from './blocks'
+import { keyMove, rowStepOf, type KeyTab } from './keys'
+import type { LookContext } from './look-presses'
+import type { PaneContext } from './paint-context'
+import type { DrawnKeys, DrawnOn } from './paint-scope'
+import type { PaneSteps } from './paint-steps'
+import type { PanePages } from './pane-pages'
+
+/** What the keys use of the pane. */
+type KeysPane = {
+  readonly steps: PaneSteps
+  readonly pages: PanePages
+  readonly blocks: Block[]
+  /** The pages the person's moves lead to, drawn or not. */
+  nextPages(): PanePages
+  movePage(place: string, move: (pages: PanePages) => void, cx: PaneContext): void
+  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
+  focusTerminal(): void
+}
+
+function tabsOf(pages: PanePages): KeyTab[] {
+  if (pages.top.is !== 'session') return []
+  const shown = pages.list ? 'group' : pages.page.ui.tab
+  const ids = [...shownTabs().map(t => t.id), ...(pages.hasGroup ? (['group'] as const) : [])]
+
+  return ids.map(id => ({ id, isSelected: id === shown }))
+}
+
+function apply(on: Pick<PanePages, 'page' | 'list'>, event: UiEvent, cx: LookContext): void {
+  if (on.list) on.list.apply(event, cx)
+  else on.page.apply([event], cx)
+}
+
+/**
+ * Runs the move each key makes. While the person's last move to a page or tab is not drawn yet, a key that moves counts
+ * from where that move leads, so none is lost: `j` and `k` wait for the rows of that page.
+ */
+export class KeyMoves {
+  /** How many rows down `j` and `k` moved on a page that is not drawn yet. Up counts below 0. */
+  private rowsAhead = 0
+
+  constructor(private readonly pane: KeysPane) {}
+
+  /** Runs `key` on the page `drawn` shows. Gives whether the key does anything there. */
+  run(drawn: DrawnKeys, key: string, typing: string | null, cx: PaneContext): boolean {
+    const { pane } = this
+    const ahead = pane.steps.isPageBehind ? pane.nextPages() : null
+    const { place, isHelpShown } = ahead ?? drawn
+    const rowStep = rowStepOf(key)
+    const isForRowsAhead = ahead !== null && rowStep !== null && typing === null && !isHelpShown
+    if (isForRowsAhead) {
+      cx.stop_propagation()
+      this.rowsAhead += rowStep
+      return true
+    }
+    const tabs = ahead ? tabsOf(ahead) : drawn.tabs
+    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, id => pane.steps.isBehind(id))
+    if (move === null) return false
+    cx.stop_propagation()
+    const toPage = (turn: (pages: PanePages) => void) => {
+      this.rowsAhead = 0
+      pane.movePage(place, turn, cx)
+    }
+    if (move.is === 'help') toPage(pages => pages.toggleHelp(cx))
+    else if (move.is === 'back') toPage(pages => pages.back(cx))
+    else if (move.is === 'open') toPage(pages => pages.open(move.key, cx))
+    else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
+    else if (move.is === 'leave') pane.focusTerminal()
+    else if (move.is === 'press') pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
+    else apply(typing === null && ahead ? ahead : drawn, move.event, cx)
+
+    return true
+  }
+
+  /** Moves over the rows of a page a draw turned to by the `j` and `k` pressed before it, in a call of its own. */
+  turned(cx: LookContext): void {
+    if (this.rowsAhead === 0 || this.pane.steps.isPageBehind) return
+    this.pane.steps.moved()
+    cx.timer.after(0, own => {
+      const { pages, blocks } = this.pane
+      const ids = blocks.filter(isSelectableRow).map(b => b.id)
+      const by = this.rowsAhead > 0 ? 1 : -1
+      const isOnRows = pages.typing === null && !pages.isHelpShown && ids.length > 0
+      for (let left = Math.abs(this.rowsAhead); isOnRows && left > 0; left -= 1)
+        apply(pages, { type: 'step', by, ids }, own)
+      this.rowsAhead = 0
+      own.notify()
+    })
+  }
+}

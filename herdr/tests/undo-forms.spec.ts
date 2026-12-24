@@ -211,6 +211,7 @@ test('a row Undo turns back while its lines fade out eases the trunk beside its 
   let tracks = NO_TRACKS
   const drawn: { at: number; trunk: unknown; form: unknown }[] = []
   const draw = ([at, blocks, isInput]: [number, Block[], boolean]) => {
+    fades.begin()
     const moved = moveRows(blocks, tracks, start + at, tracks === NO_TRACKS, isInput, heights)
     tracks = moved.tracks
     const paint = paintOf(moved.motion, heights, () => false, start + at, new Map(), undefined, fades, new BoxAims())
