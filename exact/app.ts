@@ -18,6 +18,7 @@ import {
   storeDrafts,
   discardSavedDraft,
 } from './client-recovery'
+import { codeDigits, DEVICE_KEY_NAME, deviceKeyHeader, saveDeviceKey } from './device-key'
 import { writeText } from '@exact/clipboard'
 import {
   advanceMotion,
@@ -30,7 +31,7 @@ import {
 } from './client-shared.js'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
-import type { Answer, Result, Sources } from './app.contract.d.ts'
+import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
 
 const CONFIGURED_API = import.meta.env.API_BASE_URL ?? 'http://127.0.0.1:8877'
 const ALLOWED_ORIGINS = [CONFIGURED_API, 'http://127.0.0.1:8877', 'http://localhost:8877']
@@ -47,7 +48,10 @@ function resolveApi(forceReset = false): Promise<string> {
   }
   if (resolvingApi !== null) return resolvingApi
   const epoch = discoveryEpoch
-  const lookup = fetch('/assets/runtime-origin.json', { exactTimeout: ORIGIN_DISCOVERY_TIMEOUT_MS })
+  const lookup = fetch('/assets/runtime-origin.json', {
+    exactTimeout: ORIGIN_DISCOVERY_TIMEOUT_MS,
+    redirect: 'error',
+  })
     .then(async response => {
       if (!response.ok) return CONFIGURED_API
       const value: unknown = await response.json().catch(() => null)
@@ -67,7 +71,8 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep ${DEVICE_KEY_NAME}`
+let deviceStore: Store | null = null
 const viewingTimes = new Map<string, number>()
 
 async function request(
@@ -83,7 +88,8 @@ async function request(
     response = await fetch(`${api}${path}`, {
       ...init,
       exactTimeout: 10000,
-      headers: { 'content-type': 'application/json', ...init.headers },
+      redirect: 'error',
+      headers: { 'content-type': 'application/json', ...init.headers, ...deviceKeyHeader(deviceStore, api) },
     })
   } catch (error) {
     throw classifyTransportFailure(error, { origin: api, onLine })
@@ -131,6 +137,24 @@ const sources: Sources = {
     return { origin, local: isLocalOrigin(origin), known: true }
   },
   planConnection: args => planConnection(args),
+  pairDevice: async ([typed], store) => {
+    const refused = (error: string) => ({ ok: false, id: '', state: 'refused' as const, error })
+    const code = codeDigits(typed)
+    if (code === null) return refused('Enter the 8 digits of the code.')
+    try {
+      const value = await request('/pair', {
+        method: 'POST',
+        body: `code=${code}`,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      })
+      const isSaved = record(value) && saveDeviceKey(store, await resolveApi(), value.key)
+      return isSaved
+        ? { ok: true, id: '', state: 'stored', error: '' }
+        : refused('Inbox sent no key for this device. Run “bun run pair” again on the Mac that runs Inbox.')
+    } catch (error) {
+      return refused(error instanceof Error ? error.message : 'This device could not be paired. Try again.')
+    }
+  },
   loadKeys: () => loadKeys(),
   changeFolds: args => changeFolds(args),
   prepareLocal: async ([sequence, session, key, row, version]) => {
@@ -442,4 +466,7 @@ async function isUnconfirmedReceipt(id: string): Promise<boolean> {
   return isReceipt(value) && value.id === id && value.state === 'unconfirmed'
 }
 
-export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native)
+export const answer: Answer = (source, args, store, storage, native) => {
+  deviceStore = store
+  return sources[source](args, store, storage, native)
+}

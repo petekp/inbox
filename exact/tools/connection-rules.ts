@@ -128,6 +128,7 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
   const activeReason = hasSession ? effectiveInboxReason : effectiveDirReason
   const versionError = activeReason === 'helper-version' || activeReason === 'app-version'
   const accessRefused = activeReason === 'access-refused'
+  const notPaired = activeReason === 'not-paired'
   const activePending = hasSession ? input.inboxPending : input.dirPending
 
   let label: string
@@ -135,6 +136,8 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
     label = 'Update needed'
   } else if (accessRefused) {
     label = 'No access'
+  } else if (notPaired) {
+    label = 'Not paired'
   } else if (isOffline) {
     label = 'Offline'
   } else if (input.foregroundReconnecting) {

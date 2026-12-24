@@ -1,0 +1,21 @@
+use ActionPill from "./action-button.contract"
+use ErrorBanner from "./inbox-header.contract"
+
+component PairScreen
+  props
+    code: string
+    busy: bool
+    problem: string
+    onEdit: action
+    onPair: action
+  action typedKey(k: string, event: KeyboardEvent)
+    stopPropagation()
+  view
+    column flex=1 min-height=0 gap=16 padding="48px 24px" align-items="stretch" testId="pair-screen"
+      text "Pair this iPhone" role="heading" aria-level=1 font-size=22 line-height="28px" font-weight=600 color="ink.primary"
+      text "On the Mac that runs Inbox, run “bun run pair” in the exact folder. Then enter the code here." color="ink.muted"
+      input autofocus key=typedKey value=code input=onEdit submit=onPair inputmode="numeric" autocomplete="one-time-code" placeholder="8 digits" aria-label="Code" width="100%" min-height=44 box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="surface.bg" color="ink.primary" padding="8px 12px" font-size=20 testId="pair-code"
+      if problem != ""
+        ErrorBanner(text=problem, testId="pair-problem")
+      row
+        ActionPill(label=(busy ? "Pairing…" : "Pair"), icon="", emphasis="primary", compact=false, disabled=(busy or code.trim() == ""), dimmed=false, testId="pair-button", onPress=onPair)

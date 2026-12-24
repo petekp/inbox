@@ -1,0 +1,16 @@
+use Receipt from "./model.contract"
+
+members App
+  state pairCode = ""
+  mutation paired as shape Receipt queue then finishPairing
+  derive needsPairing = current(page) and page.navigationType == "" and (lastDirReason == "not-paired" or (selectedSession != "" and lastInboxReason == "not-paired"))
+  derive pairProblem = pending(paired) ? "" : failed(paired) ? "This iPhone could not be paired. Try again." : match paired { case some(r) => r.error, case none => "" }
+  action editPairCode(typed: string)
+    pairCode = typed
+  action pairThisDevice
+    if pairCode.trim() != "" and not pending(paired)
+      send paired = pairDevice(pairCode)
+  action finishPairing
+    if pairProblem == ""
+      pairCode = ""
+      reconnectNow()

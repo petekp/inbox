@@ -173,6 +173,15 @@ test('HTTP failure classifier separates helper down (502/503/504), helper error,
   })
   expect(denied.reason).toBe('access-refused')
   expect(denied.message).toBe('This device cannot access this Inbox.')
+
+  const unpaired = classifyHttpFailure({
+    status: 403,
+    body: { error: 'This browser is not paired. Reload the page to pair it.', code: 'not-paired' },
+    isHelperHeader: true,
+    origin: TAILNET,
+  })
+  expect(unpaired.reason).toBe('not-paired')
+  expect(unpaired.message).toBe('This browser is not paired. Reload the page to pair it.')
 })
 
 test('isPermanentDiscoveryRefusal leaves transient browser network errors retryable', () => {

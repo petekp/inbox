@@ -3,6 +3,7 @@ import { VIEW_SCHEMA } from './wire-schema'
 
 type ConnectionProblemKind =
   | 'access-refused'
+  | 'not-paired'
   | 'app-version'
   | 'helper-version'
   | 'helper-down'
@@ -83,7 +84,7 @@ export function classifyHttpFailure(input: {
 
   if (status === 401 || status === 403)
     return new ConnectionError(
-      'access-refused',
+      code === 'not-paired' ? 'not-paired' : 'access-refused',
       bodyError || "This device doesn't have access to this Inbox. Check your Tailscale sign-in.",
       { status, isHelperResponse: fromHelper, code },
     )
