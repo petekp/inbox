@@ -502,11 +502,19 @@ export async function openPanel(built?: InboxClass) {
     )
   }
 
-  const publish = (session: Session, also: Partial<ReadFile> = {}) => {
+  const publish = async (session: Session, also: Partial<ReadFile> = {}) => {
     const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
     const read = entry?.held.read
     if (!entry || read?.is !== 'read') throw new Error('no session read')
-    entry.stored.take({ ...read, session, published: session, ...also }, Date.now())
+    const { stored } = entry
+    const got = { ...read, session, published: session, ...also }
+    await stored.endRead(
+      stored.startRead(),
+      got,
+      cx,
+      () => null,
+      () => true,
+    )
     return hearStored(entry, cx, panel.readHooks(cx as never))
   }
 

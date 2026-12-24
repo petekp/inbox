@@ -307,11 +307,12 @@ export class HerdrProvider {
     if (entry === undefined) return
     const { place, stored } = entry
     const number = stored.startRead()
-    const got = await place.read(entry.sessionId, clock, () => (isCheck ? stored.held.read : null))
+    const held = () => (isCheck ? stored.held.read : null)
+    const got = await place.read(entry.sessionId, clock, held, stored.tries)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
     if (!isNewest()) return
-    stored.endRead(number, got, Date.now())
-    await hearStored(entry, clock, hooks, isNewest)
+    await stored.endRead(number, got, clock, held, isNewest)
+    if (isNewest()) await hearStored(entry, clock, hooks, isNewest)
   }
 
   /**
