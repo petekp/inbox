@@ -469,7 +469,11 @@ export async function openPanel(built?: InboxClass) {
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
-  const drawOnce = () => rendered(() => nodeOf(panel.render(cx as never))) as Painted
+  const drawOnce = () => {
+    const root = rendered(() => nodeOf(panel.render(cx as never))) as Painted
+    if (keys instanceof StandInField && allOf(root).every(n => n.field !== keys)) giveKeysElsewhere()
+    return root
+  }
   const drawAsked = () => {
     const root = drawOnce()
     tasks.runNext()

@@ -25,6 +25,8 @@ export type OpenField = {
   hasKeys: boolean
   /** Whether a finished draw showed it. Until then it takes letters but sends nothing, as while its row is behind. */
   isShown: boolean
+  /** Whether the pane holds the keys for it until a finished draw shows it. Herdr drops focus on a field not drawn yet. */
+  isKeysDue: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
   /** Ends what its letters do, and gives its text field, which the rows on screen may still show. */
@@ -57,7 +59,16 @@ export function openField(
     isClosed = true
     return state
   }
-  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
+  const field: OpenField = {
+    rowId,
+    owner: list ?? page,
+    state,
+    hasKeys,
+    isShown: false,
+    isKeysDue: hasKeys,
+    terminal,
+    close,
+  }
   const edited = (value: string, cx: PaneContext) => {
     if (list) list.editDraft(rowId, value, cx)
     else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)

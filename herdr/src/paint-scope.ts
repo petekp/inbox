@@ -50,7 +50,7 @@ type InboxRenderHost = {
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  input: { rowId: string; state: TextareaState; hasKeys: boolean } | null
+  input: { rowId: string; state: TextareaState; hasKeys: boolean; isKeysDue: boolean } | null
   readonly drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
@@ -177,7 +177,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   type Run = (cx: Context, run: (cx: PaneContext) => void) => void
   const takeKeys = (keysCx: PaneContext) => {
     const field = isHelpShown ? null : host.input
-    if (field) field.state.focus()
+    if (field && !field.isKeysDue) field.state.focus()
     else host.takeKeys(keysCx)
   }
   const eventsBy = (by: Run): Pick<Paint, 'takeKeys' | 'press' | 'collapse' | 'select' | 'pick' | 'open'> => ({

@@ -333,6 +333,24 @@ for (const isClosing of [false, true]) {
   })
 }
 
+for (const { name, on, idOf } of PAGES) {
+  for (const by of ['a click', 't']) {
+    test(`a reply opened by ${by} on ${name} takes the keys once it shows, and no letter before that is a key`, async () => {
+      const { panel, onScreen } = await readyOn(on, idOf('d11'))
+      panel.panel.focus?.focus()
+      if (by === 't') panel.press('t', onScreen.root)
+      else panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
+      for (const letter of LETTERS) panel.press(letter, onScreen.root)
+      panel.paint()
+      await panel.settle()
+      const { root } = drawn(panel)
+
+      expect([showsField(root, idOf('d11')), keysHolder()]).toEqual([true, fieldOn(panel)])
+      expect(pressesSent()).toEqual([])
+    })
+  }
+}
+
 const GOALS = [
   { place: 'a running goal', session: demoSession(NOW, 'Claude'), label: 'Edit' },
   { place: 'an empty Status', session: emptySession(), label: 'Set a goal' },
