@@ -8,9 +8,8 @@ import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
-import { NEVER_STARTED, notAppliedText, notSentLine } from './out'
-import type { UnstartedEnd } from './press-queue'
-import { PressStart } from './press-start'
+import { neverStartedLine, notAppliedText } from './out'
+import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
@@ -210,7 +209,10 @@ export class ScopedList {
     const checked = (later: ScopeContext, end: UnstartedEnd) => {
       if (end !== 'went-out') queue?.forget('scoped', uiPressId)
       if (end !== 'not-sent') return this.sentReplies.stopWaiting(uiPressId)
-      refusedLater(notSentLine(NEVER_STARTED).text)
+      const { text, unsent } = neverStartedLine(press)
+      refusedLater(text)
+      const isOnRow = unsent !== undefined && queue !== undefined
+      if (isOnRow) this.pressErrors.delete(errorKey)
       later.notify()
     }
     const start = new PressStart({ queue, sender: 'scoped', uiPressId, press }, cx, checked)

@@ -78,7 +78,7 @@ export class SessionPage {
   /**
    * A read the page takes once its view is built, or null. Until then the page shows the read before it, though the
    * queue may have let go of the presses this read answers. So no view is built of the read before it. A newer read waits
-   * until a view whose build has begun is on a page, so files that keep landing cannot hold back every page.
+   * until a page is begun from a view whose build has begun, so files that keep landing cannot hold back every page.
    */
   private comingRead: Read | null = null
 

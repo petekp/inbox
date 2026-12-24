@@ -4,8 +4,8 @@ export const PLAIN_CLICK = {
 }
 
 export const keyEvent = (keystroke: string) => {
-  const held = (name: string) => keystroke.startsWith(`${name}-`)
+  const held = (name: string) => keystroke.includes(`${name}-`)
   const modifiers = { ...PLAIN_CLICK.modifiers, platform: held('cmd'), control: held('ctrl'), alt: held('alt') }
-  const char = keystroke.replace(/^(cmd|ctrl|alt)-/, '')
+  const char = keystroke.replace(/^((cmd|ctrl|alt)-)+/, '')
   return { keystroke, key_char: char.length === 1 ? char : undefined, modifiers }
 }

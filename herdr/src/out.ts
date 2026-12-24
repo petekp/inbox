@@ -72,10 +72,10 @@ export type Out = {
 export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
 
 /**
- * A line the look draws on a row in place of the one the publish gave, and the press result it reads. One that
- * `staysAsOthersEnd` leaves only as the person presses again, not as a press that was out beside it ends.
+ * A line the look draws on a row in place of the one the publish gave, and the press result it reads. `unsent` is the
+ * part of its text that says a reply or a Merge was not sent, which stays as other presses on the row end.
  */
-export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; staysAsOthersEnd?: boolean }
+export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; unsent?: string }
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)
@@ -129,6 +129,21 @@ export const notAppliedLine = (out: Out, agent: string): RowLine =>
 
 /** Why a press that Herdr stopped before any of it ran was not sent. */
 export const NEVER_STARTED = 'Herdr was too busy to send this.'
+
+/** The line of press `p`, which Herdr stopped before any of it ran. A reply or a Merge is named in it. */
+export function neverStartedLine(p: RowPress | PrPress): RowLine {
+  const line = notSentLine(NEVER_STARTED)
+  if (!needsSamePress(p)) return line
+  const text = `${p.action === 'type' ? 'Reply' : 'Merge'} not sent: ${NEVER_STARTED}`
+
+  return { ...line, text, unsent: text }
+}
+
+/** The line of a row whose reply or Merge was not sent, with `line` in front unless it says that a press went well. */
+export function besideUnsent(line: RowLine | null, unsent: RowLine): RowLine {
+  const isTold = line !== null && line.unsent === undefined && line.tone !== 'done'
+  return isTold ? { ...unsent, text: `${line.text} · ${unsent.unsent}` } : unsent
+}
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
 const refusedLine = (why: string): RowLine => ({

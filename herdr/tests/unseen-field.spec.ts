@@ -388,10 +388,10 @@ for (const { name, on, idOf } of PAGES) {
     expect(pressesSent()).toEqual([])
   })
 
-  test(`a cmd or ctrl chord on ${name} before the field is made types nothing into the reply, and an alt one does`, async () => {
-    const panel = await beforeField(['x', 'cmd-v', 'ctrl-a', 'alt-ß'])
+  test(`a cmd or ctrl chord on ${name} before the field is made types nothing into the reply, and one with alt does`, async () => {
+    const panel = await beforeField(['x', 'cmd-v', 'ctrl-a', 'alt-ß', 'ctrl-alt-@'])
     await drawAll(panel)
-    expect(fieldOn(panel).value()).toBe('xß')
+    expect(fieldOn(panel).value()).toBe('xß@')
   })
 
   test(`letters typed on ${name} after each of two clicks on Reply, before the field is made, all go into it`, async () => {

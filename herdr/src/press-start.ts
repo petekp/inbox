@@ -1,7 +1,10 @@
 import type { RowPress } from '../../core/domain/presses'
 import type { PrPress } from '../../core/view/pr-press'
 import { START_BY_MS, type PressSender } from './out'
-import type { PressQueue, UnstartedEnd } from './press-queue'
+import type { PressQueue } from './press-queue'
+
+/** How a press ended that had `START_BY_MS` to start. The later press of one `made-again` shows its own end. */
+export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
 
 type SentPress = {
   queue: PressQueue | undefined

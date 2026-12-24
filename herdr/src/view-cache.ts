@@ -43,7 +43,7 @@ export class ViewCache {
   private readonly tries = new CutTries<Read>()
   /** Whether an age the kept view shows has turned. */
   private isAged = false
-  /** Whether no page was worked out from the kept view yet. */
+  /** Whether no page has begun to be worked out from the kept view. */
   private isUnused = false
   private timer: { cancel(): void } | null = null
 
@@ -65,7 +65,7 @@ export class ViewCache {
     return this.keptFor(s, Date.now())?.view ?? null
   }
 
-  /** Whether the kept view is of `read` and no page was worked out from it yet. */
+  /** Whether the kept view is of `read` and no page has begun to be worked out from it. */
   isUnusedOf(read: Read): boolean {
     return this.isUnused && this.kept?.read === read
   }

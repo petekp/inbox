@@ -129,6 +129,14 @@ test('a page with an open draft shows files that land faster than its view build
     await land('d11')
     drawAll()
     expect([isShown('d11'), isShown('d12')]).toEqual([false, true])
+    tasks.roundsPerDraw = 0
+    await land('d12')
+    await land('d11')
+    tasks.roundsPerDraw = 1
+    for (let draw = 0; draw < 12; draw += 1, clock += 100) {
+      drawAsked()
+      expect(isShown('d11')).toBe(false)
+    }
   } finally {
     now.mockRestore()
   }

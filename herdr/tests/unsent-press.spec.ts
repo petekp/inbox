@@ -13,7 +13,8 @@ import { hostCall } from './host-tasks'
 import { PAGES, buttonIn, nodeIn, openOn, pressesSent, sessionOf, withItem, type Panel } from './stopped-draws'
 
 const ROW = 'd11'
-const NOT_SENT = 'Not sent: Herdr was too busy to send this.'
+const NOT_SENT = `Not sent: ${NEVER_STARTED}`
+const notSentTextOf = (label: string) => (label === 'Explain' ? NOT_SENT : `${label} not sent: ${NEVER_STARTED}`)
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -201,7 +202,7 @@ for (const [when, stop] of Object.entries(STOPS))
     await pass(panel, START_BY_MS)
 
     expect(queueOf(panel).outs).toHaveLength(0)
-    expect(allOf(panel.paint()).map(n => n.text)).toContain(NOT_SENT)
+    expect(allOf(panel.paint()).map(n => n.text)).toContain(notSentTextOf('Merge'))
     expect(pressesSent()).toEqual([])
 
     await merge()
@@ -245,13 +246,13 @@ for (const { page, by, label } of [
     await untilChecked(panel)
 
     expect(linesTold(panel)).toHaveLength(0)
-    expect(JSON.stringify(panel.panel.blocks)).not.toContain(NOT_SENT)
-    expect(JSON.stringify(queueOf(panel).lines)).not.toContain(NOT_SENT)
+    expect(JSON.stringify(panel.panel.blocks)).not.toContain(NEVER_STARTED)
+    expect(JSON.stringify(queueOf(panel).lines)).not.toContain(NEVER_STARTED)
     expect(pressesSent()).toHaveLength(1)
   })
 }
 
-for (const { name, on, idOf } of PAGES.filter(p => p.on !== 'session'))
+for (const { name, on, idOf } of PAGES)
   for (const [when, stop] of Object.entries(STOPS))
     test(`a reply on ${name} that Herdr stopped ${when} reads "Not sent" though the person answered its row since`, async () => {
       const panel = await openOn(on)
@@ -268,6 +269,34 @@ for (const { name, on, idOf } of PAGES.filter(p => p.on !== 'session'))
 
       expect(pressesSent()).toMatchObject([{ press: { action: 'answer' } }])
       expect(linesTold(panel)).toHaveLength(1)
+    })
+
+for (const { name, on, idOf } of PAGES)
+  for (const isRefusedFirst of [true, false])
+    test(`a reply on ${name} that Herdr stopped shows beside a refusal that came ${isRefusedFirst ? 'before' : 'after'} its check`, async () => {
+      const panel = await openOn(on)
+      const row = idOf(ROW)
+      if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
+      await pass(panel, SETTLED_MS)
+      await openReply(panel, row)
+      const root = panel.paint()
+      wrapSend(queueOf(panel), send => (stopNow(), send()))
+      await runStopped(panel, () => panel.click(buttonIn(root, row, 'Send')))
+      await drawFrames(panel)
+      panel.click(buttonIn(panel.paint(), row, 'Flick'))
+      await drawFrames(panel)
+      const id = queueOf(panel).outs[0]?.pressId
+      if (id === undefined) throw new Error('the answer is not out')
+      const why = 'This changed before your press'
+      const refuse = async () => {
+        await panel.publish(sessionOf(panel), { lastPress: { id, outcome: 'refused', why } })
+        await drawFrames(panel)
+      }
+      if (isRefusedFirst) await refuse()
+      await untilChecked(panel)
+      if (!isRefusedFirst) await refuse()
+
+      expect(textsOf(panel, row)).toContain(`${why} · Reply not sent: ${NEVER_STARTED}`)
     })
 
 test('Merge that Herdr stopped reads "Not sent" though the person opened the PR since', async () => {
@@ -374,7 +403,7 @@ for (const label of ['Explain', 'Reply'])
       await press()
       expect(pressesSent()).toEqual([])
       await pass(panel, START_BY_MS)
-      expect(textsOf(panel)).toContain(NOT_SENT)
+      expect(textsOf(panel)).toContain(notSentTextOf(label))
 
       if (label === 'Reply') expect(panel.panel.input?.state.value()).toBe('Ship it')
       await press()
@@ -405,7 +434,7 @@ test('a press on the All page that Herdr stopped just after it went out never re
   await pass(panel, START_BY_MS)
 
   expect(queue.outs).toHaveLength(0)
-  expect(JSON.stringify(panel.panel.blocks)).not.toContain(NOT_SENT)
+  expect(JSON.stringify(panel.panel.blocks)).not.toContain(NEVER_STARTED)
 })
 
 test('a press whose session left the list before its task started reads "Not sent"', () => {
