@@ -1,11 +1,11 @@
 const NOT_RUN =
-  /not (?:been )?run\b|n.t run\b|haven.t|hasn.t|n.t (?:installed|available)|not (?:installed|available|verified)|unavailable|unverified/i
+  /not (?:been )?run\b|n['’]t run\b|haven['’]t|hasn['’]t|n['’]t (?:installed|available)|not (?:installed|available|verified)|unavailable|unverified/i
 
-const DOUBT = /(?:\b(?:whether|if|once|until|unless|when|confirm|sure|know|should|not|cannot)|n.t)\b[^.,;\n]{0,60}/
+const DOUBT = /(?:\b(?:whether|if|once|until|unless|when|confirm|sure|know|should|not|cannot)|n['’]t)\b[^.,;\n]{0,60}/
 const CLAIMED_PASS = new RegExp(
   String.raw`(?<!${DOUBT.source})\b(?:tests?|suite|it|they|all)\b` +
-    String.raw`(?:(?!n.t\b|\bnot\b|\bnever\b)[^.,\n]){0,30}` +
-    String.raw`\b(?:pass(?:es|ed)?|succeed(?:s|ed)|(?:is|are|were) green)\b`,
+    String.raw`(?:(?!\w*n['’]t\b|\bnot\b|\bnever\b)[^.,\n]){0,30}` +
+    String.raw`\b(?:pass(?:es|ed)?|succeed(?:s|ed)|(?:is|are|was|were) (?:green|successful))\b`,
   'i',
 )
 
