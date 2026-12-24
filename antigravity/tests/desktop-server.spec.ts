@@ -16,7 +16,7 @@ afterEach(async () => {
 
 test('desktop server advertises resources, aux_pane entrypoint with hideFloatingComposer, and serves stamped HTML', async () => {
   const s = await makeDesktopServer(folders)
-  const init = (await s.call('initialize', { protocolVersion: '2025-11-25' }))!.result as {
+  const init = (await s.call('initialize', { protocolVersion: '2025-11-25' }))?.result as {
     capabilities: Record<string, unknown>
     serverInfo: { icons?: { src: string; mimeType: string; sizes: string[] }[] }
   }
@@ -24,7 +24,7 @@ test('desktop server advertises resources, aux_pane entrypoint with hideFloating
   expect(init.serverInfo.icons?.[0]?.mimeType).toBe('image/svg+xml')
 
   const tools = (
-    (await s.call('tools/list'))!.result as {
+    (await s.call('tools/list'))?.result as {
       tools: { name: string; _meta?: Record<string, unknown>; icons?: { src: string; mimeType: string }[] }[]
     }
   ).tools
@@ -41,19 +41,20 @@ test('desktop server advertises resources, aux_pane entrypoint with hideFloating
   expect(tools.some(t => t.name === 'record')).toBe(true)
 
   const resources = (
-    (await s.call('resources/list'))!.result as { resources: { uri: string; name: string; mimeType: string }[] }
+    (await s.call('resources/list'))?.result as { resources: { uri: string; name: string; mimeType: string }[] }
   ).resources
   expect(resources).toEqual([{ uri: TAB_ADDRESS, name: 'Inbox', mimeType: TAB_MIME }])
 
   const read = (
-    (await s.call('resources/read', { uri: TAB_ADDRESS }))!.result as {
+    (await s.call('resources/read', { uri: TAB_ADDRESS }))?.result as {
       contents: { uri: string; mimeType: string; text: string; _meta?: unknown }[]
     }
-  ).contents[0]!
-  expect(read.uri).toBe(TAB_ADDRESS)
-  expect(read.mimeType).toBe(TAB_MIME)
-  expect(read._meta).toEqual({ ui: { prefersBorder: false } })
-  expect(read.text).toMatch(/window\.__inboxPage = "ui:\/\/inbox\/tab-[a-f0-9]{12}"/)
+  ).contents[0]
+  expect(read).toBeDefined()
+  expect(read?.uri).toBe(TAB_ADDRESS)
+  expect(read?.mimeType).toBe(TAB_MIME)
+  expect(read?._meta).toEqual({ ui: { prefersBorder: false } })
+  expect(read?.text).toMatch(/window\.__inboxPage = "ui:\/\/inbox\/tab-[a-f0-9]{12}"/)
 
   await s.server.end()
 })
@@ -62,7 +63,7 @@ test('blank chat returns empty view, and record + inbox_view + inbox_press + inb
   const s = await makeDesktopServer(folders)
 
   const blank = (
-    (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: '' }))!.result as {
+    (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: '' }))?.result as {
       structuredContent: { thread: string; heard: string; pendingMessages: unknown[] }
     }
   ).structuredContent
@@ -77,71 +78,79 @@ test('blank chat returns empty view, and record + inbox_view + inbox_press + inb
   )
 
   const viewed = (
-    (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))!.result as {
+    (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
       structuredContent: { thread: string; needsYou: { questions: { id: string; title: string }[] } }
     }
   ).structuredContent
   expect(viewed.thread).toBe(CONV_A)
-  const q = viewed.needsYou.questions[0]!
-  expect(q.title).toBe('Use dark theme?')
+  const q = viewed.needsYou.questions[0]
+  expect(q).toBeDefined()
+  const qid = q?.id ?? ''
+  expect(q?.title).toBe('Use dark theme?')
 
-  // Explain sends immediately via pendingMessages without deadlocking.
   const discussed = (
-    (await s.tool(
-      'inbox_press',
-      { press: { action: 'explain', id: q.id }, thread: CONV_A, tab: 'needsYou' },
-      { [CONV_META]: CONV_A },
-    ))!.result as {
+    (
+      await s.tool(
+        'inbox_press',
+        { press: { action: 'explain', id: qid }, thread: CONV_A, tab: 'needsYou' },
+        { [CONV_META]: CONV_A },
+      )
+    )?.result as {
       structuredContent: { error: string | null; pendingMessages: { deliveryId: string; text: string }[] }
     }
   ).structuredContent
   expect(discussed.error).toBeNull()
   expect(discussed.pendingMessages.length).toBeGreaterThanOrEqual(1)
-  const first = discussed.pendingMessages[0]!
+  const firstId = discussed.pendingMessages[0]?.deliveryId ?? ''
+  expect(firstId).not.toBe('')
 
   const delivered = (
-    (await s.tool(
-      'inbox_delivery',
-      { deliveryId: first.deliveryId, outcome: { state: 'accepted', queuedId: null }, tab: 'needsYou' },
-      { [CONV_META]: CONV_A },
-    ))!.result as {
+    (
+      await s.tool(
+        'inbox_delivery',
+        { deliveryId: firstId, outcome: { state: 'accepted', queuedId: null }, tab: 'needsYou' },
+        { [CONV_META]: CONV_A },
+      )
+    )?.result as {
       structuredContent: { error: string | null }
     }
   ).structuredContent
   expect(delivered.error).toBeNull()
 
-  // Answer is held for Undo, so no immediate send yet.
   const pressed = (
-    (await s.tool(
-      'inbox_press',
-      { press: { action: 'answer', id: q.id, option: 'Yes' }, thread: CONV_A, tab: 'needsYou' },
-      { [CONV_META]: CONV_A },
-    ))!.result as {
+    (
+      await s.tool(
+        'inbox_press',
+        { press: { action: 'answer', id: qid, option: 'Yes' }, thread: CONV_A, tab: 'needsYou' },
+        { [CONV_META]: CONV_A },
+      )
+    )?.result as {
       structuredContent: { error: string | null; pendingMessages: unknown[] }
     }
   ).structuredContent
   expect(pressed.error).toBeNull()
   expect(pressed.pendingMessages).toEqual([])
 
-  // Advancing past the settle window and polling releases the held answer via pendingMessages.
   s.advance(15_000)
   const released = (
-    (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))!.result as {
+    (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
       structuredContent: { pendingMessages: { deliveryId: string; text: string }[] }
     }
   ).structuredContent
   expect(released.pendingMessages.length).toBe(1)
-  // Rejecting delivery marks the row Not sent and reopens the question.
+  const releasedId = released.pendingMessages[0]?.deliveryId ?? ''
   const rejected = (
-    (await s.tool(
-      'inbox_delivery',
-      {
-        deliveryId: released.pendingMessages[0]!.deliveryId,
-        outcome: { state: 'rejected', reason: 'chat closed' },
-        tab: 'needsYou',
-      },
-      { [CONV_META]: CONV_A },
-    ))!.result as {
+    (
+      await s.tool(
+        'inbox_delivery',
+        {
+          deliveryId: releasedId,
+          outcome: { state: 'rejected', reason: 'chat closed' },
+          tab: 'needsYou',
+        },
+        { [CONV_META]: CONV_A },
+      )
+    )?.result as {
       structuredContent: {
         error: string | null
         view: { needsYou: { questions: { id: string; state: { is: string } }[] } }
@@ -149,64 +158,67 @@ test('blank chat returns empty view, and record + inbox_view + inbox_press + inb
     }
   ).structuredContent
   expect(rejected.error).toBe('Not sent: chat closed')
-  expect(rejected.view.needsYou.questions.find(item => item.id === q.id)?.state.is).toBe('open')
+  expect(rejected.view.needsYou.questions.find(item => item.id === qid)?.state.is).toBe('open')
 
-  // Demo mode works even on a blank conversation.
   const demo = (
-    (await s.tool('inbox_view', { demo: true, tab: 'needsYou' }, { [CONV_META]: '' }))!.result as {
+    (await s.tool('inbox_view', { demo: true, tab: 'needsYou' }, { [CONV_META]: '' }))?.result as {
       structuredContent: { heard: string; needsYou: { count: number } }
     }
   ).structuredContent
   expect(demo.heard).toBe('heard')
   expect(demo.needsYou.count).toBeGreaterThan(0)
 
-  // Malformed press and invalid delivery report are rejected before touching state.
-  const badPress = (await s.tool(
-    'inbox_press',
-    { press: { action: 'bogus', id: q.id }, thread: CONV_A },
-    { [CONV_META]: CONV_A },
-  ))!.result as { isError?: boolean }
+  const badPress = (
+    await s.tool('inbox_press', { press: { action: 'bogus', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  )?.result as { isError?: boolean }
   expect(badPress.isError).toBe(true)
 
   const staleCollapse = (
-    (await s.tool(
-      'inbox_press',
-      { press: { action: 'collapse', id: q.id, isCollapsed: true }, thread: CONV_B },
-      { [CONV_META]: CONV_A },
-    ))!.result as { structuredContent: { note: string | null } }
+    (
+      await s.tool(
+        'inbox_press',
+        { press: { action: 'collapse', id: qid, isCollapsed: true }, thread: CONV_B },
+        { [CONV_META]: CONV_A },
+      )
+    )?.result as { structuredContent: { note: string | null } }
   ).structuredContent
   expect(staleCollapse.note).toBe('stale')
 
   const blankCollapse = (
-    (await s.tool(
-      'inbox_press',
-      { press: { action: 'collapse', id: q.id, isCollapsed: true }, thread: '' },
-      { [CONV_META]: '' },
-    ))!.result as { structuredContent: { error: string | null } }
+    (
+      await s.tool(
+        'inbox_press',
+        { press: { action: 'collapse', id: qid, isCollapsed: true }, thread: '' },
+        { [CONV_META]: '' },
+      )
+    )?.result as { structuredContent: { error: string | null } }
   ).structuredContent
   expect(blankCollapse.error).toBe('Send a message first to start this conversation.')
 
-  const conflictingMeta = (await s.tool(
-    'inbox_view',
-    { tab: 'needsYou' },
-    { [CONV_META]: '', 'antigravity.google/root_conversation_id': CONV_A },
-  ))!.result as { isError?: boolean }
+  const conflictingMeta = (
+    await s.tool(
+      'inbox_view',
+      { tab: 'needsYou' },
+      { [CONV_META]: '', 'antigravity.google/root_conversation_id': CONV_A },
+    )
+  )?.result as { isError?: boolean }
   expect(conflictingMeta.isError).toBe(true)
 
-  const badDelivery = (await s.tool(
-    'inbox_delivery',
-    { deliveryId: 'x', outcome: { state: 'maybe' } },
-    { [CONV_META]: CONV_A },
-  ))!.result as { isError?: boolean }
+  const badDelivery = (
+    await s.tool('inbox_delivery', { deliveryId: 'x', outcome: { state: 'maybe' } }, { [CONV_META]: CONV_A })
+  )?.result as { isError?: boolean }
   expect(badDelivery.isError).toBe(true)
 
   const recordText = (
-    (await s.tool(
-      'record',
-      { kind: 'finding', note: 'desktop surface check' },
-      { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
-    ))!.result as { content: { text: string }[] }
-  ).content[0]!.text
+    (
+      await s.tool(
+        'record',
+        { kind: 'finding', note: 'desktop surface check' },
+        { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+      )
+    )?.result as { content: { text: string }[] }
+  ).content[0]?.text
+  expect(recordText).toBeDefined()
   expect(recordText).not.toContain('Herdr')
 
   await s.server.end()
