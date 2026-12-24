@@ -199,6 +199,7 @@ export function drainPendingMessages(
         isTimedOut = /^The inbox did not answer in \d+ s$/.test(msgText)
         outcome = { state: isTimedOut ? 'unconfirmed' : 'rejected', reason: msgText }
       }
+      if (tabState.isDisposed || generation !== tabState.viewGeneration || tabState.thread !== expectedThread) return
       pendingReports.set(msg.deliveryId, outcome)
       void reportOutcome(msg.deliveryId, outcome, generation, expectedThread, onReply)
     }

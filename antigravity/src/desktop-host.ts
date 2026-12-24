@@ -161,7 +161,8 @@ export function createDesktopHandlers({
   function wakeInBackground(id: string): Promise<void> {
     const existing = waking.get(id)
     if (existing) return existing
-    const started = wake(id)
+    const started = recoverOnce(id)
+      .then(() => wake(id))
       .catch(() => undefined)
       .finally(() => {
         if (waking.get(id) === started) waking.delete(id)
