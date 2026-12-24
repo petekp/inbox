@@ -4,8 +4,8 @@ import { savesLastAction } from '../../core/view/pressed'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
-import { SETTLED_MS, type Holds } from '../../core/view/timing'
-import { PRESS_LIFETIME_MS, type Precondition } from '../../core/domain/preconditions'
+import { SETTLED_MS } from '../../core/view/timing'
+import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
@@ -33,36 +33,8 @@ import { isShownAtPress } from '../../core/view/shown-press'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { notTakingPressesReason } from '../../core/view/press-reading'
-import type { ReadSession } from '../../core/remote/herdr-read'
+import type { NoTarget, PressTarget } from './press-target'
 import { CommandCopies } from './draw-press-reading'
-
-/** Where a press goes: its session, the terminal that session's file names, and what the press file carries. */
-export type PressTarget = {
-  appHome: string
-  sessionId: string
-  terminal: string
-  view: SessionView
-  holds: Holds
-  projectFolder: string | null
-  /** The machine the session's host runs on, null for this computer. */
-  machine: string | null
-  /** What the host checks before it applies the press, from the view the look drew. */
-  when: Precondition[]
-  agent: string
-  /** Whether the host had stopped reading its press folder when it last published. */
-  isNotTakingPresses: boolean
-}
-
-/** Why a press has no session to go to, in the words its row reads after "Not sent:". */
-export type NoTarget = { refusal: string }
-
-/** The parts of a press target the session's last publish gives. */
-export const readTarget = (read: Extract<ReadSession, { is: 'read' }>) => ({
-  terminal: read.envelope.terminal,
-  projectFolder: read.projectFolder,
-  agent: read.envelope.agent,
-  isNotTakingPresses: read.isNotTakingPresses,
-})
 
 /** Runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
 type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
@@ -87,6 +59,18 @@ export type SendOptions = {
   onTaken?: () => void
 }
 
+/** A press that may not have started: whether its `send` finished, and the last press taken on its row before it. */
+type LatePress = {
+  sender: PressSender
+  uiPressId: number
+  rowId: string
+  isTaken: boolean
+  newestBefore: string | undefined
+}
+
+/** How a press ended that had `START_BY_MS` to start. `made-again` had a later press on its row, which shows its own end. */
+export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
+
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
@@ -108,6 +92,8 @@ export class PressQueue {
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
+  /** The last press taken on each row, as `endKey` names it. */
+  private readonly newest = new Map<string, string>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
   private settlingNow: { since: number } | null = null
@@ -191,6 +177,7 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
+    this.newest.set(rowId, endKey(sender, uiPressId))
     o.onTaken?.()
     this.setLine(rowId, null)
 
@@ -247,16 +234,25 @@ export class PressQueue {
     await this.io.wake(target.terminal, out.pressId)
   }
 
+  /** Names the last press taken on row `rowId`. */
+  newestOn(rowId: string): string | undefined {
+    return this.newest.get(rowId)
+  }
+
   /**
-   * Ends the press `uiPressId` of `sender` as not sent when nothing of it ran, and gives whether it did. A task that
-   * starts later does nothing. `untakenRow` is the press's row when its `send` never finished, else null.
+   * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. A press the person made
+   * again leaves the row to the later one.
    */
-  endUnstarted(sender: PressSender, uiPressId: number, untakenRow: string | null): boolean {
+  endUnstarted({ sender, uiPressId, rowId, isTaken, newestBefore }: LatePress): UnstartedEnd {
     const out = this.outOf(sender, uiPressId)
-    if (out !== undefined) return !out.isStarted && this.end(out, notSentLine(NEVER_STARTED))
-    if (untakenRow === null) return false
-    this.endUntaken(sender, uiPressId, untakenRow, NEVER_STARTED)
-    return true
+    if (out ? out.isStarted : isTaken) return 'went-out'
+    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestOn(rowId))
+    const { lines } = this
+    if (out) this.end(out, notSentLine(NEVER_STARTED))
+    else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED)
+    if (!isMadeAgain) return 'not-sent'
+    this.lines = lines
+    return 'made-again'
   }
 
   private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string): void {

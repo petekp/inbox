@@ -8,6 +8,7 @@ import type { ScopedActionTarget } from './draw-scoped'
 import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
 import { NEVER_STARTED, notAppliedText, notSentLine } from './out'
+import type { UnstartedEnd } from './press-queue'
 import { PressStart } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
@@ -208,9 +209,9 @@ export class ScopedList {
   ): boolean {
     const { sessionKey, rowId, uiPressId } = press
     const queue = this.host.provider.entryOf(sessionKey)?.queue
-    const checked = (later: ScopeContext, isNotSent: boolean) => {
-      if (!isNotSent) return this.sentReplies.stopWaiting(uiPressId)
-      queue?.forget('scoped', uiPressId)
+    const checked = (later: ScopeContext, end: UnstartedEnd) => {
+      if (end !== 'went-out') queue?.forget('scoped', uiPressId)
+      if (end !== 'not-sent') return this.sentReplies.stopWaiting(uiPressId)
       refusedLater(notSentLine(NEVER_STARTED).text)
       later.notify()
     }

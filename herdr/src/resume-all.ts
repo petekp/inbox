@@ -12,6 +12,7 @@ import { rowPreconditions } from './draw-scoped-buttons'
 import type { HerdrProvider } from './herdr-provider'
 import { NEVER_STARTED, isButtonOut, notAppliedText, notSentLine } from './out'
 import type { RowLine } from './out'
+import type { UnstartedEnd } from './press-queue'
 import { PressStart } from './press-start'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
@@ -127,12 +128,10 @@ export class ResumeAll {
     const starts = keys.map(key => {
       const uiPressId = nextPressId()
       const queue = provider.entryOf(key)?.queue
-      const checked = (later: C, isNotSent: boolean) => {
+      const checked = (later: C, end: UnstartedEnd) => {
         this.sending.delete(key)
-        if (isNotSent) {
-          queue?.forget('scoped', uiPressId)
-          errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text)
-        }
+        if (end !== 'went-out') queue?.forget('scoped', uiPressId)
+        if (end === 'not-sent') errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text)
         later.notify()
       }
       const press = { queue, sender: 'scoped', uiPressId, rowId: RESUME.id } as const

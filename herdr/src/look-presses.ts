@@ -67,7 +67,9 @@ export function sendPress(
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
   }
-  const start = new PressStart({ queue, sender: 'session', uiPressId: c.pressId, rowId }, cx, tellEnd)
+  const start = new PressStart({ queue, sender: 'session', uiPressId: c.pressId, rowId }, cx, (later, end) =>
+    tellEnd(later, end !== 'went-out'),
+  )
   const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view)
   const shown = from?.view ?? pane.viewDrawn(page)
   const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)

@@ -7,7 +7,7 @@ import type { PressQueue, Sent } from '../src/press-queue'
 import { PressStart } from '../src/press-start'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
-import { allOf, hostTasks, writtenFiles } from './gpui-stand-in'
+import { allOf, hostTasks, typeIn, writtenFiles } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
 import { PAGES, buttonIn, nodeIn, openOn, pressesSent, sessionOf, withItem, type Panel } from './stopped-draws'
 
@@ -34,6 +34,28 @@ const queueOf = (panel: Panel): PressQueue => {
 }
 const textsOf = (panel: Panel, row = ROW) =>
   allOf(nodeIn(panel.paint(), n => n.id === `row ${row}`, row)).flatMap(n => (n.text === undefined ? [] : [n.text]))
+
+const fieldOn = (panel: Panel) => {
+  const { input } = panel.panel
+  if (input === null) throw new Error('no reply field is open')
+  return input.state as unknown as { submit(): void }
+}
+const openReply = async (panel: Panel, row: string) => {
+  panel.click(buttonIn(panel.paint(), row, 'Reply'))
+  await pass(panel, SETTLED_MS)
+  typeIn(fieldOn(panel), 'Ship it')
+}
+const runStopped = async (panel: Panel, press: () => void) => {
+  try {
+    press()
+    await panel.settle()
+  } catch (e) {
+    expect(String(e)).toContain('interrupted')
+  }
+  steps.stopAt = Infinity
+  steps.isCounting = () => true
+  hostCall.isRunning = false
+}
 
 const rowAt = (panel: Panel): string => {
   panel.paint()
@@ -119,6 +141,47 @@ for (const { page, by, key, label } of PRESSES)
     })
   }
 
+for (const { page, by, label } of [
+  { page: PAGES[1], by: 'key', label: 'Dismiss' },
+  { page: PAGES[1], by: 'click', label: 'Flick' },
+  { page: PAGES[1], by: 'key', label: 'Reply' },
+  { page: PAGES[2], by: 'click', label: 'Dismiss' },
+  { page: PAGES[2], by: 'key', label: 'Flick' },
+  { page: PAGES[2], by: 'click', label: 'Reply' },
+]) {
+  if (!page) throw new Error('no such page')
+  test(`${label} by ${by} on ${page.name}, pressed again 2 seconds after Herdr stopped it, never reads "Not sent"`, async () => {
+    const panel = await openOn(page.on)
+    const row = page.idOf(ROW)
+    if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
+    await pass(panel, SETTLED_MS)
+    if (label === 'Reply') await openReply(panel, row)
+    const press = () => {
+      const root = panel.paint()
+      return runStopped(panel, () => {
+        if (label === 'Reply' && by === 'key') fieldOn(panel).submit()
+        else if (by === 'key') panel.press(label === 'Flick' ? 'b' : 'x', root)
+        else panel.click(buttonIn(root, row, label === 'Reply' ? 'Send' : label))
+      })
+    }
+    wrapSend(queueOf(panel), send => (stopNow(), send()))
+    await press()
+    expect(pressesSent()).toEqual([])
+    await pass(panel, 2_000)
+    if (label === 'Reply' && panel.panel.input === null) {
+      panel.click(buttonIn(panel.paint(), row, 'Reply'))
+      await pass(panel, 0)
+    }
+    await press()
+    expect(pressesSent()).toHaveLength(1)
+    await pass(panel, START_BY_MS)
+
+    expect(JSON.stringify(panel.panel.blocks)).not.toContain(NOT_SENT)
+    expect(JSON.stringify(queueOf(panel).lines)).not.toContain(NOT_SENT)
+    expect(pressesSent()).toHaveLength(1)
+  })
+}
+
 test('a press on the All page that Herdr stopped just after it went out never reads "Not sent" once applied', async () => {
   const panel = await openOn('all')
   const queue = queueOf(panel)
@@ -149,12 +212,12 @@ test('a press on the All page that Herdr stopped just after it went out never re
 test('a press whose session left the list before its task started reads "Not sent"', () => {
   let check = () => {}
   const timer = { after: (_ms: number, fn: (cx: null) => void) => void (check = () => fn(null)) }
-  const ended: boolean[] = []
+  const ended: string[] = []
   const press = { queue: undefined, sender: 'scoped' as const, uiPressId: 1, rowId: ROW }
-  const start = new PressStart<null>(press, { timer }, (_cx, isNotSent) => ended.push(isNotSent))
+  const start = new PressStart<null>(press, { timer }, (_cx, end) => ended.push(end))
   check()
 
-  expect(ended).toEqual([true])
+  expect(ended).toEqual(['not-sent'])
   expect(start.isOver).toBe(true)
 })
 
