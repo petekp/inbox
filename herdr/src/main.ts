@@ -33,7 +33,7 @@ import type { Followed, PageFollowed } from './follow'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
-import { openField, type OpenField } from './paint-field'
+import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
@@ -43,6 +43,7 @@ import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
 import { paintEnvOf, workOutPage, type DrawnKeys, type DrawnOn } from './paint-scope'
+import type { TypedKey } from './paint-screen'
 import { PaneSteps, type PageWork } from './paint-steps'
 import { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
@@ -83,6 +84,8 @@ export default class Inbox extends View implements PagePane {
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
   private readonly lastSession = new LastSession()
+  /** The row the person pressed Reply on, until its field is made. */
+  private replyDue: string | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   notice = new RefusalNotice()
@@ -191,6 +194,7 @@ export default class Inbox extends View implements PagePane {
     move(next)
     this.isPageChosen = true
     this.isTypedOn = false
+    this.replyDue = null
     this.isMoved = false
     this.movedAt = Date.now()
     this.steps.moved(true)
@@ -209,13 +213,13 @@ export default class Inbox extends View implements PagePane {
     const isLatest = this.coming === null
     const isPageChosen = isLatest && this.isPageChosen
     pages.turned(left)
-    this.checkField(cx)
+    this.checkField()
     const at = focusedTerminal()
     const isInTerminal = at !== null && at !== this.input?.terminal
     if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner) this.releaseField()
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown
     const hasPaneKeys = this.focus?.is_focused() === true
-    const hadKeys = this.hasFieldKeys || (hasPaneKeys && this.isTypedOn)
+    const hadKeys = this.input?.hasKeys === true || (hasPaneKeys && this.isTypedOn)
     const isCutOff = isPageChosen && this.isTypedOn && hadKeys && pages.typing === null
     if (isLatest) this.isTypedOn = false
     this.isFieldLost ||= isCutOff
@@ -237,22 +241,13 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Closes the field a finished draw has no place for, so it takes no keys unseen. Help covers a field and keeps it. */
-  private checkField(cx: LookContext): void {
+  private checkField(): void {
     const { pages, input } = this
     const { typing } = pages
     const isLost =
       typing !== null && typing === this.drawn.typing && !pages.isHelpShown && !hasField(this.blocks, typing)
     if (isLost) pages.closeField()
-    if (input === null) return
-    input.isShown = !pages.isHelpShown && !this.isFieldStale()
-    if (!input.isShown || !input.isKeysDue) return
-    // GPUI cannot move focus during render.
-    cx.timer.after(0, () => {
-      if (this.input !== input || !input.isKeysDue) return
-      input.hasKeys = this.hasFieldKeys
-      input.isKeysDue = false
-      if (input.hasKeys) input.state.focus()
-    })
+    if (input !== null) input.isShown = !pages.isHelpShown && !this.isFieldStale()
   }
 
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
@@ -317,8 +312,9 @@ export default class Inbox extends View implements PagePane {
    * `isByPerson` says the person closed the field, rather than its row or its session's file going. `takesKeys` says
    * whether the look takes the keys of a field that closes. Help covers a field, which then takes none.
    */
-  syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.hasFieldKeys): void {
+  syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
     const { page, list, typing, isHelpShown } = this.pages
+    if (typing === null) this.replyDue = null
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
     this.releaseField()
@@ -328,24 +324,26 @@ export default class Inbox extends View implements PagePane {
       return void this.focus?.focus()
     }
     // Herdr drops what a field's letters run once the view whose event opened it goes, as a row can.
-    if (this.steps.isInRow) return this.steps.hand(() => this.syncInput(isMove, isByPerson, takesKeys))
+    if (this.steps.isInRow) {
+      this.focus?.focus()
+      if (isMove) this.replyDue = typing
+      return this.steps.hand(cx => {
+        this.syncInput(isMove, isByPerson, takesKeys)
+        cx.notify()
+      })
+    }
     const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true)
     const onEdit = () => void (this.isTypedOn = true)
     const hint = this.drawn.hints[typing]
     const { steps } = this
     this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
-    if (hasKeys) this.focus?.focus()
+    this.replyDue = null
+    if (hasKeys) this.input.state.focus()
   }
 
   /** The page or list on screen, which owns its field. */
   private get fieldOwner(): SessionPage | ScopedList {
     return this.pages.list ?? this.page
-  }
-
-  /** Whether the person's keys go to the field, or to the pane until a draw shows the field. */
-  private get hasFieldKeys(): boolean {
-    const { input } = this
-    return input?.isKeysDue ? this.focus?.is_focused() === true : input?.hasKeys === true
   }
 
   /** Whether the field is not this page's. */
@@ -459,8 +457,9 @@ export default class Inbox extends View implements PagePane {
    * and the enter that sent a reply does nothing more. Once a draw leaves out the field the person types in, keys do
    * nothing until they press escape or click.
    */
-  onKey(drawn: DrawnKeys, key: string, cx: PaneContext): void {
+  onKey(drawn: DrawnKeys, pressed: TypedKey, cx: PaneContext): void {
     const { page, list } = drawn
+    const { keystroke: key } = pressed
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
     if (isFieldClosing) return cx.stop_propagation()
     if (this.isFieldLost) {
@@ -471,6 +470,8 @@ export default class Inbox extends View implements PagePane {
       return cx.notify()
     }
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
+    const isReplyDue = typing !== null && typing === this.replyDue
+    if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx)) return cx.stop_propagation()
     if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
   }
 

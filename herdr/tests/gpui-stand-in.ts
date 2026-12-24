@@ -113,6 +113,7 @@ class StandInField {
   set_value(text: string) {
     this.text = text
   }
+  set_selected_range(_range: { start: number; end: number }) {}
   set_auto_grow(_least: number, _most: number) {}
   submit(keys: { shift?: boolean } = {}) {
     this.handlers.get('submit')?.(keys, standInContext())
@@ -518,7 +519,7 @@ export async function openPanel(built?: InboxClass) {
   const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
-      ?.keyDown?.({ keystroke: key }, cx)
+      ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)
   }
 
   const sizeReports = new SizeReports()

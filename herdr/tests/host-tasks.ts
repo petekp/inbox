@@ -25,6 +25,7 @@ type Due = { at: number; ms: number; fire: () => void; isCancelled: boolean }
 export class HostTasks {
   outstanding = 0
   now = 0
+  roundsPerDraw = Infinity
   private due: Due[] = []
   private waiting: Due[] = []
 
@@ -62,7 +63,7 @@ export class HostTasks {
   }
 
   runNext(): void {
-    for (;;) {
+    for (let round = 0; round < this.roundsPerDraw; round += 1) {
       const next = this.due.filter(d => !d.isCancelled && d.ms === 0)
       this.due = this.due.filter(d => !d.isCancelled && d.ms !== 0)
       if (next.length === 0) return

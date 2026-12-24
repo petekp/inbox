@@ -8,6 +8,7 @@ import { buttonEvents } from './controller'
 import { isEnterEdit } from './enter-edit'
 import type { FieldOpening } from './field-wait'
 import type { PaneContext } from './paint-context'
+import type { TypedKey } from './paint-screen'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
@@ -25,18 +26,34 @@ export type OpenField = {
   hasKeys: boolean
   /** Whether a finished draw showed it. Until then it takes letters but sends nothing, as while its row is behind. */
   isShown: boolean
-  /** Whether the pane holds the keys for it until a finished draw shows it. Herdr drops focus on a field not drawn yet. */
-  isKeysDue: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
   /** Ends what its letters do, and gives its text field, which the rows on screen may still show. */
   close: () => TextareaState
 }
 
-type FieldOf = {
-  rowId: string
-  page: SessionPage
-  list: ScopedList | null
+/** The row a reply is typed on, on the page or list it is on. */
+type Drafted = { rowId: string; page: SessionPage; list: ScopedList | null }
+
+const draftOf = ({ rowId, page, list }: Drafted): string =>
+  list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? '')
+
+const editDraft = ({ rowId, page, list }: Drafted, text: string, cx: PaneContext): void => {
+  if (list) list.editDraft(rowId, text, cx)
+  else page.apply([{ type: 'edit-draft', id: rowId, text }], cx)
+}
+
+/** Puts a key typed before the row's field is made into its draft, which the field opens with. Gives whether it did. */
+export function typeAhead(of: Drafted, { keystroke, key_char }: TypedKey, cx: PaneContext): boolean {
+  const draft = draftOf(of)
+  const isBackspace = keystroke === 'backspace'
+  const isLetter = key_char !== undefined && key_char >= ' '
+  if (isBackspace) editDraft(of, [...draft].slice(0, -1).join(''), cx)
+  else if (isLetter) editDraft(of, draft + key_char, cx)
+  return isBackspace || isLetter
+}
+
+type FieldOf = Drafted & {
   hint: string | undefined
   onEdit: () => void
   steps: PaneSteps
@@ -44,14 +61,14 @@ type FieldOf = {
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { rowId, page, list, hint, onEdit, steps }: FieldOf,
+  { hint, onEdit, steps, ...of }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
-  const state = TextareaState.new({
-    placeholder: (list ? list.typingHint : hint) ?? '',
-    value: list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? ''),
-  })
+  const { rowId, page, list } = of
+  const draft = draftOf(of)
+  const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? '', value: draft })
+  state.set_selected_range({ start: draft.length, end: draft.length })
   state.set_auto_grow(1, REPLY_FIELD_LINES)
   const terminal = focusedTerminal()
   let isClosed = false
@@ -59,20 +76,8 @@ export function openField(
     isClosed = true
     return state
   }
-  const field: OpenField = {
-    rowId,
-    owner: list ?? page,
-    state,
-    hasKeys,
-    isShown: false,
-    isKeysDue: hasKeys,
-    terminal,
-    close,
-  }
-  const edited = (value: string, cx: PaneContext) => {
-    if (list) list.editDraft(rowId, value, cx)
-    else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
-  }
+  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
+  const edited = (value: string, cx: PaneContext) => editDraft(of, value, cx)
   let text = state.value()
   let before = text
   state.on('change', (_e, cx) => {

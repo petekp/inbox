@@ -1,11 +1,10 @@
 import type { Context, FocusHandle } from 'gpui-kit'
-import type { TextareaState } from 'gpui-base'
 import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import type { SessionView } from '../../core/view/session-view'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { Block, Button } from './blocks'
-import { NO_DRAW, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
+import { NO_DRAW, drawOf, fieldHints, hasField, isAnswerDraw, titleClickEvents } from './controller'
 import { helpBlocks } from './draw-help'
 import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
@@ -21,10 +20,11 @@ import { moveRows } from './motion'
 import { ownTabCells, withGroupTab } from './page-tabs'
 import { barEl, otherTerminalEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
-import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
+import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop, type TypedKey } from './paint-screen'
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
+import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -50,7 +50,7 @@ type InboxRenderHost = {
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  input: { rowId: string; state: TextareaState; hasKeys: boolean; isKeysDue: boolean } | null
+  input: Pick<OpenField, 'rowId' | 'owner' | 'state'> | null
   readonly drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
@@ -66,7 +66,7 @@ type InboxRenderHost = {
   focusTerminal(terminal?: string): void
   /** Presses `button` on the page and list it was drawn on. */
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
-  onKey(drawn: DrawnKeys, key: string, cx: PaneContext): void
+  onKey(drawn: DrawnKeys, key: TypedKey, cx: PaneContext): void
 }
 
 /**
@@ -177,7 +177,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   type Run = (cx: Context, run: (cx: PaneContext) => void) => void
   const takeKeys = (keysCx: PaneContext) => {
     const field = isHelpShown ? null : host.input
-    if (field && !field.isKeysDue) field.state.focus()
+    if (field) field.state.focus()
     else host.takeKeys(keysCx)
   }
   const eventsBy = (by: Run): Pick<Paint, 'takeKeys' | 'press' | 'collapse' | 'select' | 'pick' | 'open'> => ({
@@ -393,6 +393,11 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES))
     )
   }
+  const heldField = () => {
+    const { input } = host
+    const isForPage = input !== null && !isHelpShown && input.owner === (list ?? page)
+    return isForPage && !hasField(moved.blocks, input.rowId) ? input.state : null
+  }
   /** The page with `rows`, as `nearRows` picked them. */
   const pageOf = (rows: PageRow[], nearRows: NearView): Page => ({
     rows,
@@ -420,6 +425,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         top: top(),
         listPlace,
         rows: rowViews,
+        heldField: heldField(),
         paint: topPaint(),
         own: inputCx,
         scrolling: eventCx => steps.scrollContextOf(eventCx),

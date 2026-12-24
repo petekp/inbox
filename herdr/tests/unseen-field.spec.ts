@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
@@ -39,6 +39,7 @@ import {
 } from './stopped-draws'
 
 const LETTERS = ['a', 'b', '1', '2', 'x']
+const SLOW_READ_MS = 60
 const LOST = 'Your reply field closed. Press esc to use the keys.'
 
 let clock = NOW
@@ -335,21 +336,105 @@ for (const isClosing of [false, true]) {
 
 for (const { name, on, idOf } of PAGES) {
   for (const by of ['a click', 't']) {
-    test(`a reply opened by ${by} on ${name} takes the keys once it shows, and no letter before that is a key`, async () => {
+    test(`a reply opened by ${by} on ${name} takes letters before its row shows it, and none of them is a key`, async () => {
       const { panel, onScreen } = await readyOn(on, idOf('d11'))
       panel.panel.focus?.focus()
+      hostTasks().roundsPerDraw = 1
+      const slow = spyOn(Date, 'now').mockImplementation(() => (clock += SLOW_READ_MS))
       if (by === 't') panel.press('t', onScreen.root)
       else panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
-      for (const letter of LETTERS) panel.press(letter, onScreen.root)
+      const before = panel.drawOnce()
+      slow.mockRestore()
+      hostTasks().roundsPerDraw = Infinity
+      later(0)
+      expect([showsField(before, idOf('d11')), keysHolder()]).toEqual([false, fieldOn(panel)])
+
+      typeIn(fieldOn(panel), 'abx')
+      for (const letter of LETTERS) panel.press(letter, before)
       panel.paint()
       await panel.settle()
       const { root } = drawn(panel)
 
       expect([showsField(root, idOf('d11')), keysHolder()]).toEqual([true, fieldOn(panel)])
+      expect(fieldOn(panel).value()).toBe('abx')
       expect(pressesSent()).toEqual([])
     })
   }
 }
+
+for (const { name, on, idOf } of PAGES) {
+  const beforeField = async (letters: string, clicks: 1 | 2 = 1) => {
+    const { panel, onScreen } = await readyOn(on, idOf('d11'))
+    hostTasks().roundsPerDraw = 0
+    for (let i = 0; i < clicks; i++) {
+      panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
+      for (const letter of letters) panel.press(letter === '<' ? 'backspace' : letter, onScreen.root)
+    }
+    expect(panel.panel.input).toBe(null)
+    hostTasks().roundsPerDraw = Infinity
+    return panel
+  }
+  const drawAll = async (panel: Panel) => {
+    panel.paint()
+    await panel.settle()
+    panel.paint()
+  }
+
+  test(`keys typed on ${name} right after a click on Reply, before the field is made, edit the reply`, async () => {
+    const panel = await beforeField('xbe<')
+    await drawAll(panel)
+    expect(fieldOn(panel).value()).toBe('xb')
+    expect(keysHolder()).toBe(fieldOn(panel))
+    expect(pressesSent()).toEqual([])
+  })
+
+  test(`letters typed on ${name} after each of two clicks on Reply, before the field is made, all go into it`, async () => {
+    const panel = await beforeField('xb', 2)
+    await drawAll(panel)
+    expect(fieldOn(panel).value()).toBe('xbxb')
+  })
+
+  test(`letters typed on ${name} before Herdr stopped the making of the field go into it, and so do those after`, async () => {
+    const panel = await beforeField('xb')
+    const making = spyOn(panel.panel, 'syncInput').mockImplementationOnce(() => {
+      throw new Error('interrupted')
+    })
+    panel.drawOnce()
+    hostTasks().roundsPerDraw = 1
+    hostTasks().runNext()
+    expect([making.mock.calls.length, panel.panel.input]).toEqual([1, null])
+    hostTasks().roundsPerDraw = Infinity
+    await drawAll(panel)
+    const field = fieldOn(panel)
+    typeIn(field, `${field.value()}j`)
+    await drawAll(panel)
+    expect(fieldOn(panel).value()).toBe('xbj')
+  })
+}
+
+test('keys pressed before the field of a reply that came back shows leave its text as it was', async () => {
+  const { panel, onScreen } = await readyOn('session', 'd11')
+  const { page } = panel.panel
+  page.ui = { ...page.ui, typing: 'd11', drafts: { d11: { text: 'Ship it', since: NOW } } }
+  for (const key of ['j', 'x', 'backspace', '?']) panel.press(key, onScreen.root)
+
+  expect(page.ui.drafts['d11']?.text).toBe('Ship it')
+  expect(pressesSent()).toEqual([])
+})
+
+test('letters typed after a click on Reply and before Back leave the keys of the All page working', async () => {
+  const { panel, onScreen } = await readyOn('session', 'd11')
+  hostTasks().roundsPerDraw = 0
+  panel.click(buttonIn(onScreen.root, 'd11', 'Reply'))
+  for (const letter of 'xb') panel.press(letter, onScreen.root)
+  panel.click(nodeIn(onScreen.root, n => n.id === 'back', 'Back'))
+  hostTasks().roundsPerDraw = Infinity
+  panel.paint()
+  await panel.settle()
+
+  expect(showsLine(panel.paint())).toBe(false)
+  expect(pressesSent()).toEqual([])
+})
 
 const GOALS = [
   { place: 'a running goal', session: demoSession(NOW, 'Claude'), label: 'Edit' },
