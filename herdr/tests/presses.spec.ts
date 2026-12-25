@@ -45,7 +45,7 @@ test('a press file the look writes reads as a press in the hosts’ format, with
   expect(sent.ok && 'result' in sent.file).toBe(false)
 })
 
-test('only the pressed button draws out, and its row reads Sending… or the look’s own result, in the error color or in the done color of its ✓', () => {
+test('only the pressed button draws out, and its row reads Sending… or the look’s own result, in the error color or with its ✓ in the tint of a done result', () => {
   const screen = demoScreen()
   const row = screen.view.needsYou.questions.find(r => r.state.is === 'open')!
   const blocks = tabBlocks(screen, uiOn('needsYou', { selected: row.id }))
@@ -62,7 +62,7 @@ test('only the pressed button draws out, and its row reads Sending… or the loo
   expect(ran.feedback).toMatchObject({ text: 'Could not open plan.md: no such file', tone: 'error' })
   const opened = { ...pendingResult(open, NOW), state: 'done' as const }
   const done = rowsOf(drawOuts(blocks, [outOn(row.id, { result: opened })], {})).find(b => b.id === row.id)!
-  expect(done.feedback).toMatchObject({ text: '✓ Opened plan.md', tone: 'done' })
+  expect(done.feedback).toMatchObject({ text: '✓ Opened plan.md', tone: 'muted', ran: opened })
 })
 
 test('a press keeps its status under an open row’s buttons until it ends, even once the look’s own open is done', () => {

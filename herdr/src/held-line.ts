@@ -21,6 +21,8 @@ import type { RowState } from '../../core/view/row-motion'
 type LineAbove = {
   text: string
   tone: Tone
+  source: Status['source']
+  ran?: Status['ran']
   kind: string | undefined
   aged?: Aged
   cameAt?: number
@@ -91,7 +93,9 @@ export const isStatusUnder = (r: RowBlock): boolean =>
 const lineOf = (f: Status, cameAt: number | undefined, isAgain: boolean, isSwapped = false): LineAbove => ({
   text: f.text,
   tone: f.tone,
+  source: f.source,
   kind: statusKindOf(f),
+  ...(f.ran ? { ran: f.ran } : {}),
   ...(f.aged ? { aged: f.aged } : {}),
   ...(cameAt === undefined ? {} : { cameAt }),
   ...(isAgain ? { isAgain: true as const } : {}),
@@ -136,6 +140,8 @@ export const isLineComeInClose = (state: RowState, wasCome: boolean, b: Block): 
 const heldLineOf = (d: { line: LineAbove; isHidden: boolean; leftAt: number | null }, now: number) => ({
   text: d.line.aged ? agedText(d.line.aged, now) : d.line.text,
   tone: d.line.tone,
+  source: d.line.source,
+  ...(d.line.ran ? { ran: d.line.ran } : {}),
   isHidden: d.isHidden,
   ...(d.leftAt === null ? {} : { leftAt: d.leftAt }),
 })

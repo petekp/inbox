@@ -67,10 +67,11 @@ export const CLOSED_MARKS: Record<ClosedState, string> = {
   lapsed: SUBJECT_MARKS.dropped.mark,
 }
 
-/** A PR row's mark: a review thread that waits on the person, one sent to the agent, a failing check and a cancelled one. */
+/** A PR row's mark: a review thread that waits on the person, one sent to the agent, one whose message waits for the agent, a failing check and a cancelled one. */
 export const PR_MARKS = {
   waiting: { text: WAITS_ON_YOU_MARK.mark, tone: 'needsYou' },
-  sent: { text: SUBJECT_MARKS.done.mark, tone: 'done' },
+  sent: { text: SUBJECT_MARKS.done.mark, tone: null },
+  queued: { text: SUBJECT_MARKS.queued.mark, tone: null },
   failing: { text: FINDING_GROUPS.issue.mark, tone: 'error' },
   cancelled: { text: '⊘', tone: null },
 } as const
@@ -90,10 +91,15 @@ export const MARK_LEGEND: readonly LegendEntry[] = [
     mark: RUNNING_MARK,
     tone: 'working',
     isRunning: true,
-    words: 'Working. It moves while the work runs or your message is on its way.',
+    words: 'Working. It moves while the work runs or your message is being sent.',
   },
   { mark: IDLE_MARK.mark, tone: IDLE_MARK.tone, isRunning: false, words: 'Working, with nothing running right now' },
-  { mark: SUBJECT_MARKS.queued.mark, tone: null, isRunning: false, words: 'Queued: not started yet' },
+  {
+    mark: SUBJECT_MARKS.queued.mark,
+    tone: null,
+    isRunning: false,
+    words: 'Queued: not started yet, or your message waits for the agent',
+  },
   {
     mark: SUBJECT_MARKS['waits-on-other'].mark,
     tone: null,
@@ -124,7 +130,7 @@ export const MARK_LEGEND: readonly LegendEntry[] = [
     isRunning: false,
     words: 'Waits on your answer or approval: a delegate, a permission or a review thread',
   },
-  { mark: SUBJECT_MARKS.done.mark, tone: 'done', isRunning: false, words: 'Done, or handed to the agent' },
+  { mark: SUBJECT_MARKS.done.mark, tone: null, isRunning: false, words: 'Done, or handed to the agent' },
   { mark: SUBJECT_MARKS.dropped.mark, tone: null, isRunning: false, words: stoppedWords('dropped work') },
   { mark: CLOSED_MARKS.dismissed, tone: null, isRunning: false, words: 'Dismissed by you' },
   {

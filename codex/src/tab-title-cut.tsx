@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cutForEllipsis, cutLine } from '../../core/domain/text'
 import type { NewRow } from '../../core/view/arrivals'
@@ -79,7 +80,14 @@ function labelCutOf(label: HTMLElement, text: string, width: number): string | n
  * A settled row's result part: its separator and its label, cut at a word to one line as every look cuts it, and cut
  * again when the line's width changes. Until the first measure, CSS truncates the label.
  */
-export function SettledResultPart({ text }: { text: string }) {
+export function SettledResultPart({
+  text,
+  tint,
+}: {
+  text: string
+  /** The row's own tint. A settled PR takes none. */
+  tint?: Omit<ComponentProps<typeof TitleTint>, 'children'>
+}) {
   const ref = useRef<HTMLSpanElement>(null)
   const [cut, setCut] = useState<string | null>(null)
   useLayoutEffect(() => {
@@ -104,7 +112,7 @@ export function SettledResultPart({ text }: { text: string }) {
   return (
     <span ref={ref} class="part settled-result">
       <Sep />
-      <span class="outcome-label">{cut ?? text}</span>
+      <span class="outcome-label">{tint ? <TitleTint {...tint}>{cut ?? text}</TitleTint> : (cut ?? text)}</span>
     </span>
   )
 }

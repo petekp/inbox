@@ -173,7 +173,7 @@ export function pendingLocal(effect: Effect): Feedback {
 
 function prThreadRow(v: View, pr: PrView, t: PrThread): Row {
   const id = prThreadId(pr, t)
-  const text = threadRowText(pr, t, v.lastActions)
+  const text = threadRowText(pr, t, v.lastActions, v.at)
   const press =
     (action: 'thread-address' | 'thread-draft' | 'thread-discuss' | 'thread-open', pending: Feedback | null = null) =>
     (e: MouseEvent) =>

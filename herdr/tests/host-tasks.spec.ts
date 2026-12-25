@@ -487,7 +487,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   press()
   expect(pr().feedback?.text).toStartWith('Opening ')
   await settle()
-  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'done', 1])
+  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'muted', 1])
   const freeAllButOne = fillPool(tasks, 1)
   press()
   freeAllButOne()
@@ -499,7 +499,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   expect(pr().feedback?.text).toStartWith('Not applied: ')
   press()
   await settle()
-  expect([pr().feedback?.tone, opened.length]).toEqual(['done', 2])
+  expect([pr().feedback?.tone, opened.length]).toEqual(['muted', 2])
 })
 
 test('a fold Herdr refuses to save throws nothing, and is saved on the next try', async () => {

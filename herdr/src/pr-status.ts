@@ -1,4 +1,6 @@
+import { isDoneResult } from '../../core/view/feedback'
 import { ROW_STATE_MS } from '../../core/view/row-motion'
+import { shownResultOf } from './blocks'
 import type { Block, Button, PrBlock } from './blocks'
 import type { RowMotion } from './motion'
 import type { Paint } from './paint-theme'
@@ -55,8 +57,10 @@ function stepPrLine<L>(
   return stepLine(last, line, b.kind === 'pr', now, isInput, isSameLine, undefined, isAnswer)
 }
 
-/** A press result that keeps its tone is the same line, so "Refreshing PR #31…" and "Could not refresh PR #31" differ. */
-const isSameResult = (a: PrResult, b: PrResult) => a.tone === b.tone
+const isDone = (r: PrResult) => isDoneResult(shownResultOf(r))
+
+/** A press under way, a done press and a failed one draw as different lines, so "Refreshing PR #31…" and "Could not refresh PR #31" differ. */
+const isSameResult = (a: PrResult, b: PrResult) => a.tone === b.tone && isDone(a) === isDone(b)
 
 const partsOf = (l: PrLine): string[] => [...(l.status ? [l.status.text] : []), ...l.unlisted]
 

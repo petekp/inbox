@@ -6,14 +6,17 @@ import {
   isPrsTabEmpty,
   isEmptyForFollowing,
   listedRowIds,
-  NEW_FADE_MS,
-  NEW_HOLD_MS,
   openRowIds,
   prRowIds,
   recordRows,
+  seenResults,
   showNewRows,
+  TINT_MS,
   type NewRows,
+  type ShownResult,
 } from './arrivals'
+import { feedbackOf } from './feedback'
+import { isPrRowId } from '../domain/presses'
 import { allRows, settledRowIds } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
@@ -103,6 +106,7 @@ export function opened(ui: UiState, now: number, isFirst = false): UiState {
     rowsSeen: {},
     newRows: {},
     closedSeen: {},
+    pendingResults: [],
     heldArrivals: {},
   }
 }
@@ -122,13 +126,15 @@ export function closed(ui: UiState): UiState {
   }
 }
 
+/** Whether the person can see the tab's rows. */
+const isTabSeen = (ui: UiState): boolean => ui.isVisible && !ui.isHelpShown && ui.shownSince !== null
+
 /**
  * `ui` as the person sees its tab again. Nothing that happened meanwhile moves: a row closed meanwhile is folded, and the
  * title tint of the tab's new rows starts now. A row that closed before they looked away keeps its place and its Undo.
  */
 function backInSight(ui: UiState, now: number): UiState {
-  const isTabShown = ui.isVisible && !ui.isHelpShown && ui.shownSince !== null
-  if (!isTabShown) return ui
+  if (!isTabSeen(ui)) return ui
   const newRows = isRowTab(ui.tab) ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows
 
   return { ...ui, timesAway: ui.timesAway.map(time => ({ from: time.from, to: time.to ?? now })), newRows }
@@ -150,8 +156,6 @@ export function visible(ui: UiState, isVisible: boolean, now: number): UiState {
   return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now)
 }
 
-const TINT_MS = NEW_HOLD_MS + NEW_FADE_MS
-
 /** When the person first saw each row close, for its title tint. Rows past their tint drop out. */
 function seenClosed(ui: UiState, view: SessionView, now: number): Record<string, number> {
   const seen: Record<string, number> = {}
@@ -166,6 +170,29 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   return seen
 }
 
+/** The press result each row and each PR, thread and check shows, and the press whose result an open, copy or note covers. */
+function resultsIn(view: SessionView, now: number): ShownResult[] {
+  const rows = allRows(view).map(r => ({ id: r.id, f: r.feedback }))
+  const prs = Object.entries(view.lastActions)
+    .filter(([id]) => isPrRowId(id))
+    .map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }))
+
+  return [...rows, ...prs].flatMap(({ id, f }) => {
+    if (!f) return []
+    const isCovering = f.is === 'local' || f.is === 'note'
+
+    return [isCovering ? { id, f, coveredAt: view.lastActions[id]?.at } : { id, f }]
+  })
+}
+
+/** The clocks of the closed rows' and done results' tints after a read of `view`. */
+function seenTints(ui: UiState, view: SessionView, now: number): Pick<UiState, 'closedSeen' | 'pendingResults'> {
+  const was = { seen: new Map(Object.entries(ui.closedSeen)), pending: ui.pendingResults }
+  const results = seenResults(was, resultsIn(view, now), isTabSeen(ui), now)
+
+  return { closedSeen: { ...seenClosed(ui, view, now), ...results.seen }, pendingResults: results.pending }
+}
+
 /** The rows each tab lists, and the new ones since the last read. One that arrives out of sight waits to be tinted. */
 export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now: number) {
   const listed = { ...listedRowIds(view), prs: host.isFetchingPrs ? null : prRowIds(view.prs.drawn) }
@@ -173,12 +200,11 @@ export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now:
   const recorded = recordRows<Tab>(seen, listed)
   const isOpen = ui.shownSince !== null
   const added = addNewRows(newRowsOf(ui), isOpen ? recorded.added : {})
-  const isTabSeen = isOpen && ui.isVisible && !ui.isHelpShown
-  const newRows = isTabSeen && isRowTab(ui.tab) ? showNewRows(added, ui.tab, now) : added
+  const newRows = isTabSeen(ui) && isRowTab(ui.tab) ? showNewRows(added, ui.tab, now) : added
   const rowsSeen = Object.fromEntries(Object.entries(recorded.seen).map(([t, ids]) => [t, [...(ids ?? [])]]))
 
   return {
-    ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), closedSeen: seenClosed(ui, view, now) },
+    ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), ...seenTints(ui, view, now) },
     added: recorded.added,
   }
 }
