@@ -316,6 +316,24 @@ test('a hidden pane whose content changes works out a page every 5 seconds, and 
   ])
 })
 
+test('hidden panes of one app take turns, so each works out as many pages, and a closed one holds back none', () => {
+  const panes = Array.from({ length: 10 }, (_, id) => ({ id, sight: new PaneSight(), pages: 0 }))
+  const lookAtAll = (now: number, open: typeof panes) => {
+    for (const pane of open) if (pane.sight.takesHiddenPage(now)) pane.pages += 1
+  }
+  for (const { sight } of panes) {
+    sight.drawAsked(NOW)
+    sight.looked(false)
+  }
+
+  for (let second = 0; second < 20; second += 1) lookAtAll(NOW + second * 1000, panes)
+  expect(panes.map(p => p.pages)).toEqual(panes.map(() => 2))
+
+  const left = panes.slice(1)
+  for (let second = 20; second < 60; second += 1) lookAtAll(NOW + second * 1000, left)
+  expect(left.filter(p => p.pages < 5)).toEqual([])
+})
+
 test('a pane whose draws never come counts as hidden after two looks, and one drawn or used in time does not', () => {
   const sight = new PaneSight()
   sight.drawAsked(NOW)

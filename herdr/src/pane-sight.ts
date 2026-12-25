@@ -18,6 +18,8 @@ const LATE_DRAW_MS = 250
 /** How often one hidden pane works out a page, and how often any of them in the app does, since the app waits for each. */
 const HIDDEN_PAGE_MS = 5_000
 const APP_HIDDEN_PAGE_MS = 1_000
+/** How long after a hidden page the next turn is any pane's. */
+const UNUSED_TURN_MS = 3_000
 
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
 const LONGEST_READ_MS = 3_000
@@ -34,6 +36,8 @@ const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - 
  */
 export class PaneSight {
   private static hiddenPageAt = -Infinity
+  /** When the pane that waits longest for its turn last worked out a page while hidden. */
+  private static longestWaitFrom = Infinity
   private state: 'in' | 'out' | 'back' = 'in'
   /** Since when a draw the pane asked for has not come, or null. */
   private drawDueSince: number | null = null
@@ -104,12 +108,18 @@ export class PaneSight {
     return isBack
   }
 
-  /** Whether the hidden pane may work out a page now. */
+  /**
+   * Whether the hidden pane may work out a page now. The pane that waits longest goes first, or any pane once that one
+   * let its turn pass, as when it was closed.
+   */
   takesHiddenPage(now: number): boolean {
-    const isDue = isPast(this.pageAt, HIDDEN_PAGE_MS, now) && isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now)
-    if (!this.isOut || !isDue) return false
+    if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now)) return false
+    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt)
+    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now)
+    if (!isFirst || !isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now)) return false
     this.pageAt = now
     PaneSight.hiddenPageAt = now
+    PaneSight.longestWaitFrom = Infinity
     return true
   }
 
