@@ -4078,10 +4078,6 @@ var FINDING_GROUPS = {
   opportunity: { title: "Opportunities", mark: "\u2726", tone: "opportunity" }
 };
 var QUESTION_MARK = { mark: "?", tone: "needsYou" };
-var NEEDS_YOU_MARKS = {
-  question: QUESTION_MARK,
-  task: { mark: "\u2611", tone: "tasks" }
-};
 var SUBJECT_MARKS = {
   working: { mark: "\u25CF", tone: "working" },
   queued: { mark: "\u25CB", tone: null },
@@ -4140,12 +4136,6 @@ var MARK_LEGEND = [
     tone: TASK_MARK.tone,
     isRunning: false,
     words: "A step only you can do. The work it holds up takes its color."
-  },
-  {
-    mark: NEEDS_YOU_MARKS.task.mark,
-    tone: NEEDS_YOU_MARKS.task.tone,
-    isRunning: false,
-    words: "The group of steps only you can do"
   },
   {
     mark: WAITS_ON_YOU_MARK.mark,
@@ -6405,8 +6395,8 @@ function tasksText(tasks) {
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
 var NEEDS_YOU_GROUPS = [
-  { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
-  { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
+  { kind: "question", title: "Questions", list: "questions" },
+  { kind: "task", title: "Tasks", list: "tasks" }
 ];
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
@@ -14343,6 +14333,7 @@ var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
 var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
 var MIN_STEP_PT = 3 * SPACE_UNIT;
 var MIN_TEXT_COLUMN_CELLS = 10;
@@ -14996,9 +14987,7 @@ function onTree(entries) {
 }
 function groupEntries(g, { unfolded, closedAll, optionsShown }) {
   const settled = settledIn(g);
-  const out = [
-    { kind: "heading", text: g.title, count: waitingCount(g.rows), ...g.mark ? { mark: g.mark } : {} }
-  ];
+  const out = [{ kind: "heading", text: g.title, count: waitingCount(g.rows) }];
   out.push(...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) }))));
   if (g.rows.length === 0)
     out.push({ kind: "note", text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) });
@@ -15787,14 +15776,12 @@ function rowEntries(screen, ui, tab, now) {
   const groups = tab === "needsYou" ? NEEDS_YOU_GROUPS.map((g) => ({
     kind: g.kind,
     title: g.title,
-    mark: { text: g.mark.mark, tone: g.mark.tone },
     isRowLed: true,
     rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, ui.shownSince, now)),
     closed: view.needsYou.closed[g.list].map((d) => closedLineView(d))
   })) : Object.keys(FINDING_GROUPS).map((kind) => ({
     kind,
     title: FINDING_GROUPS[kind].title,
-    mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone },
     isRowLed: false,
     rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince, now)),
     closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f))
@@ -16454,7 +16441,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   const subjectAt = [];
   for (const e of entries) {
     if (e.kind === "heading") {
-      const title = `${" ".repeat(1 + (e.at ?? 0))}${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ""}${style.bold(e.text)}${e.count ? style.dim(` \xB7 ${e.count}`) : ""}`;
+      const title = `${" ".repeat(1 + (e.at ?? 0))}${style.bold(e.text)}${e.count ? style.dim(` \xB7 ${e.count}`) : ""}`;
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title);
     } else if (e.kind === "page" || e.kind === "goal") {
       const start = body.length;

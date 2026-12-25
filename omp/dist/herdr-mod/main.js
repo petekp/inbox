@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T22:20:52.499Z. 945489 characters follow.
+// Built at 2026-12-25T23:04:50.195Z. 944452 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1282,10 +1282,6 @@ var FINDING_GROUPS = {
   opportunity: { title: "Opportunities", mark: "✦", tone: "opportunity" }
 };
 var QUESTION_MARK = { mark: "?", tone: "needsYou" };
-var NEEDS_YOU_MARKS = {
-  question: QUESTION_MARK,
-  task: { mark: "☑", tone: "tasks" }
-};
 var SUBJECT_MARKS = {
   working: { mark: "●", tone: "working" },
   queued: { mark: "○", tone: null },
@@ -1344,12 +1340,6 @@ var MARK_LEGEND = [
     tone: TASK_MARK.tone,
     isRunning: false,
     words: "A step only you can do. The work it holds up takes its color."
-  },
-  {
-    mark: NEEDS_YOU_MARKS.task.mark,
-    tone: NEEDS_YOU_MARKS.task.tone,
-    isRunning: false,
-    words: "The group of steps only you can do"
   },
   {
     mark: WAITS_ON_YOU_MARK.mark,
@@ -2145,8 +2135,8 @@ function hasRunningMark(page) {
 var OPTIONS_FOLD_AT = 5;
 var DOT = " · ";
 var NEEDS_YOU_GROUPS = [
-  { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
-  { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
+  { kind: "question", title: "Questions", list: "questions" },
+  { kind: "task", title: "Tasks", list: "tasks" }
 ];
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
@@ -9630,7 +9620,7 @@ function askGroupHeading(group, draw, clock, stops = group.rows) {
       id: `scoped-group-${group.id}`,
       text: group.title,
       count: group.rows.length > 0 ? group.rows.length : null,
-      mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
+      mark: null,
       buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
       ...heading?.result ? { result: heading.result } : {},
       isLabel: !group.urgent,
@@ -9966,6 +9956,7 @@ var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
 var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
 var MIN_STEP_PT = 3 * SPACE_UNIT;
 var STATUS_DEEPEST_DEPTH = 2;
@@ -10121,23 +10112,17 @@ function withRunSessions(blocks, view, children, under) {
 }
 
 // src/row-groups.ts
-var ASK_GROUPS = NEEDS_YOU_GROUPS.map(({ kind, list, title, mark }) => ({
-  kind,
-  list,
-  title,
-  mark: { text: mark.mark, tone: mark.tone, isRunning: false }
-}));
+var ASK_GROUPS = NEEDS_YOU_GROUPS;
 var FIND_GROUPS = Object.keys(FINDING_GROUPS).map((kind) => ({
   kind,
-  title: FINDING_GROUPS[kind].title,
-  mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false }
+  title: FINDING_GROUPS[kind].title
 }));
-var groupHeading = ({ kind, title, mark }, count) => ({
+var groupHeading = ({ kind, title }, count) => ({
   kind: "heading",
   id: `group ${kind}`,
   text: title,
   count: count > 0 ? count : null,
-  mark,
+  mark: null,
   buttons: [],
   isLabel: false
 });
@@ -10161,7 +10146,7 @@ function withBlockedAgents(blocks, agents) {
     id: title,
     text: NEEDS_YOU_NOW.title,
     count: agents.length,
-    mark: { text: "!", tone: "needsYou", isRunning: false },
+    mark: null,
     buttons: [],
     isLabel: false
   };
@@ -12722,7 +12707,7 @@ function messageNextAt(state, now) {
 }
 
 // src/paint-chrome.ts
-import { Background, PathBuilder as PathBuilder2, div as div7 } from "gpui-kit";
+import { Background, PathBuilder, div as div7 } from "gpui-kit";
 import { h_flex as h_flex4, v_flex as v_flex3 } from "gpui-base";
 
 // src/paint-frame.ts
@@ -12768,10 +12753,9 @@ import { div as div5 } from "gpui-kit";
 import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
 
 // src/paint-checkbox.ts
-import { PathBuilder, div as div2 } from "gpui-kit";
+import { div as div2 } from "gpui-kit";
 var CHECKBOX_PX = 11;
-var CHECK_PATH = PathBuilder.stroke(1.5).move_to("27%", "53%").line_to("43%", "69%").line_to("74%", "31%").build();
-var checkboxEl = (color, isChecked = true) => div2().relative().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3).when(isChecked, (e) => e.child(window.paint_path(CHECK_PATH, color).absolute().top(0).left(0).size(`${CHECKBOX_PX - 2}px`)));
+var checkboxEl = (color) => div2().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3);
 
 // src/button-widths.ts
 var buttonWidthKey = (b) => `width ${b.id} ${b.label}`;
@@ -12970,11 +12954,11 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
   const followUpsEl = h_flex2().relative().flex_wrap().items_center().gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)));
   return h_flex2().flex_wrap().items_start().gap_x(CONTROL_GAP).pt(above).pl(indent - outdent).mb((endGap ?? 0) - CONTROL_GAP).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(firstLines.map(firstLinesEl)).when(quietAtEnd.length + followUps.length > 0, (e) => e.child(h_flex2().flex_wrap().items_start().min_w(0).ml(outdent).gap(CONTROL_GAP).pb(endGap === undefined ? CONTROL_GAP : 0).children(quietAtEnd.map((b) => shown(b, otherEl(b)))).when(followUps.length > 0, (x) => x.child(followUpsEl))));
 };
-var isCheckbox = (m) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark;
+var isCheckbox = (m) => m?.text === TASK_MARK.mark;
 function markGlyphEl(m, t, tint = null) {
   const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone));
   if (isCheckbox(m))
-    return checkboxEl(color, m?.text === NEEDS_YOU_MARKS.task.mark);
+    return checkboxEl(color);
   return div5().flex_none().text_color(color).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 }
 var markEl = (m, t, tint = null) => isCheckbox(m) ? h_flex2().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(markGlyphEl(m, t, tint)) : markGlyphEl(m, t, tint).w(MARK_W);
@@ -13058,7 +13042,7 @@ function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = fal
   return v_flex3().mx(FILL_INSET).px((isOnCards(p) ? CARD_PAD_X_PT : FILL_PAD_X_PT) - CARD_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
 var sessionNoteEl = (text, p) => div7().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text);
-var FILL = PathBuilder2.fill().add_polygon([
+var FILL = PathBuilder.fill().add_polygon([
   [0, 0],
   ["100%", 0],
   ["100%", "100%"],
@@ -18811,7 +18795,7 @@ import { div as div24 } from "gpui-kit";
 import { h_flex as h_flex11, v_flex as v_flex12 } from "gpui-base";
 
 // src/paint-chevron.ts
-import { PathBuilder as PathBuilder3, div as div18 } from "gpui-kit";
+import { PathBuilder as PathBuilder2, div as div18 } from "gpui-kit";
 import { h_flex as h_flex7 } from "gpui-base";
 var SIZE_PX = 12;
 var STROKE_PX = 1;
@@ -18830,7 +18814,7 @@ var CORNERS = {
 };
 var pathOf2 = (isOpen) => {
   const [first, ...rest] = CORNERS[isOpen ? "open" : "folded"].map(([x, y]) => [`${x / GRID * 100}%`, `${y / GRID * 100}%`]);
-  const path = PathBuilder3.stroke(STROKE_PX).move_to(first[0], first[1]);
+  const path = PathBuilder2.stroke(STROKE_PX).move_to(first[0], first[1]);
   return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build();
 };
 var FOLDED_PATH = pathOf2(false);
@@ -18848,7 +18832,7 @@ function foldChevronEl(t, fold) {
 }
 var PAGE_ARROW_W = SPACE_UNIT;
 var PAGE_ARROW_H = 3 * SPACE_UNIT;
-var PAGE_ARROW_PATH = PathBuilder3.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
+var PAGE_ARROW_PATH = PathBuilder2.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
 var pageArrowEl = (color) => h_flex7().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
 
 // src/paint-status-line.ts
@@ -19650,7 +19634,7 @@ function headingEl(b, p, isInert) {
     return labelEl2(b, p, isInert);
   const { t } = p;
   const buttons = h_flex19().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)));
-  return h_flex19().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div33().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div33().flex_1()).when(b.aside !== undefined, (e) => e.child(div33().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div33().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div33().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  return h_flex19().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div33().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div33().flex_1()).when(b.aside !== undefined, (e) => e.child(div33().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div33().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div33().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, chevron, t) => {
   const items = counts.items.map((c, n) => h_flex19().flex_none().children([
