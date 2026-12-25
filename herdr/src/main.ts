@@ -34,7 +34,7 @@ import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
 import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
-import { PaneSight, cameBack, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
+import { PaneSight, cameBack, hearInSight, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
 import { SessionStore } from './session-store'
@@ -245,6 +245,7 @@ export default class Inbox extends View implements PagePane {
         fieldCx.notify()
       })
     }
+    if (pages.isInboxShown && !left.isInboxShown) hearInSight(pages.page, cx)
     this.turnedTo = pages
     this.keyMoves.turned(cx)
     if (!isLatest) return

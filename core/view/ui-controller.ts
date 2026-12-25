@@ -131,7 +131,7 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
 /** The work that comes due on the clock. It runs after every event, so a due time an event passes is not lost. */
 function due(step: UiStep, view: SessionView, now: number): UiStep {
   return chain(
-    { ...step, ui: expired(expirePresses(step.ui, view, now), view, now) },
+    { ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) },
     next => moveOnFromReply(next, view, now),
     next => settleHeldClose(next, view, now),
     next => (hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next)),
@@ -195,15 +195,11 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'read':
       return read(ui, view, e.host, now)
     case 'visible':
-      return withCommands(withSeenClosed(visible(ui, e.isVisible, now), view, now))
+      return withCommands(visible(ui, e.isVisible, now))
     case 'show-tab':
-      return withCommands(withSeenClosed(shownTab(ui, e.tab, now), view, now), {
-        kind: 'tab-shown',
-        tab: e.tab,
-        startsOver: false,
-      })
+      return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
     case 'show-help':
-      return withCommands(withSeenClosed(helpShown(ui, e.isShown, now), view, now))
+      return withCommands(helpShown(ui, e.isShown, now))
     case 'show-row':
       return showRow(ui, view, e.tab, e.id, e.by, now)
     case 'select':
