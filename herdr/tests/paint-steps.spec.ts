@@ -82,6 +82,7 @@ function paneOn(clock: HostTasks) {
     workOut,
     facts: () => pane.facts,
     focused: () => pane.focused,
+    isPlaced: () => true,
     isChecking: () => pane.isChecking,
   })
   const drawRow = (row: Entity) => {
