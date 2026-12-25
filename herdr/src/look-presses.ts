@@ -115,10 +115,11 @@ export function sendPress(
   })
 }
 
-/** Takes away each line of opens that ran with no host to tell once its time ends, until none is left, and draws. */
+/** Draws each step of the tint of opens that ran with no host to tell, and takes each line away once its time ends. */
 function fadeLines(queue: PressQueue, cx: LookContext): void {
-  const at = queue.fadesAt()
-  if (at === null) return
+  const endsAt = queue.fadesAt()
+  if (endsAt === null) return
+  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt)
   cx.timer.after(Math.max(0, at - Date.now()), cx => {
     queue.fade()
     cx.notify()

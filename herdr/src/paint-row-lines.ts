@@ -1,5 +1,5 @@
 import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { div } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import type { BodyLine, RowBlock, Tone } from './blocks'
@@ -23,15 +23,17 @@ import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
 import { fadedLabel, boxOpensAt, fadeEl } from './paint-parts'
 import type { Paint } from './paint-theme'
+import { resultTintOf, settledLabelTintOf } from './paint-title-tint'
 import { trunkEl } from './paint-tree'
 
 /**
  * A line a row draws between its title and its panel. `isStatus` marks the row's status or held line, which sits in a
- * box of its own.
+ * box of its own. `color` draws it in place of its tone while its tint lasts.
  */
 type TitleLine = {
   text: string
   tone: Tone
+  color: Color | null
   isHidden?: boolean
   leftAt?: number
   cameAt?: number
@@ -41,12 +43,13 @@ type TitleLine = {
 }
 
 /** The lines a row's form draws between its title and its panel: its settled label, a status after the title, its held line. */
-const linesOf = (r: RowBlock): TitleLine[] => [
-  ...(r.settled ? [{ text: r.settled.label, tone: r.settled.tone }] : []),
+const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
+  ...(r.settled ? [{ text: r.settled.label, tone: 'muted' as const, color: settledLabelTintOf(r, p) }] : []),
   ...(r.feedback && !isStatusUnder(r) && !r.isLineWaiting
     ? [
         {
           ...r.feedback,
+          color: resultTintOf(r.id, r.feedback, p),
           cameAt: r.lineCameAt,
           isAgain: r.isLineAgain,
           isSwapped: r.isLineSwapped,
@@ -58,6 +61,7 @@ const linesOf = (r: RowBlock): TitleLine[] => [
     ? [
         {
           ...r.heldLine,
+          color: resultTintOf(r.id, r.heldLine, p),
           cameAt: r.lineCameAt,
           isAgain: r.isLineAgain,
           isSwapped: r.isLineSwapped,
@@ -101,10 +105,10 @@ export function titleLineEls(
     return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped)
   }
   const closing = m?.closing ?? null
-  const lines = linesOf(shown)
+  const lines = linesOf(shown, p)
   const isFormLeaving = m?.swap?.from != null
   if (closing === null) return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] }
-  const kept = linesOf(closing)
+  const kept = linesOf(closing, p)
   const isAdded = (l: TitleLine) => !kept.some(k => k.text === l.text)
   const isDropped = (l: TitleLine) => !lines.some(s => s.text === l.text)
   const fadeName = (n: number) => addedStatusId(r.id, n)

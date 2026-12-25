@@ -8,7 +8,7 @@ import { keptUiStates, noticeOf, restoredUi, rowErrorOf } from '../core/view/ui-
 import { readWakeAt } from '../core/view/ui-controller-clock'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import { freshUi, MAX_KEPT_UI, type UiState } from '../core/view/ui-controller-types'
-import type { Session } from '../types'
+import type { LastAction, Session } from '../types'
 import { FOLD_QUIET_MS } from '../core/view/timing'
 import {
   closedByAgent,
@@ -76,6 +76,17 @@ test('a new row’s title tint wakes a stepped look at each step and the end of 
   expect(send(shown.ui, grown, { type: 'tick' }, midFade).nextWakeAt).toBe(
     T0 + 10 + NEW_HOLD_MS + NEW_FADE_MS / NEW_STEPS,
   )
+})
+
+test('a done press result wakes a stepped look until its tint has gone', () => {
+  const at = T0 + 10
+  const done: LastAction = { kind: 'handoff', action: 'address', text: 'Fix', at, turnsStarted: 0 }
+  const base = sessionWith({ findings: [finding('f1')] })
+  const { ui } = openOn(base, T0, 'findings', { ...LOOK, titleTint: 'steps' })
+  const seen = read(ui, { ...base, lastActions: { f1: done } }, at)
+  expect(seen.nextWakeAt).toBe(at + NEW_HOLD_MS)
+  const later = read(seen.ui, { ...base, lastActions: { f1: done } }, at + NEW_HOLD_MS + NEW_FADE_MS)
+  expect(later.ui.closedSeen).toEqual({})
 })
 
 test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a tick then drops it', () => {

@@ -2,10 +2,12 @@ import {
   closedTitleClock,
   newRowIn,
   newRowShare,
+  resultClock,
   steppedTitleTint,
   TITLE_TINT,
   type NewRow,
 } from '../../core/view/arrivals'
+import type { Feedback } from '../../core/view/feedback'
 import { fadedOver } from '../../core/view/tones'
 import { closedTitleTone, type SettledState } from '../../core/view/rows'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
@@ -48,4 +50,12 @@ export function closedTitleTint(args: TintArgs) {
       closedTitleClock(new Map(Object.entries(args.ui.closedSeen)), id, state.at, now),
     )
   }
+}
+
+/** A done press result's ✓ and text color, or undefined once the tint has gone or for any other result. */
+export function doneResultTint(args: TintArgs) {
+  const { pal, now } = args
+  const seen = new Map(Object.entries(args.ui.closedSeen))
+
+  return (id: string, f: Feedback | null) => tintColor(args, pal.mark.done, pal.muted, resultClock(seen, id, f, now))
 }

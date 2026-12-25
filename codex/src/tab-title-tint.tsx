@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { NEW_FADE_MS, NEW_HOLD_MS, TITLE_TINT, type NewRow } from '../../core/view/arrivals'
+import { NEW_FADE_MS, NEW_HOLD_MS, resultClock, TITLE_TINT, type NewRow } from '../../core/view/arrivals'
+import type { Feedback } from '../../core/view/feedback'
 import { reducedMotion } from './tab-motion'
+import { tabState } from './tab-state'
 
 const EASE_IN_OUT_SINE = 'cubic-bezier(0.37, 0, 0.63, 1)'
 const TINT = `${TITLE_TINT * 100}%`
@@ -44,5 +46,16 @@ export function TitleTint({
     <span ref={ref} class={`title-tint tint-${tone}`}>
       {children}
     </span>
+  )
+}
+
+/** The ✓ or the text of row `id`'s press result `f`, tinted on `resultClock` once it is done. Any other result takes no tint. */
+export function ResultTint({ id, f, children }: { id: string; f: Feedback | null; children: ComponentChildren }) {
+  const seen = new Map(Object.entries(tabState.ui.closedSeen))
+
+  return (
+    <TitleTint row={resultClock(seen, id, f, Date.now())} tone="done">
+      {children}
+    </TitleTint>
   )
 }
