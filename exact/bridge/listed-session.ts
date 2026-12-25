@@ -10,7 +10,11 @@ import { readInbox } from './read-inbox'
 
 type ReadInbox = Extract<ReadSession, { is: 'read' }>
 
-/** What the session list shows from one session file. None of it changes with time alone, so it holds until the file changes. */
+/**
+ * What the session list shows from one session file. It holds until the file changes, since time alone moves none of it.
+ * With `NO_HOLDS` a settled row or PR is left out as soon as it settles, and the rest are counted by their presses' turns
+ * and outcomes and by what the PRs last read as, never by how long ago that was.
+ */
 export type ListedSession = {
   envelope: Pick<ReadInbox['envelope'], 'sessionId' | 'terminal' | 'host' | 'agent' | 'remoteProtocol'>
   projectFolder: string | null

@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { publishedSessionPath } from '../../core/remote/herdr'
 import { readSession } from '../../core/remote/herdr-read'
+import { applyPrPress } from '../../core/view/pr-tab'
+import { SETTLED_MS } from '../../core/view/timing'
 import { keepOnlyListed, listedSession, readListedSession } from '../bridge/listed-session'
 import { fixtureSession } from '../tools/fixture-state'
 
-const HOUR_MS = 60 * 60_000
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
 const KEPT_AFTER_MS = 1100
 const SESSION = '11111111-1111-4111-8111-111111111111'
 
@@ -182,20 +185,43 @@ test('an unchanged session is worked out once, until the list no longer names it
 test('what the list keeps of a session holds at any later time', () => {
   const at = Date.now()
   const { session, ...envelope } = published()
-  const pressed = { kind: 'handoff' as const, text: 'Pressed', at, turnsStarted: session.presence.turnsStarted }
-  const [compared, opened] = session.ledger.items
+  const turnsStarted = session.presence.turnsStarted
+  const pressed = { kind: 'handoff' as const, text: 'Pressed', at, turnsStarted }
+  const [compared, opened, answered, ...items] = session.ledger.items
   const [fixed] = session.ledger.findings
-  if (!compared || !opened || !fixed) throw new Error('the fixture session has too few rows')
+  const merged = Object.values(session.prViews.views).find(pr => pr.mergeable === 'CONFLICTING')
+  const ready = Object.values(session.prViews.views).find(pr => pr.reviewDecision === 'APPROVED')
+  if (!compared || !opened || !answered || !fixed || !merged || !ready)
+    throw new Error('the fixture session has too few rows')
+  const held = { state: 'held' as const, message: 'Tap', until: at + SETTLED_MS, by: null }
   const lastActions = {
     ...session.lastActions,
     [compared.id]: { ...pressed, action: 'compare' },
-    [opened.id]: { ...pressed, action: 'step-0', result: { state: 'pending', at, parts: [] } },
-    [fixed.id]: { ...pressed, action: 'address', delivery: { state: 'queued' } },
+    [opened.id]: { ...pressed, action: 'step-0', result: { state: 'pending' as const, at, parts: [] } },
+    [answered.id]: { ...pressed, kind: 'mark' as const, action: 'answer', delivery: held },
+    [fixed.id]: { ...pressed, action: 'address', delivery: { state: 'queued' as const, message: 'Fix' } },
   }
-  const read = readSession(JSON.stringify({ ...envelope, session: { ...session, lastActions } }))
+  const { id, kind, ask } = answered
+  const closed = [
+    { id, kind, ask, outcome: 'Tap', how: 'answered' as const, at, item: answered },
+    ...session.ledger.closed,
+  ]
+  const ledger = { ...session.ledger, items: [compared, opened, ...items], closed }
+  const views = { ...session.prViews.views, [merged.ref]: { ...merged, state: 'MERGED' } }
+  const prViews = { ...session.prViews, views, branchRef: null }
+  const settled = applyPrPress(
+    ledger,
+    prViews,
+    lastActions,
+    { action: 'pr-dismiss', ref: merged.ref },
+    { now: at, turnsStarted },
+  )
+  if ('stale' in settled) throw new Error('the merged PR is not on the tab')
+  const changed = { ...session, prViews, ledger: settled.ledger, lastActions: { ...lastActions, ...settled.lasts } }
+  const read = readSession(JSON.stringify({ ...envelope, session: changed }))
   if (read.is !== 'read') throw new Error('the fixture session could not be read')
   const now = listedSession(read, at)
   expect(now.counts.asks).toBeGreaterThan(0)
-  for (const later of [2000, 10_000, 2 * 60_000, HOUR_MS, 48 * HOUR_MS])
+  for (const later of [SETTLED_MS, MINUTE_MS, 10 * MINUTE_MS, HOUR_MS, 25 * HOUR_MS, 8 * 24 * HOUR_MS])
     expect(listedSession(read, at + later)).toEqual(now)
 })
