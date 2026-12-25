@@ -170,8 +170,8 @@ export class PaneSteps {
 
   /** Works out a page Herdr shows as the pane comes back, when one is due. No draw of a hidden pane sets the step. */
   private stepHidden(cx: Context): void {
-    const isPageDue = this.isAsked && this.half === null && this.work.isPlaced()
-    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now())) return
+    const isPageDue = this.isAsked && this.half === null
+    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now(), () => this.work.isPlaced())) return
     this.work.hide()
     this.setStep(cx)
   }

@@ -117,16 +117,19 @@ export class PaneSight {
   /**
    * Whether the hidden pane may work out a page now. The pane that waits longest goes first, or any pane once that one
    * let its turn pass, as when it was closed. A page from a time still to come was before the clock was set back.
+   * `isPlaced` asks Herdr for its list of panes, so it runs only for a pane whose turn has come. One that is not placed
+   * leaves the turn to another, and waits as after a page.
    */
-  takesHiddenPage(now: number): boolean {
+  takesHiddenPage(now: number, isPlaced: () => boolean): boolean {
     if (this.pageAt > now) this.pageAt = -Infinity
     if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now)) return false
     PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt)
     const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now)
     if (!isFirst || !isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now)) return false
     this.pageAt = now
-    PaneSight.hiddenPageAt = now
     PaneSight.longestWaitFrom = Infinity
+    if (!isPlaced()) return false
+    PaneSight.hiddenPageAt = now
     return true
   }
 
