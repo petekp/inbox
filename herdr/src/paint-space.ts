@@ -254,7 +254,12 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   )
   yield
   const feeds = feedsOf(drawn, moves)
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
+  const items = spaces.map((s, i) => ({
+    ...s,
+    height: heights[i],
+    isSettled: p.heights.isSettled(s.block.id),
+    isPanelLeftOut: p.motion.get(s.block.id)?.isPanelLeftOut ?? false,
+  }))
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   /** What draws a part. The function this gives runs in the row's own draw, and the rest here, in the page's step. */

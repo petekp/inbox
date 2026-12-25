@@ -217,6 +217,18 @@ test('a key shows the whole selected row again after the row j moved from closed
   expect(back && list.isWhole(back)).toBe(true)
 }, 60_000)
 
+test('a list is as tall as before a row opened once that row closed more than a screen from the view', async () => {
+  const { panel, list, pressed } = await windowOn('all', SHORT)
+  const { content } = list.scroll
+  const last = (await pressed('k')).at(-1)
+  const isLastDrawn = () => allOf(panel.drawOnce()).some(n => n.id === `fit ${last?.id}`)
+  expect(isLastDrawn()).toBe(true)
+  await pressed('j')
+  expect(isLastDrawn()).toBe(false)
+
+  expect(list.scroll.content).toBe(content)
+}, 60_000)
+
 test('a key for a row the list scrolled back to shows it first while only the next draw has it', async () => {
   const { panel, list, pressed } = await windowOn('all', LOW)
   await pressed('j')

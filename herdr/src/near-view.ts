@@ -9,9 +9,16 @@ import type { Tracked, Tracks } from './tracks'
 
 /**
  * A block of the list, the space above it, and its measured height, undefined until it measured. Until it is settled
- * (`Heights.isSettled`), it may rest at another height.
+ * (`Heights.isSettled`), it may rest at another height. With `isPanelLeftOut`, its height is less a panel its size still
+ * counts, and the next draw's height may count that panel.
  */
-export type ListItem = { block: Block; above: number; height: number | undefined; isSettled: boolean }
+export type ListItem = {
+  block: Block
+  above: number
+  height: number | undefined
+  isSettled: boolean
+  isPanelLeftOut: boolean
+}
 
 /**
  * What the list draws in order: the block at `index`; its boxes alone, whose content is `height` tall if it never
@@ -117,7 +124,7 @@ export class NearView {
     let closedY = view.start
     const startedWith = new Map<string, number>()
     let isSettling = false
-    const placed = items.map(({ block, above, height, isSettled }) => {
+    const placed = items.map(({ block, above, height, isSettled: isSizeSettled, isPanelLeftOut }) => {
       const form = formOf(block)
       const old = was?.get(block.id)
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
@@ -127,7 +134,8 @@ export class NearView {
       const isMoving = !isStill(tracked, now)
       const slide = isMoving && tracked ? slideOf(block.id, tracked) : null
       const isMovingWhole = isMoving && slide === null
-      if (isMovingWhole) movingWhole.add(block.id)
+      if (isMovingWhole || isPanelLeftOut) movingWhole.add(block.id)
+      const isSettled = isSizeSettled && !isPanelLeftOut
       const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true
       const isMeasured = isFromLastDraw && isSettled && !hasJustStopped
       isSettling ||= isFromLastDraw && (!isSettled || hasJustStopped)
