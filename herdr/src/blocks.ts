@@ -246,6 +246,10 @@ export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapse
 
 export const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
 
+/** The id of the block the look shows as selected, or null. */
+export const selectedIn = (blocks: readonly Block[]): string | null =>
+  blocks.find(b => 'isSelected' in b && b.isSelected)?.id ?? null
+
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
 /** A status that ends with its age: its words, then how long ago its time was. */
