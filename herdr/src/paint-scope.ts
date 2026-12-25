@@ -3,7 +3,7 @@ import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import type { SessionView } from '../../core/view/session-view'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
-import type { Block, Button } from './blocks'
+import { selectedIn, type Block, type Button } from './blocks'
 import { NO_DRAW, drawOf, fieldHints, hasField, isAnswerDraw, titleClickEvents } from './controller'
 import { helpBlocks } from './draw-help'
 import { bannerBlocks } from './draw-scoped-tree'
@@ -16,6 +16,7 @@ import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
 import type { ListPlace } from './list-places'
 import type { NearView } from './near-view'
+import type { UnseenSpace } from './unseen-space'
 import { moveRows } from './motion'
 import { ownTabCells, withGroupTab } from './page-tabs'
 import { barEl, otherTerminalEl } from './paint-bar'
@@ -132,6 +133,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const paneCx = (eventCx: Context) => steps.contextOf(eventCx)
   const inputCx = (eventCx: Context) => steps.inputContextOf(eventCx)
   const now = Date.now()
+  const rowSteps = host.scroll?.rowSteps ?? 0
   const pages = host.nextPages()
   const { page, isHelpShown, isInboxShown } = pages
   const { ui } = page
@@ -226,6 +228,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     insets: next.insets,
     reflow: next.reflow,
     unseen: next.unseen,
+    selected: null,
     partsOf: null,
     wasLeftOut: () => false,
     idScope: '',
@@ -359,6 +362,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
 
   const tabShown = list ? 'group' : ui.tab
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
+  paint.selected = selectedIn(shown)
   next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
   let { near } = next
   if (listScroll) {
@@ -368,7 +372,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     paint.partsOf = items => {
       const read = listScroll.readAt(pagePlace)
       const height = read.height > 0 ? read.height : heightBeforeRead
-      const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, wrapsAt }
+      const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps)
+      const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt }
       const isAgain = near !== next.near
       return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain)
     }
@@ -399,18 +404,25 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     return isForPage && !hasField(moved.blocks, input.rowId) ? input.state : null
   }
   /** The page with `rows`, as `nearRows` picked them. */
-  const pageOf = (rows: PageRow[], nearRows: NearView): Page => ({
+  const pageOf = (rows: PageRow[], nearRows: NearView, unseen: UnseenSpace): Page => ({
     rows,
-    memory: nearRows === next.near ? next : { ...next, near: nearRows },
+    memory: nearRows === next.near ? next : { ...next, near: nearRows, unseen },
     isShort: leavesOutRows,
     scrolled: () => (listScroll && isAtRest() ? pickAgain(nearRows) : null),
     shown: shownCx => {
       const isPickedAgain = nearRows !== next.near
+      const { selected } = paint
       const isRevealed = isInboxShown && revealed?.tab === ui.tab && !isPickedAgain
       host.scroll?.drew(
         steps.scrollContextOf(shownCx),
         listPlace,
-        moved.blocks,
+        {
+          blocks: moved.blocks,
+          rows,
+          selected,
+          rowSteps,
+          isMoving: !isAtRest(),
+        },
         isRevealed ? revealed.id : null,
         isPickedAgain ? [] : startsOver,
       )
@@ -455,9 +467,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     near = copied(last)
     paint.wasLeftOut = leftOutOf(near)
     const picked = near
+    const unseen = copied(next.unseen)
 
-    return pageOf(yield* spaced.pick(), picked)
+    return pageOf(yield* spaced.pick(unseen), picked, unseen)
   }
 
-  return pageOf(spaced.rows, near)
+  return pageOf(spaced.rows, near, next.unseen)
 }

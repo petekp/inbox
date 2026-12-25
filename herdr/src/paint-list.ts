@@ -5,15 +5,20 @@ import { NEXT_FRAME_MS } from './block-glide'
 import type { Block } from './blocks'
 import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
-import type { NearView } from './near-view'
+import type { DrawMemory } from './draw-memory'
 import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
+import type { PageRow } from './paint-steps'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
+import { isMark } from './paint-row-mark'
 import type { HomeKey } from './session-homes'
 
 const LIST_ID = 'inbox-list'
+
+/** The room at the list's right edge that a press on its scroll bar falls in. gpui-kit does not say how wide the bar is. */
+const BAR_LANE = 16
 
 /** Whether rows sit above the list's window and below it, so the fade at that edge shows. */
 type ListEdges = { isAbove: boolean; isBelow: boolean }
@@ -41,6 +46,34 @@ const EDGE_READ_LEASE_MS = 1_000
 
 /** The list's children before its blocks: the space above them. */
 const CHILDREN_BEFORE = 1
+
+/** The index of the list's child `isIt` finds among its rows, or null. */
+function childOf(rows: readonly PageRow[], isIt: (row: PageRow) => boolean): number | null {
+  const at = rows.findIndex(isIt)
+
+  return at < 0 ? null : CHILDREN_BEFORE + at
+}
+
+/** What a finished draw shows of a list. */
+type DrawnList = {
+  blocks: readonly Block[]
+  /** The rows it drew as the list's children, in order. */
+  rows: readonly PageRow[]
+  /** The block it shows as selected, or null. */
+  selected: string | null
+  /** `ListScroll.rowSteps` as the draw was worked out. */
+  rowSteps: number
+  isMoving: boolean
+}
+
+/**
+ * The row `j` or `k` moved to, by its mark's place in the list. The list asks for it in each frame while the rows
+ * around it move, for `framesLeft` frames, and in each draw until one shows it measured with every row at rest.
+ */
+type Followed = { place: ListPlace; id: string; child: number; framesLeft: number }
+
+/** The most frames the list asks for a row after one draw. A longer move brings another draw, which starts them again. */
+const FOLLOW_FRAMES = Math.ceil(1_000 / NEXT_FRAME_MS)
 
 /** The index of the last block drawn under the one at `at`: a PR's last row, or the block itself. */
 function lastUnder(blocks: readonly Block[], at: number): number {
@@ -70,12 +103,16 @@ export class ListScroll {
   /** The block whose top a finished draw is to bring into view, once the draw before it brought in the end of what is under it. */
   private landing: { place: ListPlace; id: string } | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
+  /** How many times `j` or `k` asked for the selected row, and how many of them a finished draw has shown. */
+  rowSteps = 0
+  private shownSteps = 0
+  private followed: Followed | null = null
 
   /**
-   * Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. `near` gives the
-   * blocks the last finished draw showed.
+   * Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. `memory` gives what
+   * the last finished draw showed.
    */
-  constructor(private readonly near: () => NearView) {
+  constructor(private readonly memory: () => Pick<DrawMemory, 'near' | 'unseen'>) {
     this.handles = new Map(LIST_PLACES.map(place => [place, ScrollHandle.new()]))
   }
 
@@ -96,12 +133,12 @@ export class ListScroll {
   /**
    * Scrolls `startedOver`, the places asked for before the draw was worked out, to their tops, and reads `place`, the
    * list a finished draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place. `revealed` is the block
-   * the controller moved to since the last finished draw, or null. A move within the list leaves the list where it is.
+   * the controller moved to since the last finished draw, or null. Within the list only `j` and `k` scroll it.
    */
   drew(
     cx: ReadClock,
     place: ListPlace,
-    blocks: readonly Block[],
+    list: DrawnList,
     revealed: string | null,
     startedOver: readonly ListPlace[],
   ): void {
@@ -110,8 +147,63 @@ export class ListScroll {
       this.handles.get(over)?.scroll_to_item(0)
       this.startingOver.delete(over)
     }
-    this.land(place, blocks, place === this.shown ? null : revealed)
+    this.land(place, list, place === this.shown ? null : revealed)
+    this.follow(place, list)
     this.watch(cx, place)
+  }
+
+  /** Has the next draw worked out from here on bring the selected row into view. */
+  showSelected(): void {
+    this.rowSteps += 1
+    this.landing = null
+  }
+
+  /** Leaves the list where the person scrolls it. */
+  stopFollowing(): void {
+    this.shownSteps = this.rowSteps
+    this.followed = null
+  }
+
+  /** The block a draw of `place` worked out after `rowSteps` brings into view, of the one it shows as selected, or null. */
+  aimIn(place: ListPlace, selected: string | null, rowSteps: number): string | null {
+    const isAsked = place === this.shown && rowSteps > this.shownSteps
+    const isFollowed = this.followed?.place === place && this.followed.id === selected
+
+    return isAsked || isFollowed ? selected : null
+  }
+
+  private follow(place: ListPlace, { rows, selected, rowSteps, isMoving }: DrawnList): void {
+    const id = this.aimIn(place, selected, rowSteps)
+    const child = childOf(rows, isMark)
+    const isMeasured = rows.find(isMark)?.isMeasured ?? false
+    this.shownSteps = Math.max(this.shownSteps, rowSteps)
+    this.followed = null
+    if (id === null || child === null) return
+    const framesLeft = isMoving ? FOLLOW_FRAMES : 0
+    if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft }
+    this.handles.get(place)?.scroll_to_item(child)
+  }
+
+  /** Asks again for the row the list follows, and gives whether it still does in the next frame. */
+  private keepUp(): boolean {
+    const { followed } = this
+    if (followed === null || followed.place !== this.shown || followed.framesLeft === 0) return false
+    this.followed = { ...followed, framesLeft: followed.framesLeft - 1 }
+    this.handles.get(followed.place)?.scroll_to_item(followed.child)
+
+    return true
+  }
+
+  /**
+   * Whether the shown list's window has a line of block `id` in it. It has one of the row the list follows, wherever the
+   * rows around it move. A list with no layout yet has no window to miss it.
+   */
+  isInView(id: string): boolean {
+    if (this.followed?.id === id && this.followed.place === this.shown) return true
+    const handle = this.shown === null ? undefined : this.handles.get(this.shown)
+    const height = handle?.viewport_size().height ?? 0
+
+    return !handle || height === 0 || this.memory().unseen.isInWindow(id, { y: handle.offset().y, height })
   }
 
   /**
@@ -120,13 +212,12 @@ export class ListScroll {
    * for the child after the last one to show, and the next draw asks for the child before the block. The two outer
    * children take the edge fades.
    */
-  private land(place: ListPlace, blocks: readonly Block[], opened: string | null): void {
+  private land(place: ListPlace, { blocks, rows }: DrawnList, opened: string | null): void {
     const id = opened ?? (this.landing?.place === place ? this.landing.id : null)
     const at = id === null ? -1 : blocks.findIndex(b => b.id === id)
-    if (at >= 0) {
-      const block = opened !== null ? lastUnder(blocks, at) + 1 : at - 1
-      this.handles.get(place)?.scroll_to_item(CHILDREN_BEFORE + block)
-    }
+    const target = opened === null ? id : blocks[lastUnder(blocks, at)]?.id
+    const child = at < 0 ? null : childOf(rows, row => row.blockId === target)
+    if (child !== null) this.handles.get(place)?.scroll_to_item(opened === null ? child - 1 : child + 1)
     this.landing = opened !== null && at >= 0 ? { place, id: opened } : null
   }
 
@@ -175,6 +266,7 @@ export class ListScroll {
           this.reads.release(lease)
         }
         if (this.read().isDue) cx.notify()
+        if (this.keepUp()) this.watch(cx)
       })
     } catch {
       this.reads.release(lease)
@@ -198,7 +290,7 @@ export class ListScroll {
     this.lastReads.set(place, { y, height })
     const isEdgeChanged = was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
 
-    return { isMoved, isDue: isEdgeChanged || this.landing !== null || this.near().isShortAt(place, y, height) }
+    return { isMoved, isDue: isEdgeChanged || this.landing !== null || this.memory().near.isShortAt(place, y, height) }
   }
 }
 
@@ -220,7 +312,8 @@ type ListParts = {
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
  * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the list again. While the person
- * drags the scroll bar the list gets no pointer moves, so the window's are read.
+ * drags the scroll bar the list gets no pointer moves, so the window's are read. The bar takes a press on it from the
+ * list, so an element with no room in the list's corner, which every press falls outside of, tells the scroll one came.
  */
 export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
@@ -250,7 +343,10 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
         .inset_0()
         .overflow_y_scroll()
         .on_size_change((size, cx) => onHeight(size, cx))
-        .on_scroll_wheel((_e, cx) => used(cx))
+        .on_scroll_wheel((_e, cx) => {
+          scroll?.stopFollowing()
+          used(cx)
+        })
         .on_mouse_move((_e, cx) => used(cx))
         .on_click((_e, cx) => onClick(own(cx)))
         .on_window_mouse_move((e, cx) => {
@@ -262,4 +358,16 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
     .child(scrollFadeEl(edgePaint, 'top', edges.isAbove))
     .child(scrollFadeEl(edgePaint, 'bottom', edges.isBelow))
     .child(Scrollbar.vertical(LIST_ID).absolute().inset_0())
+    .child(
+      div()
+        .absolute()
+        .top(0)
+        .right(0)
+        .size(0)
+        .on_mouse_down_out(({ local_position: at }) => {
+          const height = handle?.viewport_size().height ?? 0
+          const isOnBar = at !== undefined && at.x >= -BAR_LANE && at.x <= 0 && at.y >= 0 && at.y <= height
+          if (isOnBar) scroll?.stopFollowing()
+        }),
+    )
 }
