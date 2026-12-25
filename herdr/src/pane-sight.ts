@@ -57,6 +57,7 @@ export class PaneSight {
    * the last one a page at rest showed.
    */
   private returns = { made: 0, shown: 0 }
+  private cameAt = 0
   private drawnAt = 0
   private isAway = false
 
@@ -107,9 +108,8 @@ export class PaneSight {
     this.drawDueSince = null
     this.missedLooks = 0
     if (isBack) {
-      this.state = 'back'
       this.isPageDue = true
-      this.returns.made += 1
+      this.came(now)
     } else this.drawnAt = now
     return isBack
   }
@@ -133,8 +133,12 @@ export class PaneSight {
   /** Has the pages that show one of `keys` stay at rest until its read, just started, ends, for `LONGEST_READ_MS` at most. */
   readsStarted(keys: SessionKey[], now: number): void {
     this.awaited = new Map([...this.awaited, ...keys.map(key => [key, now] as const)])
-    if (this.isOut) return
+    if (!this.isOut) this.came(now)
+  }
+
+  private came(now: number): void {
     this.state = 'back'
+    this.cameAt = now
     this.returns.made += 1
   }
 
@@ -162,13 +166,18 @@ export class PaneSight {
     if (this.state === 'back' && isShown && !this.isPageDue && !this.isWaiting) this.state = 'in'
   }
 
-  /** For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. */
-  pageBegins(now: number, shows: Shows): { isAtRest: boolean; shown: () => void } {
+  /**
+   * For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. `isBehind` is
+   * whether it leaves out what the last read of its session found, which the page after it shows.
+   */
+  pageBegins(now: number, shows: Shows, isBehind = false): { isAtRest: boolean; shown: () => void } {
     const { made } = this.returns
     this.isPageDue = false
     this.shows = shows
     this.stopWaiting((_, from) => isPast(from, LONGEST_READ_MS, now))
     if (this.state === 'in' && this.isWaiting) this.state = 'back'
+    const isNextAtRest = isBehind && this.state === 'back' && !isPast(this.cameAt, LONGEST_READ_MS, now)
+    if (isNextAtRest) this.returns.made += 1
     return {
       isAtRest: this.state !== 'in',
       shown: () => {

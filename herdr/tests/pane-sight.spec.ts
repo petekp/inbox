@@ -158,3 +158,18 @@ test('what an awaited read found is drawn at rest, though the wait for another r
   sight.drawAsked(NOW + 3_100)
   expect([found.isAtRest, sight.pageBegins(NOW + 3_100, 'list').isAtRest]).toEqual([true, false])
 })
+
+test('a page that leaves out a read the pane holds keeps the next one at rest, for a while', () => {
+  const sight = new PaneSight()
+  sight.readsStarted(['s1'], NOW)
+  sight.readEnded('s1', NOW)
+  sight.pageBegins(NOW, 's1', true).shown()
+  const next = sight.pageBegins(NOW + 100, 's1')
+  next.shown()
+  expect([next.isAtRest, sight.pageBegins(NOW + 200, 's1').isAtRest]).toEqual([true, false])
+  sight.readsStarted(['s1'], NOW)
+  sight.readEnded('s1', NOW)
+  sight.pageBegins(NOW + 2_000, 's1', true).shown()
+  sight.pageBegins(NOW + 3_100, 's1', true).shown()
+  expect(sight.pageBegins(NOW + 3_200, 's1', true).isAtRest).toBe(false)
+})

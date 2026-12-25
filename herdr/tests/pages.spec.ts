@@ -29,7 +29,15 @@ import {
   terminalOf,
   toAll,
 } from './agents'
-import { allOf, copyPlace, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
+import {
+  allOf,
+  copyPlace,
+  focusTerminal,
+  sessionFiles,
+  setExtraTerminals,
+  typeIn,
+  wokenTerminals,
+} from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
@@ -371,6 +379,30 @@ test('the rows of a session that started while the pane was hidden are drawn at 
   expect(drawings.length).toBeGreaterThan(0)
   expect(drawings.filter(n => n.style.opacity !== undefined)).toEqual([])
 })
+
+for (const from of [WORKER, LEAD])
+  test(`a change read before the first page is drawn at rest on a return from ${from.address} to another session's page with a draft`, async () => {
+    const panel = await openedOn(SAME_ID)
+    panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
+    const { input } = panel.panel
+    if (input === null) throw new Error('no reply is open')
+    typeIn(input.state, 'Ship')
+    panel.press('escape')
+    await panel.settle()
+    await goTo(panel, from)
+    await outOfSight['another tab']?.leave(panel)
+    later(20_000)
+    changeFile(panel, SAME_ID)
+    later(1_000)
+    focusTerminal(SAME_ID.address)
+    lookAtTab(panel)
+    panel.panel.render(panel.cx as never)
+    await panel.settle()
+    const root = panel.paint()
+    expect(panel.panel.page.ui.drafts.d13?.text).toBe('Ship')
+    expect(rowsIn(root)).toContain('row d99')
+    expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
+  })
 
 for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
   test(`a row closed while the person looked at ${where} is not drawn on the way back, and a new one is drawn at rest with its new-row mark`, async () => {

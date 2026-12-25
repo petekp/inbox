@@ -84,7 +84,7 @@ export class SessionPage {
    * a read answers a press, the page takes the newest one first, since a page of a read before it would draw the row as
    * if never pressed. Such a page still shows while a build Herdr cut off waits to be tried again.
    */
-  private comingRead: Read | null = null
+  comingRead: Read | null = null
   /** The queue's `answered` when the page took the read on show, and when it picked `comingRead`. */
   private answered = { shown: 0, coming: 0 }
 
