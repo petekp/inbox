@@ -255,8 +255,8 @@ export function projectPrs(
         })
       },
       check: c => {
-        const text = checkRowText(pr, c)
         const plan = checkActions(pr, c, presses, outside)
+        const text = checkRowText(pr, c, plan.actions)
         const fb = feedback(prCheckId(pr, c))
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
         return line(prCheckId(pr, c), [text.lead, text.title].filter(Boolean).join(' · '), {

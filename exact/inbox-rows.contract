@@ -128,11 +128,12 @@ component InboxRows
                     else if r.row.age != "" and r.row.source == ""
                       text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
                 RowPanel(panel=r.panel, open=isRowOpen(r, selected), optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyOpen and replyRow == r.row.id and r.row.state != "settled"), replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, onSelection=noteSelection)
-                if r.row.state == "settled"
-                  column padding-top=6 padding-left=24
-                    RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
                 if r.row.feedback != "" or (r.row.id == submittedRow and isSendingRow) or r.localText != ""
-                  text (r.localText != "" ? r.localText : r.row.id == submittedRow and isSendingRow ? "Sending…" : r.row.feedback) padding-left=24 padding-top=2 color=(r.localFailed or r.row.feedbackTone == "error" ? "tone.error" : "ink.muted") testId=`feedback-${r.row.id}`
+                  row gap=8 align-items="center" padding-left=24 padding-top=2 min-height=(r.row.state == "settled" and not compact ? 28 : 20) box-sizing="content-box"
+                    text (r.localText != "" ? r.localText : r.row.id == submittedRow and isSendingRow and r.row.state != "settled" ? "Sending…" : r.row.feedback) flex=1 min-width=0 color=(r.localFailed or r.row.feedbackTone == "error" ? "tone.error" : "ink.muted") testId=`feedback-${r.row.id}`
+                    if r.row.state == "settled"
+                      column flex-shrink=0 margin="-4px 0"
+                        RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
             if g.empty != ""
               text g.empty -exact-layout-transition=rowLayout(reduced) padding="6px 16px 6px 40px" color="ink.muted"
             if g.closedLabel != ""

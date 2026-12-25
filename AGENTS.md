@@ -48,6 +48,7 @@ Every action shows what it did as soon as it is pressed. When Discuss showed not
 
 - Each `Action` declares its `kind`, a `PressKind`.
 - A Talk or Hand-off press leaves a ✓ and its label on the row, as in "✓ Discussed". A Talk press reads "Explaining…" or "Discussing…" until the agent's reply, and a handed-off row the reply left open reads "Still open". It stores its action id from `actionId()`, so the same action then reads "… again".
+- An answer, Fix, a task's step, a typed reply and File issue fold the row to its title, "Sending: x" and Cancel. The host holds the message until Cancel ends. Cancel or a failed send opens the row again.
 - A PR hand-off press, such as Resolve conflicts or Fix, reads "Resolving conflicts…" or "Fixing…" with its button out until its turn ends. The button stays out until a fetch has read the PR after that turn, or 60 seconds have passed. It then offers "… again" if the PR still shows the problem. A hand-off pressed while the saved PR predates its turn reads the PR first and sends nothing once the problem is gone.
 - A Local press, an open or a copy, shows "Opening x…" on its row, then its result: "✓ Opened x", or in red why it could not. It never reports through a toast.
 - A Mark or View press shows itself, as closing a row or opening the text field does.

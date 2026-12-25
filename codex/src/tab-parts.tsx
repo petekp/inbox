@@ -3,13 +3,13 @@ import { TitleTint } from './tab-title-tint'
 import { ActionButton, Icon, inputOf } from './row-actions'
 import { NEEDS_YOU_MARKS, RUNNING_MARK, TASK_MARK } from '../../core/view/help'
 import { markShape, mutedMarkShape } from '../../core/view/marks'
-import { DOT, rowMark } from '../../core/view/rows'
+import { DOT, ROW_COPY, rowMark } from '../../core/view/rows'
 import { markedFeedbackText, rowFeedbackText } from '../../core/view/feedback'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { BannerView } from '../../core/view/banners'
 import type { EmptyTab } from '../../core/view/empty-tab'
 import type { ToneName } from '../../core/view/tones'
-import type { ResultMark, RowView } from '../../core/view/rows'
+import type { ResultMark, RowView, UndoLabel } from '../../core/view/rows'
 import { parseInline } from '../../core/view/inline'
 import { noteText } from '../../core/view/press-reducer'
 import type { InputKind } from '../../core/view/ui-controller-types'
@@ -209,16 +209,19 @@ export function inlineHtml(text: string) {
 }
 
 /**
- * Undo on a settled row or PR, for `SETTLED_MS` from `start` while `canUndo`, or while its Undo is out. Once Undo
- * ends, a row that offered it keeps Undo's width, unseen, so its title keeps its wrap.
+ * The button that takes a press back on a settled row or PR, Undo or Cancel as `label` says, for `SETTLED_MS` from
+ * `start` while `canUndo`, or while its press is out. Once it ends, a row that offered it keeps its width, unseen, so
+ * its title keeps its wrap.
  */
 export function UndoPlace({
+  label,
   start,
   isUndoing,
   canUndo,
   offersUndo,
   onUndo,
 }: {
+  label: UndoLabel
   start: number
   isUndoing: boolean
   canUndo: boolean
@@ -226,11 +229,16 @@ export function UndoPlace({
   onUndo: (by: InputKind) => void
 }) {
   const isShown = isUndoing || (canUndo && isUndoLeft(start, Date.now()))
+  const text = (
+    <>
+      {label === ROW_COPY.undo ? <Icon name="undo" /> : null}
+      {label}
+    </>
+  )
   if (!isShown)
     return offersUndo ? (
       <button type="button" class="key undo spent" disabled tabIndex={-1} aria-hidden="true">
-        <Icon name="undo" />
-        Undo
+        {text}
       </button>
     ) : null
 
@@ -250,8 +258,7 @@ export function UndoPlace({
           if (el && !el.style.animationDelay) el.style.animationDelay = `-${Math.max(0, Date.now() - start)}ms`
         }}
       />
-      <Icon name="undo" />
-      Undo
+      {text}
     </button>
   )
 }

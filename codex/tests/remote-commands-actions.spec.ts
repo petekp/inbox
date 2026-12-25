@@ -8,6 +8,7 @@ import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { checkKey } from '../../core/domain/prs'
 import { pressRowId } from '../../core/view/pr-press'
 import { sessionView } from '../../core/view/session-view'
+import { SETTLED_MS } from '../../core/view/timing'
 import { publishedText } from '../../core/remote/herdr-app'
 import { readSession } from '../../core/remote/herdr-read'
 import type { PrPress } from '../../core/view/pr-press'
@@ -45,6 +46,9 @@ for (const kind of ['copy', 'run'] as const) {
     assert.equal(pressFile(JSON.stringify(command)).ok, true)
     await h.run(command)
     assert.equal((await h.receipt(command.id))?.state, kind === 'copy' ? 'refused' : 'applied')
+    assert.equal(h.delivered.length, 0)
+    h.advance(SETTLED_MS)
+    await wakeAfterSettle(h.host)
     assert.equal(h.delivered.length, kind === 'copy' ? 0 : 1)
     assert.deepEqual(h.performed, [])
   })

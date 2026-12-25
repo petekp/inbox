@@ -1,6 +1,6 @@
 use HelpPane from "./help-pane.contract"
 use PrPane from "./pr-pane.contract"
-use HelpInfo, hasOpenRow, VisualFrame, Inbox, Draft from "./model.contract"
+use HelpInfo, hasOpenRow, hasSettledRow, VisualFrame, Inbox, Draft from "./model.contract"
 use InboxHeader from "./inbox-header.contract"
 use StatusPane from "./status-pane.contract"
 use InboxRows from "./inbox-rows.contract"
@@ -96,5 +96,5 @@ component InboxBody
         InboxRows(sendLabel=sendLabel, discardLabel=discardLabel, replyRow=replyRow, replyOpen=replyOpen, replyTitle=replyTitle, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, prefix=contentId, compact=compact, localActive=localActive, session=inbox.key, onLocal=onLocal, groups=(tab == "findings" ? visual.finds : visual.asks), reduced=reduced, optionsShown=optionsShown, folds=folds, emptyTitle=(tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle), emptyHint=(tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint), findings=tab == "findings", waiting=inbox.connectionState == "waiting", selected=selected, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, pending=busy, onToggle=onToggle, onFold=onFold, onEarlier=onEarlier, onChoose=onChoose)
       if not helpShown
         SavedReplies(reduced=reduced, drafts=saved, onOpen=onOpen)
-      if not helpShown and replyOpen and (not matching or goalReply or not hasOpenRow(inbox, replyRow))
+      if not helpShown and replyOpen and (not matching or goalReply or not (hasOpenRow(inbox, replyRow) or hasSettledRow(inbox, replyRow)))
         ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, canDiscard=not busy, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

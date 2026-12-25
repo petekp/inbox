@@ -22,6 +22,7 @@ import { PR_MARKS, RUNNING_MARK } from './help'
 import type { BannerKind } from './banners'
 import type { GhSync, PrSync, ViewSync } from './sync-state'
 import type { RowWait } from './action-plan'
+import type { PrAction } from './pr-press'
 
 export function prThreadId(pr: PrView, t: PrThread): string {
   return threadRowId(pr.ref, t.id)
@@ -221,20 +222,27 @@ function threadMark(isSent: boolean, last: LastAction | undefined, now: number):
 
 /**
  * What a failing or cancelled check's row says. `lead` names its workflow, drawn before the check's name. A check a
- * failing sibling cancelled folds to one line that names the sibling, since Fix on that one runs this one again.
+ * failing sibling cancelled folds to one line that names the sibling, since Fix on that one runs this one again. A
+ * check whose Fix is out folds too. `actions` are the row's buttons, as `checkActions` gives them.
  */
 export function checkRowText(
   pr: PrView,
   c: PrCheck,
-): { mark: PrRowMark; lead: string | null; title: string; meta: string; fold: { note: string } | null } {
+  actions: readonly Pick<PrAction, 'press' | 'isOut'>[],
+): { mark: PrRowMark; lead: string | null; title: string; meta: string; fold: { note?: string } | null } {
   const sibling = failedSibling(pr, c)
+  const isFixOut = actions.some(a => a.press.action === 'check-fix' && a.isOut)
 
   return {
     mark: { ...(c.bucket === 'cancelled' ? PR_MARKS.cancelled : PR_MARKS.failing), isDone: false, isRunning: false },
     lead: c.workflow || null,
     title: c.name,
     meta: checkRunText(c),
-    fold: sibling ? { note: `Stopped when ${checkKey(sibling)} failed. Fixing that one runs this again.` } : null,
+    fold: sibling
+      ? { note: `Stopped when ${checkKey(sibling)} failed. Fixing that one runs this again.` }
+      : isFixOut
+        ? {}
+        : null,
   }
 }
 

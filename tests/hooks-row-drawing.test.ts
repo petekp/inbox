@@ -145,7 +145,7 @@ test('in a theme without tone colors, a replied question’s ✓ and its label t
   await pane.press({ key: 'typekey-i1' })
   await pane.input({ key: await replyKey(pane, 'i1'), text: 'Deno', kind: 'change' })
   await pane.press({ key: 'send-i1' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
   const resultIn = (el: Drawn | undefined): Drawn | undefined =>
     el?.type === 'Text' && el.children?.join('') === '✓ Replied: Deno'
