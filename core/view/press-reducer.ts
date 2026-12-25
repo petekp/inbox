@@ -136,6 +136,21 @@ export function withArrival(
   )
 }
 
+/** Marks each message still in the agent's queue unconfirmed, or only those `isLost` picks, once it may never run. */
+export function withQueuedUnconfirmed(
+  lastActions: Record<string, LastAction>,
+  isLost: (a: LastAction) => boolean = () => true,
+): Record<string, LastAction> {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, a]) => [
+      id,
+      a.delivery?.state === 'queued' && isLost(a)
+        ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } }
+        : a,
+    ]),
+  )
+}
+
 export function withUnconfirmed(
   lastActions: Record<string, LastAction>,
   message: string,

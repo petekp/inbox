@@ -44,10 +44,16 @@ export function upgradeLedger(ledger: Ledger): Ledger {
   return withUnsentDoneOpen(upgradeShape(ledger))
 }
 
-/** Opens each task whose Done message a host refused, which an earlier version saved closed with the `error`. */
+/**
+ * Opens each task whose Done message a host refused, which an earlier version saved closed with the `error`. That
+ * version also saved an `error` under an id ending in `:blocked` on tasks that needed no message, so those stay closed.
+ */
 function withUnsentDoneOpen(ledger: Ledger): Ledger {
   const isUnsent = ({ doneNotification }: Closed) =>
-    doneNotification !== undefined && 'error' in doneNotification && doneNotification.error !== undefined
+    doneNotification !== undefined &&
+    'error' in doneNotification &&
+    doneNotification.error !== undefined &&
+    !doneNotification.id.endsWith(':blocked')
 
   return ledger.closed.filter(isUnsent).reduce((l, c) => reopenItem(l, c.id), ledger)
 }

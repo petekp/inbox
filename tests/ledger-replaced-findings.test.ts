@@ -246,7 +246,7 @@ describe('closedState', () => {
 })
 
 describe('upgradeLedger', () => {
-  test('a task saved closed with a refused Done message opens again, and one whose message was not refused stays closed', () => {
+  test('a task saved closed with a refused Done message opens again, and one whose message was not refused or was never due stays closed', () => {
     const done = (id: string, doneNotification: { id: string; error?: string }) => ({
       id,
       kind: 'task' as const,
@@ -268,10 +268,14 @@ describe('upgradeLedger', () => {
       },
       doneNotification,
     })
-    const closed = [done('i1', { id: 'd1', error: 'queue refused' }), done('i2', { id: 'd2' })]
+    const closed = [
+      done('i1', { id: 'd1', error: 'queue refused' }),
+      done('i2', { id: 'd2' }),
+      done('i3', { id: 'c1:blocked', error: 'interrupted' }),
+    ]
     const upgraded = upgradeLedger({ ...EMPTY, closed } as never)
 
-    expect([upgraded.items.map(i => i.id), upgraded.closed.map(c => c.id)]).toEqual([['i1'], ['i2']])
+    expect([upgraded.items.map(i => i.id), upgraded.closed.map(c => c.id)]).toEqual([['i1'], ['i2', 'i3']])
   })
 
   test('a ledger saved with a card counts as one update applied, and one saved without counts none', () => {

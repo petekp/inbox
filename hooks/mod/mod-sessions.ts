@@ -2,6 +2,7 @@ import type { Away, DemoCopy, LastAction, Session } from '../../types'
 import { emptySession, upgradeSession, type SavedSession } from '../../core/view/session-files'
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
+import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
@@ -132,16 +133,6 @@ export function withLoadedToolFields<S extends Session>(
         : null
 
   return toolFields === drawn.toolFields ? drawn : { ...drawn, toolFields }
-}
-
-/** Marks each message Claude Code still holds in its queue unconfirmed, once it may never run. */
-export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): Record<string, LastAction> {
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
-    ]),
-  )
 }
 
 /**

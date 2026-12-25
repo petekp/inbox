@@ -8,7 +8,7 @@ import { stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
-import { isFixSent, isHandedOff } from '../domain/last-actions'
+import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last-actions'
 import { isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
@@ -143,9 +143,12 @@ export function inboxView({
     needsYou: placingOn(pressOutSinceWhere(isItemId)),
     findings: placingOn(pressOutSinceWhere(isFindingId)),
   }
+  /** A host that sends at once saves a message as unconfirmed while its send runs, and it is on its way until then. */
+  const deliveryOf = (last: LastAction | undefined) =>
+    last && isUnconfirmedSendRunning(last, sent) ? 'sending' : pendingDeliveryAt(last, now)
   const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction, sentAt?: number) =>
     isSettledInPlace(
-      { at, canUndo, delivery: pendingDeliveryAt(last, now), ...(sentAt !== undefined && { sentAt }) },
+      { at, canUndo, delivery: deliveryOf(last), ...(sentAt !== undefined && { sentAt }) },
       isFindingId(id) ? placingFor.findings : placingFor.needsYou,
       id,
     )
@@ -232,7 +235,7 @@ export function inboxView({
           at: reply.at,
           canUndo: false,
           offersUndo: false,
-          delivery: pendingDeliveryAt(reply, now),
+          delivery: deliveryOf(reply),
           closedAs: closedState(closed),
           ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
         }
@@ -240,14 +243,7 @@ export function inboxView({
         return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
       const send = pressedSend(closed)
-      const state = closedRowState(
-        closed,
-        at,
-        now,
-        settleWindowMs,
-        pendingDeliveryAt(send, now),
-        isPressedAnswer(closed),
-      )
+      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed))
 
       return withSentAt(state, send)
     }
@@ -262,7 +258,7 @@ export function inboxView({
           at: last.at,
           canUndo: isUndoLeft(last.at, now, settleWindowMs),
           offersUndo: true,
-          delivery: pendingDeliveryAt(last, now),
+          delivery: deliveryOf(last),
           closedAs: 'handled',
         },
         last,

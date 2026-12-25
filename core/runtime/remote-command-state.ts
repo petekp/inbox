@@ -280,7 +280,8 @@ function unsentMessage(s: Session, delivery: Delivery | undefined): { id: string
 
 /**
  * Marks Not sent with `reason` what command `id` left to send for `row`: its held message, its own message that no
- * running send will deliver, and the Done it closed a task with, which opens again. Only call it when nothing still
+ * running send will deliver, and the Done it closed a task with while that Done's message is still due, which opens the
+ * task again. Only call it when nothing still
  * sends for the command. Returns `s` itself when there is nothing to mark.
  */
 export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: string, reason: string): S {
@@ -288,7 +289,7 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
   const delivery = last?.commandId === id ? last.delivery : undefined
   const unsent = unsentMessage(s, delivery)
   const isRowBlocked = delivery?.state === 'held' || unsent !== null
-  const unsentDone = s.ledger.closed.filter(c => c.commandId === id && c.item && !c.doneNotification)
+  const unsentDone = s.ledger.closed.filter(c => c.commandId === id && c.item && isDoneNoticeDue(c, s.ledger.turn))
   if (!isRowBlocked && unsentDone.length === 0) return s
   const failed: Delivery = { state: 'failed', reason }
   const reopened = isRowBlocked && last?.kind === 'mark' ? reopenOnFailure(s.ledger, row, last.at) : s.ledger

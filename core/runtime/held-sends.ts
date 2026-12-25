@@ -257,7 +257,7 @@ async function releaseTracked<S extends Session>(
 
 /**
  * Tells the agent about rows closed with Done once their settle window has passed and no main-agent turn runs. A
- * refused message marks those rows with why, so they read "Not sent" and offer Undo.
+ * refused message opens those tasks again, and each reads "Not sent" with why.
  */
 export async function wakeForDone<S extends Session>(host: WakeHost<S>): Promise<void> {
   await tracked((track, delivering) => wakeTracked(host, track, delivering)).done

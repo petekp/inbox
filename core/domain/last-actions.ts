@@ -62,7 +62,7 @@ export function unsentAnswers(
 }
 
 /** Whether `last`'s message reads unconfirmed only because its send is still running, on a host that sends at once. */
-function isUnconfirmedSendRunning(last: LastAction, sent: Session['sent']): boolean {
+export function isUnconfirmedSendRunning(last: LastAction, sent: Session['sent']): boolean {
   const { delivery } = last
 
   return delivery?.state === 'unconfirmed' && sent.some(x => x.deliveryId === delivery.id && x.phase === 'attempting')

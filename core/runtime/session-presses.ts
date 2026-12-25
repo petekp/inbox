@@ -18,7 +18,14 @@ import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { actionId } from '../domain/press-labels'
-import { applyPress, withAcceptedSend, withArrival, withRewrite, withUnconfirmed } from '../view/press-reducer'
+import {
+  applyPress,
+  withAcceptedSend,
+  withArrival,
+  withQueuedUnconfirmed,
+  withRewrite,
+  withUnconfirmed,
+} from '../view/press-reducer'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
@@ -138,6 +145,22 @@ export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActi
     }),
   )
   return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
+}
+
+/**
+ * Marks unconfirmed what a host's process left when it quit, for a host whose agent keeps its queue in that process: the
+ * attempts it was making, and each message the agent had queued and not yet taken.
+ */
+export function withQueueLost<S extends Pick<Session, 'sent' | 'lastActions'>>(s: S): S {
+  const { lastActions, sent, ...rest } = withAttemptsUncertain(s)
+  const isLost = (x: Session['sent'][number]) => x.phase === 'accepted' && !x.commandIds?.length
+
+  return {
+    ...s,
+    ...rest,
+    lastActions: withQueuedUnconfirmed(lastActions),
+    sent: sent.map(x => (isLost(x) ? { ...x, phase: 'uncertain' as const } : x)),
+  }
 }
 
 /** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
