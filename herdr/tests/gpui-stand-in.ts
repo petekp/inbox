@@ -12,6 +12,7 @@ import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
+import { askForPage } from './whole-work'
 
 export { StandInScroll } from './scroll-stand-in'
 
@@ -483,7 +484,7 @@ export async function openPanel(built?: InboxClass) {
     return root
   }
   const paint = () => {
-    panel.steps?.sized(true)
+    if (panel.steps) askForPage(panel.steps)
     drawAsked()
     const root = drawAsked()
     motionIds = checkMotionIds(root, motionIds, Date.now())

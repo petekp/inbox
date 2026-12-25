@@ -20,6 +20,7 @@ import {
 } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
+import { askForPage } from './whole-work'
 
 export const SHARES_OF_PAGE = [0.25, 0.5, 0.75, 0.95]
 export const SHARES_DONE = [0, ...SHARES_OF_PAGE]
@@ -62,7 +63,7 @@ export function stopStep(panel: Panel, share: number, count: number, move: () =>
 
 export function pageWaitingFor(panel: Panel): void {
   const { page } = panel.panel.steps
-  panel.panel.steps.sized(true)
+  askForPage(panel.panel.steps)
   panel.drawOnce()
   hostTasks().runNext()
   expect(panel.panel.steps.page).not.toBe(page)

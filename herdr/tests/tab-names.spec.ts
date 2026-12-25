@@ -4,6 +4,7 @@ import { shownTabs } from '../../core/view/tabs'
 import { EDGE } from '../src/paint-theme'
 import { allOf, focusTerminal, openPanel } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { askForPage } from './whole-work'
 
 const WORDS_WIDTH = 320
 const LABELS = shownTabs().map(t => t.label)
@@ -43,7 +44,7 @@ test('the tabs show their symbols when the width of their words comes while a pa
   const sizes = sizesAt(WORDS_WIDTH + 2 * EDGE - 1)
   const panel = await openPanel()
   const onScreen = panel.paint()
-  panel.panel.steps.sized(true)
+  askForPage(panel.panel.steps)
   panel.drawAsked()
   panel.measure(sizes, onScreen)
   expect(tabsIn(panel.paint()).map(t => t.text)).toEqual(SYMBOLS)

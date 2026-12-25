@@ -327,6 +327,10 @@ export type Paint = {
     wasForming: boolean
     /** Whether the last finished draw brought no new size of a block, by id. */
     isSettled: (id: string) => boolean
+    /** The blocks with a new size since the last `settle`, by id. */
+    newlySized: ReadonlySet<string>
+    /** Notes that the rows picked next were picked with every size reported so far. */
+    settle: () => void
     /** Notes the ids of the blocks this draw leaves out of the list. */
     leaveOut: (ids: readonly string[]) => void
   }

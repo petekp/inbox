@@ -70,7 +70,9 @@ const PR_TONE: Record<Exclude<(typeof PR_TONES)[keyof typeof PR_TONES], null>, T
 
 /** What a PR's blocks are built from besides the PR. An input added here joins `prInputs`. */
 type PrScreen = Pick<LookScreen, 'agent' | 'isSendHeld' | 'now'> & {
-  view: Pick<SessionView, 'lastActions' | 'turns' | 'sync' | 'collapsed'> & { prs: Pick<SessionView['prs'], 'branchRef'> }
+  view: Pick<SessionView, 'lastActions' | 'turns' | 'sync' | 'collapsed'> & {
+    prs: Pick<SessionView['prs'], 'branchRef'>
+  }
 }
 
 export const outsideOf = (screen: Pick<LookScreen, 'isSendHeld'>): OutsideSession => ({ isSendHeld: screen.isSendHeld })

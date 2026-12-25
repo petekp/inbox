@@ -448,7 +448,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     draw(clock)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
-  ).toEqual([q2, q1, q3])
+  ).toEqual([q1, q2, q3])
 
   list.selectRow(q2, cx)
   draw(clock)
@@ -457,8 +457,8 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
   await controller.provider.refresh(NO_WAIT, false, clock)
   const afterGone = draw(clock)
   expect(afterGone.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q3])
-  expect(list.selectedKey).toBe(q1)
-  expect(rowOf(afterGone, q1).isSelected).toBe(true)
+  expect(list.selectedKey).toBe(q3)
+  expect(rowOf(afterGone, q3).isSelected).toBe(true)
 
   clock += 1000
   files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], clock))

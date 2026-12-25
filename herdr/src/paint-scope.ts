@@ -286,7 +286,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       rows: [{ key: 'message', draw: message.draw }],
       memory: next,
       isShort: false,
-      scrolled: () => null,
+      pickedAgain: () => null,
+      picksAgainAt: () => null,
       shown: shownCx => showed(paneCx(shownCx)),
       screen: ([messageView]) => {
         if (!messageView) throw new Error('no view for the message')
@@ -401,6 +402,12 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES))
     )
   }
+  /** Whether the sizes reported since are only of blocks at rest that no page worked out before this one measured. */
+  const canTakeSizes = () => {
+    const { heights } = next
+    const isFormed = !isForming && !heights.wasForming
+    return isFormed && !heights.isPageDue && [...heights.newlySized].every(id => !moved.motion.get(id)?.box)
+  }
   const heldField = () => {
     const { input } = host
     const isForPage = input !== null && !isHelpShown && input.owner === pages.fieldOwner
@@ -411,7 +418,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     rows,
     memory: nearRows === next.near ? next : { ...next, near: nearRows },
     isShort: leavesOutRows,
-    scrolled: () => (listScroll && isAtRest() ? pickAgain(nearRows) : null),
+    pickedAgain: () => (listScroll && isAtRest() && canTakeSizes() ? pickAgain(nearRows) : null),
+    picksAgainAt: () => (leavesOutRows ? null : nearRows.nextAt),
     shown: shownCx => {
       const isPickedAgain = nearRows !== next.near
       const isRevealed = isInboxShown && revealed?.tab === ui.tab
@@ -454,7 +462,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         next.tabCounts.nextAt,
         next.insets.nextAt,
         next.reflow.nextAt,
-        leavesOutRows ? null : nearRows.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
         refusal?.endsAt ?? null,
@@ -466,7 +473,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     paint.wasLeftOut = leftOutOf(near)
     const picked = near
 
-    return pageOf(yield* spaced.pick(), picked)
+    return pageOf(yield* spaced.pickAgain(), picked)
   }
 
   return pageOf(spaced.rows, near)

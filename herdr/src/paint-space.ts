@@ -178,8 +178,11 @@ function emptyBoxEl(s: Space, height: number, p: Paint, columns: Element[], stro
 /** How many heights one part of a page's step reads. All of a long list's take a quarter of the step. */
 const HEIGHTS_PER_PART = 40
 
-/** A list's rows, and what gives them again for where the list is scrolled by then, with nothing else worked out anew. */
-type SpacedRows = { rows: PageRow[]; pick: () => PageWork<PageRow[]> }
+/**
+ * A list's rows, and what gives them again for where the list is scrolled by then and the sizes its blocks reported,
+ * with nothing else worked out anew.
+ */
+type SpacedRows = { rows: PageRow[]; pickAgain: () => PageWork<PageRow[]> }
 
 /**
  * Each block in a box that never shrinks, with its space above it. Every distance that can change is the height of a
@@ -217,12 +220,12 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     heights.push(fitHeight(b, p.motion.get(b.id), p))
   }
   yield
-  const aims = drawn.map((b, i) => {
+  const aimAt = (b: Block, height: number | undefined) => {
     const m = p.motion.get(b.id)
-    const height = heights[i]
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
     return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p))
-  })
+  }
+  const aims = drawn.map((b, i) => aimAt(b, heights[i]))
   yield
   p.reflow.settle(
     drawn.map((b, i) => {
@@ -261,7 +264,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   )
   yield
   const feeds = feedsOf(drawn, moves)
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
+  let items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
   const isSelectionTaken = drawn.some(b => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   /** What draws a part. The function this gives runs in the row's own draw, and the rest here, in the page's step. */
@@ -342,7 +345,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
   let last: ReadonlyMap<number, PageRow> = new Map()
-  const pick = function* (): PageWork<PageRow[]> {
+  const pick = function* (isStale: (id: string) => boolean): PageWork<PageRow[]> {
     const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
     p.unseen.drew(items, parts)
     p.heights.leaveOut(parts.flatMap(leftOutBy))
@@ -350,11 +353,9 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const rows: PageRow[] = []
     for (const part of parts) {
       yield
-      const row = (part.is === 'block' && last.get(part.index)) || {
-        key: keyOf(part),
-        draw: drawOf(part),
-        blockId: blockIdOf(part),
-      }
+      const blockId = blockIdOf(part)
+      const kept = part.is === 'block' && blockId !== undefined && !isStale(blockId) ? last.get(part.index) : undefined
+      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId }
       if (part.is === 'block') blockRows.set(part.index, row)
       rows.push(row)
     }
@@ -363,5 +364,19 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return rows
   }
 
-  return { rows: yield* pick(), pick }
+  const pickAgain = function* (): PageWork<PageRow[]> {
+    const { newlySized } = p.heights
+    drawn.forEach((b, i) => {
+      if (!newlySized.has(b.id)) return
+      heights[i] = fitHeight(b, p.motion.get(b.id), p)
+      aimAt(b, heights[i])
+    })
+    items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: !newlySized.has(s.block.id) }))
+    const rows = yield* pick(id => newlySized.has(id))
+    p.heights.settle()
+
+    return rows
+  }
+
+  return { rows: yield* pick(() => false), pickAgain }
 }

@@ -65,7 +65,8 @@ function paneOn(clock: HostTasks) {
       rows: pane.hasRow ? [{ key: 'row', draw }] : [],
       memory: {} as never,
       isShort: isShort && pane.leavesOut,
-      scrolled: () => (pane.isAtRest ? again() : null),
+      pickedAgain: () => (pane.isAtRest ? again() : null),
+      picksAgainAt: () => null,
       screen: rows => (rows.forEach(drawRow), div()),
       shown: () => void pane.calls.push('shown'),
       drew: () => {
