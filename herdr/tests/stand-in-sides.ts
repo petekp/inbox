@@ -12,5 +12,5 @@ export const SIDES: Record<string, Side[]> = {
   my: ['mt', 'mb'],
   ml: ['ml'],
   mr: ['mr'],
-  mx: ['ml'],
+  mx: ['ml', 'mr'],
 }

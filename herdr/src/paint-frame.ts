@@ -35,6 +35,9 @@ export function fillOf(b: Block, p: Pick<Paint, 'edge'>): Fill {
   }
 }
 
+/** From the edge of `b`'s fill to its text, which sits on the page's edge. */
+export const fillPadOf = (b: Block, p: Pick<Paint, 'edge'>): number => p.edge - fillOf(b, p).left
+
 /**
  * The part of its card's surface and sides that runs behind `b`: behind its content, or behind the space above it. The
  * parts meet, so they draw as one box while the blocks between them open, close and move.

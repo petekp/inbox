@@ -11,7 +11,7 @@ import {
   SEP,
   LINK_PAD,
   FILL_RADIUS,
-  TEXT_PILL_PAD_X,
+  SMALL_GAP,
   colorOf,
   faintOf,
   supportingOf,
@@ -20,13 +20,13 @@ import {
 } from './paint-theme'
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
+import { buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
 import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
-import { fillOf, isOnCards } from './paint-frame'
+import { fillOf, fillPadOf } from './paint-frame'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl, pageArrowEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
@@ -48,8 +48,8 @@ export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full
 export const lastWordEl = (word: Element, after: Element[]): Element =>
   h_flex().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after)
 
-/** `el`, with its fill reaching past its text on each side, and its text where it would be with no fill. */
-const fillReachEl = <E extends Element>(el: E): E => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X)
+/** `el`, with its fill reaching `pad` past its text on each side, and its text where it would be with no fill. */
+const fillReachEl = <E extends Element>(el: E, pad: number): E => el.px(pad).mx(-pad)
 
 const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) =>
   level === 'faint' ? faintOf(t) : level === 'supporting' ? supportingOf(t) : t.muted
@@ -94,13 +94,11 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .max_w_full()
     .gap(CONTROL_GAP)
     .items_center()
-    .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
+    .children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, fillPadOf(b, p)))
 
   if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
   const isNameCut = p.isNarrow && b.isNameCut === true
-  /** On All, the label of a quiet button ends on the ages' column, so the space beside it reaches past the line's end. */
-  const isEndQuiet = isOnCards(p) && b.buttons.at(-1)?.emphasis === 'quiet'
   const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
 
   return h_flex()
@@ -117,12 +115,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
         .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
     .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
-    .child(
-      partEl(
-        'buttons',
-        buttons.when(isEndQuiet, e => e.mr(-2 * TEXT_PILL_PAD_X)),
-      ),
-    )
+    .child(partEl('buttons', buttons))
 }
 
 /** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut before its count. */
@@ -243,16 +236,16 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   ]
   const headEls =
     s.opens === undefined
-      ? [fillReachEl(nameEl), ...textEls]
+      ? [fillReachEl(nameEl, fillPadOf(s, p)), ...textEls]
       : [
           sessionLinkEl(
-            fillReachEl(v_flex().id(scopedId(`open ${s.id}`, p)))
-              .child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' })))
+            fillReachEl(v_flex().id(scopedId(`open ${s.id}`, p)), fillPadOf(s, p))
+              .child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP)))
               .children(textEls),
             s.opens,
             p,
             isInert,
-          ),
+          ).rounded(fillOf(s, p).radius),
         ]
 
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)

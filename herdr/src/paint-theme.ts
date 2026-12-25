@@ -237,7 +237,7 @@ export const EDGE = EDGE_PT
 export const SMALL_GAP = SPACE_UNIT
 /** The space a fill keeps above and below the text of a session's label. */
 export const LINK_PAD = SMALL_GAP
-/** A tab's and a banner's side padding, and a row's title to its age. */
+/** A field's side padding, and a row's title to its age. */
 export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
 /** A pill button's label, in from the button's edge: its border and its side padding. */
@@ -375,7 +375,7 @@ export type Paint = {
   step: number
   /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
   statusInset: number
-  /** The width the tab row holds inside the pane's padding. */
+  /** The width the tab row holds between the rows' fills' edges. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
   fades: HeldFades
@@ -425,7 +425,7 @@ export const paneFit = (
     edge,
     step: nesting.step,
     statusInset: nesting.inset,
-    tabRowRoom: Math.max(0, width - 2 * EDGE),
+    tabRowRoom: Math.max(0, width - 2 * FILL_INSET),
   }
 }
 

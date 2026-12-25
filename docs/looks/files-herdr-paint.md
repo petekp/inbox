@@ -38,6 +38,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-body-line.ts` | Herdr adapter. Paints a line under a row's title with its part of the tree that hangs from the row's mark, or a row's answers' buttons in its place. |
 | `herdr/src/paint-tree.ts` | Herdr adapter. Paints the parts of a row's tree: its trunk and arms, and its answers' buttons, stacked or side by side, with the test of whether they fit side by side. |
 | `herdr/src/paint-parts.ts` | Herdr adapter. The small parts every block draws with: a button, a row of buttons, a mark, a line of text and a press's result line. |
+| `herdr/src/button-widths.ts` | Herdr adapter. How many of a line's quiet buttons fit beside its last pill, from the widths the buttons last measured (`besidePillCount`), which `buttonsEl` in `herdr/src/paint-parts.ts` reads. |
 | `herdr/src/paint-guard.ts` | Herdr adapter. The guard boxes around an open row's buttons, answers and reply field, which keep a press on or just beside one from the row (`buttonGuardEl`, `answerGuardEl`, `edgeGuardEls`, `fieldGuardEl`). |
 | `herdr/src/paint-chrome.ts` | Herdr adapter. Draws session tabs, banners, notes and scroll fades. |
 | `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the way back, the page's name and Help, and the line on another terminal's session with Go to it. |

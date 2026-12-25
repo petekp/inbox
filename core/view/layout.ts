@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, and a card's line, corner and age (`CARD_BORDER_PT`, `CARD_RADIUS_PT`, `AGE_END_BEARING_PT`), and the gaps rise in this order, so space shows what belongs
+ * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT`, and a card's line, corner and age (`CARD_BORDER_PT`, `CARD_RADIUS_PT`, `AGE_END_BEARING_PT`), and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -74,6 +74,13 @@ export const TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT
  * outside the box misses the row, as it misses every other fill.
  */
 export const FILL_INSET_PT = 2 * SPACE_UNIT
+
+/**
+ * From the edge of a fill on `FILL_INSET_PT` to the text in it, so the text sits `EDGE_PT` from the panel's edges, as text
+ * with no fill does. In the Herdr look, a text control whose fill starts or ends there takes this in place of
+ * `TEXT_PILL_PAD_X_PT`.
+ */
+export const FILL_PAD_X_PT = 2 * SPACE_UNIT
 
 /**
  * The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. On All in
@@ -198,6 +205,12 @@ export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
  * `LINE_PT + 2 * ROW_PAD_PT` (32 pt) tall to click, and no space between two rows belongs to neither.
  */
 export const ROW_PAD_PT = ITEM_GAP_PT / 2
+
+/**
+ * About the empty space a line of text holds above its capitals. A pill or field that ends an open row takes this much
+ * under it, past the row's padding, so it sits as far from the fill's edge as the letters of the first line do.
+ */
+export const LINE_LEADING_PT = 5
 
 /** The line of a card's frame. The fills in the card reach it on both sides. */
 export const CARD_BORDER_PT = 1
