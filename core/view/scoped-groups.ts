@@ -75,7 +75,7 @@ function compareAskRecency(a: ScopedAskRow, b: ScopedAskRow): number {
 }
 
 /** Questions before tasks, then the more urgent, then the newer. */
-export function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
+function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
   if (kindDiff !== 0) return kindDiff
   if (a.tier !== b.tier) return a.tier - b.tier
