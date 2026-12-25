@@ -95,11 +95,11 @@ const visiting = (
   panes: Parameters<typeof tabOf>[1] = twoPanels,
 ) => {
   let tab: string | null = null
-  return focus.map(focusedTab => (tab = tabOf(placement, panes, terminals, besidePanes, focusedTab, tab)))
+  return focus.map(focusedTab => (tab = tabOf(placement, panes, terminals, besidePanes, focusedTab, tab, null)))
 }
 
 test('a pane Herdr names gives its own tab, whichever tab has focus', () => {
-  expect(tabOf({ ...inTab, pane: 'p2' }, twoPanels, [], [], 'tab2', null)).toBe('tab1')
+  expect(tabOf({ ...inTab, pane: 'p2' }, twoPanels, [], [], 'tab2', null, null)).toBe('tab1')
 })
 
 test('a panel split beside a terminal stays in its own tab, from its start, while focus moves between tabs', () => {
@@ -108,19 +108,21 @@ test('a panel split beside a terminal stays in its own tab, from its start, whil
 })
 
 test('a panel split beside a terminal takes that terminal’s tab until the host labels it, or when the label names no inbox pane', () => {
-  expect(tabOf({ ...inTab, beside: 't3' }, twoPanels, [], [], 'tab1', null)).toBe('tab3')
+  expect(tabOf({ ...inTab, beside: 't3' }, twoPanels, [], [], 'tab1', null, null)).toBe('tab3')
   const namesShell = [{ address: 't1', labels: { [PANEL_LABEL]: 'p3' } }]
-  expect(tabOf({ ...inTab, beside: 't1' }, twoPanels, namesShell, [], 'tab2', null)).toBe('tab1')
+  expect(tabOf({ ...inTab, beside: 't1' }, twoPanels, namesShell, [], 'tab2', null, null)).toBe('tab1')
 })
 
 test('a panel whose beside terminal is gone keeps its tab while an inbox pane is there', () => {
   const gone = { ...inTab, beside: 't9' }
-  expect(visiting(gone, labelled, ['p2', 'p4'], ['tab1', 'tab2', 'tab3'])).toEqual(['tab1', 'tab1', 'tab1'])
+  const whileFocused = (focusedTab: string) =>
+    tabOf(gone, twoPanels, labelled, ['p2', 'p4'], focusedTab, 'tab1', 'tab1')
+  expect(['tab1', 'tab2', 'tab3'].map(whileFocused)).toEqual(['tab1', 'tab1', 'tab1'])
 })
 
 test('a look with no props follows the focused tab while every inbox pane is listed as split beside a terminal', () => {
   expect(visiting(inTab, labelled, ['p2', 'p4'], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
-  expect(tabOf(inTab, twoPanels, labelled, ['p2', 'p4'], undefined, 'tab1')).toBe('tab1')
+  expect(tabOf(inTab, twoPanels, labelled, ['p2', 'p4'], undefined, 'tab1', null)).toBe('tab1')
 })
 
 test('an overlay follows the focused tab', () => {
@@ -131,8 +133,28 @@ test('a panel opened with no props keeps to the one tab that holds unlisted pane
   expect(visiting(inTab, labelled, ['p4'], ['tab2', 'tab3', 'tab1'])).toEqual(['tab1', 'tab1', 'tab1'])
 })
 
-test('a panel opened with no props, with unlisted panels in several tabs, follows focus until it is in a tab with one', () => {
-  expect(visiting(inTab, [], [], ['tab2', 'tab3', 'tab1'])).toEqual(['tab2', 'tab3', 'tab3'])
+test('a panel opened with no props, with unlisted panels in several tabs, has no tab until Herdr draws it', () => {
+  const inTabs = (drawnTabs: (string | null)[]) => {
+    let tab: string | null = null
+    return drawnTabs.map(drawnTab => (tab = tabOf(inTab, twoPanels, [], [], 'tab1', tab, drawnTab)))
+  }
+  expect(visiting(inTab, [], [], ['tab2', 'tab3', 'tab1'])).toEqual([null, null, null])
+  expect(inTabs([null, 'tab3', 'tab3'])).toEqual([null, 'tab3', 'tab3'])
+})
+
+test('a panel opened with no props that took another panel’s tab takes its own once Herdr draws it there', () => {
+  expect(tabOf(inTab, twoPanels, [], [], 'tab3', 'tab1', 'tab3')).toBe('tab3')
+})
+
+test('a panel whose beside terminal shares its address with one on another machine is in the tab Herdr draws it in', () => {
+  const twoMachines = [
+    { pane: 'p1', tab: 'tab1', terminal: 't1' },
+    { pane: 'p2', tab: 'tab1', mod: 'inbox' },
+    { pane: 'm2/p1', tab: 'm2/tab1', terminal: 'm2/t1' },
+    { pane: 'm2/p2', tab: 'm2/tab1', mod: 'inbox' },
+  ]
+  const beside: Placement = { ...inTab, beside: 't1' }
+  expect(tabOf(beside, twoMachines, labelled, [], 'm2/tab1', 'tab1', 'm2/tab1')).toBe('m2/tab1')
 })
 
 test('the list of panes split beside terminals drops closed and non-inbox panes, adds the look’s own, and says when it changed', () => {

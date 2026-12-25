@@ -409,7 +409,7 @@ test('a panel split beside a terminal in a tab with another inbox pane has no pa
   copyPlace.props = { beside: 't2' }
   const shell = { pane: 'p-shell', tab: 'tab1', terminal: 't2' }
   const other = { pane: 'p-other', tab: 'tab1', terminal: null, mod: 'inbox' }
-  const split = { pane: 'p-split', tab: 'tab2', terminal: null, mod: 'inbox' }
+  const split = { pane: 'p-split', tab: 'tab1', terminal: null, mod: 'inbox' }
   const paneIn = (panes: typeof copyPlace.panes, labels: Record<string, string>) => {
     copyPlace.panes = panes
     copyPlace.shellLabels = labels
