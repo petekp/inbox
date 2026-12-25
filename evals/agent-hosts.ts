@@ -11,6 +11,7 @@ import { NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { assertOnlyProbe, exec, guidance, lines, message, PROBE, PROBE_TOOLS, tomlString } from './agent-cli'
 import { programPath, safeJoin, shellPath, writeScripts } from './agent-path'
+import { writeSkill, writeSkillPlugin } from './agent-skill'
 import { codexCli } from './codex-cli'
 import {
   assertCodexUsedOnlyProbe,
@@ -32,7 +33,7 @@ import { codexUnreadableShell } from './shell-invocations'
 
 const CODEX_EFFORT = 'medium'
 
-const claudeFlags = (model: string): string[] => [
+const claudeFlags = (model: string, skillPlugin: string | null): string[] => [
   '-p',
   '--no-session-persistence',
   '--model',
@@ -41,7 +42,8 @@ const claudeFlags = (model: string): string[] => [
   '--setting-sources',
   '',
   '--tools',
-  '',
+  skillPlugin === null ? '' : 'Skill',
+  ...(skillPlugin === null ? [] : ['--plugin-dir', skillPlugin]),
   '--allowedTools',
   PROBE_TOOLS.join(','),
   '--output-format',
@@ -143,7 +145,8 @@ export async function claudeIn(c: Case, s: Sandbox, model: string, opts?: { inpu
   const config = join(s.dir, 'mcp.json')
   writeFileSync(config, JSON.stringify({ mcpServers: { [PROBE]: { command: process.execPath, args: s.serverArgs } } }))
   // stream-json carries every assistant message. --output-format json returns only the text after the last tool call.
-  const r = await exec(['claude', ...claudeFlags(model), '--mcp-config', config], {
+  const skillPlugin = c.skill ? writeSkillPlugin(s.dir) : null
+  const r = await exec(['claude', ...claudeFlags(model, skillPlugin), '--mcp-config', config], {
     cwd: s.work,
     env: claudeEnv(),
     input: opts?.input ?? message(c, CLAUDE_CODE),
@@ -164,7 +167,7 @@ export async function claudeIn(c: Case, s: Sandbox, model: string, opts?: { inpu
       model: init.model ?? null,
       raw: r.stdout,
     }
-  assertOnlyProbe(init)
+  assertOnlyProbe(init, skillPlugin)
   const loggedCalls = s.calls()
   const streamErr = callsStreamMismatch('claude', PROBE, loggedCalls, events)
   if (streamErr?.kind === 'tampered') throw new IsolationError(streamErr.message)
@@ -239,6 +242,7 @@ export async function codexIn(
   opts?: { input?: string; guidance?: string },
 ): Promise<Outcome> {
   const home = codexHome(s, isGuided, opts?.guidance)
+  if (c.skill) writeSkill('codex', join(s.dir, 'home', '.agents', 'skills', 'report'))
   const r = await exec([programPath(codexCli), ...CODEX_FLAGS, '-C', s.work, opts?.input ?? message(c, CODEX)], {
     cwd: s.work,
     env: codexEnv(s.dir, home, s.path),

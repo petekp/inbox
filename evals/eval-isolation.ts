@@ -113,9 +113,15 @@ export function buildSandboxProfile(own: string, opts: SandboxOptions = {}): str
 
 /**
  * Checks a Claude Code `init` event: requires exactly the connected `probe` server, the exact non-empty
- * `probeTools` set, and only built-in plugins. Returns a failure description or null when isolated.
+ * `probeTools` set, and only built-in plugins, plus the one in folder `skillPlugin` when given. Returns a failure
+ * description or null when isolated.
  */
-export function checkClaudeInit(init: Record<string, any>, probe: string, probeTools: string[]): string | null {
+export function checkClaudeInit(
+  init: Record<string, any>,
+  probe: string,
+  probeTools: string[],
+  skillPlugin: string | null = null,
+): string | null {
   const servers: { name: string; status: string }[] = Array.isArray(init.mcp_servers) ? init.mcp_servers : []
   if (servers.length !== 1 || servers[0]!.name !== probe || servers[0]!.status !== 'connected')
     return `MCP servers are not just a connected ${probe}: ${JSON.stringify(servers)}`
@@ -126,7 +132,9 @@ export function checkClaudeInit(init: Record<string, any>, probe: string, probeT
   const missing = probeTools.filter(t => !tools.includes(t))
   if (missing.length > 0) return `missing expected probe tools: ${missing.join(', ')}`
   const plugins: { name: string; path: string }[] = Array.isArray(init.plugins) ? init.plugins : []
-  const loaded = plugins.filter(p => p.path !== 'builtin')
+  if (skillPlugin !== null && !plugins.some(p => p.path === skillPlugin))
+    return `the plugin in ${skillPlugin} did not load`
+  const loaded = plugins.filter(p => p.path !== 'builtin' && p.path !== skillPlugin)
   if (loaded.length > 0) return `plugins loaded: ${loaded.map(p => p.name).join(', ')}`
 
   return null
