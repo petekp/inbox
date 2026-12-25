@@ -207,7 +207,7 @@ for (const { name, on } of PAGES) {
 
 test('a key shows the whole selected row again after the row j moved from closed out of view', async () => {
   const { list, pressed } = await windowOn('all', SHORT)
-  for (const key of 'jjj') await pressed(key)
+  await pressed('j')
   list.press('j')
   await list.frames(4)
   list.wheelTo(10_000)
