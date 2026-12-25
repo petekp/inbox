@@ -18,9 +18,9 @@ const LATE_DRAW_MS = 250
 
 /** How often one hidden pane works out a page, and how often any of them in the app does, since the app waits for each. */
 const HIDDEN_PAGE_MS = 5_000
-const APP_HIDDEN_PAGE_MS = 1_000
+const APP_HIDDEN_PAGE_MS = 2_000
 /** How long after a hidden page the next turn is any pane's. */
-const UNUSED_TURN_MS = 3_000
+const UNUSED_TURN_MS = 4_000
 
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
 const LONGEST_READ_MS = 3_000

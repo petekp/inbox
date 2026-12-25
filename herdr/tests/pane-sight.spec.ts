@@ -13,11 +13,11 @@ test('hidden panes of one app take turns, so each works out as many pages, and a
     sight.looked(false)
   }
 
-  for (let second = 0; second < 20; second += 1) lookAtAll(NOW + second * 1000, panes)
+  for (let second = 0; second < 40; second += 1) lookAtAll(NOW + second * 1000, panes)
   expect(panes.map(p => p.pages)).toEqual(panes.map(() => 2))
 
   const left = panes.slice(1)
-  for (let second = 20; second < 60; second += 1) lookAtAll(NOW + second * 1000, left)
+  for (let second = 40; second < 100; second += 1) lookAtAll(NOW + second * 1000, left)
   expect(left.filter(p => p.pages < 5)).toEqual([])
 })
 
@@ -106,7 +106,7 @@ test('hidden panes still take turns after the clock is set back', () => {
     return pages
   }
   pagesFrom(NOW, 5)
-  expect(pagesFrom(NOW - 3_600_000, 60).filter(pages => pages < 5)).toEqual([])
+  expect(pagesFrom(NOW - 3_600_000, 120).filter(pages => pages < 5)).toEqual([])
 })
 
 test('a list rests until each session was read, and a page of one session until its own read ended', () => {
