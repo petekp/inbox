@@ -91,7 +91,7 @@ A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
 `SETTLED_MS` after the close, then folds into the Closed fold or leaves the
 list. For that time it offers Undo, or Cancel where its press sends. It folds
-sooner when the person sends a message they typed once it is gone, or switches
+sooner when the person sends a message they typed once Undo is gone, or switches
 tab or closes the inbox while no Cancel is left. A press's message does not
 fold it. It stays past that time while its message is on its way to the agent, and while
 a press is under way on a row of its tab. It waits while the person uses
