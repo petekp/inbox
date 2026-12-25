@@ -13,12 +13,13 @@ import {
   TIMEOUT_MS,
 } from './agent-cli'
 import { programPath } from './agent-path'
+import { writeSkill } from './agent-skill'
 import { callsStreamMismatch } from './eval-calls-check'
 import { IsolationError } from './eval-errors'
 import { isAuthOrQuotaError, parseStrictJsonl } from './eval-isolation'
 
-/** omp's print mode with only its `bash` tool and none of its sessions, extensions, skills or rules. */
-const ompFlags = (model: string): string[] => [
+/** omp's print mode with only its `bash` tool and none of its sessions, extensions or rules, and no skills unless `hasSkill`. */
+const ompFlags = (model: string, hasSkill: boolean): string[] => [
   '-p',
   '--mode',
   'json',
@@ -27,7 +28,7 @@ const ompFlags = (model: string): string[] => [
   '--tools=bash',
   '--approval-mode=yolo',
   '--no-lsp',
-  '--no-skills',
+  ...(hasSkill ? [] : ['--no-skills']),
   '--no-rules',
   '--no-title',
   '--model',
@@ -58,6 +59,7 @@ export async function ompIn(
   const home = join(s.dir, 'omp-home')
   const tmp = join(s.dir, 'tmp')
   mkdirSync(home)
+  if (c.skill) writeSkill('omp', join(home, '.omp', 'agent', 'skills', 'inbox-report'))
   mkdirSync(tmp, { recursive: true })
   const toolsFile = join(s.dir, 'tools.json')
   const ompBin = programPath('omp')
@@ -67,7 +69,7 @@ export async function ompIn(
       '-p',
       ompSandboxProfile(s.dir, ompBin),
       ompBin,
-      ...ompFlags(opts.model),
+      ...ompFlags(opts.model, c.skill === true),
       '-e',
       opts.probe,
       c.prompt,
