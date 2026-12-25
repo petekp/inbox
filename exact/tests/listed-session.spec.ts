@@ -8,6 +8,7 @@ import { applyPrPress } from '../../core/view/pr-tab'
 import { SETTLED_MS } from '../../core/view/timing'
 import { keepOnlyListed, listedSession, readListedSession } from '../bridge/listed-session'
 import { fixtureSession } from '../tools/fixture-state'
+import { openedBrowser } from './fixture-server'
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
@@ -19,6 +20,7 @@ type Entry = { session: string; state: string; asks: number; fresh: boolean }
 let root = ''
 let file = ''
 let origin = ''
+let cookie = ''
 let helper: ReturnType<typeof Bun.spawn> | undefined
 
 const published = () => ({
@@ -43,7 +45,7 @@ async function publish(text: string, times?: { atime: Date; mtime: Date }) {
 }
 
 async function listed(): Promise<Entry> {
-  const response = await fetch(origin + '/api/sessions')
+  const response = await fetch(origin + '/api/sessions', { headers: { cookie } })
   const { entries } = (await response.json()) as { entries: Entry[] }
   const entry = entries.find(e => e.session === SESSION)
   if (!entry) throw new Error('the session is not listed')
@@ -95,10 +97,13 @@ console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }))
   })
   for (let attempt = 0; attempt < 200; attempt++) {
     const isUp = await fetch(origin + '/api/sessions').then(
-      response => response.ok,
+      () => true,
       () => false,
     )
-    if (isUp) return
+    if (isUp) {
+      cookie = await openedBrowser(origin, root)
+      return
+    }
     await Bun.sleep(25)
   }
   throw new Error('The helper did not start.')
@@ -225,3 +230,9 @@ test('what the list keeps of a session holds at any later time', () => {
   for (const later of [SETTLED_MS, MINUTE_MS, 10 * MINUTE_MS, HOUR_MS, 25 * HOUR_MS, 8 * 24 * HOUR_MS])
     expect(listedSession(read, at + later)).toEqual(now)
 })
+
+test('a request with no device key is refused while the list is kept', async () => {
+  await publish(JSON.stringify(waiting()))
+  await keptList()
+  expect((await fetch(origin + '/api/sessions')).status).toBe(403)
+}, 15000)
