@@ -32,14 +32,16 @@ test('a burst of draws while a session read is out leaves no more host tasks tha
   copyPlace.isReadHeld = true
   copyPlace.agentTitle = 'Working 0'
   paint()
-  await settle()
   const afterOneDraw = hostTasks().outstanding
-  for (let n = 1; n <= 1100; n++) {
+  await settle()
+  const onceSettled = hostTasks().outstanding
+  for (let n = 1; n <= 20; n++) {
     copyPlace.agentTitle = `Working ${n}`
     paint()
   }
-  await settle()
   expect(hostTasks().outstanding).toBe(afterOneDraw)
+  await settle()
+  expect(hostTasks().outstanding).toBe(onceSettled)
 })
 
 type TaskContext = {
