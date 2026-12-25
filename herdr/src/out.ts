@@ -284,6 +284,7 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
  * why it was not sent. A shown press draws as applied, so its row draws no press out.
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
+  if (outs.length === 0 && Object.keys(lines).length === 0) return blocks
   const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
   const lineOf = (id: string): RowLine | null => {
     const out = byRow.get(id)

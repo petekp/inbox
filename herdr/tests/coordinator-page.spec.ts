@@ -90,13 +90,33 @@ test('a coordinator’s page opens on Status, with four tabs and a line for each
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
 })
 
-test('a read that brings new asks leaves a coordinator’s page on the tab it shows', async () => {
+test('a read that brings new asks leaves a coordinator’s page on the tab it shows, with nothing of its own there', async () => {
   const panel = await openedOn(LEAD)
-  expect(panel.panel.page.ui.tab).toBe('overview')
+  save(LEAD, emptySession())
+  await reread(panel)
+  toTab(panel, 'findings')
+  panel.paint()
   later(60_000)
+  save(LEAD, { ...demoSession(NOW, AGENT), ledger: { ...demoSession(NOW, AGENT).ledger, findings: [] } })
   await reread(panel)
   panel.paint()
-  expect(panel.panel.page.ui.tab).toBe('overview')
+  expect(panel.panel.page.ui.tab).toBe('findings')
+  toTab(panel, 'needsYou')
+  expect(idsOn(panel)).toContain(OWN)
+})
+
+test('a visit to a coordinator’s PRs tab builds its PRs once, however many draws measure them', async () => {
+  const panel = await openedOn(LEAD)
+  toTab(panel, 'prs')
+  const built = new Map<string, Set<unknown>>()
+  for (let draws = 0; draws < 10; draws += 1) {
+    const root = panel.paint()
+    panel.measure(() => ({ width: 300, height: 40 }), root)
+    await panel.settle()
+    for (const b of panel.panel.blocks) if (b.kind === 'row') built.set(b.id, (built.get(b.id) ?? new Set()).add(b))
+  }
+  expect(built.size).toBeGreaterThan(1)
+  expect(new Set([...built.values()].map(blocks => blocks.size))).toEqual(new Set([1]))
 })
 
 test('one row is open at a time on a coordinator’s page, its own or another session’s, and a click on it closes it', async () => {

@@ -12,6 +12,7 @@ import {
 import type { PressState } from '../../core/view/feedback'
 import { prPressEffect } from '../../core/view/pr-press'
 import type { PrAction } from '../../core/view/pr-press'
+import type { SessionView } from '../../core/view/session-view'
 import { OTHER_PRS_TEXT, otherPrsStart, rankAgainPlan } from '../../core/view/pr-order'
 import {
   PR_GROUP_TITLES,
@@ -67,6 +68,11 @@ const PR_TONE: Record<Exclude<(typeof PR_TONES)[keyof typeof PR_TONES], null>, T
   error: 'error',
 }
 
+/** What a PR's blocks are built from besides the PR. An input added here joins `prInputs`. */
+type PrScreen = Pick<LookScreen, 'agent' | 'isSendHeld' | 'now'> & {
+  view: Pick<SessionView, 'lastActions' | 'turns' | 'sync' | 'collapsed'> & { prs: Pick<SessionView['prs'], 'branchRef'> }
+}
+
 export const outsideOf = (screen: Pick<LookScreen, 'isSendHeld'>): OutsideSession => ({ isSendHeld: screen.isSendHeld })
 
 /** A PR plan's button, which runs its open or refresh first. */
@@ -79,7 +85,7 @@ function prButton(pr: PrView | null, a: PrAction, id: string): Button {
 }
 
 /** The press status of a PR row, block or tab line, with its age when it has one. */
-function prFeedback(screen: LookScreen, id: string): RowBlock['feedback'] {
+function prFeedback(screen: PrScreen, id: string): RowBlock['feedback'] {
   const { view, now } = screen
   const f = feedbackOf(id, view.lastActions[id], undefined, view.turns, now)
   if (!f) return null
@@ -102,7 +108,7 @@ type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons' | 'warning'> & {
   buttons: Button[]
 }
 
-function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressState): PrRow {
+function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressState): PrRow {
   const id = prThreadId(pr, t)
   const text = threadRowText(pr, t, screen.view.lastActions)
   const { rest } = commentParts(t.body)
@@ -137,7 +143,7 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
   }
 }
 
-function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
+function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
   const id = prCheckId(pr, c)
   const text = checkRowText(pr, c)
   const plan = checkActions(pr, c, presses, outsideOf(screen))
@@ -203,7 +209,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
 }
 
 /** A PR's blocks: its title and status line with its buttons, then its threads, failing and cancelled checks. */
-function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected: string | null): Block[] {
+function prBlocks(screen: PrScreen, d: DrawnPr, presses: PressState, selected: string | null): Block[] {
   if (d.state.is === 'settled') return [settledPr({ ...d, state: d.state })]
   const { pr } = d
   const { lastActions } = screen.view
@@ -268,6 +274,40 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
     ...rowsOf(PR_GROUP_TITLES.checks, groups.checks, 'checks'),
     ...rowsOf(PR_GROUP_TITLES.cancelled, groups.cancelled, 'cancelled'),
   ]
+}
+
+const prInputs = ({ view, agent, isSendHeld }: PrScreen, selected: string | null): readonly unknown[] => [
+  view.lastActions,
+  view.turns,
+  view.sync,
+  view.prs.branchRef,
+  agent,
+  isSendHeld,
+  selected,
+  ...view.collapsed,
+]
+
+const built = new WeakMap<DrawnPr[], { inputs: readonly unknown[]; blocks: Block[] }>()
+
+/**
+ * The blocks of the PRs `drawn`, built once for a view, since a page is worked out several times before all its blocks
+ * are measured. `ViewCache` builds a new view, with a new list of PRs, when the clock changes what a PR shows.
+ */
+function drawnPrBlocks(screen: PrScreen, drawn: DrawnPr[], presses: PressState, selected: string | null): Block[] {
+  const inputs = prInputs(screen, selected)
+  const last = built.get(drawn)
+  const isSame = last?.inputs.length === inputs.length && last.inputs.every((input, i) => input === inputs[i])
+  if (last && isSame) return last.blocks
+  const othersStart = otherPrsStart(drawn)
+  const caption: Block = { kind: 'caption', id: 'other prs', text: OTHER_PRS_TEXT }
+  const blocks = drawn.flatMap((d, n) => [
+    ...(n > 0 ? [ruleBetween(d.pr.ref)] : []),
+    ...(d === othersStart ? [caption] : []),
+    ...prBlocks(screen, d, presses, selected),
+  ])
+  built.set(drawn, { inputs, blocks })
+
+  return blocks
 }
 
 /** A muted line of the PRs tab, at the edge where a PR's title and the Closed fold start. */
@@ -370,22 +410,12 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'u
   }
   const presses: PressState = { lastActions: view.lastActions, turns: view.turns, now: screen.now }
   const notice = ghNoticeOf(prs.gh)
-  const othersStart = otherPrsStart(prs.drawn)
-  const caption: Block = { kind: 'caption', id: 'other prs', text: OTHER_PRS_TEXT }
-  const above = (d: DrawnPr, n: number): Block[] => [
-    ...(n > 0 ? [ruleBetween(d.pr.ref)] : []),
-    ...(d === othersStart ? [caption] : []),
-  ]
 
   return [
     ...noticeBlocks(screen, notice),
     ...clearLine(screen),
     ...orderLines(screen, presses),
-    ...withPrSessions(
-      prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-      under,
-      ownRefs,
-    ),
+    ...withPrSessions(drawnPrBlocks(screen, prs.drawn, presses, selected), under, ownRefs),
     ...runs.flatMap(({ ref, block }, n) => [
       ...(prs.drawn.length + n > 0 ? [ruleBetween(ref)] : []),
       ...(block ? [block] : []),
