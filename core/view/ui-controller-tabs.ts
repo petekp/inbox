@@ -20,7 +20,7 @@ import { isPrRowId } from '../domain/presses'
 import { allRows, settledRowIds } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
-import { isSeenAt } from './timing'
+import { isDrawnInPlace, isSeenAt } from './timing'
 import type { TimeAway } from './timing'
 import { isListInUse, tabWaits } from './ui-controller-selection'
 import {
@@ -156,18 +156,29 @@ export function visible(ui: UiState, isVisible: boolean, now: number): UiState {
   return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now)
 }
 
-/** When the person first saw each row close, for its title tint. Rows past their tint drop out. */
+/**
+ * When the person first saw each row close, for its title tint. Rows past their tint drop out. A row that closed out of
+ * their sight counts from their return, if it is still in place then.
+ */
 function seenClosed(ui: UiState, view: SessionView, now: number): Record<string, number> {
   const seen: Record<string, number> = {}
   for (const r of allRows(view)) {
     if (r.state.is !== 'settled') continue
     const key = `${r.id}:${r.state.at}`
-    const at = ui.closedSeen[key] ?? (isSeenAt(r.state.at, ui) && now - r.state.at < TINT_MS ? now : undefined)
+    const isSeenNow = isTabSeen(ui) && isDrawnInPlace(r, ui.shownSince, now, ui.timesAway)
+    const isSeen = isSeenAt(r.state.at, ui) || isSeenNow
+    const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined)
     if (at !== undefined && now - at < TINT_MS) seen[key] = at
   }
 
   return seen
 }
+
+/** `ui` with a tint clock for each closed row a return to the tab puts on screen before the next read. */
+export const withSeenClosed = (ui: UiState, view: SessionView, now: number): UiState => ({
+  ...ui,
+  closedSeen: { ...ui.closedSeen, ...seenClosed(ui, view, now) },
+})
 
 /** The press result each row and each PR, thread and check shows, and the press whose result an open, copy or note covers. */
 function resultsIn(view: SessionView, now: number): ShownResult[] {
