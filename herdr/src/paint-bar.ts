@@ -1,11 +1,13 @@
 import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
+import { FILL_PAD_X_PT } from '../../core/view/layout'
 import { HELP_COPY } from '../../core/view/help'
 import {
   BUTTON_H,
   CONTROL_GAP,
   EDGE,
+  FILL_INSET,
   FILL_RADIUS,
   HELP_ICON,
   HELP_ICON_TEXT,
@@ -114,9 +116,9 @@ export function otherTerminalEl(onGo: (cx: Context) => void, p: Paint): Element 
 
   return h_flex()
     .id('other-terminal')
-    .mx(EDGE)
+    .mx(FILL_INSET)
     .mt(CONTROL_GAP)
-    .px(INSET)
+    .px(FILL_PAD_X_PT)
     .py(CONTROL_GAP)
     .gap_x(INSET)
     .items_center()

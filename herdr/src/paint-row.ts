@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { AGE_END_BEARING_PT, CARD_BORDER_PT, CARD_PAD_X_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { AGE_END_BEARING_PT, LINE_LEADING_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -349,7 +349,7 @@ function panelEl(
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
   const controlsX = from.isAtEdge ? 0 : MARK_W
   const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS
-  const endGap = isOnCards(p) && under.length === 0 ? CONTROLS_END_GAP : undefined
+  const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
   const controls = [
     ...(actions.length > 0
@@ -392,12 +392,6 @@ function panelEl(
 
   return [panelFadeEl(r, m, p, v_flex().id(key).on_size_change(p.sizeReport(key)).children(parts))]
 }
-
-/**
- * The space a row on All adds under a pill or field that ends it, past its padding, so what shows there sits as far from
- * the fill's edge as text does at its side.
- */
-const CONTROLS_END_GAP = CARD_PAD_X_PT - CARD_BORDER_PT - ROW_PAD_PT
 
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
 const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))

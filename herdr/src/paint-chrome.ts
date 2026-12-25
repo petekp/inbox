@@ -6,7 +6,7 @@ import type { BannerView } from '../../core/view/banners'
 import type { BannerTone } from '../../core/view/tones'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
-import { BANNER_PAD_Y_PT, CARD_BORDER_PT, CARD_PAD_X_PT } from '../../core/view/layout'
+import { BANNER_PAD_Y_PT, CARD_BORDER_PT, CARD_PAD_X_PT, FILL_PAD_X_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { Tone } from './blocks'
 import { isOnCards } from './paint-frame'
@@ -137,7 +137,7 @@ export const bannerFillOf = (b: BannerView, t: Theme) => tint(toneOf(b, t), 0.09
  * A message in a box tinted with the tone of what it says, from edge to edge. The buttons that act on its problem draw
  * at its right end, as the Codex tab's banner draws its key, or under the text when `areButtonsUnder`, so a long text
  * keeps the box's width. `under`, such as a press's result, goes below the text and the buttons, so the buttons stay
- * still when it appears. On All the box lines up with the cards, and its text with theirs.
+ * still when it appears. The box lines up with the rows' fills, and on All with the cards, and its text with theirs.
  */
 export function bannerEl(
   b: BannerView,
@@ -162,8 +162,8 @@ export function bannerEl(
     .when(buttons.length > 0, e => e.child(h_flex().flex_none().gap(CONTROL_GAP).children(buttons)))
 
   return v_flex()
-    .mx(isOnCards(p) ? FILL_INSET : EDGE)
-    .px(isOnCards(p) ? CARD_PAD_X_PT - CARD_BORDER_PT : INSET)
+    .mx(FILL_INSET)
+    .px((isOnCards(p) ? CARD_PAD_X_PT : FILL_PAD_X_PT) - CARD_BORDER_PT)
     .py(BANNER_PAD_Y_PT)
     .rounded(BOX_RADIUS)
     .border_1()

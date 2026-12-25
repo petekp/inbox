@@ -28,6 +28,7 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
     nested: number,
     top: number | null,
     bottom: number | null,
+    isHugging: boolean,
   ) => {
     if (n.style.opacity === 0 || n.box.isHidden || n.style.h === 0) return
     const own = tops.get(n)
@@ -49,11 +50,11 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
       nested,
       inner: { left: cl, right: cr, top: inTop, bottom: inBottom },
     })
-    const put = (k: Painted, l: number | null, r: number | null) => {
+    const put = (k: Painted, l: number | null, r: number | null, isHugged: boolean) => {
       const shift = k.style.left ?? 0
       const x0 = l === null ? null : l + (k.style.ml ?? 0) + shift
       const x1 = r === null ? null : r + outRight(k) - shift
-      place(k, x0, x1, nested + shift, y0, y1)
+      place(k, x0, x1, nested + shift, y0, y1, isHugged)
     }
     for (const k of n.kids) {
       if (!k.style.isAbsolute) continue
@@ -64,13 +65,13 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
       if (flowOf(k).length > 0 || k.text !== null) measure(k, from)
       const at =
         isSpanning && y0 !== null && y1 !== null ? [y0 + (k.style.top ?? 0), y1 - (k.style.bottom ?? 0)] : [null, null]
-      place(k, l, r, nested, at[0] ?? null, at[1] ?? null)
+      place(k, l, r, nested, at[0] ?? null, at[1] ?? null, false)
     }
     const flow = flowOf(n)
     if (n.flow === 'column') {
       for (const k of flow) {
         const isShrunk = (n.box.isStartAligned || n.box.isCenterAligned) && !k.box.isFull
-        put(k, n.box.isCenterAligned && !k.box.isFull ? null : cl, isShrunk ? null : cr)
+        put(k, n.box.isCenterAligned && !k.box.isFull ? null : cl, isShrunk ? null : cr, isHugging && flow.length === 1)
       }
       return
     }
@@ -85,7 +86,7 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
       x = x === null || w === null || n.style.isWrapping ? null : x + (k.style.ml ?? 0) + w + outRight(k) + gap
     }
     const rights: (number | null)[] = []
-    let r: number | null = (isFilled || n.box.isEndAligned) && !n.style.isWrapping ? cr : null
+    let r: number | null = isHugging || isFilled || n.box.isEndAligned ? cr : null
     for (const k of [...flow].reverse()) {
       rights.unshift(r)
       const w = known(k)
@@ -97,9 +98,9 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
         const room = own.height - (n.style.pt ?? 0) - (n.style.pb ?? 0) - borders.top - borders.bottom
         if (at) drop(k, own.top + (n.style.pt ?? 0) + (room - at.height) / 2 - at.top)
       }
-    flow.forEach((k, i) => put(k, lefts[i] ?? null, rights[i] ?? null))
+    flow.forEach((k, i) => put(k, lefts[i] ?? null, rights[i] ?? null, !grows(k)))
   }
-  place(root, 0, 0, 0, null, null)
+  place(root, 0, 0, 0, null, null, false)
 
   return out
 }

@@ -20,7 +20,7 @@ import {
 } from './paint-theme'
 import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndEl, markEl, nestedEl } from './paint-parts'
 import { cardEl, cardMoreEl } from './paint-card'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
@@ -99,10 +99,13 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
         )
         .when(b.buttons.length > 0, e =>
           e.child(
-            h_flex()
-              .flex_none()
-              .gap(CONTROL_GAP)
-              .children(b.buttons.map(x => buttonEl(x, p, isInert))),
+            lineEndEl(
+              h_flex()
+                .flex_none()
+                .gap(CONTROL_GAP)
+                .children(b.buttons.map(x => buttonEl(x, p, isInert))),
+              b.buttons,
+            ),
           ),
         ),
     )
@@ -165,7 +168,7 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
           ),
       ),
     )
-    .child(buttons)
+    .child(lineEndEl(buttons, b.buttons))
 }
 
 /**

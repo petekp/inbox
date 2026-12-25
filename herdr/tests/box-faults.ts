@@ -2,15 +2,15 @@ import { type Drawn, edgesOf } from './box-edges'
 import type { Painted } from './gpui-stand-in'
 import { fills, newBox } from './stand-in-box'
 
-const { CARD_BORDER_PT } = await import('../../core/view/layout')
-const { EDGE, FILL_INSET, LINE_HEIGHT, MARK_W } = await import('../src/paint-theme')
+const { CARD_BORDER_PT, LINE_LEADING_PT } = await import('../../core/view/layout')
+const { CARD_EDGE, EDGE, FILL_INSET, LINE_HEIGHT, MARK_W } = await import('../src/paint-theme')
 
-export const PAGE_LINES = [FILL_INSET]
-export const CARD_LINES = [FILL_INSET, FILL_INSET + CARD_BORDER_PT]
+type Lines = { fills: number[]; texts: number[] }
+export const PAGE_LINES: Lines = { fills: [FILL_INSET], texts: [EDGE] }
+export const CARD_LINES: Lines = { fills: [FILL_INSET, FILL_INSET + CARD_BORDER_PT], texts: [CARD_EDGE, EDGE] }
 
 const SLACK = 0.5
 const TOP_SLACK = 2
-const LEADING = 5
 
 export type Fault = { rule: string; box: string; says: string }
 
@@ -78,7 +78,7 @@ function insideFaults(b: Boxed): string[][] {
   const right = least(b.content.map(d => less(d.right, b.right)))
   const upright = b.content.filter(d => !d.node.box.isShape)
   const least0 = (all: (number | null)[]) => least(all.filter(n => n !== null && n >= 0))
-  const leadingOf = (d: Drawn) => (isShown(d.node) ? 0 : LEADING)
+  const leadingOf = (d: Drawn) => (isShown(d.node) ? 0 : LINE_LEADING_PT)
   const above = least0(upright.map(d => less(d.top, less(b.top, leadingOf(d)))))
   const below = least0(upright.map(d => less(b.bottom, less(d.bottom, leadingOf(d)))))
   const faults: string[][] = []
@@ -86,13 +86,13 @@ function insideFaults(b: Boxed): string[][] {
     faults.push(['sides', `${left} left of its content, ${right} right`])
   if (above !== null && below !== null && Math.abs(above - below) > TOP_SLACK)
     faults.push(['above and below', `${above} above its content, ${below} below`])
-  if (above !== null && left !== null && right !== null && above - left > LEADING)
+  if (above !== null && left !== null && right !== null && above - left > LINE_LEADING_PT)
     faults.push(['above and beside', `${above} above its content, ${left} left`])
 
   return faults
 }
 
-function outsideFaults(b: Boxed, holder: Drawn | null, lines: number[]): string[][] {
+function outsideFaults(b: Boxed, holder: Drawn | null, { fills, texts }: Lines): string[][] {
   const [left, right] = [less(b.left, holder?.left ?? 0), less(b.right, holder?.right ?? 0)]
   const [outer, inner] = [holder?.node.box.radius ?? 0, b.node.box.radius]
   const where = holder ? nameOf(holder) : 'the pane'
@@ -102,9 +102,13 @@ function outsideFaults(b: Boxed, holder: Drawn | null, lines: number[]): string[
   if (left !== null && inner > 0 && outer > left && differ(inner, outer - left))
     faults.push(['corner', `${inner}, ${left} inside a corner of ${outer} on ${where}`])
   const isOffLine = (at: number | null) =>
-    holder === null && at !== null && at <= EDGE && lines.every(line => differ(at, line))
-  if (isOffLine(b.left)) faults.push(['line', `starts at ${b.left}, rows at ${lines[0]}`])
-  if (isOffLine(b.right)) faults.push(['line', `ends at ${b.right}, rows at ${lines[0]}`])
+    holder === null && at !== null && at <= EDGE && fills.every(line => differ(at, line))
+  if (isOffLine(b.left)) faults.push(['line', `starts at ${b.left}, rows at ${fills[0]}`])
+  if (isOffLine(b.right)) faults.push(['line', `ends at ${b.right}, rows at ${fills[0]}`])
+  const textRight = least(b.content.map(d => d.right))
+  const isAtRight = textRight !== null && textRight < EDGE + MARK_W
+  if (holder === null && isAtRight && texts.every(line => differ(textRight, line)))
+    faults.push(['line', `its text ends at ${textRight}, other text at ${texts[0]}`])
 
   return faults
 }

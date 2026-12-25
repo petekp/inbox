@@ -20,13 +20,13 @@ import {
 } from './paint-theme'
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
 import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
-import { fillOf, isOnCards } from './paint-frame'
+import { fillOf } from './paint-frame'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl, pageArrowEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
@@ -99,8 +99,6 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
   if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
   const isNameCut = p.isNarrow && b.isNameCut === true
-  /** On All, the label of a quiet button ends on the ages' column, so the space beside it reaches past the line's end. */
-  const isEndQuiet = isOnCards(p) && b.buttons.at(-1)?.emphasis === 'quiet'
   const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
 
   return h_flex()
@@ -117,12 +115,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
         .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
     .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
-    .child(
-      partEl(
-        'buttons',
-        buttons.when(isEndQuiet, e => e.mr(-2 * TEXT_PILL_PAD_X)),
-      ),
-    )
+    .child(partEl('buttons', lineEndEl(buttons, b.buttons)))
 }
 
 /** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut before its count. */
