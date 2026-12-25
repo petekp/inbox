@@ -205,6 +205,18 @@ for (const { name, on } of PAGES) {
   }, 60_000)
 }
 
+test('a key shows the whole selected row again after the row j moved from closed out of view', async () => {
+  const { list, pressed } = await windowOn('all', SHORT)
+  for (const key of 'jjj') await pressed(key)
+  list.press('j')
+  await list.frames(4)
+  list.wheelTo(10_000)
+  await list.frames(SETTLED_FRAMES)
+  const back = (await pressed('b')).at(-1)
+
+  expect(back && list.isWhole(back)).toBe(true)
+}, 60_000)
+
 test('a key for a row the list scrolled back to shows it first while only the next draw has it', async () => {
   const { panel, list, pressed } = await windowOn('all', LOW)
   await pressed('j')

@@ -40,6 +40,14 @@ type ListView = {
 /** A block's height, with what it was measured from. An estimate has no form, or no width, that a block can match. */
 type Kept = { form: string; wrapsAt: string; height: number }
 
+/** The blocks a draw drew whole, each with its form, and the ones of them that changed form as they moved. */
+type DrawnBlocks = {
+  place: ListPlace
+  wrapsAt: string
+  forms: ReadonlyMap<string, string>
+  changing: ReadonlySet<string>
+}
+
 /** The height an unmeasured block counts as: one line, so a first draw leaves no room unfilled. */
 const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 
@@ -57,13 +65,14 @@ const MEASURED_PER_DRAW = 12
  *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height is an estimate
  * until the block has settled, and the block is drawn until then. After that it holds while the block reads the same at
- * the same width. A block above the view that is new or reads differently is drawn, so the rows on screen do not shift
- * later. The rest are measured a few at a time in the next draws, so the scroll bar is true. At a new width that takes in
- * the blocks above the view, since drawing them all at once holds up the app.
+ * the same width. A block that changed form as it moved is drawn once more at rest, so its sizes are its new form's. A
+ * block above the view that is new or reads differently is drawn, so the rows on screen do not shift later. The rest are
+ * measured a few at a time in the next draws, so the scroll bar is true. At a new width that takes in the blocks above
+ * the view, since drawing them all at once holds up the app.
  */
 export class NearView {
   private readonly kept = new Map<ListPlace, ReadonlyMap<string, Kept>>()
-  private last: { place: ListPlace; wrapsAt: string; forms: ReadonlyMap<string, string> } | null = null
+  private last: DrawnBlocks | null = null
   /** Where the nearest blocks left out above and below the view end and start. */
   private drawn = { from: -Infinity, to: Infinity }
   /** Where the last draw took the list to be. */
@@ -97,10 +106,12 @@ export class NearView {
    */
   partsOf(items: readonly ListItem[], view: ListView, tracks: Tracks, now: number, isFirst: boolean): ListPart[] {
     const { place, wrapsAt } = view
-    const last = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last.forms : null
+    const lastDraw = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last : null
+    const last = lastDraw?.forms ?? null
     const was = this.kept.get(place)
     const isOnlyView = isFirst || last === null
     const forms = new Map<string, string>()
+    const changing = new Set<string>()
     const kept = new Map<string, Kept>()
     let y = view.start
     let closedY = view.start
@@ -112,11 +123,14 @@ export class NearView {
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
       const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt
       const isFromLastDraw = height !== undefined && last?.get(block.id) === form
-      const isMeasured = isFromLastDraw && isSettled
-      isSettling ||= isFromLastDraw && !isSettled
       const tracked = tracks.rows.get(block.id)
       const isMoving = !isStill(tracked, now)
       const slide = isMoving && tracked ? slideOf(block.id, tracked) : null
+      const isChanging = isMoving && slide === null
+      if (isChanging) changing.add(block.id)
+      const hasNewForm = !isChanging && lastDraw?.changing.has(block.id) === true
+      const isMeasured = isFromLastDraw && isSettled && !hasNewForm
+      isSettling ||= isFromLastDraw && (!isSettled || hasNewForm)
       const isRestingForm = isMeasured && (!isMoving || slide !== null)
       const estimate = isRewrapped ? { form, wrapsAt: '' } : { form: '', wrapsAt }
       const known = isFromLastDraw ? { ...(isRestingForm ? { form, wrapsAt } : estimate), height } : old
@@ -139,7 +153,7 @@ export class NearView {
         bottom: y,
         isMoving,
         isSliding: slide !== null,
-        isMeasured: isMeasured || isKept,
+        isMeasured: isMeasured || (isKept && !hasNewForm),
         isRewrapped,
       }
     })
@@ -189,7 +203,7 @@ export class NearView {
         space.ids.push(block.id)
       } else parts.push({ is: 'space', ids: [block.id], height: bottom - top })
     })
-    this.last = { place, wrapsAt, forms }
+    this.last = { place, wrapsAt, forms, changing }
     const isMoreDue = isLeftUnmeasured || isSettling || (isOnlyView && forms.size < items.length)
     this.nextAt = isMoreDue ? now + NEXT_FRAME_MS : null
 
