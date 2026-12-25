@@ -26,7 +26,7 @@ PRs and Finds keep their tabs, so Status does not list them. Herdr has no tabs o
 | Kept order | Nothing keeps it | `sessionsPage` takes the order the last view showed. The helper keeps it in memory for each viewer. The page sorts again when the person comes to All and after a helper restart, as Herdr's does. |
 | Presses | One `button` around a line | The header is one button, and so is the line for the rows left out. Each takes clicks over its whole shape. On iOS each is at least 44 pt tall. |
 | Colors | Theme tokens | The border's color in each theme. |
-| Sizes | `layout.ts` numbers in the contracts | `CARD_FRAME_PAD_PT` and `CARD_GAP_PT` in `core/view/layout.ts`. |
+| Sizes | `layout.ts` numbers in the contracts | `CARD_BORDER_PT`, `CARD_RADIUS_PT`, `CARD_PAD_X_PT`, `CARD_PAD_TOP_PT` and `CARD_GAP_PT` in `core/view/layout.ts`. |
 | Motion | `rowLayout` and `rowBgFade` | The same two. The border moves with the rows it holds. |
 
 ## A coordinator's page

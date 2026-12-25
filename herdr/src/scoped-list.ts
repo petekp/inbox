@@ -77,13 +77,9 @@ export class ScopedList {
     this.moves += 1
   }
 
-  /**
-   * Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again, and
-   * the person comes to the list with it, unless a reply they were typing is open there.
-   */
+  /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
   rest(): void {
     this.lastRows = null
-    if (this.typing === null) this.isOpening = true
   }
 
   private moved(isPress = false): void {

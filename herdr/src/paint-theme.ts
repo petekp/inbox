@@ -13,6 +13,7 @@ import {
   BANNER_GAP_PT,
   BUTTON_BORDER_PT,
   BUTTON_PAD_X_PT,
+  CARD_PAD_X_PT,
   CHILD_GAP_PT,
   CONTROL_GAP_PT,
   EDGE_PT,
@@ -245,7 +246,9 @@ export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
 export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** How far a row's fill sits in from the panel's edges. */
 export const FILL_INSET = FILL_INSET_PT
-/** The corner of every hover and press fill. */
+/** Where text starts in a card on All, and its ages and arrows end, from the panel's edges. */
+export const CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT
+/** The corner of every hover and press fill outside a card. */
 export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = 2 * EDGE
@@ -366,6 +369,8 @@ export type Paint = {
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
+  /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end: `CARD_EDGE` on All. */
+  edge: number
   /** How far each depth of nesting steps in (`statusNesting`). */
   step: number
   /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
@@ -401,12 +406,14 @@ export const scopedId = (id: string, p: Pick<Paint, 'idScope'>): string =>
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met.
+ * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met, and
+ * `edge` is as in `Paint`.
  */
 export const paneFit = (
   reported: { paneWidth: number; listHeight: number | null },
   zoom: number,
   isGoalMet: boolean,
+  edge = EDGE,
 ) => {
   const width = reported.paneWidth / zoom
   const nesting = statusNesting(width, isGoalMet)
@@ -414,7 +421,8 @@ export const paneFit = (
   return {
     isNarrow: width < NARROW_PANE,
     listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
+    edge,
     step: nesting.step,
     statusInset: nesting.inset,
     tabRowRoom: Math.max(0, width - 2 * EDGE),

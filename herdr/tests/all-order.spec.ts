@@ -64,43 +64,40 @@ test('All sorts as the person comes back from a session, with the row they opene
   expect(handle.scrolledTo).toHaveLength(2)
 })
 
-test('All sorts as the pane is shown again after nobody could see it, unless a reply is open there', async () => {
-  const panel = await withNewRequestLow()
-  const { all } = panel.panel.scopes
-  toAll(panel)
-  panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Reply'))
-  panel.paint()
-  all.rest()
-  expect(orderOf(panel)).toEqual(OLD)
-  all.closeField(true, panel.cx as never)
-  expect(orderOf(panel)).toEqual(OLD)
-  all.rest()
-  expect(orderOf(panel)).toEqual(SORTED)
-})
+const returnTo = (panel: Panel, hasAsks: boolean, beforeReads?: () => void) =>
+  changedWhileHidden(
+    panel,
+    () => {
+      const file = JSON.parse(fileOf(SAME_ID, now()))
+      sessionFiles.set(pathOf(SAME_ID), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+    },
+    beforeReads,
+  )
 
-test('All sorts what the reads of a return find, at rest, unless the person moved before they ended', async () => {
+test('All sorts what the reads of a return find, at rest', async () => {
   const panel = await openedOn(LEAD)
-  const returnTo = (hasAsks: boolean, beforeReads?: () => void) =>
-    changedWhileHidden(
-      panel,
-      () => {
-        const file = JSON.parse(fileOf(SAME_ID, now()))
-        sessionFiles.set(pathOf(SAME_ID), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
-      },
-      beforeReads,
-    )
   await writeAsks(panel, SAME_ID, false)
   toAll(panel)
   expect(orderOf(panel)).toEqual(OLD)
 
-  const root = await returnTo(true)
+  const root = await returnTo(panel, true)
   expect(headersIn(root)).toEqual(SORTED)
   const drawings = allOf(root).filter(n => n.id?.startsWith(`drawing scoped:${keyOf(SAME_ID)}/`))
   expect(drawings.length).toBeGreaterThan(0)
   expect(drawings.filter(n => n.style.opacity !== undefined)).toEqual([])
+})
 
-  expect(headersIn(await returnTo(false))).toEqual(OLD)
-  expect(headersIn(await returnTo(true, () => panel.press('j')))).toEqual(OLD)
+test('All keeps its order after a return once the person moved, or while a reply is open there', async () => {
+  const panel = await openedOn(LEAD)
+  await writeAsks(panel, SAME_ID, false)
+  toAll(panel)
+  expect(orderOf(panel)).toEqual(OLD)
+  expect(headersIn(await returnTo(panel, true, () => panel.press('j')))).toEqual(OLD)
+
+  expect(headersIn(await returnTo(panel, false))).toEqual(OLD)
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Reply'))
+  panel.paint()
+  expect(headersIn(await returnTo(panel, true))).toEqual(OLD)
 })
 
 test('Help over All and a reply that closes there leave its order', async () => {

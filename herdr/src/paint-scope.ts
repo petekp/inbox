@@ -29,7 +29,7 @@ import type { PaneContext } from './paint-context'
 import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
-import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
+import { CARD_EDGE, EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
@@ -125,8 +125,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
   const sight = isInboxShown
-    ? host.sight.pageBegins(now, under ? 'list' : page.key, page.comingRead !== null)
-    : host.sight.pageBegins(now, list ? 'list' : null)
+    ? host.sight.pageBegins(now, under ? 'list' : page.key, page.comingRead !== null || (under !== null && isShort))
+    : host.sight.pageBegins(now, list ? 'list' : null, isShort)
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)
@@ -145,7 +145,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     listHeight: host.listHeight,
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
-  const fit = fitted?.fit ?? paneFit(host, zoom, false)
+  const fit = fitted?.fit ?? paneFit(host, zoom, false, list && pages.top.is === 'all' ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
@@ -390,7 +390,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {
-    host.sight.acted()
+    steps.acted()
     if (list) return list.sentReplies.useList()
     if (runRows) under?.list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS

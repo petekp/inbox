@@ -196,8 +196,26 @@ export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
  */
 export const ROW_PAD_PT = ITEM_GAP_PT / 2
 
-/** The space between a card's frame and the first and last boxes in it. */
-export const CARD_FRAME_PAD_PT = ROW_PAD_PT
+/** The line of a card's frame. The fills in the card reach it on both sides. */
+export const CARD_BORDER_PT = 1
+
+/** The corner of a card's frame. A fill inside its line takes `CARD_BORDER_PT` less. */
+export const CARD_RADIUS_PT = 2.5 * SPACE_UNIT
+
+/** From a card's frame to its text on the left, to its ages and arrows on the right, and to a button at its bottom. */
+export const CARD_PAD_X_PT = 3 * SPACE_UNIT
+
+/**
+ * From a card's frame to its header's first line, which holds about a `SPACE_UNIT` above its capitals, so the letters
+ * sit `CARD_PAD_X_PT` under the frame. The last row's padding leaves the same under its last line.
+ */
+export const CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT
+
+/**
+ * The space the font leaves after the h, m or d that ends an age. An age on All takes it back, so its ink ends level with
+ * the arrows.
+ */
+export const AGE_END_BEARING_PT = 1.5
 
 /** The space between two cards. */
 export const CARD_GAP_PT = 2 * SPACE_UNIT

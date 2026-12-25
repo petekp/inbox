@@ -83,8 +83,8 @@ export async function changedWhileHidden(panel: Panel, change: () => void, befor
   change()
   copyPlace.isZoomed = false
   lookAtTab()
-  panel.paint()
   beforeReads()
+  panel.paint()
   await panel.settle()
   return panel.paint()
 }

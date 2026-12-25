@@ -6,9 +6,10 @@ import type { BannerView } from '../../core/view/banners'
 import type { BannerTone } from '../../core/view/tones'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
-import { BANNER_PAD_Y_PT } from '../../core/view/layout'
+import { BANNER_PAD_Y_PT, CARD_BORDER_PT, CARD_PAD_X_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { Tone } from './blocks'
+import { isOnCards } from './paint-frame'
 import { fadeEl } from './paint-parts'
 import { countEl } from './paint-tab-count'
 import type { DrawnTab } from './tab-counts'
@@ -18,6 +19,7 @@ import {
   CONTROL_GAP,
   EDGE,
   END_SPACE,
+  FILL_INSET,
   INSET,
   SMALL_GAP,
   FILL_RADIUS,
@@ -135,16 +137,17 @@ export const bannerFillOf = (b: BannerView, t: Theme) => tint(toneOf(b, t), 0.09
  * A message in a box tinted with the tone of what it says, from edge to edge. The buttons that act on its problem draw
  * at its right end, as the Codex tab's banner draws its key, or under the text when `areButtonsUnder`, so a long text
  * keeps the box's width. `under`, such as a press's result, goes below the text and the buttons, so the buttons stay
- * still when it appears.
+ * still when it appears. On All the box lines up with the cards, and its text with theirs.
  */
 export function bannerEl(
   b: BannerView,
-  t: Theme,
+  p: Pick<Paint, 't' | 'edge'>,
   buttons: Element[] = [],
   under: Element | null = null,
   after?: string,
   areButtonsUnder = false,
 ): Element {
+  const { t } = p
   const tone = toneOf(b, t)
   const lead = div().font_semibold().text_color(tone).child(b.lead)
   const text = v_flex()
@@ -159,8 +162,8 @@ export function bannerEl(
     .when(buttons.length > 0, e => e.child(h_flex().flex_none().gap(CONTROL_GAP).children(buttons)))
 
   return v_flex()
-    .mx(EDGE)
-    .px(INSET)
+    .mx(isOnCards(p) ? FILL_INSET : EDGE)
+    .px(isOnCards(p) ? CARD_PAD_X_PT - CARD_BORDER_PT : INSET)
     .py(BANNER_PAD_Y_PT)
     .rounded(BOX_RADIUS)
     .border_1()

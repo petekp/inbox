@@ -1,20 +1,19 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { CARD_FRAME_PAD_PT } from '../../core/view/layout'
+import { CARD_BORDER_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
 import {
   BUTTON_H,
   CONTROL_GAP,
-  EDGE,
   FILL_RADIUS,
   INSET,
   INSIDE_GAP,
   LIST_GAP,
+  MARK_W,
   SEP,
   TEXT_PILL_PAD_X,
-  TEXT_X,
   colorOf,
   faintOf,
   pressedFillOf,
@@ -66,8 +65,8 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))
 
   return v_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .child(sizeEl(prHeadId(b.id), p, title))
     .child(
       prStatusEl(b, p, l =>
@@ -84,8 +83,8 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
 
   return v_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .child(warningBoxEl(b.id, b.warning ?? null, p, text => lineEl(text, colorOf(t, 'error'), 0).pb(LIST_GAP)))
     .child(
       h_flex()
@@ -135,8 +134,8 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .children(b.buttons.map(x => buttonEl(x, p, isInert)))
 
   return h_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .items_center()
     .when(b.result !== undefined, e => e.min_h(BUTTON_H))
     .when(b.mark !== null, e => e.child(markEl(b.mark, t)))
@@ -249,7 +248,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .child(text)
 
   return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
-    .pl(fold?.isAtEdge === true ? EDGE : TEXT_X)
+    .pl(p.edge + (fold?.isAtEdge === true ? 0 : MARK_W))
     .py(padOf(b))
     .items_start()
     .child(line)
@@ -268,13 +267,13 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
   if (b.kind === 'card') return cardEl(b, p, isInert)
   if (b.kind === 'cardMore') return cardMoreEl(b, p, isInert)
-  if (b.kind === 'cardEnd') return div().h(CARD_FRAME_PAD_PT)
+  if (b.kind === 'cardEnd') return div().h(CARD_BORDER_PT)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
   if (b.kind === 'fold' || b.kind === 'more') return foldEl(b, p, isInert)
-  if (b.kind === 'rule') return ruleEl(b, t)
+  if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0
     const keepsButtonsFade = isLeaving ? { isOpen: true, startsAt: p.now } : null
@@ -283,7 +282,7 @@ export function blockEl(b: Block, p: Paint): Element {
     const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, startsAt } : keepsButtonsFade
 
     return nestedEl(div(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge))
-      .pl(EDGE)
+      .pl(p.edge)
       .child(fieldEl(b.field, p, 0, isLeaving, opening))
   }
   if (b.kind === 'note')
@@ -292,11 +291,11 @@ export function blockEl(b: Block, p: Paint): Element {
       p,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
     )
-  if (b.kind === 'caption') return div().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text)
+  if (b.kind === 'caption') return div().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text)
   if (b.kind === 'banner')
     return bannerEl(
       b.banner,
-      t,
+      p,
       b.buttons.map(x => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))),
       b.feedback ? feedbackEl(b.id, b.feedback, p) : null,
       b.after,

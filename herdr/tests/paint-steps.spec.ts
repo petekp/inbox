@@ -34,7 +34,7 @@ function paneOn(clock: HostTasks) {
     isChecking: false,
     isPlaced: true,
     sight: new PaneSight(),
-    drawnPages: [] as { page: number; isAtRest: boolean }[],
+    drawnPages: [] as { page: number; isAtRest: boolean; isSortedAfresh: boolean }[],
   }
   let isHidden = false
   let isDrawAsked = false
@@ -47,7 +47,7 @@ function paneOn(clock: HostTasks) {
   const workOut = function* (_cx: unknown, isShort: boolean): PageWork {
     const sight = pane.sight.pageBegins(NOW + clock.now, null)
     pane.pages.push({ at: clock.now, isShort, isCut: pane.cutsLeft.page > 0 })
-    const drawn = { page: pane.pages.length, isAtRest: sight.isAtRest }
+    const drawn = { page: pane.pages.length, isAtRest: sight.isAtRest, isSortedAfresh: sight.isSortedAfresh }
     pane.calls.push('page')
     for (const ms of pane.partMs) {
       pane.calls.push(`part at ${clock.now}`)
@@ -312,9 +312,9 @@ test('a hidden pane whose content changes works out a page every 5 seconds, and 
   pane.ask()
   await clock.advance(1_000)
   expect(pane.drawnPages).toEqual([
-    { page: 2, isAtRest: true },
-    { page: 3, isAtRest: true },
-    { page: 4, isAtRest: false },
+    { page: 2, isAtRest: true, isSortedAfresh: true },
+    { page: 3, isAtRest: true, isSortedAfresh: true },
+    { page: 4, isAtRest: false, isSortedAfresh: false },
   ])
 })
 
@@ -331,7 +331,7 @@ test('a pane Herdr has never drawn works out no page while hidden, and its first
   pane.isPlaced = true
   pane.show(true)
   await clock.advance(1_000)
-  expect(pane.drawnPages).toEqual([{ page: 1, isAtRest: true }])
+  expect(pane.drawnPages).toEqual([{ page: 1, isAtRest: true, isSortedAfresh: true }])
 })
 
 test('a pane closed during a wait leaves no timer and tries no more', async () => {
@@ -445,6 +445,21 @@ test('a press between two parts of a page starts it anew, and a scroll lets it g
   pane.ask()
   await clock.advance(1_000)
   expect(startsOf(pane)).toEqual([1_000, 1_360])
+})
+
+test('a scroll between two parts of a page that sorts afresh after a return starts it anew in the order on screen', async () => {
+  const { clock, pane } = await opened()
+  pane.show(false)
+  pane.ask()
+  pane.sight.looked(false)
+  await clock.advance(10_000)
+  pane.drawnPages.length = 0
+  pane.partMs = [120, 120, 120]
+  pane.show(true)
+  pane.keyAt(10, () => pane.steps.acted())
+  await clock.advance(1_000)
+  const [, next] = pane.drawnPages
+  expect(next).toMatchObject({ isAtRest: true, isSortedAfresh: false })
 })
 
 test('changes that never stop drop two half-made pages at most before one shows', async () => {
