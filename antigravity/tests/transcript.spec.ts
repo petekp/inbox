@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { flattenConversation } from '../../core/domain/conversation'
-import { conversationTurns, lastReply, readTranscript } from '../src/transcript'
+import { conversationTurns, isTranscriptTurnEnded, lastReply, readTranscript } from '../src/transcript'
 import { fixtureText } from './replay'
 
 const simple = fixtureText('transcript-simple.jsonl')
@@ -257,4 +257,85 @@ test('conversationTurns unwraps prompts, skips SYSTEM_SDK and inbox tools, keeps
     'Agent asked the user in a dialog: "Pick color?" (options: Red / Blue); the user dismissed it without answering',
   )
   expect(flat).toContain('Agent: Deployed.')
+})
+
+test('isTranscriptTurnEnded matches only a final tool-free reply without falsely ending live or denied turns', () => {
+  const step = (row: Record<string, unknown>) => readTranscript(JSON.stringify(row)).steps
+  const user0 = step({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'hi' })
+  const oldReply = [
+    ...user0,
+    ...step({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: 'old' }),
+  ]
+  const user2 = [
+    ...oldReply,
+    ...step({ step_index: 2, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'next' }),
+  ]
+
+  expect(isTranscriptTurnEnded(oldReply, 2, false)).toBe(false)
+  expect(isTranscriptTurnEnded(user2, 3, false)).toBe(false)
+  expect(
+    isTranscriptTurnEnded(
+      [
+        ...user2,
+        ...step({
+          step_index: 3,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [{ name: 'run_command', args: { CommandLine: 'sleep 10' } }],
+        }),
+      ],
+      3,
+      false,
+    ),
+  ).toBe(false)
+  expect(
+    isTranscriptTurnEnded(
+      [
+        ...user2,
+        ...step({
+          step_index: 3,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [{ name: 'run_command', args: { CommandLine: 'date' } }],
+        }),
+        ...step({ step_index: 4, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'ok' }),
+      ],
+      3,
+      false,
+    ),
+  ).toBe(false)
+
+  const finalReply = [
+    ...user2,
+    ...step({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: 'all done' }),
+  ]
+  expect(isTranscriptTurnEnded(finalReply, 3, true)).toBe(false)
+  expect(isTranscriptTurnEnded(finalReply, 3, false)).toBe(true)
+
+  expect(
+    isTranscriptTurnEnded(
+      [...user2, ...step({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'ERROR', content: '' })],
+      3,
+      false,
+    ),
+  ).toBe(false)
+  expect(
+    isTranscriptTurnEnded(
+      [
+        ...user2,
+        ...step({
+          step_index: 3,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'ERROR',
+          error: 'permission check failed: user denied permission',
+          content: '',
+        }),
+      ],
+      3,
+      false,
+    ),
+  ).toBe(false)
 })

@@ -26,6 +26,8 @@ export type SettledOutcome = {
   isUnconfirmed: boolean
   isRowFailed?: boolean
   isDemoSent?: boolean
+  /** The person made another press on its row since, which shows how the row ended. */
+  isMadeAgain?: boolean
 }
 
 export type UiEvent =

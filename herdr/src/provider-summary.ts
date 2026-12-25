@@ -132,6 +132,7 @@ export function summarize(entry: CachedSession, now: number): void {
     entry.summary = summaryOf(entry, read, view, shown, shownView, now)
   }
   entry.summarized = entry.stored.revision
+  entry.summarizedPresses = queue.shown
 }
 
 /** The view `summarize` built or took of read `read` with `presses` drawn applied, or null when it has none. */

@@ -390,6 +390,19 @@ test('changes that never stop drop two half-made pages at most before one shows'
   expect(tillShown.filter(call => call === 'page')).toHaveLength(3)
 })
 
+test('a page Herdr stops in its one call is followed by one worked out in parts', async () => {
+  const { clock, pane } = await opened()
+  pane.partMs = [120, 120, 120]
+  pane.cutsLeft.page = 1
+  pane.keyAt(10, pane.ask)
+  pane.keyAt(130, pane.ask)
+  pane.keyAt(1_380, () => undefined)
+  pane.ask()
+  await clock.advance(5_000)
+  expect(startsOf(pane)).toEqual([0, 240, 360, 1_370])
+  expect(pane.calls.lastIndexOf('key')).toBeLessThan(pane.calls.indexOf('part at 1610'))
+})
+
 test('a page cut off in a later part is worked out anew', async () => {
   const { clock, pane } = await opened()
   pane.partMs = [120, 120]

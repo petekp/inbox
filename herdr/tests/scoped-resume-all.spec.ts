@@ -11,7 +11,7 @@ import type { LastAction, Session } from '../../types'
 import type { Block } from '../src/blocks'
 import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
-import { GIVE_UP_MS } from '../src/out'
+import { GIVE_UP_MS, START_BY_MS } from '../src/out'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
@@ -210,7 +210,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   expect(gone.some(b => b.id === 'scoped-group-api-error-stops')).toBe(false)
 })
 
-test('Resume all counts a Resume its host took but never recorded as not confirmed, not failed', async () => {
+async function oneStopped(runsTasks: boolean) {
   const files = new Map([['/app/inbox/sessions/s-a.json', envelope('s-a', stopped(now - 3000))]])
   const calls = {
     appHome: () => '/app',
@@ -220,23 +220,26 @@ test('Resume all counts a Resume its host took but never recorded as not confirm
     exec: async () => ({ code: 0, stdout: '', stderr: '' }),
     hc: async () => ({ code: 0, stdout: '', stderr: '' }),
   }
-  let clock = now
+  const clock = { now }
+  const written: string[] = []
   const io = {
-    now: () => clock,
+    now: () => clock.now,
     random: () => 0.25,
-    write: async () => null,
+    write: async (path: string) => (written.push(path), null),
     isGone: async () => true,
     claim: async () => true,
     wake: async () => undefined,
   }
-  const tasks: Promise<void>[] = []
+  const tasks: (() => Promise<void>)[] = []
+  const timers: { ms: number; fire: () => void }[] = []
   const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
-    spawn(fn) {
-      tasks.push(fn(cx))
+    spawn: fn => void tasks.push(async () => void (await fn(cx))),
+    timer: {
+      every: () => ({ cancel() {} }),
+      after: (ms, fn) => (timers.push({ ms, fire: () => fn(cx) }), { cancel() {} }),
     },
-    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   })
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const { list, draw } = listOn(controller, { kind: 'all' })
@@ -258,11 +261,35 @@ test('Resume all counts a Resume its host took but never recorded as not confirm
   await controller.provider.refresh(NO_WAIT, false, now)
   const resumeAll = headingOf(draw(now).blocks).buttons[0]
   if (!resumeAll) throw new Error('expected Resume all')
+  tasks.length = 0
   list.handleButton(resumeAll, list.drawn, cx)
-  await Promise.all(tasks)
+  if (runsTasks) await Promise.all(tasks.map(run => run()))
 
+  return { controller, draw, clock, written, tasks, timers }
+}
+
+test('Resume all counts a Resume its host took but never recorded as not confirmed, not failed', async () => {
+  const { controller, draw, clock } = await oneStopped(true)
   const givenUp = now + GIVE_UP_MS + 1000
-  clock = givenUp
+  clock.now = givenUp
   await controller.provider.refresh(NO_WAIT, false, givenUp)
   expect(headingOf(draw(givenUp).blocks).result).toEqual([{ text: '1 not confirmed', tone: 'muted' }])
+})
+
+test('Resume all that Herdr stopped before it was sent reads "Not sent", and can be pressed again', async () => {
+  const { draw, clock, written, tasks, timers } = await oneStopped(false)
+  expect(headingOf(draw(now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resuming 1…', true]])
+  clock.now = now + START_BY_MS
+  for (const { ms, fire } of timers) if (ms === START_BY_MS) fire()
+
+  const { blocks } = draw(clock.now)
+  const row = blocks.find(b => b.id === 'scoped:herdr:local:s-a/session')
+  expect(row?.kind === 'row' ? row.feedback : null).toMatchObject({
+    text: 'Not sent: Herdr was too busy to send this.',
+    tone: 'error',
+  })
+  const shownUntil = clock.now + SETTLED_MS
+  expect(headingOf(draw(shownUntil).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resume 1', false]])
+  await Promise.all(tasks.map(run => run()))
+  expect(written).toEqual([])
 })

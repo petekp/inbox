@@ -38,7 +38,6 @@ test('a move the look makes opens its tab at the top, and a switch to another se
   show(panel, 'tab findings').y = 80
   panel.panel.page.run(
     { kind: 'tab-shown', tab: 'needsYou', startsOver: true },
-    null,
     panel.panel.steps.contextOf(panel.cx as never),
   )
   expect(show(panel, 'tab needsYou').y).toBe(0)

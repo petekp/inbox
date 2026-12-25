@@ -160,10 +160,12 @@ export const pending = new Map<
 export type Lists = DrawnLists<Row>
 class TabState {
   view: View | null = null
+  thread: string | null = null
   isDemo = false
   readError: string | null = null
   serverNote: { text: string; kind: 'server-gone' | 'server-load-failed' | 'server-builds-differ' } | null = null
   isConnected = false
+  hostCapabilities: Record<string, unknown> = {}
   stagedHostChanges: HostContext = {}
   pollFailures = 0
   readAt = 0

@@ -4,13 +4,14 @@ import { savesLastAction } from '../../core/view/pressed'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
-import { SETTLED_MS, type Holds } from '../../core/view/timing'
-import { PRESS_LIFETIME_MS, type Precondition } from '../../core/domain/preconditions'
+import { SETTLED_MS } from '../../core/view/timing'
+import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
   GIVE_UP_MS,
   isButtonOut,
+  NEVER_STARTED,
   nextOutCheckAt,
   notAppliedLine,
   notAppliedText,
@@ -23,6 +24,7 @@ import {
 import type { Ended, Out, PressSender, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import type { ReadClock } from './place'
+import type { QueueIo } from './queue-io'
 import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
@@ -31,51 +33,8 @@ import { isShownAtPress } from '../../core/view/shown-press'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { notTakingPressesReason } from '../../core/view/press-reading'
-import type { ReadSession } from '../../core/remote/herdr-read'
+import type { NoTarget, PressTarget } from './press-target'
 import { CommandCopies } from './draw-press-reading'
-
-/**
- * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
- * worked, why not when it was not written, or `unsure` with why when the machine gave no answer and the file may still
- * land), whether a file is gone (null when the machine gave no answer), taking a press file back (false when a host
- * already has it), and waking the host on the session's terminal.
- */
-export type QueueIo = {
-  now(): number
-  random(): number
-  write(path: string, text: string): Promise<string | null | { unsure: string }>
-  isGone(path: string): Promise<boolean | null>
-  claim(path: string): Promise<boolean>
-  wake(terminal: string, pressId: string): Promise<void>
-}
-
-/** Where a press goes: its session, the terminal that session's file names, and what the press file carries. */
-export type PressTarget = {
-  appHome: string
-  sessionId: string
-  terminal: string
-  view: SessionView
-  holds: Holds
-  projectFolder: string | null
-  /** The machine the session's host runs on, null for this computer. */
-  machine: string | null
-  /** What the host checks before it applies the press, from the view the look drew. */
-  when: Precondition[]
-  agent: string
-  /** Whether the host had stopped reading its press folder when it last published. */
-  isNotTakingPresses: boolean
-}
-
-/** Why a press has no session to go to, in the words its row reads after "Not sent:". */
-export type NoTarget = { refusal: string }
-
-/** The parts of a press target the session's last publish gives. */
-export const readTarget = (read: Extract<ReadSession, { is: 'read' }>) => ({
-  terminal: read.envelope.terminal,
-  projectFolder: read.projectFolder,
-  agent: read.envelope.agent,
-  isNotTakingPresses: read.isNotTakingPresses,
-})
 
 /** Runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
 type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
@@ -96,12 +55,30 @@ export type SendOptions = {
   reply?: string
   sender: PressSender
   uiPressId: number
+  /** Runs as soon as the press is out or refused. */
+  onTaken?: () => void
 }
 
-const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
+/** A press that may not have started: whether its `send` finished, and the last press taken on its row before it. */
+type LatePress = {
+  sender: PressSender
+  uiPressId: number
+  rowId: string
+  isTaken: boolean
+  newestBefore: string | undefined
+}
 
-/** Where a press file goes when the look takes it back: a name no host lists, since hosts read only `.json` names. */
-export const claimedPath = (path: string) => `${path}.withdrawn`
+/** How a press ended that had `START_BY_MS` to start. `made-again` had a later press on its row, which shows its own end. */
+export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
+
+const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
+  error,
+  note: null,
+  isUnconfirmed: false,
+  ...(isMadeAgain ? { isMadeAgain } : {}),
+})
+
+const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
  * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
@@ -122,6 +99,8 @@ export class PressQueue {
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
+  /** The last press taken on each row, as `endKey` names it. */
+  private readonly newest = new Map<string, string>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
   private settlingNow: { since: number } | null = null
@@ -163,8 +142,8 @@ export class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
-      this.setLine(rowId, notSentLine(reason))
-      this.pushEnded([{ sender, uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
+      this.endUntaken(sender, uiPressId, rowId, reason)
+      o.onTaken?.()
       return { is: 'refused' }
     }
     if ('refusal' in target) return refuse(target.refusal)
@@ -193,6 +172,7 @@ export class PressQueue {
       result: null,
       machine: target.machine,
       before: rowSignature(target.view, rowId),
+      isStarted: false,
       isWritten: false,
       expiresAt,
       waitingSince: null,
@@ -204,6 +184,8 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
+    this.newest.set(rowId, endKey(sender, uiPressId))
+    o.onTaken?.()
     this.setLine(rowId, null)
 
     return {
@@ -222,10 +204,12 @@ export class PressQueue {
     runHere: RunHere,
     ran: () => void,
   ): Promise<void> {
+    if (!this.outs.includes(out)) return
     const pending = out.pending?.is === 'local' ? out.pending.result : null
     let failed: Awaited<ReturnType<QueueIo['write']>>
     try {
       if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
+        out.isStarted = true
         out.waitingSince = this.io.now()
         out.result = await runHere(effects, pending)
         ran()
@@ -242,6 +226,7 @@ export class PressQueue {
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
       const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
+      out.isStarted = true
       failed = await this.io.write(out.path, text)
     } catch (e) {
       failed = String(e)
@@ -256,6 +241,32 @@ export class PressQueue {
     await this.io.wake(target.terminal, out.pressId)
   }
 
+  /** Names the last press taken on row `rowId`. */
+  newestOn(rowId: string): string | undefined {
+    return this.newest.get(rowId)
+  }
+
+  /**
+   * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. A press the person made
+   * again leaves the row to the later one.
+   */
+  endUnstarted({ sender, uiPressId, rowId, isTaken, newestBefore }: LatePress): UnstartedEnd {
+    const out = this.outOf(sender, uiPressId)
+    if (out ? out.isStarted : isTaken) return 'went-out'
+    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestOn(rowId))
+    const { lines } = this
+    if (out) this.end(out, notSentLine(NEVER_STARTED), isMadeAgain)
+    else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain)
+    if (!isMadeAgain) return 'not-sent'
+    this.lines = lines
+    return 'made-again'
+  }
+
+  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string, isMadeAgain = false): void {
+    this.setLine(rowId, notSentLine(error))
+    this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
+  }
+
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */
   private drop(out: Out, why: string): void {
     this.end(out, notAppliedText(why))
@@ -267,7 +278,7 @@ export class PressQueue {
    * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
    * error of an open that failed, and with none when they all ran.
    */
-  private end(out: Out, line: RowLine): boolean {
+  private end(out: Out, line: RowLine, isMadeAgain = false): boolean {
     if (!this.outs.includes(out)) return false
     this.keep(this.outs.filter(o => o !== out))
     if (!this.outs.some(o => o.rowId === out.rowId)) this.setLine(out.rowId, line)
@@ -275,7 +286,7 @@ export class PressQueue {
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
     const { sender, uiPressId } = out
-    this.pushEnded([{ sender, uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
+    this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
     return true
   }
 

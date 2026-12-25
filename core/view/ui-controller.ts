@@ -239,8 +239,9 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
 }
 
 /**
- * The look's interaction state after `event`, the commands the host runs for it, and when to send the next `tick`. The
- * host builds `view` at `now` with `holdsOf(ui, now)` and `notesOf(ui)` before every event.
+ * The look's interaction state after `event`, the commands the host runs for it, and when to send the next `tick`. A
+ * host builds `view` with `holdsOf` and `notesOf` of `ui`. The Herdr look passes the last one it built, since an event
+ * there has no time to build another.
  */
 export function reduceUi(
   ui: UiState,

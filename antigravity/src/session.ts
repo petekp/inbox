@@ -27,6 +27,7 @@ import type { TurnEvent } from './hook-events'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
+import type { Host } from '../../core/domain/model-text'
 import { ANTIGRAVITY } from './texts'
 import { agyDialogOutcome, agyToolActivity, textArg } from './transcript'
 import { refusedUnread, unreadIds } from './unread'
@@ -183,6 +184,7 @@ export function applyTurnEvent(
     tab = null,
     compaction = null,
     delegate = null,
+    host = ANTIGRAVITY,
   }: {
     now: number
     isOpen: boolean
@@ -190,6 +192,7 @@ export function applyTurnEvent(
     tab?: ScreenTab | null
     compaction?: number | null
     delegate?: DelegateRead
+    host?: Host
   },
 ): Applied {
   const plain = (state: AgyState, update: Applied['update'] = 'none'): Applied => ({
@@ -206,7 +209,7 @@ export function applyTurnEvent(
   switch (e.kind) {
     case 'started': {
       const next: AgyState = { ...withMeta(s, e), endedAt: null }
-      const note = startContext(ANTIGRAVITY, next, undefined)
+      const note = startContext(host, next, undefined)
 
       return {
         state: next,
@@ -225,7 +228,7 @@ export function applyTurnEvent(
       const next: AgyState = shouldMarkBehind
         ? { ...tracked, presence: { ...tracked.presence, ledgerState: 'behind' } }
         : tracked
-      const note = startContext(ANTIGRAVITY, next, unseen ? undefined : 'resume')
+      const note = startContext(host, next, unseen ? undefined : 'resume')
 
       return {
         state: next,
@@ -238,27 +241,40 @@ export function applyTurnEvent(
       const cut = statusChanged(cutOff(s, now), o => childrenCutOff(o, now))
       const failed = refusedUnread(cut, unreadIds(cut), LEFT_REASON)
 
-      return plain({ ...failed, openDialog: null, stopAwaited: null, signInSince: null, endedAt: now })
+      return plain({
+        ...failed,
+        openDialog: null,
+        stopAwaited: null,
+        signInSince: null,
+        endedAt: now,
+        turnProcess: undefined,
+        turnStartStep: undefined,
+      })
     }
     case 'prompt': {
       const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1)
       const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s
       const base = withStepCount(withMeta(told, e), e.initialNumSteps)
-      const r = notePrompt(ANTIGRAVITY, base, e.text, isOpen, delegate)
+      const r = notePrompt(host, base, e.text, isOpen, delegate)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      const next = { ...(r.sentBy === null ? messageTyped(r.state, now) : r.state), turnStartStep }
 
       return {
-        state: r.sentBy === null ? messageTyped(r.state, now) : r.state,
+        state: next,
         notes: r.notes,
         sentBy: r.sentBy,
         update: 'none',
       }
     }
-    case 'continuation':
-      return plain(startTurn(withStepCount(withMeta(s, e), e.initialNumSteps)))
+    case 'continuation': {
+      const base = withStepCount(withMeta(s, e), e.initialNumSteps)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      return plain({ ...startTurn(base), turnStartStep })
+    }
     case 'turn-start':
       return plain(reconcileTurnStart(s, now))
     case 'turn-cut-off':
-      return plain(cutOff(s, now))
+      return plain({ ...cutOff(s, now), turnProcess: undefined, turnStartStep: undefined })
     case 'tool': {
       let next = withStepCount(s, stepCountAt(e.stepIdx))
       next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args))
@@ -314,17 +330,27 @@ export function applyTurnEvent(
       const isRunning = stepped.presence.isTurnRunning
       const isLateForCutOff = stepped.turn.cutOff !== undefined
       if (isRunning || isLateForCutOff) {
-        const ended = endTurn(ANTIGRAVITY, turnEnded(stepped, now, now), reply, isOpen, { tab })
+        const ended = endTurn(host, turnEnded(stepped, now, now), reply, isOpen, { tab })
         const { ledgerState } = ended.presence
         const presence = isRunning
           ? ended.presence
           : { ...ended.presence, ledgerState: ledgerState === 'failed' ? ('failed' as const) : ('behind' as const) }
-        const next: AgyState = { ...ended, stop, stopAwaited: null, terminalTurn, presence }
+        const next: AgyState = {
+          ...ended,
+          stop,
+          stopAwaited: null,
+          terminalTurn,
+          presence,
+          turnProcess: undefined,
+          turnStartStep: undefined,
+        }
 
         return plain(next, needsUpdate(next) ? 'exchange' : 'none')
       }
 
-      return stop === null ? plain(stepped) : plain({ ...stepped, stop, stopAwaited: null, terminalTurn })
+      return stop === null
+        ? plain(stepped)
+        : plain({ ...stepped, stop, stopAwaited: null, terminalTurn, turnProcess: undefined, turnStartStep: undefined })
     }
   }
 }

@@ -2,15 +2,20 @@ const HOST_TASK_LIMIT = 1024
 
 export const NO_WAIT = { sleep: async () => undefined, timer: { after: () => ({ cancel() {} }) } }
 
-export const hostCall = { isRunning: false, stopped: 0 }
+export const hostCall = { isRunning: false, stopped: 0, count: 0 }
+
+function noteStop(error: unknown): void {
+  if (!(error instanceof Error) || error.message !== 'interrupted') throw error
+  hostCall.stopped += 1
+}
 
 function inOneCall(run: () => void): void {
   hostCall.isRunning = true
+  hostCall.count += 1
   try {
     run()
   } catch (error) {
-    if (!(error instanceof Error) || error.message !== 'interrupted') throw error
-    hostCall.stopped += 1
+    noteStop(error)
   } finally {
     hostCall.isRunning = false
   }
@@ -21,6 +26,7 @@ type Due = { at: number; ms: number; fire: () => void; isCancelled: boolean }
 export class HostTasks {
   outstanding = 0
   now = 0
+  roundsPerDraw = Infinity
   private due: Due[] = []
   private waiting: Due[] = []
 
@@ -58,7 +64,7 @@ export class HostTasks {
   }
 
   runNext(): void {
-    for (;;) {
+    for (let round = 0; round < this.roundsPerDraw; round += 1) {
       const next = this.due.filter(d => !d.isCancelled && d.ms === 0)
       this.due = this.due.filter(d => !d.isCancelled && d.ms !== 0)
       if (next.length === 0) return
@@ -74,10 +80,11 @@ export class HostTasks {
   spawn<C>(cx: C, body: (cx: C) => unknown) {
     const end = this.take('cx.spawn(fn)')
     let isDone = false
-    void (async () => body(cx))().finally(() => {
+    const ended = () => {
       isDone = true
       end()
-    })
+    }
+    void (async () => body(cx))().catch(noteStop).finally(ended)
     return { cancel: end, is_done: () => isDone }
   }
 

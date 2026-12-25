@@ -9702,6 +9702,12 @@ function eachOnWrite(...writes) {
   };
 }
 
+// ../core/runtime/mcp-tab.ts
+var TAB_OPEN_MS = 15e3;
+function isTabOpen(tabSeenAt, now) {
+  return tabSeenAt > 0 && now - tabSeenAt < TAB_OPEN_MS;
+}
+
 // src/dialog-reply.ts
 var DIALOG_TOOL = "request_user_input_async";
 var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
@@ -9744,9 +9750,8 @@ var CODEX2 = {
 };
 
 // src/core.ts
-var TAB_OPEN_MS = 15e3;
-function isTabOpen(s, now) {
-  return now - s.tabSeenAt < TAB_OPEN_MS;
+function isTabOpen2(s, now) {
+  return isTabOpen(s.tabSeenAt, now);
 }
 function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
@@ -11225,7 +11230,7 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
         { ask, now: store2.now },
         CODEX2,
         s,
-        screenText(CODEX2, isTabOpen(s, now()), screenTabOf(s.shownTab)),
+        screenText(CODEX2, isTabOpen2(s, now()), screenTabOf(s.shownTab)),
         (await readRollout(path, s.root))?.conversation ?? null
       );
     }

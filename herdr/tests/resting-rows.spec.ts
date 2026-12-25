@@ -5,7 +5,7 @@ import type { RowMotion } from '../src/block-motion'
 import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
 import { Heights, panelId, restId, titleId } from '../src/heights'
-import { moveRows } from '../src/motion'
+import { moveRows } from './move-rows'
 import { NO_TRACKS, type Tracks } from '../src/tracks'
 import { NOW, demoScreen, uiOn } from './fixtures'
 
