@@ -3,6 +3,7 @@ import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { glides, isRunning } from './tab-glide'
 import { later } from './tab-host'
 import { drawnRows, root, tabState } from './tab-state'
+import { drawsAtRest } from './tab-sight'
 
 /**
  * Where the goal's lines sit, and the Status list's indent step that goes with it. A met goal's text and milestones sit
@@ -33,8 +34,6 @@ let placedMet: boolean | null = null
 let hold: Hold | null = null
 
 const html = () => document.documentElement
-
-const isMotionReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function stepFor(isMet: boolean): number {
   if (pageWidth === null) throw new Error('the Status step was asked for before the page had a width')
@@ -75,7 +74,7 @@ export function setStatusStep() {
   if (hold?.isMet === isMet) return
   if (hold) return turnBack(hold)
   const isFlip = placedMet !== null && placedMet !== isMet
-  const canHold = !isMotionReduced() && pageWidth !== null && root.querySelector('.status-head.goal') !== null
+  const canHold = !drawsAtRest() && pageWidth !== null && root.querySelector('.status-head.goal') !== null
   if (isFlip && canHold) hold = { isMet, phase: 'opening', heights: null, timer: 0 }
   else place(isMet, isFlip)
 }

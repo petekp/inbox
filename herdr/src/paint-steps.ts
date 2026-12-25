@@ -3,6 +3,8 @@ import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
 import type { DrawMemory } from './draw-memory'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowView } from './paint-row-view'
+import type { PaneSight } from './pane-sight'
+import { LOOK_TICK_MS } from './status-look'
 import { StepTries, waitAfter } from './step-tries'
 
 /** A row of a page: the key its view is kept by, what draws it, and the block whose content it shows, if any. */
@@ -40,6 +42,11 @@ type PaneWork = {
   focused(): string | null
   /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
   isChecking(): boolean
+  sight: PaneSight
+  /** Runs before a page is worked out for a hidden pane. */
+  hide(): void
+  /** Runs as the pane comes back into sight, before its next page is worked out. */
+  cameBack(cx: PaneContext): void
 }
 
 type PaneTask = (cx: PaneContext) => void
@@ -134,7 +141,10 @@ export class PaneSteps {
 
   /** Lets rows wake the pane, and works out the first page. */
   init(cx: Context): void {
-    if (!this.work.isChecking()) this.wakeOnAsk(cx)
+    if (!this.work.isChecking()) {
+      this.wakeOnAsk(cx)
+      cx.timer.every(LOOK_TICK_MS, own => this.stepHidden(own))
+    }
     this.tries.starts('prepare', cx)
     this.step(cx, Date.now())
   }
@@ -150,9 +160,19 @@ export class PaneSteps {
     })
   }
 
+  /** Works out a page Herdr shows as the pane comes back, when one is due. No draw of a hidden pane sets the step. */
+  private stepHidden(cx: Context): void {
+    if (!this.isAsked || this.half !== null || !this.work.sight.takesHiddenPage(Date.now())) return
+    this.work.hide()
+    this.setStep(cx)
+  }
+
   /** `cx` for an event or task of the pane's own. */
   contextOf(cx: Context): PaneContext {
-    return paneContext(cx, () => this.askAnew())
+    return paneContext(cx, () => {
+      this.askAnew()
+      this.work.sight.drawAsked()
+    })
   }
 
   /** `cx` for what the person did in the pane outside its rows. */
@@ -236,6 +256,10 @@ export class PaneSteps {
   render(cx: Context): Element {
     this.tries.sawOutside(cx)
     this.isInRow = false
+    if (this.work.sight.drew(Date.now())) {
+      this.work.cameBack(this.contextOf(cx))
+      this.askAnew()
+    }
     const { latest } = this
     if (!this.work.isChecking()) this.setCalls(cx)
     if (latest === null) return div()
@@ -347,7 +371,8 @@ export class PaneSteps {
     this.tries.sawOutside(cx)
     const { half } = this
     if (half !== null) return this.goOn(half, cx, startedAt)
-    if (!this.isAsked || this.isUndrawn) return
+    const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut
+    if (!this.isAsked || isWaitingForDraw) return
     if (this.tries.msUntilNext() > 0) return this.setStep(cx)
     const scrolled = this.scrolledPage()
     if (scrolled !== null) {

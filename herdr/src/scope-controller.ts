@@ -77,11 +77,12 @@ export class ScopeController implements ListHost {
     if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 
-  /** Herdr can refuse a task. A later tick can retry the same read. */
-  refresh(cx: ScopeContext): void {
+  /** Herdr can refuse a task. A later tick can retry the same read. `ended` runs once a read this call started ends. */
+  refresh(cx: ScopeContext, ended?: () => void): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
       await this.readAll(runCx)
       if (this.settleReplies()) runCx.notify()
+      ended?.()
     })
   }
 

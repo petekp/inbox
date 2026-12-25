@@ -141,15 +141,43 @@ test('a page shown again moves to Asks when a question waits and keeps what it r
   expect(run.ui.opensOnAsks).toBe(false)
 })
 
-test('a row recorded while the page is hidden gets no new-row tint', () => {
+test('a row recorded while the page is hidden starts its new-row tint when the page shows', () => {
   const s = sessionWith({ findings: [finding('f1')] })
   const start = openOn(s, T0, 'findings')
   const hidden = send(start.ui, s, { type: 'visible', isVisible: false }, T0 + 10)
-  const run = read(hidden.ui, withFindings(s, [finding('f1'), finding('f2')]), T0 + 20)
-  expect(Object.keys(run.ui.newRows)).toEqual([])
+  const arrived = withFindings(s, [finding('f1'), finding('f2')])
+  const run = read(hidden.ui, arrived, T0 + 20)
+  expect(run.ui.newRows.f2?.shownAt).toBeNull()
+  const shown = send(run.ui, arrived, { type: 'visible', isVisible: true }, T0 + 60_000)
+  expect(shown.ui.newRows.f2?.shownAt).toBe(T0 + 60_000)
   const shownRun = read(start.ui, withFindings(s, [finding('f1'), finding('f2')]), T0 + 20)
   expect(shownRun.ui.newRows.f2?.shownAt).toBe(T0 + 20)
 })
+
+const outOfSight = {
+  'the page is hidden': [
+    { type: 'visible', isVisible: false },
+    { type: 'visible', isVisible: true },
+  ],
+  'Help shows': [
+    { type: 'show-help', isShown: true },
+    { type: 'show-help', isShown: false },
+  ],
+} as const
+
+for (const [when, [away, back]] of Object.entries(outOfSight)) {
+  test(`a row closed while ${when} is folded and untinted at once after, and one closed since stays a while`, () => {
+    const s = sessionWith({ items: [question('i1'), question('i2')] })
+    const isWaiting = (run: ReturnType<typeof send>, session: typeof s, id: string, now: number) =>
+      viewOf(session, run.ui, now).needsYou.questions.some(r => r.item.id === id)
+    const left = send(openOn(s).ui, s, away, T0 + 10)
+    const one = closedByAgent(s, 'i1', T0 + 100)
+    const returned = read(send(read(left.ui, one, T0 + 100).ui, one, back, T0 + 200).ui, one, T0 + 210)
+    expect([isWaiting(returned, one, 'i1', T0 + 210), Object.keys(returned.ui.closedSeen)]).toEqual([false, []])
+    const both = closedByAgent(one, 'i2', T0 + 300)
+    expect(isWaiting(read(returned.ui, both, T0 + 310), both, 'i2', T0 + 310)).toBe(true)
+  })
+}
 
 test('a row recorded while Help shows starts its new-row tint when Help closes', () => {
   const s = sessionWith({ findings: [finding('f1')] })

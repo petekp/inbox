@@ -17,6 +17,7 @@ import {
 import { allRows, settledRowIds } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
+import { isShownSince } from './timing'
 import { isListInUse, tabWaits } from './ui-controller-selection'
 import {
   type HostFacts,
@@ -100,42 +101,57 @@ export function closed(ui: UiState): UiState {
   }
 }
 
-/** Help shown or closed. Closing it starts the title tint of the new rows its tab shows. */
-export function helpShown(ui: UiState, isShown: boolean, now: number): UiState {
-  const isTabShown = !isShown && ui.isVisible && ui.shownSince !== null && isRowTab(ui.tab)
-  const newRows = isTabShown ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows
+/**
+ * `ui` as the person sees its tab again. Nothing that happened meanwhile moves: a row closed by now folds at once, and
+ * the title tint of the tab's new rows starts now.
+ */
+function backInSight(ui: UiState, now: number): UiState {
+  const isTabShown = ui.isVisible && !ui.isHelpShown && ui.shownSince !== null
+  if (!isTabShown) return ui
+  const newRows = isRowTab(ui.tab) ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows
 
-  return { ...ui, isHelpShown: isShown, newRows }
+  return { ...ui, shownSince: now, newRows }
 }
 
-/** A page that shows again only reconsiders Asks: its clocks and records go on. */
-export function visible(ui: UiState, isVisible: boolean): UiState {
-  return { ...ui, isVisible, opensOnAsks: ui.opensOnAsks || (isVisible && !ui.isVisible) }
+/** Help shown or closed. */
+export function helpShown(ui: UiState, isShown: boolean, now: number): UiState {
+  const next = { ...ui, isHelpShown: isShown }
+
+  return ui.isHelpShown && !isShown ? backInSight(next, now) : next
+}
+
+/** A page that shows again also reconsiders Asks. */
+export function visible(ui: UiState, isVisible: boolean, now: number): UiState {
+  const next = { ...ui, isVisible }
+
+  return isVisible && !ui.isVisible ? { ...backInSight(next, now), opensOnAsks: true } : next
 }
 
 const TINT_MS = NEW_HOLD_MS + NEW_FADE_MS
 
-/** When the look first saw each closed row, for its title tint. Rows past their tint drop out. */
+/** When the person first saw each row close, for its title tint. Rows past their tint drop out. */
 function seenClosed(ui: UiState, view: SessionView, now: number): Record<string, number> {
   const seen: Record<string, number> = {}
   for (const r of allRows(view)) {
     if (r.state.is !== 'settled') continue
     const key = `${r.id}:${r.state.at}`
-    const at = ui.closedSeen[key] ?? (ui.isVisible && now - r.state.at < TINT_MS ? now : undefined)
+    const isSeen = ui.isVisible && isShownSince(r.state.at, ui.shownSince)
+    const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined)
     if (at !== undefined && now - at < TINT_MS) seen[key] = at
   }
 
   return seen
 }
 
-/** The rows each tab lists, and the new ones since the last read. */
+/** The rows each tab lists, and the new ones since the last read. One that arrives out of sight waits to be tinted. */
 export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now: number) {
   const listed = { ...listedRowIds(view), prs: host.isFetchingPrs ? null : prRowIds(view.prs.drawn) }
   const seen = Object.fromEntries(Object.entries(ui.rowsSeen).map(([t, ids]) => [t, new Set(ids)]))
   const recorded = recordRows<Tab>(seen, listed)
-  const isTinting = ui.isVisible && ui.shownSince !== null
-  const added = addNewRows(newRowsOf(ui), isTinting ? recorded.added : {})
-  const newRows = isTinting && isRowTab(ui.tab) && !ui.isHelpShown ? showNewRows(added, ui.tab, now) : added
+  const isOpen = ui.shownSince !== null
+  const added = addNewRows(newRowsOf(ui), isOpen ? recorded.added : {})
+  const isTabSeen = isOpen && ui.isVisible && !ui.isHelpShown
+  const newRows = isTabSeen && isRowTab(ui.tab) ? showNewRows(added, ui.tab, now) : added
   const rowsSeen = Object.fromEntries(Object.entries(recorded.seen).map(([t, ids]) => [t, [...(ids ?? [])]]))
 
   return {

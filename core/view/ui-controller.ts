@@ -191,7 +191,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'read':
       return read(ui, view, e.host, now)
     case 'visible':
-      return withCommands(visible(ui, e.isVisible))
+      return withCommands(visible(ui, e.isVisible, now))
     case 'show-tab':
       return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
     case 'show-help':

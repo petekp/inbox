@@ -4,7 +4,7 @@ import type { SessionView } from '../../core/view/session-view'
 import type { ShownPress } from '../../core/view/shown-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { keptUiStates } from '../../core/view/ui-controller'
-import { closed, opened } from '../../core/view/ui-controller-tabs'
+import { closed, opened, recordTabs } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { CollapseSaves } from './collapse'
@@ -173,13 +173,13 @@ export class SessionPage {
   }
 
   private openedUi(): UiState {
-    const ui = opened(this.ui, this.shownAt)
+    const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen }
     return this.isReturn ? { ...ui, isOpening: false, opensOnAsks: false } : ui
   }
 
   /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */
   leave(now: number): void {
-    this.ui = closed(this.ui)
+    this.ui = { ...closed(this.ui), isVisible: true }
     this.shownAt = now
     this.isOpened = false
     this.outTimer?.cancel()
@@ -266,6 +266,8 @@ export class SessionPage {
   }
 
   private hear(read: Read, cx: LookContext, view: SessionView): void {
+    // Rows that arrived while the page did not show are new, but no reason to leave the tab the person comes back to.
+    if (!this.isOpened) this.ui = recordTabs(this.ui, view, hostFactsOf(read), Date.now()).ui
     this.isOpened = true
     this.read = read
     this.viewed = { read, view }

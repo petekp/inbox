@@ -30,6 +30,7 @@ import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
+import type { PaneSight } from './pane-sight'
 import type { PaneWidth } from './pane-width'
 import type { RefusalNotice } from './refusal-notice'
 import type { DrawnRows } from './scope-draw'
@@ -56,6 +57,7 @@ type InboxRenderHost = {
   movedAt: number
   notice: RefusalNotice
   steps: PaneSteps
+  sight: PaneSight
   look: LookReports
   scroll: ListScroll | null
   /** Whether the open text field went while the person typed in it. */
@@ -132,6 +134,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const paneCx = (eventCx: Context) => steps.contextOf(eventCx)
   const inputCx = (eventCx: Context) => steps.inputContextOf(eventCx)
   const now = Date.now()
+  const sight = host.sight.pageBegins(now)
   const pages = host.nextPages()
   const { page, isHelpShown, isInboxShown } = pages
   const { ui } = page
@@ -166,7 +169,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== last.tracksOf || isShort
+  const isFirst = tracksOf !== last.tracksOf || isShort || sight.isAtRest
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -264,6 +267,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     host.look.status = status
     if (scoped) list?.drew(scoped)
     host.turned(shownCx)
+    sight.shown()
   }
 
   if (screen?.is === 'message') {

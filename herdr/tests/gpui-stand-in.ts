@@ -392,7 +392,7 @@ export const appModules = {
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
-    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
+    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: false }] }],
     window: () => ({ active: true }),
     terminals: () => [
       ...extraTerminals,

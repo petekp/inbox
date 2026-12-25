@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
+import { closeItem } from '../../core/domain/ledger-close'
 import {
   AT_SHELL,
   HERE,
@@ -13,6 +14,7 @@ import {
   found,
   goTo,
   keyOf,
+  later,
   nameOn,
   now,
   openByName,
@@ -248,3 +250,59 @@ test('back shows a session scrolled where the person left it', async () => {
   await panel.settle()
   expect(scrollOf().y).toBe(120)
 })
+
+const lookAtTab = (panel: Panel) => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+
+const outOfSight: Record<
+  string,
+  { leave(panel: Panel): Promise<void> | void; comeBack(panel: Panel): Promise<void> | void }
+> = {
+  'another tab': {
+    leave: panel => (focusTerminal('t9', 'tab2'), lookAtTab(panel)),
+    comeBack: panel => (focusTerminal(HERE.address), lookAtTab(panel)),
+  },
+  Help: { leave: panel => press(panel, 'help'), comeBack: panel => press(panel, 'back') },
+  "another terminal's page": { leave: panel => goTo(panel, LEAD), comeBack: panel => goTo(panel, HERE) },
+}
+
+async function changeRows(panel: Panel) {
+  const read = panel.panel.scopes.provider.entryOf(keyOf(HERE))?.held.read
+  if (read?.is !== 'read') throw new Error('the session was not read')
+  const { ledger } = read.session
+  const asked = ledger.items.find(i => i.id === 'd13')
+  if (!asked) throw new Error('d13 is not listed')
+  const { items, ...rest } = closeItem(ledger, 'd12', { how: 'claude', outcome: 'handled' }, now())
+  const file = JSON.parse(fileOf(HERE, now()))
+  const changed = { ...rest, items: [...items, { ...asked, id: 'd99', at: now() }] }
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, session: { ...file.session, ledger: changed } }))
+  await reread(panel)
+}
+
+const rowsIn = (root: Painted) => allOf(root).flatMap(n => (n.id?.startsWith('row ') ? [n.id] : []))
+
+test('a row closed while the person looks at the page stays in place, and a new one fades in', async () => {
+  const panel = await openedOn(HERE)
+  panel.paint()
+  later(20_000)
+  await changeRows(panel)
+  const root = panel.paint()
+  expect(rowsIn(root)).toEqual(expect.arrayContaining(['row d12', 'row d99']))
+  expect(found(root, 'drawing d99').style.opacity).toBe(0)
+})
+
+for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
+  test(`a row closed while the person looked at ${where} is not drawn on the way back, and a new one is drawn at rest with its new-row mark`, async () => {
+    const panel = await openedOn(HERE)
+    panel.paint()
+    await leave(panel)
+    later(20_000)
+    await changeRows(panel)
+    later(1_000)
+    await comeBack(panel)
+    const root = panel.paint()
+    expect(rowsIn(root)).toContain('row d99')
+    expect(rowsIn(root)).not.toContain('row d12')
+    expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
+    expect(panel.panel.page.ui.newRows.d99?.shownAt).toBe(now())
+  })
+}

@@ -35,6 +35,7 @@ import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
 import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
+import { PaneSight, cameBack, hide, lookAtPane } from './pane-sight'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
 import { SessionStore } from './session-store'
@@ -79,8 +80,7 @@ export default class Inbox extends View implements PagePane {
   focus: FocusHandle | null = null
   /** Whether the open field went while the person typed in it, so the keys still coming were meant for it. */
   isFieldLost = false
-  /** Whether the person was in another tab at the last look. */
-  private isAway = false
+  readonly sight = new PaneSight()
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
   private readonly lastSession = new LastSession()
@@ -92,12 +92,15 @@ export default class Inbox extends View implements PagePane {
   readonly steps = new PaneSteps({
     prepare: cx =>
       this.scopes.provider.summarizePressed() ||
-      (this.coming ?? this.pages).page.prepareForStep(cx) ||
+      this.shownNext.page.prepareForStep(cx) ||
       this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
     facts: () => drawnFacts(herdr, !!this.focus?.is_focused()),
     focused: focusedTerminal,
     isChecking,
+    sight: this.sight,
+    hide: () => hide(this),
+    cameBack: cx => cameBack(this, cx),
   })
   private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
@@ -109,7 +112,7 @@ export default class Inbox extends View implements PagePane {
     onMoved: isPress => this.moved(Date.now(), isPress),
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: cx => this.readHooks(cx),
-    hasPage: homeKey => (this.coming ?? this.pages).kept.has(homeKey),
+    hasPage: homeKey => this.shownNext.kept.has(homeKey),
     store: Inbox.store,
   })
   private readonly undrawn: DrawMemory = firstMemory(new PanePages(this))
@@ -129,6 +132,10 @@ export default class Inbox extends View implements PagePane {
   /** The pages of the last finished draw, which presses, keys and the text field act on. */
   get pages(): PanePages {
     return this.drawn.pages
+  }
+
+  get shownNext(): PanePages {
+    return this.coming ?? this.pages
   }
 
   /** The pages for moves to change and the next draw to show. They become `pages` as a draw of them finishes. */
@@ -256,7 +263,7 @@ export default class Inbox extends View implements PagePane {
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
   private stay(): void {
     const { pages } = this
-    pages.stay(this.coming ?? pages, this.drawn.lastDraw.tab)
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab)
     this.coming = copied(pages)
     this.isPageChosen = false
   }
@@ -369,13 +376,7 @@ export default class Inbox extends View implements PagePane {
   /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */
   checkTab(cx: PaneContext): void {
     this.steps.startHanded(cx)
-    const at = focused()
-    if (at === null || this.tab === null) return
-    const wasAway = this.isAway
-    this.isAway = at.tab !== this.tab
-    if (!this.isAway || wasAway) return
-    this.nextPages().leaveTab(cx)
-    cx.notify()
+    lookAtPane(this, focused()?.tab ?? null, cx)
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
