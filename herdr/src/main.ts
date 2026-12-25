@@ -401,8 +401,7 @@ export default class Inbox extends View implements PagePane {
     if (!this.focus?.is_focused()) this.isFieldLost = false
     const paneList = panes()
     const terminalRecords = terminalRecordsOf(terminals(), spaces())
-    const { tab, placement, ownPane } = this.ownTab.placeIn(paneList, terminalRecords)
-    const isBeside = placement.beside !== undefined
+    const { tab, placement, ownPane, isBeside } = this.ownTab.placeIn(paneList, terminalRecords)
     this.tab = tab
     if (this.tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)

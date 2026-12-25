@@ -26,6 +26,8 @@ export class OwnTab {
     const named = placement.pane ?? splitPaneOf(placement.beside, panes, terminals)
     const isNamedElsewhere = panes.some(p => p.pane === named && p.tab !== tab)
 
-    return { tab, placement, ownPane: isNamedElsewhere ? undefined : named }
+    const isBeside = placement.beside !== undefined && !isNamedElsewhere
+
+    return { tab, placement, isBeside, ownPane: isNamedElsewhere ? undefined : named }
   }
 }
