@@ -91,13 +91,13 @@ A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
 `SETTLED_MS` after the close, then folds into the Closed fold or leaves the
 list. For that time it offers Undo, or Cancel where its press sends. It folds
-sooner when the person switches tab, closes the inbox, or sends a message they
-typed once it is gone. A message a press sent does not fold it. It
-stays past that time while its message is on its way to the agent, and while
-a press is under way on a row of its tab. It also waits while the person is
-using the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
+sooner when the person sends a message they typed once it is gone, or switches
+tab or closes the inbox while no Cancel is left. A press's message does not
+fold it. It stays past that time while its message is on its way to the agent, and while
+a press is under way on a row of its tab. It waits while the person uses
+the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
 pointer move. A refused or unconfirmed message does not hold it: its Closed
-line shows what happened. Its title and mark take a tint that shows how it closed, from
+line says why. Its title and mark take a tint that shows how it closed, from
 the press on. The tint is in the done tone once the row was handled (answered,
 done, or closed by the agent), at every step of its message's way. There is
 none once the row was dismissed or lapsed, and it is in the error tone once a message

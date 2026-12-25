@@ -126,7 +126,7 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
           title: g.title,
           mark: { text: g.mark.mark, tone: g.mark.tone },
           isRowLed: true,
-          rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, ui.shownSince)),
+          rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, ui.shownSince, now)),
           closed: view.needsYou.closed[g.list].map(d => closedLineView(d)),
         }))
       : (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
@@ -134,7 +134,7 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
           title: FINDING_GROUPS[kind].title,
           mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone },
           isRowLed: false,
-          rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince)),
+          rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince, now)),
           closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f)),
         }))
   const stops = tab === 'needsYou' ? stopEntries(screen, ui) : []
@@ -190,7 +190,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
       },
     })
   if (prs.order) out.push(...orderEntries(screen, prs.order, now))
-  const shown = prs.drawn.filter(d => isDrawnInPlace(d, ui.shownSince))
+  const shown = prs.drawn.filter(d => isDrawnInPlace(d, ui.shownSince, now))
   const othersStart = otherPrsStart(shown)
   for (const d of shown) {
     const { pr, state } = d

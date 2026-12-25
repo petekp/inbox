@@ -106,6 +106,20 @@ export function isShownSince(at: number, shownSince: number | null): boolean {
 }
 
 /**
+ * Whether the look shows a settled row's tab since the row settled, or since later while Cancel can still take its
+ * message back. A look that shows no tab holds no row.
+ */
+function isTabShownFor(
+  { at, canUndo, delivery }: Pick<SettledState, 'at' | 'canUndo' | 'delivery'>,
+  shownSince: number | null,
+  now: number,
+): boolean {
+  const isCancelLeft = delivery === 'held' && canUndo && isUndoLeft(at, now, SETTLED_MS)
+
+  return isShownSince(at, shownSince) || (isCancelLeft && shownSince !== null)
+}
+
+/**
  * When a settled row comes due to fold: `settleWindowMs` after it settled, or sooner, at a message the person typed
  * after it once Undo no longer lasts. A message typed later never moves it, so a hold that began after the row folded
  * cannot bring it back.
@@ -159,7 +173,8 @@ export function isSendOnItsWay(delivery: ClosedDelivery): boolean {
  * since before then, until they stop for FOLD_QUIET_MS, so nothing moves under a press. A hold keeps only a row that has
  * not folded yet: a press, input or message that begins after the row came due leaves it folded. `sentAt` is when a
  * message that did not leave at its press left, as a Done message does. A row whose Undo the look still shows, named by
- * `id` in `undoShown`, stays too. Leaving the tab, by switching tab or closing the inbox, folds it at once.
+ * `id` in `undoShown`, stays too. Leaving the tab, by switching tab or closing the inbox, folds it at once, unless
+ * Cancel can still take its message back.
  */
 export function isSettledInPlace(
   state: Pick<SettledState, 'at' | 'canUndo' | 'delivery'> & { sentAt?: number },
@@ -175,7 +190,7 @@ export function isSettledInPlace(
     isPressOutSince(pressOutSince, dueAt) ||
     isListInUseSince(listInput, dueAt, now)
 
-  return isShownSince(state.at, shownSince) && isWaiting
+  return isTabShownFor(state, shownSince, now) && isWaiting
 }
 
 /**
@@ -207,10 +222,10 @@ export function nextFoldAt(
 /**
  * Whether a look drawing from a view it read before switching tabs still draws `row`. The view it reads next leaves a
  * settled row out once the look shows its tab from after the row settled, so the row folds without being drawn first.
- * A row whose message is held while its item is still open stays, with its Cancel.
+ * A row stays while Cancel can still take its message back, or while its message is held and its item still open.
  */
-export function isDrawnInPlace(row: Pick<RowView, 'state'>, shownSince: number | null): boolean {
-  const isLeftBehind = row.state.is === 'settled' && !row.state.isStillOpen && !isShownSince(row.state.at, shownSince)
+export function isDrawnInPlace({ state }: Pick<RowView, 'state'>, shownSince: number | null, now: number): boolean {
+  const isLeftBehind = state.is === 'settled' && !state.isStillOpen && !isTabShownFor(state, shownSince, now)
 
   return !isLeftBehind
 }
