@@ -3,7 +3,7 @@ import type { Box } from './layout'
 
 const { eased } = await import('../../core/view/easing')
 
-const STROKE = /^(stroke |space path |space column )/
+export const STROKE = /^(stroke |space path |space column )/
 
 type Fade = { shown: number; from: number; target: number; elapsed: number; duration: number; isEasedIn: boolean }
 

@@ -17,6 +17,7 @@ import {
 } from './agents'
 import { allOf, type Painted } from './gpui-stand-in'
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
+import { STROKE } from './stroke-fades'
 
 beforeEach(startedAfresh)
 
@@ -152,7 +153,7 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
   expect(drawsAfter('left', 1_500)).toBe(1)
 })
 
-test('rows that open out of sight glide in empty boxes, and show their words in the same boxes, at once and whole, in view', async () => {
+test('rows that open out of sight glide in boxes with only their connectors, and show their words in the same boxes, at once and whole, in view', async () => {
   const panel = await onAll()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
@@ -170,7 +171,8 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
           const [space, content] = n.kids
           const isHidden = nodes.some(k => k.transitions.has('opacity') && k.style.opacity === 0)
           const ids = [space?.id, content?.id]
-          return [n.id, { ids, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
+          const strokes = nodes.flatMap(k => (k.id && STROKE.test(k.id) ? [k.id] : []))
+          return [n.id, { ids, strokes, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
         }),
     )
   panel.press('w')
@@ -182,6 +184,7 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
   later(20)
   const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)
   expect(empty.length).toBeGreaterThan(0)
+  expect(empty.some(([, box]) => box.strokes.length > 0)).toBe(true)
   Object.assign(listOn(panel).scroll, { viewport: FAR })
   panel.panel.scroll?.read()
   const list = allOf(panel.paint())
@@ -191,7 +194,13 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
   expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
   for (const [id, box] of empty) {
     expect(box.height).toBeGreaterThan(0)
-    expect(inView.get(id)).toEqual({ ids: box.ids, height: undefined, hasWords: true, isHidden: false })
+    expect(inView.get(id)).toEqual({
+      ids: box.ids,
+      strokes: box.strokes,
+      height: undefined,
+      hasWords: true,
+      isHidden: false,
+    })
   }
 })
 

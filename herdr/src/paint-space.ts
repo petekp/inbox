@@ -153,18 +153,23 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
 }
 
 /**
- * The boxes of a block that moves out of sight, with nothing in them, under the names `spacedRows` gives them, so the
- * blocks under it glide and its content can come back mid-move. `height` is how tall its content opens.
+ * The boxes of a block that moves out of sight, with only its connectors in them, under the names `spacedRows` gives
+ * them, so the blocks under it glide and its content can come back mid-move. A box passes through the window while the
+ * ones above it are still short, so a column that runs past it stays whole. `height` is how tall its content opens.
  */
-function emptyBoxEl(s: Space, height: number, p: Paint): Element {
+function emptyBoxEl(s: Space, height: number, p: Paint, columns: Element[], strokes: Element[]): Element {
   const b = s.block
   const m = p.motion.get(b.id)
 
   return v_flex()
     .id(`box ${m?.springId ?? b.id}`)
     .flex_none()
-    .child(spaceEl(s, p, []))
-    .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height, shutsAtOnce(b.id, p)))
+    .child(spaceEl(s, p, columns))
+    .child(
+      springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height, shutsAtOnce(b.id, p))
+        .when(strokes.length > 0, e => e.relative())
+        .children(strokes),
+    )
 }
 
 /** How many heights one part of a page's step reads. All of a long list's take a quarter of the step. */
@@ -265,16 +270,19 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const fades = strokeFades[i]
     if (!s || !look || !fades) throw new Error(`no look for block ${i}`)
     const b = s.block
-    if (part.is === 'box') {
-      return () => emptyBoxEl(s, heights[i] ?? part.height, p)
-    }
-    if (b.kind === 'row') workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights)
+    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights)
     const passes = passing[i] ?? []
     const fed = feeds[i] ?? []
     const f = workedOut(fades, b, passes, fed)
     const comesIn = runsIn(b)
     const { wasLeftOut } = p
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
+    const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
+    const strokes = (key: string) => contentStrokeEls(key, b, Math.round(firstLineAt(b)), p, f, passes, fed)
+    if (part.is === 'box') {
+      const key = look.m?.springId ?? b.id
+      return () => emptyBoxEl(s, heights[i] ?? part.height, p, spaceColumns(key), strokes(key))
+    }
     return () => {
       const own: Paint = {
         ...p,
@@ -300,20 +308,14 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
       return v_flex()
         .id(`box ${key}`)
         .flex_none()
-        .child(
-          spaceEl(
-            s,
-            p,
-            intoSpace.map(c => spaceColumnEl(key, b, c, f, p)),
-          ),
-        )
+        .child(spaceEl(s, p, spaceColumns(key)))
         .child(
           contentEl(
             b,
             m,
             own,
             slide(drawing),
-            contentStrokeEls(key, b, Math.round(firstLineAt(b)), p, f, passes, fed),
+            strokes(key),
             fade,
             isSelectionTaken,
             reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p),
