@@ -396,13 +396,20 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
   drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
 }
 
+/** What a read holds. A page's first read opens the inbox, so it asks for the rows a look that shows its tab keeps. */
+function readHolds() {
+  const holds = holdsOf(tabState.ui, Date.now())
+
+  return isFreshOpen ? { ...holds, shownSince: Date.now() } : holds
+}
+
 export async function read() {
   const generation = tabState.viewGeneration
   const seq = ++tabState.requested
   try {
     const next = await callTool<View>(
       'inbox_view',
-      { demo: tabState.isDemo, tab: tabState.ui.tab, ...holdsOf(tabState.ui, Date.now()), shownRows: takeShownRows() },
+      { demo: tabState.isDemo, tab: tabState.ui.tab, ...readHolds(), shownRows: takeShownRows() },
       READ_TIMEOUT_MS,
     )
     if (tabState.isDisposed || generation !== tabState.viewGeneration) return
