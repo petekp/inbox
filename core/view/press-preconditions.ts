@@ -39,11 +39,15 @@ export function isCancelOfHeld(s: Pick<Session, 'lastActions'>, p: RowPress | Pr
   return !isPrPress(p) && p.action === 'undo' && isHeldSend(s.lastActions[p.id])
 }
 
-/** Why an Undo or Cancel came too late to stop its row's message, or null when no message of that row has left. */
+/**
+ * Why an Undo or Cancel came too late to stop its row's message, or null when no message of that row has left. A Talk
+ * press never had a Cancel, so its message does not count.
+ */
 export function lateCancel(s: Pick<Session, 'lastActions'>, p: RowPress | PrPress): string | null {
   if (isPrPress(p) || p.action !== 'undo') return null
   const last = s.lastActions[p.id]
-  const state = last?.action === 'done' ? undefined : last?.delivery?.state
+  const hadCancel = last?.kind !== 'talk' && last?.action !== 'done'
+  const state = hadCancel ? last?.delivery?.state : undefined
   const hasLeft = state === 'queued' || state === 'unconfirmed' || state === 'arrived'
 
   return hasLeft ? 'Too late to cancel. The message was already sent.' : null

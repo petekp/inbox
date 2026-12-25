@@ -1,5 +1,6 @@
 import type { Closed, Delivery, LastAction, Ledger, Press, RowNote } from '../../types'
 import { reopenFinding, reopenItem } from '../domain/ledger-close'
+import { isPersonsAnswer } from '../domain/ledger-update-checks'
 import { messages } from '../domain/press-messages'
 import { pressed } from './pressed'
 import type { PressContext } from './pressed'
@@ -242,22 +243,25 @@ export function withRewrite(
   )
 }
 
+/** How the person closes a row. An `update` close of a question can record their answer too, as its outcome says. */
+const PERSONS_CLOSES: ReadonlySet<Closed['how']> = new Set(['answered', 'done', 'dismissed'])
+
 /**
  * `ledger` with row `id` open again after the message of its press at `at` was not sent, when that press closed the
- * row, or the agent closed it while the message waited. A row the person answered or dismissed since stays closed.
+ * row, or anything but the person closed it since. A row the person answered, finished or dismissed since stays closed.
  */
 export function reopenOnFailure(ledger: Ledger, id: string, at: number): Ledger {
   const isOpen = ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
   if (isOpen) return ledger
-  const isAgentCloseSince = (how: Closed['how'], closedAt: number) => how === 'claude' && closedAt >= at
   const closed = ledger.closed.findLast(c => c.id === id)
   if (closed) {
     const isClosedByPress = closed.how === 'answered' && closed.at === at
-    const reopens = isClosedByPress || isAgentCloseSince(closed.how, closed.at)
+    const isAnsweredInChat = closed.how === 'update' && isPersonsAnswer(closed.outcome)
+    const reopens = isClosedByPress || (closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat)
 
     return closed.item && reopens ? reopenItem(ledger, id) : ledger
   }
   const finding = ledger.closedFindings.findLast(f => f.id === id)
 
-  return finding && isAgentCloseSince(finding.how, finding.closedAt) ? reopenFinding(ledger, id) : ledger
+  return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger
 }

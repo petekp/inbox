@@ -1,7 +1,7 @@
 import type { LastAction, Ledger, LocalResult, Turns } from '../../types'
 import { isAwaitingReply } from '../domain/last-actions'
 import { pruneClosed } from '../domain/ledger-close'
-import { reopenOnFailure, withFailure, withUnconfirmed } from '../view/press-reducer'
+import { withFailure, withUnconfirmed } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
 import { isHeldSend, withLasts } from '../view/pressed'
 import type { Pressed } from './session-presses'
@@ -122,7 +122,8 @@ export type EffectHost = {
   ): Promise<{ state: 'accepted' } | { state: 'rejected'; reason: string } | { state: 'unconfirmed'; reason: string }>
   deliveryId(): string
   saveLasts(change: (a: Record<string, LastAction>) => Record<string, LastAction>): Promise<Record<string, LastAction>>
-  saveLedger(change: (l: Ledger) => Ledger): Promise<void>
+  /** Opens row `id` again after the message of its press at `at` was refused, as `reopenedOnRefusal` says. */
+  reopenRefused(id: string, at: number): Promise<void>
 }
 
 /**
@@ -176,7 +177,7 @@ export async function runSends(
     const reason = outcome.reason
     const last = (await host.saveLasts(a => withFailure(a, rows, at, reason, deliveryId)))[rowId]
     const isRowFailed = last?.at === at && last.delivery?.state === 'failed' && last.delivery.id === deliveryId
-    if (isRowFailed) await host.saveLedger(l => reopenOnFailure(l, rowId, at))
+    if (isRowFailed) await host.reopenRefused(rowId, at)
 
     return { state: 'rejected', reason, isRowFailed }
   }

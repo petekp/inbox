@@ -4,6 +4,7 @@ import {
   recoverStrandedCommands,
   remoteCommandState,
   undoneCommand,
+  reopenedOnRefusal,
 } from './remote-command-state'
 import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
@@ -196,8 +197,8 @@ export async function startPress<S extends Session>(
       return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
     },
     saveLasts: async f => (await host.update(s => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
-    saveLedger: async f => {
-      await host.update(s => ({ ...s, ledger: f(s.ledger) }))
+    reopenRefused: async (id, at) => {
+      await host.update(s => reopenedOnRefusal(s, id, at))
     },
   }
   const isOut = async () =>

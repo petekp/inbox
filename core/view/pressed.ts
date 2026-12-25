@@ -201,8 +201,6 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
         ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id }
         : takenBack
     }
-    if (isOpenFinding && last?.action === 'address' && !last.isKept)
-      return { ...unchanged, last: { ...last, isKept: true } }
     if (ledger.items.some(i => i.id === p.id) || isOpenFinding) return stale
     const closed = ledger.closed.findLast(c => c.id === p.id)
     if (closed?.item && isUndoable(closed)) return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id }

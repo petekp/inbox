@@ -402,7 +402,7 @@ export function inboxView({
         canRestore: true,
         how: 'answered',
         outcome,
-        outcomeLabel: outcomeLabel({ ...f, outcome }),
+        outcomeLabel: outcomeLabel({ outcome }),
         closedAt: lastActions[f.id]!.at,
         delivery,
         mark: closedMark(closedState({ how: 'answered', outcome }), delivery),

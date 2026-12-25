@@ -98,6 +98,28 @@ export const CLOSE_SEEDS: {
     ]),
   },
   {
+    name: 'the agent closing a finding just after Escape, while its reply field and controls are fading in',
+    issue: 1303,
+    isOpen: false,
+    rule: 'close-rise',
+    case: herdr(
+      {
+        ...demo,
+        ledger: { ...demo.ledger, items: [], findings: demo.ledger.findings.filter(f => f.id === 'd23'), closed: [] },
+      },
+      [
+        { is: 'click', on: 'tab', n: 0, label: 'find' },
+        { is: 'wait', ms: 400 },
+        { is: 'click', on: 'button', n: 0, label: 'Discuss' },
+        { is: 'wait', ms: 200 },
+        { is: 'click', on: 'button', n: 0, label: 'Reply' },
+        { is: 'wait', ms: 220 },
+        { is: 'key', key: 'escape' },
+        { is: 'close', n: 0, reason: 'fixed' },
+      ],
+    ),
+  },
+  {
     name: 'an age kept on an unselected row after Undo until the agent settles it',
     issue: 1294,
     isOpen: false,
