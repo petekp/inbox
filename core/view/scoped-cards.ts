@@ -253,14 +253,15 @@ export function keepsShownOrder(
 
 /**
  * All, as a card for each session. `order` is what the last draw showed, empty at first. Once every session was read,
- * what shows holds its order until the person comes to All again: a new row goes last, or counts in `moreCount`.
- * `replyingTo` is the row with an open reply, which always shows. `isOpening` says the person comes to All with this
- * draw, which sorts it afresh.
+ * what shows holds its order until the person comes to All again: a new row goes last, or counts in `moreCount`,
+ * and one that left and came back, as when a press on it failed, takes its place again.
+ * `alwaysShown` are the rows past the limit that show all the same: one with an open reply, and each whose last press
+ * failed, so its error can be read. `isOpening` says the person comes to All with this draw, which sorts it afresh.
  */
 export function sessionsPage(
   view: ScopedView,
   order: ShownOrder,
-  replyingTo: string | null = null,
+  alwaysShown: ReadonlySet<string> = new Set(),
   isOpening = false,
 ): SessionsPage {
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
@@ -283,7 +284,7 @@ export function sessionsPage(
       ...held.flatMap(n => n.asks).map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
     ]
     const sorted = inShownOrder(waiting.sort(compareRows(node.sessionKey)), r => r.id)
-    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || r.id === replyingTo)
+    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || alwaysShown.has(r.id))
 
     return {
       kind: isCoordinator(node) ? 'coordinator' : 'session',

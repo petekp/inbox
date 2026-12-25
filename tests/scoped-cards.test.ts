@@ -16,7 +16,7 @@ import { ask, damaged, helper, keyOf, session, terminal } from './scoped-session
 type Reading = {
   unread?: string[]
   damaged?: string
-  replyingTo?: string
+  alwaysShown?: ReadonlySet<string>
   terminals?: LiveTerminal[]
   isOpening?: boolean
 }
@@ -30,7 +30,7 @@ const pageOf = (summaries: SessionSummary[], shown: ShownOrder = [], o: Reading 
       terminals: o.terminals,
     }),
     shown,
-    o.replyingTo,
+    o.alwaysShown,
     o.isOpening,
   )
 
@@ -75,16 +75,17 @@ describe('scoped-cards', () => {
     ])
   })
 
-  test('shows three rows of a card and says how many more there are, with the row of an open reply always in view', () => {
+  test('shows three rows of a card and says how many more there are, with a row that must always show past them', () => {
     const asks = asksOf('first', 'second', 'third', 'fourth', 'fifth')
     const summaries = [session('Harbor', null, { asks }), session('Tides', 'Harbor')]
     const page = pageOf(summaries)
     const hidden = asks.map(a => a.id).find(id => !rowsIn(page, 'Harbor').includes(id))
-    const replying = pageOf(summaries, [], { replyingTo: 'scoped:' + keyOf('Harbor') + '/' + hidden })
+    const alwaysShown = new Set(['scoped:' + keyOf('Harbor') + '/' + hidden])
+    const past = pageOf(summaries, [], { alwaysShown })
 
     expect([rowsIn(page, 'Harbor').length, cardIn(page, 'Harbor').moreCount]).toEqual([3, 2])
-    expect(rowsIn(replying, 'Harbor')).toEqual([...rowsIn(page, 'Harbor'), hidden ?? ''])
-    expect(cardIn(replying, 'Harbor').moreCount).toBe(1)
+    expect(rowsIn(past, 'Harbor')).toEqual([...rowsIn(page, 'Harbor'), hidden ?? ''])
+    expect(cardIn(past, 'Harbor').moreCount).toBe(1)
   })
 
   test('puts what waits first, the coordinators before the other sessions in each half, and moves nothing on show', () => {

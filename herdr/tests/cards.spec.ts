@@ -2,6 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { isKeyStop } from '../src/blocks'
+import { GIVE_UP_MS } from '../src/out'
 import {
   AT_SHELL,
   HERE,
@@ -16,6 +17,7 @@ import {
   later,
   openByName,
   openedOn,
+  reread,
   scopedRow,
   startedAfresh,
   terminalOf,
@@ -91,6 +93,24 @@ test('the cursor leaves a row that closes', async () => {
   panel.paint()
   expect(settledIds(panel)).not.toContain(scopedRow(WORKER, 'd12'))
   expect(stopIds(panel)).toContain(selectedOn(panel) ?? '')
+})
+
+test('a row whose answer was not taken shows past the three rows once the person comes back to All', async () => {
+  const panel = await onAll(HERE)
+  const rowIds = () => panel.panel.blocks.flatMap(b => (b.kind === 'row' && b.opens === keyOf(WORKER) ? [b.id] : []))
+  const answered = rowIds().find(id => id.startsWith('scoped:'))
+  if (!answered) throw new Error('no row to answer')
+  panel.click(buttonOf(panel, `row ${answered}`, 'Dismiss'))
+  await panel.settle()
+  openByName(panel, LEAD)
+  toAll(panel)
+  panel.paint()
+  expect(rowIds()).not.toContain(answered)
+  later(GIVE_UP_MS)
+  await reread(panel)
+  panel.paint()
+  expect(rowIds()).toHaveLength(4)
+  expect(rowIds().at(-1)).toBe(answered)
 })
 
 test('a reply stays open past the three rows of the card its session moves to', async () => {

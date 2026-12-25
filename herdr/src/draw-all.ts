@@ -4,11 +4,13 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { sessionsPage, type ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
-import type { ScopedView } from '../../core/view/scoped-view'
+import { scopedAskId } from '../../core/view/scoped-plan'
+import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import type { Block } from './blocks'
 import { button } from './blocks'
 import { cardStopIds, firstCardRowId, sessionsPageBlocks } from './draw-cards'
+import { rowFeedbackOf } from './draw-scoped-ask'
 import {
   askGroupHeading,
   drawScopedScreen,
@@ -33,6 +35,20 @@ function resumeLineOf(view: ScopedView, draw: ResumeAllDraw | undefined, clock: 
   const isPressOut = heading.block.buttons.some(b => b.isOut)
 
   return group.rows.length > 1 || isPressOut || isResultDue ? heading : null
+}
+
+/** The rows a card shows past its limit: one with an open reply, and each whose last press failed, so its error shows. */
+function alwaysShownRows(
+  view: ScopedView,
+  typing: string | null,
+  pressErrors: ReadonlyMap<string, string>,
+  lookup: (key: SessionKey) => RowSession | undefined,
+): ReadonlySet<string> {
+  const isFailed = (row: ScopedAskRow) =>
+    rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback)
+      ?.tone === 'error'
+
+  return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...(typing === null ? [] : [typing])])
 }
 
 /** What a list of several sessions' rows draws from. */
@@ -72,7 +88,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const showFinds = expandedFolds.has('all-finds')
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
-  const page = sessionsPage(view, o.shownOrder ?? [], typing, o.isOpening)
+  const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening)
   const { cards, quiet } = page
 
   const findingRowIds =
