@@ -167,15 +167,14 @@ export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>,
   await (isQuick ? ended : Promise.race([other.delivered, ended]))
 }
 
-/** Marks a held row Not sent with `reason`, and reopens an answer it closed, as a refused send does. */
+/** Marks a held row Not sent with `reason`, and opens it again as `reopenOnFailure` says. */
 function refusedHeld<S extends Session>(s: S, id: string, reason: string): S {
   const last = s.lastActions[id]
   if (last?.delivery?.state !== 'held') return s
-
   return {
     ...s,
     lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: 'failed', reason } } },
-    ledger: last.kind === 'mark' ? reopenOnFailure(s.ledger, id, last.at) : s.ledger,
+    ledger: reopenOnFailure(s.ledger, id, last.at),
   }
 }
 
@@ -375,9 +374,8 @@ async function sendDeferred<S extends Session>(
     return send.rows.reduce((failed, { id, at }) => {
       const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId)
       const last = lastActions[id]
-      const isFailedAnswer =
-        last?.kind === 'mark' && last.delivery?.state === 'failed' && last.delivery.id === deliveryId
-      return { ...failed, lastActions, ledger: isFailedAnswer ? reopenOnFailure(failed.ledger, id, at) : failed.ledger }
+      const isRefusedHere = last?.delivery?.state === 'failed' && last.delivery.id === deliveryId
+      return { ...failed, lastActions, ledger: isRefusedHere ? reopenOnFailure(failed.ledger, id, at) : failed.ledger }
     }, after)
   })
 }

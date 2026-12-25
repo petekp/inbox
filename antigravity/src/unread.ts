@@ -43,7 +43,7 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
       lastActions = withFailure(lastActions, [id], last.at, reason, deliveryId)
       const now = lastActions[id]
       const isRowFailed = now?.delivery?.state === 'failed' && now.delivery.id === deliveryId
-      if (isRowFailed && last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
+      if (isRowFailed) ledger = reopenOnFailure(ledger, id, last.at)
     }
     const woken = ledger.closed.filter(c => c.doneNotification?.id === deliveryId && !rows.includes(c.id))
     lastActions = woken.reduce((actions, c) => {

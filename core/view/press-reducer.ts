@@ -1,5 +1,5 @@
-import type { Delivery, LastAction, Ledger, Press, RowNote } from '../../types'
-import { reopenItem } from '../domain/ledger-close'
+import type { Closed, Delivery, LastAction, Ledger, Press, RowNote } from '../../types'
+import { reopenFinding, reopenItem } from '../domain/ledger-close'
 import { messages } from '../domain/press-messages'
 import { pressed } from './pressed'
 import type { PressContext } from './pressed'
@@ -242,9 +242,22 @@ export function withRewrite(
   )
 }
 
+/**
+ * `ledger` with row `id` open again after the message of its press at `at` was not sent, when that press closed the
+ * row, or the agent closed it while the message waited. A row the person answered or dismissed since stays closed.
+ */
 export function reopenOnFailure(ledger: Ledger, id: string, at: number): Ledger {
-  if (ledger.items.some(i => i.id === id)) return ledger
+  const isOpen = ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
+  if (isOpen) return ledger
+  const isAgentCloseSince = (how: Closed['how'], closedAt: number) => how === 'claude' && closedAt >= at
   const closed = ledger.closed.findLast(c => c.id === id)
+  if (closed) {
+    const isClosedByPress = closed.how === 'answered' && closed.at === at
+    const reopens = isClosedByPress || isAgentCloseSince(closed.how, closed.at)
 
-  return closed?.item && closed.how === 'answered' && closed.at === at ? reopenItem(ledger, id) : ledger
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger
+  }
+  const finding = ledger.closedFindings.findLast(f => f.id === id)
+
+  return finding && isAgentCloseSince(finding.how, finding.closedAt) ? reopenFinding(ledger, id) : ledger
 }

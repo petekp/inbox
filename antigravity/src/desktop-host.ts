@@ -42,7 +42,7 @@ function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
     if (last.delivery?.state !== 'held') continue
     changed = true
     lastActions[rowId] = { ...last, delivery: { state: 'failed', reason } }
-    if (last.kind === 'mark') ledger = reopenOnFailure(ledger, rowId, last.at)
+    ledger = reopenOnFailure(ledger, rowId, last.at)
   }
   return changed ? { ...s, lastActions, ledger } : s
 }

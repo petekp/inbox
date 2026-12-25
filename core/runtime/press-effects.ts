@@ -176,7 +176,7 @@ export async function runSends(
     const reason = outcome.reason
     const last = (await host.saveLasts(a => withFailure(a, rows, at, reason, deliveryId)))[rowId]
     const isRowFailed = last?.at === at && last.delivery?.state === 'failed' && last.delivery.id === deliveryId
-    if (isRowFailed && last.kind === 'mark') await host.saveLedger(l => reopenOnFailure(l, rowId, at))
+    if (isRowFailed) await host.saveLedger(l => reopenOnFailure(l, rowId, at))
 
     return { state: 'rejected', reason, isRowFailed }
   }

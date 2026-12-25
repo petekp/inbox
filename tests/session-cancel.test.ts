@@ -2,12 +2,13 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
+import { closeFinding, closeItem } from '../core/domain/ledger-close'
 import type { RowPress } from '../core/domain/presses'
 import { drawnPreconditions } from '../core/view/press-preconditions'
 import { allRows } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { isDrawnInPlace, NO_HOLDS, SETTLED_MS } from '../core/view/timing'
-import type { LastAction } from '../types'
+import type { Closed, LastAction } from '../types'
 import { fakeHost } from './session-fake-host'
 import { finding, question, sessionWith, T0 } from './ui-controller-helpers'
 
@@ -24,7 +25,9 @@ const EXPLAINED: LastAction = {
 
 const FIX: RowPress = { action: 'address', id: 'f1' }
 
-async function pressed(p: RowPress, before: Record<string, LastAction> = {}) {
+const REFUSED = 'Codex is not running'
+
+async function pressed(p: RowPress, before: Record<string, LastAction> = {}, isRefused = false) {
   const clock = { now: T0 }
   const sent: string[] = []
   const host = {
@@ -33,7 +36,9 @@ async function pressed(p: RowPress, before: Record<string, LastAction> = {}) {
     settleWindowMs: SETTLED_MS,
     deliver: async (_s: unknown, text: string) => {
       sent.push(text)
-      return { state: 'accepted' as const, queuedId: null }
+      return isRefused
+        ? { state: 'rejected' as const, reason: REFUSED }
+        : { state: 'accepted' as const, queuedId: null }
     },
   }
   await host.update(s => ({
@@ -87,5 +92,26 @@ test('a row whose reply or Fix is held keeps its place and its Cancel on a tab s
     const view = sessionView(await host.read(), T0 + 2000, SETTLED_MS, { ...NO_HOLDS, shownSince })
     const drawn = allRows(view).filter(row => isDrawnInPlace(row, shownSince))
     expect(drawn.find(row => row.id === p.id)?.actions.map(a => a.label)).toEqual(['Cancel'])
+  }
+})
+
+test('a refused message opens the row again only when the agent closed it while the message was held', async () => {
+  const drawnAfter = async (p: RowPress, how: Closed['how'], closedAt: number) => {
+    const { host, clock } = await pressed(p, {}, true)
+    const closing = { how, outcome: 'superseded' }
+    await host.update(s => ({
+      ...s,
+      ledger: closeFinding(closeItem(s.ledger, p.id, closing, closedAt), p.id, closing, closedAt),
+    }))
+    clock.now += SETTLED_MS + 1
+    await wakeAfterSettle(host)
+    const row = allRows(sessionView(await host.read(), clock.now, SETTLED_MS, NO_HOLDS)).find(r => r.id === p.id)
+
+    return row?.state.is === 'open' ? row.feedback : 'closed'
+  }
+  for (const p of [REPLY, FIX]) {
+    expect(await drawnAfter(p, 'claude', T0 + 1000)).toMatchObject({ is: 'notSent', reason: REFUSED })
+    for (const how of ['dismissed', 'answered', 'done'] as const)
+      expect(await drawnAfter(p, how, T0 + 1000)).toBe('closed')
   }
 })

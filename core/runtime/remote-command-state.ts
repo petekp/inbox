@@ -293,7 +293,7 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
     (!c.doneNotification ||
       (c.how === 'done' && c.doneNotification.id === unsentDone && c.doneNotification.error === undefined))
   if (!isRowBlocked && !s.ledger.closed.some(isDoneBlocked)) return s
-  const reopened = isRowBlocked && last?.kind === 'mark' ? reopenOnFailure(s.ledger, row, last.at) : s.ledger
+  const reopened = isRowBlocked && last ? reopenOnFailure(s.ledger, row, last.at) : s.ledger
   const ledger = unsentDone ? refuseDoneNotification(reopened, unsentDone, reason) : reopened
 
   return {

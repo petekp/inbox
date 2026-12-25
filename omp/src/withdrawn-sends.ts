@@ -28,7 +28,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
       const last = lastActions[id]
       if (!last) continue
       lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined)
-      if (last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
+      ledger = reopenOnFailure(ledger, id, last.at)
     }
     const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
     lastActions = notified.reduce(
