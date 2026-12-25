@@ -367,6 +367,14 @@ test('a read that finds nothing, or never ends, keeps no later page at rest', ()
   expect(sight.pageBegins(NOW + 60_000).isAtRest).toBe(false)
 })
 
+test('a clock set back while the pages wait for a read does not keep them at rest', () => {
+  const sight = new PaneSight()
+  sight.readsStarted(NOW)
+  sight.pageBegins(NOW).shown()
+  sight.pageBegins(NOW - 60_000).shown()
+  expect(sight.pageBegins(NOW - 60_000).isAtRest).toBe(false)
+})
+
 test('a read begun before the person came to a page does not end its rest', () => {
   const sight = new PaneSight()
   sight.readsStarted(NOW)

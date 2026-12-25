@@ -80,7 +80,7 @@ test('the pane counts as shown only while its window has focus and its tab shows
   expect(isPaneShown(undefined, panes, shownTab, null, 'tab1')).toBe(false)
 })
 
-test('the tab of a pane counts as in front while another pane is zoomed, since the pane can be drawn over that one', () => {
+test('the tab of a pane counts as in front whichever pane is zoomed in it', () => {
   expect(isTabInFront('p-inbox', panes, spacesWith({ active: true, zoomed: true }))).toBe(true)
   expect(isTabInFront('p-inbox', panes, spacesWith({ active: false, zoomed: false }))).toBe(false)
 })

@@ -74,7 +74,7 @@ export function isPaneShown(
   return isTabShown && (own === undefined || !isTabZoomed || own.zoomed)
 }
 
-/** Whether the look's tab is the one its app shows. A pane drawn over a zoomed one is in view, and Herdr does not say so. */
+/** Whether the look's tab is the one its app shows, whichever pane is zoomed. An overlay is drawn over a zoomed pane. */
 export function isTabInFront(
   paneId: string | undefined,
   panes: readonly { pane: string; tab: string }[],

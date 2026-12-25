@@ -8,7 +8,7 @@ import type { SessionPage } from './session-page'
 
 /**
  * How many looks in a row find a draw asked for and not made before the pane counts as hidden. One can fall in a stall.
- * One is enough once Herdr names another tab as the one in front.
+ * One is enough once Herdr names another tab or a zoomed pane as the one in front.
  */
 const HIDDEN_LOOKS = 2
 
@@ -37,12 +37,12 @@ export class PaneSight {
   private drawDueSince: number | null = null
   private isPageDue = false
   private missedLooks = 0
-  private wasInFront = false
-  /** Whether a look since the last draw found another tab in front of the pane's. */
+  private wasInFront = true
+  /** Whether a look since the last draw found another tab or a zoomed pane in front of the pane. */
   private isBehind = false
   private pageAt = -Infinity
-  private readsFrom = -Infinity
-  private readsUntil = -Infinity
+  /** Since when the pages wait for reads, or null. */
+  private readsFrom: number | null = null
   /** Counts the times the pane came back into sight or came to a page, and names the last one a page at rest showed. */
   private returns = { made: 0, shown: 0 }
   private drawnAt = 0
@@ -65,9 +65,9 @@ export class PaneSight {
   }
 
   /**
-   * Takes a look at whether Herdr shows the pane, whose tab `isInFront` or not. Only a draw that does not come says that
-   * the pane is hidden: the app can be hidden with that tab in front. Gives whether to
-   * ask for one.
+   * Takes a look at whether Herdr shows the pane. `isInFront` is whether Herdr has its tab in front and no other pane
+   * zoomed over it. Only a draw that does not come says that the pane is hidden: the app can be hidden with the pane in
+   * front. Gives whether to ask for one.
    */
   looked(isInFront: boolean): boolean {
     const isLeft = this.wasInFront && !isInFront
@@ -114,7 +114,6 @@ export class PaneSight {
   /** Has the pages stay at rest until the reads just started end, for `LONGEST_READ_MS` at most. */
   readsStarted(now: number): void {
     this.readsFrom = now
-    this.readsUntil = now + LONGEST_READ_MS
     if (this.isOut) return
     this.state = 'back'
     this.returns.made += 1
@@ -122,23 +121,27 @@ export class PaneSight {
 
   /** A read that began before the ones waited for says nothing of them. */
   readsEnded(begunAt: number): void {
-    if (begunAt < this.readsFrom) return
-    this.readsUntil = -Infinity
+    if (this.readsFrom !== null && begunAt < this.readsFrom) return
+    this.stopWaiting()
+  }
+
+  private stopWaiting(): void {
+    this.readsFrom = null
     this.settle()
   }
 
   /** Lets pages move again once one at rest showed all that the reads found. */
   private settle(): void {
     const isShown = this.returns.shown === this.returns.made
-    if (this.state === 'back' && isShown && !this.isPageDue && this.readsUntil === -Infinity) this.state = 'in'
+    if (this.state === 'back' && isShown && !this.isPageDue && this.readsFrom === null) this.state = 'in'
   }
 
   /** For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. */
   pageBegins(now: number): { isAtRest: boolean; shown: () => void } {
     const { made } = this.returns
-    const isReadLate = this.readsUntil !== -Infinity && now >= this.readsUntil
+    const isReadLate = this.readsFrom !== null && isPast(this.readsFrom, LONGEST_READ_MS, now)
     this.isPageDue = false
-    if (isReadLate) this.readsEnded(now)
+    if (isReadLate) this.stopWaiting()
     return {
       isAtRest: this.state !== 'in',
       shown: () => {
@@ -168,7 +171,7 @@ type Look = {
   /** The pages the next draw shows. */
   readonly shownNext: PanePages
   nextPages(): PanePages
-  isTabInFront(): boolean
+  isInFront(): boolean
   scopes: { refresh(cx: LookContext, ended: (begunAt: number) => void): void }
 }
 
@@ -180,7 +183,7 @@ export function hide({ sight, shownNext: { page } }: Pick<Look, 'sight' | 'shown
 /** Takes a look at whether the person sees the pane, whose tab shows its own terminal's session again once they go to another. */
 export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContext): void {
   const { sight, tab } = look
-  if (sight.looked(look.isTabInFront())) cx.notify()
+  if (sight.looked(look.isInFront())) cx.notify()
   if (sight.isOut && look.shownNext.page.ui.isVisible) hide(look)
   if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab)) return
   look.nextPages().leaveTab(cx)

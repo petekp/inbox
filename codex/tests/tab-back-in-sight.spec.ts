@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { inTab, item } from './tab-harness'
 
-const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-motion="${id}"]`)
+const isDrawn = (id: string) => document.querySelector(`[data-motion="${id}"]`) !== null
 
 test('what changed while the Codex tab was hidden shows its final form in the first draw, and a later change moves', async context => {
   await inTab(async ({ window, state, settle, after, fades, moves }) => {
@@ -23,7 +23,7 @@ test('what changed while the Codex tab was hidden shows its final form in the fi
     await import('../src/tab')
     await settle()
     await after(10_000)
-    assert.ok(rowOf('i1') && rowOf('i2'), 'the tab draws no rows')
+    assert.equal(isDrawn('i1') && isDrawn('i2'), true, 'the tab draws no rows')
 
     await turn('hidden')
     close('i1')
@@ -32,8 +32,8 @@ test('what changed while the Codex tab was hidden shows its final form in the fi
     fades.length = 0
     moves.length = 0
     await turn('visible')
-    assert.equal(rowOf('i1') === null, true, 'the row closed out of sight is drawn')
-    assert.ok(rowOf('i3'), 'the row that came out of sight is not drawn')
+    assert.equal(isDrawn('i1'), false, 'the row closed out of sight is drawn')
+    assert.equal(isDrawn('i3'), true, 'the row that came out of sight is not drawn')
     assert.deepEqual(
       moves.map(m => m.key),
       [],
@@ -54,11 +54,11 @@ test('what changed while the Codex tab was hidden shows its final form in the fi
 
     close('i2')
     await after(3_100)
-    assert.ok(rowOf('i2'), 'the row closed in sight left at once')
+    assert.equal(isDrawn('i2'), true, 'the row closed in sight left at once')
     await turn('hidden')
     await after(500)
     await turn('visible')
     await after(100)
-    assert.ok(rowOf('i2'), 'the row closed in sight is gone after a moment out of sight')
+    assert.equal(isDrawn('i2'), true, 'the row closed in sight is gone after a moment out of sight')
   }, context)
 })

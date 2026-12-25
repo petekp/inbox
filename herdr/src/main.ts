@@ -371,8 +371,8 @@ export default class Inbox extends View implements PagePane {
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
-  isTabInFront(): boolean {
-    return isTabInFront(this.pane, panes(), spaces(), this.tab)
+  isInFront(): boolean {
+    return placementOf(props()).isOverlay ? isTabInFront(this.pane, panes(), spaces(), this.tab) : this.isOnScreen()
   }
 
   /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */

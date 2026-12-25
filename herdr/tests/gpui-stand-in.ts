@@ -162,6 +162,7 @@ export const copyPlace = {
   agentTitle: null as string | null,
   agentSession: 's1',
   isReadHeld: false,
+  isZoomed: false,
 }
 export const typeIn = (state: unknown, text: string) => (state as StandInField).typeIn(text)
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
@@ -392,7 +393,7 @@ export const appModules = {
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
-    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: false }] }],
+    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
     terminals: () => [
       ...extraTerminals,
@@ -462,6 +463,7 @@ export async function openPanel(built?: InboxClass) {
     shared: new Map(),
     agentTitle: null,
     isReadHeld: false,
+    isZoomed: false,
   })
   Inbox.store = new SessionStore()
   const panel = new Inbox()

@@ -28,7 +28,7 @@ import {
   terminalOf,
   toAll,
 } from './agents'
-import { allOf, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
+import { allOf, copyPlace, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
@@ -261,6 +261,10 @@ const outOfSight: Record<
     leave: panel => (focusTerminal('t9', 'tab2'), lookAtTab(panel)),
     comeBack: panel => (focusTerminal(HERE.address), lookAtTab(panel)),
   },
+  'a zoomed terminal beside it': {
+    leave: panel => ((copyPlace.isZoomed = true), lookAtTab(panel)),
+    comeBack: panel => ((copyPlace.isZoomed = false), lookAtTab(panel)),
+  },
   Help: { leave: panel => press(panel, 'help'), comeBack: panel => press(panel, 'back') },
   "another terminal's page": { leave: panel => goTo(panel, LEAD), comeBack: panel => goTo(panel, HERE) },
 }
@@ -289,6 +293,21 @@ test('a row closed while the person looks at the page stays in place, and a new 
   panel.paint()
   later(20_000)
   await changeRows(panel)
+  const root = panel.paint()
+  expect(rowsIn(root)).toEqual(expect.arrayContaining(['row d12', 'row d99']))
+  expect(found(root, 'drawing d99').style.opacity).toBe(0)
+})
+
+test('a change animates in an overlay drawn over a zoomed terminal beside a docked inbox', async () => {
+  const panel = await openedOn(HERE)
+  copyPlace.panes = copyPlace.panes.map(p => (p.pane === 'p-inbox' ? { ...p, mod: 'inbox' } : p))
+  Object.assign(copyPlace, { props: { overlay: 'o1' }, isZoomed: true })
+  panel.paint()
+  lookAtTab(panel)
+  later(20_000)
+  await changeRows(panel)
+  later(1_000)
+  lookAtTab(panel)
   const root = panel.paint()
   expect(rowsIn(root)).toEqual(expect.arrayContaining(['row d12', 'row d99']))
   expect(found(root, 'drawing d99').style.opacity).toBe(0)
