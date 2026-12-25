@@ -17,7 +17,7 @@ export const isCardStart = (b: Block): boolean => b.card !== undefined && b.card
 export const isOnCards = (p: Pick<Paint, 'edge'>): boolean => p.edge === CARD_EDGE
 
 /** Where the fill of a row or header sits, in from the panel's edges and from the top of its box, and its corner. */
-export type Fill = { left: number; right: number; top: number; radius: number }
+type Fill = { left: number; right: number; top: number; radius: number }
 
 /**
  * The fill of `b`. In a card it reaches the frame's line on both sides, with square corners, which the frame's ends
