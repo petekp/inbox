@@ -250,6 +250,7 @@ export type TurnEvent =
       initialNumSteps?: number | null
     }
   | { kind: 'turn-start'; session: string }
+  | { kind: 'turn-resumed'; session: string; initialNumSteps: number | null }
   | { kind: 'turn-cut-off'; session: string }
   | { kind: 'tool'; session: string; toolCall: ToolCall; result: string; error: string; stepIdx?: number | null }
   | {
@@ -305,7 +306,11 @@ export function turnEvents(
     case 'SessionStart':
       return result(current, [{ kind: 'started', session, ...meta }])
     case 'PreInvocation': {
-      if (e.invocationNum !== 0) return result(current, [])
+      if (e.invocationNum !== 0)
+        return result(
+          current,
+          !isTurnRunning ? [{ kind: 'turn-resumed', session, initialNumSteps: e.initialNumSteps }] : [],
+        )
       const entry: TurnEvent[] = !isNewRoot
         ? []
         : e.initialNumSteps !== null && e.initialNumSteps > 1

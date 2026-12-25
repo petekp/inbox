@@ -11,6 +11,7 @@ Versions this file was checked against:
 | `agy` on the test Mac | 1.5.27 and 1.5.28 (live), and 1.5.30 for the facts marked [live 1.5.30] |
 | `agy` on m2, for the agent eval's harness | 1.5.29 (live, no model call) |
 | `agy` on the test Mac, for the facts marked [live 1.6.1] | 1.6.1 |
+| `Antigravity.app` on the test Mac, for the facts marked [live 2.43.1] | 2.43.1 |
 | Herdr's `hc`, on m2 | 0.1.23 (live) |
 | agy's built-in customization docs, shipped with the CLI under `antigravity-cli/builtin/skills/agy-customizations/docs/` | 1.5.27, 1.5.28 for [doc 1.5.28] and 1.6.1 for [doc 1.6.1] |
 | Public CLI reference, settings and headless pages | read 2026-12-10 |
@@ -38,6 +39,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 | [live 1.5.28] | seen in a probe run on 1.5.28, as described in `docs/plans/antigravity-host/spikes.md` |
 | [live 1.5.30] | seen in a run on 1.5.30 |
 | [live 1.6.1] | seen in a run on 1.6.1, in a scratch home with its own inbox data |
+| [live 2.43.1] | seen in `Antigravity.app` 2.43.1 |
 | [doc 1.5.28] and [doc 1.6.1] | agy's built-in docs as shipped with that version |
 | [inference] | follows from [live] evidence but was not observed directly |
 | [unknown] | not checked |
@@ -58,11 +60,11 @@ Each fact is one line. The labels are defined in "How to read the citations".
 
 - Each conversation's logs live at `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/`, as `transcript.jsonl` and `transcript_full.jsonl` [live]. The format is not documented [unknown] (#2473).
 - When Stop runs, `transcript_full.jsonl` already holds the final PLANNER_RESPONSE with the reply in `content` [live].
-- Record keys: `step_index`, `source` (USER_EXPLICIT, MODEL, SYSTEM), `type` (USER_INPUT, PLANNER_RESPONSE, GENERIC, SYSTEM_MESSAGE), `status` (DONE, ERROR), `created_at`, `content`, `error`, `model`, token counts, `thinking` and `tool_calls[{name,args}]` [live].
+- Record keys: `step_index`, `source` (USER_EXPLICIT, MODEL, SYSTEM), `type` (USER_INPUT, PLANNER_RESPONSE, GENERIC, SYSTEM_MESSAGE), `status` (DONE, ERROR, CANCELED), `created_at`, `content`, `error`, `model`, token counts, `thinking` and `tool_calls[{name,args}]` [live; live 2.43.1].
 - On 1.5.27 each `args` value was itself a JSON-encoded string [live]. On 1.5.28 `args` held plain JSON values [live 1.5.28]. A reader should accept both.
 - A USER_INPUT `content` wraps the prompt in `<USER_REQUEST>` and adds `<ADDITIONAL_METADATA>` [live].
 - While ask_question waits, the last record is a PLANNER_RESPONSE whose `tool_calls` holds the question and its options [live]. The answer arrives as a GENERIC step, such as "A1: red" or "A1: User Skipped" [live].
-- After Esc, the transcript ends at the USER_INPUT step [live].
+- After Esc in `agy` CLI, the transcript ends at the USER_INPUT step [live]. In `Antigravity.app` 2.43.1, cancelling a turn writes no `Stop` hook, and the last transcript step has `status` `CANCELED`: `type` `GENERIC` with `content` ending in `"Step was canceled"` when a tool ran, or `type` `PLANNER_RESPONSE` with no `content` when the model was writing [live 2.43.1].
 
 ## MCP servers
 

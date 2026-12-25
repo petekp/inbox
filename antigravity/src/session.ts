@@ -66,6 +66,14 @@ function cutOff(s: AgyState, now: number): AgyState {
   return { ...cutOffTurn(s, now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
 }
 
+/** Restores running state when a hook proves a cut-off turn is still running, advancing `turnStartStep` past it. */
+function resumeIfCutOff(s: AgyState, stepIdx: number | null | undefined, now: number): AgyState {
+  if (s.presence.isTurnRunning || s.turn.cutOff === undefined) return s
+  const turnStartStep = stepCountAt(stepIdx) ?? s.lastStepCount ?? 0
+
+  return { ...turnStarted(s, now), stopAwaited: null, turnStartStep }
+}
+
 function subagentIdOf(result: string): string | null {
   const start = result.indexOf('{')
   const end = result.lastIndexOf('}')
@@ -273,10 +281,16 @@ export function applyTurnEvent(
     }
     case 'turn-start':
       return plain(reconcileTurnStart(s, now))
+    case 'turn-resumed': {
+      const base = withStepCount(s, e.initialNumSteps)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+
+      return plain({ ...turnStarted(base, now), stopAwaited: null, turnStartStep })
+    }
     case 'turn-cut-off':
       return plain({ ...cutOff(s, now), turnProcess: undefined, turnStartStep: undefined })
     case 'tool': {
-      let next = withStepCount(s, stepCountAt(e.stepIdx))
+      let next = withStepCount(resumeIfCutOff(s, e.stepIdx, now), stepCountAt(e.stepIdx))
       next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args))
       if (e.toolCall.name === 'run_command') {
         const command = textArg(e.toolCall.args, 'CommandLine')
@@ -291,7 +305,7 @@ export function applyTurnEvent(
       return withMidTurnRefresh(next)
     }
     case 'dialog-answered': {
-      const stepped = withStepCount(s, stepCountAt(e.stepIdx))
+      const stepped = withStepCount(resumeIfCutOff(s, e.stepIdx, now), stepCountAt(e.stepIdx))
       const questions = dialogQuestions(e.toolCall.args.questions)
       const outcome = agyDialogOutcome(questions, e.result, e.error)
       const noted = noteActivity(stepped, dialogActivity(questions, outcome))
@@ -310,7 +324,7 @@ export function applyTurnEvent(
       return plain(statusChanged(s, o => (isEnded ? childEnded(o, e.child, now) : childWorked(o, e.child, now))))
     }
     case 'task-list': {
-      const stepped = withStepCount(s, stepCountAt(e.stepIdx))
+      const stepped = withStepCount(resumeIfCutOff(s, e.stepIdx, now), stepCountAt(e.stepIdx))
 
       return plain({
         ...stepped,

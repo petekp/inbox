@@ -1,0 +1,226 @@
+import { afterEach, expect, test } from 'bun:test'
+import { rm, utimes, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { handleHook } from '../src/hook'
+import type { HookDeps } from '../src/hook'
+import { agyStore } from '../src/state'
+import { CONV_A, CONV_META, DESKTOP, makeDesktopServer, ROOT_META } from './desktop-world'
+
+const folders: string[] = []
+afterEach(async () => {
+  for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
+})
+
+async function setupCancelWorld() {
+  const s = await makeDesktopServer(folders)
+  const transcriptPath = join(s.dir, 'transcript_full.jsonl')
+  const updates: string[] = []
+  const writeSteps = async (rows: Record<string, unknown>[], atMs: number) => {
+    await writeFile(transcriptPath, `${rows.map(r => JSON.stringify(r)).join('\n')}\n`)
+    const sec = atMs / 1000
+    await utimes(transcriptPath, sec, sec)
+  }
+  const deps: HookDeps = {
+    dir: s.dir,
+    now: s.clock,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    activation: async () => DESKTOP,
+    startUpdate: (_id, mode) => updates.push(mode ?? 'exchange'),
+    log: () => undefined,
+  }
+  const fire = (payload: Record<string, unknown>) =>
+    handleHook(
+      JSON.stringify({
+        conversationId: CONV_A,
+        rootConversationId: CONV_A,
+        transcriptPath,
+        lastUserInput: '',
+        cwd: s.dir,
+        ...payload,
+      }),
+      deps,
+    )
+  const poll = async () =>
+    (
+      (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+        structuredContent: {
+          pendingMessages: { deliveryId: string; text: string }[]
+          needsYou: { questions: { id: string }[] }
+        }
+      }
+    ).structuredContent
+
+  await fire({ hookEventName: 'SessionStart' })
+  await writeSteps(
+    [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' }],
+    s.clock(),
+  )
+  await fire({
+    hookEventName: 'PreInvocation',
+    invocationNum: 0,
+    initialNumSteps: 1,
+    lastUserInput: 'run tests',
+  })
+  await s.tool(
+    'record',
+    { kind: 'question', ask: 'Deploy?', context: 'Ready.', options: ['Yes', 'No'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  const qid = (await poll()).needsYou.questions[0]?.id ?? ''
+  return { s, writeSteps, fire, poll, qid, updates }
+}
+
+test('desktop ends a turn after a tool CANCELED step settles, waits while the transcript still grows, and records turn cut off', async () => {
+  const { s, writeSteps, poll, qid, updates } = await setupCancelWorld()
+  await s.tool('inbox_press', { press: { action: 'explain', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'sleep 60' } }],
+      },
+      {
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'CANCELED',
+        content: 'Created At: t\nStep was canceled',
+      },
+    ],
+    s.clock(),
+  )
+
+  s.advance(3_000)
+  expect((await poll()).pendingMessages).toEqual([])
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'sleep 60' } }],
+      },
+      {
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'CANCELED',
+        content: 'Created At: t\nStep was canceled',
+      },
+    ],
+    s.clock(),
+  )
+  s.advance(4_000)
+  expect((await poll()).pendingMessages).toEqual([])
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  s.advance(2_000)
+  const afterSettle = await poll()
+  expect(afterSettle.pendingMessages.length).toBe(1)
+  const saved = await agyStore.readState(s.dir, CONV_A)
+  expect(saved.presence.isTurnRunning).toBe(false)
+  expect(saved.turn.cutOff).toBeDefined()
+  expect(updates).toEqual([])
+  await s.server.end()
+})
+
+test('desktop ends a turn after a contentless PLANNER_RESPONSE CANCELED step even with a running subagent', async () => {
+  const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+  await fire({
+    hookEventName: 'PostToolUse',
+    toolCall: { id: 'c1', name: 'invoke_subagent', args: { Role: 'Worker', TypeName: 'research' } },
+    result: '{"conversationId":"child-1"}',
+    error: '',
+    stepIdx: 1,
+  })
+  await s.tool('inbox_press', { press: { action: 'explain', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' },
+      { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'CANCELED' },
+    ],
+    s.clock() - 6_000,
+  )
+
+  const after = await poll()
+  expect(after.pendingMessages.length).toBe(1)
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+  await s.server.end()
+})
+
+test('a CANCELED step followed by more steps stays running, and a cut-off turn that continues flips back to running before sending a press', async () => {
+  const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'CANCELED',
+        content: 'Step was canceled',
+      },
+      {
+        step_index: 2,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }],
+      },
+    ],
+    s.clock() - 10_000,
+  )
+  await s.tool('inbox_press', { press: { action: 'explain', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  expect((await poll()).pendingMessages).toEqual([])
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'CANCELED',
+        content: 'Step was canceled',
+      },
+    ],
+    s.clock() - 10_000,
+  )
+  const ended = await poll()
+  expect(ended.pendingMessages.length).toBe(1)
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+  await s.tool(
+    'inbox_delivery',
+    { deliveryId: ended.pendingMessages[0]?.deliveryId ?? '', outcome: { state: 'rejected', reason: 'retry' } },
+    { [CONV_META]: CONV_A },
+  )
+
+  await fire({
+    hookEventName: 'PreInvocation',
+    invocationNum: 1,
+    initialNumSteps: 2,
+    lastUserInput: 'run tests',
+  })
+  const resumed = await agyStore.readState(s.dir, CONV_A)
+  expect(resumed.presence.isTurnRunning).toBe(true)
+  expect(resumed.turn.cutOff).toBeUndefined()
+  expect(resumed.turnStartStep).toBe(2)
+
+  await s.tool('inbox_press', { press: { action: 'discuss', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  expect((await poll()).pendingMessages).toEqual([])
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+  await s.server.end()
+})
