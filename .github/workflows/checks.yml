@@ -96,6 +96,8 @@ jobs:
         run: node scripts/build-types.mjs --check
       - name: tool inputs
         run: node scripts/build-tool-inputs.mjs --check
+      - name: report skill
+        run: node scripts/build-report-skill.mjs --check
       - name: tests
         run: claude plugin test .
       - name: eval cases
