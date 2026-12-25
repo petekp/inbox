@@ -4,10 +4,13 @@ import { h_flex } from 'gpui-base'
 import { CARD_TILE_OUTDENT_PT, CARD_TILE_PT } from '../../core/view/layout'
 import type { Mark } from './blocks'
 import { markGlyphEl } from './paint-parts'
-import { FILL_RADIUS, LINE_HEIGHT, MARK_W, cardColorsOf } from './paint-theme'
+import { PATH_X } from './paint-strokes'
+import { EDGE, FILL_RADIUS, LINE_HEIGHT, MARK_W, cardColorsOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 
 const DOT_PX = 6
+
+const LINE_TILE_OUTDENT = CARD_TILE_PT / 2 - (PATH_X - EDGE + 0.5)
 
 /** `el` centered over the whole tile. */
 export const centeredEl = (el: Element): Element =>
@@ -33,12 +36,12 @@ export const tileFillEl = (t: Theme): Element =>
   div().absolute().top(0).left(0).size_full().rounded(FILL_RADIUS).bg(cardColorsOf(t).tile)
 
 /**
- * The mark of a coordinator on a line of a list, in a tile that starts where the other lines' marks do. The tile has its
- * card's fill or outline, on which a mark's own color reads.
+ * The mark of a coordinator on a line of a list, in a tile over the middle of the column its connector runs down. The
+ * tile has its card's fill or outline, on which a mark's own color reads.
  */
 export function coordinatorMarkEl(mark: Mark | null, tile: 'filled' | 'clear', t: Theme): Element {
   const layer = div().absolute().top(0).left(0).size_full().rounded(FILL_RADIUS)
   const back = tile === 'filled' ? layer.bg(cardColorsOf(t).fill) : layer.border_1().border_color(t.border)
 
-  return tileBoxEl(LINE_HEIGHT, [back, centeredEl(markGlyphEl(mark, t))], 0)
+  return tileBoxEl(LINE_HEIGHT, [back, centeredEl(markGlyphEl(mark, t))], LINE_TILE_OUTDENT)
 }
