@@ -1003,7 +1003,8 @@ function closedRecord(item, closing, now) {
   return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
 }
 function closedFindingRecord(finding, closing, now, askedAs) {
-  return { ...finding, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
+  const { askedAs: _earlier, ...rest } = finding;
+  return { ...rest, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
 }
 function closeItem(ledger, id, closing, now) {
   const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
@@ -2501,6 +2502,9 @@ function isRepeatOf(last, action) {
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
 }
+function isHeldHandoff(last) {
+  return last?.kind === "handoff" && isHeldSend(last);
+}
 
 // ../core/view/timing.ts
 var SETTLED_MS = 5120;
@@ -3612,6 +3616,7 @@ function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnsw
     at,
     canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
     offersUndo: isPressedAnswer || offersUndo(closed),
+    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery
   };
@@ -3658,6 +3663,10 @@ var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
 function allRows(v) {
   return [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows];
 }
+function sendStepOf(delivery) {
+  if (delivery === "held") return "sending";
+  return delivery === "queued" || delivery === "unconfirmed" || delivery === "sending" ? delivery : "arrived";
+}
 function replyLine(words3) {
   return words3.replace(/\s+/g, " ").trim();
 }
@@ -3676,6 +3685,8 @@ function deliveryLabel(step, label, reply) {
     }
   }
   switch (step) {
+    case "sending":
+      return `Sending: ${label}`;
     case "queued":
       return `Queued: ${label}`;
     case "unconfirmed":
@@ -3685,7 +3696,7 @@ function deliveryLabel(step, label, reply) {
   }
 }
 function closedMark(state, delivery) {
-  if (delivery === "sending") return RUNNING_RESULT;
+  if (sendStepOf(delivery) === "sending") return RUNNING_RESULT;
   if (delivery === "queued") return QUEUED_RESULT;
   return { text: delivery === null ? CLOSED_MARKS[state] : "", isRunning: false };
 }
@@ -4534,6 +4545,162 @@ function withDrawnPrData(s) {
   };
   const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
   return { ...s, prViews: { ...s.prViews, views } };
+}
+
+// ../core/domain/ask-subject.ts
+var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|“[^”]+”/;
+var EMPTY_WORDS = new Set(
+  `a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
+    /\s+/
+  )
+);
+function stem2(word) {
+  return word.replace(/(?:ies|es|s|ed|ing)$/, "");
+}
+function isEmptyWord(word) {
+  if (word.length === 1 || word === "ll" || word === "re" || word === "ve") return true;
+  return EMPTY_WORDS.has(word) || EMPTY_WORDS.has(stem2(word)) || EMPTY_WORDS.has(`${stem2(word)}e`);
+}
+function namesThing(text3) {
+  return NAMED_THING.test(text3);
+}
+function namesSubject(ask) {
+  if (NAMED_THING.test(ask)) return true;
+  return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => !isEmptyWord(w));
+}
+
+// ../core/domain/conversation.ts
+var NL6 = "\n";
+var TRANSCRIPT_MAX = 8e4;
+var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
+var FENCE2 = "```";
+function cutMessage(text3, { start, end }) {
+  if (text3.length <= start + end) return text3;
+  const [head, tail] = [text3.slice(0, start), text3.slice(text3.length - end)];
+  const isOpen2 = (part) => part.split(FENCE2).length % 2 === 0;
+  const mark = [CUT];
+  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE2);
+  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE2);
+  return [head, ...mark, tail].join(NL6);
+}
+function flattenConversation(turns) {
+  const lines = [];
+  for (const turn of turns) {
+    const text3 = turn.text.trim();
+    if (turn.role === "person") {
+      if (text3 && !text3.startsWith("inbox:"))
+        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
+      continue;
+    }
+    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
+    for (const line of turn.activity) lines.push(`Agent ${line}`);
+  }
+  const kept = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    size += line.length + 1;
+    if (size > TRANSCRIPT_MAX) {
+      kept.push("(earlier conversation left out)");
+      break;
+    }
+    kept.push(line);
+  }
+  return kept.reverse().join(NL6);
+}
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE2}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  const typed = text3.replace(AGENT_MESSAGE, "");
+  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
+}
+function personMessages(conversation) {
+  const [, ...messages2] = `${NL6}${conversation}`.split(`${NL6}Person: `);
+  return messages2.map((text3) => {
+    const typed = text3.replace(AGENT_MESSAGE, (message) => message.replace(/[^\n]/g, " "));
+    const agentAt = typed.indexOf(`${NL6}Agent`);
+    return agentAt === -1 ? text3 : text3.slice(0, agentAt);
+  });
+}
+function conversationRead(conversation) {
+  const [first = null, ...rest] = personMessages(conversation);
+  return [{ person: first, reply: conversation }, ...rest.map((person) => ({ person, reply: "" }))];
+}
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(
+  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
+);
+var stemsOf = (text3) => new Set([...keyWords(text3)].map(stem));
+var namedStems = (text3) => [...stemsOf(text3)].filter((w) => !BARE_ANSWER_WORDS.has(w));
+var itemStems = (item) => stemsOf([item.ask, ...item.options, item.label ?? ""].join(" "));
+function isAnswerForOther(item, answer, open2) {
+  const named = namedStems(answer);
+  const fits2 = (other) => {
+    const known = itemStems(other);
+    return named.some((w) => known.has(w));
+  };
+  return !fits2(item) && open2.some((o) => o.id !== item.id && fits2(o));
+}
+var sameText = (a, b) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
+var AGENT_CLOSE = /^closed by \w+: /i;
+function repeatsEarlierOutcome(closed, close) {
+  const work = (outcome2) => outcome2.replace(AGENT_CLOSE, "");
+  const outcome = work(close.outcome);
+  const isSpecific = isWorkOutcome(outcome) && namesThing(outcome);
+  return isSpecific && closed.some((c) => c.id !== close.id && sameText(work(c.outcome), outcome));
+}
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
+function exchangeChecked(ledger, update, exchanges) {
+  if (exchanges.length === 0) return update;
+  const isFromAgent = exchanges.every((ex) => isAgentMessage(ex.person));
+  const isFinding = (id) => ledger.findings.some((f) => f.id === id);
+  const closed = isFromAgent ? update.closed.filter((c) => isFinding(c.id) || !isPersonsAnswer(c.outcome)) : update.closed;
+  const isSaid = saidIn(exchanges);
+  const unsaidRecs = new Set(update.added.flatMap((a, at) => a.rec !== null && !isSaid(a.rec) ? [at] : []));
+  return { ...update, closed, updated: groundedUpdates(ledger, update.updated, isSaid), unsaidRecs };
+}
+function saidIn(exchanges) {
+  const all = exchanges.map((ex) => `${ex.person ?? ""} ${ex.reply}`).join(" ");
+  const said = stemsOf(all);
+  const saidWords = new Set(words2(all).map(stem));
+  return (text3) => {
+    const named = namedStems(text3);
+    return named.length > 0 ? named.some((w) => said.has(w)) : words2(text3).some((w) => saidWords.has(stem(w)));
+  };
+}
+function groundedUpdates(ledger, updated, isSaid) {
+  return updated.map((change) => {
+    const item = ledger.items.find((i) => i.id === change.id);
+    if (item?.from !== "record") return change;
+    const isNew = (option) => !item.options.some((o) => sameText(o, option));
+    const options = change.options && change.options.filter(isNew).every(isSaid) ? change.options : null;
+    const named = recommendedOption(options ?? item.options, change.rec);
+    const rec = change.rec && (withdrawsRec(change.rec, options ?? item.options) || named === item.rec || isSaid(change.rec)) ? change.rec : null;
+    const ask = change.ask && isSaid(change.ask) ? change.ask : null;
+    return { ...change, options, rec, ask };
+  });
 }
 
 // ../core/view/press-reducer.ts
@@ -5449,162 +5616,6 @@ function pointedAtBelow(below, ask) {
   return named.find((b) => b.kind === "question" && !b.mayHaveEnded && (topic === void 0 || fits(topic, b.ask)));
 }
 
-// ../core/domain/ask-subject.ts
-var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|“[^”]+”/;
-var EMPTY_WORDS = new Set(
-  `a about above after again ahead all already also an and any anything are as at back be been before being below both
-but by can could did do does doing done each either else every everything first for from get go going had has have
-here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
-only or other others our out over own rest same should so some something soon still such sure than that the their
-them then there these they this those to today too until up us want was way we were what when where whether which who why
-will with would yes yet you your
-approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
-run merge push pull commit deploy ship publish open close post send file fix build make try test check
-review mark ready use take add remove delete update change apply land rebase install copy move create write draft
-edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
-pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
-code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
-    /\s+/
-  )
-);
-function stem2(word) {
-  return word.replace(/(?:ies|es|s|ed|ing)$/, "");
-}
-function isEmptyWord(word) {
-  if (word.length === 1 || word === "ll" || word === "re" || word === "ve") return true;
-  return EMPTY_WORDS.has(word) || EMPTY_WORDS.has(stem2(word)) || EMPTY_WORDS.has(`${stem2(word)}e`);
-}
-function namesThing(text3) {
-  return NAMED_THING.test(text3);
-}
-function namesSubject(ask) {
-  if (NAMED_THING.test(ask)) return true;
-  return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => !isEmptyWord(w));
-}
-
-// ../core/domain/conversation.ts
-var NL6 = "\n";
-var TRANSCRIPT_MAX = 8e4;
-var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
-var FENCE2 = "```";
-function cutMessage(text3, { start, end }) {
-  if (text3.length <= start + end) return text3;
-  const [head, tail] = [text3.slice(0, start), text3.slice(text3.length - end)];
-  const isOpen2 = (part) => part.split(FENCE2).length % 2 === 0;
-  const mark = [CUT];
-  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE2);
-  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE2);
-  return [head, ...mark, tail].join(NL6);
-}
-function flattenConversation(turns) {
-  const lines = [];
-  for (const turn of turns) {
-    const text3 = turn.text.trim();
-    if (turn.role === "person") {
-      if (text3 && !text3.startsWith("inbox:"))
-        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
-      continue;
-    }
-    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
-    for (const line of turn.activity) lines.push(`Agent ${line}`);
-  }
-  const kept = [];
-  let size = 0;
-  for (const line of lines.reverse()) {
-    size += line.length + 1;
-    if (size > TRANSCRIPT_MAX) {
-      kept.push("(earlier conversation left out)");
-      break;
-    }
-    kept.push(line);
-  }
-  return kept.reverse().join(NL6);
-}
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE2}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
-var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
-function isAgentMessage(person) {
-  const text3 = person ?? "";
-  const typed = text3.replace(AGENT_MESSAGE, "");
-  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
-}
-function personMessages(conversation) {
-  const [, ...messages2] = `${NL6}${conversation}`.split(`${NL6}Person: `);
-  return messages2.map((text3) => {
-    const typed = text3.replace(AGENT_MESSAGE, (message) => message.replace(/[^\n]/g, " "));
-    const agentAt = typed.indexOf(`${NL6}Agent`);
-    return agentAt === -1 ? text3 : text3.slice(0, agentAt);
-  });
-}
-function conversationRead(conversation) {
-  const [first = null, ...rest] = personMessages(conversation);
-  return [{ person: first, reply: conversation }, ...rest.map((person) => ({ person, reply: "" }))];
-}
-
-// ../core/domain/ledger-update-checks.ts
-var BARE_ANSWER_WORDS = new Set(
-  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
-not yet now later nope never mind skip both neither either none recommended recommendation option first second third
-last one two three done did finished completed ran please thanks thank keep leave that this them those go
-user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
-);
-var stemsOf = (text3) => new Set([...keyWords(text3)].map(stem));
-var namedStems = (text3) => [...stemsOf(text3)].filter((w) => !BARE_ANSWER_WORDS.has(w));
-var itemStems = (item) => stemsOf([item.ask, ...item.options, item.label ?? ""].join(" "));
-function isAnswerForOther(item, answer, open2) {
-  const named = namedStems(answer);
-  const fits2 = (other) => {
-    const known = itemStems(other);
-    return named.some((w) => known.has(w));
-  };
-  return !fits2(item) && open2.some((o) => o.id !== item.id && fits2(o));
-}
-var sameText = (a, b) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
-var AGENT_CLOSE = /^closed by \w+: /i;
-function repeatsEarlierOutcome(closed, close) {
-  const work = (outcome2) => outcome2.replace(AGENT_CLOSE, "");
-  const outcome = work(close.outcome);
-  const isSpecific = isWorkOutcome(outcome) && namesThing(outcome);
-  return isSpecific && closed.some((c) => c.id !== close.id && sameText(work(c.outcome), outcome));
-}
-function isPersonsAnswer(outcome) {
-  return outcome.trim() !== "" && !isWorkOutcome(outcome);
-}
-function exchangeChecked(ledger, update, exchanges) {
-  if (exchanges.length === 0) return update;
-  const isFromAgent = exchanges.every((ex) => isAgentMessage(ex.person));
-  const isFinding = (id) => ledger.findings.some((f) => f.id === id);
-  const closed = isFromAgent ? update.closed.filter((c) => isFinding(c.id) || !isPersonsAnswer(c.outcome)) : update.closed;
-  const isSaid = saidIn(exchanges);
-  const unsaidRecs = new Set(update.added.flatMap((a, at) => a.rec !== null && !isSaid(a.rec) ? [at] : []));
-  return { ...update, closed, updated: groundedUpdates(ledger, update.updated, isSaid), unsaidRecs };
-}
-function saidIn(exchanges) {
-  const all = exchanges.map((ex) => `${ex.person ?? ""} ${ex.reply}`).join(" ");
-  const said = stemsOf(all);
-  const saidWords = new Set(words2(all).map(stem));
-  return (text3) => {
-    const named = namedStems(text3);
-    return named.length > 0 ? named.some((w) => said.has(w)) : words2(text3).some((w) => saidWords.has(stem(w)));
-  };
-}
-function groundedUpdates(ledger, updated, isSaid) {
-  return updated.map((change) => {
-    const item = ledger.items.find((i) => i.id === change.id);
-    if (item?.from !== "record") return change;
-    const isNew = (option) => !item.options.some((o) => sameText(o, option));
-    const options = change.options && change.options.filter(isNew).every(isSaid) ? change.options : null;
-    const named = recommendedOption(options ?? item.options, change.rec);
-    const rec = change.rec && (withdrawsRec(change.rec, options ?? item.options) || named === item.rec || isSaid(change.rec)) ? change.rec : null;
-    const ask = change.ask && isSaid(change.ask) ? change.ask : null;
-    return { ...change, options, rec, ask };
-  });
-}
-
 // ../core/domain/record-update.ts
 function isSameList(a, b) {
   return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -6026,7 +6037,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
     };
   };
   if (state.is === "settled")
-    return state.canUndo || state.offersUndo && isUndoOut ? [action({ action: "undo", id }, ROW_COPY.undo, "view")] : [];
+    return state.canUndo || state.offersUndo && isUndoOut ? [action({ action: "undo", id }, state.undoLabel, "view")] : [];
   if (state.is === "held")
     return [
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
@@ -6160,9 +6171,13 @@ function inboxView({
     return since !== void 0 && since <= closedAt(c) && !isOwnClose(c);
   };
   const isDiscarded = (c) => (discarded[c.id] ?? -Infinity) >= closedAt(c);
+  const isHeldPressPlaced = (id) => {
+    const last = lastActions[id];
+    return last !== void 0 && isHeldHandoff(last) && isInPlace(id, last.at, true, last);
+  };
   const isPlaced = (c) => {
     const at = closedAt(c);
-    return replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(
+    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(
       c.id,
       at,
       isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs),
@@ -6175,7 +6190,8 @@ function inboxView({
   );
   const isFixSettled = (id) => {
     const last = lastActions[id];
-    return isFixSent(last) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
+    const hasLeft2 = isFixSent(last) && !isHeldSend(last);
+    return hasLeft2 && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
   };
   const placedFindings = new Map(
     ledger.closedFindings.filter((f) => !isOpen2(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
@@ -6183,7 +6199,23 @@ function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks } = needsYouOrder(placed);
   const numbers = questionNumbers(ledger, ledger.turn + 1);
+  const handOffState = (id, last, label) => ({
+    is: "settled",
+    label,
+    at: last.at,
+    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    offersUndo: true,
+    undoLabel: ROW_COPY.cancel,
+    delivery: pendingDeliveryAt(last, now),
+    closedAs: "handled",
+    ...isHeldSend(last) && isOpen2(id) ? { isStillOpen: true } : {},
+    ...last.reply !== void 0 ? { reply: last.reply } : {}
+  });
   const stateOf2 = (id) => {
+    const last = lastActions[id];
+    const finding = placed.findings.find((f) => f.id === id);
+    const pressedLabel = finding && last?.action === "address" ? fixLabel(finding) : last?.text;
+    if (last && pressedLabel !== void 0 && isHeldHandoff(last)) return handOffState(id, last, pressedLabel);
     const closed2 = placedItems.get(id) ?? placedFindings.get(id);
     if (closed2) {
       const at = closedAt(closed2);
@@ -6194,7 +6226,8 @@ function inboxView({
           label: doneLabel(reply),
           at: reply.at,
           canUndo: false,
-          offersUndo: false,
+          offersUndo: true,
+          undoLabel: ROW_COPY.cancel,
           delivery: pendingDeliveryAt(reply, now),
           closedAs: closedState(closed2),
           ...reply.reply !== void 0 ? { reply: reply.reply } : {}
@@ -6212,21 +6245,7 @@ function inboxView({
       );
       return withSentAt(state, send);
     }
-    const last = lastActions[id];
-    const sent = ledger.findings.find((f) => f.id === id);
-    if (sent && isFixSent(last))
-      return withSentAt(
-        {
-          is: "settled",
-          label: fixLabel(sent),
-          at: last.at,
-          canUndo: isUndoLeft(last.at, now, settleWindowMs),
-          offersUndo: true,
-          delivery: pendingDeliveryAt(last, now),
-          closedAs: "handled"
-        },
-        last
-      );
+    if (finding && isFixSent(last)) return withSentAt(handOffState(id, last, fixLabel(finding)), last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
@@ -6310,7 +6329,7 @@ function inboxView({
       canRestore: true,
       how: "answered",
       outcome,
-      outcomeLabel: outcomeLabel({ ...f, outcome }),
+      outcomeLabel: outcomeLabel({ outcome }),
       closedAt: lastActions[f.id].at,
       delivery,
       mark: closedMark(closedState({ how: "answered", outcome }), delivery)

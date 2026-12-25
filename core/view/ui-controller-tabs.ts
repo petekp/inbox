@@ -20,7 +20,7 @@ import { isPrRowId } from '../domain/presses'
 import { allRows, settledRowIds } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
-import { isShownSince, isUnseenAt } from './timing'
+import { isSeenAt } from './timing'
 import type { TimeAway } from './timing'
 import { isListInUse, tabWaits } from './ui-controller-selection'
 import {
@@ -162,8 +162,7 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   for (const r of allRows(view)) {
     if (r.state.is !== 'settled') continue
     const key = `${r.id}:${r.state.at}`
-    const isSeen = isShownSince(r.state.at, ui.shownSince) && !isUnseenAt(r.state.at, ui.timesAway)
-    const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined)
+    const at = ui.closedSeen[key] ?? (isSeenAt(r.state.at, ui) && now - r.state.at < TINT_MS ? now : undefined)
     if (at !== undefined && now - at < TINT_MS) seen[key] = at
   }
 

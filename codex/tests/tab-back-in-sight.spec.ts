@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { closeItem } from '../../core/domain/ledger-close'
+import { pressOn } from '../../core/runtime/session-presses'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { SETTLE_WINDOW_MS } from '../src/settle'
 import { inTab, item } from './tab-harness'
 
 const isDrawn = (id: string) => document.querySelector(`[data-motion="${id}"]`) !== null
@@ -60,5 +63,28 @@ test('what changed while the Codex tab was hidden shows its final form in the fi
     await turn('visible')
     await after(100)
     assert.equal(isDrawn('i2'), true, 'the row closed in sight is gone after a moment out of sight')
+
+    const ask = { ...item('i5', 'Ship it now?', Date.now()), kind: 'question' as const, options: ['Yes', 'No'] }
+    state.ledger = { ...state.ledger, items: [...state.ledger.items, ask] }
+    await after(20_000)
+    await turn('hidden')
+    const answered = pressOn(
+      state,
+      { id: 'i5', action: 'answer', option: 'Yes' },
+      Date.now(),
+      { settleWindowMs: SETTLE_WINDOW_MS, holds: { ...NO_HOLDS, shownSince: 0 } },
+      { comparePage: '', compareInBackground: false },
+    )
+    if ('stale' in answered) throw new Error('the answer did not apply')
+    Object.assign(state, { ledger: answered.ledger, lastActions: answered.lasts })
+    await after(1_500)
+    fades.length = 0
+    moves.length = 0
+    await turn('visible')
+    const cancel = document.querySelector('[data-motion="i5"] .undo')?.textContent
+    assert.match(cancel ?? '', /Cancel/, 'an answer pressed elsewhere out of sight comes back without its Cancel')
+    assert.deepEqual([moves.map(m => m.key), fades.map(f => f.el.className)], [[], []], 'the answer moves in')
+    for (let waited = 1_500; waited < SETTLED_MS + 3_000; waited += 500) await after(500)
+    assert.equal(isDrawn('i5'), false, 'the answer stays after its Cancel ended')
   }, context)
 })

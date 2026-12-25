@@ -43,10 +43,12 @@ export async function builtTab(
   })
   const heldPresses: (() => void)[] = []
   let answeredPresses = 0
+  let answeredViews = 0
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
     if (typeof request.id !== 'number') return
-    const isPress = (request.params as { name?: string } | undefined)?.name === 'inbox_press'
+    const name = (request.params as { name?: string } | undefined)?.name
+    const isPress = name === 'inbox_press'
     const answer = () => {
       const response =
         request.method === 'ui/initialize'
@@ -56,6 +58,7 @@ export async function builtTab(
         queueMicrotask(() => {
           host.dispatchEvent(new host.MessageEvent('message', { data }))
           if (isPress) answeredPresses++
+          if (name === 'inbox_view') answeredViews++
         }),
       )
     }
@@ -90,6 +93,8 @@ export async function builtTab(
     heldPresses: () => heldPresses.length,
     answeredPresses: () => answeredPresses,
     releasePresses: () => heldPresses.splice(0).forEach(answer => answer()),
+    releaseNewestPress: () => heldPresses.pop()?.(),
+    answeredViews: () => answeredViews,
     close,
   }
 }

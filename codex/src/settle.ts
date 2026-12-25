@@ -6,7 +6,6 @@ import {
   isListInUseSince,
   isPressOutSince,
   isSendOnItsWay,
-  isUnseenAt,
   SETTLED_MS,
 } from '../../core/view/timing'
 import type { ListInput, TimeAway } from '../../core/view/timing'
@@ -45,7 +44,7 @@ function isSeenInPlace(seenAt: number, { input, now, pressOutSince }: TabPlacing
 export function isTabInPlace(id: string, state: SettledState, p: TabPlacing): boolean {
   const isWaiting = isSendOnItsWay(state.delivery) || isSeenInPlace(p.seen.get(id) ?? p.now, p)
 
-  return isDrawnInPlace({ state }, p.shownSince) && !isUnseenAt(state.at, p.timesAway) && isWaiting
+  return isDrawnInPlace({ state }, p.shownSince, p.now, p.timesAway) && isWaiting
 }
 
 /**

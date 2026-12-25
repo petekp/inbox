@@ -1,5 +1,6 @@
 import { closedAt } from '../../core/domain/ledger-close'
-import { earliestOf, isShownSince, isUnseenAt, type Holds } from '../../core/view/timing'
+import { isHeldSend } from '../../core/view/pressed'
+import { earliestOf, isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -10,24 +11,29 @@ export type ViewInputs = { holds: Holds; notes: Record<string, RowNote> }
 
 export const viewInputsOf = (ui: UiState, now: number): ViewInputs => ({ holds: holdsOf(ui, now), notes: notesOf(ui) })
 
-/** When each close and press of `s` was made: the times a view compares `shownSince` with. */
-export const placingTimes = ({ ledger, lastActions }: Session): number[] => [
-  ...ledger.closed.map(closedAt),
-  ...ledger.closedFindings.map(closedAt),
-  ...Object.values(lastActions).map(last => last.at),
+/** When a close or press was made, and whether its message is held, so Cancel can keep its row on a tab shown since. */
+export type PlacingTime = { at: number; isHeld: boolean }
+
+/** The times of `s` a view compares `shownSince` with. */
+export const placingTimes = ({ ledger, lastActions }: Session): PlacingTime[] => [
+  ...[...ledger.closed, ...ledger.closedFindings].map(c => ({ at: closedAt(c), isHeld: false })),
+  ...Object.values(lastActions).map(last => ({ at: last.at, isHeld: isHeldSend(last) })),
 ]
 
 /**
  * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
- * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass. `listInput` keeps a row closed
- * at one of those in place, so with none a view reads none of it.
+ * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
+ * while a message is held. `listInput` keeps a row closed at a time they saw in place, so with none a view reads none of
+ * it.
  */
-export function viewInputsKey({ holds, notes }: ViewInputs, times: readonly number[]): string {
+export function viewInputsKey({ holds, notes }: ViewInputs, times: readonly PlacingTime[]): string {
   const { shownSince, timesAway, listInput, ...whole } = holds
-  const shown = times.filter(at => isShownSince(at, shownSince))
-  const placedSince = earliestOf(shown.filter(at => !isUnseenAt(at, timesAway)))
-  if (placedSince === null) return JSON.stringify([whole, notes])
-  const unseen = shown.filter(at => at > placedSince && isUnseenAt(at, timesAway))
+  const isSeen = (at: number) => isSeenAt(at, { shownSince, timesAway })
+  const shown = times.map(t => t.at).filter(at => isShownSince(at, shownSince))
+  const placedSince = earliestOf(shown.filter(isSeen))
+  const isCancelShown = shownSince !== null && times.some(t => t.isHeld)
+  if (placedSince === null) return JSON.stringify([whole, notes, isCancelShown])
+  const unseen = shown.filter(at => at > placedSince && !isSeen(at))
 
-  return JSON.stringify([whole, notes, placedSince, unseen, listInput])
+  return JSON.stringify([whole, notes, isCancelShown, placedSince, unseen, listInput])
 }

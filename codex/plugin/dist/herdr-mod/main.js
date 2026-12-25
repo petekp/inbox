@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T10:37:56.522Z. 875775 characters follow.
+// Built at 2026-12-25T12:17:32.107Z. 881401 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -283,7 +283,8 @@ function closedRecord(item, closing, now) {
   return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
 }
 function closedFindingRecord(finding, closing, now, askedAs) {
-  return { ...finding, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
+  const { askedAs: _earlier, ...rest } = finding;
+  return { ...rest, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
 }
 function closeItem(ledger, id, closing, now) {
   const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
@@ -433,6 +434,7 @@ function cutAtPhrase(text, fits) {
   const heads = [...text.matchAll(PHRASE_END)].map((m) => `${text.slice(0, m.index).replace(/[\s.,;:]+$/, "")}…`);
   return heads.findLast(fits) ?? heads[0] ?? text;
 }
+var CUT = "…[cut]";
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
 var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
@@ -1395,7 +1397,7 @@ var PR_TAB_HELP_KEYS = [
 function helpKeys(look) {
   const tabKeys = shownTabs().map((t) => t.hotkey).join(" ");
   const switchTabs = { keys: tabKeys, does: "Switch tabs" };
-  const undoKey = { keys: UNDO_KEY, does: "Undo the last close" };
+  const undoKey = { keys: UNDO_KEY, does: "Undo the last close, or cancel the last send" };
   const collapseKey = { keys: COLLAPSE_KEY, does: "Collapse or expand the selected row" };
   const foldAllKey = { keys: FOLD_ALL_KEY, does: "Fold every fold on the tab, or open them all" };
   switch (look) {
@@ -1836,12 +1838,24 @@ function recordPress(kind, action, text, ctx, previous) {
     ...keptExplanation(previous)
   };
 }
-function held(last, message, by, ctx) {
-  return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by } };
+function isOver(last) {
+  const hasArrived = last.delivery === undefined || last.delivery.state === "arrived";
+  return last.kind !== "local" && hasArrived && !last.explanation?.isAwaitingReply;
+}
+function held(last, message, by, ctx, previous) {
+  const kept = previous && isOver(previous) ? { previous } : {};
+  return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by, ...kept } };
+}
+function lastBeforeHeld(last) {
+  const previous = last.delivery?.state === "held" ? last.delivery.previous : undefined;
+  return previous ? { last: previous } : { dropLast: true };
 }
 var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
+}
+function isHeldHandoff(last) {
+  return last?.kind === "handoff" && isHeldSend(last);
 }
 var SAVES_LAST_ACTION = new Set([
   "answer",
@@ -1865,20 +1879,15 @@ function pressed(ledger, last, p, ctx) {
     return goalPressed(ledger, p, record, ctx.now);
   if (p.action === "undo") {
     const isOpenFinding = ledger.findings.some((f) => f.id === p.id);
-    if (isOpenFinding && last?.action === "address" && isHeldSend(last)) {
-      const asker = ledger.closed.findLast((c) => c.outcome === fixSentOutcome(p.id) && c.at === last.at);
-      if (!asker)
-        return { ...unchanged, dropLast: true };
-      return { ...unchanged, ledger: reopenItem(ledger, asker.id), reopenedId: asker.id, dropLast: true };
+    if (last && isHeldSend(last)) {
+      const isClosedByPress = (c) => c.at === last.at && (c.id === p.id ? c.how === "answered" : c.outcome === fixSentOutcome(p.id));
+      const closedByPress = ledger.closed.findLast(isClosedByPress);
+      const takenBack = { ...unchanged, ...lastBeforeHeld(last) };
+      return closedByPress ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id } : takenBack;
     }
-    if (isOpenFinding && last?.action === "address" && !last.isKept)
-      return { ...unchanged, last: { ...last, isKept: true } };
     if (ledger.items.some((i) => i.id === p.id) || isOpenFinding)
       return stale;
     const closed = ledger.closed.findLast((c) => c.id === p.id);
-    const isHeldAnswer = closed?.how === "answered" && isHeldSend(last) && last?.at === closed.at;
-    if (closed?.item && isHeldAnswer)
-      return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id, dropLast: true };
     if (closed?.item && isUndoable(closed))
       return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id };
     const closedFinding = ledger.closedFindings.findLast((f) => f.id === p.id);
@@ -1894,17 +1903,21 @@ function pressed(ledger, last, p, ctx) {
     const pressedAs = { action: actionId(p), text: pressText(p) };
     return { ledger, last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)), effects };
   }
+  const handOff = (text, by = null) => ({
+    ledger,
+    last: held(record("handoff"), text, by, ctx, last),
+    effects: []
+  });
   const finding = ledger.findings.find((f) => f.id === p.id);
   if (finding) {
-    const sendFinding = (kind, text) => ({
+    const askAbout = (action) => ({
       ledger,
-      last: record(kind),
-      effects: [{ kind: "send", text, by: null }]
+      last: record("talk"),
+      effects: [{ kind: "send", text: messages.finding(finding, action), by: null }]
     });
     switch (p.action) {
       case "address": {
-        const text = messages.finding(finding, "address");
-        const sent = { ledger, last: held(record("handoff"), text, null, ctx), effects: [] };
+        const sent = handOff(messages.finding(finding, "address"));
         const asker = ledger.items.find((i) => i.id === finding.askedAs);
         return asker ? {
           ...sent,
@@ -1912,14 +1925,13 @@ function pressed(ledger, last, p, ctx) {
         } : sent;
       }
       case "issue":
-        return sendFinding("handoff", messages.finding(finding, "issue"));
+        return handOff(messages.finding(finding, "issue"));
       case "explain":
-        return sendFinding("talk", messages.finding(finding, "explain"));
       case "discuss":
-        return sendFinding("talk", messages.finding(finding, "discuss"));
+        return askAbout(p.action);
       case "type": {
         const words = p.text.trim();
-        return words ? sendFinding("handoff", messages.finding(finding, "typed", words)) : unchanged;
+        return words ? handOff(messages.finding(finding, "typed", words)) : unchanged;
       }
       case "dismiss":
         return {
@@ -1932,11 +1944,15 @@ function pressed(ledger, last, p, ctx) {
     }
   }
   const item = ledger.items.find((i) => i.id === p.id);
-  if (!item)
-    return p.action === "type" ? replyToClosed(ledger, p, record("handoff"), answerMessage) : stale;
+  if (!item) {
+    const text = p.action === "type" ? replyToClosed(ledger, p, answerMessage) : null;
+    if (p.action !== "type" || text === null)
+      return stale;
+    return p.text.trim() ? handOff(text) : unchanged;
+  }
   const answered = (answer) => ({
     ledger: closeItem(ledger, item.id, { how: "answered", outcome: answer }, ctx.now),
-    last: held(record("mark"), answerMessage(item, answer), { id: item.id, action: "answer" }, ctx),
+    last: held(record("mark"), answerMessage(item, answer), { id: item.id, action: "answer" }, ctx, last),
     effects: []
   });
   switch (p.action) {
@@ -1946,8 +1962,7 @@ function pressed(ledger, last, p, ctx) {
       const words = p.text.trim();
       if (!words)
         return unchanged;
-      const text = item.kind === "question" ? answerMessage(item, words) : messages.taskReply(item, words);
-      return { ledger, last: record("handoff"), effects: [{ kind: "send", text, by: null }] };
+      return handOff(item.kind === "question" ? answerMessage(item, words) : messages.taskReply(item, words));
     }
     case "explain":
       return {
@@ -1974,8 +1989,9 @@ function pressed(ledger, last, p, ctx) {
       if (!step || step.label !== p.label)
         return stale;
       const effects = stepEffects(item, step);
-      if (effects.some((e) => e.kind === "send"))
-        return { ledger, last: record("handoff"), effects };
+      const send = effects.find((e) => e.kind === "send");
+      if (send)
+        return { ...handOff(send.text, send.by), effects: effects.filter((e) => e.kind !== "send") };
       return {
         ledger,
         last: localLast(last, { action: actionId(p), text: pressText(p) }, pendingResult(effects, ctx.now, ctx.localPressId)),
@@ -1993,16 +2009,13 @@ function pressed(ledger, last, p, ctx) {
       return stale;
   }
 }
-function replyToClosed(ledger, p, last, answerMessage) {
+function replyToClosed(ledger, p, answerMessage) {
   const words = p.text.trim();
   const closed = ledger.closed.findLast((c) => c.id === p.id)?.item;
   const record = ledger.closedFindings.findLast((f) => f.id === p.id);
-  const text = closed ? closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words) : record ? messages.finding(record, "typed", words) : null;
-  if (text === null)
-    return { stale: true };
-  if (!words)
-    return { ledger, last: null, effects: [] };
-  return { ledger, last, effects: [{ kind: "send", text, by: null }] };
+  if (closed)
+    return closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words);
+  return record ? messages.finding(record, "typed", words) : null;
 }
 
 // ../core/domain/presses.ts
@@ -2089,7 +2102,8 @@ function nextFoldAt(settled, {
   return times.length > 0 ? Math.min(...times) : null;
 }
 function isDrawnInPlace(row, shownSince) {
-  return row.state.is !== "settled" || isShownSince(row.state.at, shownSince);
+  const isLeftBehind = row.state.is === "settled" && !row.state.isStillOpen && !isShownSince(row.state.at, shownSince);
+  return !isLeftBehind;
 }
 function keptDiscards(discarded, shownSince) {
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)));
@@ -2128,6 +2142,7 @@ function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnsw
     at,
     canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
     offersUndo: isPressedAnswer || offersUndo(closed),
+    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery
   };
@@ -2254,7 +2269,9 @@ function shortAgo(ms) {
   return age === "just now" ? "now" : age.replace(/ ago$/, "");
 }
 function sendStepOf(delivery) {
-  return delivery === "queued" || delivery === "unconfirmed" ? delivery : delivery === "sending" ? "sending" : "arrived";
+  if (delivery === "held")
+    return "sending";
+  return delivery === "queued" || delivery === "unconfirmed" || delivery === "sending" ? delivery : "arrived";
 }
 function replyLine(words) {
   return words.replace(/\s+/g, " ").trim();
@@ -2274,6 +2291,8 @@ function deliveryLabel(step, label, reply) {
     }
   }
   switch (step) {
+    case "sending":
+      return `Sending: ${label}`;
     case "queued":
       return `Queued: ${label}`;
     case "unconfirmed":
@@ -2286,7 +2305,7 @@ function settledMark(state) {
   return closedMark(state.closedAs, state.delivery);
 }
 function closedMark(state, delivery) {
-  if (delivery === "sending")
+  if (sendStepOf(delivery) === "sending")
     return RUNNING_RESULT;
   if (delivery === "queued")
     return QUEUED_RESULT;
@@ -2716,14 +2735,15 @@ function threadMark(isSent, last, now) {
       return { ...PR_MARKS.sent, isDone: true, isRunning: false };
   }
 }
-function checkRowText(pr, c) {
+function checkRowText(pr, c, actions) {
   const sibling = failedSibling(pr, c);
+  const isFixOut = actions.some((a) => a.press.action === "check-fix" && a.isOut);
   return {
     mark: { ...c.bucket === "cancelled" ? PR_MARKS.cancelled : PR_MARKS.failing, isDone: false, isRunning: false },
     lead: c.workflow || null,
     title: c.name,
     meta: checkRunText(c),
-    fold: sibling ? { note: `Stopped when ${checkKey(sibling)} failed. Fixing that one runs this again.` } : null
+    fold: sibling ? { note: `Stopped when ${checkKey(sibling)} failed. Fixing that one runs this again.` } : isFixOut ? {} : null
   };
 }
 var PR_QUOTE_CHARS = 1200;
@@ -2888,6 +2908,40 @@ function drawnPrIds(drawn) {
   return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
 }
 
+// ../core/domain/ask-subject.ts
+var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
+
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+
+// ../core/domain/reply-parse.ts
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
+}
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
+
 // ../core/view/press-reducer.ts
 var STALE_TEXT = "This changed before your press. Nothing was sent.";
 function noteText() {
@@ -2904,6 +2958,7 @@ function withQueued(last, effects) {
   const send = effects.find((e) => e.kind === "send");
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
+var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
 
 // ../core/view/feedback.ts
 function markedFeedbackText(f, isMarkDone, look) {
@@ -3892,11 +3947,6 @@ var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
-// ../core/domain/reply-parse.ts
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
-
 // ../core/domain/inbox-text.ts
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn);
@@ -4015,7 +4065,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
     };
   };
   if (state.is === "settled")
-    return state.canUndo || state.offersUndo && isUndoOut ? [action({ action: "undo", id }, ROW_COPY.undo, "view")] : [];
+    return state.canUndo || state.offersUndo && isUndoOut ? [action({ action: "undo", id }, state.undoLabel, "view")] : [];
   if (state.is === "held")
     return [
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
@@ -4300,20 +4350,42 @@ function inboxView({
     return since !== undefined && since <= closedAt(c) && !isOwnClose(c);
   };
   const isDiscarded = (c) => (discarded[c.id] ?? -Infinity) >= closedAt(c);
+  const isHeldPressPlaced = (id) => {
+    const last = lastActions[id];
+    return last !== undefined && isHeldHandoff(last) && isInPlace(id, last.at, true, last);
+  };
   const isPlaced = (c) => {
     const at = closedAt(c);
-    return replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at, isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs), pressedSend(c), doneSentAt(c)));
+    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at, isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs), pressedSend(c), doneSentAt(c)));
   };
   const placedItems = new Map(ledger.closed.filter((d) => d.item && !isOpen(d.id) && isPlaced(d)).map((d) => [d.id, d]));
   const isFixSettled = (id) => {
     const last = lastActions[id];
-    return isFixSent(last) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
+    const hasLeft = isFixSent(last) && !isHeldSend(last);
+    return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
   };
   const placedFindings = new Map(ledger.closedFindings.filter((f) => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f]));
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks } = needsYouOrder(placed);
   const numbers = questionNumbers(ledger, ledger.turn + 1);
+  const handOffState = (id, last, label) => ({
+    is: "settled",
+    label,
+    at: last.at,
+    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    offersUndo: true,
+    undoLabel: ROW_COPY.cancel,
+    delivery: pendingDeliveryAt(last, now),
+    closedAs: "handled",
+    ...isHeldSend(last) && isOpen(id) ? { isStillOpen: true } : {},
+    ...last.reply !== undefined ? { reply: last.reply } : {}
+  });
   const stateOf = (id) => {
+    const last = lastActions[id];
+    const finding = placed.findings.find((f) => f.id === id);
+    const pressedLabel = finding && last?.action === "address" ? fixLabel(finding) : last?.text;
+    if (last && pressedLabel !== undefined && isHeldHandoff(last))
+      return handOffState(id, last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at = closedAt(closed);
@@ -4324,7 +4396,8 @@ function inboxView({
           label: doneLabel(reply),
           at: reply.at,
           canUndo: false,
-          offersUndo: false,
+          offersUndo: true,
+          undoLabel: ROW_COPY.cancel,
           delivery: pendingDeliveryAt(reply, now),
           closedAs: closedState(closed),
           ...reply.reply !== undefined ? { reply: reply.reply } : {}
@@ -4335,18 +4408,8 @@ function inboxView({
       const state = closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(send, now), isPressedAnswer(closed));
       return withSentAt(state, send);
     }
-    const last = lastActions[id];
-    const sent = ledger.findings.find((f) => f.id === id);
-    if (sent && isFixSent(last))
-      return withSentAt({
-        is: "settled",
-        label: fixLabel(sent),
-        at: last.at,
-        canUndo: isUndoLeft(last.at, now, settleWindowMs),
-        offersUndo: true,
-        delivery: pendingDeliveryAt(last, now),
-        closedAs: "handled"
-      }, last);
+    if (finding && isFixSent(last))
+      return withSentAt(handOffState(id, last, fixLabel(finding)), last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
@@ -4421,7 +4484,7 @@ function inboxView({
       canRestore: true,
       how: "answered",
       outcome,
-      outcomeLabel: outcomeLabel({ ...f, outcome }),
+      outcomeLabel: outcomeLabel({ outcome }),
       closedAt: lastActions[f.id].at,
       delivery,
       mark: closedMark(closedState({ how: "answered", outcome }), delivery)
@@ -5515,13 +5578,17 @@ function selectRestored(ui, view, now) {
   const tab = ROW_TAB_IDS.find((t) => tabWaits(ui, view, t).some((r) => r.id === restoring.id && r.isWaiting));
   if (tab === undefined)
     return withCommands(ui);
-  const cleared = { ...ui, restoring: null };
-  if (ui.typing !== null && ui.typing !== restoring.id)
+  const { id, reply } = restoring;
+  const drafts = reply === undefined || ui.drafts[id] ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
+  const cleared = { ...ui, drafts, restoring: null };
+  if (ui.typing !== null && ui.typing !== id)
     return withCommands(cleared);
-  const index = tabWaits(ui, view, tab).findIndex((r) => r.id === restoring.id);
+  const index = tabWaits(ui, view, tab).findIndex((r) => r.id === id);
   const guard = restoring.by === "click" ? { by: "click", at: now } : null;
-  const moved = withCursor(cleared, tab, { id: restoring.id, index, guard });
-  return withCommands(moved, ...ui.tab === tab ? [{ kind: "reveal", tab, id: restoring.id, closedId: null }] : []);
+  const typing = reply === undefined ? ui.typing : id;
+  const moved = withCursor({ ...cleared, typing }, tab, { id, index, guard });
+  const focus = reply === undefined ? [] : [{ kind: "focus-field", id }];
+  return withCommands(moved, ...ui.tab === tab ? [{ kind: "reveal", tab, id, closedId: null }] : [], ...focus);
 }
 
 // ../core/view/ui-controller-reply.ts
@@ -5559,6 +5626,20 @@ function closeField(ui, view, id, isDiscard, now) {
   const discarded = { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now };
   return withCommands({ ...ui, typing, drafts, sentReplies, discarded });
 }
+function heldReplyOf(view, id) {
+  const last = view.lastActions[id];
+  return last?.reply !== undefined && isHeldHandoff(last) ? { reply: last.reply } : {};
+}
+function undoEnded(ui, id, isConfirmed, now) {
+  const isRestoring = ui.restoring?.id === id;
+  if (isConfirmed) {
+    const { [id]: _sent, ...sentReplies } = ui.sentReplies;
+    return { ...ui, sentReplies, restoring: ui.restoring && isRestoring ? { ...ui.restoring, at: now } : ui.restoring };
+  }
+  const isSentDraft = ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
+  const typing = ui.typing === id && isSentDraft ? null : ui.typing;
+  return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
+}
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
@@ -5582,7 +5663,7 @@ function press(ui, view, p, by, now) {
     pressesOut: { ...ui.pressesOut, [pressId]: out },
     errors,
     notes,
-    ...p.action === "undo" ? { restoring: { id: rowId, at: now, by } } : {}
+    ...p.action === "undo" ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
   };
   if (isReply) {
     const text = p.text.trim();
@@ -5657,8 +5738,8 @@ function pressSettled(ui, view, pressId, outcome, now) {
     const { [row]: _sent, ...rest } = next.sentReplies;
     next = { ...next, sentReplies: isRefused ? rest : { ...rest, [row]: { ...sent, isConfirmed } } };
   }
-  if (out.action === "undo" && next.restoring?.id === row)
-    next = { ...next, restoring: isConfirmed ? { ...next.restoring, at: now } : null };
+  if (out.action === "undo")
+    next = undoEnded(next, row, isConfirmed, now);
   const restored = selectRestored(next, view, now);
   next = restored.ui;
   if (outcome.isDemoSent)
@@ -5707,6 +5788,9 @@ function replyFate(sent, last, isOut) {
 function releasedDrafts(ui, view) {
   let next = ui;
   for (const row of Object.keys(ui.sentReplies)) {
+    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
+    if (isTakingBack || ui.restoring?.id === row)
+      continue;
     const fate = sentFate(next, view, row);
     if (fate === "wait" || fate === "release" && next.typing === row)
       continue;
@@ -7469,8 +7553,8 @@ function withDialogRow(view, dialog, agent) {
 var SENDING = "Sending…";
 var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
 function unshownReplyFeedback(pressesOut, view, id) {
-  const out = Object.values(pressesOut).filter((p) => p.rowId === id && p.isReply).pop();
-  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && (p.isReply || p.action === "undo")).pop();
+  return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
 }
 function withUnshownReplies(view, pressesOut) {
   const sending = (r) => {
@@ -7857,8 +7941,8 @@ function threadRow(screen, pr, t, presses) {
 }
 function checkRow(screen, pr, c, presses) {
   const id = prCheckId(pr, c);
-  const text = checkRowText(pr, c);
   const plan = checkActions(pr, c, presses, outsideOf(screen));
+  const text = checkRowText(pr, c, plan.actions);
   const feedback = prFeedback(screen, id);
   return {
     kind: "row",
@@ -7867,7 +7951,7 @@ function checkRow(screen, pr, c, presses) {
     mark: markOf2(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: feedback ?? (text.fold ? { text: text.fold.note, tone: "muted", source: null } : null),
+    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
@@ -8462,7 +8546,7 @@ function undoButtons(row, agent, now) {
     return [];
   const leftAt = row.state.delivery === "queued" ? undoPlaceEndsAt(row.state) : null;
   const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {};
-  return [{ ...button(id, ROW_COPY.undo, "quiet"), isSpent: true, ...leaving, runsOutAt }];
+  return [{ ...button(id, row.state.undoLabel, "normal"), isSpent: true, ...leaving, runsOutAt }];
 }
 function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
@@ -9026,7 +9110,11 @@ var onSize = (view, key, read) => (size, cx) => {
 
 // ../core/view/shown-press.ts
 var NO_COMPARE = { comparePage: "", compareInBackground: false };
-var isShownAtPress = (press, kind) => !isPrPress(press) && press.id !== GOAL_KEYS_ID && (kind === "mark" || press.action === "undo");
+var isShownAtPress = (press, kind) => {
+  if (isPrPress(press) || press.id === GOAL_KEYS_ID || press.action === "resume")
+    return false;
+  return kind === "mark" || kind === "handoff" || press.action === "type" || press.action === "undo";
+};
 function withPressesShown(s, shown, host) {
   return shown.reduce((acc, { press, at }) => {
     const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted };
@@ -10256,9 +10344,10 @@ function timeLeftNextAt(blocks, now) {
 
 // src/paint-timer.ts
 var TIMED_W = 64;
+var TIMED_H = LINE_HEIGHT;
 var BORDER_PT = 1;
 var FILL_W = TIMED_W - 2 * BORDER_PT;
-var FILL_H = BUTTON_H - 2 * BORDER_PT;
+var FILL_H = TIMED_H - 2 * BORDER_PT;
 function withShare(fill, widthOf, left, runsOutAt, now) {
   if (left.is === "paused")
     return fill.w(widthOf(left.share));
@@ -10271,7 +10360,7 @@ function timeLeftEl(id, left, runsOutAt, now, t) {
 }
 var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
 function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div3().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
+  const fill = div3().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
   return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
 }
 
@@ -10284,13 +10373,13 @@ function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
   const left = p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
-  const base = h_flex2().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
+  const base = h_flex2().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
     if (!left)
       return e;
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
   }).child(isWrapping ? div4().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
-  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(BUTTON_H / 2).border_1();
+  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(TIMED_H / 2).when(!b.isSpent, (e) => e.border_1());
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
     if (b.leftAt === undefined)
@@ -10299,9 +10388,9 @@ function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
     return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p);
   }
   if (b.isOut && under)
-    return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true);
+    return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true);
   if (b.isOut)
-    return shaped.border_color(CLEAR).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true);
+    return shaped.border_color(t.input).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true);
   const styled = b.emphasis === "primary" ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground) : b.emphasis === "normal" ? shaped.border_color(t.input).text_color(t.foreground) : shaped.text_color(t.muted);
   if (isInert)
     return styled;
@@ -10324,7 +10413,6 @@ function shownLabel(b, p, room) {
   return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
 }
 var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div4().invisible().h(0).child(l))) : b.label;
-var CLEAR = "#00000000";
 var SPENT_OPACITY = 0.5;
 var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width) => {
   const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
@@ -16808,7 +16896,7 @@ function listScreenEl(args) {
 
 // src/paint-blocks.ts
 import { div as div31 } from "gpui-kit";
-import { h_flex as h_flex17, v_flex as v_flex14 } from "gpui-base";
+import { h_flex as h_flex18, v_flex as v_flex14 } from "gpui-base";
 
 // src/paint-empty.ts
 import { div as div16 } from "gpui-kit";
@@ -17092,7 +17180,7 @@ function statusEl(s, p, isInert) {
 
 // src/paint-row.ts
 import { div as div30 } from "gpui-kit";
-import { h_flex as h_flex16, v_flex as v_flex13 } from "gpui-base";
+import { h_flex as h_flex17, v_flex as v_flex13 } from "gpui-base";
 
 // src/paint-title-text.ts
 import { div as div23 } from "gpui-kit";
@@ -17121,7 +17209,7 @@ function shortTitleEl(s) {
 
 // src/paint-row-lines.ts
 import { div as div25 } from "gpui-kit";
-import { v_flex as v_flex12 } from "gpui-base";
+import { h_flex as h_flex12, v_flex as v_flex12 } from "gpui-base";
 
 // src/paint-tree.ts
 import { div as div24 } from "gpui-kit";
@@ -17155,7 +17243,7 @@ var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
 
 // src/paint-row-lines.ts
 var linesOf = (r, p) => [
-  ...r.settled ? [{ text: r.settled.label, tone: "muted", color: settledLabelTintOf(r, p) }] : [],
+  ...r.settled ? [{ text: r.settled.label, tone: "muted", color: settledLabelTintOf(r, p), settled: r }] : [],
   ...r.feedback && !isStatusUnder(r) && !r.isLineWaiting ? [
     {
       ...r.feedback,
@@ -17177,12 +17265,23 @@ var linesOf = (r, p) => [
     }
   ] : []
 ];
+var isOnSettledLine = (b) => b.runsOutAt !== undefined;
+function settledLineEl(el, r, above, p, isInert) {
+  const buttons = r.buttons.filter(isOnSettledLine);
+  const hasRoomBeside = p.rowTextRoom >= MIN_TEXT_COLUMN_PT + INSET + TIMED_W;
+  if (buttons.length > 0 && !hasRoomBeside)
+    return v_flex12().child(el).child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0));
+  const line = h_flex12().items_start().child(div25().flex_shrink_1().min_w(0).child(el));
+  if (buttons.length === 0)
+    return line;
+  return line.child(div25().flex_none().ml(INSET).child(buttonsEl(buttons, p, 0, isInert, false, above)));
+}
 var withTrunk = (el, trunk) => trunk ? v_flex12().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null;
-    const line = lineEl(label ? { ...l, text: label.line } : l, n).id(statusLineId(r.id, n));
-    const el = label ? fadedLabel(div25().child(line), `settled label ${r.id}`, label, p) : line;
+    const fade = label ? (el) => fadedLabel(div25().child(el), `settled label ${r.id}`, label, p) : undefined;
+    const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n));
     return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped);
   };
   const closing = m?.closing ?? null;
@@ -17300,20 +17399,20 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 }
 
 // src/paint-body-line.ts
-import { h_flex as h_flex14 } from "gpui-base";
+import { h_flex as h_flex15 } from "gpui-base";
 
 // src/paint-text.ts
 import { div as div27 } from "gpui-kit";
-import { h_flex as h_flex13 } from "gpui-base";
+import { h_flex as h_flex14 } from "gpui-base";
 
 // src/paint-parted.ts
 import { div as div26 } from "gpui-kit";
-import { h_flex as h_flex12 } from "gpui-base";
+import { h_flex as h_flex13 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex12().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex12().items_start().min_w(0).max_w_full().child(slot(n)).child(div26().min_w(0).child(part)));
-  return div26().overflow_hidden().min_w(0).child(h_flex12().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex13().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex13().items_start().min_w(0).max_w_full().child(slot(n)).child(div26().min_w(0).child(part)));
+  return div26().overflow_hidden().min_w(0).child(h_flex13().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
@@ -17340,11 +17439,11 @@ function pieceEl(s, style) {
 function styledWordEl(parts, style) {
   const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
   const [only] = els;
-  return only && els.length === 1 ? only : h_flex13().min_w(0).max_w_full().items_baseline().children(els);
+  return only && els.length === 1 ? only : h_flex14().min_w(0).max_w_full().items_baseline().children(els);
 }
 function styledTextEl(words, color, mono, t) {
   const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
-  return h_flex13().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
+  return h_flex14().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
 }
 var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div27().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function feedbackEl(id, f, p) {
@@ -17354,7 +17453,7 @@ function feedbackEl(id, f, p) {
   const cut = f.aged?.lead.length ?? f.text.length;
   if (isUnderWay || cut >= f.text.length)
     return partedTextEl(f.text, color, 0, t).pt(CONTROL_GAP);
-  return h_flex13().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  return h_flex14().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))]);
 }
 
 // src/paint-body-line.ts
@@ -17364,12 +17463,12 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
   const textColor = l.color ?? bodyTextColor(t, l, under);
   if (answers.length > 0 && p) {
     const trunk = l.tree === "tee" ? [trunkEl(0, null, t, isSelected)] : l.tree === "last" ? [trunkEl(0, above, t, isSelected)] : [];
-    return h_flex14().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
+    return h_flex15().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
   }
   const armAt = above + LINE_HEIGHT / 2;
   const arm = armEl(PATH_X - EDGE + 1, ARM_END, armAt, color);
   const strokes = l.tree === "trunk" ? [trunkEl(0, null, t, isSelected)] : l.tree === "tee" ? [trunkEl(0, null, t, isSelected), arm] : l.tree === "last" ? [trunkEl(0, armAt + 1, t, isSelected), arm] : [];
-  const line = l.words ? styledTextEl(l.words, textColor, p?.mono ?? null, t).pl(MARK_W).pt(above) : l.lead ? h_flex14().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
+  const line = l.words ? styledTextEl(l.words, textColor, p?.mono ?? null, t).pl(MARK_W).pt(above) : l.lead ? h_flex15().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
   return line.relative().children(strokes);
 };
 
@@ -17393,7 +17492,7 @@ import { div as div29 } from "gpui-kit";
 
 // src/paint-pr-status.ts
 import { div as div28 } from "gpui-kit";
-import { h_flex as h_flex15 } from "gpui-base";
+import { h_flex as h_flex16 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
@@ -17432,7 +17531,7 @@ function addedEl(b, el, added, name, height, p) {
     return el;
   const id = `status added ${name} ${b.id}`;
   const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
-  const box = b.runsOutAt === undefined ? h_flex15().flex_shrink_1().min_w(0) : h_flex15().flex_none();
+  const box = b.runsOutAt === undefined ? h_flex16().flex_shrink_1().min_w(0) : h_flex16().flex_none();
   return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p);
 }
 
@@ -17473,11 +17572,14 @@ function rowEl(r, p) {
   const ageFit = ageFitOf(r, shown, p);
   const isSourceUnder = p.isNarrow && shown.source !== undefined || ageFit === "under";
   const isMeasuring = ageFit === "measuring";
-  const line = h_flex16().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
-  const sourceLine = isSourceUnder ? h_flex16().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
-  const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
+  const line = h_flex17().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
+  const sourceLine = isSourceUnder ? h_flex17().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
+  const { lines, over } = titleLineEls(r, shown, m, p, (l, n, fade = (el) => el) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
-    const el = bodyLineEl(line, partPt(n === 0 ? "title" : "titleStatus", "titleStatus"), t, r.isSelected);
+    const above = partPt(n === 0 ? "title" : "titleStatus", "titleStatus");
+    const el = fade(bodyLineEl(line, above, t, r.isSelected));
+    if (l.settled)
+      return settledLineEl(el, l.settled, above, p, isInert || l.settled !== r);
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
@@ -17490,7 +17592,7 @@ function rowEl(r, p) {
       p.select(r.id, cx);
   })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex13().children(sourceLine ? [sourceLine] : []).child(v_flex13().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
 }
-var titleBoxEl = (r, text) => h_flex16().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
+var titleBoxEl = (r, text) => h_flex17().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var WIDEST_AGES = ["now", "00m"];
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
@@ -17565,7 +17667,7 @@ var trunkSwapOf = (swap, r, p) => swap && { ...swap, opacity: swap.opacity * (p.
 function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const from = m?.closing ?? shown;
   const isInert = isLeaving || from !== r;
-  const actions = from.buttons.filter((b) => !b.isOption);
+  const actions = from.buttons.filter((b) => !b.isOption && !(from.settled && isOnSettledLine(b)));
   const hasAnswers = from.buttons.some((b) => b.isOption);
   const followsAnswers = hasAnswers && actions[0]?.emphasis !== "quiet";
   const warn = (gap, gapBelow, isOnTree) => {
@@ -17625,7 +17727,7 @@ function underEls(r, from, m, p, above) {
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex17().items_start().child(div31().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div31().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex18().items_start().child(div31().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div31().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
     ...p.isNarrow ? [div31().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
@@ -17641,7 +17743,7 @@ function prEl(b, p, isInert) {
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex14().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex17().gap(CONTROL_GAP).items_center().child(div31().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex17().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex14().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex18().gap(CONTROL_GAP).items_center().child(div31().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex18().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
@@ -17655,22 +17757,22 @@ function headingEl(b, p, isInert) {
   if (b.isLabel)
     return labelEl2(b, p, isInert);
   const { t } = p;
-  const buttons = h_flex17().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
-  return h_flex17().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div31().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div31().flex_1()).when(b.aside !== undefined, (e) => e.child(div31().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div31().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div31().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  const buttons = h_flex18().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
+  return h_flex18().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div31().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div31().flex_1()).when(b.aside !== undefined, (e) => e.child(div31().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div31().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div31().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, chevron, t) => {
-  const items = counts.items.map((c, n) => h_flex17().flex_none().children([
+  const items = counts.items.map((c, n) => h_flex18().flex_none().children([
     div31().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
     statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
     ...n === counts.items.length - 1 ? [chevron] : []
   ]));
   const [first, ...rest] = items;
-  const head = h_flex17().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
+  const head = h_flex18().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
   return partedEl([head, ...rest], t.muted);
 };
 function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex17().flex_wrap().min_w(0).children([
+  return h_flex18().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), t.muted),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(t.muted), [chevron])
   ]);
@@ -17688,8 +17790,8 @@ function foldEl(b, p, isInert) {
   const fold = b.kind === "fold" ? b : null;
   const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: "muted" });
   const text = fold === null ? div31().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
-  const line = h_flex17().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
-  return nestedEl(h_flex17(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
+  const line = h_flex18().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  return nestedEl(h_flex18(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;

@@ -283,17 +283,40 @@ const viewAfterSilence = (): Promise<View | null> =>
     READ_TIMEOUT_MS,
   ).catch(() => null)
 
+/** The newest collapse of each row that waits to be sent. */
+const foldSaves = new Map<string, boolean>()
+let isSavingFolds = false
+
 /** Saves a collapse. The controller draws it collapsed until a view shows it, whatever order the answers come in. */
 function saveCollapse(id: string, isCollapsed: boolean) {
+  foldSaves.set(id, isCollapsed)
+  if (!isSavingFolds) void sendFoldSaves()
+}
+
+/** Sends one save at a time, since the server may apply two that are out together in either order. */
+async function sendFoldSaves() {
+  isSavingFolds = true
+  for (const [id, isCollapsed] of foldSaves) {
+    foldSaves.delete(id)
+    await sendFoldSave(id, isCollapsed)
+  }
+  isSavingFolds = false
+}
+
+function sendFoldSave(id: string, isCollapsed: boolean) {
   const generation = tabState.viewGeneration
   const thread = tabState.serverView?.thread ?? null
   const seq = ++tabState.requested
-  callTool<PressReply>('inbox_press', {
-    press: { action: 'collapse', id, isCollapsed },
-    thread: tabState.serverView?.thread,
-    demo: tabState.isDemo,
-    ...holdsOf(tabState.ui, Date.now()),
-  })
+  return callTool<PressReply>(
+    'inbox_press',
+    {
+      press: { action: 'collapse', id, isCollapsed },
+      thread: tabState.serverView?.thread,
+      demo: tabState.isDemo,
+      ...holdsOf(tabState.ui, Date.now()),
+    },
+    PRESS_TIMEOUT_MS,
+  )
     .then(r => {
       if (tabState.isDisposed || generation !== tabState.viewGeneration || !r.view) return
       if (thread !== null && r.view.thread !== thread) return
@@ -347,6 +370,7 @@ function resetForConversation() {
   copies.clear()
   localOuts.clear()
   shownAnswers.clear()
+  foldSaves.clear()
   clearDelivered()
   tabState.lastLists = null
   tabState.lastFolds = null
@@ -398,13 +422,20 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
   drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
 }
 
+/** What a read holds. A page's first read opens the inbox, so it asks for the rows a look that shows its tab keeps. */
+function readHolds() {
+  const holds = holdsOf(tabState.ui, Date.now())
+
+  return isFreshOpen ? { ...holds, shownSince: Date.now() } : holds
+}
+
 export async function read() {
   const generation = tabState.viewGeneration
   const seq = ++tabState.requested
   try {
     const next = await callTool<View>(
       'inbox_view',
-      { demo: tabState.isDemo, tab: tabState.ui.tab, ...holdsOf(tabState.ui, Date.now()), shownRows: takeShownRows() },
+      { demo: tabState.isDemo, tab: tabState.ui.tab, ...readHolds(), shownRows: takeShownRows() },
       READ_TIMEOUT_MS,
     )
     if (tabState.isDisposed || generation !== tabState.viewGeneration) return
@@ -482,6 +513,7 @@ export function resetView() {
   copies.clear()
   localOuts.clear()
   shownAnswers.clear()
+  foldSaves.clear()
   clearDelivered()
   tabState.lastLists = null
   tabState.lastFolds = null
