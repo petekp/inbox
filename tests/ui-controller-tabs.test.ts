@@ -1,10 +1,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { pressOn } from '../core/runtime/session-presses'
 import { demoSession } from '../core/view/demo'
 import { prMarkId, prRowWaits } from '../core/view/pr-rows'
 import type { SessionView } from '../core/view/session-view'
-import { FOLD_QUIET_MS, SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { reduceUi } from '../core/view/ui-controller'
 import { openRowOf, selectedOf } from '../core/view/ui-controller-selection'
 import { freshUi } from '../core/view/ui-controller-types'
@@ -177,6 +178,22 @@ for (const [when, [away, back]] of Object.entries(outOfSight)) {
     expect([isWaiting(returned, one, 'i1', T0 + 210), Object.keys(returned.ui.closedSeen)]).toEqual([false, []])
     const both = closedByAgent(one, 'i2', T0 + 300)
     expect(isWaiting(read(returned.ui, both, T0 + 310), both, 'i2', T0 + 310)).toBe(true)
+  })
+}
+
+for (const [when, [away, back]] of Object.entries(outOfSight)) {
+  test(`an answer pressed in another client while ${when} starts its title tint once, on the return`, () => {
+    const s = sessionWith({ items: [{ ...question('i1'), options: ['Yes', 'No'] }] })
+    const placing = { settleWindowMs: SETTLED_MS, holds: { ...NO_HOLDS, shownSince: T0 } }
+    const compare = { comparePage: '', compareInBackground: false }
+    const pressed = pressOn(s, { id: 'i1', action: 'answer', option: 'Yes' }, T0 + 100, placing, compare)
+    if ('stale' in pressed) throw new Error('the answer did not apply')
+    const answered = { ...s, ledger: pressed.ledger, lastActions: pressed.lasts }
+    const during = read(send(openOn(s).ui, s, away, T0 + 10).ui, answered, T0 + 200)
+    const returned = send(during.ui, answered, back, T0 + 600)
+    const reread = read(returned.ui, answered, T0 + 2_000)
+    const tints = [during, returned, reread].map(run => Object.values(run.ui.closedSeen))
+    expect(tints).toEqual([[], [T0 + 600], [T0 + 600]])
   })
 }
 

@@ -41,6 +41,7 @@ import {
   recordTabs,
   shownTab,
   visible,
+  withSeenClosed,
 } from './ui-controller-tabs'
 import {
   chain,
@@ -194,11 +195,15 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'read':
       return read(ui, view, e.host, now)
     case 'visible':
-      return withCommands(visible(ui, e.isVisible, now))
+      return withCommands(withSeenClosed(visible(ui, e.isVisible, now), view, now))
     case 'show-tab':
-      return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
+      return withCommands(withSeenClosed(shownTab(ui, e.tab, now), view, now), {
+        kind: 'tab-shown',
+        tab: e.tab,
+        startsOver: false,
+      })
     case 'show-help':
-      return withCommands(helpShown(ui, e.isShown, now))
+      return withCommands(withSeenClosed(helpShown(ui, e.isShown, now), view, now))
     case 'show-row':
       return showRow(ui, view, e.tab, e.id, e.by, now)
     case 'select':
