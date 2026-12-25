@@ -4,23 +4,33 @@ import { NEXT_FRAME_MS } from './block-glide'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { Glide } from './block-glide'
 import type { Block, StatusLine } from './blocks'
+import type { CardBlock } from './card-block'
 
-/** The parts of a Status line, or of a label heading, that fade on their own as they change. */
+/** The parts of a Status line, of a label heading, or of a card's header, that fade on their own as they change. */
 export type StatusPart = 'mark' | 'name' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
-/** A block whose parts fade on their own as they change: a Status line, or a label heading, as the goal's with its buttons. */
-type Parted = StatusLine | LabelHeading
+/**
+ * A block whose parts fade on their own as they change: a Status line, a label heading, as the goal's with its buttons,
+ * or a card's header.
+ */
+type Parted = StatusLine | LabelHeading | CardBlock
 
-const isParted = (b: Block): b is Parted => b.kind === 'status' || (b.kind === 'heading' && b.isLabel)
+const isParted = (b: Block): b is Parted =>
+  b.kind === 'status' || b.kind === 'card' || (b.kind === 'heading' && b.isLabel)
 
 const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
-  mark: s => (s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
-  name: s => (s.kind === 'heading' ? s.text : `${s.name} ${s.nameTone ?? ''}`),
-  under: s => (s.kind === 'heading' ? '' : s.under.map(l => l.text).join('\n')),
-  was: s => (s.kind === 'heading' ? '' : (s.was ?? '')),
-  buttons: s => s.buttons.map(b => b.label).join('\n'),
+  mark: s => (s.kind !== 'card' && s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
+  name: s => (s.kind === 'heading' ? s.text : s.kind === 'card' ? s.name : `${s.name} ${s.nameTone ?? ''}`),
+  under: s =>
+    s.kind === 'heading'
+      ? ''
+      : s.kind === 'card'
+        ? `${s.origin ?? ''}\n${s.sentence ?? ''}`
+        : s.under.map(l => l.text).join('\n'),
+  was: s => (s.kind === 'status' ? (s.was ?? '') : ''),
+  buttons: s => (s.kind === 'card' ? '' : s.buttons.map(b => b.label).join('\n')),
 }
 const STATUS_PARTS = Object.keys(PART_KEYS) as StatusPart[]
 
@@ -189,6 +199,15 @@ export const waitsForBoxRest = (
 /** `b` with the parts of `from` that fade out in place of its own. */
 function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
   const held = (part: StatusPart) => parts.includes(part)
+  if (b.kind === 'card' || from.kind === 'card') {
+    if (b.kind !== 'card' || from.kind !== 'card') return from
+    return {
+      ...b,
+      name: held('name') ? from.name : b.name,
+      origin: held('under') ? from.origin : b.origin,
+      sentence: held('under') ? from.sentence : b.sentence,
+    }
+  }
   if (b.kind === 'heading' || from.kind === 'heading') {
     if (b.kind !== 'heading' || from.kind !== 'heading') return from
     return {

@@ -46,8 +46,11 @@ machine. Run a Codex CLI session with `codex --no-daemon`.
   session under it.
 
 The pane shows one page at a time: **All sessions**, then a session, then a
-session it runs. Press a session's name to open its inbox in the pane. Press
-‹ at the top, or backspace, to go back. Your terminal stays where it is. A
+session it runs. On All sessions each coordinator is a card with up to three
+things that wait on you, its own and those of the sessions it runs. Press the
+card's header, or the line that says how many more there are, to open the
+coordinator's inbox. Press another session's name to open its inbox in the
+pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. A
 page from another terminal says so, with **Go to it**.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and

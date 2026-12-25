@@ -2,7 +2,6 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import {
-  HERE,
   LEAD,
   WORKER,
   type Panel,
@@ -14,14 +13,16 @@ import {
   scopedRow,
   startedAfresh,
   toAll,
+  writeAsks,
 } from './agents'
 import { allOf, type Painted } from './gpui-stand-in'
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
+import { STROKE } from './stroke-fades'
 
 beforeEach(startedAfresh)
 
 const FAR = 100_000
-const ROW = scopedRow(WORKER, 'd13')
+const ROW = scopedRow(WORKER, 'd12')
 
 const listOn = (panel: Panel) => {
   const list = found(panel.paint(), 'inbox-list')
@@ -52,7 +53,7 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   const field = panel.panel.input?.state
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const other = scopedRow(HERE, 'd15')
+  const other = scopedRow(LEAD, 'd11')
   expect(isDrawn(panel, other)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()
@@ -74,7 +75,7 @@ test('rows left out keep the heights they settle at, whichever part of the list 
     const list = allOf(panel.paint())
     const boxes = list.filter(n => n.id?.startsWith('box '))
     const spaces = list.filter(n => n.id?.startsWith('left out '))
-    const isDrawn = (n: Painted) => n.style.h !== undefined
+    const isDrawn = (n: Painted) => n.style.h !== undefined && n.style.isAbsolute !== true
     const heights = [...boxes.flatMap(n => n.kids), ...spaces].filter(isDrawn).map(n => Number(n.style.h))
     return { spaces: spaces.length, height: heights.reduce((sum, h) => sum + h, 0) }
   }
@@ -92,7 +93,9 @@ test('rows left out keep the heights they settle at, whichever part of the list 
 
 test('a row scrolled out of view and back draws at once as it did before it left', async () => {
   const panel = await onAll()
-  const top = scopedRow(HERE, 'd15')
+  const row = scopedRow(LEAD, 'd12')
+  listOn(panel).scroll.viewport = 600
+  panel.panel.scroll?.read()
   const measured = () => {
     for (let draws = 0; draws < 10; draws += 1) measure(panel)
     later(60_000)
@@ -104,12 +107,12 @@ test('a row scrolled out of view and back draws at once as it did before it left
   }
   const isHiddenCopy = ({ style }: Painted) => style.isAbsolute === true && style.opacity === 0
   const shapeOf = (n: Painted): unknown => [n.text, n.style, n.kids.filter(k => !isHiddenCopy(k)).map(shapeOf)]
-  const rowShape = () => shapeOf(found(panel.paint(), top))
+  const rowShape = () => shapeOf(found(panel.paint(), row))
   measured()
   const before = rowShape()
   scrollTo(FAR / 2)
   for (let draws = 0; draws < 3; draws += 1) measure(panel)
-  expect(isDrawn(panel, top)).toBe(false)
+  expect(isDrawn(panel, row)).toBe(false)
   scrollTo(0)
   expect(rowShape()).toEqual(before)
 })
@@ -142,13 +145,15 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
     windowPointer({ pressed_button: button }, panel.cx)
     return panel.cx.notifies - before
   }
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
   expect(drawsAfter('left', 100)).toBe(1)
   expect(drawsAfter('left', 110)).toBe(0)
   expect(drawsAfter(null, 1_500)).toBe(0)
   expect(drawsAfter('left', 1_500)).toBe(1)
 })
 
-test('rows that open out of sight glide in empty boxes, and show their words in the same boxes, at once and whole, in view', async () => {
+test('rows that open out of sight glide in boxes with only their connectors, and show their words in the same boxes, at once and whole, in view', async () => {
   const panel = await onAll()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
@@ -166,25 +171,36 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
           const [space, content] = n.kids
           const isHidden = nodes.some(k => k.transitions.has('opacity') && k.style.opacity === 0)
           const ids = [space?.id, content?.id]
-          return [n.id, { ids, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
+          const strokes = nodes.flatMap(k => (k.id && STROKE.test(k.id) ? [k.id] : []))
+          return [n.id, { ids, strokes, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
         }),
     )
+  await writeAsks(panel, WORKER, false)
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
   scrollTo(40)
-  panel.press('w')
+  await writeAsks(panel, WORKER, true)
   panel.paint()
   later(20)
   const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)
   expect(empty.length).toBeGreaterThan(0)
+  expect(empty.some(([, box]) => box.strokes.length > 0)).toBe(true)
   Object.assign(listOn(panel).scroll, { viewport: FAR })
   panel.panel.scroll?.read()
   const list = allOf(panel.paint())
   const inView = boxesIn(list)
-  const lineBoxes = list.filter(n => n.id?.startsWith('fit status') && allOf(n).some(k => k.text))
+  const lineBoxes = list.filter(n => n.id?.startsWith('fit card') && allOf(n).some(k => k.text))
   expect(lineBoxes.length).toBeGreaterThan(0)
   expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
   for (const [id, box] of empty) {
     expect(box.height).toBeGreaterThan(0)
-    expect(inView.get(id)).toEqual({ ids: box.ids, height: undefined, hasWords: true, isHidden: false })
+    expect(inView.get(id)).toEqual({
+      ids: box.ids,
+      strokes: box.strokes,
+      height: undefined,
+      hasWords: true,
+      isHidden: false,
+    })
   }
 })
 

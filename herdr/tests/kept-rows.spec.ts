@@ -26,7 +26,7 @@ import { opts } from './queue-fixtures'
 const LEAD = 'herdr:local:lead'
 const WORKER = 'herdr:local:worker'
 const HALTED = 'herdr:local:halted'
-const ROW = `scoped:${WORKER}/d13`
+const ROW = `scoped:${WORKER}/d12`
 
 function frozen<T>(value: T, seen = new Set<unknown>()): T {
   if (typeof value !== 'object' || value === null || seen.has(value)) return value
@@ -107,6 +107,7 @@ async function world(isGroup: boolean) {
           [HOME_LABEL]: '/app',
           'inbox.title': id,
           ...(id !== 'lead' && { 'fleet.parent': 't-lead' }),
+          ...(id === 'worker' && { 'fleet.role': 'coordinator' }),
         },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
@@ -179,7 +180,9 @@ async function world(isGroup: boolean) {
 type World = Awaited<ReturnType<typeof world>>
 
 const CHANGES: [string, (w: World) => unknown][] = [
-  ['every section opens', w => w.list.toggleAllFolds(w.cx)],
+  ['every fold opens', w => w.list.toggleAllFolds(w.cx, true)],
+  ['every fold closes', w => w.list.toggleAllFolds(w.cx, false)],
+  ['every fold opens again', w => w.list.toggleAllFolds(w.cx, true)],
   ['a row is selected', w => w.list.selectRow(ROW, w.cx)],
   ['the selected row collapses', w => w.list.toggleCollapse(ROW, w.cx)],
   ['a reply field opens', async w => w.press(w.buttonOn(ROW, 'Reply'))],
@@ -255,6 +258,9 @@ test('a session record changed in place redraws its rows', async () => {
   w.draw()
   const entry = w.controller.provider.entryOf(HALTED)
   if (!entry) throw new Error('expected the stopped session')
+  const stop = w.draw().drawn.rowIds.find(id => id.includes(HALTED))
+  if (!stop) throw new Error('expected the row of the stopped session')
+  w.list.selectRow(stop, w.cx)
   const before = w.draw()
   w.terminal('halted', t => ({ ...t, address: 't-moved' }))
   expect(w.controller.provider.entryOf(HALTED)).toBe(entry)
@@ -275,6 +281,8 @@ const INPUT_CHANGES: Changes<Compared> = {
   typing: () => ROW,
   collapsedRows: rows => new Set([...rows, ROW]),
   expandedFolds: folds => new Set([...folds, 'closed']),
+  shownOrder: order => [...order].reverse(),
+  isOpening: isOpening => !isOpening,
   pressErrors: errors => new Map([...errors, [ROW, 'This item is no longer open.']]),
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
@@ -285,6 +293,7 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
   summaries: summaries => summaries.slice(1),
   degraded: degraded => [...degraded, ...degraded, { machine: 'm', reason: 'unreachable' }] as typeof degraded,
   unread: unread => [...unread, ...unread, WORKER] as typeof unread,
+  terminals: terminals => terminals.map(t => ({ ...t, isBlocked: true })),
 }
 
 const SESSION_CHANGES: Changes<Omit<RowSession, 'queue'>> = {
@@ -310,6 +319,7 @@ const eachChanged = <T extends object>(value: T, changes: Partial<Changes<T>>): 
 
 test('a change to any one input builds the rows again', async () => {
   const w = await world(false)
+  w.draw()
   const inputs = ROW_INPUTS.keep(w.inputs())
   const worker = inputs.sessions.get(WORKER)
   if (!worker) throw new Error('expected the worker')
@@ -381,6 +391,8 @@ test('rows that took the time itself are built again', () => {
 
 test('Resume all draws each step as a fresh build would, and keeps its rows once its result has gone', async () => {
   const w = await world(false)
+  w.publish('worker', stopped())
+  await w.read()
   const blocks = w.draw().blocks
   const heading = blocks.find(b => b.kind === 'heading' && b.buttons.some(button => button.id === RESUME_ALL_ID))
   const button = heading?.kind === 'heading' ? heading.buttons.find(b => b.id === RESUME_ALL_ID) : undefined

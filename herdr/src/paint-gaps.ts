@@ -1,4 +1,4 @@
-import { ROW_PAD_PT } from '../../core/view/layout'
+import { CARD_BORDER_PT, CARD_GAP_PT, CARD_PAD_TOP_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Block, RowBlock } from './blocks'
 import {
   BANNER_GAP,
@@ -12,6 +12,7 @@ import {
   LIST_MARGIN,
   SECTION_GAP,
 } from './paint-theme'
+import { isCardStart } from './paint-frame'
 
 /** A group's Closed fold, which ends its list. */
 const isClosedFold = (b: Block): boolean => b.kind === 'fold' && 'closedFold' in b.change
@@ -26,15 +27,22 @@ const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milest
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A Closed fold pads
  * `LIST_MARGIN`, so its label sits that far under the last row's box while the two boxes meet. A dismissed PR pads
  * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone pads nothing.
- * A session's label pads `LINK_PAD`, the edge its fill keeps around its text.
+ * A session's label pads `LINK_PAD`, the edge its fill keeps around its text. A header on All pads the same above and
+ * below, inside the line of its card's frame.
  */
 export function padOf(b: Block): number {
   if (isClosedFold(b)) return LIST_MARGIN
   if (isSettledPr(b) || isMilestone(b)) return 0
   if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
+  if (b.kind === 'card') return CARD_PAD_TOP_PT - CARD_BORDER_PT
 
-  return b.kind === 'row' || b.kind === 'fold' || b.kind === 'more' ? ROW_PAD_PT : 0
+  return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }
+
+const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'more', 'cardMore'])
+
+/** From a block's top to its first line's, where its connectors meet its mark. */
+export const firstLineAt = (b: Block): number => padOf(b) + (isCardStart(b) ? CARD_BORDER_PT : 0)
 
 /** From a group's title, or the last line of its list, to the text of the next block: a row's padding past its box. */
 const LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT
@@ -85,9 +93,11 @@ function gapBetween(prev: Block, b: Block): number {
 /** The space above `b`, after `prev`: `section`, the space a gap block opened, or else the space between the two. */
 function aboveOf(prev: Block | null, b: Block, section: number | null): number {
   if (prev === null) return 0
+  if (b.card !== undefined && prev.card?.id === b.card.id) return b.kind === 'card' ? LIST_GAP : 0
+  if (b.card !== undefined && prev.card !== undefined) return CARD_GAP_PT
   const gap = section ?? gapBetween(prev, b)
 
-  return Math.max(0, gap - padOf(prev) - padOf(b))
+  return Math.max(0, gap - padOf(prev) - (b.card?.isFramed ? 0 : firstLineAt(b)))
 }
 
 /** A drawn block and the space above it. */

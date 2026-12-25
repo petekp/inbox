@@ -102,6 +102,16 @@ async function eachPage(panel: Panel): Promise<[string, number][]> {
   return counts
 }
 
+function mostOfEachKind(counts: [string, number][]): Map<string, number> {
+  const most = new Map<string, number>()
+  for (const [row, count] of counts) {
+    const kind = row.replace(/s-\d+/, 'any session')
+    most.set(kind, Math.max(most.get(kind) ?? 0, count))
+  }
+
+  return most
+}
+
 for (const [texts, isLongest] of [
   ['ordinary texts', false],
   ['texts as long as they may be', true],
@@ -112,8 +122,8 @@ for (const [texts, isLongest] of [
   })
 
 test('a row costs the same steps under twice as many sessions', async () => {
-  const few = new Map(await eachPage(await openedOver(12)))
-  const many = new Map(await eachPage(await openedOver(24)))
-  const grown = [...many].filter(([row, count]) => count > (few.get(row) ?? count) + 20)
+  const few = mostOfEachKind(await eachPage(await openedOver(12)))
+  const many = mostOfEachKind(await eachPage(await openedOver(24)))
+  const grown = [...many].filter(([kind, count]) => count > (few.get(kind) ?? 0) + 20)
   expect(grown).toEqual([])
 })

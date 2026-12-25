@@ -14,7 +14,7 @@ import type { Tracked, Tracks } from './tracks'
 export type ListItem = { block: Block; above: number; height: number | undefined; isSettled: boolean }
 
 /**
- * What the list draws in order: the block at `index`; its boxes alone, whose content is `height` tall if it never
+ * What the list draws in order: the block at `index`; its boxes with only its connectors, whose content is `height` tall if it never
  * measured; or a space as tall as the blocks left out there, with their ids.
  */
 export type ListPart =
@@ -61,7 +61,7 @@ const MEASURED_PER_DRAW = 12
  * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any
  * place they pass through is. A block that enters or leaves shows its content only while its box is nearly open
  * (`enterDelayMs`), so the ones that started with it count as open. One that shows nothing near the view draws its
- * boxes alone, so the blocks under it still glide. Any other block that moves is drawn whole.
+ * boxes and connectors alone, so the blocks under it still glide. Any other block that moves is drawn whole.
  *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height is an estimate
  * until the block has settled, and the block is drawn until then. After that it holds while the block reads the same at

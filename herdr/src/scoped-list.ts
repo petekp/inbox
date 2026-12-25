@@ -1,5 +1,6 @@
 import type { RowPress } from '../../core/domain/presses'
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
+import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -36,6 +37,10 @@ export type ListHost = {
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
+  /** The order All shows. */
+  private shownOrder: ShownOrder = []
+  /** Whether the person comes to the list with its next draw. */
+  isOpening = true
   readonly collapsedRows = new Set<string>()
   typing: string | null = null
   typingHint: string | null = null
@@ -388,19 +393,20 @@ export class ScopedList {
     }
   }
 
-  /** What the rows of `scope` are built from now. */
-  inputsFor(sessions: Sessions, scope: Scope): RowInputs {
+  /** What the rows of `scope` are built from now. An open reply keeps the order, whatever `isSortedAfresh` says. */
+  inputsFor(sessions: Sessions, scope: Scope, isSortedAfresh = false): RowInputs {
     const { provider } = this.host
-    const { summaries, degraded, unread, tree, followedKey } = sessions
+    const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
     const entries = new Map<SessionKey, RowSession>()
     for (const { sessionKey } of summaries) {
       const entry = provider.entryOf(sessionKey)
       if (entry) entries.set(sessionKey, entry)
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this
+    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder } = this
+    const { pressErrors, localResults, drafts } = this
     return {
       scope,
-      listed: { summaries, degraded, unread },
+      listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
       followedKey,
@@ -408,6 +414,8 @@ export class ScopedList {
       typing,
       collapsedRows,
       expandedFolds,
+      shownOrder,
+      isOpening: this.isOpening || (isSortedAfresh && typing === null),
       pressErrors,
       localResults,
       drafts,
@@ -417,12 +425,12 @@ export class ScopedList {
   }
 
   /**
-   * Works out the list's rows, with `isAfterCut` from the sessions the last try had. Presses act on them once `drew` says
-   * they are in place.
+   * Works out the list's rows, with `isAfterCut` from the sessions the last try had, and with `isSortedAfresh` in the
+   * order they have as the person comes to the list. Presses act on them once `drew` says they are in place.
    */
-  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean): RowsDraw {
+  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean, isSortedAfresh = false): RowsDraw {
     this.dropStrayDrafts()
-    const inputs = this.inputsFor(sessions, scope)
+    const inputs = this.inputsFor(sessions, scope, isSortedAfresh)
     const last = this.lastRows?.read?.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
@@ -438,6 +446,8 @@ export class ScopedList {
     if (this.selectedKey === selectedKey) this.selectedKey = drawn.selectedKey
     if (this.typing === typing) this.typing = drawn.typing
     if (this.typing === null) this.typingHint = null
+    this.shownOrder = drawn.shownOrder
+    if (rows === this.lastRows) this.isOpening = false
     this.resumeAll.drew(drawn.resume)
   }
 }

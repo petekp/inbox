@@ -201,15 +201,6 @@ test('a press on the bar or a name acts only while the page it was drawn on is o
   expect(titleOf(panel)).toBe(LEAD.address)
 })
 
-test('a session’s row on All takes the press over its description as well as its name', async () => {
-  const panel = await openedOn(LEAD)
-  toAll(panel)
-  const row = nameOn(panel.paint(), WORKER)
-  expect(allOf(row).flatMap(n => n.text ?? [])).toEqual(
-    expect.arrayContaining([WORKER.address, 'Pinch ships in the beta']),
-  )
-})
-
 test("an ended agent's page stays until another terminal has focus or a session starts in its terminal", async () => {
   const panel = await openedOn(WORKER)
   const others = [LEAD, SAME_ID].map(a => terminalOf(a))

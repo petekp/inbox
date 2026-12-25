@@ -6,6 +6,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { PageBanner } from './draw-scoped-tree'
 import { ROW_COPY } from '../../core/view/rows'
+import type { SessionsPage } from '../../core/view/scoped-cards'
 import { scopedAskId, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -49,8 +50,60 @@ export type ScopedDrawResult = {
   actions: Map<string, ScopedActionTarget>
   replyTargets: Map<string, ScopedReplyTarget>
   selectedKey: string | null
+  /** The cards of All. */
+  page?: SessionsPage
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
+}
+
+/** Adds what a reply typed on `row` is sent with, for a question or a task. */
+export function addReplyTarget(
+  targets: Map<string, ScopedReplyTarget>,
+  row: ScopedAskRow,
+  entry: RowSession | undefined,
+): void {
+  if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
+  const blockId = scopedAskId(row)
+  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
+  const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
+  targets.set(blockId, {
+    blockId,
+    sessionKey: row.sessionKey,
+    rowId: row.ask.id,
+    preconditions,
+    label: ROW_COPY.send,
+  })
+}
+
+/**
+ * The heading of an ask group. That of the stopped turns has Resume all, and says what it would send now and whether the
+ * result of its last press shows.
+ */
+export function askGroupHeading(
+  group: ReturnType<typeof groupScopedAsks>[number],
+  draw: ResumeAllDraw | undefined,
+  clock: RowClock,
+): { block: Extract<Block, { kind: 'heading' }>; resumeAll: ScopedDrawResult['resumeAll'] } {
+  const heading = group.id === API_ERROR_STOPS.id && draw ? resumeHeadingOf(group.rows, draw, clock) : null
+  const resume = heading?.button
+  const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null
+
+  return {
+    block: {
+      kind: 'heading',
+      id: `scoped-group-${group.id}`,
+      text: group.title,
+      count: group.rows.length > 0 ? group.rows.length : null,
+      mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
+      buttons: resume
+        ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]
+        : [],
+      ...(heading?.result ? { result: heading.result } : {}),
+      isLabel: !group.urgent,
+      isNameCut: true,
+    },
+    resumeAll: heading ? { offered, isResultShown: heading.isResultShown } : undefined,
+  }
 }
 
 /**
@@ -85,20 +138,7 @@ export function drawScopedScreen(o: {
   const opensOf = (key: SessionKey) => (isRootOf(view.scope, key) ? {} : { opens: key })
   const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
   const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
-  const registerAskReply = (row: ScopedAskRow) => {
-    if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
-    const blockId = scopedAskId(row)
-    const entry = lookup(row.sessionKey)
-    const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
-    const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
-    replyTargets.set(blockId, {
-      blockId,
-      sessionKey: row.sessionKey,
-      rowId: row.ask.id,
-      preconditions,
-      label: ROW_COPY.send,
-    })
-  }
+  const registerAskReply = (row: ScopedAskRow) => addReplyTarget(replyTargets, row, lookup(row.sessionKey))
   const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs }
   const tabs: TabCell[] = shownTabs().map(t => ({
     id: t.id,
@@ -133,27 +173,9 @@ export function drawScopedScreen(o: {
     const blocks: Block[] = []
     let resumeAll: ScopedDrawResult['resumeAll']
     for (const group of groups) {
-      const heading =
-        group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(group.rows, o.resumeAll, clock) : null
-      const resume = heading?.button
-      if (heading) {
-        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null
-        resumeAll = { offered, isResultShown: heading.isResultShown }
-      }
-      blocks.push({
-        kind: 'heading',
-        id: `scoped-group-${group.id}`,
-        text: group.title,
-        count: group.rows.length > 0 ? group.rows.length : null,
-        mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
-        buttons: resume
-          ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]
-          : [],
-        ...(group.sessionKey ? opensOf(group.sessionKey) : {}),
-        ...(heading?.result ? { result: heading.result } : {}),
-        isLabel: !group.urgent,
-        isNameCut: true,
-      })
+      const heading = askGroupHeading(group, o.resumeAll, clock)
+      resumeAll ??= heading.resumeAll
+      blocks.push({ ...heading.block, ...(group.sessionKey ? opensOf(group.sessionKey) : {}) })
       for (const row of group.rows) {
         registerAskReply(row)
         const source = scopedRowSource(row, group)

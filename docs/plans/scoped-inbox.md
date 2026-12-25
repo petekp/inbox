@@ -10,7 +10,7 @@ Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex a
 
 ## What appears in each scope
 
-- Exact keeps asks inline on Status. Herdr's Group and All put the asks above the active sessions. Neither marks a child's Status as seen.
+- Exact keeps asks inline on Status. Herdr's Group puts the asks above the active sessions. Its All lists each coordinator as a card that holds the asks of the sessions it runs, down to the next coordinator. Neither marks a child's Status as seen.
 - Stops, permission prompts and dialogs come first. The supervisor's own asks follow. Each child group puts questions before tasks, with recent asks first within each urgency tier.
 - Findings use the same groups, with issues before opportunities.
 - **`PRs`** deduplicates PRs and merge requests by repository and number, nominating the branch-owner session (or most recently updated tracker) as the primary action owner and listing sibling sessions under "Also mentioned in".

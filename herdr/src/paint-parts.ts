@@ -14,7 +14,6 @@ import {
   BUTTON_PAD_X,
   BUTTON_PAD_Y,
   CONTROL_GAP,
-  EDGE,
   INSIDE_GAP,
   LINE_HEIGHT,
   MARK_W,
@@ -191,7 +190,10 @@ const SPENT_OPACITY = 0.5
  * The buttons wrap by line, and a button wider than its line wraps its label. The follow-ups, which come last, share
  * one group, so they wrap to the next line together. `isInert` may name the buttons that take no press, and `shown`
  * wraps a button as its line draws it. `width` is the width of the box the line fills, which says whether a
- * recommended answer's whole label fits on one line. A button that takes presses keeps them from an open row around it
+ * recommended answer's whole label fits on one line. `endGap` is the space under the buttons when they end a row on All:
+ * under a pill all of it, and under a last line of quiet buttons less, since their boxes hold space under their labels.
+ * There the space between two lines belongs to the guards of the pills above it, and a line of quiet buttons has none.
+ * A button that takes presses keeps them from an open row around it
  * (`paint-guard.ts`).
  */
 export const buttonsEl = (
@@ -203,6 +205,7 @@ export const buttonsEl = (
   above: number = CONTROL_GAP,
   shown: (b: Button, el: Element) => Element = (_, el) => el,
   width?: number,
+  endGap?: number,
 ): Element => {
   const inertOf = (b: Button) => (typeof isInert === 'boolean' ? isInert : isInert(b))
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0
@@ -213,15 +216,25 @@ export const buttonsEl = (
 
   const otherEl = (b: Button) => {
     const el = buttonEl(b, p, inertOf(b), true, undefined, room)
+    const canWrap = b.runsOutAt === undefined
+    if (endGap === undefined) return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap))
+    const roomUnder = b.emphasis === 'quiet' ? 0 : CONTROL_GAP
 
-    return shown(b, buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined))
+    return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap, 0).pb(roomUnder))
   }
   const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
 
   return h_flex()
     .flex_wrap()
-    .items_center()
-    .gap(CONTROL_GAP)
+    .when(endGap === undefined, e => e.items_center().gap(CONTROL_GAP))
+    .when(endGap !== undefined, e =>
+      e
+        .items_start()
+        .gap_x(CONTROL_GAP)
+        .mb((endGap ?? 0) - CONTROL_GAP)
+        .relative()
+        .children(edgeGuardEls(others, p, others.every(inertOf), { left: indent - outdent, top: above })),
+    )
     .pt(above)
     .pl(indent - outdent)
     .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
@@ -264,14 +277,14 @@ export const lineEl = (text: string, color: Theme[keyof Theme], indent: number =
 
 /**
  * `el`, with id `id`, set `depth` nesting steps and `inset` more in from where it starts, with its right edge kept
- * inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
+ * `p.edge` inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
  * keep their names slide with it. Its words wrap where `p.insets` says while it slides.
  */
 export function nestedEl(
   el: Element,
   id: string,
   depth: number,
-  p: Pick<Paint, 'insets' | 'now' | 'step' | 'idScope'>,
+  p: Pick<Paint, 'insets' | 'now' | 'step' | 'edge' | 'idScope'>,
   inset = 0,
 ): Element {
   const at = depth * p.step + inset
@@ -281,7 +294,7 @@ export function nestedEl(
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
-    .pr(EDGE + p.insets.wrapOf(id, at, p.now))
+    .pr(p.edge + p.insets.wrapOf(id, at, p.now))
 }
 
 /**

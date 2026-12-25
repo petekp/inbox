@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
 import { shownTabs } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
-import { isSelectableRow, type Block, type Button, type RowBlock } from './blocks'
+import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
 import type { LookTab } from './draw'
 
 /** A tab as the keys see it. */
@@ -41,14 +41,14 @@ function stepTab(tabs: KeyTab[], by: 1 | -1): LookTab | null {
 const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
 
 /**
- * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, enter opens the selected
- * row's session, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
+ * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, enter opens the session of
+ * the selected row or header, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
  * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
  * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
  * the screen shows something else than `blocks` holds for it, or lacks a move the person made. One for the selected row
- * shows that row instead while `isOutOfView` says it is out of the list's window.
+ * or header shows it instead while `isOutOfView` says it is out of the list's window.
  */
 export function keyMove(
   key: string,
@@ -72,24 +72,27 @@ export function keyMove(
   if (numbered) return { is: 'tab', tab: numbered.id }
   const rowStep = rowStepOf(key)
   if (rowStep !== null) {
-    const ids = blocks.filter(isSelectableRow).map(r => r.id)
+    const ids = blocks.filter(isKeyStop).map(r => r.id)
     return ids.length > 0 ? event({ type: 'step', by: rowStep, ids }) : null
   }
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })
   if (key === UNDO_KEY) return isBehind() ? null : event({ type: 'undo-key' })
   const selected = blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)
-  const onSelected = (move: KeyMove): KeyMove => {
-    if (!selected || isBehind(selected.id)) return null
-    return isOutOfView(selected.id) ? { is: 'show-selected' } : move
+  const onShown = (stop: { id: string }, move: KeyMove): KeyMove => {
+    if (isBehind(stop.id)) return null
+    return isOutOfView(stop.id) ? { is: 'show-selected' } : move
   }
-  if (key === 'enter') return selected?.opens ? onSelected({ is: 'open', key: selected.opens }) : null
+  if (key === 'enter') {
+    const stop = blocks.find(b => isKeyStop(b) && b.isSelected)
+    return stop && 'opens' in stop && stop.opens ? onShown(stop, { is: 'open', key: stop.opens }) : null
+  }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
-    return onSelected(event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed }))
+    return onShown(selected, event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed }))
   const lineButtons = (b: Block): readonly Button[] =>
     b.kind === 'line' || b.kind === 'banner' ? b.buttons : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
   const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
   const pressed = pressedOf(selected?.buttons ?? [])
-  if (pressed) return onSelected({ is: 'press', button: pressed })
+  if (selected && pressed) return onShown(selected, { is: 'press', button: pressed })
   const line = blocks.find(b => pressedOf(lineButtons(b)))
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined
 

@@ -3,6 +3,7 @@ import { expect, setSystemTime } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { emptySession } from '../../core/view/session-files'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
@@ -77,6 +78,12 @@ export async function reread(panel: Panel) {
   await panel.settle()
 }
 
+export async function writeAsks(panel: Panel, a: Agent, hasAsks: boolean) {
+  const file = JSON.parse(fileOf(a, clock))
+  sessionFiles.set(pathOf(a), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+  await reread(panel)
+}
+
 export function found(root: Painted, id: string): Painted {
   const node = allOf(root).find(n => n.id === id)
   if (node === undefined) throw new Error(`${id} is not drawn`)
@@ -97,7 +104,14 @@ export function toAll(panel: Panel) {
 }
 
 export function nameOn(root: Painted, a: Agent): Painted {
-  const ids = [`open scoped-group-root:${keyOf(a)}`, `open scoped-group:${keyOf(a)}`, `open scoped-node ${keyOf(a)}`]
+  const key = keyOf(a)
+  const ids = [
+    `open scoped-group-root:${key}`,
+    `open scoped-group:${key}`,
+    `open scoped-node ${key}`,
+    `press card ${key}`,
+    `press scoped-node ${key}`,
+  ]
   const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
   return name

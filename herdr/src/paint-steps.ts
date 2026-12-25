@@ -205,8 +205,15 @@ export class PaneSteps {
       this.wakePane()
     }
     this.isInRow = true
+    this.acted()
     run(rowContext(cx, ask, (task, isAgain) => this.hand(task, isAgain)))
     this.isInRow = false
+  }
+
+  /** The person acted on the rows they see. A half-made page that sorts them afresh is dropped, so none moves under them. */
+  acted(): void {
+    const couldSort = this.work.sight.acted()
+    if (couldSort && this.half !== null) this.askAnew()
   }
 
   /** `cx` for what follows the list's scroll, which only the last part of a page reads, so a half-made page goes on. */

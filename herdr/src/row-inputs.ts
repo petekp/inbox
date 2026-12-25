@@ -1,4 +1,5 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
+import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
@@ -30,6 +31,10 @@ export type RowInputs = {
   typing: string | null
   collapsedRows: ReadonlySet<string>
   expandedFolds: ReadonlySet<string>
+  /** The order of All the last finished draw showed. */
+  shownOrder: ShownOrder
+  /** Whether this draw sorts the list afresh, as the person comes to it or sees it again. */
+  isOpening: boolean
   pressErrors: ReadonlyMap<string, string>
   localResults: ReadonlyMap<string, LocalResult>
   drafts: ReadonlyMap<string, string>
@@ -94,7 +99,7 @@ const SESSION: Rules<RowSession> = {
 
 const INPUTS: Rules<RowInputs> = {
   scope: byText,
-  listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items }),
+  listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
   sessions: mapOf(fieldsOf(SESSION)),
@@ -103,6 +108,8 @@ const INPUTS: Rules<RowInputs> = {
   typing: replaced,
   collapsedRows: setOf,
   expandedFolds: setOf,
+  shownOrder: items,
+  isOpening: replaced,
   pressErrors: mapOf<string>(replaced),
   localResults: mapOf<LocalResult>(replaced),
   drafts: mapOf<string>(replaced),

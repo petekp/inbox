@@ -30,8 +30,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The radii a Codex fill may have: the shared fill radius, and a bordered button's pill, half its 7-unit height. */
 const CODEX_RADII = new Set(['var(--fill-radius)', 'calc(3.5 * var(--unit))'])
-/** The radii a Herdr fill may have: the shared fill radius, and a bordered button's pill, half its height. */
-const HERDR_RADII = new Set(['FILL_RADIUS', 'BUTTON_H / 2', 'TIMED_H / 2', 'full'])
+/**
+ * The radii a Herdr fill may have: the shared fill radius, a bordered button's pill, half its height, and the radius
+ * `fillOf` in herdr/src/paint-frame.ts gives a row, whose fill in a card reaches the card's frame.
+ */
+const HERDR_RADII = new Set(['FILL_RADIUS', 'fill.radius', 'BUTTON_H / 2', 'TIMED_H / 2', 'full'])
 
 /**
  * Fills that keep another shape, or that the check cannot read, each `{ file, element, why }`. `element` is the Codex

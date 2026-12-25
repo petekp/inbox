@@ -7,28 +7,28 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
-  EDGE,
   END_SPACE,
-  FILL_INSET,
   SEP,
   LINK_PAD,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
+  supportingOf,
   nestedButtonsX,
   pressedFillOf,
 } from './paint-theme'
 import { scopedId } from './paint-theme'
-import type { Paint } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
 import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
+import { fillOf, isOnCards } from './paint-frame'
 import { ruleLine } from './paint-notes'
-import { foldChevronEl } from './paint-chevron'
+import { foldChevronEl, pageArrowEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
 import { helpLineEl } from './paint-help-line'
 import { sessionLinkEl } from './paint-session-link'
@@ -51,6 +51,9 @@ export const lastWordEl = (word: Element, after: Element[]): Element =>
 /** `el`, with its fill reaching past its text on each side, and its text where it would be with no fill. */
 const fillReachEl = <E extends Element>(el: E): E => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X)
 
+const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) =>
+  level === 'faint' ? faintOf(t) : level === 'supporting' ? supportingOf(t) : t.muted
+
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
 
@@ -61,7 +64,7 @@ const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
  * while the others fade out must fade from where it is. `areButtonsLeaving` says the buttons fade out, so they take no
  * press.
  */
-function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
+export function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
   const m = p.motion.get(id)
   const swap = m?.blockSwap ?? null
   const inAt = swap?.inWaitMs == null ? null : (p.boxes.at(contentBoxId(id, m)) ?? p.now) + swap.inWaitMs
@@ -96,12 +99,14 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
   if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
   const isNameCut = p.isNarrow && b.isNameCut === true
+  /** On All, the label of a quiet button ends on the ages' column, so the space beside it reaches past the line's end. */
+  const isEndQuiet = isOnCards(p) && b.buttons.at(-1)?.emphasis === 'quiet'
   const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
 
   return h_flex()
     .when(!isNameCut, e => e.flex_wrap())
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .gap(CONTROL_GAP)
     .items_center()
     .child(
@@ -112,7 +117,12 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
         .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
     .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
-    .child(partEl('buttons', buttons))
+    .child(
+      partEl(
+        'buttons',
+        buttons.when(isEndQuiet, e => e.mr(-2 * TEXT_PILL_PAD_X)),
+      ),
+    )
 }
 
 /** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut before its count. */
@@ -124,11 +134,12 @@ function sessionLabelEl(
   isInert: boolean,
 ): Element {
   const { t } = p
+  const fill = fillOf(b, p)
   const line = h_flex()
     .id(`open ${b.id}`)
     .flex_1()
     .min_w(0)
-    .px(EDGE - FILL_INSET)
+    .px(p.edge - fill.left)
     .py(LINK_PAD)
     .gap(CONTROL_GAP)
     .items_center()
@@ -141,12 +152,12 @@ function sessionLabelEl(
         .children(b.count === null ? [] : [div().flex_none().child(`${SEP}${b.count}`)]),
     )
     .child(ruleLine(t).min_w(0))
-    .child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' }))
+    .child(pageArrowEl(t.muted))
 
   return h_flex()
-    .mx(FILL_INSET)
+    .mx(fill.left)
     .items_center()
-    .child(sessionLinkEl(line, opens, p, isInert))
+    .child(sessionLinkEl(line, opens, p, isInert).rounded(fill.radius))
     .when(b.buttons.length > 0, e => e.child(buttons.ml(CONTROL_GAP)))
 }
 
@@ -183,7 +194,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const nameWordEl = (text: string) =>
     statusPartEl(text)
       .when(s.isBold, e => e.font_semibold())
-      .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
+      .when(s.nameLevel !== 'plain', e => e.text_color(nameColorOf(s.nameLevel, t)))
       .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
@@ -245,7 +256,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         ]
 
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
-    .pl(EDGE)
+    .pl(p.edge)
     .children(headEls)
     .when(s.buttons.length > 0, e =>
       e.child(

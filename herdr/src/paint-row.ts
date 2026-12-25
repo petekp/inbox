@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import { AGE_END_BEARING_PT, CARD_BORDER_PT, CARD_PAD_X_PT, ROW_PAD_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -8,8 +9,7 @@ import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, RowBlock } from './blocks'
 import {
-  EDGE,
-  FILL_INSET,
+  BOX_RADIUS,
   FILL_RADIUS,
   INSET,
   LINE_HEIGHT,
@@ -26,6 +26,7 @@ import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
+import { fillOf, isOnCards } from './paint-frame'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
@@ -60,7 +61,12 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
   const ageFit = ageFitOf(r, shown, p)
-  const isSourceUnder = (p.isNarrow && shown.source !== undefined) || ageFit === 'under'
+  const isSourceUnder = shown.isSourceUnder === true && shown.source !== undefined
+  const isAgeUnder = ageFit === 'under' || (p.isNarrow && shown.source !== undefined && !isSourceUnder)
+  const under = { source: isSourceUnder || isAgeUnder, age: isAgeUnder }
+  const beside = { source: !under.source, age: !under.age }
+  const hasLineUnder = under.source || under.age
+  const fill = fillOf(r, p)
   const isMeasuring = ageFit === 'measuring'
   const line = h_flex()
     .id(`title ${r.id}`)
@@ -69,16 +75,14 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p)))
-    .when(!isSourceUnder, e =>
-      e.children(sourceAgeEls(r, shown, swap, p, faint, false).map(a => unseenWhile(isMeasuring, a))),
-    )
-  const sourceLine = isSourceUnder
+    .children(sourceAgeEls(r, shown, swap, p, faint, false, beside).map(a => unseenWhile(isMeasuring, a)))
+  const sourceLine = hasLineUnder
     ? h_flex()
         .id(`source line ${r.id}`)
         .relative()
         .min_w(0)
         .pl(r.isAtEdge ? 0 : MARK_W)
-        .children(sourceAgeEls(r, shown, swap, p, faint, true))
+        .children(sourceAgeEls(r, shown, swap, p, faint, true, under))
         .when(hasTree, e => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`))))
     : null
   const { lines, over } = titleLineEls(
@@ -100,11 +104,12 @@ export function rowEl(r: RowBlock, p: Paint): Element {
 
   return v_flex()
     .id(`row ${r.id}`)
-    .mx(FILL_INSET)
-    .pl(EDGE - FILL_INSET + r.depth * rowStep(r, p))
-    .pr(EDGE - FILL_INSET)
+    .ml(fill.left)
+    .mr(fill.right)
+    .pl(p.edge - fill.left + r.depth * rowStep(r, p))
+    .pr(p.edge - fill.right)
     .py(padOf(r))
-    .rounded(FILL_RADIUS)
+    .rounded(fill.radius)
     .when(isPressable, e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
@@ -165,10 +170,11 @@ const unseenWhile = (isUnseen: boolean, el: Element): Element => (isUnseen ? el.
  * word inside itself, else `beside` it. Before the row's first measure, `measuring`, and the title's words and the age
  * draw hidden, so a broken word never shows. The mark and the tree's trunk still show. After that, a changed title
  * uses the widths last measured until its own arrive, so a row on screen never hides its words. Null when the rule does not apply: a row with a
- * source or no age, and a row whose title draws on one line, cut with an ellipsis, which breaks no word.
+ * source beside its title or no age, and a row whose title draws on one line, cut with an ellipsis, which breaks no word.
  */
 function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 'measuring' | null {
-  if (shown.source !== undefined || shown.age === null) return null
+  const hasSourceBeside = shown.source !== undefined && !shown.isSourceUnder
+  if (hasSourceBeside || shown.age === null) return null
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
   if (!isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine) return null
   const word = p.heights.widthOf(widestWordKey(r.id))
@@ -182,7 +188,7 @@ function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 
 /**
  * A row's source and age, faint, beside its title or on the line under it, where the title keeps its whole line: in a
  * narrow pane when the row has a source, and wherever the title's widest word would not fit beside the age
- * (`ageFitOf`). Beside the title, the source takes at most `SOURCE_SHARE` of the line. The source is cut in
+ * (`ageFitOf`). The source of a row that `isSourceUnder` is always under it. `parts` says which of the two this line has. Beside the title, the source takes at most `SOURCE_SHARE` of the line. The source is cut in
  * its middle. They fade with the row's form when its age or source changes (`isAgeSwapped`).
  */
 function sourceAgeEls(
@@ -192,43 +198,45 @@ function sourceAgeEls(
   p: Paint,
   faint: Color,
   isUnderTitle: boolean,
+  parts: { source: boolean; age: boolean },
 ): Element[] {
+  const hasSource = shown.source !== undefined && parts.source
   const swapped = (el: Element) => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
   const { opens } = shown
-  const source =
-    shown.source === undefined
-      ? []
-      : [
-          div()
-            .id(`source ${r.id}`)
-            .flex_shrink_1()
-            .min_w(0)
-            .when(!isUnderTitle, e => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET))
-            .truncate()
-            .text_ellipsis_middle()
-            .text_color(faint)
-            .when(opens !== undefined, e =>
-              ownPressEl(e, p)
-                .hover(s => s.text_color(p.t.foreground))
-                .active(s => s.text_color(p.t.foreground))
-                .on_click((e, cx) => {
-                  cx.stop_propagation()
-                  const isSecondClick = e.click_count > 1
-                  if (!isSecondClick && opens !== undefined) p.open(opens, cx)
-                }),
-            )
-            .child(shown.source),
-        ]
+  const source = !hasSource
+    ? []
+    : [
+        div()
+          .id(`source ${r.id}`)
+          .flex_shrink_1()
+          .min_w(0)
+          .when(!isUnderTitle, e => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET))
+          .truncate()
+          .text_ellipsis_middle()
+          .text_color(shown.isSourceUnder ? p.t.muted : faint)
+          .when(opens !== undefined, e =>
+            ownPressEl(e, p)
+              .hover(s => s.text_color(p.t.foreground))
+              .active(s => s.text_color(p.t.foreground))
+              .on_click((e, cx) => {
+                cx.stop_propagation()
+                const isSecondClick = e.click_count > 1
+                if (!isSecondClick && opens !== undefined) p.open(opens, cx)
+              }),
+          )
+          .child(shown.source ?? ''),
+      ]
   const age =
-    shown.age === null
+    shown.age === null || !parts.age
       ? []
       : [
           div()
             .id(`age ${r.id}`)
             .flex_none()
-            .when(shown.source === undefined && !isUnderTitle, a => a.ml(INSET))
+            .when(!hasSource && !isUnderTitle, a => a.ml(INSET))
+            .when(isOnCards(p), a => a.mr(-AGE_END_BEARING_PT))
             .text_color(faint)
-            .child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`),
+            .child(!hasSource ? shown.age : `${DOT}${shown.age}`),
         ]
 
   return [...source, ...age].map(swapped)
@@ -343,11 +351,32 @@ function panelEl(
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
   const controlsX = from.isAtEdge ? 0 : MARK_W
+  const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS
+  const endGap = isOnCards(p) && under.length === 0 ? CONTROLS_END_GAP : undefined
+  const actionsEndGap = from.field ? undefined : endGap
   const controls = [
     ...(actions.length > 0
-      ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'), undefined, contentWidth(r, p))]
+      ? [
+          buttonsEl(
+            actions,
+            p,
+            controlsX,
+            isInert,
+            followsAnswers,
+            innerGap('buttons'),
+            undefined,
+            contentWidth(r, p),
+            actionsEndGap,
+          ),
+        ]
       : []),
-    ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
+    ...(from.field
+      ? [
+          fieldEl(from.field, p, controlsX, isInert, opening, r.id, fieldRadius)
+            .pt(innerGap('field'))
+            .mb(endGap ?? 0),
+        ]
+      : []),
   ]
   const parts = [
     ...body.els,
@@ -366,6 +395,12 @@ function panelEl(
 
   return [panelFadeEl(r, m, p, v_flex().id(key).on_size_change(p.sizeReport(key)).children(parts))]
 }
+
+/**
+ * The space a row on All adds under a pill or field that ends it, past its padding, so what shows there sits as far from
+ * the fill's edge as text does at its side.
+ */
+const CONTROLS_END_GAP = CARD_PAD_X_PT - CARD_BORDER_PT - ROW_PAD_PT
 
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
 const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))

@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT` and `FILL_RADIUS_PT`, and the gaps rise in this order, so space shows what belongs
+ * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, and a card's line, corner and age (`CARD_BORDER_PT`, `CARD_RADIUS_PT`, `AGE_END_BEARING_PT`), and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -75,7 +75,10 @@ export const TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT
  */
 export const FILL_INSET_PT = 2 * SPACE_UNIT
 
-/** The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. */
+/**
+ * The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. On All in
+ * the Herdr look, a row's or header's fill takes the corner of a card's frame.
+ */
 export const FILL_RADIUS_PT = 1.5 * SPACE_UNIT
 
 /**
@@ -195,6 +198,30 @@ export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
  * `LINE_PT + 2 * ROW_PAD_PT` (32 pt) tall to click, and no space between two rows belongs to neither.
  */
 export const ROW_PAD_PT = ITEM_GAP_PT / 2
+
+/** The line of a card's frame. The fills in the card reach it on both sides. */
+export const CARD_BORDER_PT = 1
+
+/** The corner of a card's frame. A fill inside its line takes `CARD_BORDER_PT` less. */
+export const CARD_RADIUS_PT = 2.5 * SPACE_UNIT
+
+/** From a card's frame to its text on the left, to its ages and arrows on the right, and to a button at its bottom. */
+export const CARD_PAD_X_PT = 3 * SPACE_UNIT
+
+/**
+ * From a card's frame to its header's first line, which holds about a `SPACE_UNIT` above its capitals, so the letters
+ * sit `CARD_PAD_X_PT` under the frame. The last row's padding leaves the same under its last line.
+ */
+export const CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT
+
+/**
+ * The space the font leaves after the h, m or d that ends an age. An age on All takes it back, so its ink ends level with
+ * the arrows.
+ */
+export const AGE_END_BEARING_PT = 1.5
+
+/** The space between two cards. */
+export const CARD_GAP_PT = 2 * SPACE_UNIT
 
 /** The padding above and below a banner's text. */
 export const BANNER_PAD_Y_PT = CONTROL_GAP_PT
