@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { publishedSessionPath } from '../../core/remote/herdr'
 import { readSession } from '../../core/remote/herdr-read'
-import { listedSession } from '../bridge/listed-session'
+import { keepOnlyListed, listedSession, readListedSession } from '../bridge/listed-session'
 import { fixtureSession } from '../tools/fixture-state'
 
 const HOUR_MS = 60 * 60_000
@@ -148,6 +148,34 @@ test('the next list shows an agent that waits, and a session that ended, while i
   expect(await listed()).toMatchObject({ state: 'ended', fresh: false })
   await listTerminals([terminal('done')])
   expect(await listed()).toEqual(before)
+}, 15000)
+
+test('the next list shows a session whose file is gone, then the file that came back', async () => {
+  await publish(JSON.stringify(waiting()))
+  const before = await keptList()
+  await rm(file)
+  expect(await listed()).toMatchObject({ state: 'unavailable', fresh: false })
+  await publish(JSON.stringify(waiting()))
+  expect(await listed()).toEqual(before)
+}, 15000)
+
+test('an unchanged session is worked out once, until the list no longer names it', async () => {
+  await publish(JSON.stringify(waiting()))
+  await Bun.sleep(KEPT_AFTER_MS)
+  const binding = {
+    source: 'demo' as const,
+    session: SESSION,
+    terminal: 't1',
+    socket: join(root, 'core.sock'),
+    appHome: join(root, 'app-home'),
+  }
+  const first = await readListedSession('listed', binding)
+  keepOnlyListed(new Set(['listed']))
+  expect(await readListedSession('listed', binding)).toBe(first)
+  keepOnlyListed(new Set())
+  const again = await readListedSession('listed', binding)
+  expect(again).not.toBe(first)
+  expect(again).toEqual(first)
 }, 15000)
 
 test('what the list keeps of a session holds at any later time', () => {
