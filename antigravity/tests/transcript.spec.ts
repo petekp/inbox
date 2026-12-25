@@ -338,4 +338,48 @@ test('isTranscriptTurnEnded matches only a final tool-free reply without falsely
       false,
     ),
   ).toBe(false)
+
+  const toolCanceled = [
+    ...user2,
+    ...step({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'CANCELED',
+      content: 'Created At: t\nStep was canceled',
+    }),
+  ]
+  expect(toolCanceled.at(-1)?.status).toBe('CANCELED')
+  expect(isTranscriptTurnEnded(toolCanceled, 3, false)).toBe(true)
+  expect(isTranscriptTurnEnded(toolCanceled, 3, true)).toBe(true)
+  expect(isTranscriptTurnEnded(toolCanceled, 4, false)).toBe(false)
+
+  const plannerCanceledNoContent = [
+    ...user2,
+    ...step({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'CANCELED' }),
+  ]
+  expect(plannerCanceledNoContent.at(-1)?.status).toBe('CANCELED')
+  expect(plannerCanceledNoContent.at(-1)?.content).toBe('')
+  expect(isTranscriptTurnEnded(plannerCanceledNoContent, 3, false)).toBe(true)
+  expect(isTranscriptTurnEnded(plannerCanceledNoContent, 3, true)).toBe(true)
+  expect(lastReply(plannerCanceledNoContent)).toBe('')
+
+  const plannerCanceledNullContent = [
+    ...user2,
+    ...step({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'CANCELED', content: null }),
+  ]
+  expect(plannerCanceledNullContent.at(-1)?.status).toBe('CANCELED')
+  expect(isTranscriptTurnEnded(plannerCanceledNullContent, 3, false)).toBe(true)
+
+  const canceledThenContinued = [
+    ...toolCanceled,
+    ...step({
+      step_index: 4,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'run_command', args: { CommandLine: 'ls' } }],
+    }),
+  ]
+  expect(isTranscriptTurnEnded(canceledThenContinued, 3, false)).toBe(false)
 })

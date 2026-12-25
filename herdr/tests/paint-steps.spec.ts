@@ -91,6 +91,7 @@ function paneOn(clock: HostTasks) {
     workOut,
     facts: () => pane.facts,
     focused: () => pane.focused,
+    isPlaced: () => true,
     isChecking: () => pane.isChecking,
     sight: pane.sight,
     hide: () => void pane.calls.push('hidden'),
@@ -344,11 +345,11 @@ test('a pane whose tab is not in front asks for a draw, and counts as hidden onl
 
 test('pages rest until one shows what the read of a page just opened found, and move for a change after it', () => {
   const sight = new PaneSight()
-  sight.readsStarted(NOW)
+  sight.readStarted('s1', NOW)
   const first = sight.pageBegins(NOW)
   first.shown()
   sight.drawAsked(NOW)
-  sight.readsEnded(NOW)
+  sight.readEnded('s1', NOW)
   const second = sight.pageBegins(NOW)
   second.shown()
   expect([first.isAtRest, second.isAtRest, sight.pageBegins(NOW).isAtRest]).toEqual([true, true, false])
@@ -356,11 +357,11 @@ test('pages rest until one shows what the read of a page just opened found, and 
 
 test('a read that finds nothing, or never ends, keeps no later page at rest', () => {
   const sight = new PaneSight()
-  sight.readsStarted(NOW)
+  sight.readStarted('s1', NOW)
   sight.pageBegins(NOW).shown()
-  sight.readsEnded(NOW)
+  sight.readEnded('s1', NOW)
   expect(sight.pageBegins(NOW).isAtRest).toBe(false)
-  sight.readsStarted(NOW)
+  sight.readStarted('s1', NOW)
   sight.pageBegins(NOW).shown()
   expect(sight.pageBegins(NOW + 1_000).isAtRest).toBe(true)
   sight.drawAsked(NOW + 60_000)
@@ -369,7 +370,7 @@ test('a read that finds nothing, or never ends, keeps no later page at rest', ()
 
 test('a clock set back while the pages wait for a read does not keep them at rest', () => {
   const sight = new PaneSight()
-  sight.readsStarted(NOW)
+  sight.readStarted('s1', NOW)
   sight.pageBegins(NOW).shown()
   sight.pageBegins(NOW - 60_000).shown()
   expect(sight.pageBegins(NOW - 60_000).isAtRest).toBe(false)
@@ -377,11 +378,22 @@ test('a clock set back while the pages wait for a read does not keep them at res
 
 test('a read begun before the person came to a page does not end its rest', () => {
   const sight = new PaneSight()
-  sight.readsStarted(NOW)
+  sight.readStarted('s1', NOW)
   sight.pageBegins(NOW).shown()
-  sight.readsEnded(NOW - 1)
+  sight.readEnded('s1', NOW - 1)
   expect(sight.pageBegins(NOW).isAtRest).toBe(true)
-  sight.readsEnded(NOW)
+  sight.readEnded('s1', NOW)
+  expect(sight.pageBegins(NOW).isAtRest).toBe(false)
+})
+
+test('the read of one session does not end the rest a pane back in sight keeps until every session was read', () => {
+  const sight = new PaneSight()
+  sight.readStarted('every session', NOW)
+  sight.readStarted('s1', NOW)
+  sight.pageBegins(NOW).shown()
+  sight.readEnded('s1', NOW)
+  expect(sight.pageBegins(NOW).isAtRest).toBe(true)
+  sight.readEnded('every session', NOW)
   expect(sight.pageBegins(NOW).isAtRest).toBe(false)
 })
 

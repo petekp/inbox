@@ -12,8 +12,8 @@ import type { SessionPage } from './session-page'
  */
 const HIDDEN_LOOKS = 2
 
-/** How long a draw can take in a window that is in view. */
-const LONGEST_DRAW_MS = 250
+/** How late a draw is before it can say that the pane was hidden. In a stall, a pane in view can wait longer for one. */
+const LATE_DRAW_MS = 250
 
 /** How often one hidden pane works out a page, and how often any of them in the app does, since the app waits for each. */
 const HIDDEN_PAGE_MS = 5_000
@@ -21,6 +21,8 @@ const APP_HIDDEN_PAGE_MS = 1_000
 
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
 const LONGEST_READ_MS = 3_000
+
+type AwaitedRead = SessionKey | 'every session'
 
 /** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
 const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
@@ -41,8 +43,8 @@ export class PaneSight {
   /** Whether a look since the last draw found another tab or a zoomed pane in front of the pane. */
   private isBehind = false
   private pageAt = -Infinity
-  /** Since when the pages wait for reads, or null. */
-  private readsFrom: number | null = null
+  /** The read the pages wait for, of one session or of every session, and since when, or null. */
+  private awaited: { read: AwaitedRead; from: number } | null = null
   /** Counts the times the pane came back into sight or came to a page, and names the last one a page at rest showed. */
   private returns = { made: 0, shown: 0 }
   private drawnAt = 0
@@ -89,7 +91,7 @@ export class PaneSight {
 
   /** Runs as Herdr draws the pane. Gives whether it comes back into sight. */
   drew(now: number): boolean {
-    const isLate = this.drawDueSince !== null && isPast(this.drawDueSince, LONGEST_DRAW_MS, now)
+    const isLate = this.drawDueSince !== null && isPast(this.drawDueSince, LATE_DRAW_MS, now)
     const isBack = this.isOut || (isLate && this.isBehind)
     this.isBehind = false
     this.drawDueSince = null
@@ -111,35 +113,38 @@ export class PaneSight {
     return true
   }
 
-  /** Has the pages stay at rest until the reads just started end, for `LONGEST_READ_MS` at most. */
-  readsStarted(now: number): void {
-    this.readsFrom = now
+  /**
+   * Has the pages stay at rest until `read`, just started, ends, for `LONGEST_READ_MS` at most. A wait for every
+   * session holds for a page the pane comes to meanwhile.
+   */
+  readStarted(read: AwaitedRead, now: number): void {
+    if (this.awaited?.read !== 'every session') this.awaited = { read, from: now }
     if (this.isOut) return
     this.state = 'back'
     this.returns.made += 1
   }
 
-  /** A read that began before the ones waited for says nothing of them. */
-  readsEnded(begunAt: number): void {
-    if (this.readsFrom !== null && begunAt < this.readsFrom) return
-    this.stopWaiting()
+  /** Ends the wait for `read`. One that began before the wait says nothing of what the person came to. */
+  readEnded(read: AwaitedRead, begunAt: number): void {
+    const isAwaited = this.awaited?.read === read && begunAt >= this.awaited.from
+    if (isAwaited) this.stopWaiting()
   }
 
   private stopWaiting(): void {
-    this.readsFrom = null
+    this.awaited = null
     this.settle()
   }
 
   /** Lets pages move again once one at rest showed all that the reads found. */
   private settle(): void {
     const isShown = this.returns.shown === this.returns.made
-    if (this.state === 'back' && isShown && !this.isPageDue && this.readsFrom === null) this.state = 'in'
+    if (this.state === 'back' && isShown && !this.isPageDue && this.awaited === null) this.state = 'in'
   }
 
   /** For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. */
   pageBegins(now: number): { isAtRest: boolean; shown: () => void } {
     const { made } = this.returns
-    const isReadLate = this.readsFrom !== null && isPast(this.readsFrom, LONGEST_READ_MS, now)
+    const isReadLate = this.awaited !== null && isPast(this.awaited.from, LONGEST_READ_MS, now)
     this.isPageDue = false
     if (isReadLate) this.stopWaiting()
     return {
@@ -190,9 +195,12 @@ export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContex
   cx.notify()
 }
 
-/** Reads the session of `page`, and has it draw at rest what the read finds, since that changed before the person came. */
+/**
+ * Reads the session of `page`, and has it draw at rest what the read finds, since that changed before the person came.
+ * On a Group tab too this read is the one to wait for: the pane was in view, so it had read the other sessions.
+ */
 export function readAtRest({ sight }: Pick<Look, 'sight'>, page: SessionPage, cx: LookContext): void {
-  if (page.read !== null) sight.readsStarted(Date.now())
+  if (page.key !== null && page.read !== null) sight.readStarted(page.key, Date.now())
   page.load(cx, true)
 }
 
@@ -203,9 +211,9 @@ export function cameBack(look: Look, cx: LookContext): void {
   const { page, list } = shownNext
   const { opensOnAsks } = page.ui
   page.ui = { ...visible(sight.hiddenUi(page.ui), true, now), opensOnAsks }
-  if (list === null) return void cx.timer.after(0, own => readAtRest(look, page, own))
-  sight.readsStarted(now)
-  cx.timer.after(0, own => scopes.refresh(own, begunAt => sight.readsEnded(begunAt)))
+  if (list === null) return void cx.timer.after(0, own => readAtRest(look, look.shownNext.page, own))
+  sight.readStarted('every session', now)
+  cx.timer.after(0, own => scopes.refresh(own, begunAt => sight.readEnded('every session', begunAt)))
 }
 
 /** Tells the session pages of the pane, and its sight, of each read of their sessions. */
@@ -216,9 +224,6 @@ export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext'>, cx
     held: key => shownOf(key)?.took(cx),
     settled: key => shownOf(key)?.settled(cx),
     changed: () => cx.notify(),
-    ended: (key, begunAt) => {
-      const { list, page } = look.shownNext
-      if (list === null && page.key === key) look.sight.readsEnded(begunAt)
-    },
+    ended: (key, begunAt) => look.sight.readEnded(key, begunAt),
   }
 }

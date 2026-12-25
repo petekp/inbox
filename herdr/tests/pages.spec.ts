@@ -23,6 +23,7 @@ import {
   pathOf,
   pressesSent,
   reread,
+  scopedRow,
   sentOnlyTo,
   startedAfresh,
   terminalOf,
@@ -150,17 +151,23 @@ test("changing terminals shows that terminal's session with its supervisor above
   expect(titleOf(panel)).toBe('All sessions')
 })
 
-test("work in another tab brings the pane back to its terminal's session, and leaves All in place", async () => {
+test("work in another tab brings the pane back to its terminal's session, from a session's page and from All", async () => {
   const panel = await openedOn(LEAD)
+  const visitElsewhere = () => {
+    focusTerminal('t9', 'elsewhere')
+    panel.panel.checkTab(panel.cx as never)
+    focusTerminal(LEAD.address)
+    panel.panel.checkTab(panel.cx as never)
+  }
   openByName(panel, WORKER)
   panel.panel.checkTab(panel.cx as never)
   expect(titleOf(panel)).toBe(WORKER.address)
-  focusTerminal('t9', 'elsewhere')
-  panel.panel.checkTab(panel.cx as never)
+  visitElsewhere()
   expect(titleOf(panel)).toBe(LEAD.address)
   toAll(panel)
-  panel.panel.checkTab(panel.cx as never)
   expect(titleOf(panel)).toBe('All sessions')
+  visitElsewhere()
+  expect(titleOf(panel)).toBe(LEAD.address)
 })
 
 test('a press on the bar or a name acts only while the page it was drawn on is on top', async () => {
@@ -269,21 +276,21 @@ const outOfSight: Record<
   "another terminal's page": { leave: panel => goTo(panel, LEAD), comeBack: panel => goTo(panel, HERE) },
 }
 
-async function changeRows(panel: Panel) {
-  changeFile(panel)
+async function changeRows(panel: Panel, of = HERE) {
+  changeFile(panel, of)
   await reread(panel)
 }
 
-function changeFile(panel: Panel) {
-  const read = panel.panel.scopes.provider.entryOf(keyOf(HERE))?.held.read
+function changeFile(panel: Panel, of = HERE) {
+  const read = panel.panel.scopes.provider.entryOf(keyOf(of))?.held.read
   if (read?.is !== 'read') throw new Error('the session was not read')
   const { ledger } = read.session
   const asked = ledger.items.find(i => i.id === 'd13')
   if (!asked) throw new Error('d13 is not listed')
   const { items, ...rest } = closeItem(ledger, 'd12', { how: 'claude', outcome: 'handled' }, now())
-  const file = JSON.parse(fileOf(HERE, now()))
+  const file = JSON.parse(fileOf(of, now()))
   const changed = { ...rest, items: [...items, { ...asked, id: 'd99', at: now() }] }
-  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, session: { ...file.session, ledger: changed } }))
+  sessionFiles.set(pathOf(of), JSON.stringify({ ...file, session: { ...file.session, ledger: changed } }))
 }
 
 const rowsIn = (root: Painted) => allOf(root).flatMap(n => (n.id?.startsWith('row ') ? [n.id] : []))
@@ -311,6 +318,20 @@ test('a change animates in an overlay drawn over a zoomed terminal beside a dock
   const root = panel.paint()
   expect(rowsIn(root)).toEqual(expect.arrayContaining(['row d12', 'row d99']))
   expect(found(root, 'drawing d99').style.opacity).toBe(0)
+})
+
+test('a change fades in on a Group tab once the session of a page just opened was read', async () => {
+  const panel = await openedOn(LEAD)
+  toAll(panel)
+  openByName(panel, LEAD)
+  await panel.settle()
+  panel.paint()
+  expect(panel.panel.pages.list).not.toBeNull()
+  later(300)
+  await changeRows(panel, WORKER)
+  const root = panel.paint()
+  expect(rowsIn(root)).toContain(scopedRow(WORKER, 'd99'))
+  expect(found(root, `drawing scoped:${keyOf(WORKER)}/d99`).style.opacity).toBe(0)
 })
 
 for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {

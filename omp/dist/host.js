@@ -2528,7 +2528,7 @@ var ANTIGRAVITY = {
     "status-tab": { kind: "full" },
     "turn-working": {
       kind: "different",
-      reason: "In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status, so desktop mode ends a turn on Stop, restart, server exit, or a tool-free PLANNER_RESPONSE DONE settled for 5 s; if Stop is omitted after a cancel or interactive permission denial, the turn stays running until the next message or restart."
+      reason: "In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status, so desktop mode ends a turn on Stop, restart, server exit, or a CANCELED or tool-free PLANNER_RESPONSE DONE step settled for 5 s; a turn continuing after a quiet cancelled step has not been seen."
     },
     "host-task-list": { kind: "full" },
     "hooks-need-trust": {

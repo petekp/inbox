@@ -38,6 +38,8 @@ type PaneWork = {
   workOut(cx: PaneContext, isShort: boolean): PageWork
   /** What Herdr tells the pane only by drawing it. */
   facts(): string
+  /** Whether the pane knows the tab it is in. A page worked out before could show another session's inbox. */
+  isPlaced(): boolean
   /** The terminal the person is in, as Herdr tells it. */
   focused(): string | null
   /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
@@ -139,12 +141,13 @@ export class PaneSteps {
     return this.latest !== null && !this.latest.isDrawn
   }
 
-  /** Lets rows wake the pane, and works out the first page. */
+  /** Lets rows wake the pane, and works out the first page, or leaves it to the first draw. */
   init(cx: Context): void {
     if (!this.work.isChecking()) {
       this.wakeOnAsk(cx)
       cx.timer.every(LOOK_TICK_MS, own => this.stepHidden(own))
     }
+    if (!this.work.isPlaced()) return
     this.tries.starts('prepare', cx)
     this.step(cx, Date.now())
   }
@@ -162,7 +165,8 @@ export class PaneSteps {
 
   /** Works out a page Herdr shows as the pane comes back, when one is due. No draw of a hidden pane sets the step. */
   private stepHidden(cx: Context): void {
-    if (!this.isAsked || this.half !== null || !this.work.sight.takesHiddenPage(Date.now())) return
+    const isPageDue = this.isAsked && this.half === null && this.work.isPlaced()
+    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now())) return
     this.work.hide()
     this.setStep(cx)
   }
@@ -375,7 +379,7 @@ export class PaneSteps {
     const { half } = this
     if (half !== null) return this.goOn(half, cx, startedAt)
     const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut
-    if (!this.isAsked || isWaitingForDraw) return
+    if (!this.isAsked || isWaitingForDraw || !this.work.isPlaced()) return
     if (this.tries.msUntilNext() > 0) return this.setStep(cx)
     const scrolled = this.scrolledPage()
     if (scrolled !== null) {
