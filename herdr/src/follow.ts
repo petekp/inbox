@@ -82,39 +82,6 @@ export type Placement = { pane?: string; beside?: string; isOverlay: boolean }
 export type Pane = { pane: string; tab: string; terminal?: string | null; mod?: string | null }
 export type Labelled = { address: string; labels?: Record<string, string> | null }
 
-/**
- * The `shared()` key under which each look split beside a terminal lists its own pane. Herdr gives a look no fact that
- * tells a layout block from a panel opened before hosts passed `beside`, since neither has props, so a look with no
- * props reads this list to tell those panels from the ones split beside a terminal.
- */
-export const BESIDE_PANES_KEY = 'inbox.beside-panes'
-
-/**
- * The list to keep under `BESIDE_PANES_KEY`: the inbox panes still open that `stored` lists, with `ownPane` added when
- * missing, and whether that differs from `stored`. Writing it whenever it differs drops a closed pane at once, so a pane
- * id Herdr gives a later pane is never read as one split beside a terminal.
- */
-export function besidePanesOf(stored: unknown, panes: readonly Pane[], ownPane?: string) {
-  const given = Array.isArray(stored) ? stored : []
-  const open = given.filter(
-    (p): p is string => typeof p === 'string' && panes.some(x => x.pane === p && x.mod === 'inbox'),
-  )
-  const listed = ownPane === undefined || open.includes(ownPane) ? open : [...open, ownPane]
-  return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) }
-}
-
-/** What Herdr keeps for every mod. An app without it has neither. */
-export type SharedFacts = { shared?(key: string): unknown; setShared?(key: string, value: unknown): unknown }
-
-/** Writes the list `besidePanesOf` gave for the one Herdr keeps, in a task of `cx`, when it changed. */
-export function keepBesidePanes(
-  { setShared }: SharedFacts,
-  { listed, isChanged }: ReturnType<typeof besidePanesOf>,
-  cx: { spawn(body: () => Promise<unknown>): unknown },
-): void {
-  if (isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, listed))
-}
-
 /** The pane of the look a host split beside `beside`, which the host names in that terminal's `inbox.panel` label. */
 export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], terminals: readonly Labelled[]) {
   const labelled = terminals.find(t => t.address === beside)?.labels?.[PANEL_LABEL]
@@ -123,42 +90,20 @@ export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], 
 }
 
 /**
- * The tab the look follows terminals in. A pane header is in its pane's tab, and an overlay follows the focused tab. Any
- * other look is in the tab Herdr last drew it in, `drawnTab`, while that tab holds an inbox pane it may be, since Herdr
- * draws no pane of a hidden tab. Its `beside` prop names a terminal without its machine, so on another machine it can
- * name the wrong one.
- *
- * Before a draw, a panel split beside a terminal is in the tab of the pane the host labelled there, else in that
- * terminal's tab. Else a look keeps its tab while a pane it may be is there, or takes the one tab that holds such panes.
- * With several such tabs it has no tab until Herdr draws it, since the focused one may be another panel's. With none it
- * follows the focused tab. A look with no props may be any inbox pane but the ones `besidePanes` lists: a layout block, or
- * a panel opened before hosts passed `beside`, which Herdr tells apart in no fact.
+ * The tab the look follows terminals in, or null while it can't tell. A pane header is in its pane's tab, and an overlay
+ * follows the focused tab. Any other look is in the tab Herdr last drew it in, `drawnTab`, since Herdr draws no pane of a
+ * hidden tab. Nothing else says so for every look: one may have no props, and `beside` names a terminal without its
+ * machine, so on another machine it can name the wrong one.
  */
 export function tabOf(
   placement: Placement,
   panes: readonly Pane[],
-  terminals: readonly Labelled[],
-  besidePanes: readonly string[],
   focusedTab: string | undefined,
-  current: string | null,
   drawnTab: string | null,
 ): string | null {
   const headed = panes.find(p => p.pane === placement.pane)
   if (headed) return headed.tab
-  if (placement.isOverlay) return focusedTab ?? current
-  const hasNoProps = placement.beside === undefined
-  const isPossiblyOwn = (p: Pane) => p.mod === 'inbox' && !(hasNoProps && besidePanes.includes(p.pane))
-  const panelTabs = new Set(panes.flatMap(p => (isPossiblyOwn(p) ? [p.tab] : [])))
-  if (drawnTab !== null && panelTabs.has(drawnTab)) return drawnTab
-  const splitPane = splitPaneOf(placement.beside, panes, terminals)
-  const split = panes.find(p => p.pane === splitPane)
-  const besideTab = hasNoProps ? undefined : (split ?? panes.find(p => p.terminal === placement.beside))?.tab
-  if (besideTab) return besideTab
-  const isInPanelTab = current !== null && panelTabs.has(current)
-  if (isInPanelTab) return current
-  const onlyPanelTab = panelTabs.size === 1 ? [...panelTabs][0] : undefined
-  const isUnplaced = panelTabs.size > 1 && drawnTab === null
-  return onlyPanelTab ?? (isUnplaced ? null : (focusedTab ?? current))
+  return (placement.isOverlay ? focusedTab : null) ?? drawnTab
 }
 
 /** Where this copy's props place the look. */

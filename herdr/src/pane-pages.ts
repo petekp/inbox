@@ -140,12 +140,11 @@ export class PanePages {
     return JSON.stringify([this.top, this.isHelpShown])
   }
 
-  /** The person went to another tab, so the pane shows its own terminal's session, unless a reply is open. */
+  /** The person went to another tab, so the pane shows its own terminal's session when they return, unless a reply is open. */
   leaveTab(cx: LookContext): void {
     if (this.isReplyOpen) return
-    const next = followTerminal(this.stack, this.sessions)
-    if (JSON.stringify(next) === JSON.stringify(this.stack)) return
-    this.stack = next
+    if (JSON.stringify(this.stack) === JSON.stringify(HOME)) return
+    this.stack = HOME
     this.settle('follow', cx)
   }
 

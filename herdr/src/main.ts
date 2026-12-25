@@ -63,7 +63,6 @@ const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readText
 const isChecking = checkingOf(herdr)
 
 const focusedTerminal = () => focused()?.terminal ?? null
-const listedTerminals = () => terminalRecordsOf(terminals(), spaces())
 
 export default class Inbox extends View implements PagePane {
   static store = new SessionStore()
@@ -97,8 +96,8 @@ export default class Inbox extends View implements PagePane {
       (this.coming ?? this.pages).page.prepareForStep(cx) ||
       this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
-    facts: () => `${this.ownTab.drawn} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
-    isPlaced: () => isChecking() || this.ownTab.at(panes(), listedTerminals()).tab !== null,
+    facts: () => `${this.ownTab.at(panes())} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
+    isPlaced: () => isChecking() || this.ownTab.at(panes()) !== null,
     focused: focusedTerminal,
     isChecking,
   })
@@ -401,8 +400,9 @@ export default class Inbox extends View implements PagePane {
   track(cx: PaneContext): void {
     if (!this.focus?.is_focused()) this.isFieldLost = false
     const paneList = panes()
-    const terminalRecords = listedTerminals()
-    const { tab, placement, ownPane, isBeside } = this.ownTab.take(paneList, terminalRecords, cx)
+    const terminalRecords = terminalRecordsOf(terminals(), spaces())
+    const { tab, placement, ownPane } = this.ownTab.placeIn(paneList, terminalRecords)
+    const isBeside = placement.beside !== undefined
     this.tab = tab
     if (this.tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
