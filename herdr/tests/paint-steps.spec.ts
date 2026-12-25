@@ -32,6 +32,7 @@ function paneOn(clock: HostTasks) {
     calls: [] as string[],
     isAtRest: false,
     isChecking: false,
+    isPlaced: true,
     sight: new PaneSight(),
     drawnPages: [] as { page: number; isAtRest: boolean }[],
   }
@@ -44,7 +45,7 @@ function paneOn(clock: HostTasks) {
     throw new Error('interrupted')
   }
   const workOut = function* (_cx: unknown, isShort: boolean): PageWork {
-    const sight = pane.sight.pageBegins(NOW + clock.now)
+    const sight = pane.sight.pageBegins(NOW + clock.now, false)
     pane.pages.push({ at: clock.now, isShort, isCut: pane.cutsLeft.page > 0 })
     const drawn = { page: pane.pages.length, isAtRest: sight.isAtRest }
     pane.calls.push('page')
@@ -91,7 +92,7 @@ function paneOn(clock: HostTasks) {
     workOut,
     facts: () => pane.facts,
     focused: () => pane.focused,
-    isPlaced: () => true,
+    isPlaced: () => pane.isPlaced,
     isChecking: () => pane.isChecking,
     sight: pane.sight,
     hide: () => void pane.calls.push('hidden'),
@@ -314,6 +315,22 @@ test('a hidden pane whose content changes works out a page every 5 seconds, and 
     { page: 3, isAtRest: true },
     { page: 4, isAtRest: false },
   ])
+})
+
+test('a pane Herdr has never drawn works out no page while hidden, and its first one once its tab is known', async () => {
+  const clock = new HostTasks(false)
+  const pane = paneOn(clock)
+  pane.isPlaced = false
+  pane.show(false)
+  await pane.open()
+  pane.ask()
+  pane.sight.looked(false)
+  await clock.advance(20_000)
+  expect([pane.sight.isOut, startsOf(pane)]).toEqual([true, []])
+  pane.isPlaced = true
+  pane.show(true)
+  await clock.advance(1_000)
+  expect(pane.drawnPages).toEqual([{ page: 1, isAtRest: true }])
 })
 
 test('a pane closed during a wait leaves no timer and tries no more', async () => {

@@ -134,12 +134,12 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const paneCx = (eventCx: Context) => steps.contextOf(eventCx)
   const inputCx = (eventCx: Context) => steps.inputContextOf(eventCx)
   const now = Date.now()
-  const sight = host.sight.pageBegins(now)
   const pages = host.nextPages()
   const { page, isHelpShown, isInboxShown } = pages
   const { ui } = page
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
+  const sight = host.sight.pageBegins(now, list !== null)
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)

@@ -334,6 +334,23 @@ test('a change fades in on a Group tab once the session of a page just opened wa
   expect(found(root, `drawing scoped:${keyOf(WORKER)}/d99`).style.opacity).toBe(0)
 })
 
+test("a change to another session of the group is drawn at rest on the way back to its supervisor's terminal", async () => {
+  const panel = await openedOn(WORKER)
+  panel.paint()
+  await outOfSight['another tab']?.leave(panel)
+  later(20_000)
+  changeFile(panel, SAME_ID)
+  later(1_000)
+  focusTerminal(LEAD.address)
+  lookAtTab(panel)
+  panel.paint()
+  await panel.settle()
+  await reread(panel)
+  const root = panel.paint()
+  expect(rowsIn(root)).toContain(scopedRow(SAME_ID, 'd99'))
+  expect(found(root, `drawing scoped:${keyOf(SAME_ID)}/d99`).style.opacity).toBeUndefined()
+})
+
 for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
   test(`a row closed while the person looked at ${where} is not drawn on the way back, and a new one is drawn at rest with its new-row mark`, async () => {
     const panel = await openedOn(HERE)
