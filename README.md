@@ -155,9 +155,9 @@ Your provider bills each call at that model's rate.
 
 ### Antigravity
 
-For the Antigravity CLI, `agy`, the inbox shows only in a Herdr app pane.
-It needs agy 1.5.28 or later, signed in, and was last checked live with agy
-1.5.30. It installs from a clone, with Git, Node.js 22 or later and npm:
+Runs in `Antigravity.app`'s side pane (`+` -> **Inbox**) or, for `agy` CLI,
+in a Herdr pane. Needs `agy` 1.5.28+ signed in (checked with 1.5.30) for
+inbox model calls, plus Git, Node.js 22+ and npm:
 
 ```sh
 git clone https://github.com/petekp/inbox
@@ -167,10 +167,9 @@ npm --prefix antigravity run build
 node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 
-The last command also installs the inbox's Herdr mod. Then start a new agy
-session in a Herdr app terminal, send a first message, and open the pane as
-[antigravity/README.md](antigravity/README.md#open-the-inbox) says. That
-page also covers updating and what keeps the inbox off.
+This also installs the Herdr mod when Herdr is present. See
+[antigravity/README.md](antigravity/README.md#open-the-inbox) for opening,
+updating and what keeps it off.
 
 ### For all
 

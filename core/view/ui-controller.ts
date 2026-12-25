@@ -18,6 +18,7 @@ import {
   collapsedOf,
   collapseRow,
   foldAll,
+  moveOnFromReply,
   readCursors,
   selectedOf,
   selectRestored,
@@ -106,6 +107,7 @@ export function restoredUi(ui: UiState): UiState {
     heldArrivals: {},
     heldClose: {},
     handOffOpened: null,
+    repliedOn: null,
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false,
@@ -129,6 +131,7 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
 function due(step: UiStep, view: SessionView, now: number): UiStep {
   return chain(
     { ...step, ui: expired(expirePresses(step.ui, view, now), view, now) },
+    next => moveOnFromReply(next, view, now),
     next => settleHeldClose(next, view, now),
     next => (hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next)),
     next => dueDemoReplies(next, now),
@@ -236,8 +239,9 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
 }
 
 /**
- * The look's interaction state after `event`, the commands the host runs for it, and when to send the next `tick`. The
- * host builds `view` at `now` with `holdsOf(ui, now)` and `notesOf(ui)` before every event.
+ * The look's interaction state after `event`, the commands the host runs for it, and when to send the next `tick`. A
+ * host builds `view` with `holdsOf` and `notesOf` of `ui`. The Herdr look passes the last one it built, since an event
+ * there has no time to build another.
  */
 export function reduceUi(
   ui: UiState,

@@ -27,6 +27,8 @@ export type ListScreen = {
   cardFolds?: CardFolds
   shownOrder?: ShownOrder
   isOpening?: boolean
+  /** Whether a coordinator's page has a row of its own on the tab, which the cursor is on until the person moves it. */
+  hasOwnRow?: boolean
   collapsedRows?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null

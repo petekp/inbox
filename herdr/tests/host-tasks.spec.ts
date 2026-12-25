@@ -513,12 +513,12 @@ test('a fold Herdr refuses to save throws nothing, and is saved on the next try'
   const before = saved(first)
   const free = fillPool(hostTasks())
   expect(() =>
-    panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, panel.steps.contextOf(cx as never)),
+    panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, panel.steps.contextOf(cx as never)),
   ).not.toThrow()
   free()
   await settlePanel()
   expect(saved(first)).toBe(before)
-  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, panel.steps.contextOf(cx as never))
+  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, panel.steps.contextOf(cx as never))
   await settlePanel()
   expect(saved(first)).toBe(before + 1)
 })

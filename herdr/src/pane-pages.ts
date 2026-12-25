@@ -121,6 +121,11 @@ export class PanePages {
     return list ?? (under !== null && under.list.typing !== null ? under.list : null)
   }
 
+  /** The page or list on screen, which owns its field. */
+  get fieldOwner(): SessionPage | ScopedList {
+    return this.fieldList ?? this.page
+  }
+
   /** Whether the person has a reply open on the page. */
   private get isReplyOpen(): boolean {
     return this.typing !== null
@@ -206,7 +211,7 @@ export class PanePages {
     page.isTabSettled = true
     this.under?.list.yieldCursor()
     this.settle('back', cx)
-    if (page.viewAt(Date.now()) === null) page.ui = { ...page.ui, tab }
+    if (page.view === null) page.ui = { ...page.ui, tab }
     else page.apply([{ type: 'show-tab', tab }], cx)
   }
 

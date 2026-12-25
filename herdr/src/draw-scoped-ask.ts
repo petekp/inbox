@@ -9,7 +9,7 @@ import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
-import { resultLine } from './out'
+import { besideUnsent, resultLine, type RowLine } from './out'
 import type { RowSession } from './row-inputs'
 import type { LocalResult } from '../../types'
 
@@ -43,12 +43,14 @@ export function rowFeedbackOf(
   local?: LocalResult,
   feedback?: SummaryRowFeedback | null,
 ): RowBlock['feedback'] {
-  const localErr = pressErrors.get(blockId)
-  if (localErr) {
-    return { text: localErr, tone: 'error', source: { is: 'notSent', reason: localErr, retry: null } }
-  }
-  if (local) return resultLine(local, entry?.machine ?? null)
+  const reason = pressErrors.get(blockId)
+  const failed: RowLine | null = reason
+    ? { text: reason, tone: 'error', source: { is: 'notSent', reason, retry: null } }
+    : null
+  if (local && failed === null) return resultLine(local, entry?.machine ?? null)
   const line = entry?.queue.lines[rowId]
+  if (failed && line?.unsent) return besideUnsent(failed, { ...line, text: line.unsent })
+  if (failed) return failed
   if (line) return line
   const activeOut = entry?.queue.outs.find(o => o.rowId === rowId && !o.shown)
   if (activeOut?.pending) {

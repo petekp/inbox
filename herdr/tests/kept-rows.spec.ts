@@ -123,16 +123,17 @@ async function world(isGroup: boolean) {
   const scope = isGroup ? groupScope(LEAD) : ({ kind: 'all' } as const)
   const list = isGroup ? controller.runBy(LEAD) : controller.all
   const at = { now: NOW, followedKey: null as string | null, tab: 'needsYou' as ShownTab }
+  const tabRows = () => ({ tab: at.tab, hasOwnRow: false })
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {
-    const rows = list.draw(sessions(), scope, at.tab, at.now, false)
+    const rows = list.draw(sessions(), scope, tabRows(), at.now, false)
     frozen(rows.view)
     frozen(rows.blocks)
     list.drew(rows)
     return rows
   }
-  const cut = () => list.draw(sessions(), scope, at.tab, at.now, true)
-  const inputs = () => list.inputsFor(sessions(), scope, at.tab)
+  const cut = () => list.draw(sessions(), scope, tabRows(), at.now, true)
+  const inputs = () => list.inputsFor(sessions(), scope, tabRows())
   const fresh = () => rowsFor(null, inputs(), at.now)
   const buttonOn = (rowId: string, label: string): Button => {
     list.selectRow(rowId, cx)
@@ -276,6 +277,7 @@ type Changes<T> = { [K in keyof T]-?: (value: T[K]) => T[K] }
 const INPUT_CHANGES: Changes<Compared> = {
   scope: () => groupScope(LEAD),
   tab: () => 'prs',
+  hasOwnRow: hasOwnRow => !hasOwnRow,
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
   followedKey: () => WORKER,
   selectedKey: () => ROW,

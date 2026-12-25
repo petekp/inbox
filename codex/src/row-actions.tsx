@@ -9,6 +9,7 @@ import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
+import { TAB_CONFIG } from './tab-config'
 
 /** The input a click event came from: a key pressed on a focused button sends a click with no clicks counted. */
 export const inputOf = (e: MouseEvent): InputKind => (e.detail === 0 ? 'key' : 'click')
@@ -179,6 +180,7 @@ export function TextField({
       id={`type-${id}`}
       data-motion={`field-${id}`}
       rows={1}
+      maxLength={TAB_CONFIG.maxReplyChars}
       value={value}
       placeholder={hint}
       aria-label={hint}

@@ -77,7 +77,7 @@ function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inp
  * first row when its card was folded. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, tab, sessions, followedKey, resumeAll, lastRowIds } = inputs
+  const { listed, tree, scope, tab, hasOwnRow, sessions, followedKey, resumeAll, lastRowIds } = inputs
   const view = scopedViewOf({ ...listed, tree, followedKey }, scope)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
@@ -94,6 +94,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       cardFolds,
       shownOrder,
       isOpening,
+      hasOwnRow,
       pressErrors,
       localResults,
       typing,

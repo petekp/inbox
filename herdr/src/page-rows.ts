@@ -22,6 +22,10 @@ export type DrawnOn = {
   runs: (DrawnList & { ids: ReadonlySet<string> }) | null
 }
 
+/** Whether the page has a row of its own on its tab, which holds the cursor unless it is on another session's row. */
+export const hasOwnRow = ({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean =>
+  view !== null && selectedOf(ui, view, ui.tab) !== null
+
 /** The list that has block or button `id`, or null for one of the page's own. */
 export const listOf = ({ all, runs }: DrawnOn, id: string): DrawnList | null => all ?? (runs?.ids.has(id) ? runs : null)
 
@@ -35,7 +39,7 @@ export function clickOwnTitle(
   cx: LookContext,
 ): void {
   const isCursorElsewhere = runs !== null && runs.list.selectedKey !== null
-  const view = page.viewAt(Date.now())
+  const view = page.view
   const isHeldOpen = view !== null && openRowOf(page.ui, view, page.ui.tab) === id
   if (isCursorElsewhere && isHeldOpen && !isAll) {
     runs.list.yieldCursor()
@@ -45,14 +49,8 @@ export function clickOwnTitle(
 }
 
 /** The list that has the open text field, or null when the page has it or none is open. */
-const typingListOf = ({ all, runs }: DrawnOn): DrawnList | null =>
+export const typingListOf = ({ all, runs }: DrawnOn): DrawnList | null =>
   all ?? (runs !== null && runs.list.typing !== null ? runs : null)
-
-/** The row whose text field is open in the lists of what was drawn, or `own`, the page's. */
-export const typingIn = (on: DrawnOn, own: string | null): string | null => {
-  const from = typingListOf(on)
-  return from ? from.list.typing : own
-}
 
 /** Runs what a key does on the rows drawn, on the page or the list that has the row it names. */
 export function applyKeyEvent(on: DrawnOn, event: UiEvent, cx: LookContext): void {
@@ -68,7 +66,7 @@ function stepRows({ page, all, runs }: DrawnOn, event: Extract<UiEvent, { type: 
   if (all) return all.list.apply(event, cx, all.rows)
   if (runs === null) return page.apply([event], cx)
   const { ids, by } = event
-  const view = page.viewAt(Date.now())
+  const view = page.view
   const from = runs.list.selectedKey ?? (view && selectedOf(page.ui, view, page.ui.tab))
   const at = from === null ? -1 : ids.indexOf(from)
   const to = ids[steppedIndex(at, by, ids.length)]

@@ -45,6 +45,8 @@ export class CachedSession {
   summary: SessionSummary
   /** The `revision` of `stored` that `summary` is of. */
   summarized = 0
+  /** The presses drawn applied that `summary` shows. */
+  summarizedPresses: readonly ShownPress[]
   /** The view of `read` with the presses the pane's queue draws applied, which `summary` shows, or null when it draws none. */
   pressed: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null = null
 
@@ -56,7 +58,13 @@ export class CachedSession {
   ) {
     Object.assign(this, listed)
     this.summary = emptySummary({ ...listed, unreachable: null })
+    this.summarizedPresses = listed.queue.shown
     if (stored.revision > 0) summarize(this, now)
+  }
+
+  /** Whether the presses the pane draws applied changed since `summary` was built. */
+  get isPressedSince(): boolean {
+    return this.summarizedPresses !== this.queue.shown
   }
 
   get held(): Held {

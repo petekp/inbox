@@ -265,3 +265,28 @@ test('idle after a shown reply, as /clear gives, marks the conversation unknown 
   ).toBeNull()
   expect(play([...replied, { at: 1200, status: 'idle', changedAt: 1050 }]).s.conversationUnknownSince).toBeNull()
 })
+
+test('late PostToolUse and PreInvocation above 0 after Esc or a normal Stop leave the turn ended', () => {
+  const followUp = { ...preInvocation, invocationNum: 1, lastUserInput: 'first' }
+  const afterEsc = play([
+    { at: 1000, hook: prompt('first') },
+    { at: 1010, status: 'working' },
+    { at: 1100, status: 'idle' },
+    { at: 1200, hook: command },
+    { at: 1300, hook: followUp },
+  ])
+  expect(afterEsc.at(1100)?.isRunning).toBe(false)
+  expect(afterEsc.at(1200)?.isRunning).toBe(false)
+  expect(afterEsc.at(1300)?.isRunning).toBe(false)
+
+  const afterStop = play([
+    { at: 1000, hook: prompt('first') },
+    { at: 1010, status: 'working' },
+    { at: 1100, hook: stopped(true) },
+    { at: 1200, hook: command },
+    { at: 1300, hook: followUp },
+  ])
+  expect(afterStop.at(1100)?.isRunning).toBe(false)
+  expect(afterStop.at(1200)?.isRunning).toBe(false)
+  expect(afterStop.at(1300)?.isRunning).toBe(false)
+})

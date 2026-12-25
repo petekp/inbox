@@ -159,6 +159,7 @@ export function outOn(open: Block[], rowId: string, action: string, label: strin
       {
         ...out,
         before: '',
+        isStarted: true,
         isWritten: true,
         expiresAt: Infinity,
         waitingSince: NOW,

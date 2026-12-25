@@ -33,6 +33,9 @@ import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
 import { agyDelivery, LEFT_REASON } from './deliver'
+import { createDesktopHandlers } from './desktop-host'
+import type { DesktopHostOptions } from './desktop-host'
+import { DESKTOP_SETTLE_WINDOW_MS } from './desktop-view'
 import type { OnWrite } from './host'
 import { SETTLED_MS } from '../../core/view/timing'
 import { agyStore } from './state'
@@ -67,8 +70,8 @@ export type HostDeps = {
   watchLocks?: (created: (conversationId: string | null) => void) => (() => void) | null
 }
 
-/** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
-type DeliveryTarget = { terminal: string; hc: () => string | null }
+/** Where press messages go: Herdr terminal `hc send`, or the Antigravity desktop iframe's `ui/message`. */
+type DeliveryTarget = { mode: 'herdr'; terminal: string; hc: () => string | null } | { mode: 'desktop' }
 
 /** Runs `fn` for a key one call at a time. A call while one runs makes it run once more after, and shares that run. */
 function coalesced(fn: (key: string) => Promise<void>) {
@@ -95,10 +98,12 @@ function coalesced(fn: (key: string) => Promise<void>) {
 
 /**
  * The sessions this agy process serves: each one's `SessionHost`, and the server's reactions to the presses, saves and
- * terminal statuses it follows. Press messages go out one session at a time through `agyDelivery`.
+ * terminal statuses it follows. Press messages go out one session at a time through `agyDelivery` or `desktopDelivery`.
  */
-export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Background) {
+export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Background, desktop?: DesktopHostOptions) {
   const { dir, now, run } = deps
+  const isDesktop = target.mode === 'desktop'
+  const settleWindowMs = isDesktop ? DESKTOP_SETTLE_WINDOW_MS : SETTLED_MS
   const gh = ghFinder(run)
   const glab = ghFinder(run, 'glab')
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
@@ -110,13 +115,42 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
     work.track(storeOf(id).update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
   })
-
-  const storeOf = (id: string) => agyStore.sessionStore(dir, id, now, deps.onWrite)
+  const storeOf = (id: string) => {
+    const base = agyStore.sessionStore(dir, id, now, deps.onWrite)
+    if (!isDesktop) return base
+    return {
+      ...base,
+      update: async (change: (s: AgyState) => AgyState) => {
+        const saved = await base.update(change)
+        desktopHost?.onAfterUpdate(id, saved)
+        return saved
+      },
+    }
+  }
   const reported = (id: string) => async () => deps.onWrite?.(await agyStore.readState(dir, id))
+  const desktopHost = desktop
+    ? createDesktopHandlers({
+        dir,
+        now,
+        after: deps.after,
+        comparePage: deps.comparePage,
+        desktop,
+        work,
+        storeOf,
+        hostFor,
+        wake: id => wake(id),
+        wakeAfterPress: (id, outcome) => wakeAfterPress(id, outcome),
+        fetchPrsWhenDue,
+        isFetchingPrs: id => prFetches.isFetching(id),
+        isGhMissing: () => isGhMissing,
+        log: deps.log,
+      })
+    : null
 
   function deliveryOf(id: string) {
     const known = deliveries.get(id)
     if (known) return known
+    if (target.mode !== 'herdr') throw new Error('Herdr delivery used in desktop mode.')
     const store = storeOf(id)
     const made = agyDelivery<AgyState>({
       exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
@@ -159,7 +193,10 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       ...store,
       viewers: fileViewerStore(dir, id, now, reported(id)),
       commands: lockedCommandStore(dir, id, now, reported(id)),
-      deliver: (s, text, deliveryId) => deliveryOf(id).deliver(s, text, deliveryId),
+      deliver: (s, text, deliveryId) =>
+        isDesktop && desktopHost
+          ? desktopHost.deliveryOf(id).deliver(s, text, deliveryId)
+          : deliveryOf(id).deliver(s, text, deliveryId),
       isDeliveryHeldUntilRun: true,
       supportsResume: true,
       perform: async (s, e) =>
@@ -187,7 +224,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
         },
       },
       glab: { find: glab.find, forget: glab.forget },
-      settleWindowMs: SETTLED_MS,
+      settleWindowMs,
       newId: randomUUID,
       comparePage: deps.comparePage,
       compareInBackground: isCompareInBackground('antigravity'),
@@ -216,8 +253,28 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const wake = (id: string) => wakeAfterSettle(hostFor(id))
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
-    if (outcome.wakesAfterSettle) deps.after(SETTLED_MS, () => work.track(wake(id)))
+    if (!outcome.wakesAfterSettle) return
+    deps.after(settleWindowMs, () => {
+      if (isDesktop && desktopHost) void desktopHost.wakeInBackground(id)
+      else work.track(wake(id))
+    })
   }
+
+  const onDesktopView: NonNullable<typeof desktopHost>['onView'] = (id, opts) => {
+    if (!desktopHost) throw new Error('Desktop view used in Herdr mode.')
+    return desktopHost.onView(id, opts)
+  }
+  const onDesktopPress: NonNullable<typeof desktopHost>['onPress'] = (id, p, opts) => {
+    if (!desktopHost) throw new Error('Desktop press used in Herdr mode.')
+    return desktopHost.onPress(id, p, opts)
+  }
+  const onDesktopDelivery: NonNullable<typeof desktopHost>['onDelivery'] = (id, deliveryId, outcome, holds, isDemo) => {
+    if (!desktopHost) throw new Error('Desktop delivery used in Herdr mode.')
+    return desktopHost.onDelivery(id, deliveryId, outcome, holds, isDemo)
+  }
+
+  const reconcileDesktopTurn = (id: string): Promise<void> =>
+    desktopHost ? desktopHost.reconcileTurn(id) : Promise.resolve()
 
   /** Applies a file the Herdr look wrote. Gives what waits for agy's turn to end. */
   const onHerdrFile = async (id: string, file: HerdrFile): Promise<StartedFile> =>
@@ -252,6 +309,14 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    */
   const heard = coalesced(async id => {
     const s = await agyStore.readState(dir, id)
+    if (isDesktop) {
+      desktopHost?.onSaved(id, s)
+      const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
+      if (isTurnIdle) void desktopHost?.wakeInBackground(id)
+      fetchPrsWhenDue(id, s, s.shownTab === 'prs')
+      work.track(linkedPrs.heard(id))
+      return
+    }
     await endOthers(id)
     await deliveryOf(id).onSaved(s)
     const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
@@ -263,6 +328,10 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   /** Saves a change the server made to a session, and lets its held messages go when the change frees them. */
   async function changed(id: string, change: (s: AgyState) => AgyState): Promise<AgyState> {
     const saved = await storeOf(id).update(change)
+    if (isDesktop) {
+      desktopHost?.onSaved(id, saved)
+      return saved
+    }
     await endOthers(id)
     await deliveryOf(id).onSaved(saved)
 
@@ -289,6 +358,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
 
   const stopDeliveries = () => {
     for (const delivery of deliveries.values()) delivery.stop()
+    desktopHost?.stop()
   }
 
   return {
@@ -298,6 +368,10 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     prsAsked: linkedPrs.asked,
     onHerdrFile,
     onLocalPress,
+    onDesktopView,
+    onDesktopPress,
+    onDesktopDelivery,
+    reconcileDesktopTurn,
     heard,
     changed,
     ended,

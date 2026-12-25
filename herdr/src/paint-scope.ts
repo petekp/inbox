@@ -1,10 +1,9 @@
 import type { Context, FocusHandle } from 'gpui-kit'
-import type { TextareaState } from 'gpui-base'
 import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { Block, Button } from './blocks'
-import { NO_DRAW, drawOf, fieldHints, isAnswerDraw } from './controller'
+import { NO_DRAW, drawOf, fieldHints, hasField, isAnswerDraw } from './controller'
 import { helpBlocks } from './draw-help'
 import { messagePageBlocks } from './draw-coordinator'
 import { bannerBlocks } from './draw-scoped-tree'
@@ -18,14 +17,15 @@ import { heldAsDrawn } from './held-drawn'
 import type { ListPlace } from './list-places'
 import type { NearView } from './near-view'
 import { moveRows } from './motion'
-import { clickOwnTitle, listOf, type DrawnOn } from './page-rows'
+import { clickOwnTitle, hasOwnRow, listOf, type DrawnOn } from './page-rows'
 import { ownTabCells } from './page-tabs'
 import { barEl, otherTerminalEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
-import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
+import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop, type TypedKey } from './paint-screen'
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
+import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -48,7 +48,7 @@ type InboxRenderHost = {
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  input: { rowId: string; state: TextareaState; hasKeys: boolean } | null
+  input: Pick<OpenField, 'rowId' | 'owner' | 'state'> | null
   readonly drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
@@ -64,7 +64,7 @@ type InboxRenderHost = {
   focusTerminal(terminal?: string): void
   /** Presses `button` on the page and list it was drawn on. */
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
-  onKey(drawn: DrawnKeys, key: string, cx: PaneContext): void
+  onKey(drawn: DrawnKeys, key: TypedKey, cx: PaneContext): void
 }
 
 /** What a key acts on: the page one draw showed, with its tabs and blocks. */
@@ -133,7 +133,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
   const { under } = pages
-  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, ui.tab, now, isShort) : null
+  const at = { tab: ui.tab, hasOwnRow: hasOwnRow({ ui, view }) }
+  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort) : null
   const runBlocks = runRows?.under ?? null
   yield
   const look = {
@@ -147,7 +148,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
-  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, ui.tab, now, isShort) : null
+  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort) : null
   yield
   const rows = scoped?.drawn ?? null
   next.pages = pages
@@ -338,8 +339,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   yield
   const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, next.fades)
   yield
-  const fetched = next.fetched.drew(isInboxShown ? page.readSession : null, isAnswer, now)
-  const moved = moveRows(
+  const fetched = yield* next.fetched.drew(isInboxShown ? page.readSession : null, isAnswer, now)
+  const moved = yield* moveRows(
     held.blocks,
     last.tracks,
     now,
@@ -399,6 +400,11 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES))
     )
   }
+  const heldField = () => {
+    const { input } = host
+    const isForPage = input !== null && !isHelpShown && input.owner === pages.fieldOwner
+    return isForPage && !hasField(moved.blocks, input.rowId) ? input.state : null
+  }
   /** The page with `rows`, as `nearRows` picked them. */
   const pageOf = (rows: PageRow[], nearRows: NearView): Page => ({
     rows,
@@ -417,7 +423,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         isPickedAgain ? [] : startsOver,
       )
       if (isPickedAgain) return
-      if (isInboxShown) page.tookRevealed(revealed)
+      page.drew(isInboxShown ? revealed : null, paneCx(shownCx))
       showed(paneCx(shownCx))
     },
     screen: rowViews =>
@@ -427,6 +433,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         top: top(),
         listPlace,
         rows: rowViews,
+        heldField: heldField(),
         paint: topPaint(),
         own: inputCx,
         scrolling: eventCx => steps.scrollContextOf(eventCx),

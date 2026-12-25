@@ -17,7 +17,7 @@ import { agyStore } from '../src/state'
 
 const AGY_PID = 4242
 const NOW = 1_800_000_000_000
-const HOST: Activation = { isHost: true, terminal: 't1', process: '4242-start', agyPath: null }
+const HOST: Activation = { isHost: true, mode: 'herdr', terminal: 't1', process: '4242-start', agyPath: null }
 const ROOT_META = 'antigravity.google/root_conversation_id'
 const QUESTION = { kind: 'question', ask: 'Ship the fix today?', context: 'The fix is ready.', options: ['Yes', 'No'] }
 

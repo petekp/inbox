@@ -4,13 +4,17 @@ import { savesLastAction } from '../../core/view/pressed'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
-import { SETTLED_MS, type Holds } from '../../core/view/timing'
-import { PRESS_LIFETIME_MS, type Precondition } from '../../core/domain/preconditions'
+import { SETTLED_MS } from '../../core/view/timing'
+import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
+  againKeyOf,
+  besideUnsent,
   GIVE_UP_MS,
   isButtonOut,
+  NEVER_STARTED,
+  neverStartedLine,
   nextOutCheckAt,
   notAppliedLine,
   notAppliedText,
@@ -23,6 +27,9 @@ import {
 import type { Ended, Out, PressSender, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import type { ReadClock } from './place'
+import type { LatePress, UnstartedEnd } from './press-start'
+import type { QueueIo } from './queue-io'
+import { RowLines } from './row-lines'
 import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
@@ -31,51 +38,8 @@ import { isShownAtPress } from '../../core/view/shown-press'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { notTakingPressesReason } from '../../core/view/press-reading'
-import type { ReadSession } from '../../core/remote/herdr-read'
+import type { NoTarget, PressTarget } from './press-target'
 import { CommandCopies } from './draw-press-reading'
-
-/**
- * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
- * worked, why not when it was not written, or `unsure` with why when the machine gave no answer and the file may still
- * land), whether a file is gone (null when the machine gave no answer), taking a press file back (false when a host
- * already has it), and waking the host on the session's terminal.
- */
-export type QueueIo = {
-  now(): number
-  random(): number
-  write(path: string, text: string): Promise<string | null | { unsure: string }>
-  isGone(path: string): Promise<boolean | null>
-  claim(path: string): Promise<boolean>
-  wake(terminal: string, pressId: string): Promise<void>
-}
-
-/** Where a press goes: its session, the terminal that session's file names, and what the press file carries. */
-export type PressTarget = {
-  appHome: string
-  sessionId: string
-  terminal: string
-  view: SessionView
-  holds: Holds
-  projectFolder: string | null
-  /** The machine the session's host runs on, null for this computer. */
-  machine: string | null
-  /** What the host checks before it applies the press, from the view the look drew. */
-  when: Precondition[]
-  agent: string
-  /** Whether the host had stopped reading its press folder when it last published. */
-  isNotTakingPresses: boolean
-}
-
-/** Why a press has no session to go to, in the words its row reads after "Not sent:". */
-export type NoTarget = { refusal: string }
-
-/** The parts of a press target the session's last publish gives. */
-export const readTarget = (read: Extract<ReadSession, { is: 'read' }>) => ({
-  terminal: read.envelope.terminal,
-  projectFolder: read.projectFolder,
-  agent: read.envelope.agent,
-  isNotTakingPresses: read.isNotTakingPresses,
-})
 
 /** Runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
 type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
@@ -96,32 +60,40 @@ export type SendOptions = {
   reply?: string
   sender: PressSender
   uiPressId: number
+  /** Runs as soon as the press is out or refused. */
+  onTaken?: () => void
 }
+
+const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
+  error,
+  note: null,
+  isUnconfirmed: false,
+  ...(isMadeAgain ? { isMadeAgain } : {}),
+})
 
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
-/** Where a press file goes when the look takes it back: a name no host lists, since hosts read only `.json` names. */
-export const claimedPath = (path: string) => `${path}.withdrawn`
-
 /**
- * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines the ended ones
- * leave on their rows. `lines` is a new record each time one changes. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds the presses
- * out that the look draws applied, oldest first, and is a new list each time they change.
+ * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines
+ * the ended ones leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
+ * the presses out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
   outs: readonly Out[] = []
   shown: readonly ShownPress[] = []
-  lines: Readonly<Record<string, RowLine>> = {}
+  private readonly rowLines = new RowLines()
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
+  /** How many presses reads have answered. */
+  answered = 0
   /** When the last press sent stops being good. */
   private lastExpiresAt = 0
   /** The presses still out whose ends no one will take, so they are not kept. */
   private readonly unread = new Set<string>()
-  /** When each line of opens the look ran with no host to tell leaves its row. */
-  private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
+  /** The last press taken under each `againKeyOf`, as `endKey` names it. */
+  private readonly newest = new Map<string, string>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
   private settlingNow: { since: number } | null = null
@@ -145,10 +117,8 @@ export class PressQueue {
     if (!isSame) this.shown = shown
   }
 
-  private setLine(rowId: string, line: RowLine | null): void {
-    const { [rowId]: was, ...others } = this.lines
-    if (line !== null) this.lines = { ...others, [rowId]: line }
-    else if (was !== undefined) this.lines = others
+  get lines(): Readonly<Record<string, RowLine>> {
+    return this.rowLines.all
   }
 
   /**
@@ -163,8 +133,8 @@ export class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
-      this.setLine(rowId, notSentLine(reason))
-      this.pushEnded([{ sender, uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
+      this.endUntaken(sender, uiPressId, rowId, reason)
+      o.onTaken?.()
       return { is: 'refused' }
     }
     if ('refusal' in target) return refuse(target.refusal)
@@ -193,6 +163,7 @@ export class PressQueue {
       result: null,
       machine: target.machine,
       before: rowSignature(target.view, rowId),
+      isStarted: false,
       isWritten: false,
       expiresAt,
       waitingSince: null,
@@ -204,7 +175,9 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
-    this.setLine(rowId, null)
+    for (const key of [rowId, againKeyOf(press)]) this.newest.set(key, endKey(sender, uiPressId))
+    o.onTaken?.()
+    this.rowLines.clear(rowId)
 
     return {
       is: 'sent',
@@ -222,10 +195,12 @@ export class PressQueue {
     runHere: RunHere,
     ran: () => void,
   ): Promise<void> {
+    if (!this.outs.includes(out)) return
     const pending = out.pending?.is === 'local' ? out.pending.result : null
     let failed: Awaited<ReturnType<QueueIo['write']>>
     try {
       if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
+        out.isStarted = true
         out.waitingSince = this.io.now()
         out.result = await runHere(effects, pending)
         ran()
@@ -237,11 +212,12 @@ export class PressQueue {
           : notSentLine(notTakingPressesReason(target.agent))
         const isEnded = this.end(out, line)
         if (isEnded && out.result && firstError(out.result) === null)
-          this.fadesAtOf.set(line, this.io.now() + SETTLED_MS)
+          this.rowLines.fadeAt(line, this.io.now() + SETTLED_MS)
         return
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
       const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
+      out.isStarted = true
       failed = await this.io.write(out.path, text)
     } catch (e) {
       failed = String(e)
@@ -256,42 +232,68 @@ export class PressQueue {
     await this.io.wake(target.terminal, out.pressId)
   }
 
+  /** Names the last press taken that was `press` or made it again. */
+  newestLike(press: RowPress | PrPress): string | undefined {
+    return this.newest.get(againKeyOf(press))
+  }
+
+  /**
+   * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. One the person made again
+   * leaves the row to the later one.
+   */
+  endUnstarted({ sender, uiPressId, press, isTaken, newestBefore }: LatePress): UnstartedEnd {
+    const out = this.outOf(sender, uiPressId)
+    if (out ? out.isStarted : isTaken) return 'went-out'
+    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestLike(press))
+    const { lines } = this
+    const rowId = pressRowId(press)
+    if (out) this.end(out, notSentLine(NEVER_STARTED), isMadeAgain)
+    else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain)
+    const line = neverStartedLine(press)
+    if (isMadeAgain) this.rowLines.all = lines
+    else if (line.unsent) this.rowLines.all = { ...lines, [rowId]: besideUnsent(lines[rowId] ?? null, line) }
+    return isMadeAgain ? 'made-again' : 'not-sent'
+  }
+
+  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string, isMadeAgain = false): void {
+    this.rowLines.set(rowId, notSentLine(error))
+    this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
+  }
+
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */
   private drop(out: Out, why: string): void {
     this.end(out, notAppliedText(why))
   }
 
   /**
-   * Ends `out`, which no host applied, with `line` on its row unless a newer press on that row is still out, and gives
-   * whether it ended. A press ends once: one no longer out, as one a read already ended, ends nothing more. A line
-   * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
-   * error of an open that failed, and with none when they all ran.
+   * Ends `out`, which no host applied, with `line` on its row, and gives whether it ended. The row keeps what it shows
+   * while another of its presses is out, unless that one is older and never went out, as when Herdr stopped it. A press
+   * ends once: one no longer out, as one a read already ended, ends nothing more. A line that says the press was not
+   * sent ends it refused. One that says how the look's own opens went ends it with the error of an open that failed,
+   * and with none when they all ran.
    */
-  private end(out: Out, line: RowLine): boolean {
+  private end(out: Out, line: RowLine, isMadeAgain = false): boolean {
     if (!this.outs.includes(out)) return false
+    const older = new Set(this.outs.slice(0, this.outs.indexOf(out)))
     this.keep(this.outs.filter(o => o !== out))
-    if (!this.outs.some(o => o.rowId === out.rowId)) this.setLine(out.rowId, line)
+    const isRowBusy = this.outs.some(o => o.rowId === out.rowId && (o.isStarted || !older.has(o)))
+    if (!isRowBusy) this.rowLines.set(out.rowId, line)
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
     const { sender, uiPressId } = out
-    this.pushEnded([{ sender, uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
+    this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
     return true
   }
 
   /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
   fadesAt(): number | null {
-    const times = [...this.fadesAtOf].flatMap(([line, at]) => (Object.values(this.lines).includes(line) ? [at] : []))
-    return times.length ? Math.min(...times) : null
+    return this.rowLines.nextFadeAt()
   }
 
   /** Takes away each line of opens that ran with no host to tell once its time on its row ended. */
   fade(): void {
-    const now = this.io.now()
-    for (const [rowId, line] of Object.entries(this.lines))
-      if ((this.fadesAtOf.get(line) ?? Infinity) <= now) this.setLine(rowId, null)
-    const shown = new Set(Object.values(this.lines))
-    for (const line of this.fadesAtOf.keys()) if (!shown.has(line)) this.fadesAtOf.delete(line)
+    this.rowLines.fade(this.io.now())
   }
 
   /** Whether a read can still end a press. */
@@ -336,7 +338,7 @@ export class PressQueue {
     return error
   }
 
-  /** Keeps no end of the press `uiPressId` of `sender`: drops it if the press ended, and else once it does. */
+  /** Drops how the press `uiPressId` of `sender` ended, now or once it ends. */
   forget(sender: PressSender, uiPressId: number): void {
     const isOut = this.outOf(sender, uiPressId) !== undefined
     if (this.takeEndedFor(sender, uiPressId) === undefined && isOut) this.unread.add(endKey(sender, uiPressId))
@@ -351,7 +353,7 @@ export class PressQueue {
     for (const e of ended) if (!this.unread.delete(endKey(e.sender, e.uiPressId))) this.ended.push(e)
   }
 
-  /** Takes how the press `uiPressId` of `sender` ended, and leaves how every other press did. */
+  /** Takes how the press `uiPressId` of `sender` ended, and leaves the other ends. */
   takeEndedFor(sender: PressSender, uiPressId: number): Ended | undefined {
     const idx = this.ended.findIndex(e => e.sender === sender && e.uiPressId === uiPressId)
     if (idx === -1) return undefined
@@ -398,7 +400,7 @@ export class PressQueue {
       const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
       const remaining = this.outs.filter(o => !checked.has(o) || keptIds.has(o.pressId))
       const remainingRows = new Set(remaining.map(o => o.rowId))
-      for (const out of checked) if (!remainingRows.has(out.rowId)) this.setLine(out.rowId, null)
+      for (const { rowId } of checked) if (!remainingRows.has(rowId)) this.rowLines.set(rowId, null)
       const remainingIds = new Set(remaining.map(o => o.pressId))
       for (const out of remaining) {
         if (out.behind === null || remainingIds.has(out.behind)) continue
@@ -407,8 +409,9 @@ export class PressQueue {
       }
       for (const out of settled.toClaim) this.claimingSince.set(out, this.io.now())
       this.keep(remaining)
-      this.lines = { ...this.lines, ...settled.lines }
+      for (const [rowId, line] of Object.entries(settled.lines)) this.rowLines.set(rowId, line)
       this.pushEnded(settled.ended)
+      this.answered += settled.ended.length
       for (const out of settled.toClaim) {
         try {
           const isClaimed = await this.io.claim(out.path)

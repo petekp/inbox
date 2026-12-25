@@ -70,7 +70,8 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     [...page.issues, ...page.opportunities].map(scopedFindingId),
   ]
   const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey)
-  const selected = isShown ? selectedKey : null
+  const firstId = (tab === 'needsYou' ? rowIdsByTab[0] : tab === 'findings' ? rowIdsByTab[1] : undefined)?.[0] ?? null
+  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId
   const ui: PageRows['ui'] = {
     selectedKey: selected,
     followedKey: o.followedKey ?? null,

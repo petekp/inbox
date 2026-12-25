@@ -2481,7 +2481,7 @@ var ANTIGRAVITY = {
   support: {
     "codex-desktop-companion": {
       kind: "unsupported",
-      reason: "This connection uses Codex chat storage and its MCP host. This host publishes through Herdr instead."
+      reason: "This connection uses Codex chat storage and its MCP host. Antigravity uses the Herdr look in agy CLI and its native SEP-1865 aux_pane side pane in Antigravity.app."
     },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
@@ -2491,14 +2491,17 @@ var ANTIGRAVITY = {
     "dialog-outcome": { kind: "full" },
     "dialog-answer": {
       kind: "different",
-      reason: "agy's dialogs block the turn, and `hc send` refuses a terminal with an open dialog, so the person answers in agy."
+      reason: "Antigravity's dialogs block the turn: in agy CLI, `hc send` refuses a terminal with an open dialog, and in Antigravity.app the side pane holds presses while a turn runs, so the person answers in Antigravity."
     },
     "dialog-answer-closes-copy": { kind: "full" },
     "dialog-descriptions": {
       kind: "unsupported",
       reason: "agy's `ask_question` options are plain strings with no description."
     },
-    "open-dialog-asks": { kind: "full" },
+    "open-dialog-asks": {
+      kind: "different",
+      reason: "Shown in agy CLI via Herdr terminal status, but not in Antigravity.app, where no hook or API exposes an open dialog while a turn runs."
+    },
     "tool-output-urls": { kind: "full" },
     "pr-link-from-output": { kind: "full" },
     "pr-arrivals": { kind: "full" },
@@ -2512,7 +2515,7 @@ var ANTIGRAVITY = {
     },
     "band-and-stop-rows": {
       kind: "different",
-      reason: "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so agy opens the look on its own at the session's first question or task. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
+      reason: "Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, the native side pane opens from the + menu. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI)."
     },
     "exchange-trigger": {
       kind: "different",
@@ -2523,7 +2526,10 @@ var ANTIGRAVITY = {
     "fold-waits-for-list-use": { kind: "full" },
     "version-label": { kind: "full" },
     "status-tab": { kind: "full" },
-    "turn-working": { kind: "full" },
+    "turn-working": {
+      kind: "different",
+      reason: "In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status, so desktop mode ends a turn on Stop, restart, server exit, or a tool-free PLANNER_RESPONSE DONE settled for 5 s; if Stop is omitted after a cancel or interactive permission denial, the turn stays running until the next message or restart."
+    },
     "host-task-list": { kind: "full" },
     "hooks-need-trust": {
       kind: "unsupported",
@@ -2536,34 +2542,46 @@ var ANTIGRAVITY = {
     "compare-page": { kind: "full" },
     "running-marks": {
       kind: "different",
-      reason: "A running mark always fades, since the Herdr app tells a mod no reduced-motion setting."
+      reason: "In agy CLI (Herdr), a running mark always fades since the Herdr app reports no reduced-motion setting. In Antigravity.app, the shared MCP App side pane honors `prefers-reduced-motion` as the Codex tab does."
     },
     "title-tint": {
       kind: "different",
-      reason: "Steps the fade in `NEW_STEPS` opaque colors, since GPUI glides no text color."
+      reason: "In agy CLI (Herdr), steps the fade in `NEW_STEPS` opaque colors since GPUI glides no text color. In Antigravity.app, the shared MCP App side pane fades smoothly in CSS as the Codex tab does."
     },
     "pending-answer-mark": { kind: "full" },
     "tab-symbols": { kind: "full" },
     "dim-pressed-button": {
       kind: "different",
-      reason: "An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work."
+      reason: "In agy CLI (Herdr), an out button loses its fill and border and draws its label muted. In Antigravity.app, the shared MCP App side pane dims out buttons as the Codex tab does."
     },
     "pressed-state": { kind: "full" },
-    "herdr-sidebar": { kind: "full" },
-    "herdr-look": { kind: "full" },
+    "herdr-sidebar": {
+      kind: "different",
+      reason: "Used in agy CLI inside Herdr. Antigravity.app uses its native side pane instead of Herdr."
+    },
+    "herdr-look": {
+      kind: "different",
+      reason: "Used in agy CLI inside Herdr. Antigravity.app renders the shared MCP App directly in its `aux_pane` side pane."
+    },
     "herdr-open": {
       kind: "different",
-      reason: "agy has no plugin command, so the person types `/inbox` and picks the plugin's skill `/inbox:open`. Its PreInvocation hook opens the look and ends the turn before the model call. agy shows a hook's line only as a warning, so only a failure shows one, and agy has no inbox of its own to open instead."
+      reason: "In agy CLI, `/inbox:open` opens the Herdr pane and ends the turn before the model call. In Antigravity.app, `/inbox:open` ends the turn and tells the person to open Inbox from the side pane + menu."
     },
-    "herdr-palette-open": { kind: "full" },
-    "herdr-first-ask-open": { kind: "full" },
+    "herdr-palette-open": {
+      kind: "different",
+      reason: "Used in agy CLI inside Herdr. Antigravity.app opens Inbox from its side pane + menu."
+    },
+    "herdr-first-ask-open": {
+      kind: "different",
+      reason: "Used in agy CLI inside Herdr. Antigravity.app has no automatic side-pane open from the server; the person opens Inbox from the + menu."
+    },
     "herdr-install": {
       kind: "different",
-      reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. Running the agy installer is the yes: it installs the mod, but keeps a no another host saved, or a mod the person removed, unless run with `--herdr-mod`."
+      reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. Running the installer installs the plugin for both Antigravity.app and agy CLI, and installs the Herdr mod when Herdr is present (or with `--herdr-mod`)."
     },
     "herdr-other-machines": {
       kind: "different",
-      reason: "Reads and answers a session whose host runs on another Herdr machine, but refuses to open a path or a localhost link there, checks for a new publish every 2 seconds only while its pane is on screen, and keeps the last publish with a warning while the machine does not answer."
+      reason: "Applies to agy CLI sessions published to Herdr (refusing path and localhost opens on remote machines and polling every 2 s while visible). Antigravity.app sessions stay local to their app side pane."
     },
     "status-children": {
       kind: "different",
@@ -2574,17 +2592,17 @@ var ANTIGRAVITY = {
     "status-stale-line": { kind: "full" },
     "asks-holds-up-line": {
       kind: "different",
-      reason: "Drawn only on the open row, since a collapsed row stays one line high so its height can glide."
+      reason: "In agy CLI (Herdr), drawn only on the open row so collapsed rows stay one line high. In Antigravity.app, the shared MCP App side pane behaves as the Codex tab does."
     },
     "asks-tree": { kind: "full" },
     "answers-side-by-side": {
       kind: "different",
-      reason: "Answers that may fit draw side by side until each button reports its width, since gpui-kit reports a size only after a draw."
+      reason: "In agy CLI (Herdr), answers that may fit draw side by side until gpui-kit reports their widths. In Antigravity.app, the shared MCP App side pane wraps in CSS as the Codex tab does."
     },
     "asks-context-line": { kind: "full" },
     "earlier-answers": {
       kind: "different",
-      reason: "The earlier answer draws in one muted tone, since gpui-kit has no inline text span to weight one word."
+      reason: "In agy CLI (Herdr), draws in one muted tone since gpui-kit lacks inline spans. In Antigravity.app, the shared MCP App side pane styles it as the Codex tab does."
     },
     "status-mid-turn-refresh": { kind: "full" },
     "ran-call-activity": { kind: "full" },
@@ -2603,28 +2621,28 @@ var ANTIGRAVITY = {
     "help-page": { kind: "full" },
     "status-view-link": {
       kind: "different",
-      reason: "View takes clicks only, with no key, since the Status page selects no row."
+      reason: "In agy CLI (Herdr), View takes clicks only since Status selects no row. In Antigravity.app, the shared MCP App side pane supports the Codex tab behavior."
     },
     "status-waits-on-pr": { kind: "full" },
     "status-view-ask": {
       kind: "different",
-      reason: "View takes clicks only, with no key, since the Status page selects no row."
+      reason: "In agy CLI (Herdr), View takes clicks only since Status selects no row. In Antigravity.app, the shared MCP App side pane supports the Codex tab behavior."
     },
     "status-goal": {
       kind: "different",
-      reason: "The goal's buttons take clicks only, since the Status page selects no row."
+      reason: "In agy CLI (Herdr), the goal's buttons take clicks only since Status selects no row. In Antigravity.app, the shared MCP App side pane supports the Codex tab behavior."
     },
     "goal-bar": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-parent-fold": {
       kind: "different",
-      reason: "A parent's fold takes a click across its whole line, since the look paints each line as one block, and no key folds it."
+      reason: "In agy CLI (Herdr), a parent's fold takes a click across its whole line with no key. In Antigravity.app, the shared MCP App side pane behaves as the Codex tab does."
     },
     "status-faint-text": { kind: "full" },
     "supporting-text": { kind: "full" },
     "seen-on-screen": {
       kind: "different",
-      reason: "The look checks once a second which rows sit between its edge fades, and counts no look while the Herdr window lacks focus, since the app does not say whether such a window is in view."
+      reason: "In agy CLI (Herdr), checks once a second while focused since Herdr does not report unfocused window visibility. In Antigravity.app, the shared MCP App side pane uses IntersectionObserver and `visibilitychange` as the Codex tab does."
     },
     "status-idle-age": { kind: "full" },
     "question-back-stays-open": { kind: "full" },
@@ -2632,7 +2650,7 @@ var ANTIGRAVITY = {
     "fold-all": { kind: "full" },
     "show-explanation": {
       kind: "unsupported",
-      reason: "The Herdr app runs apart from the agy terminal, so it cannot scroll that conversation."
+      reason: "Neither the Herdr app nor the Antigravity.app `aux_pane` iframe can scroll the conversation transcript."
     },
     "done-press-age": { kind: "full" },
     "delegate-asks": { kind: "full" },
@@ -2644,7 +2662,7 @@ var ANTIGRAVITY = {
     "task-results": { kind: "full" },
     "stopped-session-send": {
       kind: "different",
-      reason: "The host holds a message only while a turn runs or a dialog is open, so it never refuses one after the person stops a turn."
+      reason: "In agy CLI (Herdr), holds a message only while a turn runs or a dialog is open, never refusing after a stopped turn. In Antigravity.app, holds while a turn runs and refuses undispatched sends when the side pane is closed."
     },
     "option-previews": { kind: "full" },
     "remote-resume": { kind: "full" },
@@ -13186,6 +13204,7 @@ function freshUi(config, tab = "needsYou") {
     restoring: null,
     collapses: {},
     handOffOpened: null,
+    repliedOn: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
@@ -13212,11 +13231,23 @@ function chain(start, ...steps) {
   }, start);
 }
 
+// ../core/view/ui-controller-sent-reply.ts
+var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
+function isReplyTaken(ui, view, r) {
+  const sent = ui.sentReplies[r.id];
+  const last = view.lastActions[r.id];
+  const isRead = r.feedback?.is === "queued" || r.feedback?.is === "done";
+  const out = Object.values(ui.pressesOut).findLast((p) => p.isReply && p.rowId === r.id);
+  const isSaved = sent === undefined ? last?.at !== out?.atBefore : isReplySaved(sent, last);
+  return isRead && isSaved;
+}
+
 // ../core/view/ui-controller-selection.ts
 var opensFor2 = (r) => r.isWaiting && !r.isCollapsed;
 function handedOffIds(ui, view) {
   const replying = new Set(Object.values(ui.pressesOut).flatMap((p) => p.isReply ? [p.rowId] : []));
-  return allRows(view).flatMap((r) => r.state.is === "handedOff" && !replying.has(r.id) ? [r.id] : []);
+  const isWaitingOnHost = (r) => replying.has(r.id) && !isReplyTaken(ui, view, r);
+  return allRows(view).flatMap((r) => r.state.is === "handedOff" && !isWaitingOnHost(r) ? [r.id] : []);
 }
 function savedCollapsedOf(ui, view) {
   const collapsed = new Set(view.collapsed);
@@ -13258,15 +13289,22 @@ function isGuardedRow(ui, tab, id, now) {
   return cursorId === id && guard !== null && now < guard.at + PRESS_GUARD_MS;
 }
 function isGuardedPress(ui, tab, id, by, now) {
-  return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by;
+  if (!isRowTab(tab))
+    return false;
+  const { id: cursorId, guard, pressMovedAt } = ui.selection[tab];
+  const isJustMoved = pressMovedAt !== undefined && now < pressMovedAt + PRESS_GUARD_MS;
+  const isKeyHeld = by === "key" && cursorId === id && isJustMoved;
+  return isKeyHeld || isGuardedRow(ui, tab, id, now) && guard?.by === by;
 }
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
+  const repliedOn = ui.repliedOn ?? null;
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
+  const isReplyLeft = repliedOn !== null && repliedOn.tab === tab && repliedOn.id !== cursor.id;
   const isSecondClickDropped = cursor.guard?.by === "click" && ui.config.countsClicks;
   const guard = isSecondClickDropped ? null : cursor.guard;
   const selection = { ...ui.selection, [tab]: { ...cursor, guard } };
-  return { ...ui, selection, handOffOpened: isLeft ? null : opened };
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened, repliedOn: isReplyLeft ? null : repliedOn };
 };
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
@@ -13276,14 +13314,26 @@ function isClosedByPerson(ui, view, id, now) {
   const lastAt = view.lastActions[id]?.at;
   return Object.values(ui.pressesOut).some((p) => p.rowId === id) || lastAt !== undefined && lastAt >= now - SETTLED_MS;
 }
-function movedOff(ui, waits, tab, closedId, index, now) {
-  const next = waitingFrom(waits, index);
+function movedOff(ui, view, tab, closedId, index, now) {
+  const next = waitingFrom(tabWaits(ui, view, tab), index);
   const isClosedByClick = Object.values(ui.pressesOut).some((p) => p.rowId === closedId && p.by === "click");
-  const guard = isClosedByClick ? { by: "click", at: now } : null;
-  const moved = withCursor(ui, tab, { id: next.id, index: next.index, guard });
+  const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === "click";
+  const guard = isClosedByClick || isRepliedByClick ? { by: "click", at: now } : null;
+  const isMovedByPress = ui.repliedOn?.id === closedId || isClosedByPerson(ui, view, closedId, now);
+  const cursor = { ...next, guard, ...isMovedByPress ? { pressMovedAt: now } : {} };
+  const moved = withCursor(ui, tab, cursor);
   const isShown = ui.tab === tab && next.id !== null;
   return withCommands(moved, ...isShown ? [{ kind: "reveal", tab, id: next.id, closedId }] : []);
 }
+function moveOnFromReply(ui, view, now) {
+  const repliedOn = ui.repliedOn ?? null;
+  if (repliedOn === null || !handedOffIds(ui, view).includes(repliedOn.id))
+    return withCommands(ui);
+  const { tab, id } = repliedOn;
+  const index = tabWaits(ui, view, tab).findIndex((r) => r.id === id);
+  return movedOff(ui, view, tab, id, index, now);
+}
+var hasMovedSinceReply = (ui, id) => ui.repliedOn?.id !== id && Object.values(ui.pressesOut).some((p) => p.isReply && p.rowId === id);
 function readCursors(ui, view, added, now) {
   const opened = ui.handOffOpened ?? null;
   const isOpenedDone = opened !== null && !handedOffIds(ui, view).includes(opened.id);
@@ -13300,12 +13350,13 @@ function readCursors(ui, view, added, now) {
     const isHeldForReply = cursor.id !== null && allRows(view).some((r) => r.id === cursor.id && r.state.is === "held");
     let next = step.ui;
     let commands = step.commands;
-    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && cursor.id !== null) {
+    const isBackOnReply = hasStopped && cursor.id !== null && hasMovedSinceReply(step.ui, cursor.id);
+    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && !isBackOnReply && cursor.id !== null) {
       const isHeld = hasStopped && !isClosedByPerson(next, view, cursor.id, now) && isListInUse(next, now);
       if (isHeld)
         next = { ...next, heldClose: { ...next.heldClose, [tab]: cursor.id } };
       else {
-        const moved = movedOff(next, waits, tab, cursor.id, isGone ? cursor.index : index, now);
+        const moved = movedOff(next, view, tab, cursor.id, isGone ? cursor.index : index, now);
         next = moved.ui;
         commands = [...commands, ...moved.commands];
       }
@@ -13340,7 +13391,7 @@ function settleHeldClose(ui, view, now) {
     if (cursor.id !== id || isStillWaiting)
       step = { ui: cleared, commands: step.commands };
     else if (index < 0 || !isListInUse(step.ui, now)) {
-      const moved = movedOff(cleared, waits, tab, id, index >= 0 ? index : cursor.index, now);
+      const moved = movedOff(cleared, view, tab, id, index >= 0 ? index : cursor.index, now);
       step = { ui: moved.ui, commands: [...step.commands, ...moved.commands] };
     }
   }
@@ -13382,6 +13433,8 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
   }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (isCollapsed && next.repliedOn?.id === id)
+    next = { ...next, repliedOn: null };
   if (isHandedOff && isRowTab(tab))
     next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } };
   if (isCollapsed && next.typing === id)
@@ -13462,7 +13515,7 @@ function holdsOf(ui, now) {
 var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
 function openField(ui, view, id, seed, now) {
   const draft = seed !== undefined ? { text: seed, since: now } : ui.drafts[id] ?? { text: "", since: now };
-  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft } };
+  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, repliedOn: null };
   const tab = ui.tab;
   if (isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
@@ -13494,7 +13547,7 @@ function press(ui, view, p, by, now) {
   const pressId = ui.nextPressId;
   const atBefore = view.lastActions[rowId]?.at ?? null;
   const lastBefore = lastActionKey(view, rowId);
-  const out = { pressId, rowId, tab: ui.tab, action, isReply, at: now, lastBefore, by };
+  const out = { pressId, rowId, tab: ui.tab, action, isReply, at: now, atBefore, lastBefore, by };
   const { [rowId]: _error, ...errors } = ui.errors;
   const { [rowId]: _note, ...notes } = ui.notes;
   let next = {
@@ -13523,6 +13576,8 @@ function press(ui, view, p, by, now) {
     if (index >= 0)
       next = withCursor(next, tab, { id: rowId, index, guard: null });
   }
+  const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId;
+  next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
   return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
 }
 function settledAt(view, id) {
@@ -13564,9 +13619,12 @@ function pressSettled(ui, view, pressId, outcome, now) {
   const isRowListed = isListed(view, row) && !hasUndoTimeEnded;
   if (outcome.note === "stale")
     next = isRowListed ? { ...next, notes: { ...next.notes, [row]: { note: "stale", at: now } } } : { ...next, notice: { text: noteText(), at: now, isError: false } };
-  if (outcome.error !== null && !isNotSentShown(view, row))
-    next = isRowListed ? { ...next, errors: { ...next.errors, [row]: { text: outcome.error, at: now } } } : { ...next, notice: { text: outcome.error, at: now, isError: true } };
+  const errorShown = outcome.isMadeAgain || isNotSentShown(view, row) ? null : outcome.error;
+  if (errorShown !== null)
+    next = isRowListed ? { ...next, errors: { ...next.errors, [row]: { text: errorShown, at: now } } } : { ...next, notice: { text: errorShown, at: now, isError: true } };
   const isConfirmed = isPressConfirmed(outcome);
+  if (!isConfirmed && next.repliedOn?.pressId === pressId)
+    next = { ...next, repliedOn: null };
   const sent = next.sentReplies[row];
   if (sent?.pressId === pressId) {
     const isRefused = outcome.error !== null || outcome.note !== null;
@@ -13579,7 +13637,8 @@ function pressSettled(ui, view, pressId, outcome, now) {
   next = restored.ui;
   if (outcome.isDemoSent)
     next = { ...next, demoReplies: [...next.demoReplies, { pressId, dueAt: now + DEMO_REPLY_MS }] };
-  const isReplyBack = out.isReply && (outcome.error !== null || outcome.note === "stale");
+  const isReplyRefused = out.isReply && (outcome.error !== null || outcome.note === "stale");
+  const isReplyBack = isReplyRefused && !outcome.isMadeAgain;
   if (!(isReplyBack || outcome.isRowFailed) || !hasNotMoved(next, out))
     return withCommands(next, ...restored.commands);
   const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex((r) => r.id === row) : -1;
@@ -13599,7 +13658,8 @@ function expirePresses(ui, view, now) {
   if (ended.length === 0)
     return ui;
   const pressesOut = Object.fromEntries(Object.entries(ui.pressesOut).filter(([, o]) => !isEnded(o)));
-  return { ...ui, pressesOut };
+  const isReplyEnded = ended.some((o) => o.pressId === ui.repliedOn?.pressId);
+  return { ...ui, pressesOut, repliedOn: isReplyEnded ? null : ui.repliedOn };
 }
 function sentFate(ui, view, row) {
   const sent = ui.sentReplies[row];
@@ -13611,9 +13671,7 @@ function sentFate(ui, view, row) {
 function replyFate(sent, last, isOut) {
   if (last === undefined)
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
-  if (last.at === sent.atBefore)
-    return isOut ? "wait" : "keep";
-  if (last.reply?.trim() !== sent.text)
+  if (!isReplySaved(sent, last))
     return isOut ? "wait" : "keep";
   const state = last.delivery?.state;
   if (state === "held" || state === "queued")
@@ -13898,6 +13956,7 @@ function restoredUi(ui) {
     heldArrivals: {},
     heldClose: {},
     handOffOpened: null,
+    repliedOn: null,
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false
@@ -13910,7 +13969,7 @@ function read(ui, view, host, now) {
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
 function due(step, view, now) {
-  return chain({ ...step, ui: expired(expirePresses(step.ui, view, now), view, now) }, (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
+  return chain({ ...step, ui: expired(expirePresses(step.ui, view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
 }
 var heldKeys = (ui, now) => {
   const holds = holdsOf(ui, now);
@@ -15907,7 +15966,8 @@ function rowTabKey(screen, ui, lines, selected, key, now) {
     return { patch: { focus: { rowId: selected.id, index } } };
   }
   const button = key === "enter" ? selected.buttons[focusOf2(selected, ui)] : selected.buttons.find((b) => b.key === key);
-  if (!button || isGuardedPress(ui, ui.tab, selected.id, "key", now))
+  const isReplyLetter = key !== "enter" && button?.press.action === "type";
+  if (!button || !isReplyLetter && isGuardedPress(ui, ui.tab, selected.id, "key", now))
     return {};
   return activate(screen, ui, selected, button);
 }

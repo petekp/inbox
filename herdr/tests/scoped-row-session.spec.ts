@@ -154,7 +154,7 @@ test('A narrow pane cuts a session group heading’s name to one line', async ()
 test('A narrow row’s source line trunk fades with the row’s form, as its title’s trunk does', async () => {
   const { allOf, columnOf } = await import('./gpui-stand-in')
   const { paintOf } = await import('./frame-paint')
-  const { moveRows } = await import('../src/motion')
+  const { moveRows } = await import('./move-rows')
   const { NO_TRACKS } = await import('../src/tracks')
   const { Heights } = await import('../src/heights')
   const { HeldFades } = await import('../src/held-fades')

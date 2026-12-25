@@ -3,6 +3,7 @@ import { screenText } from '../../core/domain/inbox-text'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
 import type { SessionPreviews } from '../../core/runtime/preview-pages'
+import { isTabOpen } from '../../core/runtime/mcp-tab'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { askOverConversation, runUpdates as runSessionUpdates } from '../../core/runtime/session-host'
 import type { Ask } from '../../core/runtime/session-host'
@@ -15,7 +16,7 @@ import { readViewers } from '../../node-host/viewer-files'
 import type { OnWrite } from './host'
 import { CALL_TIMEOUT_MS } from './call-timeout'
 import { agyStore } from './state'
-import { ANTIGRAVITY } from './texts'
+import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
 import { conversationTurns } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 
@@ -26,9 +27,16 @@ const CATCH_UP_BYTES = 8 * 1024 * 1024
 const RESULTS_WAIT_MS = 4 * CALL_TIMEOUT_MS
 
 async function screenOf(dir: string, sessionId: string, now: number): Promise<string> {
-  const tab = viewedTab((await readViewers(dir, sessionId)).leases, now)
+  const [viewers, saved] = await Promise.all([readViewers(dir, sessionId), agyStore.readState(dir, sessionId)])
+  const tab = viewedTab(viewers.leases, now)
+  if (tab !== null) return screenText(ANTIGRAVITY, true, screenTabOf(tab as ShownTab))
+  const isDesktopOpen = isTabOpen(saved.tabSeenAt, now)
 
-  return screenText(ANTIGRAVITY, tab !== null, tab === null ? null : screenTabOf(tab as ShownTab))
+  return screenText(
+    isDesktopOpen ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY,
+    isDesktopOpen,
+    isDesktopOpen ? screenTabOf(saved.shownTab) : null,
+  )
 }
 
 /** Runs the Status call that a hook claimed for the running turn. */

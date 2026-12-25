@@ -5,7 +5,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
 import { NOW } from './fixtures'
 import { focusTerminal, setExtraTerminals, writtenFiles } from './gpui-stand-in'
-import { PAGES, drawn, openOn, pressesSent, type PageOn, type Panel } from './stopped-draws'
+import { PAGES, drawn, nodeIn, openOn, pressesSent, type PageOn, type Panel } from './stopped-draws'
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -47,7 +47,7 @@ const placeOf = (panel: Panel) => {
 for (const { name, on, idOf } of PAGES) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
     const panel = await openAtFirstRow(on)
-    const next = on === 'session' ? 'd12' : 'd13'
+    const next = on === 'coordinator' ? 'd13' : 'd12'
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])
@@ -77,6 +77,22 @@ test('two keys for one row before a draw both act, since a press moves nothing',
   await panel.settle()
 
   expect(pressesSent()).toMatchObject([{ press: { action: 'explain', id: 'd11' } }, { press: { action: 'answer' } }])
+})
+
+test('j right after Dismiss, before a draw, moves on from the row that Dismiss selects', async () => {
+  const selectedAfter = async (isDrawnBetween: boolean) => {
+    const panel = await openOn('session')
+    pressAll(panel, ['x'])
+    if (isDrawnBetween) drawnLater(panel)
+    pressAll(panel, ['j'])
+    drawnLater(panel)
+    await panel.settle()
+    return rowsOn(panel).find(b => b.isSelected)?.id
+  }
+  const drawnBetween = await selectedAfter(true)
+
+  expect(drawnBetween).toBe('d13')
+  expect(await selectedAfter(false)).toBe(drawnBetween)
 })
 
 const MOVES: { keys: string[]; to: ReturnType<typeof placeOf> }[] = [
@@ -114,3 +130,38 @@ for (const { from, key, to } of [
     expect(pressesSent()).toEqual([])
   })
 }
+
+test('u right after a second Dismiss, before a draw, takes back neither, and does once the row shows it', async () => {
+  const panel = await openOn('session')
+  const undone = () => pressesSent().filter(p => 'action' in p.press && p.press.action === 'undo')
+  pressAll(panel, ['x'])
+  drawnLater(panel)
+  pressAll(panel, ['x', 'u'])
+  await panel.settle()
+  expect(undone()).toEqual([])
+  drawnLater(panel)
+  pressAll(panel, ['u'])
+  await panel.settle()
+
+  expect(undone()).toMatchObject([{ press: { action: 'undo', id: 'd12' } }])
+})
+
+test('a click on a row right after Dismiss and j, before a draw, selects that row', async () => {
+  const panel = await openOn('session')
+  const { root } = drawn(panel)
+  for (const key of ['x', 'j']) panel.press(key, root)
+  panel.click(nodeIn(root, n => n.id === 'row d14', 'd14'))
+  drawnLater(panel)
+
+  expect(rowsOn(panel).find(b => b.isSelected)?.id).toBe('d14')
+})
+
+test('a tab left right after Dismiss and j, before a draw, keeps a row selected', async () => {
+  const panel = await openOn('session')
+  pressAll(panel, ['x', 'j', 'right'])
+  drawnLater(panel)
+  pressAll(panel, ['left'])
+  drawnLater(panel)
+
+  expect(rowsOn(panel).find(b => b.isSelected)?.id).toBe('d12')
+})

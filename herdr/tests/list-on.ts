@@ -11,7 +11,13 @@ export const groupScope = (rootKey: SessionKey): Scope => ({ kind: 'fleet', root
 export const listOn = (controller: ScopeController, scope: Scope, followedKey: SessionKey | null = null) => {
   const list = scope.kind === 'fleet' ? controller.runBy(scope.rootKey) : controller.all
   const draw = (now: number, tab: ShownTab = 'needsYou') => {
-    const result = list.draw(sessionsAt(controller.provider, followedKey, now), scope, tab, now, false)
+    const result = list.draw(
+      sessionsAt(controller.provider, followedKey, now),
+      scope,
+      { tab, hasOwnRow: false },
+      now,
+      false,
+    )
     list.drew(result)
     return result
   }

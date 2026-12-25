@@ -16,15 +16,21 @@ export type RowSession = Readonly<
   Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'>
 > & { readonly queue: RowQueue }
 
+/** Where a coordinator's page draws the rows of the sessions it runs. */
+export type TabRows = {
+  /** The tab it shows, which has only its own rows built. */
+  tab: ShownTab
+  /** Whether the coordinator has a row of its own there, which the cursor is on until the person moves it. */
+  hasOwnRow: boolean
+}
+
 /**
  * Everything the blocks of a `ScopedList` are built from, apart from the clock, which `RowClock` reads. What
  * painting them reads is read again in every draw, and is no part of a block: the width, theme, hover and focus, the
  * marks that run and the time left on a button.
  */
-export type RowInputs = {
+export type RowInputs = TabRows & {
   scope: Scope
-  /** The tab a coordinator's page shows, which has only its own rows built. */
-  tab: ShownTab
   listed: Listed
   tree: SessionTree
   sessions: ReadonlyMap<SessionKey, RowSession>
@@ -111,6 +117,7 @@ const SESSION: Rules<RowSession> = {
 const INPUTS: Rules<RowInputs> = {
   scope: byText,
   tab: replaced,
+  hasOwnRow: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
