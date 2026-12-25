@@ -28,7 +28,6 @@ import {
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
-import { CONTROL_REACH_PT } from '../../core/view/layout'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
 import { TIMED_H, TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
@@ -193,6 +192,7 @@ const SPENT_OPACITY = 0.5
  * wraps a button as its line draws it. `width` is the width of the box the line fills, which says whether a
  * recommended answer's whole label fits on one line. `endGap` is the space under the buttons when they end a row on All:
  * under a pill all of it, and under a last line of quiet buttons less, since their boxes hold space under their labels.
+ * There the space between two lines belongs to the guards of the pills above it, and a line of quiet buttons has none.
  * A button that takes presses keeps them from an open row around it
  * (`paint-guard.ts`).
  */
@@ -216,11 +216,11 @@ export const buttonsEl = (
 
   const otherEl = (b: Button) => {
     const el = buttonEl(b, p, inertOf(b), true, undefined, room)
+    const canWrap = b.runsOutAt === undefined
+    if (endGap === undefined) return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap))
+    const roomUnder = b.emphasis === 'quiet' ? 0 : CONTROL_GAP
 
-    const guarded = buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined)
-    const hasRoomUnder = endGap !== undefined && b.emphasis !== 'quiet'
-
-    return shown(b, hasRoomUnder ? guarded.mb(CONTROL_GAP - CONTROL_REACH_PT) : guarded)
+    return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap, 0).pb(roomUnder))
   }
   const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
 
@@ -231,7 +231,9 @@ export const buttonsEl = (
       e
         .items_start()
         .gap_x(CONTROL_GAP)
-        .mb((endGap ?? 0) - CONTROL_GAP),
+        .mb((endGap ?? 0) - CONTROL_GAP)
+        .relative()
+        .children(edgeGuardEls(others, p, others.every(inertOf), { left: indent - outdent, top: above })),
     )
     .pt(above)
     .pl(indent - outdent)

@@ -174,8 +174,8 @@ export function bannerEl(
 }
 
 /** A line under the tabs that says something about the whole session, such as that the host trimmed it. */
-export const sessionNoteEl = (text: string, t: Theme): Element =>
-  div().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text)
+export const sessionNoteEl = (text: string, p: Pick<Paint, 't' | 'edge'>): Element =>
+  div().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text)
 
 const FILL = PathBuilder.fill()
   .add_polygon(

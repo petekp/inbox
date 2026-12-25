@@ -418,7 +418,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageOf = (rows: PageRow[], nearRows: NearView, unseen: UnseenSpace): Page => ({
     rows,
     memory: nearRows === next.near ? next : { ...next, near: nearRows, unseen },
-    isShort: leavesOutRows,
+    isShort: leavesOutRows || (isShort && sight.isNextAtRest),
     scrolled: () => (listScroll && isAtRest() ? pickAgain(nearRows) : null),
     shown: shownCx => {
       const isPickedAgain = nearRows !== next.near

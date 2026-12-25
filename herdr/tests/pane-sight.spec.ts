@@ -4,20 +4,21 @@ import { NOW } from './fixtures'
 const { PaneSight } = await import('../src/pane-sight')
 
 test('hidden panes of one app take turns, so each works out as many pages, and a closed one holds back none', () => {
+  const from = NOW + 3_600_000
   const panes = Array.from({ length: 10 }, (_, id) => ({ id, sight: new PaneSight(), pages: 0 }))
   const lookAtAll = (now: number, open: typeof panes) => {
     for (const pane of open) if (pane.sight.takesHiddenPage(now, () => true)) pane.pages += 1
   }
   for (const { sight } of panes) {
-    sight.drawAsked(NOW)
+    sight.drawAsked(from)
     sight.looked(false)
   }
 
-  for (let second = 0; second < 40; second += 1) lookAtAll(NOW + second * 1000, panes)
+  for (let second = 0; second < 40; second += 1) lookAtAll(from + second * 1000, panes)
   expect(panes.map(p => p.pages)).toEqual(panes.map(() => 2))
 
   const left = panes.slice(1)
-  for (let second = 40; second < 100; second += 1) lookAtAll(NOW + second * 1000, left)
+  for (let second = 40; second < 100; second += 1) lookAtAll(from + second * 1000, left)
   expect(left.filter(p => p.pages < 5)).toEqual([])
 })
 

@@ -192,13 +192,14 @@ export class PaneSight {
 
   /**
    * For a page whose work begins: whether it is drawn at rest, whether it sorts its rows afresh, and what to run once it
-   * is on screen. `isBehind` is whether it leaves out what the last reads found, which the page after it shows.
+   * is on screen. `isBehind` is whether it leaves out what the last reads found. The page after it shows that, still at
+   * rest when it `isNextAtRest`.
    */
   pageBegins(
     now: number,
     shows: Shows,
     isBehind = false,
-  ): { isAtRest: boolean; isSortedAfresh: boolean; shown: () => void } {
+  ): { isAtRest: boolean; isSortedAfresh: boolean; isNextAtRest: boolean; shown: () => void } {
     const { made } = this.returns
     this.isPageDue = false
     this.shows = shows
@@ -209,6 +210,7 @@ export class PaneSight {
     return {
       isAtRest: this.state !== 'in',
       isSortedAfresh: this.isSortedAfresh,
+      isNextAtRest,
       shown: () => {
         this.returns.shown = Math.max(this.returns.shown, made)
         this.settle()

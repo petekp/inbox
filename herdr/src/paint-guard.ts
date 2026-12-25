@@ -65,15 +65,25 @@ export const answerGuardEl = (el: Element, b: Button, p: Paint, isInert: boolean
 
 /**
  * The guards above and below the follow-ups' group, as strips over its top and bottom edges. Its lines touch, so a
- * guard taller than its button would take clicks from the button above or below it.
+ * guard taller than its button would take clicks from the button above or below it. `at` is where the lines start in
+ * their box.
  */
-export const edgeGuardEls = (buttons: Button[], p: Paint, isInert: boolean): Element[] => {
+export const edgeGuardEls = (buttons: Button[], p: Paint, isInert: boolean, at = { left: 0, top: 0 }): Element[] => {
   const [first] = buttons
   if (first === undefined) return []
   const { left, right } = sideReach(first, buttons.at(-1))
-  const strip = () => guardEl(div().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert)
+  const strip = () =>
+    guardEl(
+      div()
+        .absolute()
+        .left(at.left - left)
+        .right(-right)
+        .h(CONTROL_REACH_PT),
+      p,
+      isInert,
+    )
 
-  return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)]
+  return [strip().top(at.top - CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)]
 }
 
 /** A text field's guard. */

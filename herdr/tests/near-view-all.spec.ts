@@ -75,7 +75,7 @@ test('rows left out keep the heights they settle at, whichever part of the list 
     const list = allOf(panel.paint())
     const boxes = list.filter(n => n.id?.startsWith('box '))
     const spaces = list.filter(n => n.id?.startsWith('left out '))
-    const isDrawn = (n: Painted) => n.style.h !== undefined
+    const isDrawn = (n: Painted) => n.style.h !== undefined && n.style.isAbsolute !== true
     const heights = [...boxes.flatMap(n => n.kids), ...spaces].filter(isDrawn).map(n => Number(n.style.h))
     return { spaces: spaces.length, height: heights.reduce((sum, h) => sum + h, 0) }
   }
