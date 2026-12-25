@@ -7,7 +7,7 @@ import { foldGlyph } from '../../core/view/fold-chevron'
 import type { CountsUnits } from '../../core/view/status-folds'
 import { foldClient } from './pane-row-clients'
 import { heldClients } from './held-clients'
-import { LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { CENTERED_MARK_LEFT_PT, LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { childPos } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
@@ -89,7 +89,7 @@ export function paneRowParts(
         })
       : treeRow('last', null, <Text color={pal.muted}>{groupEmptyText(title)}</Text>, `empty-${title}`, 0, textAt)
   /**
-   * A group's title. On desktop it starts where its rows' marks do, or under a PR at the text column. The terminal
+   * A group's title. On desktop it starts where its rows' checkbox does, or under a PR at the text column. The terminal
    * starts it over its rows' tree. `aside` is muted text at the title's right end.
    */
   const groupTitle = (title: string, count: number, isUnderPr = false, aside?: string) => {
@@ -115,7 +115,10 @@ export function paneRowParts(
         padBelow: desktopPad(LIST_MARGIN_PT),
         ...(isUnderPr
           ? { children: words }
-          : { markCells: 0, children: <Box marginLeft={-DESKTOP_MARK_CELLS}>{words}</Box> }),
+          : {
+              markCells: 0,
+              children: <Box marginLeft={CENTERED_MARK_LEFT_PT / DESKTOP_CELL_PT - DESKTOP_MARK_CELLS}>{words}</Box>,
+            }),
       })
     ) : (
       <Box paddingLeft={TREE_LINE_AT}>{words}</Box>

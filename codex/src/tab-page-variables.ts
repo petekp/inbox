@@ -22,6 +22,7 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--empty-max-width', layout.EMPTY_STATE_MAX_WIDTH_PT],
   ['--text-field-max-width', layout.TEXT_FIELD_MAX_WIDTH_PT],
   ['--mark', layout.MARK_PT],
+  ['--centered-mark-left', layout.CENTERED_MARK_LEFT_PT],
   ['--path-mark-clear', layout.PATH_MARK_CLEAR_PT],
   ['--row-pad', layout.ROW_PAD_PT],
   ['--banner-pad-y', layout.BANNER_PAD_Y_PT],

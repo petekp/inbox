@@ -53,6 +53,7 @@
 }
 .pr-groups {
   --mark-x: calc(var(--edge) + var(--mark));
+  --title-x: var(--text-x);
   margin-top: var(--item-gap);
 }
 .pr-groups .list {

@@ -19,7 +19,7 @@ section + section::before {
 /* A title sits `list-margin` over its first row's box. */
 .group-title {
   position: relative;
-  padding: 0 var(--edge) var(--list-margin) var(--mark-x);
+  padding: 0 var(--edge) var(--list-margin) var(--title-x);
 }
 .group-title b {
   font-weight: 600;

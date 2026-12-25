@@ -1,5 +1,5 @@
 use RowActions from "./row-actions.contract"
-use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit, textPillInset from "./motion.contract"
+use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit, textPillInset, centeredMarkLeft from "./motion.contract"
 use RowPanel from "./row-panel.contract"
 use InlineSpan, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
@@ -83,7 +83,7 @@ component InboxRows
           column testId=`group-${g.id}` padding-top=(gi > 0 ? 0 : 8) padding-bottom=12 -exact-layout-transition=rowLayout(reduced)
             if gi > 0
               box height=1 margin="0 0 12px 40px" background-color="surface.soft"
-            row gap=8 padding="0 16px 4px 16px" align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0)
+            row gap=8 padding=`0 16px 4px ${16 + centeredMarkLeft()}px` align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0)
               row gap=6 align-items="baseline" flex=1 min-width=0
                 text g.title role="heading" aria-level=2 font-size=(compact ? 13 : 14) font-weight=600 color="ink.primary"
                 if g.count > 0

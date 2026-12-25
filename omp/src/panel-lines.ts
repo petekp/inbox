@@ -61,7 +61,7 @@ export type Button = {
 export type ButtonFace = Omit<Button, 'press'>
 
 /**
- * Where a line sits on the tree that hangs from its group heading's mark, as the terminal's group rows do. `mid` and
+ * Where a line sits on the tree that hangs under its group's title, as the terminal's group rows do. `mid` and
  * `last` rows draw an arm off the trunk, and the trunk runs beside a `mid` row's other lines. `off` lines, such as the
  * Closed fold, sit in the group under the tree's last row, with no arm.
  */
