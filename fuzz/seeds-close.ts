@@ -22,30 +22,6 @@ export const CLOSE_SEEDS: {
   case: Case
 }[] = [
   {
-    name: 'closing a finding while its reply field and controls are fading in',
-    issue: 1303,
-    isOpen: false,
-    rule: 'close-rise',
-    case: {
-      ...herdr(
-        {
-          ...demo,
-          ledger: { ...demo.ledger, items: [], findings: demo.ledger.findings.filter(f => f.id === 'd23'), closed: [] },
-        },
-        [
-          { is: 'click', on: 'tab', n: 0, label: 'find' },
-          { is: 'key', key: 'a' },
-          { is: 'wait', ms: 144 },
-          { is: 'wait', ms: 66 },
-          { is: 'wait', ms: 55 },
-          { is: 'click', on: 'button', n: 0, label: 'Reply' },
-        ],
-      ),
-      takeAfterMs: 600,
-      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [true] },
-    },
-  },
-  {
     name: 'the agent answering a selected question just after Reply, in a narrow pane',
     rule: 'cut',
     detail: 'status above d15',
@@ -120,6 +96,28 @@ export const CLOSE_SEEDS: {
       { is: 'wait', ms: 50 },
       { is: 'click', on: 'button', n: 0, label: 'Send' },
     ]),
+  },
+  {
+    name: 'the agent closing a finding just after Escape, while its reply field and controls are fading in',
+    issue: 1303,
+    isOpen: false,
+    rule: 'close-rise',
+    case: herdr(
+      {
+        ...demo,
+        ledger: { ...demo.ledger, items: [], findings: demo.ledger.findings.filter(f => f.id === 'd23'), closed: [] },
+      },
+      [
+        { is: 'click', on: 'tab', n: 0, label: 'find' },
+        { is: 'wait', ms: 400 },
+        { is: 'click', on: 'button', n: 0, label: 'Discuss' },
+        { is: 'wait', ms: 200 },
+        { is: 'click', on: 'button', n: 0, label: 'Reply' },
+        { is: 'wait', ms: 220 },
+        { is: 'key', key: 'escape' },
+        { is: 'close', n: 0, reason: 'fixed' },
+      ],
+    ),
   },
   {
     name: 'an age kept on an unselected row after Undo until the agent settles it',

@@ -1,8 +1,8 @@
 import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import type { Color, Element } from 'gpui-kit'
 import { div } from 'gpui-kit'
-import { v_flex } from 'gpui-base'
-import type { BodyLine, RowBlock, Tone } from './blocks'
+import { h_flex, v_flex } from 'gpui-base'
+import type { BodyLine, Button, RowBlock, Tone } from './blocks'
 import { HOLD_MS } from './block-glide'
 import { isStatusUnder } from './held-line'
 import { addedAt, bodyKey } from './body-lines'
@@ -21,7 +21,10 @@ import { droppedId, droppedLinesId } from './heights'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
-import { fadedLabel, boxOpensAt, fadeEl } from './paint-parts'
+import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
+import { MIN_TEXT_COLUMN_PT } from '../../core/view/layout'
+import { TIMED_W } from './paint-timer'
+import { INSET, MARK_W } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { resultTintOf, settledLabelTintOf } from './paint-title-tint'
 import { trunkEl } from './paint-tree'
@@ -40,11 +43,15 @@ type TitleLine = {
   isAgain?: boolean
   isSwapped?: boolean
   isStatus?: true
+  /** The settled form whose label this is. Its Undo or Cancel ends the line. */
+  settled?: RowBlock
 }
 
 /** The lines a row's form draws between its title and its panel: its settled label, a status after the title, its held line. */
 const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
-  ...(r.settled ? [{ text: r.settled.label, tone: 'muted' as const, color: settledLabelTintOf(r, p) }] : []),
+  ...(r.settled
+    ? [{ text: r.settled.label, tone: 'muted' as const, color: settledLabelTintOf(r, p), settled: r }]
+    : []),
   ...(r.feedback && !isStatusUnder(r) && !r.isLineWaiting
     ? [
         {
@@ -71,6 +78,32 @@ const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
     : []),
 ]
 
+/** Whether a settled row draws `b` with its label, as its Undo or Cancel, and not in its panel. */
+export const isOnSettledLine = (b: Button): boolean => b.runsOutAt !== undefined
+
+/**
+ * A settled label's line, `el`, with its row's Undo or Cancel after it. The button is as tall as a line, so a row whose
+ * label fits beside it is as tall with it as without it. A panel too narrow to leave the label room for a long word
+ * draws the button under it. The label keeps the same box around it once the button leaves.
+ */
+export function settledLineEl(el: Element, r: RowBlock, above: number, p: Paint, isInert: boolean): Element {
+  const buttons = r.buttons.filter(isOnSettledLine)
+  const hasRoomBeside = p.rowTextRoom >= MIN_TEXT_COLUMN_PT + INSET + TIMED_W
+  if (buttons.length > 0 && !hasRoomBeside)
+    return v_flex()
+      .child(el)
+      .child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0))
+  const line = h_flex().items_start().child(div().flex_shrink_1().min_w(0).child(el))
+  if (buttons.length === 0) return line
+
+  return line.child(
+    div()
+      .flex_none()
+      .ml(INSET)
+      .child(buttonsEl(buttons, p, 0, isInert, false, above)),
+  )
+}
+
 /** `el` with the trunk beside it, `trunk`, outside its fade, so the tree stays whole while the line fades or hides. */
 const withTrunk = (el: Element, trunk: Element | null): Element =>
   trunk ? v_flex().relative().child(el).child(trunk) : el
@@ -94,14 +127,14 @@ export function titleLineEls(
   shown: RowBlock,
   m: RowMotion | undefined,
   p: Paint,
-  lineEl: (l: TitleLine, n: number) => Element,
+  lineEl: (l: TitleLine, n: number, fade?: (el: Element) => Element) => Element,
   trunkOf: (n: number) => Element | null,
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null
-    const line = lineEl(label ? { ...l, text: label.line } : l, n).id(statusLineId(r.id, n))
-    const el = label ? fadedLabel(div().child(line), `settled label ${r.id}`, label, p) : line
+    const fade = label ? (el: Element) => fadedLabel(div().child(el), `settled label ${r.id}`, label, p) : undefined
+    const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n))
     return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped)
   }
   const closing = m?.closing ?? null

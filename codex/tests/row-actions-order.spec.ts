@@ -60,7 +60,8 @@ test('the Codex renderer preserves retry, folded-option and finding action order
   await act(() => named(root, 'Try again').click())
   const retriedPress = retried as PressResult | null
   assert.ok(retriedPress && !('stale' in retriedPress))
-  assert.ok(retriedPress.effects.some(effect => effect.kind === 'send' && effect.text.includes('npm test')))
+  const retriedDelivery = retriedPress.last?.delivery
+  assert.ok(retriedDelivery?.state === 'held' && retriedDelivery.message.includes('npm test'))
   assert.equal(state.closed.length, 0)
   const questionLedger: Ledger = {
     ...ledger,

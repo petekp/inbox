@@ -211,6 +211,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
             label: settledLabel(state.label, state.delivery, state.reply),
             tint: null,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
+            undoLabel: state.undoLabel,
             at: state.at,
           },
         },
@@ -264,7 +265,8 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     }
     const checkEntry = (c: PrCheck): Entry => {
       const id = prCheckId(pr, c)
-      const text = checkRowText(pr, c)
+      const { actions } = checkActions(pr, c, presses)
+      const text = checkRowText(pr, c, actions)
       const feedback = pressFeedback(screen, id, now, text.mark.isDone)
       return {
         kind: 'row',
@@ -278,7 +280,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
           age: doneAt(feedback) ?? c.finishedAt ?? null,
           feedback,
-          buttons: prButtons(checkActions(pr, c, presses).actions),
+          buttons: prButtons(actions),
           isWaiting: isWaiting(id),
         },
       }

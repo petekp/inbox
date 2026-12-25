@@ -196,7 +196,7 @@ export function helpKeys(look: Look): HelpKey[] {
     .map(t => t.hotkey)
     .join(' ')
   const switchTabs = { keys: tabKeys, does: 'Switch tabs' }
-  const undoKey = { keys: UNDO_KEY, does: 'Undo the last close' }
+  const undoKey = { keys: UNDO_KEY, does: 'Undo the last close, or cancel the last send' }
   const collapseKey = { keys: COLLAPSE_KEY, does: 'Collapse or expand the selected row' }
   const foldAllKey = { keys: FOLD_ALL_KEY, does: 'Fold every fold on the tab, or open them all' }
   switch (look) {

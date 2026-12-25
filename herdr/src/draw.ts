@@ -139,10 +139,10 @@ function rowButtons(row: RowView, isAllShown: boolean, agent: string, outside: O
 }
 
 /**
- * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. The panel draws Undo on a line of its
- * own. Once Undo ends, the button keeps its place and its label, muted and taking no press, so the row neither changes
- * shape before it folds nor shows an empty line. A row whose message waits for the agent stays until the agent takes
- * it, so from `undoPlaceEndsAt` its spent Undo leaves: `SpentLeaves` fades it out while its place holds, then closes its place.
+ * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. The panel draws it at the end of the
+ * result line. Once Undo ends, the button keeps its place and its label, muted and taking no press, until the row
+ * folds. A row whose message waits for the agent stays until the agent takes it, so from `undoPlaceEndsAt` its spent
+ * Undo leaves: `SpentLeaves` fades it out.
  */
 function undoButtons(row: RowView, agent: string, now: number): Button[] {
   if (row.state.is !== 'settled') return []
@@ -162,7 +162,7 @@ function undoButtons(row: RowView, agent: string, now: number): Button[] {
   const leftAt = row.state.delivery === 'queued' ? undoPlaceEndsAt(row.state) : null
   const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {}
 
-  return [{ ...button(id, ROW_COPY.undo, 'quiet'), isSpent: true, ...leaving, runsOutAt }]
+  return [{ ...button(id, row.state.undoLabel, 'normal'), isSpent: true, ...leaving, runsOutAt }]
 }
 
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */

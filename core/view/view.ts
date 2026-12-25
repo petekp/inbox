@@ -9,7 +9,7 @@ import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff } from '../domain/last-actions'
-import { isHeldSend, isUndoable } from './pressed'
+import { isHeldHandoff, isHeldSend, isUndoable } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput } from './timing'
@@ -200,10 +200,17 @@ export function inboxView({
     return since !== undefined && since <= closedAt(c) && !isOwnClose(c)
   }
   const isDiscarded = (c: Closed | ClosedFinding) => (discarded[c.id] ?? -Infinity) >= closedAt(c)
+  /** Whether a row the agent closed while its press was held stays in place, so Cancel can still take the press back. */
+  const isHeldPressPlaced = (id: string) => {
+    const last = lastActions[id]
+
+    return last !== undefined && isHeldHandoff(last) && isInPlace(id, last.at, true, last)
+  }
   const isPlaced = (c: Closed | ClosedFinding) => {
     const at = closedAt(c)
 
     return (
+      isHeldPressPlaced(c.id) ||
       replyAfter(c) !== null ||
       (!isDiscarded(c) &&
         (isHeld(c) ||
@@ -219,10 +226,12 @@ export function inboxView({
   const placedItems = new Map(
     ledger.closed.filter(d => d.item && !isOpen(d.id) && isPlaced(d)).map(d => [d.id, d] as const),
   )
+  /** Whether a Fix that left has folded its finding. A held one keeps it, since Cancel can still take the Fix back. */
   const isFixSettled = (id: string) => {
     const last = lastActions[id]
+    const hasLeft = isFixSent(last) && !isHeldSend(last)
 
-    return isFixSent(last) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
+    return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
   }
   const placedFindings = new Map(
     ledger.closedFindings.filter(f => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map(f => [f.id, f] as const),
@@ -230,7 +239,23 @@ export function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks } = needsYouOrder(placed)
   const numbers = questionNumbers(ledger, ledger.turn + 1)
+  const handOffState = (id: string, last: LastAction, label: string): SettledState => ({
+    is: 'settled',
+    label,
+    at: last.at,
+    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    offersUndo: true,
+    undoLabel: ROW_COPY.cancel,
+    delivery: pendingDeliveryAt(last, now),
+    closedAs: 'handled',
+    ...(isHeldSend(last) && isOpen(id) ? { isStillOpen: true as const } : {}),
+    ...(last.reply !== undefined ? { reply: last.reply } : {}),
+  })
   const stateOf = (id: string): RowState => {
+    const last = lastActions[id]
+    const finding = placed.findings.find(f => f.id === id)
+    const pressedLabel = finding && last?.action === 'address' ? fixLabel(finding) : last?.text
+    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(id, last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
       const at = closedAt(closed)
@@ -241,7 +266,8 @@ export function inboxView({
           label: doneLabel(reply),
           at: reply.at,
           canUndo: false,
-          offersUndo: false,
+          offersUndo: true,
+          undoLabel: ROW_COPY.cancel,
           delivery: pendingDeliveryAt(reply, now),
           closedAs: closedState(closed),
           ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
@@ -264,21 +290,7 @@ export function inboxView({
       return withSentAt(state, send)
     }
 
-    const last = lastActions[id]
-    const sent = ledger.findings.find(f => f.id === id)
-    if (sent && isFixSent(last))
-      return withSentAt(
-        {
-          is: 'settled',
-          label: fixLabel(sent),
-          at: last.at,
-          canUndo: isUndoLeft(last.at, now, settleWindowMs),
-          offersUndo: true,
-          delivery: pendingDeliveryAt(last, now),
-          closedAs: 'handled',
-        },
-        last,
-      )
+    if (finding && isFixSent(last)) return withSentAt(handOffState(id, last, fixLabel(finding)), last)
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }
@@ -390,7 +402,7 @@ export function inboxView({
         canRestore: true,
         how: 'answered',
         outcome,
-        outcomeLabel: outcomeLabel({ ...f, outcome }),
+        outcomeLabel: outcomeLabel({ outcome }),
         closedAt: lastActions[f.id]!.at,
         delivery,
         mark: closedMark(closedState({ how: 'answered', outcome }), delivery),

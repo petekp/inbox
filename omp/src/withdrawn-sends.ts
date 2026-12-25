@@ -1,5 +1,6 @@
 import type { Session } from '../../types'
-import { refuseDoneNotification, reopenOnFailure, withFailure } from '../../core/view/press-reducer'
+import { reopenedOnRefusal } from '../../core/runtime/remote-command-state'
+import { refuseDoneNotification, withFailure } from '../../core/view/press-reducer'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
 const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
@@ -18,7 +19,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
     x => x.deliveryId !== null && x.phase === 'accepted' && editorText.includes(x.text.trim()),
   )
   if (withdrawn.length === 0) return { state: s, texts: [] }
-  let { lastActions, ledger } = s
+  let { lastActions, ledger, told } = s
   for (const x of withdrawn) {
     const rows = Object.keys(lastActions).filter(id => {
       const delivery = lastActions[id]?.delivery
@@ -28,7 +29,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
       const last = lastActions[id]
       if (!last) continue
       lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined)
-      if (last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
+      ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at))
     }
     const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
     lastActions = notified.reduce(
@@ -39,7 +40,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
   }
 
   return {
-    state: { ...s, lastActions, ledger, sent: s.sent.filter(x => !withdrawn.includes(x)) },
+    state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.includes(x)) },
     texts: withdrawn.map(x => x.text.trim()),
   }
 }
