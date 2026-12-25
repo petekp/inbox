@@ -29,10 +29,10 @@ import { fillInsetsOf } from './paint-frame'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
-import { markTintOf, titleColorOf } from './paint-title-tint'
+import { markTintOf, resultTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { shortTitleOf } from './title-cut'
-import { addedLinesEls, titleLineEls } from './paint-row-lines'
+import { addedLinesEls, isOnSettledLine, settledLineEl, titleLineEls } from './paint-row-lines'
 import { withDropped } from './body-lines'
 import { isSideBySide, trunkEl } from './paint-tree'
 import { ownPressEl } from './paint-guard'
@@ -89,9 +89,11 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     shown,
     m,
     p,
-    (l, n) => {
+    (l, n, fade = el => el) => {
       const line = r.isAtEdge ? { ...l, isAtEdge: true as const } : l
-      const el = bodyLineEl(line, partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus'), t, r.isSelected)
+      const above = partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus')
+      const el = fade(bodyLineEl(line, above, t, r.isSelected))
+      if (l.settled) return settledLineEl(el, l.settled, above, p, isInert || l.settled !== r)
       return l.isHidden ? el.opacity(0) : el
     },
     n => (hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null),
@@ -325,7 +327,7 @@ function panelEl(
 ): Element[] {
   const from = m?.closing ?? shown
   const isInert = isLeaving || from !== r
-  const actions = from.buttons.filter(b => !b.isOption)
+  const actions = from.buttons.filter(b => !b.isOption && !(from.settled && isOnSettledLine(b)))
   const hasAnswers = from.buttons.some(b => b.isOption)
   const followsAnswers = hasAnswers && actions[0]?.emphasis !== 'quiet'
   const warn = (gap: number, gapBelow: number, isOnTree: boolean) => {
@@ -397,7 +399,7 @@ function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Pain
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
 
   return [
-    bodyLineEl(u.line, above, p.t, r.isSelected)
+    bodyLineEl({ ...u.line, color: resultTintOf(r.id, u.line, p) }, above, p.t, r.isSelected)
       .id(key)
       .on_size_change(p.sizeReport(key))
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),

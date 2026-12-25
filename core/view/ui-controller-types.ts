@@ -89,6 +89,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     heldArrivals: {},
     newRows: {},
     closedSeen: {},
+    pendingResults: [],
     selection: { needsYou: NO_UI_CURSOR, findings: NO_UI_CURSOR, prs: NO_UI_CURSOR },
     statusSelection: null,
     waitingSeen: {},

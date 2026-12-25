@@ -10,6 +10,7 @@ import { firstLineAt, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
 import type { ListPart } from './near-view'
 import type { PageRow, PageWork } from './paint-steps'
+import { rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { workOutTitle } from './title-cut'
@@ -19,7 +20,7 @@ import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { AT_ONCE_SPRING } from './unseen-space'
+import { AT_ONCE_SPRING, type UnseenSpace } from './unseen-space'
 import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
@@ -179,7 +180,7 @@ function emptyBoxEl(s: Space, height: number, p: Paint, columns: Element[], stro
 const HEIGHTS_PER_PART = 40
 
 /** A list's rows, and what gives them again for where the list is scrolled by then, with nothing else worked out anew. */
-type SpacedRows = { rows: PageRow[]; pick: () => PageWork<PageRow[]> }
+type SpacedRows = { rows: PageRow[]; pick: (unseen: UnseenSpace) => PageWork<PageRow[]> }
 
 /**
  * Each block in a box that never shrinks, with its space above it. Every distance that can change is the height of a
@@ -342,9 +343,9 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
   let last: ReadonlyMap<number, PageRow> = new Map()
-  const pick = function* (): PageWork<PageRow[]> {
+  const pick = function* (unseen: UnseenSpace): PageWork<PageRow[]> {
     const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
-    p.unseen.drew(items, parts)
+    unseen.drew(items, parts)
     p.heights.leaveOut(parts.flatMap(leftOutBy))
     const blockRows = new Map<number, PageRow>()
     const rows: PageRow[] = []
@@ -356,6 +357,8 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
         blockId: blockIdOf(part),
       }
       if (part.is === 'block') blockRows.set(part.index, row)
+      const item = part.is === 'block' ? items[part.index] : undefined
+      if (item && item.block.id === p.selected) rows.push(rowMark(item, p.listRoom))
       rows.push(row)
     }
     last = blockRows
@@ -363,5 +366,5 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return rows
   }
 
-  return { rows: yield* pick(), pick }
+  return { rows: yield* pick(p.unseen), pick }
 }

@@ -4,6 +4,7 @@ import { isKeyStop, type Block, type Button } from './blocks'
 import { keyMove, rowStepOf, type KeyTab } from './keys'
 import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
+import type { ListScroll } from './paint-list'
 import type { DrawnKeys, DrawnOn } from './paint-scope'
 import type { PaneSteps } from './paint-steps'
 import type { PanePages } from './pane-pages'
@@ -13,6 +14,7 @@ type KeysPane = {
   readonly steps: PaneSteps
   readonly pages: PanePages
   readonly blocks: Block[]
+  readonly scroll: ListScroll | null
   /** The pages the person's moves lead to, drawn or not. */
   nextPages(): PanePages
   movePage(place: string, move: (pages: PanePages) => void, cx: PaneContext): void
@@ -58,9 +60,14 @@ export class KeyMoves {
     const tabs = ahead ? tabsOf(ahead) : drawn.tabs
     const isBehind = (blockId?: string) =>
       pane.steps.isBehind(blockId) || (blockId === undefined && drawn.page.hasNewPress)
-    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind)
+    const isOutOfView = (blockId: string) => pane.scroll?.isInView(blockId) === false
+    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView)
     if (move === null) return false
     cx.stop_propagation()
+    const showSelected = () => {
+      pane.scroll?.showSelected()
+      cx.notify()
+    }
     const toPage = (turn: (pages: PanePages) => void) => {
       this.rowsAhead = 0
       pane.movePage(place, turn, cx)
@@ -70,8 +77,12 @@ export class KeyMoves {
     else if (move.is === 'open') toPage(pages => pages.open(move.key, cx))
     else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
     else if (move.is === 'leave') pane.focusTerminal()
+    else if (move.is === 'show-selected') showSelected()
     else if (move.is === 'press') pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
-    else apply(typing === null && ahead ? ahead : drawn, move.event, cx)
+    else {
+      apply(typing === null && ahead ? ahead : drawn, move.event, cx)
+      if (move.event.type === 'step') showSelected()
+    }
 
     return true
   }
@@ -87,6 +98,7 @@ export class KeyMoves {
       const isOnRows = pages.typing === null && !pages.isHelpShown && ids.length > 0
       for (let left = Math.abs(this.rowsAhead); isOnRows && left > 0; left -= 1)
         apply(pages, { type: 'step', by, ids }, own)
+      if (isOnRows) this.pane.scroll?.showSelected()
       this.rowsAhead = 0
       own.notify()
     })

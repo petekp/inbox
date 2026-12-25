@@ -1,14 +1,16 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
+import { isDoneResult } from '../../core/view/feedback'
 import type { DrawnSpan } from '../../core/view/inline'
 import { DOT } from '../../core/view/rows'
-import type { Aged, Tone } from './blocks'
+import type { PressLine } from './press-line'
 import { partedEl } from './paint-parted'
 import { lineEl } from './paint-parts'
 import { statusPartEl } from './paint-status-line'
 import { CONTROL_GAP, INSIDE_GAP, colorOf, faintOf, tint } from './paint-theme'
-import type { Theme } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
+import { resultTintOf } from './paint-title-tint'
 import { NO_BREAK_SPACE } from './styled-words'
 import type { StyledWord, WordPart } from './styled-words'
 
@@ -86,13 +88,16 @@ export const partedTextEl = (text: string, color: Color, indent: number, t: Them
         )
     : lineEl(text, color, indent)
 
-/** A press's result under its buttons. An aged result's age draws faint whatever the result's color. */
-export function feedbackEl(f: { text: string; tone: Tone; aged?: Aged }, t: Theme): Element {
+/** The result under its buttons of a press on row `id`. A done or failed result's age draws faint whatever its color. */
+export function feedbackEl(id: string, f: PressLine, p: Paint): Element {
+  const { t } = p
+  const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone)
+  const isUnderWay = f.tone === 'muted' && !isDoneResult(f.source ?? null)
   const cut = f.aged?.lead.length ?? f.text.length
-  if (f.tone === 'muted' || cut >= f.text.length) return partedTextEl(f.text, colorOf(t, f.tone), 0, t).pt(CONTROL_GAP)
+  if (isUnderWay || cut >= f.text.length) return partedTextEl(f.text, color, 0, t).pt(CONTROL_GAP)
 
   return h_flex()
     .flex_wrap()
     .pt(CONTROL_GAP)
-    .children([...wordEls(f.text.slice(0, cut), colorOf(t, f.tone)), ...wordEls(f.text.slice(cut), faintOf(t))])
+    .children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))])
 }

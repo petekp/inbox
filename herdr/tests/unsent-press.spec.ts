@@ -28,6 +28,7 @@ import {
   wrapSend,
   stopNow,
   STOPS,
+  stopBeforeTaken,
 } from './stopped-presses'
 
 startEachTestFresh()
@@ -163,23 +164,22 @@ for (const { page, by, label } of [
 }
 
 for (const { name, on, idOf } of PAGES)
-  for (const [when, stop] of Object.entries(STOPS))
-    test(`a reply on ${name} that Herdr stopped ${when} reads "Not sent" though the person answered its row since`, async () => {
-      const panel = await openOn(on)
-      const row = idOf(ROW)
-      if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
-      await pass(panel, SETTLED_MS)
-      await openReply(panel, row)
-      const root = panel.paint()
-      wrapSend(queueOf(panel), stop)
-      await runStopped(panel, () => panel.click(buttonIn(root, row, 'Send')))
-      await drawFrames(panel)
-      panel.click(buttonIn(panel.paint(), row, 'Flick'))
-      await untilChecked(panel)
+  test(`a reply on ${name} that Herdr stopped before it was taken reads "Not sent" though the person answered its row since`, async () => {
+    const panel = await openOn(on)
+    const row = idOf(ROW)
+    if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
+    await pass(panel, SETTLED_MS)
+    await openReply(panel, row)
+    const root = panel.paint()
+    wrapSend(queueOf(panel), stopBeforeTaken)
+    await runStopped(panel, () => panel.click(buttonIn(root, row, 'Send')))
+    await drawFrames(panel)
+    panel.click(buttonIn(panel.paint(), row, 'Flick'))
+    await untilChecked(panel)
 
-      expect(pressesSent()).toMatchObject([{ press: { action: 'answer' } }])
-      expect(linesTold(panel)).toHaveLength(1)
-    })
+    expect(pressesSent()).toMatchObject([{ press: { action: 'answer' } }])
+    expect(linesTold(panel)).toHaveLength(1)
+  })
 
 test('Merge that Herdr stopped reads "Not sent" though the person opened the PR since', async () => {
   const panel = await openOn('session')

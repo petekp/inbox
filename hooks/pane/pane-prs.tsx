@@ -120,7 +120,7 @@ export function panePrBlocks({
         desktopFrame({
           key,
           mark: markGlyph(mark, key, pal.muted),
-          side: undoPlace(prMarkId(pr.ref), undo, state.at, state.offersUndo),
+          side: undoPlace(prMarkId(pr.ref), undo, state),
           padY: 0,
           isSideCentered: true,
           children: [

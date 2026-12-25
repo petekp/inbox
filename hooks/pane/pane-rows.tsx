@@ -65,7 +65,7 @@ export function paneRows(
     rowClientProps,
     feedbackLabel,
     pressedAge,
-    withDoneText,
+    withDoneTint,
     feedbackColor,
     sideAge,
     openTitle,
@@ -83,7 +83,9 @@ export function paneRows(
     desktopFrame,
   } = ctx
   const newTitleColor = newTitleTint({ look, pal, now, ui, shownTab })
-  const handleTint = (row: Row) => newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted)
+  const handleTint = (row: Row) =>
+    newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted) ??
+    (row.isMarkDone ? feedbackLabel(row.id, row)?.done?.color : undefined)
   const { askTree, rowEntries, hasTree, restColor, treeTextIndent } = paneAskTree(
     { look, Box, Text, pal, space },
     { branch },
@@ -188,7 +190,7 @@ export function paneRows(
     const noteLines = row.fold?.note ? partedLines(row.fold.note.split(DOT), fitsStatusLine) : []
     const status = [
       ...noteLines.map(text => ({ text, color: pal.muted })),
-      ...(f && !f.isAfterTitle && !isStatusUnder ? [{ text: f.text, color: feedbackColor(f.tone) }] : []),
+      ...(f && !f.isAfterTitle && !isStatusUnder ? [{ text: f.text, color: feedbackColor(f) }] : []),
       ...(isTyping && paneState.fieldWithoutKeys === row.id ? [{ text: ROW_COPY.clickField, color: pal.muted }] : []),
     ]
 
@@ -255,7 +257,7 @@ export function paneRows(
         {isStatusUnder ? (
           <Box key="result" marginTop={spaceBetween(actionsPart, 'result')}>
             <Text color={f.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">
-              {withDoneText(f.text, f.doneText)}
+              {withDoneTint(f.text, f.done)}
             </Text>
           </Box>
         ) : null}
@@ -274,7 +276,7 @@ export function paneRows(
         pad: DESKTOP_PILL_PAD_CELLS,
         fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
         colors: {
-          muted: pal.muted,
+          after: f?.done?.color ?? pal.muted,
           pressed: pal.pressed ?? pal.raised,
           pressedText: pal.raisedText ?? null,
         },
@@ -285,10 +287,12 @@ export function paneRows(
           <Text bold color={newTitleColor(row.id)}>
             {row.title}
           </Text>
-          {desktopAfter && !desktopAfter.isUnder ? <Text color={pal.muted}>{desktopAfter.text}</Text> : null}
+          {desktopAfter && !desktopAfter.isUnder ? (
+            <Text color={f?.done?.color ?? pal.muted}>{desktopAfter.text}</Text>
+          ) : null}
         </Text>
         {desktopAfter?.isUnder ? (
-          <Text wrap="wrap" color={pal.muted}>
+          <Text wrap="wrap" color={f?.done?.color ?? pal.muted}>
             {desktopAfter.text}
           </Text>
         ) : null}
@@ -385,7 +389,7 @@ export function paneRows(
                   after,
                   {
                     titleColor: newTitleColor(row.id),
-                    doneText: isStatusUnder ? null : f?.doneText,
+                    done: isStatusUnder ? null : f?.done,
                   },
                 )}
                 {row.subtitle}

@@ -1,0 +1,96 @@
+import { EDGE, END_SPACE, LINE } from '../src/paint-theme'
+import { found, later, type Panel } from './agents'
+import { FRAME_MS } from './frame-grid'
+import { allOf, SizeReports } from './gpui-stand-in'
+import type { Painted } from './gpui-stand-in'
+import { layout } from './layout'
+import { Springs } from './test-springs'
+
+const WIDTH = 300
+
+export class ListWindow {
+  private readonly springs = new Springs()
+  private readonly reports = new SizeReports()
+
+  constructor(
+    private readonly panel: Panel,
+    public height: number,
+  ) {}
+
+  private get list(): Painted {
+    return found(this.panel.drawOnce(), 'inbox-list')
+  }
+
+  get scroll() {
+    const { scroll } = this.list
+    if (!scroll) throw new Error('the list tracks no scroll position')
+    return scroll
+  }
+
+  wheelTo(y: number) {
+    const { scroll, wheel } = this.list
+    if (!scroll || !wheel) throw new Error('the list takes no wheel')
+    scroll.y = y
+    wheel({}, this.panel.cx)
+  }
+
+  dragBarTo(y: number) {
+    this.pressBarAt(y)
+    this.list.windowPointer?.({ pressed_button: 'left' }, this.panel.cx)
+  }
+
+  pressBarAt(y: number) {
+    this.pressWindow({ x: -4, y: 40 })
+    this.scroll.y = y
+  }
+
+  pressWindow(fromTopRight: { x: number; y: number }) {
+    allOf(this.panel.drawOnce())
+      .find(n => n.windowPress !== null)
+      ?.windowPress?.({ local_position: fromTopRight }, this.panel.cx)
+  }
+
+  press(key: string) {
+    this.panel.press(key, this.panel.drawOnce())
+  }
+
+  async frame(isStepDue = false) {
+    const { panel, height } = this
+    later(FRAME_MS)
+    if (isStepDue) panel.panel.steps.sized(true)
+    const root = panel.drawAsked()
+    const list = found(root, 'inbox-list')
+    this.springs.declare(list)
+    const shown = this.springs.shown()
+    const { placed, sized, floating } = layout(list, id => shown.get(id), parseFloat(LINE), WIDTH)
+    const { scroll } = list
+    if (!scroll) throw new Error('the list tracks no scroll position')
+    scroll.viewport = height
+    scroll.settle(list.kids.map(kid => placed.get(kid) ?? { top: 0, height: 0 }))
+    const selected = panel.panel.blocks.find(b => 'isSelected' in b && b.isSelected)
+    const row = selected && allOf(list).find(n => n.id === `fit ${selected.id}`)
+    const box = row && placed.get(row)
+    const sizes = [...sized, ...floating].map(({ node, height: tall }) => ({
+      node,
+      size: { width: WIDTH, height: node === list ? height : tall },
+    }))
+    this.reports.report(sizes, allOf(root), panel.cx)
+    this.springs.step(FRAME_MS)
+    panel.panel.steps.startHanded(panel.panel.steps.contextOf(panel.cx as never))
+    await panel.settle()
+
+    return { id: selected?.id, top: box ? box.top - scroll.y : NaN, height: box?.height ?? NaN, y: scroll.y }
+  }
+
+  async frames(count: number, stepsEvery = 1) {
+    const shown = []
+    for (let at = 0; at < count; at += 1) shown.push(await this.frame(at % stepsEvery === 0))
+    return shown
+  }
+
+  isWhole({ top, height }: { top: number; height: number }) {
+    const room = this.height - EDGE - END_SPACE
+    const isFromTop = Math.abs(top - EDGE) < 2
+    return height > room ? isFromTop : top > EDGE - 1 && top + height < this.height - END_SPACE + 1
+  }
+}

@@ -10,7 +10,7 @@ import {
 } from './pane-sizes'
 import { UNDO_KEY } from '../../core/view/help'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
-import { DOT, ROW_COPY, settledLabel, type SettledState } from '../../core/view/rows'
+import { DOT, ROW_COPY, settledLabel, type SettledState, type UndoLabel } from '../../core/view/rows'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
@@ -85,7 +85,6 @@ export type TerminalSpan = DrawnSpan & {
   isOnSelection?: true
   isNeedsYou?: true
   isTasks?: true
-  isDone?: true
   isUnbroken?: true
 }
 
@@ -281,17 +280,26 @@ export function terminalSettledCells(listColumns: number, hasMark: boolean): num
   return listColumns - 1 - (hasMark ? textAt : handleAt)
 }
 
-export const TERMINAL_UNDO_LABEL = ` ↺ ${UNDO_KEY}: ${ROW_COPY.undo} `
+/** What the button that takes a press back draws: ↺ before Undo, and the word alone for Cancel. */
+export const undoText = (label: UndoLabel): string => (label === ROW_COPY.undo ? `↺ ${label}` : label)
+/** The same button in the terminal, which names its key. */
+export const terminalUndoText = (label: UndoLabel): string =>
+  label === ROW_COPY.undo ? ` ↺ ${UNDO_KEY}: ${label} ` : ` ${UNDO_KEY}: ${label} `
 /** The columns between a terminal settled row's result label and its Undo. */
 export const SETTLED_LINE_GAP = 2
 
 /**
  * A terminal settled row's result label cut at a word to the one line it has (`cutLine`): the row's `textCells`, less
- * its result mark and its Undo, which sit on the label's line.
+ * its result mark and its Undo or Cancel, which sit on the label's line. `undo` is null when it draws neither.
  */
-export function terminalSettledLabel(label: string, textCells: number, hasMark: boolean, hasUndo: boolean): string {
-  const cells =
-    textCells - (hasMark ? RESULT_MARK_CELLS : 0) - (hasUndo ? cellWidth(TERMINAL_UNDO_LABEL) + SETTLED_LINE_GAP : 0)
+export function terminalSettledLabel(
+  label: string,
+  textCells: number,
+  hasMark: boolean,
+  undo: UndoLabel | null,
+): string {
+  const undoCells = undo === null ? 0 : cellWidth(terminalUndoText(undo)) + SETTLED_LINE_GAP
+  const cells = textCells - (hasMark ? RESULT_MARK_CELLS : 0) - undoCells
 
   return cutLine(label, text => cellWidth(text) <= cells)
 }
