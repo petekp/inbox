@@ -189,7 +189,7 @@ test('in the terminal, a settled row’s long result label is cut at a word with
 })
 
 for (const surface of ['terminal', 'desktop'] as const)
-  test(`in the ${surface} look, a handed-off task’s result label takes the done color of its ✓`, async ($, on) => {
+  test(`in the ${surface} look, a handed-off task’s result from before the pane opened rests in the muted color`, async ($, on) => {
     mock.clock(on, { now: 1_000_000 })
     world($, on, [])
     await $.session.start({ cwd: '/tmp/project', surface, isInteractive: true })
@@ -209,7 +209,7 @@ for (const surface of ['terminal', 'desktop'] as const)
         ? (row?.props.props as { colors: { after: string } }).colors.after
         : labelIn((await pane.find({ key: 'row-d18' })) as Drawn)?.props.color
 
-    expect(color).toBe('suggestion')
+    expect(color).toBe('inactive')
   })
 
 test('on desktop, a cancelled question’s ✗ is drawn as a shape and a dismissed one’s ✕ as text, so the two settled rows read apart', async ($, on) => {

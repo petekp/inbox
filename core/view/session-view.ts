@@ -191,10 +191,10 @@ export function undrawableView(
  * Whether a text look draws a running mark on `shown`, so the terminal and omp keep their frame timer going. Help always
  * does, since the legend's first mark runs. A row tab does while an update checks the asks, which an empty tab marks.
  */
-export function showsRunningMark(v: SessionView, shown: ShownTab, isHelpShown: boolean): boolean {
+export function showsRunningMark(v: SessionView, shown: ShownTab, isHelpShown: boolean, now: number): boolean {
   if (isHelpShown) return MARK_LEGEND.some(m => m.isRunning)
   if (!isRowTab(shown)) return hasRunningMark(v.statusPage)
-  if (shown === 'prs') return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions)
+  if (shown === 'prs') return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now)
 
   return isRowTabRunning(v, shown) || v.sync.ledger.is === 'checking'
 }

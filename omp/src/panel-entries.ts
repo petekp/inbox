@@ -31,7 +31,7 @@ import { commentParts } from '../../core/domain/prs'
 import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
-import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
+import { NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
 import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
 import { resumeNote } from '../../core/view/scoped-resume'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
@@ -150,6 +150,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const markLead = (mark: PrRowMark): Lead => ({
     text: mark.isRunning ? runningMark(now) : mark.text,
     tone: mark.tone ?? (mark.isRunning || !mark.text ? 'sep' : 'dim'),
+    isDone: mark.isDone,
   })
   const out: Entry[] = []
   const empty = emptyTab(screen.view, {
@@ -199,7 +200,6 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           isDim: true,
           settled: {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tone: settledTone(state),
             tint: null,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
             at: state.at,
@@ -233,7 +233,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     })
     const threadEntry = (t: PrThread): Entry => {
       const id = prThreadId(pr, t)
-      const text = threadRowText(pr, t, lastActions)
+      const text = threadRowText(pr, t, lastActions, now)
       const feedback = pressFeedback(screen, id, now, text.mark.isDone)
       return {
         kind: 'row',

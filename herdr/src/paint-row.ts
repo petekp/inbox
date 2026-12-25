@@ -29,7 +29,7 @@ import type { SwapMotion } from './form-swap'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
-import { markTintOf, titleColorOf } from './paint-title-tint'
+import { markTintOf, resultTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { shortTitleOf } from './title-cut'
 import { addedLinesEls, titleLineEls } from './paint-row-lines'
@@ -391,7 +391,7 @@ function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Pain
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
 
   return [
-    bodyLineEl(u.line, above, p.t, r.isSelected)
+    bodyLineEl({ ...u.line, color: resultTintOf(r.id, u.line, p) }, above, p.t, r.isSelected)
       .id(key)
       .on_size_change(p.sizeReport(key))
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),

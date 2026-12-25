@@ -34,7 +34,7 @@ import type { CountLine } from './tab-count-motion'
 import { tabBanners, tabCountLines } from './tab-chrome'
 import type { DrawnStatus } from './tab-status-steps'
 import { markClassOf, MarkGlyph, pulseInStep, ResultMarkView, UndoPlace } from './tab-parts'
-import { TitleTint } from './tab-title-tint'
+import { ResultTint, TitleTint } from './tab-title-tint'
 import { SettledResultPart, SettledTitlePart, TitlePart } from './tab-title-cut'
 import { StatusLines } from './tab-status-part'
 import {
@@ -182,6 +182,13 @@ export function ListRow({
   const isClosing = drawsPanel(track) && (track.state === 'closing' || track.state === 'leaving')
   const isSelected = drawsPanel(track) && !isClosing
   const isTreeHung = row.hasTree && (isSelected || isClosing)
+  /** An Asks or Finds row's mark says how its result stands, unless it has a tone of its own, as ? does. */
+  const isResultMark = row.isMarkDone ?? row.handleTone === undefined
+  const glyph = (
+    <ResultTint id={row.id} f={isResultMark ? row.feedback : null}>
+      <MarkGlyph text={row.handle} />
+    </ResultTint>
+  )
   const handle = (
     <span
       class={`${markClassOf(row.handleTone ?? null, row.isHandleRunning ?? false)}${isTreeHung ? ' has-tree' : ''}`}
@@ -190,10 +197,10 @@ export function ListRow({
       <TitleTint row={newRowIn(newRowsOf(tabState.ui), row.id, drawnTab())} tone="key">
         {isTreeHung ? (
           <span class="glyph" ref={row.isHandleRunning ? pulseInStep : undefined}>
-            <MarkGlyph text={row.handle} />
+            {glyph}
           </span>
         ) : (
-          <MarkGlyph text={row.handle} />
+          glyph
         )}
       </TitleTint>
       {isTreeHung ? <span class="trunk" /> : null}
@@ -201,7 +208,7 @@ export function ListRow({
   )
 
   const press = isLeft ? (drawnPresses.get(row.id) ?? pressOf(row)) : pressOf(row)
-  const { pending, isSending, isStatusSending, f, label, tone } = press
+  const { pending, isSending, isStatusSending, f, label, tone, result } = press
   const ageAt = rowAgeAt(row.feedback, null)
   const lineForm = (isOpen: boolean): LineForm => {
     const statusUnder = !isStatusSending && isStatusUnderActions(pending ?? f, isOpen) ? label : null
@@ -245,7 +252,11 @@ export function ListRow({
     return (
       <span class={isHidden ? `${place} held-hidden` : place} aria-hidden={isHidden ? 'true' : undefined}>
         <Sep />
-        <span class={lastTone === 'muted' ? 'after' : `after tone-${lastTone}`}>{text}</span>
+        <span class={lastTone === 'muted' ? 'after' : `after tone-${lastTone}`}>
+          <ResultTint id={row.id} f={result}>
+            {text}
+          </ResultTint>
+        </span>
       </span>
     )
   }
@@ -372,7 +383,9 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
           {...partAttrs(n === 0 ? actionsPart : 'result', 'result')}
           {...(kept ? {} : lineMotion(pressMotion(l.id)))}
         >
-          {l.text}
+          <ResultTint id={l.id} f={l.result}>
+            {l.text}
+          </ResultTint>
         </div>
       ))}
       {copied ? (
@@ -424,7 +437,10 @@ function SettledView({
         <div class="settled-head">
           <div class="settled-line parted">
             <SettledTitlePart title={r.title} tint={clock} tone={tone} />
-            <SettledResultPart text={settledLabel(state.label, state.delivery, state.reply)} />
+            <SettledResultPart
+              text={settledLabel(state.label, state.delivery, state.reply)}
+              tint={{ row: clock, tone }}
+            />
             {error ? (
               <span class="part tone-error">
                 <Sep />

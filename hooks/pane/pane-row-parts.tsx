@@ -34,7 +34,6 @@ import {
   settledLabel,
   settledMark,
   type SettledState,
-  settledTone,
 } from '../../core/view/rows'
 import {
   SETTLED_LINE_GAP,
@@ -249,7 +248,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   const settledContent = (
     what: string,
-    { label, at, delivery, closedAs, reply }: SettledState,
+    { label, at, delivery, reply }: SettledState,
     undo: RowPress | PrPress | null,
     mark: ResultMark | null,
     textCells: number,
@@ -274,7 +273,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
           mark,
           `settled-${what}`,
           titleColor ?? pal.muted,
-          <Text wrap="truncate-end" color={settledTone({ delivery, closedAs }) === 'done' ? pal.tone.done : pal.muted}>
+          <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
             {terminalSettledLabel(settledLabel(label, delivery, reply), textCells, mark !== null, undo !== null)}
           </Text>,
         )}

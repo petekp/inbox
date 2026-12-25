@@ -19,7 +19,6 @@ import {
   replyHint,
   rowMark,
   settledLabel,
-  settledTone,
   shortAgo,
   waitingCount,
   NEEDS_YOU_GROUPS,
@@ -247,7 +246,7 @@ function projectRow(
       .flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
       .join('\n'),
     feedback: shownFeedback,
-    feedbackTone: settled ? settledTone(settled) : feedbackTone(row.feedback),
+    feedbackTone: settled ? 'muted' : feedbackTone(row.feedback),
     hasTree,
     state: row.state.is,
     mark: mark?.text ?? '',

@@ -302,13 +302,14 @@ export function isHandedOffDone(row: Pick<RowView, 'state' | 'feedback'>): boole
  * in the row's mark column. `isRunning` says the look draws its running mark in place of `text`, as on the Status,
  * while what the row sent is on its way.
  */
-export type ResultMark = { text: string; isRunning: boolean; tone?: 'done' | 'needsYou' | 'tasks' }
+export type ResultMark = { text: string; isRunning: boolean; tone?: 'needsYou' | 'tasks' }
 
 const RUNNING_RESULT: ResultMark = { text: RUNNING_MARK, isRunning: true }
+const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: false }
 
 /**
- * A row's result mark: a settled row's, or a handed-off row's, which runs while its message is on its way and is ✓
- * once its press is done. It is blank otherwise, as while the message is unconfirmed, and keeps its place, so the
+ * A row's result mark: a settled row's, or a handed-off row's, which runs while its message is sending, is the still
+ * queued mark while the message waits for the agent, and is ✓ once its press is done. It is blank otherwise, as while the message is unconfirmed, and keeps its place, so the
  * result does not move when its mark arrives. An open row's runs while the agent works on its Talk press, as beside
  * "Explaining…", so a long reply never looks like a stuck press. Null on any other open row.
  */
@@ -317,10 +318,9 @@ export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultM
   const f = row.feedback
   if (row.state.is === 'open' && f?.is === 'working') return RUNNING_RESULT
   if (row.state.is !== 'handedOff' || !f) return null
-  if (f.is === 'sending' || f.is === 'queued') return RUNNING_RESULT
-  return isHandedOffDone(row)
-    ? { text: SUBJECT_MARKS.done.mark, isRunning: false, tone: 'done' }
-    : { text: '', isRunning: false }
+  if (f.is === 'sending') return RUNNING_RESULT
+  if (f.is === 'queued') return QUEUED_RESULT
+  return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : '', isRunning: false }
 }
 
 /** The mark an open row waits on the person with: ? on a question, □ on a task, ◆ on a dialog, none on a finding. */
@@ -390,8 +390,6 @@ export function deliveryLabel(step: SendStep, label: string, reply?: string): st
   }
 }
 
-const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: false }
-
 /**
  * A settled row's mark, as `CLOSED_MARKS` gives it: running while what it sent is sending, the still queued mark while
  * the message waits for the agent's turn to end, so a settled row never reads as active, else blank until it arrives.
@@ -403,18 +401,9 @@ export function settledMark({ closedAs, delivery }: Pick<SettledState, 'delivery
 }
 
 /**
- * The tone of a settled row's label: done once nothing it sent is on its way and the row did not lapse, so a
- * queued or unconfirmed result never reads as success. A look that draws the label as muted text after the
- * title draws it muted either way.
- */
-export function settledTone(state: Pick<SettledState, 'delivery' | 'closedAs'>): 'done' | 'muted' {
-  return state.delivery === null && state.closedAs === 'handled' ? 'done' : 'muted'
-}
-
-/**
- * The tone of a settled row's title tint, from how the row closed: done once it was handled, from the press
- * on, whatever step its message is at; muted for a dismissed or lapsed row. A host that does not hold a send until its
- * run marks each send unconfirmed until it is accepted, so unconfirmed stays done.
+ * The tone of a settled row's tint, which its title, mark and label take, from how the row closed: done once it was
+ * handled, from the press on, whatever step its message is at; muted for a dismissed or lapsed row. A host that does
+ * not hold a send until its run marks each send unconfirmed until it is accepted, so unconfirmed stays done.
  */
 export function closedTitleTone(state: Pick<SettledState, 'closedAs'>): 'done' | 'muted' {
   return state.closedAs === 'handled' ? 'done' : 'muted'

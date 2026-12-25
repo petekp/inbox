@@ -2,6 +2,7 @@ import { listedChecks } from '../domain/pr-checks'
 import { waitingThreads } from '../domain/prs'
 import { prCheckId, prMarkId, prThreadId } from './pr-rows'
 import type { DrawnPr } from './pr-views'
+import { isDoneResult, type DoneResult, type Feedback } from './feedback'
 import { closedTitleTone, rowResultMark } from './rows'
 import { ROW_TABS } from './tabs'
 import type { InboxView } from './view'
@@ -93,6 +94,8 @@ export function isPrsTabEmpty(drawnCount: number, isFetching: boolean): boolean 
 /** How long a new row's title tint shows at full strength once its tab is shown, then how long it fades, in ms. */
 export const NEW_HOLD_MS = 1500
 export const NEW_FADE_MS = 3000
+/** How long the whole tint of a title or a result lasts. */
+export const TINT_MS = NEW_HOLD_MS + NEW_FADE_MS
 /** The colors a look that redraws on a timer steps the fade through. */
 export const NEW_STEPS = 6
 
@@ -153,11 +156,29 @@ export function steppedShare(row: NewRow | undefined, now: number, steps = NEW_S
   return newRowShare(row, row.shownAt + NEW_HOLD_MS + Math.floor(faded / step) * step)
 }
 
-/** How much of its tone a title takes at the start of its hold: a tint, not the tone's full color. */
+/** When a look that draws the tint in steps draws again after `now`, for a tint that started at `shownAt`. */
+export function tintStepsAfter(shownAt: number, now: number): number[] {
+  const step = NEW_FADE_MS / NEW_STEPS
+
+  return Array.from({ length: NEW_STEPS + 1 }, (_, k) => shownAt + NEW_HOLD_MS + k * step).filter(at => at > now)
+}
+
+/** How much of its tone a title or a result takes at the start of its hold: a tint, not the tone's full color. */
 export const TITLE_TINT = 0.65
 
-/** When a look first drew each closed row, keyed `${id}:${closedAt}`, so a row closed again after Undo gets a new clock. */
+/**
+ * When a look first drew each closed row, keyed `${id}:${closedAt}`, so a row closed again after Undo gets a new clock,
+ * and each done press result, keyed by `resultKey`.
+ */
 export type ClosedSeen = Map<string, number>
+
+const RESULT_KEY = 'result '
+
+const resultAt = (f: DoneResult): number => (f.is === 'local' ? f.result.at : f.at)
+
+/** Names a press's result while it waits and once it is done, apart from the key of the row it is on. */
+const resultKey = (id: string, f: Feedback): string | null =>
+  f.is === 'local' ? `${RESULT_KEY}${id}:${f.result.at}` : 'at' in f ? `${RESULT_KEY}${id}:${f.at}` : null
 
 /**
  * The clock of a closed row's title tint: the same hold and fade as a new row's, from when a look first drew the row
@@ -166,34 +187,88 @@ export type ClosedSeen = Map<string, number>
  */
 export function closedTitleClock(seen: ClosedSeen, id: string, closedAt: number, now: number): NewRow | undefined {
   const key = `${id}:${closedAt}`
-  const total = NEW_HOLD_MS + NEW_FADE_MS
   let shownAt = seen.get(key)
   if (shownAt === undefined) {
-    if (now - closedAt >= total) return undefined
+    if (now - closedAt >= TINT_MS) return undefined
     shownAt = now
     seen.set(key, shownAt)
   }
 
-  return now - shownAt < total ? { tab: '', shownAt } : undefined
+  return clockFrom(shownAt, now)
 }
 
-/** How far a title takes its tone at `now`, from 0 to `TITLE_TINT`, in the steps a look that redraws on a timer draws. */
+const clockFrom = (shownAt: number, now: number): NewRow | undefined =>
+  now - shownAt < TINT_MS ? { tab: '', shownAt } : undefined
+
+/**
+ * The clock of a done press result's tint, on its ✓ and its text: the title tint's hold and fade, from when the look
+ * first saw the result done, which can be minutes after the press. Undefined for any other result and once the tint has
+ * gone, when the result draws in its resting tone. An open or copy the look ran itself, which no read has recorded,
+ * counts from its press.
+ */
+export function resultClock(seen: ClosedSeen, id: string, f: Feedback | null, now: number): NewRow | undefined {
+  if (!isDoneResult(f)) return undefined
+  const key = resultKey(id, f)
+  const shownAt = (key === null ? undefined : seen.get(key)) ?? (f.is === 'local' ? resultAt(f) : undefined)
+
+  return shownAt === undefined ? undefined : clockFrom(shownAt, now)
+}
+
+/** A press result a row shows. `coveredAt` is when the press was made whose result it covers for a moment, as "✓ Opened x" does. */
+export type ShownResult = { id: string; f: Feedback; coveredAt?: number }
+
+/**
+ * When a look first saw each of `results` done, for `resultClock`, and the ones it saw before they were done. A result
+ * it saw waiting starts its clock once it is done and shown, however long that took. One already done when the look
+ * first sees it starts one only while its press is recent, so opening the inbox tints no old result. An open or copy
+ * leaves its row `SETTLED_MS` after it ran, so its clock counts from then and its tint always ends first.
+ */
+export function seenResults(
+  was: { seen: ClosedSeen; pending: readonly string[] },
+  results: readonly ShownResult[],
+  isVisible: boolean,
+  now: number,
+): { seen: Record<string, number>; pending: string[] } {
+  const seen: Record<string, number> = {}
+  const pending: string[] = []
+  for (const { id, f, coveredAt } of results) {
+    const key = resultKey(id, f)
+    const coveredKey = coveredAt === undefined ? null : `${RESULT_KEY}${id}:${coveredAt}`
+    if (coveredKey !== null && coveredKey !== key && was.pending.includes(coveredKey)) pending.push(coveredKey)
+    if (key === null) continue
+    const wasPending = was.pending.includes(key)
+    if (!isDoneResult(f) || (wasPending && !isVisible)) {
+      pending.push(key)
+      continue
+    }
+    const isJustDone = isVisible && (wasPending || now - resultAt(f) < TINT_MS)
+    const startsAt = f.is === 'local' ? resultAt(f) : now
+    const at = was.seen.get(key) ?? (isJustDone ? startsAt : undefined)
+    if (at !== undefined && clockFrom(at, now)) seen[key] = at
+  }
+
+  return { seen, pending }
+}
+
+/** How far a title or a result takes its tone at `now`, from 0 to `TITLE_TINT`, in the steps a look that redraws on a timer draws. */
 export function steppedTitleTint(clock: NewRow | undefined, now: number): number {
   return steppedShare(clock, now) * TITLE_TINT
 }
 
 /**
- * When the next title tint in `rows` and in `v`'s closed rows ends, or null when none is left, so a look redraws until
- * then. A new row whose tab is not yet shown has no end. A closed row no look has drawn yet counts as ending a whole
+ * When the next tint in `rows`, in `v`'s closed rows and in the done results of `seen` ends, or null when none is left,
+ * so a look redraws until then. A new row whose tab is not yet shown has no end. A closed row no look has drawn yet counts as ending a whole
  * tint from now, since its clock starts at its first draw, which this does not start.
  */
 export function titleTintEndsAt(rows: NewRows, v: InboxView, seen: ClosedSeen, now: number): number | null {
-  const total = NEW_HOLD_MS + NEW_FADE_MS
-  const ends = [...rows.values()].flatMap(r => (r.shownAt === null ? [] : [r.shownAt + total]))
+  const ends = [
+    ...[...rows.values()].flatMap(r => (r.shownAt === null ? [] : [r.shownAt + TINT_MS])),
+    ...[...seen].flatMap(([key, at]) => (key.startsWith(RESULT_KEY) ? [at + TINT_MS] : [])),
+  ]
   for (const r of [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]) {
     if (r.state.is !== 'settled' || closedTitleTone(r.state) === 'muted') continue
-    const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < total ? now : undefined)
-    if (shownAt !== undefined) ends.push(shownAt + total)
+    const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < TINT_MS ? now : undefined)
+    if (shownAt !== undefined) ends.push(shownAt + TINT_MS)
   }
   const next = Math.min(...ends.filter(at => at > now), Infinity)
 

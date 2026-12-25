@@ -227,7 +227,7 @@ export function projectPrs(
     if (pr.error) rows.push(line(`${pr.ref}-error`, prRefreshFailedText(pr.error), { failed: true }))
     const grouped = prBlockRows(pr, settled, {
       thread: t => {
-        const text = threadRowText(pr, t, view.lastActions)
+        const text = threadRowText(pr, t, view.lastActions, now)
         const plan = threadActions(pr, t, presses, outside)
         const fb = feedback(prThreadId(pr, t))
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)

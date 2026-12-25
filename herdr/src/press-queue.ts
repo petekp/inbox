@@ -291,6 +291,11 @@ export class PressQueue {
     return this.rowLines.nextFadeAt()
   }
 
+  /** When the tint of such a line next takes a step, or null when none fades. */
+  tintStepAt(): number | null {
+    return this.rowLines.nextTintStepAt(this.io.now())
+  }
+
   /** Takes away each line of opens that ran with no host to tell once its time on its row ended. */
   fade(): void {
     this.rowLines.fade(this.io.now())

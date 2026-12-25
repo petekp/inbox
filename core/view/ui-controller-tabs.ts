@@ -4,14 +4,17 @@ import {
   followTo,
   isPrsTabEmpty,
   listedRowIds,
-  NEW_FADE_MS,
-  NEW_HOLD_MS,
   openRowIds,
   prRowIds,
   recordRows,
+  seenResults,
   showNewRows,
+  TINT_MS,
   type NewRows,
+  type ShownResult,
 } from './arrivals'
+import { feedbackOf } from './feedback'
+import { isPrRowId } from '../domain/presses'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
@@ -77,6 +80,7 @@ export function opened(ui: UiState, now: number, isFirst = false): UiState {
     rowsSeen: {},
     newRows: {},
     closedSeen: {},
+    pendingResults: [],
     heldArrivals: {},
   }
 }
@@ -108,8 +112,6 @@ export function visible(ui: UiState, isVisible: boolean): UiState {
   return { ...ui, isVisible, opensOnAsks: ui.opensOnAsks || (isVisible && !ui.isVisible) }
 }
 
-const TINT_MS = NEW_HOLD_MS + NEW_FADE_MS
-
 /** When the look first saw each closed row, for its title tint. Rows past their tint drop out. */
 function seenClosed(ui: UiState, view: SessionView, now: number): Record<string, number> {
   const seen: Record<string, number> = {}
@@ -123,6 +125,29 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   return seen
 }
 
+/** The press result each row and each PR, thread and check shows, and the press whose result an open, copy or note covers. */
+function resultsIn(view: SessionView, now: number): ShownResult[] {
+  const rows = allRows(view).map(r => ({ id: r.id, f: r.feedback }))
+  const prs = Object.entries(view.lastActions)
+    .filter(([id]) => isPrRowId(id))
+    .map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }))
+
+  return [...rows, ...prs].flatMap(({ id, f }) => {
+    if (!f) return []
+    const isCovering = f.is === 'local' || f.is === 'note'
+
+    return [isCovering ? { id, f, coveredAt: view.lastActions[id]?.at } : { id, f }]
+  })
+}
+
+/** The clocks of the closed rows' and done results' tints after a read of `view`. */
+function seenTints(ui: UiState, view: SessionView, now: number): Pick<UiState, 'closedSeen' | 'pendingResults'> {
+  const was = { seen: new Map(Object.entries(ui.closedSeen)), pending: ui.pendingResults }
+  const results = seenResults(was, resultsIn(view, now), ui.isVisible, now)
+
+  return { closedSeen: { ...seenClosed(ui, view, now), ...results.seen }, pendingResults: results.pending }
+}
+
 /** The rows each tab lists, and the new ones since the last read. */
 export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now: number) {
   const listed = { ...listedRowIds(view), prs: host.isFetchingPrs ? null : prRowIds(view.prs.drawn) }
@@ -134,7 +159,7 @@ export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now:
   const rowsSeen = Object.fromEntries(Object.entries(recorded.seen).map(([t, ids]) => [t, [...(ids ?? [])]]))
 
   return {
-    ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), closedSeen: seenClosed(ui, view, now) },
+    ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), ...seenTints(ui, view, now) },
     added: recorded.added,
   }
 }

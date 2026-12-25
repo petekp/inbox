@@ -35,6 +35,7 @@ import { prPressEffect } from '../../core/view/pr-press'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { ListRow } from './tab-list'
 import { pressLine } from './tab-pr-lines'
+import { ResultTint } from './tab-title-tint'
 import type { PressLine } from './tab-pr-lines'
 import { PR_CLEAR_MOTION, PR_GROUPS, prBlockMotion, prGroupMotion, prLineMotion } from './tab-pr-steps'
 import type { DrawnPrBlock, DrawnPrs, PrGroup } from './tab-pr-steps'
@@ -269,7 +270,11 @@ function PrBody({
 function PrLine({ line }: { line: PressLine }) {
   return (
     <div class={line.tone === 'muted' ? 'pr-last muted' : 'pr-last'}>
-      {line.tone === 'muted' ? line.text : <span class={`tone-${line.tone}`}>{line.text}</span>}
+      <span class={line.tone === 'muted' ? undefined : `tone-${line.tone}`}>
+        <ResultTint id={line.id} f={line.result}>
+          {line.text}
+        </ResultTint>
+      </span>
       {line.age ? <span class="age">{line.age}</span> : null}
     </div>
   )

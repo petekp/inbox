@@ -204,16 +204,16 @@ export function isFailure(f: Feedback | null): boolean {
   return f?.is === 'notSent' || (f?.is === 'local' && f.result.state === 'failed')
 }
 
-export type FeedbackTone = 'error' | 'done' | 'muted'
+export type FeedbackTone = 'error' | 'muted'
 
-/**
- * A press result's color. A done result carries the ✓ that says the press was made, in its text or in its row's mark
- * column, and takes that ✓'s color.
- */
-export function feedbackTone(f: Feedback | null): FeedbackTone {
-  if (isFailure(f)) return 'error'
+/** A press result's color at rest. A done result starts in the done color and fades to this, as `resultClock` says. */
+export const feedbackTone = (f: Feedback | null): FeedbackTone => (isFailure(f) ? 'error' : 'muted')
 
-  return f?.is === 'done' || (f?.is === 'local' && f.result.state === 'done') ? 'done' : 'muted'
+export type DoneResult = Extract<Feedback, { is: 'done' | 'local' }>
+
+/** Whether a press's result says it was done, with the ✓ that says so in its text or in its row's mark column. */
+export function isDoneResult(f: Feedback | null): f is DoneResult {
+  return f?.is === 'done' || (f?.is === 'local' && f.result.state === 'done')
 }
 
 export function hasAge(

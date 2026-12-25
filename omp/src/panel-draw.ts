@@ -5,7 +5,7 @@ import { actionLines } from '../../core/view/action-plan'
 import { isStatusUnderActions } from '../../core/view/feedback'
 import { SENDING } from '../../core/view/unshown-press'
 import { resultGlyph, runningMark } from '../../core/view/timing'
-import { closedTitleClock, newRowIn, steppedTitleTint } from '../../core/view/arrivals'
+import { closedTitleClock, newRowIn, resultClock, steppedTitleTint, type NewRow } from '../../core/view/arrivals'
 import { UNDO_KEY } from '../../core/view/help'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
@@ -32,8 +32,13 @@ import {
 } from './panel-text'
 import type { PanelScreen, PanelUi, Style, Tone } from './panel'
 
-/** The tint a row's title, lead and mark take, at its strength now. */
+/** The tint a row's title, lead, mark and result take, at its strength now. */
 type Tint = { tone: 'key' | 'done' | 'muted' | 'error'; share: number }
+
+function tintOf(tone: Tint['tone'] | null, clock: NewRow | undefined, now: number): Tint | undefined {
+  const share = steppedTitleTint(clock, now)
+  return tone && share > 0 ? { tone, share } : undefined
+}
 
 /** `step` is how many cells the Status rows step in at the panel's width, which a row drawn narrower keeps. */
 export type Draw = {
@@ -193,31 +198,42 @@ export function feedbackPaint(tone: Tone | null, s: Style) {
   return (text: string) => (tone ? s.tone(tone, text) : s.dim(text))
 }
 
+/** A press result's paint: its tint while that lasts, else its tone. */
+const resultPaint = (tone: Tone | null, s: Style, tint: Tint | undefined) =>
+  tint ? (text: string) => s.tint(tint.tone, tint.share, text, 'dim') : feedbackPaint(tone, s)
+
 /** A Status row's or legend entry's mark. A running mark draws the frame at `now`. */
 export function paintMark(m: { mark: string; tone: Tone | null; isRunning: boolean }, now: number, s: Style): string {
   return feedbackPaint(m.tone, s)(m.isRunning ? runningMark(now) : textMark(m.mark))
 }
 
 /** A collapsed row's feedback whole on its own lines at `indent`, its mark leading the first. */
-function wholeStatus(line: Line, mark: string, indent: number, room: number, s: Style): string[] {
-  if (!line.feedback) return []
+function wholeStatus(
+  text: string,
+  mark: string,
+  indent: number,
+  room: number,
+  paint: (text: string) => string,
+): string[] {
   const markCells = visibleLength(mark)
-  const paint = feedbackPaint(line.feedback.tone, s)
 
-  return wrapText(line.feedback.text, Math.max(10, room - indent - markCells - 1)).map(
+  return wrapText(text, Math.max(10, room - indent - markCells - 1)).map(
     (l, n) => ' '.repeat(indent) + (n === 0 ? mark : ' '.repeat(markCells)) + paint(l),
   )
 }
 
 export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const { ui, width, now, style: s } = d
+  const seen = new Map(Object.entries(ui.closedSeen))
+  const resultTint = tintOf('done', resultClock(seen, line.id, line.feedback?.source ?? null, now), now)
+  const paintFeedback = resultPaint(line.feedback?.tone ?? null, s, resultTint)
   if (line.isTabButtons) {
     const cursor = isSelected ? s.tone('accent', '❯') : ' '
     const cells = line.buttons.map((b, i) => buttonCell(b, isSelected && i === focusOf(line, ui), s))
     const title = line.title ? `${line.title}  ` : ''
     const head = ` ${cursor} `
     const buttons = `${head}${title}${cells.join('')}`
-    const status = line.feedback ? `  ${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}` : ''
+    const status = line.feedback ? `  ${paintFeedback(line.feedback.text)}` : ''
     if (!status) return [fit(buttons, width)]
     const together = `${buttons}${status}`
 
@@ -243,19 +259,17 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ? line.feedback
       : null
   const clock = line.settled
-    ? closedTitleClock(new Map(Object.entries(ui.closedSeen)), line.id, line.settled.at, now)
+    ? closedTitleClock(seen, line.id, line.settled.at, now)
     : line.isPrHead
       ? undefined
       : newRowIn(newRowsOf(ui), line.id, ui.tab)
-  const tintTone = line.settled ? line.settled.tint : 'key'
-  const tintShare = steppedTitleTint(clock, now)
-  const tint: Tint | undefined = tintTone && tintShare > 0 ? { tone: tintTone, share: tintShare } : undefined
-  const mark = markText(line.mark, now, s, line.settled ? tint : undefined)
+  const tint = tintOf(line.settled ? line.settled.tint : 'key', clock, now)
+  const mark = markText(line.mark, now, s, line.settled ? tint : resultTint)
   // omp marks a selected item with ❯, its `nav.cursor` symbol, and draws a fold's chevron as › and v.
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
   // A row on its group's tree puts its arm under the heading's mark, in the column the cursor takes on other lines, so
   // its cursor moves one cell left. The group's other lines move one cell right, to keep their place under its titles.
-  const lead = leadText(line.lead, s, tint)
+  const lead = leadText(line.lead, s, tint ?? (line.lead?.isDone ? resultTint : undefined))
   const head = isOnTree
     ? `${cursor}${s.dim(line.tree === 'mid' ? '├─' : '└─')} ${lead}`
     : ` ${' '.repeat(pad)}${cursor} ${lead}`
@@ -275,9 +289,9 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       )
     : ''
   const after = line.settled
-    ? `  ${mark}${line.settled.tone === 'done' ? s.tone('done', settledLabel) : s.dim(settledLabel)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ''}`
+    ? `  ${mark}${resultPaint(null, s, tint)(settledLabel)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ''}`
     : line.feedback && !statusUnder
-      ? `  ${mark}${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}`
+      ? `  ${mark}${paintFeedback(line.feedback.text)}`
       : ''
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
@@ -304,7 +318,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const underTitle = wrapped
     ? [
         ...wrapped.slice(1).map(t => ' '.repeat(indent) + paintTitle(t)),
-        ...(statusUnder ? [] : wholeStatus(line, mark, indent, room, s)),
+        ...(statusUnder || !line.feedback ? [] : wholeStatus(line.feedback.text, mark, indent, room, paintFeedback)),
       ]
     : []
   const lines = (rest: string[]) => [first, ...[...underTitle, ...rest].map(l => gutter + l)]
@@ -342,7 +356,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   }
   if (statusUnder) {
     const markCells = mark ? 2 : 0
-    const [top, ...under] = indented(statusUnder.text, indent + markCells, room, 4, feedbackPaint(statusUnder.tone, s))
+    const [top, ...under] = indented(statusUnder.text, indent + markCells, room, 4, paintFeedback)
     if (top !== undefined) out.push(' '.repeat(indent) + mark + top.slice(indent + markCells), ...under)
   }
 

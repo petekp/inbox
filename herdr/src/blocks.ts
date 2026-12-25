@@ -1,4 +1,4 @@
-import type { PressKind, Tab } from '../../types'
+import type { LocalResult, PressKind, Tab } from '../../types'
 import type { BannerView } from '../../core/view/banners'
 import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
@@ -166,10 +166,12 @@ export type RowBlock = {
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
    */
-  feedback: { text: string; tone: Tone; source: Feedback | null; aged?: Aged } | null
-  /** Shown once the row has closed, until it folds. */
-  /** `bar` is the tone of the bar at the row's left edge, or null for a PR, which draws none. */
-  settled: { label: string; tone: Tone; tint: 'done' | 'muted' | 'error' | null; at: number } | null
+  feedback: (PressLine & { source: Feedback | null }) | null
+  /**
+   * Shown once the row has closed, until it folds. `tint` is the tone its title, mark and label take while they fade, or
+   * null for a PR, which takes none.
+   */
+  settled: { label: string; tint: 'done' | 'muted' | 'error' | null; at: number } | null
   isDim: boolean
   /** Whether the person can select it to see its body and buttons. */
   isSelectable: boolean
@@ -198,7 +200,7 @@ export type RowBlock = {
    * The line the row had above its buttons, kept while a press puts its status under them, and when its hold let go,
    * while it leaves. See `holdLinesAbove`.
    */
-  heldLine?: { text: string; tone: Tone; isHidden: boolean; leftAt?: number }
+  heldLine?: Omit<PressLine, 'aged'> & { isHidden: boolean; leftAt?: number }
   /** When the status the row draws after its title, above any buttons, came, while its box still opens to hold it. */
   lineCameAt?: number
   /** The status that came took the place of a status of another kind, so its box moves from that line's height. */
@@ -223,6 +225,16 @@ export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; left
 
 /** A status's words and the time its age counts from. */
 export type Aged = { lead: string; at: number }
+
+/**
+ * A press's line. `source` is the press result it reads, when it has one. `ran` is how the opens and copies the look ran
+ * itself went, while `source` still reads the press as under way.
+ */
+export type PressLine = { text: string; tone: Tone; source?: Feedback | null; ran?: LocalResult; aged?: Aged }
+
+/** The press result `f` shows: how the look's own opens went, once they ran, else the one it reads. */
+export const shownResultOf = (f: PressLine | null): Feedback | null =>
+  f?.ran ? { is: 'local', result: f.ran } : (f?.source ?? null)
 
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
@@ -306,7 +318,7 @@ export type PrBlock = {
   /** The stopped warning above its buttons, from `prStoppedWarningOf`, or null. */
   warning: string | null
   buttons: Button[]
-  feedback: { text: string; tone: Tone } | null
+  feedback: PressLine | null
 }
 
 /**
@@ -317,7 +329,7 @@ type EmptyUnderParts = {
   id: string
   text: string | null
   buttons: Button[]
-  feedback: { text: string; tone: Tone } | null
+  feedback: PressLine | null
   field: Field | null
 }
 
@@ -343,7 +355,7 @@ export type LineBlock = {
   text: string | null
   under: string | null
   buttons: Button[]
-  feedback: { text: string; tone: Tone } | null
+  feedback: PressLine | null
 }
 
 type BlockKind =
@@ -428,7 +440,7 @@ type BlockKind =
       cause?: string
       areButtonsUnder?: true
       buttons: Button[]
-      feedback: { text: string; tone: Tone } | null
+      feedback: PressLine | null
     }
 
 /** A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text. */

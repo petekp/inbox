@@ -142,17 +142,14 @@
 .line .after {
   color: var(--muted);
 }
-.row.collapsed .line .after:not(.tone-error, .tone-done) {
+.row.collapsed .line .after:not(.tone-error) {
   color: var(--age);
 }
-.row.collapsed:hover .line .after:not(.tone-error, .tone-done) {
+.row.collapsed:hover .line .after:not(.tone-error) {
   color: var(--muted);
 }
 .line .after.tone-error {
   color: var(--error);
-}
-.line .after.tone-done {
-  color: var(--done);
 }
 .row.selected .line .text:not(.short) .title-part,
 .row.closing .line .text:not(.short) .title-part {

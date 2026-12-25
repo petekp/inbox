@@ -101,7 +101,7 @@ the press on. The tint is in the done tone once the row was handled (answered,
 done, or closed by the agent), at every step of its message's way. There is
 none once the row was dismissed or lapsed (`closedTitleTone`). It holds then fades back to the title's own
 color on the clock of a new row's tint, from when a look first draws the row
-closed (`closedTitleClock`). Its mark and label carry the state from then on. A
+closed (`closedTitleClock`). After that its muted mark and label carry the state. A
 settled PR takes no tint.
 
 **Mark**:

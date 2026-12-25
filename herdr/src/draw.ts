@@ -11,7 +11,6 @@ import {
   rowTitle,
   settledLabel,
   closedTitleTone,
-  settledTone,
   shortAgo,
   waitingCount,
 } from '../../core/view/rows'
@@ -256,7 +255,6 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     settled: isSettled
       ? {
           label: settledLabel(state.label, state.delivery, state.reply),
-          tone: settledTone(state),
           tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
           at: state.at,
         }
