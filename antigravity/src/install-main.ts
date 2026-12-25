@@ -98,8 +98,10 @@ async function main() {
   await mkdir(join(root, 'assets'), { recursive: true })
   await copyFile(join(dist, 'assets', 'logo.svg'), join(root, 'assets', 'logo.svg'))
   // agy finds a plugin's skills in its root's `skills` folder.
-  await mkdir(join(root, 'skills', 'open'), { recursive: true })
-  await copyFile(join(dist, 'skills', 'open', 'SKILL.md'), join(root, 'skills', 'open', 'SKILL.md'))
+  for (const skill of ['open', 'report']) {
+    await mkdir(join(root, 'skills', skill), { recursive: true })
+    await copyFile(join(dist, 'skills', skill, 'SKILL.md'), join(root, 'skills', skill, 'SKILL.md'))
+  }
   await atomicWritePrivateFile(
     join(root, 'mcp_config.json'),
     json({ mcpServers: { inbox: { command: '/bin/sh', args: [runNode, join(dist, 'server.mjs')] } } }),

@@ -148,5 +148,6 @@ export const HERDR: LookTable = {
     'scoped-inbox': { kind: 'full' },
     'resume-all': { kind: 'full' },
     'not-taking-presses': { kind: 'full' },
+    'fault-report': { kind: 'host' },
   },
 }
