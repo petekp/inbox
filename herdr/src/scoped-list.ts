@@ -1,15 +1,15 @@
+import type { RowPress } from '../../core/domain/presses'
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import type { PressOutcome } from '../../core/remote/session-provider'
-import { pressRowId } from '../../core/view/pr-press'
+import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
-import { NEVER_STARTED, notAppliedText, notSentLine } from './out'
-import type { UnstartedEnd } from './press-queue'
-import { PressStart } from './press-start'
+import { neverStartedLine, notAppliedText } from './out'
+import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
@@ -122,20 +122,17 @@ export class ScopedList {
     const { provider } = this.host
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
+    const press: RowPress = { action: 'type', id: target.rowId, text: trimmed }
     const apply = (runCx: ScopeContext, onTaken: () => void) =>
-      provider.apply(
-        target.sessionKey,
-        { action: 'type', id: target.rowId, text: trimmed },
-        {
-          preconditions: target.preconditions,
-          label: target.label,
-          uiPressId,
-          now: Date.now(),
-          onSent: () => runCx.notify(),
-          onTaken,
-          keepsOutcome: true,
-        },
-      )
+      provider.apply(target.sessionKey, press, {
+        preconditions: target.preconditions,
+        label: target.label,
+        uiPressId,
+        now: Date.now(),
+        onSent: () => runCx.notify(),
+        onTaken,
+        keepsOutcome: true,
+      })
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
       this.sentReplies.sendEnded(uiPressId, outcome.is === 'not-taken' ? outcome.reason : null)
       if (outcome.is === 'not-taken') this.host.onRefused(blockId, outcome.reason)
@@ -143,8 +140,8 @@ export class ScopedList {
       if (this.settleReplies()) runCx.notify()
       await this.host.readAfterPress(runCx)
     }
-    const press = { sessionKey: target.sessionKey, rowId: target.rowId, uiPressId }
-    const isStarted = this.startSending(blockId, cx, press, { apply, settle }, reason => {
+    const sending = { sessionKey: target.sessionKey, press, uiPressId }
+    const isStarted = this.startSending(blockId, cx, sending, { apply, settle }, reason => {
       this.sentReplies.sendEnded(uiPressId, reason)
       this.host.onRefused(blockId, reason)
       this.settleReplies()
@@ -194,28 +191,35 @@ export class ScopedList {
   }
 
   /**
-   * Starts the task that sends `press` to its session, as `startPress` does. A press Herdr stopped before it went out
-   * ends as not sent, with the reason on the row.
+   * Starts the task that sends the press of `sent` to its session, as `startPress` does. A press Herdr stopped before
+   * it went out ends as not sent, with the reason on the row.
    */
   private startSending(
     errorKey: string,
     cx: ScopeContext,
-    press: { sessionKey: SessionKey; rowId: string; uiPressId: number },
+    sent: { sessionKey: SessionKey; press: RowPress | PrPress; uiPressId: number },
     run: {
       apply: (cx: ScopeContext, onTaken: () => void) => Promise<PressOutcome>
       settle: (outcome: PressOutcome, cx: ScopeContext) => Promise<void>
     },
     refusedLater = (reason: string) => this.refused(errorKey, reason),
   ): boolean {
-    const { sessionKey, rowId, uiPressId } = press
+    const { sessionKey, press, uiPressId } = sent
     const queue = this.host.provider.entryOf(sessionKey)?.queue
     const checked = (later: ScopeContext, end: UnstartedEnd) => {
       if (end !== 'went-out') queue?.forget('scoped', uiPressId)
       if (end !== 'not-sent') return this.sentReplies.stopWaiting(uiPressId)
-      refusedLater(notSentLine(NEVER_STARTED).text)
+      const { text, unsent } = neverStartedLine(press)
+      const laterError = this.pressErrors.get(errorKey)
+      refusedLater(text)
+      const isInQueueLine = unsent !== undefined && queue !== undefined
+      if (isInQueueLine) {
+        if (laterError === undefined) this.pressErrors.delete(errorKey)
+        else this.pressErrors.set(errorKey, laterError)
+      }
       later.notify()
     }
-    const start = new PressStart({ queue, sender: 'scoped', uiPressId, rowId }, cx, checked)
+    const start = new PressStart({ queue, sender: 'scoped', uiPressId, press }, cx, checked)
     const send = async (runCx: ScopeContext) => {
       if (!start.isOver) await run.settle(await run.apply(runCx, start.taken), runCx)
     }
@@ -352,7 +356,7 @@ export class ScopedList {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') this.refused(errorKey, outcome.reason)
       await this.host.readAfterPress(runCx)
     }
-    const sending = { sessionKey, rowId: pressRowId(press), uiPressId }
+    const sending = { sessionKey, press, uiPressId }
     const isStarted = this.startSending(errorKey, cx, sending, { apply, settle })
     if (isStarted) cx.notify()
   }

@@ -7,6 +7,7 @@ import { buttonOf, pressSending } from './controller'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
 import type { PressQueue } from './press-queue'
+import { NEVER_STARTED, neverStartedLine } from './out'
 import { PressStart } from './press-start'
 import { runHere } from './run-here'
 import type { HereIo } from './run-here'
@@ -56,14 +57,14 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
   let isMadeAgain = false
   const tellIfAway = () => {
     const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf('session', c.pressId)
-    if (reason !== null) pane.refused(rowId, reason)
+    if (reason !== null) pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason)
   }
   const tellEnd = (later: LookContext) => {
     tellIfAway()
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
   }
-  const press = { queue, sender: 'session', uiPressId: c.pressId, rowId } as const
+  const press = { queue, sender: 'session', uiPressId: c.pressId, press: c.press } as const
   const start = new PressStart(press, cx, (later, end) => {
     isMadeAgain = end === 'made-again'
     if (end !== 'went-out') tellEnd(later)

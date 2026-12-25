@@ -43,6 +43,8 @@ export class ViewCache {
   private readonly tries = new CutTries<Read>()
   /** Whether an age the kept view shows has turned. */
   private isAged = false
+  /** Whether no page has begun to be worked out from the kept view. */
+  private isUnused = false
   private timer: { cancel(): void } | null = null
 
   constructor(private readonly shown: () => Shown) {}
@@ -52,6 +54,7 @@ export class ViewCache {
     const s = this.shown()
     if (s === null) return null
     const kept = this.keptFor(s, now) ?? this.kept
+    this.isUnused = false
     if (kept !== null && this.timer === null) this.wakeAt(kept.until, now, cx)
 
     return kept?.view ?? null
@@ -60,6 +63,23 @@ export class ViewCache {
   /** The view kept for `s`, or null while its build waits. */
   keptView(s: NonNullable<Shown>): SessionView | null {
     return this.keptFor(s, Date.now())?.view ?? null
+  }
+
+  /** Whether the kept view is of `read` and no page has begun to be worked out from it. */
+  isUnusedOf(read: Read): boolean {
+    return this.isUnused && this.kept?.read === read
+  }
+
+  /** Whether a build for `s` has begun or ended, and Herdr did not cut off its last part. */
+  hasBegun(s: NonNullable<Shown>): boolean {
+    const now = Date.now()
+    const isStarted = this.started !== null && isFor(this.started, s, now)
+    return !this.tries.isCut && (isStarted || this.keptFor(s, now) !== null)
+  }
+
+  /** Whether a build for `read` may run by now. */
+  isDue(read: Read): boolean {
+    return this.tries.isDue(read, Date.now())
   }
 
   /** Runs one part of building the view the next page shows, when one is needed and due. Gives whether it ran one. */
@@ -148,6 +168,7 @@ export class ViewCache {
     this.kept = { read, ui, shown, machine, times, inputsKey, view, until: readWakeAt(ui, view, now) ?? Infinity }
     this.started = null
     this.isAged = false
+    this.isUnused = true
 
     return this.kept
   }

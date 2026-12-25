@@ -31,6 +31,7 @@ function paneOn(clock: HostTasks) {
     partMs: [] as number[],
     calls: [] as string[],
     isAtRest: false,
+    isChecking: false,
     sight: new PaneSight(),
     drawnPages: [] as { page: number; isAtRest: boolean }[],
   }
@@ -90,7 +91,7 @@ function paneOn(clock: HostTasks) {
     workOut,
     facts: () => pane.facts,
     focused: () => pane.focused,
-    isChecking: () => false,
+    isChecking: () => pane.isChecking,
     sight: pane.sight,
     hide: () => void pane.calls.push('hidden'),
     cameBack: () => void pane.calls.push('came back'),
@@ -391,6 +392,15 @@ test('the events of one draw share the step after them, which starts once each h
   await clock.advance(1_000)
   expect(came).toEqual(['mouse down', 'click', 'mouse down answered, page 0', 'click answered, page 0'])
   expect(pane.pages).toHaveLength(1)
+})
+
+test('a first page that takes long is whole in one call while Herdr checks the mod', async () => {
+  const pane = paneOn(new HostTasks(false))
+  pane.isChecking = true
+  pane.partMs = [120, 120]
+  const opening = pane.open()
+  expect(pane.calls).toEqual(['page', 'part at 0', 'part at 120'])
+  await opening
 })
 
 test('a page that takes long lets a key in between its parts, and a quick one takes one call', async () => {

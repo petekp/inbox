@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-24T23:35:29.842Z. 861104 characters follow.
+// Built at 2026-12-25T01:19:49.140Z. 867201 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -5174,6 +5174,7 @@ function freshUi(config, tab = "needsYou") {
     restoring: null,
     collapses: {},
     handOffOpened: null,
+    repliedOn: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
@@ -5200,11 +5201,23 @@ function chain(start, ...steps) {
   }, start);
 }
 
+// ../core/view/ui-controller-sent-reply.ts
+var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
+function isReplyTaken(ui, view, r) {
+  const sent = ui.sentReplies[r.id];
+  const last = view.lastActions[r.id];
+  const isRead = r.feedback?.is === "queued" || r.feedback?.is === "done";
+  const out = Object.values(ui.pressesOut).findLast((p) => p.isReply && p.rowId === r.id);
+  const isSaved = sent === undefined ? last?.at !== out?.atBefore : isReplySaved(sent, last);
+  return isRead && isSaved;
+}
+
 // ../core/view/ui-controller-selection.ts
 var opensFor2 = (r) => r.isWaiting && !r.isCollapsed;
 function handedOffIds(ui, view) {
   const replying = new Set(Object.values(ui.pressesOut).flatMap((p) => p.isReply ? [p.rowId] : []));
-  return allRows(view).flatMap((r) => r.state.is === "handedOff" && !replying.has(r.id) ? [r.id] : []);
+  const isWaitingOnHost = (r) => replying.has(r.id) && !isReplyTaken(ui, view, r);
+  return allRows(view).flatMap((r) => r.state.is === "handedOff" && !isWaitingOnHost(r) ? [r.id] : []);
 }
 function savedCollapsedOf(ui, view) {
   const collapsed = new Set(view.collapsed);
@@ -5252,15 +5265,22 @@ function isGuardedRow(ui, tab, id, now) {
   return cursorId === id && guard !== null && now < guard.at + PRESS_GUARD_MS;
 }
 function isGuardedPress(ui, tab, id, by, now) {
-  return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by;
+  if (!isRowTab(tab))
+    return false;
+  const { id: cursorId, guard, pressMovedAt } = ui.selection[tab];
+  const isJustMoved = pressMovedAt !== undefined && now < pressMovedAt + PRESS_GUARD_MS;
+  const isKeyHeld = by === "key" && cursorId === id && isJustMoved;
+  return isKeyHeld || isGuardedRow(ui, tab, id, now) && guard?.by === by;
 }
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
+  const repliedOn = ui.repliedOn ?? null;
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
+  const isReplyLeft = repliedOn !== null && repliedOn.tab === tab && repliedOn.id !== cursor.id;
   const isSecondClickDropped = cursor.guard?.by === "click" && ui.config.countsClicks;
   const guard = isSecondClickDropped ? null : cursor.guard;
   const selection = { ...ui.selection, [tab]: { ...cursor, guard } };
-  return { ...ui, selection, handOffOpened: isLeft ? null : opened };
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened, repliedOn: isReplyLeft ? null : repliedOn };
 };
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
@@ -5270,14 +5290,26 @@ function isClosedByPerson(ui, view, id, now) {
   const lastAt = view.lastActions[id]?.at;
   return Object.values(ui.pressesOut).some((p) => p.rowId === id) || lastAt !== undefined && lastAt >= now - SETTLED_MS;
 }
-function movedOff(ui, waits, tab, closedId, index, now) {
-  const next = waitingFrom(waits, index);
+function movedOff(ui, view, tab, closedId, index, now) {
+  const next = waitingFrom(tabWaits(ui, view, tab), index);
   const isClosedByClick = Object.values(ui.pressesOut).some((p) => p.rowId === closedId && p.by === "click");
-  const guard = isClosedByClick ? { by: "click", at: now } : null;
-  const moved = withCursor(ui, tab, { id: next.id, index: next.index, guard });
+  const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === "click";
+  const guard = isClosedByClick || isRepliedByClick ? { by: "click", at: now } : null;
+  const isMovedByPress = ui.repliedOn?.id === closedId || isClosedByPerson(ui, view, closedId, now);
+  const cursor = { ...next, guard, ...isMovedByPress ? { pressMovedAt: now } : {} };
+  const moved = withCursor(ui, tab, cursor);
   const isShown = ui.tab === tab && next.id !== null;
   return withCommands(moved, ...isShown ? [{ kind: "reveal", tab, id: next.id, closedId }] : []);
 }
+function moveOnFromReply(ui, view, now) {
+  const repliedOn = ui.repliedOn ?? null;
+  if (repliedOn === null || !handedOffIds(ui, view).includes(repliedOn.id))
+    return withCommands(ui);
+  const { tab, id } = repliedOn;
+  const index = tabWaits(ui, view, tab).findIndex((r) => r.id === id);
+  return movedOff(ui, view, tab, id, index, now);
+}
+var hasMovedSinceReply = (ui, id) => ui.repliedOn?.id !== id && Object.values(ui.pressesOut).some((p) => p.isReply && p.rowId === id);
 function readCursors(ui, view, added, now) {
   const opened = ui.handOffOpened ?? null;
   const isOpenedDone = opened !== null && !handedOffIds(ui, view).includes(opened.id);
@@ -5294,12 +5326,13 @@ function readCursors(ui, view, added, now) {
     const isHeldForReply = cursor.id !== null && allRows(view).some((r) => r.id === cursor.id && r.state.is === "held");
     let next = step.ui;
     let commands = step.commands;
-    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && cursor.id !== null) {
+    const isBackOnReply = hasStopped && cursor.id !== null && hasMovedSinceReply(step.ui, cursor.id);
+    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && !isBackOnReply && cursor.id !== null) {
       const isHeld = hasStopped && !isClosedByPerson(next, view, cursor.id, now) && isListInUse(next, now);
       if (isHeld)
         next = { ...next, heldClose: { ...next.heldClose, [tab]: cursor.id } };
       else {
-        const moved = movedOff(next, waits, tab, cursor.id, isGone ? cursor.index : index, now);
+        const moved = movedOff(next, view, tab, cursor.id, isGone ? cursor.index : index, now);
         next = moved.ui;
         commands = [...commands, ...moved.commands];
       }
@@ -5334,7 +5367,7 @@ function settleHeldClose(ui, view, now) {
     if (cursor.id !== id || isStillWaiting)
       step = { ui: cleared, commands: step.commands };
     else if (index < 0 || !isListInUse(step.ui, now)) {
-      const moved = movedOff(cleared, waits, tab, id, index >= 0 ? index : cursor.index, now);
+      const moved = movedOff(cleared, view, tab, id, index >= 0 ? index : cursor.index, now);
       step = { ui: moved.ui, commands: [...step.commands, ...moved.commands] };
     }
   }
@@ -5376,6 +5409,8 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
   }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (isCollapsed && next.repliedOn?.id === id)
+    next = { ...next, repliedOn: null };
   if (isHandedOff && isRowTab(tab))
     next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } };
   if (isCollapsed && next.typing === id)
@@ -5456,7 +5491,7 @@ function holdsOf(ui, now) {
 var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
 function openField(ui, view, id, seed, now) {
   const draft = seed !== undefined ? { text: seed, since: now } : ui.drafts[id] ?? { text: "", since: now };
-  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft } };
+  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, repliedOn: null };
   const tab = ui.tab;
   if (isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
@@ -5488,7 +5523,7 @@ function press(ui, view, p, by, now) {
   const pressId = ui.nextPressId;
   const atBefore = view.lastActions[rowId]?.at ?? null;
   const lastBefore = lastActionKey(view, rowId);
-  const out = { pressId, rowId, tab: ui.tab, action, isReply, at: now, lastBefore, by };
+  const out = { pressId, rowId, tab: ui.tab, action, isReply, at: now, atBefore, lastBefore, by };
   const { [rowId]: _error, ...errors } = ui.errors;
   const { [rowId]: _note, ...notes } = ui.notes;
   let next = {
@@ -5517,6 +5552,8 @@ function press(ui, view, p, by, now) {
     if (index >= 0)
       next = withCursor(next, tab, { id: rowId, index, guard: null });
   }
+  const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId;
+  next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
   return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
 }
 function settledAt(view, id) {
@@ -5562,6 +5599,8 @@ function pressSettled(ui, view, pressId, outcome, now) {
   if (errorShown !== null)
     next = isRowListed ? { ...next, errors: { ...next.errors, [row]: { text: errorShown, at: now } } } : { ...next, notice: { text: errorShown, at: now, isError: true } };
   const isConfirmed = isPressConfirmed(outcome);
+  if (!isConfirmed && next.repliedOn?.pressId === pressId)
+    next = { ...next, repliedOn: null };
   const sent = next.sentReplies[row];
   if (sent?.pressId === pressId) {
     const isRefused = outcome.error !== null || outcome.note !== null;
@@ -5595,7 +5634,8 @@ function expirePresses(ui, view, now) {
   if (ended.length === 0)
     return ui;
   const pressesOut = Object.fromEntries(Object.entries(ui.pressesOut).filter(([, o]) => !isEnded(o)));
-  return { ...ui, pressesOut };
+  const isReplyEnded = ended.some((o) => o.pressId === ui.repliedOn?.pressId);
+  return { ...ui, pressesOut, repliedOn: isReplyEnded ? null : ui.repliedOn };
 }
 function sentFate(ui, view, row) {
   const sent = ui.sentReplies[row];
@@ -5607,9 +5647,7 @@ function sentFate(ui, view, row) {
 function replyFate(sent, last, isOut) {
   if (last === undefined)
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
-  if (last.at === sent.atBefore)
-    return isOut ? "wait" : "keep";
-  if (last.reply?.trim() !== sent.text)
+  if (!isReplySaved(sent, last))
     return isOut ? "wait" : "keep";
   const state = last.delivery?.state;
   if (state === "held" || state === "queued")
@@ -5893,7 +5931,7 @@ function read(ui, view, host, now) {
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
 function due(step, view, now) {
-  return chain({ ...step, ui: expired(expirePresses(step.ui, view, now), view, now) }, (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
+  return chain({ ...step, ui: expired(expirePresses(step.ui, view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
 }
 var heldKeys = (ui, now) => {
   const holds = holdsOf(ui, now);
@@ -6098,6 +6136,8 @@ var REREAD_AFTER_MS = 5000;
 var GIVE_UP_MS = 15000;
 var START_BY_MS = 5000;
 var outAction2 = (p) => ("id" in p) ? actionId(p) : p.action;
+var needsSamePress = (p) => p.action === "type" || p.action === "pr-merge";
+var againKeyOf = (p) => needsSamePress(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p);
 function rowSignature(view, rowId) {
   const rows = [...view.needsYou.questions, ...view.needsYou.tasks, ...view.findings.rows];
   const state = rows.find((r) => r.id === rowId)?.state.is ?? null;
@@ -6121,6 +6161,17 @@ function notSentLine(reason) {
 }
 var notAppliedLine = (out, agent) => out.result ? resultLine(out.result, out.machine) : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`);
 var NEVER_STARTED = "Herdr was too busy to send this.";
+function neverStartedLine(p) {
+  const line = notSentLine(NEVER_STARTED);
+  if (!needsSamePress(p))
+    return line;
+  const text = `${p.action === "type" ? "Reply" : "Merge"} not sent: ${NEVER_STARTED}`;
+  return { ...line, text, unsent: text };
+}
+function besideUnsent(line, unsent) {
+  const isTold = line !== null && line.unsent === undefined && line.tone !== "done";
+  return isTold ? { ...unsent, text: `${line.text} · ${unsent.unsent}` } : unsent;
+}
 var refusedLine = (why) => ({
   text: why,
   tone: "error",
@@ -8998,9 +9049,7 @@ class FetchedReads {
   drawn = { read: null, at: 0, before: null };
   noted = null;
   note(look, read, ui, now) {
-    const { drawn, noted } = this;
-    const isFirst = noted === null || noted.read === drawn.read;
-    this.noted = notedRead(look, read, ui, now, isFirst ? now : noted.since);
+    this.noted = notedRead(look, read, ui, now, this.noted?.since);
   }
   preparePart(now) {
     const { drawn, noted } = this;
@@ -13745,14 +13794,14 @@ function sessionNameOf(tree, key) {
 class PressStart {
   isTaken = false;
   isEnded = false;
-  constructor(press, cx, checked) {
-    const { queue, sender, uiPressId, rowId } = press;
-    const newestBefore = queue?.newestOn(rowId);
+  constructor(sent, cx, checked) {
+    const { queue, ...of } = sent;
+    const newestBefore = queue?.newestLike(of.press);
     const check = (later) => {
       this.isEnded = !this.isTaken;
       const { isTaken } = this;
       const endHere = isTaken ? "went-out" : "not-sent";
-      checked(later, queue ? queue.endUnstarted({ sender, uiPressId, rowId, isTaken, newestBefore }) : endHere);
+      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere);
     };
     try {
       cx.timer.after(START_BY_MS, check);
@@ -13801,7 +13850,7 @@ function timePress(page, pane, c, cx) {
   const tellIfAway = () => {
     const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
     if (reason !== null)
-      pane.refused(rowId, reason);
+      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
   };
   const tellEnd = (later) => {
     tellIfAway();
@@ -13810,7 +13859,7 @@ function timePress(page, pane, c, cx) {
     else
       later.notify();
   };
-  const press = { queue, sender: "session", uiPressId: c.pressId, rowId };
+  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press };
   const start = new PressStart(press, cx, (later, end) => {
     isMadeAgain = end === "made-again";
     if (end !== "went-out")
@@ -14257,6 +14306,7 @@ class ViewCache {
   started = null;
   tries = new CutTries;
   isAged = false;
+  isUnused = false;
   timer = null;
   constructor(shown) {
     this.shown = shown;
@@ -14266,12 +14316,24 @@ class ViewCache {
     if (s === null)
       return null;
     const kept = this.keptFor(s, now) ?? this.kept;
+    this.isUnused = false;
     if (kept !== null && this.timer === null)
       this.wakeAt(kept.until, now, cx);
     return kept?.view ?? null;
   }
   keptView(s) {
     return this.keptFor(s, Date.now())?.view ?? null;
+  }
+  isUnusedOf(read) {
+    return this.isUnused && this.kept?.read === read;
+  }
+  hasBegun(s) {
+    const now = Date.now();
+    const isStarted = this.started !== null && isFor(this.started, s, now);
+    return !this.tries.isCut && (isStarted || this.keptFor(s, now) !== null);
+  }
+  isDue(read) {
+    return this.tries.isDue(read, Date.now());
   }
   buildPart(cx) {
     const s = this.shown();
@@ -14343,6 +14405,7 @@ class ViewCache {
     this.kept = { read, ui, shown, machine, times, inputsKey, view, until: readWakeAt(ui, view, now) ?? Infinity };
     this.started = null;
     this.isAged = false;
+    this.isUnused = true;
     return this.kept;
   }
 }
@@ -14436,6 +14499,7 @@ class SessionPage {
     return read && this.shownFor(read);
   });
   comingRead = null;
+  answered = { shown: 0, coming: 0 };
   constructor(entry, pane, ui = freshUi(HERDR_LOOK), shownAt = Date.now()) {
     this.entry = entry;
     this.pane = pane;
@@ -14489,8 +14553,9 @@ class SessionPage {
         this.ui = ui;
         this.hear(read, cx, view);
         this.heardRead = read;
+        this.takeNext(null);
       } else
-        cx.timer.after(0, (cx) => this.isCurrent() && this.took(cx));
+        this.took(cx);
     } else if (isHeard)
       cx.timer.after(0, (cx) => this.isCurrent() && this.hearPresses(cx));
     else
@@ -14529,12 +14594,12 @@ class SessionPage {
       if (!this.isOpened)
         this.ui = this.openedUi();
       const view = this.adopted(held, this.ui, Date.now());
-      if (view === null)
-        this.comingRead = held;
-      else
+      if (view !== null)
         this.take(held, view, cx);
+      else if (this.comingRead === null)
+        this.takeNext(held);
     } else {
-      this.comingRead = null;
+      this.takeNext(null);
       this.read = held;
       this.pane.tookRead(this, Date.now());
     }
@@ -14544,10 +14609,34 @@ class SessionPage {
     this.hear(read, cx, view);
     this.viewCache.prepare(cx);
     this.heardRead = read;
-    this.comingRead = null;
+    this.answered.shown = this.answered.coming;
+    this.takeNext(this.newestRead === read ? null : this.newestRead);
+  }
+  takeNext(read) {
+    this.comingRead = read;
+    this.answered.coming = this.queue.answered;
+    if (read === null)
+      this.answered.shown = this.queue.answered;
+  }
+  get newestRead() {
+    const read = this.entry?.held.read;
+    return read?.is === "read" ? read : null;
+  }
+  pickComing() {
+    const read = this.comingRead;
+    if (read === null)
+      return;
+    const isAnswered = this.answered.coming !== this.queue.answered;
+    if (isAnswered || !this.viewCache.hasBegun(this.shownFor(read)))
+      this.takeNext(this.newestRead);
   }
   prepareForStep(cx) {
     const read = this.readSession;
+    const isAnswered = this.answered.shown !== this.queue.answered;
+    const isPageDue = this.comingRead !== null && !isAnswered && read !== null && this.viewCache.isUnusedOf(read);
+    if (isPageDue)
+      return this.runWaitingSteps(cx);
+    this.pickComing();
     const isPressedOnly = read !== null && this.comingRead === null && this.isShownNew;
     if (isPressedOnly)
       this.adopted(read, this.ui, Date.now());
@@ -14588,6 +14677,8 @@ class SessionPage {
     this.advance([{ type: "read", host: hostFactsOf(read) }], cx);
   }
   settled(cx) {
+    if (this.comingRead === null)
+      this.takeNext(null);
     this.hearPresses(cx);
     checkOuts(this, this.queue, cx);
   }
@@ -14673,9 +14764,12 @@ class SessionPage {
     else if (c.kind === "tab-shown" && c.startsOver && this.isCurrent())
       this.pane.startOver(this, c.tab);
   }
-  tookRevealed(revealed) {
+  drew(revealed, cx) {
     if (this.revealed === revealed)
       this.revealed = null;
+    const isReadDue = this.comingRead !== null && this.viewCache.isDue(this.comingRead);
+    if (isReadDue)
+      cx.timer.after(0, (cx) => cx.notify());
   }
   saveCollapse(row, isCollapsed, cx) {
     const read = this.readSession;
@@ -15797,13 +15891,15 @@ function scopedFieldOf(rowId, isDiscard) {
   };
 }
 function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
-  const localErr = pressErrors.get(blockId);
-  if (localErr) {
-    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
-  }
-  if (local)
+  const reason = pressErrors.get(blockId);
+  const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
+  if (local && failed === null)
     return resultLine(local, entry?.machine ?? null);
   const line = entry?.queue.lines[rowId];
+  if (failed && line?.unsent)
+    return besideUnsent(failed, { ...line, text: line.unsent });
+  if (failed)
+    return failed;
   if (line)
     return line;
   const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
@@ -17834,8 +17930,7 @@ function* workOutPage(host, env, cx, isShort) {
       host.scroll?.drew(steps.scrollContextOf(shownCx), listPlace, moved.blocks, isRevealed ? revealed.id : null, isPickedAgain ? [] : startsOver);
       if (isPickedAgain)
         return;
-      if (isInboxShown)
-        page.tookRevealed(revealed);
+      page.drew(isInboxShown ? revealed : null, paneCx(shownCx));
       showed(paneCx(shownCx));
     },
     screen: (rowViews) => listScreenEl({
@@ -18298,9 +18393,10 @@ class PaneSteps {
     this.tries.starts("page", cx);
     const isBegun = this.half === work;
     this.half = null;
-    const isInOneCall = this.dropped >= MOST_DROPPED;
-    if (isInOneCall)
+    const hasDroppedMost = this.dropped >= MOST_DROPPED;
+    if (hasDroppedMost)
       this.dropped = 0;
+    const isInOneCall = hasDroppedMost || this.work.isChecking();
     const until = isInOneCall ? Infinity : startedAt + CALL_MS;
     let part = isBegun ? work.next() : null;
     while (part?.done !== true && Date.now() < until)
@@ -18494,6 +18590,41 @@ var readTarget = (read) => ({
   isNotTakingPresses: read.isNotTakingPresses
 });
 
+// src/row-lines.ts
+class RowLines {
+  all = {};
+  fadesAtOf = new Map;
+  clear(rowId) {
+    const { [rowId]: was, ...others } = this.all;
+    if (was !== undefined)
+      this.all = others;
+  }
+  set(rowId, line) {
+    const was = this.all[rowId];
+    const now = was?.unsent === undefined ? line : besideUnsent(line, { ...was, text: was.unsent });
+    if (now === null)
+      this.clear(rowId);
+    else
+      this.all = { ...this.all, [rowId]: now };
+  }
+  fadeAt(line, at) {
+    this.fadesAtOf.set(line, at);
+  }
+  nextFadeAt() {
+    const times = [...this.fadesAtOf].flatMap(([line, at]) => Object.values(this.all).includes(line) ? [at] : []);
+    return times.length ? Math.min(...times) : null;
+  }
+  fade(now) {
+    for (const [rowId, line] of Object.entries(this.all))
+      if ((this.fadesAtOf.get(line) ?? Infinity) <= now)
+        this.set(rowId, null);
+    const shown = new Set(Object.values(this.all));
+    for (const line of this.fadesAtOf.keys())
+      if (!shown.has(line))
+        this.fadesAtOf.delete(line);
+  }
+}
+
 // ../core/remote/herdr-press-write.ts
 function pressFileText(id, pressedAt, press, holds, result = null, when = []) {
   const { replies, discarded, shownSince, listInput } = holds;
@@ -18521,12 +18652,12 @@ class PressQueue {
   io;
   outs = [];
   shown = [];
-  lines = {};
+  rowLines = new RowLines;
   copies = new CommandCopies;
   ended = [];
+  answered = 0;
   lastExpiresAt = 0;
   unread = new Set;
-  fadesAtOf = new Map;
   claimingSince = new Map;
   newest = new Map;
   settling = Promise.resolve();
@@ -18545,12 +18676,8 @@ class PressQueue {
     if (!isSame)
       this.shown = shown;
   }
-  setLine(rowId, line) {
-    const { [rowId]: was, ...others } = this.lines;
-    if (line !== null)
-      this.lines = { ...others, [rowId]: line };
-    else if (was !== undefined)
-      this.lines = others;
+  get lines() {
+    return this.rowLines.all;
   }
   send(target, press, o) {
     const { effects, label, kind, reply, sender, uiPressId } = o;
@@ -18598,9 +18725,10 @@ class PressQueue {
       ...!isPrPress(press) && savesLastAction(press) ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null } : {}
     };
     this.keep([...this.outs, out]);
-    this.newest.set(rowId, endKey(sender, uiPressId));
+    for (const key of [rowId, againKeyOf(press)])
+      this.newest.set(key, endKey(sender, uiPressId));
     o.onTaken?.();
-    this.setLine(rowId, null);
+    this.rowLines.clear(rowId);
     return {
       is: "sent",
       finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran),
@@ -18625,7 +18753,7 @@ class PressQueue {
         const line = out.result ? resultLine(out.result, out.machine) : notSentLine(notTakingPressesReason(target.agent));
         const isEnded = this.end(out, line);
         if (isEnded && out.result && firstError(out.result) === null)
-          this.fadesAtOf.set(line, this.io.now() + SETTLED_MS);
+          this.rowLines.fadeAt(line, this.io.now() + SETTLED_MS);
         return;
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null;
@@ -18645,26 +18773,29 @@ class PressQueue {
     out.waitingSince = this.io.now();
     await this.io.wake(target.terminal, out.pressId);
   }
-  newestOn(rowId) {
-    return this.newest.get(rowId);
+  newestLike(press) {
+    return this.newest.get(againKeyOf(press));
   }
-  endUnstarted({ sender, uiPressId, rowId, isTaken, newestBefore }) {
+  endUnstarted({ sender, uiPressId, press, isTaken, newestBefore }) {
     const out = this.outOf(sender, uiPressId);
     if (out ? out.isStarted : isTaken)
       return "went-out";
-    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestOn(rowId));
+    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestLike(press));
     const { lines } = this;
+    const rowId = pressRowId(press);
     if (out)
       this.end(out, notSentLine(NEVER_STARTED), isMadeAgain);
     else
       this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain);
-    if (!isMadeAgain)
-      return "not-sent";
-    this.lines = lines;
-    return "made-again";
+    const line = neverStartedLine(press);
+    if (isMadeAgain)
+      this.rowLines.all = lines;
+    else if (line.unsent)
+      this.rowLines.all = { ...lines, [rowId]: besideUnsent(lines[rowId] ?? null, line) };
+    return isMadeAgain ? "made-again" : "not-sent";
   }
   endUntaken(sender, uiPressId, rowId, error, isMadeAgain = false) {
-    this.setLine(rowId, notSentLine(error));
+    this.rowLines.set(rowId, notSentLine(error));
     this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }]);
   }
   drop(out, why) {
@@ -18673,9 +18804,11 @@ class PressQueue {
   end(out, line, isMadeAgain = false) {
     if (!this.outs.includes(out))
       return false;
+    const older = new Set(this.outs.slice(0, this.outs.indexOf(out)));
     this.keep(this.outs.filter((o) => o !== out));
-    if (!this.outs.some((o) => o.rowId === out.rowId))
-      this.setLine(out.rowId, line);
+    const isRowBusy = this.outs.some((o) => o.rowId === out.rowId && (o.isStarted || !older.has(o)));
+    if (!isRowBusy)
+      this.rowLines.set(out.rowId, line);
     const { source } = line;
     const error = source.is === "notSent" ? source.reason : source.is === "local" ? firstError(source.result) : line.text;
     const { sender, uiPressId } = out;
@@ -18683,18 +18816,10 @@ class PressQueue {
     return true;
   }
   fadesAt() {
-    const times = [...this.fadesAtOf].flatMap(([line, at]) => Object.values(this.lines).includes(line) ? [at] : []);
-    return times.length ? Math.min(...times) : null;
+    return this.rowLines.nextFadeAt();
   }
   fade() {
-    const now = this.io.now();
-    for (const [rowId, line] of Object.entries(this.lines))
-      if ((this.fadesAtOf.get(line) ?? Infinity) <= now)
-        this.setLine(rowId, null);
-    const shown = new Set(Object.values(this.lines));
-    for (const line of this.fadesAtOf.keys())
-      if (!shown.has(line))
-        this.fadesAtOf.delete(line);
+    this.rowLines.fade(this.io.now());
   }
   isAwaiting() {
     return this.outs.length > 0 || this.claiming().length > 0;
@@ -18773,9 +18898,9 @@ class PressQueue {
       const keptIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
       const remaining = this.outs.filter((o) => !checked.has(o) || keptIds.has(o.pressId));
       const remainingRows = new Set(remaining.map((o) => o.rowId));
-      for (const out of checked)
-        if (!remainingRows.has(out.rowId))
-          this.setLine(out.rowId, null);
+      for (const { rowId } of checked)
+        if (!remainingRows.has(rowId))
+          this.rowLines.set(rowId, null);
       const remainingIds = new Set(remaining.map((o) => o.pressId));
       for (const out of remaining) {
         if (out.behind === null || remainingIds.has(out.behind))
@@ -18786,8 +18911,10 @@ class PressQueue {
       for (const out of settled.toClaim)
         this.claimingSince.set(out, this.io.now());
       this.keep(remaining);
-      this.lines = { ...this.lines, ...settled.lines };
+      for (const [rowId, line] of Object.entries(settled.lines))
+        this.rowLines.set(rowId, line);
       this.pushEnded(settled.ended);
+      this.answered += settled.ended.length;
       for (const out of settled.toClaim) {
         try {
           const isClaimed = await this.io.claim(out.path);
@@ -19248,8 +19375,8 @@ class ResumeAll {
           errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text);
         later.notify();
       };
-      const press = { queue, sender: "scoped", uiPressId, rowId: RESUME.id };
-      return { key, uiPressId, start: new PressStart(press, cx, checked) };
+      const sent = { queue, sender: "scoped", uiPressId, press: RESUME };
+      return { key, uiPressId, start: new PressStart(sent, cx, checked) };
     });
     for (const key of keys) {
       errors.delete(errorKeyOf(key));
@@ -20177,7 +20304,8 @@ class ScopedList {
     const { provider } = this.host;
     const uiPressId = this.host.presses.nextId++;
     const hint = this.typingHint;
-    const apply = (runCx, onTaken) => provider.apply(target.sessionKey, { action: "type", id: target.rowId, text: trimmed }, {
+    const press = { action: "type", id: target.rowId, text: trimmed };
+    const apply = (runCx, onTaken) => provider.apply(target.sessionKey, press, {
       preconditions: target.preconditions,
       label: target.label,
       uiPressId,
@@ -20196,8 +20324,8 @@ class ScopedList {
         runCx.notify();
       await this.host.readAfterPress(runCx);
     };
-    const press = { sessionKey: target.sessionKey, rowId: target.rowId, uiPressId };
-    const isStarted = this.startSending(blockId, cx, press, { apply, settle }, (reason) => {
+    const sending = { sessionKey: target.sessionKey, press, uiPressId };
+    const isStarted = this.startSending(blockId, cx, sending, { apply, settle }, (reason) => {
       this.sentReplies.sendEnded(uiPressId, reason);
       this.host.onRefused(blockId, reason);
       this.settleReplies();
@@ -20235,18 +20363,27 @@ class ScopedList {
     });
     return isStarted;
   }
-  startSending(errorKey, cx, press, run, refusedLater = (reason) => this.refused(errorKey, reason)) {
-    const { sessionKey, rowId, uiPressId } = press;
+  startSending(errorKey, cx, sent, run, refusedLater = (reason) => this.refused(errorKey, reason)) {
+    const { sessionKey, press, uiPressId } = sent;
     const queue = this.host.provider.entryOf(sessionKey)?.queue;
     const checked = (later, end) => {
       if (end !== "went-out")
         queue?.forget("scoped", uiPressId);
       if (end !== "not-sent")
         return this.sentReplies.stopWaiting(uiPressId);
-      refusedLater(notSentLine(NEVER_STARTED).text);
+      const { text, unsent } = neverStartedLine(press);
+      const laterError = this.pressErrors.get(errorKey);
+      refusedLater(text);
+      const isInQueueLine = unsent !== undefined && queue !== undefined;
+      if (isInQueueLine) {
+        if (laterError === undefined)
+          this.pressErrors.delete(errorKey);
+        else
+          this.pressErrors.set(errorKey, laterError);
+      }
       later.notify();
     };
-    const start = new PressStart({ queue, sender: "scoped", uiPressId, rowId }, cx, checked);
+    const start = new PressStart({ queue, sender: "scoped", uiPressId, press }, cx, checked);
     const send = async (runCx) => {
       if (!start.isOver)
         await run.settle(await run.apply(runCx, start.taken), runCx);
@@ -20382,7 +20519,7 @@ class ScopedList {
         this.refused(errorKey, outcome.reason);
       await this.host.readAfterPress(runCx);
     };
-    const sending = { sessionKey, rowId: pressRowId(press), uiPressId };
+    const sending = { sessionKey, press, uiPressId };
     const isStarted = this.startSending(errorKey, cx, sending, { apply, settle });
     if (isStarted)
       cx.notify();

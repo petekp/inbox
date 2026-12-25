@@ -33,8 +33,8 @@ type BlockTexts = ReadonlyMap<string, string>
 type Compared = { views: Map<Read, SessionView>; texts: Map<Read, BlockTexts> }
 
 /**
- * A read that landed with a move, with the look and the controller state of that moment. `since` is when the first read
- * since the last page landed.
+ * A read that landed with a move, with the look and the controller state of that moment. `since` is when the first of
+ * the two came since the last page.
  */
 type Noted = { look: Look; read: Read | null; ui: UiState; now: number; since: number; compared: Compared }
 
@@ -146,9 +146,7 @@ export class FetchedReads {
 
   /** Notes the read `read`, which lands with a move the next draw shows. */
   note(look: Look, read: Read | null, ui: UiState, now: number): void {
-    const { drawn, noted } = this
-    const isFirst = noted === null || noted.read === drawn.read
-    this.noted = notedRead(look, read, ui, now, isFirst ? now : noted.since)
+    this.noted = notedRead(look, read, ui, now, this.noted?.since)
   }
 
   /** Runs one part of comparing the noted read with the one on screen, unless the page has waited long enough. */

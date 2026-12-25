@@ -407,8 +407,9 @@ export class PaneSteps {
     this.tries.starts('page', cx)
     const isBegun = this.half === work
     this.half = null
-    const isInOneCall = this.dropped >= MOST_DROPPED
-    if (isInOneCall) this.dropped = 0
+    const hasDroppedMost = this.dropped >= MOST_DROPPED
+    if (hasDroppedMost) this.dropped = 0
+    const isInOneCall = hasDroppedMost || this.work.isChecking()
     const until = isInOneCall ? Infinity : startedAt + CALL_MS
     let part = isBegun ? work.next() : null
     while (part?.done !== true && Date.now() < until) part = work.next()

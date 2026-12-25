@@ -6,6 +6,7 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
+import { openRowOf } from '../../core/view/ui-controller-selection'
 import type { ReadHooks } from '../src/entry-reads'
 import { FetchedReads } from '../src/fetched'
 import { HerdrProvider } from '../src/herdr-provider'
@@ -189,6 +190,58 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
   expect(Object.keys(panel.page.ui.pressesOut)).toHaveLength(0)
 })
 
+test('a second reply its host queued folds its row, though Herdr cuts off the page each time it hears how the press went', async () => {
+  const { panel, cx, paint } = await openPanel()
+  const pane = panel.steps.contextOf(cx as never)
+  paint()
+  const file = 'here /app/inbox/sessions/s1.json'
+  const demo = demoSession(NOW, AGENT)
+  const publish = (reply: string, at: number, lastPress: object | null) => {
+    const last = {
+      ...{ kind: 'handoff' as const, action: 'type', text: 'Reply', reply, at },
+      ...{ turnsStarted: demo.presence.turnsStarted, delivery: { state: 'queued' as const, message: reply } },
+    }
+    const session = {
+      ...demo,
+      presence: { ...demo.presence, turnsApplied: demo.presence.turnsStarted },
+      lastActions: { ...demo.lastActions, d13: last },
+    }
+    const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: at }
+    sessionFiles.set(file, JSON.stringify({ ...herdrEnvelope(source, session), lastPress }))
+  }
+  const isOpen = () => {
+    const { view } = panel.page
+    if (view === null) throw new Error('the page has no view')
+    return openRowOf(panel.page.ui, view, 'needsYou') === 'd13'
+  }
+  publish('Ship it', NOW + 1, null)
+  later(REFRESH_MS)
+  await refreshOf(panel, cx)
+  paint()
+  panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], pane)
+  panel.page.apply([{ type: 'collapse', id: 'd13', isCollapsed: false }], pane)
+  expect(isOpen()).toBe(true)
+  const press = { action: 'type' as const, id: 'd13', text: 'Ship it after lunch' }
+  panel.page.apply([{ type: 'press', press, by: 'key' }], pane)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(isOpen()).toBe(true)
+  const [out] = panel.page.queue.outs
+  if (!out) throw new Error('the reply is not out')
+  publish(press.text, clock, { id: out.pressId, outcome: 'applied' })
+  const cuts = spyOn(panel.page.queue, 'takeEnded').mockImplementation(() => cutOff())
+  try {
+    for (const _ of [1, 2, 3]) {
+      later(REFRESH_MS)
+      await refreshOf(panel, cx)
+      paint()
+      expect(isOpen()).toBe(false)
+    }
+  } finally {
+    cuts.mockRestore()
+  }
+  expect(panel.page.queue.outs).toHaveLength(0)
+})
+
 const closedInFile = (id: string) => {
   const demo = demoSession(NOW, AGENT)
   const closed = { ...demo, ledger: closeItem(demo.ledger, id, { how: 'claude', outcome: 'handled' }, NOW) }
@@ -253,7 +306,8 @@ async function twoReads() {
   }
   drew(from)
   later(16)
-  return { fetched, drew, to, note: () => fetched.note(panel, to, panel.page.ui, clock) }
+  const noteOf = (read: typeof from) => () => fetched.note(panel, read, panel.page.ui, clock)
+  return { fetched, drew, to, note: noteOf(to), noteKey: noteOf(from) }
 }
 
 test('a file that lands with a move is compared with the last one in calls of its own', async () => {
@@ -321,6 +375,16 @@ test('a page waits a second at most for a comparison, though a new read lands be
   } finally {
     builds.mockRestore()
   }
+})
+
+test('a page waits a second at most from the key that came before the file', async () => {
+  const { fetched, note, noteKey } = await twoReads()
+  noteKey()
+  later(700)
+  note()
+  expect(fetched.preparePart(clock)).toBe(true)
+  later(400)
+  expect(fetched.preparePart(clock)).toBe(false)
 })
 
 const READ_CUTS = ['parsing its file', 'building its view', 'taking the terminal controls out of its view'] as const
