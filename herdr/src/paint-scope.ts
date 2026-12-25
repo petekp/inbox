@@ -421,7 +421,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageOf = (rows: PageRow[], nearRows: NearView, unseen: UnseenSpace): Page => ({
     rows,
     memory: nearRows === next.near ? next : { ...next, near: nearRows, unseen },
-    isShort: leavesOutRows,
+    isShort: leavesOutRows || (isShort && sight.isNextAtRest),
     pickedAgain: () => (listScroll && isAtRest() && canTakeSizes() ? pickAgain(nearRows) : null),
     picksAgainAt: () => (leavesOutRows ? null : nearRows.nextAt),
     shown: shownCx => {

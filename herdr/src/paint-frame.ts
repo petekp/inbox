@@ -80,9 +80,9 @@ export function frameEndEls(b: Block, key: string, p: Paint): Element[] {
   const box = div().id(`frame end ${key}`).absolute().left(0).right(0).h(CARD_RADIUS_PT).overflow_hidden()
 
   return [
-    (isTop ? box.top(0) : box.bottom(0)).child(end(FILL_INSET).border_8().border_color(t.background)).child(
+    (isTop ? box.top(0) : box.bottom(0)).child(end(FILL_INSET).border(FILL_INSET).border_color(t.background)).child(
       end(0)
-        .border_1()
+        .border(CARD_BORDER_PT)
         .border_color(flatten(t.border, surfaceOf(t))),
     ),
   ]

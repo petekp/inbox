@@ -8,7 +8,6 @@ import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
   END_SPACE,
-  FILL_INSET,
   SEP,
   LINK_PAD,
   FILL_RADIUS,
@@ -27,7 +26,7 @@ import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
 import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
-import { isOnCards } from './paint-frame'
+import { fillOf, isOnCards } from './paint-frame'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl, pageArrowEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
@@ -135,11 +134,12 @@ function sessionLabelEl(
   isInert: boolean,
 ): Element {
   const { t } = p
+  const fill = fillOf(b, p)
   const line = h_flex()
     .id(`open ${b.id}`)
     .flex_1()
     .min_w(0)
-    .px(p.edge - FILL_INSET)
+    .px(p.edge - fill.left)
     .py(LINK_PAD)
     .gap(CONTROL_GAP)
     .items_center()
@@ -155,9 +155,9 @@ function sessionLabelEl(
     .child(pageArrowEl(t.muted))
 
   return h_flex()
-    .mx(FILL_INSET)
+    .mx(fill.left)
     .items_center()
-    .child(sessionLinkEl(line, opens, p, isInert))
+    .child(sessionLinkEl(line, opens, p, isInert).rounded(fill.radius))
     .when(b.buttons.length > 0, e => e.child(buttons.ml(CONTROL_GAP)))
 }
 
