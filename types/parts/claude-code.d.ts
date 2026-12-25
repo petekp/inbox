@@ -28,9 +28,15 @@ export type InputKind = 'click' | 'key'
  * A row tab's cursor. `id: null` means no row was picked, so the first waiting row opens. `index` is the row's place
  * among the tab's rows at the last read, or -1 for an id that is not a row, such as a fold line a look selects.
  * `guard` is the input that opened the row, which a second press by the same input cannot land on for
- * `PRESS_GUARD_MS`.
+ * `PRESS_GUARD_MS`. `pressMovedAt` is when the person's own press closed or replied on the row the cursor was on and so
+ * moved it here, which holds off keys for as long. A cursor the person moved has none.
  */
-export type UiCursor = { id: string | null; index: number; guard: { by: InputKind; at: number } | null }
+export type UiCursor = {
+  id: string | null
+  index: number
+  guard: { by: InputKind; at: number } | null
+  pressMovedAt?: number
+}
 
 export type PressOut = {
   pressId: number
@@ -39,6 +45,8 @@ export type PressOut = {
   action: string
   isReply: boolean
   at: number
+  /** The `at` of the row's last action when it was pressed, or null when it had none. Missing on a press an older version saved. */
+  atBefore?: number | null
   /** The row's last action when it was pressed, as `lastActionKey` gives it, so a look can tell when a view shows the press. */
   lastBefore: string
   /** The input that pressed. A click that closes its row guards the row the cursor moves to. */
@@ -85,6 +93,11 @@ export type UiState = {
    * it, and folds again once the cursor leaves it.
    */
   handOffOpened: { tab: Tab; id: string } | null
+  /**
+   * The row with the cursor that the person last replied on, and the reply's press. The cursor moves on once the host
+   * takes the reply. Null once the cursor leaves the row, a field opens, another press goes out or the reply is refused.
+   */
+  repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
   unfolded: FoldKind[]
   /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
