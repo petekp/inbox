@@ -4,8 +4,8 @@ import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
 import type { RowMotion } from './motion'
-import { fillInsetsOf } from './paint-frame'
-import { FILL_RADIUS, pressedOverOf } from './paint-theme'
+import { fillOf } from './paint-frame'
+import { pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
 
@@ -15,7 +15,7 @@ const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
 
 /**
  * How a block's content box, `box`, draws the highlight of a selected row or card's header. The highlight is a layer
- * under the row, a rounded box where the row's own fill is (`fillInsetsOf`), that fills the content box's height, so it
+ * under the row, a box where the row's own fill is (`fillOf`), that fills the content box's height, so it
  * glides with the box. While the block enters or moves, the layer fades as the row does (`fade`), so it never runs ahead
  * of the box when the row's height changes. The layer draws the row's hover too, in place of the highlight, since both
  * colors are translucent. When the selection leaves the row, or
@@ -51,8 +51,9 @@ export function highlightOf(
       .when(isRowHoverable(b, m), h =>
         h.hover(s => s.bg(p.t.hover)).active(s => s.bg(pressedOverOf(p.t, p.t.selected))),
       )
-  const { left, right, top } = fillInsetsOf(b, p)
-  const layer = () => div().id(id).absolute().top(top).bottom_0().left(left).right(right).rounded(FILL_RADIUS)
+  const fill = fillOf(b)
+  const layer = () =>
+    div().id(id).absolute().top(fill.top).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius)
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id)
   const layers = isHeld
     ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())]

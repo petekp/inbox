@@ -264,7 +264,7 @@ export const lineEl = (text: string, color: Theme[keyof Theme], indent: number =
 
 /**
  * `el`, with id `id`, set `depth` nesting steps and `inset` more in from where it starts, with its right edge kept
- * inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
+ * `edge` inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
  * keep their names slide with it. Its words wrap where `p.insets` says while it slides.
  */
 export function nestedEl(
@@ -273,6 +273,7 @@ export function nestedEl(
   depth: number,
   p: Pick<Paint, 'insets' | 'now' | 'step' | 'idScope'>,
   inset = 0,
+  edge = EDGE,
 ): Element {
   const at = depth * p.step + inset
 
@@ -281,7 +282,7 @@ export function nestedEl(
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
-    .pr(EDGE + p.insets.wrapOf(id, at, p.now))
+    .pr(edge + p.insets.wrapOf(id, at, p.now))
 }
 
 /**

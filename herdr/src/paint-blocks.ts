@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { CARD_FRAME_PAD_PT } from '../../core/view/layout'
+import { CARD_BORDER_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
 import {
@@ -268,7 +268,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
   if (b.kind === 'card') return cardEl(b, p, isInert)
   if (b.kind === 'cardMore') return cardMoreEl(b, p, isInert)
-  if (b.kind === 'cardEnd') return div().h(CARD_FRAME_PAD_PT)
+  if (b.kind === 'cardEnd') return div().h(CARD_BORDER_PT)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)

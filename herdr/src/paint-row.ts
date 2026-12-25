@@ -1,13 +1,16 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import { CARD_BORDER_PT, CARD_PAD_X_PT, ROW_PAD_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
-import type { BodyLine, RowBlock } from './blocks'
+import type { BodyLine, Button, RowBlock } from './blocks'
 import {
+  BOX_RADIUS,
+  BUTTON_H,
   EDGE,
   FILL_RADIUS,
   INSET,
@@ -25,7 +28,7 @@ import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { fillInsetsOf } from './paint-frame'
+import { edgeOf, fillOf, isInCard } from './paint-frame'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
@@ -42,7 +45,9 @@ import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { widthCopyEl } from './paint-width-copy'
 
 /** Paints a row block: its title, its tree trunk, any lines under its title, and its panel. */
-export function rowEl(r: RowBlock, p: Paint): Element {
+export function rowEl(r: RowBlock, paint: Paint): Element {
+  const edge = edgeOf(r)
+  const p = edge === EDGE ? paint : { ...paint, rowTextRoom: paint.rowTextRoom - 2 * (edge - EDGE) }
   const { t } = p
   const m = p.motion.get(r.id)
   const isInert = m?.state === 'leaving' || m?.blockSwap?.isOut === true
@@ -65,7 +70,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const under = { source: isSourceUnder || isAgeUnder, age: isAgeUnder }
   const beside = { source: !under.source, age: !under.age }
   const hasLineUnder = under.source || under.age
-  const fill = fillInsetsOf(r, p)
+  const fill = fillOf(r)
   const isMeasuring = ageFit === 'measuring'
   const line = h_flex()
     .id(`title ${r.id}`)
@@ -105,10 +110,10 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .id(`row ${r.id}`)
     .ml(fill.left)
     .mr(fill.right)
-    .pl(EDGE - fill.left + r.depth * rowStep(r, p))
-    .pr(EDGE - fill.right)
+    .pl(edge - fill.left + r.depth * rowStep(r, p))
+    .pr(edge - fill.right)
     .py(padOf(r))
-    .rounded(FILL_RADIUS)
+    .rounded(fill.radius)
     .when(isPressable, e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
@@ -349,12 +354,16 @@ function panelEl(
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
   const controlsX = from.isAtEdge ? 0 : MARK_W
+  const fieldRadius = isInCard(r) ? FILL_RADIUS : BOX_RADIUS
   const controls = [
     ...(actions.length > 0
       ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'), undefined, contentWidth(r, p))]
       : []),
-    ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
+    ...(from.field
+      ? [fieldEl(from.field, p, controlsX, isInert, opening, r.id, fieldRadius).pt(innerGap('field'))]
+      : []),
   ]
+  if (isInCard(r) && under.length === 0) controls.at(-1)?.mb(controlsEndGap(from.field?.buttons ?? actions))
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),
@@ -372,6 +381,13 @@ function panelEl(
 
   return [panelFadeEl(r, m, p, v_flex().id(key).on_size_change(p.sizeReport(key)).children(parts))]
 }
+
+/**
+ * The space a card's row adds under the buttons that end it, past its padding, so what shows there sits as far from the
+ * fill's edge as text does at its side: a pill's border, or the label of a quiet button, whose box holds space under it.
+ */
+const controlsEndGap = (last: Button[]): number =>
+  last.some(b => b.emphasis !== 'quiet') ? CARD_PAD_X_PT - CARD_BORDER_PT - ROW_PAD_PT : (LINE_HEIGHT - BUTTON_H) / 2
 
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
 const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))
