@@ -174,7 +174,7 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   return seen
 }
 
-/** `ui` with a tint clock for each closed row a return to the tab puts on screen before the next read. */
+/** `ui` with a tint clock for each closed row in sight, such as one a return to the tab shows before the next read. */
 export const withSeenClosed = (ui: UiState, view: SessionView, now: number): UiState => ({
   ...ui,
   closedSeen: { ...ui.closedSeen, ...seenClosed(ui, view, now) },

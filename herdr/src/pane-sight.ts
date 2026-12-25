@@ -231,6 +231,11 @@ export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContex
   cx.notify()
 }
 
+/** Tells the controller that the rows of `page` are back in sight, since the read of an unchanged file tells it nothing. */
+export function hearInSight(page: SessionPage, cx: LookContext): void {
+  cx.timer.after(0, own => page.isCurrent() && page.apply([{ type: 'tick' }], own))
+}
+
 /**
  * Reads the session of `page`, and has it draw at rest what the read finds, since that changed before the person came.
  * The other sessions of a Group tab were read while the pane was in view, or are being read since it came back.
@@ -238,6 +243,7 @@ export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContex
 export function readAtRest({ sight }: Pick<Look, 'sight'>, page: SessionPage, cx: LookContext): void {
   if (page.key !== null && page.read !== null) sight.readsStarted([page.key], Date.now())
   page.load(cx, true)
+  hearInSight(page, cx)
 }
 
 /** Reads every session Herdr lists by now, since any can have changed or started while the pane was out of sight. */
