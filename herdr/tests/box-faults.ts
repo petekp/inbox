@@ -2,8 +2,10 @@ import { type Drawn, edgesOf } from './box-edges'
 import type { Painted } from './gpui-stand-in'
 import { fills, newBox } from './stand-in-box'
 
-const { AGE_END_BEARING_PT, CARD_BORDER_PT, CARD_RADIUS_PT, LINE_LEADING_PT } = await import('../../core/view/layout')
+const { AGE_END_BEARING_PT, CARD_BORDER_PT, CARD_RADIUS_PT } = await import('../../core/view/layout')
 const {
+  BOX_RADIUS,
+  BUTTON_H,
   BUTTON_LABEL_X,
   CARD_EDGE,
   EDGE,
@@ -14,8 +16,13 @@ const {
   INSET,
   LINE_HEIGHT,
   MARK_W,
+  TEXT,
+  TEXT_PILL_PAD_X,
 } = await import('../src/paint-theme')
 const { PAGE_ARROW_W } = await import('../src/paint-chevron')
+
+const CAPITAL_SHARE = 0.71
+const ABOVE_CAPITALS = (LINE_HEIGHT - CAPITAL_SHARE * TEXT) / 2
 
 type Lines = { fill: number; frame: number; corner: number; starts: number[]; ends: number[] }
 const PAGE: Lines = { fill: FILL_INSET, frame: FILL_INSET, corner: FILL_RADIUS, starts: [EDGE], ends: [EDGE] }
@@ -43,6 +50,7 @@ const isIn = (n: Painted, up: Painted): boolean => {
   return false
 }
 
+const isOnCards = (lines: Lines[]) => lines.includes(CARD)
 const linesOf = (n: Painted) => Object.values(n.box.borders).filter(w => w > 0)
 const isMask = (n: Painted) => linesOf(n).some(w => w > 1)
 const isShown = (n: Painted) => !isMask(n) && (n.box.isResting || linesOf(n).length === 4)
@@ -107,21 +115,28 @@ function insetOf(n: Painted, side: 'left' | 'right'): number {
 
 type Boxed = Drawn & { content: Drawn[] }
 
-function insideFaults(b: Boxed): string[][] {
+function insideFaults(b: Boxed, lines: Lines[]): string[][] {
   const left = least(b.content.map(d => less(d.left, b.left)))
   const right = least(b.content.map(d => less(d.right, b.right)))
   const upright = b.content.filter(d => !d.node.box.isShape)
   const least0 = (all: (number | null)[]) => least(all.filter(n => n !== null && n >= 0))
-  const leadingOf = (d: Drawn) => (isShown(d.node) ? 0 : LINE_LEADING_PT)
-  const above = least0(upright.map(d => less(d.top, less(b.top, leadingOf(d)))))
-  const below = least0(upright.map(d => less(b.bottom, less(d.bottom, leadingOf(d)))))
+  const spaceIn = (d: Drawn) => (isShown(d.node) ? 0 : ABOVE_CAPITALS)
+  const above = least0(upright.map(d => less(d.top, less(b.top, spaceIn(d)))))
+  const below = least0(upright.map(d => less(b.bottom, less(d.bottom, spaceIn(d)))))
   const faults: string[][] = []
-  const isAgeAtEnd = left !== null && right !== null && !differ(left, right + AGE_END_BEARING_PT)
-  if (left !== null && right !== null && differ(left, right) && !isStep(left - right) && !isAgeAtEnd)
+  const isEven = (end: number) => left !== null && (!differ(left, end) || isStep(left - end))
+  const isAgeAtEnd = right !== null && isOnCards(lines) && isEven(right + AGE_END_BEARING_PT)
+  if (left !== null && right !== null && !isEven(right) && !isAgeAtEnd)
     faults.push(['sides', `${left} left of its content, ${right} right`])
-  if (above !== null && below !== null && Math.abs(above - below) > TOP_SLACK)
+  const isAllText = upright.every(d => !isShown(d.node))
+  if (above !== null && below !== null && Math.abs(above - below) > (isAllText ? SLACK : TOP_SLACK))
     faults.push(['above and below', `${above} above its content, ${below} below`])
-  if (above !== null && left !== null && right !== null && above - left > LINE_LEADING_PT)
+  if (
+    above !== null &&
+    left !== null &&
+    right !== null &&
+    above - left > ABOVE_CAPITALS + SLACK + b.node.box.borders.top
+  )
     faults.push(['above and beside', `${above} above its content, ${left} left`])
 
   return faults
@@ -159,11 +174,40 @@ const cornerFaults = (b: Drawn, drawn: Drawn[]): string[][] =>
     return isWrong ? [['corner', `${inner.box.radius}, ${left} inside a corner of ${outer.box.radius}`]] : []
   })
 
+const isButton = (n: Painted) => n.id?.startsWith('button ') === true
+
+const isInFrame = (n: Painted, drawn: Drawn[]) =>
+  drawn.some(
+    ({ node: o }) => isBordered(o) && linesOf(o).length === 2 && holdsNothing(o) && !!o.parent && isIn(n, o.parent),
+  )
+
+function namedCorner(b: Drawn, drawn: Drawn[], lines: Lines[]): number {
+  const { node: n } = b
+  if (linesOf(n).length === 4) {
+    if (isCut(n)) return CARD_RADIUS_PT
+    if (n.style.isCentered) return (n.style.h ?? BUTTON_H) / 2
+    return hasField(n) && isOnCards(lines) ? FILL_RADIUS : BOX_RADIUS
+  }
+  const isWide = isOnCards(lines) && !isButton(n) && b.left === CARD.fill && b.right === CARD.fill
+  if (isWide && isInFrame(n, drawn)) return 0
+
+  return isWide ? CARD.corner : FILL_RADIUS
+}
+
+const namedCornerFaults = (b: Boxed, drawn: Drawn[], lines: Lines[]): string[][] => {
+  const isFrameSide = isBordered(b.node) && linesOf(b.node).length === 2
+  const hasText = b.content.some(d => hasWordsIn(d.node))
+  const named = namedCorner(b, drawn, lines)
+  const isWrong = hasText && !isFrameSide && differ(b.node.box.radius, named)
+
+  return isWrong ? [['corner', `${b.node.box.radius}, not ${named}`]] : []
+}
+
 const isEnd = (at: number, lines: Lines[]) => lines.some(l => l.ends.some(end => !differ(at, end)))
 const isStart = (at: number, lines: Lines[]) =>
-  [at, at - BUTTON_LABEL_X].some(x => lines.some(l => l.starts.some(start => !differ(x, start) || isStep(x - start))))
+  lines.some(l => l.starts.some(start => !differ(at, start) || isStep(at - start)))
 
-function lineFaults(b: Boxed, holder: Drawn | null, lines: Lines[]): string[][] {
+function lineFaults(b: Boxed, lines: Lines[]): string[][] {
   const isFramed = isBordered(b.node)
   const label = b.left === null ? null : b.left + insetOf(b.node, 'left')
   const start = least(b.content.map(d => d.left)) ?? label
@@ -176,13 +220,11 @@ function lineFaults(b: Boxed, holder: Drawn | null, lines: Lines[]): string[][] 
     lines.filter(isOwn).every(l => differ(at, isFramed ? l.frame : l.fill))
   const fromStep = b.left === null ? null : b.left - b.nested
   const isWide = b.right !== null && b.right < EDGE
-  const corners = lines.filter(l => !differ(b.right ?? 0, l.fill)).map(l => l.corner)
-  const isLoose = holder === null && fromStep !== null && isWide && !isFramed
-  if (isLoose && corners.length > 0 && !corners.includes(b.node.box.radius))
-    faults.push(['corner', `${b.node.box.radius}, rows ${corners[0]}`])
+  const isTextButton = isButton(b.node) && start === less(b.left, -TEXT_PILL_PAD_X)
   if (
     fromStep !== null &&
     !isPill &&
+    !isTextButton &&
     (fromStep <= EDGE || isWide) &&
     isOff(fromStep, l => start === null || isStart(start, [l]))
   )
@@ -196,10 +238,19 @@ function lineFaults(b: Boxed, holder: Drawn | null, lines: Lines[]): string[][] 
   return faults
 }
 
-function textFaults(d: Drawn, lines: Lines[]): string[][] {
+const isUnderLabel = (text: Drawn, drawn: Drawn[]) =>
+  drawn.some(({ node, left, bottom }) => {
+    const isPill = isBordered(node) && node.style.isCentered === true
+    const drop = less(text.top, bottom)
+    const isNext = drop !== null && drop >= 0 && drop < LINE_HEIGHT
+
+    return isPill && isNext && left !== null && text.inner.left === left + BUTTON_LABEL_X
+  })
+
+function textFaults(d: Drawn, drawn: Drawn[], lines: Lines[]): string[][] {
   const { left, right } = d.inner
   const faults: string[][] = []
-  if (left !== null && !isStart(left, lines)) faults.push(['text', `starts at ${left}`])
+  if (left !== null && !isStart(left, lines) && !isUnderLabel(d, drawn)) faults.push(['text', `starts at ${left}`])
   if (right !== null && right < EDGE + MARK_W && !isEnd(right, lines)) faults.push(['text', `ends at ${right}`])
 
   return faults
@@ -207,8 +258,8 @@ function textFaults(d: Drawn, lines: Lines[]): string[][] {
 
 function paddingFaults(b: Boxed): string[][] {
   const [left, right] = [insetOf(b.node, 'left'), insetOf(b.node, 'right')]
-  const isPlaced = b.left !== null && b.right !== null
-  const isUneven = !isPlaced && !holdsNothing(b.node) && differ(left, right)
+  const isEndKnown = b.left !== null && b.right !== null && b.content.some(d => d.right !== null)
+  const isUneven = !isEndKnown && !holdsNothing(b.node) && differ(left, right)
 
   return isUneven ? [['padding', `${left} left, ${right} right`]] : []
 }
@@ -225,15 +276,16 @@ export function faultsOn(root: Painted, lines = PAGE_LINES): Fault[] {
 
   return [
     ...drawn.filter(d => isBox(d.node)).flatMap(b => named(b, [...cornerFaults(b, drawn), ...flushFaults(b, drawn)])),
-    ...texts.flatMap(d => named(d, textFaults(d, lines))),
+    ...texts.flatMap(d => named(d, textFaults(d, drawn, lines))),
     ...boxes.flatMap(b => {
       const [holder = null] = drawn.filter(o => isAround(o, b)).sort((x, y) => (y.left ?? 0) - (x.left ?? 0))
 
       return named(b, [
+        ...namedCornerFaults(b, drawn, lines),
         ...paddingFaults(b),
-        ...insideFaults(b),
+        ...insideFaults(b, lines),
         ...besideFaults(b, holder),
-        ...lineFaults(b, holder, lines),
+        ...lineFaults(b, lines),
       ])
     }),
   ]

@@ -11,6 +11,7 @@ import {
   SEP,
   LINK_PAD,
   FILL_RADIUS,
+  SMALL_GAP,
   colorOf,
   faintOf,
   supportingOf,
@@ -239,12 +240,12 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       : [
           sessionLinkEl(
             fillReachEl(v_flex().id(scopedId(`open ${s.id}`, p)), fillPadOf(s, p))
-              .child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' })))
+              .child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP)))
               .children(textEls),
             s.opens,
             p,
             isInert,
-          ),
+          ).rounded(fillOf(s, p).radius),
         ]
 
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)

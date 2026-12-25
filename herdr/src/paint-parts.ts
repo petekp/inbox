@@ -130,14 +130,22 @@ export function buttonEl(
 
 /**
  * The buttons at the end of a text line. A last quiet button's label ends where the line's text does, and its fill
- * reaches `fillPad` past the label, to where the rows' fills end.
+ * reaches `fillPad` past the label, to where the rows' fills end. Its margin takes back the padding before the label
+ * too, except beside a pill, which the fill would touch.
  */
 export const lineEndButtonEls = (buttons: Button[], p: Paint, isInert: boolean, fillPad: number): Element[] =>
   buttons.map((b, i) => {
     const el = buttonEl(b, p, isInert)
     const isLastQuiet = b.emphasis === 'quiet' && i === buttons.length - 1
+    const before = buttons[i - 1]
+    const isBesidePill = before !== undefined && before.emphasis !== 'quiet'
 
-    return isLastQuiet ? el.px(fillPad).mx(-fillPad) : el
+    return isLastQuiet
+      ? el
+          .px(fillPad)
+          .ml(isBesidePill ? 0 : -fillPad)
+          .mr(-fillPad)
+      : el
   })
 
 /**
@@ -199,14 +207,13 @@ const labelEl = (b: Button): Element | string =>
 const SPENT_OPACITY = 0.5
 
 /**
- * The buttons wrap by line, and a button wider than its line wraps its label. The follow-ups, which come last, share
- * one group, so they wrap to the next line together. `isInert` may name the buttons that take no press, and `shown`
- * wraps a button as its line draws it. `width` is the width of the box the line fills, which says whether a
- * recommended answer's whole label fits on one line. `endGap` is the space under the buttons when they end a row:
- * under a pill all of it, and under a last line of quiet buttons less, since their boxes hold space under their labels.
- * There the space between two lines belongs to the guards of the pills above it, and a line of quiet buttons has none.
- * A button that takes presses keeps them from an open row around it
- * (`paint-guard.ts`).
+ * The buttons wrap by line, and a button wider than its line wraps its label. The quiet buttons that come last share one
+ * group, so they wrap to the next line together, and in it the follow-ups share another. `isInert` may name the
+ * buttons that take no press, and `shown` wraps a button as its line draws it. `width` is the width of the box the
+ * line fills, which says whether a recommended answer's whole label fits on one line. `endGap` is the space under the
+ * buttons when they end a row: under a pill all of it, and under a last line of quiet buttons less, since their boxes
+ * hold space under their labels. It changes no button's place. A button that takes presses keeps them from an open row
+ * around it, and so does the space between two lines (`paint-guard.ts`).
  */
 export const buttonsEl = (
   buttons: Button[],
@@ -223,46 +230,44 @@ export const buttonsEl = (
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0
   const followUps = buttons.filter(b => b.isFollowUp)
   const others = buttons.filter(b => !b.isFollowUp)
+  const lastPill = others.findLastIndex(b => b.emphasis !== 'quiet')
+  const upToLastPill = others.slice(0, lastPill + 1)
+  const quietAtEnd = others.slice(lastPill + 1)
   const recommended = others.filter(b => b.unmarkedLabel !== undefined)
   const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent))
 
-  const otherEl = (b: Button) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room)
-    const canWrap = b.runsOutAt === undefined
-    if (endGap === undefined) return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap))
-    const guarded = buttonGuardEl(el, b, p, inertOf(b), canWrap, 0)
-
-    return shown(b, b.emphasis === 'quiet' ? guarded : guarded.pb(CONTROL_GAP))
-  }
+  const otherEl = (b: Button) =>
+    buttonGuardEl(buttonEl(b, p, inertOf(b), true, undefined, room), b, p, inertOf(b), b.runsOutAt === undefined)
+  const pillEl = (b: Button) => shown(b, otherEl(b).pb(CONTROL_GAP).mb(0))
   const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
+  const followUpsEl = h_flex()
+    .relative()
+    .flex_wrap()
+    .items_center()
+    .gap_x(CONTROL_GAP)
+    .gap_y(INSIDE_GAP)
+    .children(followUps.map(followUpEl))
+    .children(edgeGuardEls(followUps, p, followUps.every(inertOf)))
 
-  const lines = h_flex().flex_wrap()
-  const spaced =
-    endGap === undefined
-      ? lines.items_center().gap(CONTROL_GAP)
-      : lines
-          .items_start()
-          .gap_x(CONTROL_GAP)
-          .mb(endGap - CONTROL_GAP)
-          .relative()
-          .children(edgeGuardEls(others, p, others.every(inertOf), { left: indent - outdent, top: above }))
-
-  return spaced
+  return h_flex()
+    .flex_wrap()
+    .items_start()
+    .gap_x(CONTROL_GAP)
     .pt(above)
     .pl(indent - outdent)
+    .mb((endGap ?? 0) - CONTROL_GAP)
     .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
-    .children(others.map(otherEl))
-    .when(followUps.length > 0, e =>
+    .children(upToLastPill.map(pillEl))
+    .when(quietAtEnd.length + followUps.length > 0, e =>
       e.child(
         h_flex()
-          .relative()
           .flex_wrap()
-          .items_center()
+          .items_start()
           .ml(outdent)
-          .gap_x(CONTROL_GAP)
-          .gap_y(INSIDE_GAP)
-          .children(followUps.map(followUpEl))
-          .children(edgeGuardEls(followUps, p, followUps.every(inertOf))),
+          .gap(CONTROL_GAP)
+          .pb(endGap === undefined ? CONTROL_GAP : 0)
+          .children(quietAtEnd.map(b => shown(b, otherEl(b))))
+          .when(followUps.length > 0, x => x.child(followUpsEl)),
       ),
     )
 }

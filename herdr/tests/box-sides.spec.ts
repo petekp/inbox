@@ -1,10 +1,28 @@
 import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
+import { TRIMMED_NOTE } from '../../core/view/degraded'
 import { demoSession } from '../../core/view/demo'
-import { HERE, LEAD, WORKER, later, now, openByName, openedOn, type Panel, startedAfresh, toAll } from './agents'
+import {
+  HERE,
+  LEAD,
+  WORKER,
+  fileOf,
+  goTo,
+  later,
+  now,
+  openByName,
+  openedOn,
+  type Panel,
+  pathOf,
+  reread,
+  startedAfresh,
+  terminalOf,
+  toAll,
+  writeAsks,
+} from './agents'
 import { edgesOf } from './box-edges'
 import { CARD_LINES, HELP_LINES, faultsOn } from './box-faults'
-import { allOf } from './gpui-stand-in'
+import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
 const { LINE_HEIGHT } = await import('../src/paint-theme')
 const PANE_W = 368
@@ -44,6 +62,16 @@ const faultsOnTabs = (panel: Panel) => {
   })
 }
 
+const withQuietSession = async (panel: Panel) => {
+  const quiet = { ...WORKER, address: 't9', id: 's-quiet' }
+  const { labels, ...terminal } = terminalOf(quiet)
+  const alone = { ...terminal, labels: { ...labels, 'fleet.parent': undefined, 'fleet.role': undefined } }
+  setExtraTerminals([...[LEAD, WORKER].map(a => terminalOf(a)), alone] as never)
+  await writeAsks(panel, quiet, false)
+  await goTo(panel, LEAD)
+  await reread(panel)
+}
+
 const stopped = (panel: Panel, stop: object) =>
   panel.publish({
     ...demoSession(now(), 'Claude Code'),
@@ -68,9 +96,11 @@ test("All and another terminal's page have even space in and around each box", a
 
 test('the sections under the cards on All have even space in and around each box when open', async () => {
   const panel = await openedOn(LEAD)
+  await withQuietSession(panel)
   toAll(panel)
   click(panel, 'button all-prs-toggle')
   click(panel, 'button all-finds-toggle')
+  click(panel, 'button scoped-quiet-toggle')
   expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
 })
 
@@ -94,6 +124,16 @@ test('a row with a reply field has even space in and around each box', async () 
   atRest(panel)
   click(panel, 'Reply')
   expect(faultsOn(atRest(panel))).toEqual([])
+})
+
+test('the note on a session the host trimmed keeps to the lines', async () => {
+  const panel = await openedOn(HERE)
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...JSON.parse(fileOf(HERE, now())), trimmed: true }))
+  await reread(panel)
+  await goTo(panel, HERE)
+  const root = atRest(panel)
+  expect(allOf(root).some(n => n.text === TRIMMED_NOTE)).toBe(true)
+  expect(faultsOn(root)).toEqual([])
 })
 
 test.each([

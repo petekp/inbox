@@ -8,11 +8,14 @@ const flowOf = (n: Painted) => n.kids.filter(k => !k.style.isAbsolute)
 const known = (n: Painted): number | null => n.style.w ?? n.box.size ?? null
 const grows = (n: Painted) => n.style.isGrowing === true || n.box.isFull
 
+const hasPress = (n: Painted): boolean => n.box.pressStyles.length > 0 || n.kids.some(hasPress)
+
 export function edgesOf(root: Painted, line: number): Drawn[] {
   const out: Drawn[] = []
   const tops = new Map<Painted, { top: number; height: number }>()
   const measure = (n: Painted, from: number) => {
-    for (const [k, b] of layout(n, () => undefined, line).placed) tops.set(k, { top: b.top + from, height: b.height })
+    for (const [k, b] of layout(n, () => undefined, line, undefined, true).placed)
+      tops.set(k, { top: b.top + from, height: b.height })
   }
   measure(root, 0)
   const drop = (n: Painted, by: number) => {
@@ -80,7 +83,8 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
     const lefts: (number | null)[] = []
     let x: number | null = n.box.isEndAligned || n.style.isCentered || n.text !== null ? null : cl
     for (const k of flow) {
-      lefts.push(x)
+      const mayStartLine = n.style.isWrapping === true && !n.style.isCentered && !n.box.isEndAligned && hasPress(k)
+      lefts.push(mayStartLine ? cl : x)
       const w = known(k)
       x = x === null || w === null || n.style.isWrapping ? null : x + (k.style.ml ?? 0) + w + (k.style.mr ?? 0) + gap
     }
@@ -95,7 +99,7 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
       for (const k of flow) {
         const at = tops.get(k)
         const room = own.height - (n.style.pt ?? 0) - (n.style.pb ?? 0) - borders.top - borders.bottom
-        if (at) drop(k, own.top + (n.style.pt ?? 0) + (room - at.height) / 2 - at.top)
+        if (at) drop(k, own.top + borders.top + (n.style.pt ?? 0) + (room - at.height) / 2 - at.top)
       }
     flow.forEach((k, i) => put(k, lefts[i] ?? null, rights[i] ?? null, !grows(k)))
   }
