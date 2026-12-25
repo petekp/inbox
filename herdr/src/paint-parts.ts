@@ -2,7 +2,7 @@ import type { UnderMotion } from './under-line'
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { NEEDS_YOU_MARKS, TASK_MARK } from '../../core/view/help'
+import { TASK_MARK } from '../../core/view/help'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HOLD_MS } from './block-glide'
@@ -298,12 +298,12 @@ export const buttonsEl = (
     )
 }
 
-const isCheckbox = (m: Mark | null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark
+const isCheckbox = (m: Mark | null) => m?.text === TASK_MARK.mark
 
 /** A mark by itself, as wide as it draws. */
 function markGlyphEl(m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null) {
   const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))
-  if (isCheckbox(m)) return checkboxEl(color, m?.text === NEEDS_YOU_MARKS.task.mark)
+  if (isCheckbox(m)) return checkboxEl(color)
 
   return div()
     .flex_none()

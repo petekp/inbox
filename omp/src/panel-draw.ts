@@ -174,7 +174,7 @@ export function faceLines(
 }
 
 /** `text` in a lead's tone. */
-export function leadPaint(lead: Lead, text: string, s: Style): string {
+function leadPaint(lead: Lead, text: string, s: Style): string {
   return lead.tone === 'dim' ? s.dim(text) : lead.tone ? s.tone(lead.tone, text) : text
 }
 
@@ -267,7 +267,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const mark = markText(line.mark, now, s, line.settled ? tint : resultTint)
   // omp marks a selected item with ❯, its `nav.cursor` symbol, and draws a fold's chevron as › and v.
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
-  // A row on its group's tree puts its arm under the heading's mark, in the column the cursor takes on other lines, so
+  // A row on its group's tree puts its arm under the heading's first letter, in the column the cursor takes on other lines, so
   // its cursor moves one cell left. The group's other lines move one cell right, to keep their place under its titles.
   const lead = leadText(line.lead, s, tint ?? (line.lead?.isDone ? resultTint : undefined))
   const head = isOnTree

@@ -247,9 +247,24 @@ const isUnderLabel = (text: Drawn, drawn: Drawn[]) =>
     return isPill && isNext && left !== null && text.inner.left === left + BUTTON_LABEL_X
   })
 
+const isSectionTitle = (n: Painted) => n.style.isSemibold === true && /^drawing (scoped-)?group/.test(idAbove(n) ?? '')
+const isMarkColumn = (n: Painted) => n.id?.startsWith('mark ') === true
+
+function iconUnder(title: Drawn, drawn: Drawn[]): number | null {
+  const under = drawn.slice(drawn.indexOf(title) + 1)
+  const next = under.findIndex(d => isSectionTitle(d.node))
+  const column = under.slice(0, next < 0 ? undefined : next).find(d => isMarkColumn(d.node))
+  if (!column) return null
+
+  return wordsOf(under.find(d => isIn(d.node, column.node) && isInk(d.node)) ?? column).left
+}
+
 function textFaults(d: Drawn, drawn: Drawn[], lines: Lines[]): string[][] {
   const { left, right } = d.inner
   const faults: string[][] = []
+  const icon = isSectionTitle(d.node) ? iconUnder(d, drawn) : null
+  if (left !== null && icon !== null && differ(left, icon))
+    faults.push(['title', `starts at ${left}, and the icon under it at ${icon}`])
   if (left !== null && !isStart(left, lines) && !isUnderLabel(d, drawn)) faults.push(['text', `starts at ${left}`])
   if (right !== null && right < EDGE + MARK_W && !isEnd(right, lines)) faults.push(['text', `ends at ${right}`])
 

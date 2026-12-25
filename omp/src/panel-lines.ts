@@ -61,7 +61,7 @@ export type Button = {
 export type ButtonFace = Omit<Button, 'press'>
 
 /**
- * Where a line sits on the tree that hangs from its group heading's mark, as the terminal's group rows do. `mid` and
+ * Where a line sits on the tree that hangs under its group's title, as the terminal's group rows do. `mid` and
  * `last` rows draw an arm off the trunk, and the trunk runs beside a `mid` row's other lines. `off` lines, such as the
  * Closed fold, sit in the group under the tree's last row, with no arm.
  */
@@ -133,11 +133,8 @@ export type Line = {
 }
 
 export type Entry =
-  /**
-   * A Finds group's heading leads with its kind's mark, since its rows draw none. A heading and a row with `at` draw that
-   * many cells in, as a PR's sections do under its number.
-   */
-  | { kind: 'heading'; text: string; count?: number; mark?: Lead; aside?: string; at?: number }
+  /** A heading and a row with `at` draw that many cells in, as a PR's sections do under its number. */
+  | { kind: 'heading'; text: string; count?: number; aside?: string; at?: number }
   /** A note stops at 3 lines. One with `isWhole`, such as an empty page's hint, is the page's content and wraps in full. */
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line; at?: number }
@@ -288,7 +285,6 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
 export type Group = {
   kind: FoldKind
   title: string
-  mark?: Lead
   isRowLed: boolean
   rows: RowView[]
   closed: ClosedLineView[]
@@ -335,9 +331,7 @@ export function groupEntries(
   { unfolded, closedAll, optionsShown }: Pick<PanelUi, 'unfolded' | 'closedAll' | 'optionsShown'>,
 ): Entry[] {
   const settled = settledIn(g)
-  const out: Entry[] = [
-    { kind: 'heading', text: g.title, count: waitingCount(g.rows), ...(g.mark ? { mark: g.mark } : {}) },
-  ]
+  const out: Entry[] = [{ kind: 'heading', text: g.title, count: waitingCount(g.rows) }]
   out.push(
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
   )

@@ -286,7 +286,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   }
 }
 
-type Group = { kind: FoldKind; title: string; mark: Mark; rows: RowView[]; closed: ClosedLineView[] }
+type Group = { kind: FoldKind; title: string; rows: RowView[]; closed: ClosedLineView[] }
 
 /** A group: its heading with the count that waits, its rows, those of the sessions it runs, then its Closed fold. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {

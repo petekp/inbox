@@ -35,6 +35,7 @@
     var(--bg)
   );
   --mark-x: var(--edge);
+  --title-x: calc(var(--edge) + var(--centered-mark-left));
   --text-x: calc(var(--edge) + var(--mark));
 }
 @media (prefers-color-scheme: dark) {

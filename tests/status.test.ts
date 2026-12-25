@@ -11,7 +11,7 @@ import {
   IDLE_MARK,
   CLOSED_MARKS,
   FINDING_GROUPS,
-  NEEDS_YOU_MARKS,
+  QUESTION_MARK,
   MARK_LEGEND,
   PR_MARKS,
   RUNNING_FRAMES,
@@ -346,7 +346,7 @@ test('a named line shows two names, the newest first, and counts the rest as +N 
   ])
 })
 
-test('the Help legend explains every mark a row or group title draws, once each', () => {
+test('the Help legend explains every mark a row draws, once each', () => {
   const drawn = new Set([
     ...Object.values(SUBJECT_MARKS).map(m => m.mark),
     IDLE_MARK.mark,
@@ -354,7 +354,7 @@ test('the Help legend explains every mark a row or group title draws, once each'
     TASK_MARK.mark,
     ...Object.values(CLOSED_MARKS),
     ...Object.values(FINDING_GROUPS).map(g => g.mark),
-    ...Object.values(NEEDS_YOU_MARKS).map(g => g.mark),
+    QUESTION_MARK.mark,
     ...Object.values(PR_MARKS).map(m => m.text),
   ])
   const explained = MARK_LEGEND.map(m => m.mark)

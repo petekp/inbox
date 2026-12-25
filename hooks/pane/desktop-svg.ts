@@ -1,4 +1,4 @@
-import { CLOSED_MARKS, NEEDS_YOU_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from '../../core/view/help'
+import { CLOSED_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from '../../core/view/help'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { markShape, mutedMarkShape } from '../../core/view/marks'
 import { DARK_TONES, LIGHT_TONES, toneColors, type ToneName } from '../../core/view/tones'
@@ -63,28 +63,21 @@ function waitsMarkShape(midY: number): string {
 
   return `<polygon points="${points.map(([x, y]) => `${x!.toFixed(2)},${y!.toFixed(2)}`).join(' ')}" fill="currentColor"/>`
 }
-/**
- * The checked box is drawn in a box 6 of 8 pt wide, which reads smaller here than the text ? beside it. It is scaled
- * about the box's middle and moved right so its stroke stays inside the mark's cell, `DESKTOP_CELL_PT` wide.
- */
+/** An open task's □ is a box 6 of 8 pt wide, which reads smaller here than the text ?, so it is scaled about its middle. */
 const CHECKBOX_SCALE = 1.25
-const CHECKBOX_SHIFT_PT = 0.35
 /**
  * A toned mark's shape on desktop, or null for one the Svg draws as text from its left edge. An open question's ? and
- * an open task's □, the checked box's box at the same scale, are centred on the trunk as ◆ is, since a tree hangs from
- * each.
+ * an open task's □ are centred on the trunk as ◆ is, since a tree hangs from each.
  */
 export function desktopMarkShape(mark: string): string | null {
   if (mark === WAITS_ON_YOU_MARK.mark) return waitsMarkShape(DESKTOP_LINE_PT / 2)
   if (mark === QUESTION_MARK.mark)
     return `<text x="${TRUNK_MID_PT}" y="${DESKTOP_LINE_PT / 2}" dominant-baseline="central" text-anchor="middle">?</text>`
   const shape = markShape(mark, DESKTOP_LINE_PT / 2)
-  const isBox = mark === NEEDS_YOU_MARKS.task.mark || mark === TASK_MARK.mark
-  if (shape === null || !isBox) return shape
+  if (shape === null || mark !== TASK_MARK.mark) return shape
   const mid = DESKTOP_LINE_PT / 2
-  const boxMidPt = mark === TASK_MARK.mark ? TRUNK_MID_PT : 4 + CHECKBOX_SHIFT_PT
 
-  return `<g transform="translate(${boxMidPt - 4 * CHECKBOX_SCALE} ${mid * (1 - CHECKBOX_SCALE)}) scale(${CHECKBOX_SCALE})">${shape}</g>`
+  return `<g transform="translate(${TRUNK_MID_PT - 4 * CHECKBOX_SCALE} ${mid * (1 - CHECKBOX_SCALE)}) scale(${CHECKBOX_SCALE})">${shape}</g>`
 }
 /** A muted mark's color in an Svg, in the light and dark appearances. */
 export const MUTED_MARK = { light: '#595959', dark: '#a8a8a8' }

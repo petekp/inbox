@@ -106,6 +106,12 @@ export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 /** The width of the column marks hang in. Text after a mark starts at `EDGE_PT + MARK_PT`. */
 export const MARK_PT = 6 * SPACE_UNIT
 
+/**
+ * How far into the mark column an open task's checkbox, the widest row icon, starts in the looks that center their icons
+ * there. A section's title starts at the same place.
+ */
+export const CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2
+
 /** The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. */
 export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
 

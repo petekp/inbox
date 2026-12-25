@@ -1,7 +1,7 @@
 import type { ComponentChildren, ComponentProps } from 'preact'
 import { TitleTint } from './tab-title-tint'
 import { ActionButton, Icon, inputOf } from './row-actions'
-import { NEEDS_YOU_MARKS, RUNNING_MARK, TASK_MARK } from '../../core/view/help'
+import { RUNNING_MARK, TASK_MARK } from '../../core/view/help'
 import { markShape, mutedMarkShape } from '../../core/view/marks'
 import { DOT, ROW_COPY, rowMark } from '../../core/view/rows'
 import { markedFeedbackText, rowFeedbackText } from '../../core/view/feedback'
@@ -16,7 +16,7 @@ import type { InputKind } from '../../core/view/ui-controller-types'
 import { isUndoLeft } from './settle'
 import { tabState } from './tab-state'
 import { errorOf } from './tab-ui'
-import type { Tone, Key, Row } from './tab-state'
+import type { Key, Row } from './tab-state'
 
 /** A tab's empty state from `emptyTab`, centred in the page, with its drawn `under` as children. */
 export function EmptyState({ empty, children }: { empty: EmptyTab; children?: ComponentChildren }) {
@@ -99,14 +99,10 @@ export function markClassOf(tone: ToneName | null, isRunning: boolean): string {
 /** The tab's ○ glyph, as measured in the Codex app: centred 6 px into the mark, and 0.75 px above an 8 px box's middle. */
 const CIRCLE_MID = { x: 6, y: 3.25 }
 
-/**
- * A mark's text, or its shape where the system font draws it badly: from `mutedMarkShape`, or an open task's □ as the
- * Tasks heading's box, at the heading's size.
- */
+/** A mark's text, or its shape where the system font draws it badly: from `mutedMarkShape`, or an open task's □. */
 export function MarkGlyph({ text }: { text: string }) {
   const isTaskBox = text === TASK_MARK.mark
-  const shape =
-    text === NEEDS_YOU_MARKS.task.mark || isTaskBox ? markShape(text, 4) : mutedMarkShape(text, 4, CIRCLE_MID)
+  const shape = isTaskBox ? markShape(text, 4) : mutedMarkShape(text, 4, CIRCLE_MID)
 
   return shape === null ? (
     <>{text}</>
@@ -141,43 +137,19 @@ export function ResultMarkView({
   )
 }
 
-/** A group mark's text, or the checked box's shape, which the system font draws too small. */
-function GroupMark({ text }: { text: string }) {
-  const shape = text === NEEDS_YOU_MARKS.task.mark ? markShape(text, 4) : null
-
-  return shape === null ? (
-    <>{text}</>
-  ) : (
-    <svg
-      class="group-shape"
-      viewBox="0 0 8 8"
-      role="img"
-      aria-label={text}
-      dangerouslySetInnerHTML={{ __html: shape }}
-    />
-  )
-}
-
-/** A group's title hangs its kind's mark in the mark column, since its rows draw none. A title with no mark starts at the mark column, where its rows' marks do. */
+/** A group's title, which starts at the mark column, where its rows' marks do. */
 export function GroupTitle({
   title,
   count,
-  mark,
   aside,
 }: {
   title: string
   count: number
-  mark?: { mark: string; tone: Tone }
   /** Muted monospace text at the title's right end. */
   aside?: string
 }) {
   return (
-    <div class={mark ? 'group-title' : 'group-title unmarked'}>
-      {mark ? (
-        <span class={`group-mark ${MARK_TONE_CLASS[mark.tone]}`}>
-          <GroupMark text={mark.mark} />
-        </span>
-      ) : null}
+    <div class="group-title">
       <b>{title}</b>
       {count > 0 ? (
         <span class="count">

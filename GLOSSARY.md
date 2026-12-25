@@ -107,9 +107,9 @@ closed (`closedTitleClock`). After that its muted mark and label carry the state
 settled PR takes no tint.
 
 **Mark**:
-The glyph before a row or a group title that says where its work stands or what
-kind it is, such as ? for a question to you, □ for a step only you can do, or ◆, waits on your answer or approval
-for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
+The glyph before a row that says where its work stands or what kind it is, such
+as ? for a question to you, □ for a step only you can do, or ◆, waits on your
+answer or approval for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
 Help calls them Indicators.
 
 **Result mark**:
