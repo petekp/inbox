@@ -134,7 +134,7 @@ test('a row with no line above its buttons keeps its press’s done status under
   ])
 })
 
-test('a row that settles holds nothing from its open form, so its Undo sits under its settled line', () => {
+test('a row that settles holds nothing from its open form, and draws its Undo', () => {
   const drawn = (session: ReturnType<typeof demoSession>, ui: LookUi, held: LinesAbove) => {
     const s = {
       ...session,

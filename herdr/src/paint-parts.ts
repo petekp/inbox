@@ -30,7 +30,7 @@ import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
-import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
+import { TIMED_H, TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -41,7 +41,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * quiet button that starts a line puts its label where the text above it starts. A timed pill has a fixed width. A
  * quiet timed button is as wide as its label and padding, which its fill spans. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
- * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. It carries its fade from its
+ * its press is out. A spent Undo keeps its place and its label's, drawn with no border, as quiet as a button whose press is out. It carries its fade from its
  * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
  * however late that draw came. A button of a block that is leaving draws but
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
@@ -67,7 +67,7 @@ export function buttonEl(
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()
     .id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`)
-    .when(!isWrapping, e => e.flex_none().h(BUTTON_H))
+    .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
     .when(isPill, e => e.justify_center())
@@ -93,7 +93,7 @@ export function buttonEl(
           .px(BUTTON_PAD_X)
           .rounded(BUTTON_H / 2)
           .border_1()
-      : base.rounded(BUTTON_H / 2).border_1()
+      : base.rounded(TIMED_H / 2).when(!b.isSpent, e => e.border_1())
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true)
     if (b.leftAt === undefined) return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p)
