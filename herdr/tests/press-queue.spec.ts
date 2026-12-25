@@ -437,7 +437,13 @@ test('a press being claimed in settle blocks a second press of its button and ke
     },
   })
   const queue = new PressQueue(io)
-  await sendReply(queue, 10)
+  const discuss = { action: 'discuss' as const, id: rowId }
+  const sent = queue.send(target, discuss, opts('Discuss', 'talk', 10))
+  if (sent.is !== 'sent') throw new Error('refused')
+  await sent.finish(
+    async (_e, pending) => pending,
+    () => undefined,
+  )
   clock.now = NOW + GIVE_UP_MS + 1
   const firstSettle = queue.settle(view, null, AGENT, NEVER)
   await Promise.resolve()
@@ -445,7 +451,7 @@ test('a press being claimed in settle blocks a second press of its button and ke
   expect(claimCalls).toBe(1)
   expect(queue.isAwaiting()).toBe(true)
   expect(queue.holdsPresses()).toBe(true)
-  const blocked = queue.send(target, { action: 'type', id: rowId, text: 'again' }, opts('Send', null, 11))
+  const blocked = queue.send(target, discuss, opts('Discuss', 'talk', 11))
   expect(blocked.is).toBe('refused')
   const secondSettle = queue.settle(view, null, AGENT, NEVER)
   resolveClaim(true)

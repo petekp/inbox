@@ -265,17 +265,15 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ? s.dim(ago(now - line.age))
       : ''
   const besideAge = age ? width - visibleLength(`  ${age} `) : width
+  const undoText = line.settled?.undo ? `${UNDO_KEY} ${line.settled.undoLabel}` : null
   const settledLabel = line.settled
     ? cutSettledLabel(
         line.settled.label,
-        besideAge -
-          visibleLength(head) -
-          visibleLength(`  ${mark}`) -
-          (line.settled.undo ? visibleLength(`  ${UNDO_KEY} Undo`) : 0),
+        besideAge - visibleLength(head) - visibleLength(`  ${mark}`) - (undoText ? visibleLength(`  ${undoText}`) : 0),
       )
     : ''
   const after = line.settled
-    ? `  ${mark}${line.settled.tone === 'done' ? s.tone('done', settledLabel) : s.dim(settledLabel)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ''}`
+    ? `  ${mark}${line.settled.tone === 'done' ? s.tone('done', settledLabel) : s.dim(settledLabel)}${undoText ? `  ${s.dim(undoText)}` : ''}`
     : line.feedback && !statusUnder
       ? `  ${mark}${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}`
       : ''

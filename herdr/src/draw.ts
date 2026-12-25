@@ -163,7 +163,7 @@ function undoButtons(row: RowView, agent: string, now: number): Button[] {
   const leftAt = row.state.delivery === 'queued' ? undoPlaceEndsAt(row.state) : null
   const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {}
 
-  return [{ ...button(id, ROW_COPY.undo, 'quiet'), isSpent: true, ...leaving, runsOutAt }]
+  return [{ ...button(id, row.state.undoLabel, 'quiet'), isSpent: true, ...leaving, runsOutAt }]
 }
 
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */

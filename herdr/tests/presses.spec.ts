@@ -196,7 +196,7 @@ test('an Undo whose press is still out when its time ends stays drawn out in its
   expect(undoOf(drawOuts(blocks, [], {}), 'd8')?.isSpent).toBe(true)
 })
 
-test('a settled answer keeps its spent Undo until its message has waited for the agent past Undo’s end, then fades it out before its place closes however late its leave first draws, and the look draws again then', () => {
+test('a settled answer keeps its spent Cancel until its message has waited for the agent past Cancel’s end, then fades it out before its place closes however late its leave first draws, and the look draws again then', () => {
   const at = NOW - SETTLED_MS - 500
   const s = demoSession(NOW, AGENT)
   const item = s.ledger.items.find(i => i.id === 'd11')!
@@ -235,10 +235,10 @@ test('a settled answer keeps its spent Undo until its message has waited for the
     const held = drawn({ state: 'held', message: 'Pinch', until: at + SETTLED_MS, by: null }, NOW)
     const queuedAt = [NOW, leaveDrawnAt, leaveDrawnAt + HOLD_MS - 1, leaveDrawnAt + HOLD_MS]
     expect([held, ...queuedAt.map(now => drawn(queued, now))]).toEqual([
-      ['Pinch', ['spent Undo']],
-      ['Queued: Pinch', ['spent Undo']],
-      ['Queued: Pinch', ['leaving Undo']],
-      ['Queued: Pinch', ['leaving Undo']],
+      ['Sending: Pinch', ['spent Cancel']],
+      ['Queued: Pinch', ['spent Cancel']],
+      ['Queued: Pinch', ['leaving Cancel']],
+      ['Queued: Pinch', ['leaving Cancel']],
       ['Queued: Pinch', []],
     ])
   }

@@ -115,7 +115,7 @@ export function recordPress(
   }
 }
 
-/** `holdMs` is how long an answer or a Fix waits before it sends, so Undo can take it back: the settle window. */
+/** `holdMs` is how long a message that hands work off waits before it sends, so Cancel can take it back: the settle window. */
 export type PressContext = PressTexts & {
   now: number
   turnsStarted: number
@@ -124,7 +124,7 @@ export type PressContext = PressTexts & {
   localPressId?: string
 }
 
-/** `last` with its message held until Undo ends. Nothing leaves until the host releases it. */
+/** `last` with its message held until Cancel ends. Nothing leaves until the host releases it. */
 function held(
   last: LastAction,
   message: string,
@@ -139,6 +139,11 @@ const fixSentOutcome = (findingId: string) => `fix sent for ${findingId}`
 
 export function isHeldSend(last: LastAction | undefined): boolean {
   return last?.delivery?.state === 'held'
+}
+
+/** Whether `last` hands work off with a message still held, as Fix, a run step, File issue and a typed reply do. */
+export function isHeldHandoff(last: LastAction | undefined): boolean {
+  return last?.kind === 'handoff' && isHeldSend(last)
 }
 
 const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
@@ -169,7 +174,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
 
   if (p.action === 'undo') {
     const isOpenFinding = ledger.findings.some(f => f.id === p.id)
-    if (isOpenFinding && last?.action === 'address' && isHeldSend(last)) {
+    if (last && isHeldHandoff(last)) {
       const asker = ledger.closed.findLast(c => c.outcome === fixSentOutcome(p.id) && c.at === last.at)
 
       if (!asker) return { ...unchanged, dropLast: true }
@@ -199,17 +204,21 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
     return { ledger, last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)), effects }
   }
 
+  const handOff = (text: string, by: Press | null = null) => ({
+    ledger,
+    last: held(record('handoff'), text, by, ctx),
+    effects: [] as Effect[],
+  })
   const finding = ledger.findings.find(f => f.id === p.id)
   if (finding) {
-    const sendFinding = (kind: 'talk' | 'handoff', text: string) => ({
+    const askAbout = (action: 'explain' | 'discuss') => ({
       ledger,
-      last: record(kind),
-      effects: [{ kind: 'send' as const, text, by: null }],
+      last: record('talk'),
+      effects: [{ kind: 'send' as const, text: messages.finding(finding, action), by: null }],
     })
     switch (p.action) {
       case 'address': {
-        const text = messages.finding(finding, 'address')
-        const sent = { ledger, last: held(record('handoff'), text, null, ctx), effects: [] }
+        const sent = handOff(messages.finding(finding, 'address'))
         const asker = ledger.items.find(i => i.id === finding.askedAs)
 
         return asker
@@ -220,14 +229,13 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
           : sent
       }
       case 'issue':
-        return sendFinding('handoff', messages.finding(finding, 'issue'))
+        return handOff(messages.finding(finding, 'issue'))
       case 'explain':
-        return sendFinding('talk', messages.finding(finding, 'explain'))
       case 'discuss':
-        return sendFinding('talk', messages.finding(finding, 'discuss'))
+        return askAbout(p.action)
       case 'type': {
         const words = p.text.trim()
-        return words ? sendFinding('handoff', messages.finding(finding, 'typed', words)) : unchanged
+        return words ? handOff(messages.finding(finding, 'typed', words)) : unchanged
       }
       case 'dismiss':
         return {
@@ -241,7 +249,12 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   }
 
   const item = ledger.items.find(i => i.id === p.id)
-  if (!item) return p.action === 'type' ? replyToClosed(ledger, p, record('handoff'), answerMessage) : stale
+  if (!item) {
+    const text = p.action === 'type' ? replyToClosed(ledger, p, answerMessage) : null
+    if (p.action !== 'type' || text === null) return stale
+
+    return p.text.trim() ? handOff(text) : unchanged
+  }
   const answered = (answer: string): PressResult => ({
     ledger: closeItem(ledger, item.id, { how: 'answered', outcome: answer }, ctx.now),
     last: held(record('mark'), answerMessage(item, answer), { id: item.id, action: 'answer' }, ctx),
@@ -253,8 +266,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
     case 'type': {
       const words = p.text.trim()
       if (!words) return unchanged
-      const text = item.kind === 'question' ? answerMessage(item, words) : messages.taskReply(item, words)
-      return { ledger, last: record('handoff'), effects: [{ kind: 'send', text, by: null }] }
+      return handOff(item.kind === 'question' ? answerMessage(item, words) : messages.taskReply(item, words))
     }
     case 'explain':
       return {
@@ -280,7 +292,8 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       const step = stepsOf(item, ctx.sessionPrs)[p.step]
       if (!step || step.label !== p.label) return stale
       const effects = stepEffects(item, step)
-      if (effects.some(e => e.kind === 'send')) return { ledger, last: record('handoff'), effects }
+      const send = effects.find(e => e.kind === 'send')
+      if (send) return { ...handOff(send.text, send.by), effects: effects.filter(e => e.kind !== 'send') }
       return {
         ledger,
         last: localLast(
@@ -303,25 +316,16 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   }
 }
 
-/** Only a held row's field sends a typed reply to a closed row. The ledger stays as it is. */
+/** The message a reply typed in a held row's field sends about its closed row, or null when no such row is kept. */
 function replyToClosed(
   ledger: Ledger,
   p: Extract<RowPress, { action: 'type' }>,
-  last: LastAction,
   answerMessage: AnswerMessage,
-): PressResult {
+): string | null {
   const words = p.text.trim()
   const closed = ledger.closed.findLast(c => c.id === p.id)?.item
   const record = ledger.closedFindings.findLast(f => f.id === p.id)
-  const text = closed
-    ? closed.kind === 'question'
-      ? answerMessage(closed, words)
-      : messages.taskReply(closed, words)
-    : record
-      ? messages.finding(record, 'typed', words)
-      : null
-  if (text === null) return { stale: true }
-  if (!words) return { ledger, last: null, effects: [] }
+  if (closed) return closed.kind === 'question' ? answerMessage(closed, words) : messages.taskReply(closed, words)
 
-  return { ledger, last, effects: [{ kind: 'send', text, by: null }] }
+  return record ? messages.finding(record, 'typed', words) : null
 }

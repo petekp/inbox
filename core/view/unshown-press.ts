@@ -33,7 +33,8 @@ export function unshownPressOut(
 
 /**
  * The status of row `id` while a reply sent on it is out and `view` does not show it yet, or null. The reply's field
- * closes at its press, so the row reads `SENDING` from then until its host records the reply.
+ * closes at its press, so the row reads `SENDING` from then until its host records the reply, or until the person takes
+ * it back.
  */
 function unshownReplyFeedback(
   pressesOut: Readonly<Record<number, PressOut>>,
@@ -41,10 +42,10 @@ function unshownReplyFeedback(
   id: string,
 ): Feedback | null {
   const out = Object.values(pressesOut)
-    .filter(p => p.rowId === id && p.isReply)
+    .filter(p => p.rowId === id && (p.isReply || p.action === 'undo'))
     .pop()
 
-  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null
+  return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null
 }
 
 /**

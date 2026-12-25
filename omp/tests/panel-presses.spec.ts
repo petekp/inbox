@@ -260,11 +260,11 @@ function handedOffScreen() {
   return { row, screen: { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } } }
 }
 
-test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+test('an opened handed-off row whose reply is on its way starts the status under its buttons with the queued mark', () => {
   const { row, screen } = handedOffScreen()
   const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
-  expect(lines[status]).toMatch(/[●◉◎] Queued reply: go with B/)
+  expect(lines[status]).toMatch(/○ Queued reply: go with B/)
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
 })
 
@@ -295,11 +295,11 @@ async function afterReply() {
   return { row, screen: await demo.screen() }
 }
 
-test('a reply folds its row to one line with its mark and label, and the selection moves to the next row that waits', async () => {
+test('a reply folds its row to one line with its mark, label and Cancel, and the selection moves to the next row that waits', async () => {
   const { row, screen } = await afterReply()
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
-  expect(lines[at]).toMatch(/❯[├└]─ .*✓ Replied: go with B/)
+  expect(lines[at]).toMatch(/[├└]─ .*[●◉◎] Sending reply: go with B\s+u Cancel/)
   expect(lines[at + 1]).not.toContain('↵')
 
   const read = {
@@ -312,8 +312,8 @@ test('a reply folds its row to one line with its mark and label, and the selecti
   expect(waiting(screen, cursorOf(moved)!).state.is).toBe('open')
 })
 
-test('Enter opens a folded row again, and moving off it folds it', async () => {
-  const { row, screen } = await afterReply()
+test('Enter opens a folded row again, and moving off it folds it', () => {
+  const { row, screen } = handedOffScreen()
   expect(keyed(screen, onRow(row), 'b', NOW).press).toBeUndefined()
   const opened = keys(screen, onRow(row), 'enter')
   expect(text(screen, opened)).toContain('t Reply')

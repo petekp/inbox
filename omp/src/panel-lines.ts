@@ -25,7 +25,7 @@ import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
-import type { RowView, ResultMark } from '../../core/view/rows'
+import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import type { Feedback } from '../../core/view/feedback'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
@@ -95,6 +95,7 @@ export type Line = {
     tone: 'done' | 'muted'
     tint: 'done' | 'muted' | 'error' | null
     undo: PanelPress | null
+    undoLabel: UndoLabel
     at: number
   } | null
   buttons: Button[]
@@ -273,6 +274,7 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
             tone: settledTone(state),
             tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
             undo: undo ? undo.press : null,
+            undoLabel: state.undoLabel,
             at: state.at,
           }
         : null,

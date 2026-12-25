@@ -4,7 +4,7 @@ import { Window } from 'happy-dom'
 import { handleHook } from '../src/hook'
 import { readState, updateState } from '../src/state'
 import { makeServer } from '../src/server'
-import { POLL_MS } from '../src/settle'
+import { POLL_MS, SETTLE_WINDOW_MS } from '../src/settle'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, hookDeps, input, rolloutCopy, tempDir } from './helpers'
 import { pendingCheck } from './pending'
@@ -20,10 +20,11 @@ test('the built tab starts without randomUUID and reloads without losing its hos
   }))
   let html = TAB_HTML
   const runner = fakeRunner(() => ({ code: 1, stdout: '', stderr: 'No external commands in this test' }))
+  let clockAhead = 0
   const handle = makeServer({
     comparePage: '/plugin/dist/compare-page.html',
     dir,
-    now: Date.now,
+    now: () => Date.now() + clockAhead,
     exec: runner.exec,
     tabHtml: TAB_HTML,
     devPage: async () => html,
@@ -56,6 +57,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
   let polls = 0
   const pollTimes: number[] = []
   let pollsAnswered = 0
+  let pressesAnswered = 0
   let acknowledgements = 0
   let holdPresses = false
   const heldPresses: (() => Promise<void>)[] = []
@@ -85,6 +87,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
       queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))
       await pause(0)
     }
+    if (request.params?.name === 'inbox_press') void response.then(() => pressesAnswered++)
     if (holdPresses && request.params?.name === 'inbox_press') heldPresses.push(deliver)
     else void deliver()
   }
@@ -145,30 +148,32 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     button('Reply')!.click()
     assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     button('Send')!.click()
+    await until(() => button('Cancel') !== undefined && heldPresses.length === 0 && pressesAnswered === 1)
+    clockAhead += SETTLE_WINDOW_MS
     await until(() => document.getElementById('app')?.textContent?.includes('Reply not confirmed') ?? false)
     assert.ok(document.querySelector('.row.selected') === null, 'the answered row is still open')
     ;(document.querySelector('.row button.line') as { click(): void } | null)?.click()
     assert.match(document.querySelector('.row.selected')?.textContent ?? '', /Check the build/)
     button('Reply')!.click()
     assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
+    button('Cancel')!.click()
     holdPresses = true
-    const first = document.querySelector('textarea')!
-    first.value = 'First overlapping reply'
-    first.dispatchEvent(new host.Event('input', { bubbles: true }))
-    button('Send')!.click()
+    button('Explain')!.click()
     await until(() => heldPresses.length === 1)
     button('Reply')!.click()
     const second = document.querySelector('textarea')!
-    second.value = 'Second overlapping reply'
+    second.value = 'A reply that overlaps Explain'
     second.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 2)
     let isFirstTaken = false
     void heldPresses[0]!().then(() => (isFirstTaken = true))
     await until(() => isFirstTaken)
-    assert.match(document.getElementById('app')?.textContent ?? '', /Sending…/)
+    assert.match(
+      document.querySelector('.row.settled')?.textContent ?? '',
+      /Sending reply: A reply that overlaps Explain/,
+    )
     void heldPresses[1]!()
-    await until(() => !(document.getElementById('app')?.textContent?.includes('Sending…') ?? false))
   } finally {
     await host.happyDOM.close()
     await handle.settled()

@@ -100,8 +100,8 @@ export function buttonEl(
     const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now))
     return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p)
   }
-  if (b.isOut && under) return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true)
-  if (b.isOut) return shaped.border_color(CLEAR).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
+  if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
+  if (b.isOut) return shaped.border_color(t.input).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
   const styled =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
@@ -180,8 +180,6 @@ const labelEl = (b: Button): Element | string =>
         .child(b.label)
         .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
     : b.label
-
-const CLEAR = '#00000000'
 
 /** How far a button whose press is out, or a spent Undo, fades back, so it is the quietest thing in its row. */
 const SPENT_OPACITY = 0.5

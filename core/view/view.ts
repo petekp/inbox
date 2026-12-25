@@ -9,7 +9,7 @@ import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff } from '../domain/last-actions'
-import { isHeldSend, isUndoable } from './pressed'
+import { isHeldHandoff, isHeldSend, isUndoable } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput } from './timing'
@@ -200,10 +200,17 @@ export function inboxView({
     return since !== undefined && since <= closedAt(c) && !isOwnClose(c)
   }
   const isDiscarded = (c: Closed | ClosedFinding) => (discarded[c.id] ?? -Infinity) >= closedAt(c)
+  /** Whether a row the agent closed while its press was held stays in place, so Cancel can still take the press back. */
+  const isHeldPressPlaced = (id: string) => {
+    const last = lastActions[id]
+
+    return last !== undefined && isHeldHandoff(last) && isInPlace(id, last.at, true, last)
+  }
   const isPlaced = (c: Closed | ClosedFinding) => {
     const at = closedAt(c)
 
     return (
+      isHeldPressPlaced(c.id) ||
       replyAfter(c) !== null ||
       (!isDiscarded(c) &&
         (isHeld(c) ||
@@ -230,7 +237,22 @@ export function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks } = needsYouOrder(placed)
   const numbers = questionNumbers(ledger, ledger.turn + 1)
+  const handOffState = (last: LastAction, label: string): SettledState => ({
+    is: 'settled',
+    label,
+    at: last.at,
+    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    offersUndo: true,
+    undoLabel: ROW_COPY.cancel,
+    delivery: pendingDeliveryAt(last, now),
+    closedAs: 'handled',
+    ...(last.reply !== undefined ? { reply: last.reply } : {}),
+  })
   const stateOf = (id: string): RowState => {
+    const last = lastActions[id]
+    const finding = placed.findings.find(f => f.id === id)
+    const pressedLabel = finding && last?.action === 'address' ? fixLabel(finding) : last?.text
+    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
       const at = closedAt(closed)
@@ -241,7 +263,8 @@ export function inboxView({
           label: doneLabel(reply),
           at: reply.at,
           canUndo: false,
-          offersUndo: false,
+          offersUndo: true,
+          undoLabel: ROW_COPY.cancel,
           delivery: pendingDeliveryAt(reply, now),
           closedAs: closedState(closed),
           ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
@@ -264,21 +287,7 @@ export function inboxView({
       return withSentAt(state, send)
     }
 
-    const last = lastActions[id]
-    const sent = ledger.findings.find(f => f.id === id)
-    if (sent && isFixSent(last))
-      return withSentAt(
-        {
-          is: 'settled',
-          label: fixLabel(sent),
-          at: last.at,
-          canUndo: isUndoLeft(last.at, now, settleWindowMs),
-          offersUndo: true,
-          delivery: pendingDeliveryAt(last, now),
-          closedAs: 'handled',
-        },
-        last,
-      )
+    if (finding && isFixSent(last)) return withSentAt(handOffState(last, fixLabel(finding)), last)
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }

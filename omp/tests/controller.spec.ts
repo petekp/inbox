@@ -5,6 +5,7 @@ import { PR_POLL_MS } from '../../core/domain/pr-fetch'
 import { prFetchTracker } from '../../core/runtime/host-prs'
 import { emptySession } from '../../core/view/session-files'
 import { COMPARE_LIMIT_MS, PRESS_GUARD_MS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
+import { DEMO_REPLY_MS } from '../../core/view/ui-controller-types'
 import { demoOf, flush, open, sharingUi } from './controller-harness'
 import type { LastAction } from '../../types'
 
@@ -84,10 +85,11 @@ test('a reply draft is in the field of a panel opened after the one that began i
 
 test('a reply that was sent leaves no draft for the next panel', async () => {
   const { kept, overrides } = sharingUi()
-  const { panel } = open(overrides)
+  const { panel, runFor } = open(overrides)
   await panel.start()
   await replyThenReopen(panel, 'hi')
   expect(kept.saves).toContainEqual(['hi'])
+  await runFor(2 * DEMO_REPLY_MS)
   expect(Object.values(kept.drafts).map(d => d.text)).toEqual([''])
 })
 

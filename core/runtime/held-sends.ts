@@ -41,7 +41,7 @@ function isJoinableAnswer(s: Session, id: string, last: LastAction): boolean {
 }
 
 /**
- * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Undo,
+ * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
  * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt.
  */
 function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
@@ -111,7 +111,7 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
 }
 
 /**
- * Sends each answer and Fix whose Undo window has passed, as its press would have sent it. Undo drops a held press
+ * Sends each held message whose Cancel window has passed, as its press would have sent it. Cancel drops a held press
  * before this runs, so it sends nothing. A refused answer reopens its question, as a refused press does.
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
@@ -127,7 +127,7 @@ const waitsUntilDelivered = (host: Pick<WakeHost<Session>, 'isDeliveryHeldUntilR
   host.isDeliveryHeldUntilRun === true
 
 /**
- * Sends the answers and Fixes whose Undo window has passed, then the Done notice that is due, as `releaseHeldSends`
+ * Sends the held messages whose Cancel window has passed, then the Done notice that is due, as `releaseHeldSends`
  * and `wakeForDone` do, for an Undo press. Each starts once the one before it recorded its outcome, and a failed
  * answer or Fix still lets the Done notice go. Returns once they all ended, or, as `waitsUntilDelivered` says, once the
  * first message reached `deliver`, while the rest go on.
@@ -150,7 +150,7 @@ export async function sendDueForPress<S extends Session>(host: WakeHost<S>): Pro
 }
 
 /**
- * Sends row `id`'s held message now, before Undo's window ends, or waits for the release already sending it. A second
+ * Sends row `id`'s held message now, before Cancel's window ends, or waits for the release already sending it. A second
  * press on the row replaces its last press, so the held message goes first, with its row, or it would never go.
  * `deliver` reads the row, since a host finds the act of the message's press there. It waits as `waitsUntilDelivered`
  * says: on a host whose `deliver` returns at once, a refusal still finds the row and marks it Not sent. A failure of
@@ -200,7 +200,7 @@ async function releaseTracked<S extends Session>(
   const applied = await appliedIn(host, await host.read())
   const started = await host
     .update(async s => {
-      // A host may run the change again on a newer session, where Undo or another release already took a row.
+      // A host may run the change again on a newer session, where Cancel or another release already took a row.
       attempt = null
       track(null)
       const now = await host.now()
@@ -225,7 +225,9 @@ async function releaseTracked<S extends Session>(
         id: deliveryId,
         sentAt: now,
       }
-      const sentRows = Object.fromEntries(rows.map(row => [row.id, { ...row.last, delivery }]))
+      // The turn that answers the message starts after it leaves, so a turn that ran while it was held does not count.
+      const { turnsStarted } = s.presence
+      const sentRows = Object.fromEntries(rows.map(row => [row.id, { ...row.last, turnsStarted, delivery }]))
 
       return {
         ...s,
