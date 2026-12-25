@@ -28,6 +28,7 @@ import {
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
+import { besidePillCount, buttonWidthKey } from './button-widths'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
 import { TIMED_H, TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
@@ -206,35 +207,15 @@ const labelEl = (b: Button): Element | string =>
 /** How far a button whose press is out, or a spent Undo, fades back, so it is the quietest thing in its row. */
 const SPENT_OPACITY = 0.5
 
-/** The key a button in a line of buttons reports its width under, by its label, so a new label reads no old width. */
-const buttonWidthKey = (b: Button) => `width ${b.id} ${b.label}`
-
-/**
- * How many of the quiet buttons after the last pill, at `lastPill`, fit on its line, `room` wide, as the buttons last
- * measured. Until all have measured it is every one, which takes no more lines.
- */
-function besidePillCount(buttons: Button[], lastPill: number, p: Paint, room: number): number {
-  const quietCount = buttons.length - 1 - lastPill
-  const widths = buttons.flatMap(b => p.heights.widthOf(buttonWidthKey(b)) ?? [])
-  if (widths.length < buttons.length) return quietCount
-  let lineWidth = 0
-  for (const [n, width] of widths.entries()) {
-    const isOnLine = lineWidth === 0 || lineWidth + CONTROL_GAP + width <= room
-    if (!isOnLine && n > lastPill) return n - lastPill - 1
-    lineWidth = isOnLine && lineWidth > 0 ? lineWidth + CONTROL_GAP + width : width
-  }
-
-  return quietCount
-}
-
 /**
  * The buttons wrap by line, and a button wider than its line wraps its label. The quiet buttons that come last stay on
  * the last pill's line as far as they fit (`besidePillCount`). The rest share one group, and in it the follow-ups share
- * another, which wraps to the next line whole. `isInert` may name the buttons that take no press, and `shown` wraps a button as its line draws it. `width` is the width of the box the
- * line fills, which says whether a recommended answer's whole label fits on one line. `endGap` is the space under the
- * buttons when they end a row: under a pill all of it, and under a last line of quiet buttons less, since their boxes
- * hold space under their labels. It changes no button's place. A button that takes presses keeps them from an open row
- * around it, and so does the space between two lines (`paint-guard.ts`).
+ * another, which wraps to the next line whole. `isInert` may name the buttons that take no press, and `shown` wraps a
+ * button as its line draws it. `width` is the width of the box the line fills, which says whether a recommended
+ * answer's whole label fits on one line. `endGap` is the space under the buttons when they end a row: under a pill all
+ * of it, and under a last line of quiet buttons less, since their boxes hold space under their labels. It changes no
+ * button's place. A button that takes presses keeps them from an open row around it, and so does the space between two
+ * lines (`paint-guard.ts`).
  */
 export const buttonsEl = (
   buttons: Button[],
@@ -259,21 +240,29 @@ export const buttonsEl = (
   const quietCount = others.length - upToLastPill.length
   const isGroupOneButton = quietCount + followUps.length === 1
   const canSplitGroup = lastPill >= 0 && quietCount > 0 && !isGroupOneButton
-  const areWidthsRead = canSplitGroup && room !== undefined
-  const besidePill = areWidthsRead ? besidePillCount(others, lastPill, p, room) : canSplitGroup ? quietCount : 0
+  const isAnyTimed = others.some(b => b.runsOutAt !== undefined)
+  const areWidthsRead = canSplitGroup && !isAnyTimed && room !== undefined
+  const fitCount = areWidthsRead ? besidePillCount(others, lastPill, p, room) : null
+  const besidePill = canSplitGroup ? (fitCount ?? quietCount) : 0
+  // Before its button's width is in, a quiet button that wraps would draw `outdent` left of its place.
+  const isPlaceUnknown = areWidthsRead && fitCount === null && outdent > 0
   const firstLines = others.slice(0, upToLastPill.length + besidePill)
   const quietAtEnd = others.slice(firstLines.length)
   const firstInGroup = quietAtEnd[0] ?? followUps[0]
   const outdentOf = (b: Button) => (b === firstInGroup ? outdent : 0)
 
   const otherEl = (b: Button) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead && b.runsOutAt === undefined, e =>
+    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, e =>
       e.on_size_change(p.sizeReport(buttonWidthKey(b), true)),
     )
 
     return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined, undefined, outdentOf(b))
   }
-  const firstLinesEl = (b: Button) => shown(b, otherEl(b).pb(CONTROL_GAP).mb(0))
+  const firstLinesEl = (b: Button) => {
+    const isUnseen = isPlaceUnknown && !upToLastPill.includes(b)
+
+    return shown(b, otherEl(b).pb(CONTROL_GAP).mb(0)).when(isUnseen, e => e.opacity(0))
+  }
   const followUpEl = (b: Button) =>
     shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0, outdentOf(b)))
   const followUpsEl = h_flex()
