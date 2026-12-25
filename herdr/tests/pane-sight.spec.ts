@@ -6,7 +6,7 @@ const { PaneSight } = await import('../src/pane-sight')
 test('hidden panes of one app take turns, so each works out as many pages, and a closed one holds back none', () => {
   const panes = Array.from({ length: 10 }, (_, id) => ({ id, sight: new PaneSight(), pages: 0 }))
   const lookAtAll = (now: number, open: typeof panes) => {
-    for (const pane of open) if (pane.sight.takesHiddenPage(now)) pane.pages += 1
+    for (const pane of open) if (pane.sight.takesHiddenPage(now, () => true)) pane.pages += 1
   }
   for (const { sight } of panes) {
     sight.drawAsked(NOW)
@@ -19,6 +19,24 @@ test('hidden panes of one app take turns, so each works out as many pages, and a
   const left = panes.slice(1)
   for (let second = 40; second < 100; second += 1) lookAtAll(NOW + second * 1000, left)
   expect(left.filter(p => p.pages < 5)).toEqual([])
+})
+
+test('hidden panes ask where they are only as their turn comes, and one with no place takes no turn from the rest', () => {
+  const panes = Array.from({ length: 10 }, (_, id) => ({ sight: new PaneSight(), isPlaced: id > 3, asks: 0, pages: 0 }))
+  for (const { sight } of panes) {
+    sight.drawAsked(NOW)
+    sight.looked(false)
+  }
+  for (let second = 0; second < 60; second += 1)
+    for (const pane of panes) {
+      const isPlaced = () => ((pane.asks += 1), pane.isPlaced)
+      if (pane.sight.takesHiddenPage(NOW + second * 1000, isPlaced)) pane.pages += 1
+    }
+
+  const placed = panes.filter(p => p.isPlaced)
+  expect(placed.map(p => p.pages)).toEqual(placed.map(() => 5))
+  expect(placed.map(p => p.asks)).toEqual(placed.map(p => p.pages))
+  expect(panes.filter(p => !p.isPlaced && (p.pages > 0 || p.asks > 12))).toEqual([])
 })
 
 test('a pane whose draws never come counts as hidden after two looks, and one drawn or used in time does not', () => {
@@ -101,7 +119,7 @@ test('hidden panes still take turns after the clock is set back', () => {
     const pages = sights.map(() => 0)
     for (let second = 0; second < seconds; second += 1)
       sights.forEach((sight, i) => {
-        if (sight.takesHiddenPage(start + second * 1000)) pages[i] = (pages[i] ?? 0) + 1
+        if (sight.takesHiddenPage(start + second * 1000, () => true)) pages[i] = (pages[i] ?? 0) + 1
       })
     return pages
   }
