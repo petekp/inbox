@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { besidePanesOf, follow, placementOf, tabOf } from '../src/follow'
+import { follow, placementOf, tabOf } from '../src/follow'
 import type { Placement, Where } from '../src/follow'
 import { ownPanelLabel } from '../src/own-panel-label'
 
@@ -81,65 +81,22 @@ const twoPanels = [
   shell('tab3', 'p5', 't3'),
   panel('tab3', 'p4'),
 ]
-const labelled: { address: string; labels: Record<string, string> }[] = [
-  { address: 't1', labels: { [PANEL_LABEL]: 'p2' } },
-  { address: 't2', labels: {} },
-  { address: 't3', labels: { [PANEL_LABEL]: 'p4' } },
-]
 const inTab: Placement = { isOverlay: false }
-const visiting = (
-  placement: Placement,
-  terminals: typeof labelled,
-  besidePanes: string[],
-  focus: string[],
-  panes: Parameters<typeof tabOf>[1] = twoPanels,
-) => {
-  let tab: string | null = null
-  return focus.map(focusedTab => (tab = tabOf(placement, panes, terminals, besidePanes, focusedTab, tab)))
-}
 
 test('a pane Herdr names gives its own tab, whichever tab has focus', () => {
-  expect(tabOf({ ...inTab, pane: 'p2' }, twoPanels, [], [], 'tab2', null)).toBe('tab1')
-})
-
-test('a panel split beside a terminal stays in its own tab, from its start, while focus moves between tabs', () => {
-  expect(visiting({ ...inTab, beside: 't1' }, labelled, [], ['tab2', 'tab1', 'tab2'])).toEqual(['tab1', 'tab1', 'tab1'])
-  expect(visiting({ ...inTab, beside: 't3' }, labelled, [], ['tab1', 'tab2', 'tab1'])).toEqual(['tab3', 'tab3', 'tab3'])
-})
-
-test('a panel split beside a terminal takes that terminal’s tab until the host labels it, or when the label names no inbox pane', () => {
-  expect(tabOf({ ...inTab, beside: 't3' }, twoPanels, [], [], 'tab1', null)).toBe('tab3')
-  const namesShell = [{ address: 't1', labels: { [PANEL_LABEL]: 'p3' } }]
-  expect(tabOf({ ...inTab, beside: 't1' }, twoPanels, namesShell, [], 'tab2', null)).toBe('tab1')
-})
-
-test('a panel whose beside terminal is gone keeps its tab while an inbox pane is there', () => {
-  const gone = { ...inTab, beside: 't9' }
-  expect(visiting(gone, labelled, ['p2', 'p4'], ['tab1', 'tab2', 'tab3'])).toEqual(['tab1', 'tab1', 'tab1'])
-})
-
-test('a look with no props follows the focused tab while every inbox pane is listed as split beside a terminal', () => {
-  expect(visiting(inTab, labelled, ['p2', 'p4'], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
-  expect(tabOf(inTab, twoPanels, labelled, ['p2', 'p4'], undefined, 'tab1')).toBe('tab1')
+  expect(tabOf({ ...inTab, pane: 'p2' }, twoPanels, 'tab2', 'tab2')).toBe('tab1')
 })
 
 test('an overlay follows the focused tab', () => {
-  expect(visiting({ isOverlay: true }, labelled, [], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
+  expect(tabOf({ isOverlay: true }, twoPanels, 'tab3', 'tab1')).toBe('tab3')
+  expect(tabOf({ isOverlay: true }, twoPanels, undefined, 'tab1')).toBe('tab1')
 })
 
-test('a panel opened with no props keeps to the one tab that holds unlisted panels, also when it starts while another tab has focus', () => {
-  expect(visiting(inTab, labelled, ['p4'], ['tab2', 'tab3', 'tab1'])).toEqual(['tab1', 'tab1', 'tab1'])
-})
-
-test('a panel opened with no props, with unlisted panels in several tabs, follows focus until it is in a tab with one', () => {
-  expect(visiting(inTab, [], [], ['tab2', 'tab3', 'tab1'])).toEqual(['tab2', 'tab3', 'tab3'])
-})
-
-test('the list of panes split beside terminals drops closed and non-inbox panes, adds the look’s own, and says when it changed', () => {
-  expect(besidePanesOf(['p2', 'p3', 'p9', 7, 'p4'], twoPanels)).toEqual({ listed: ['p2', 'p4'], isChanged: true })
-  expect(besidePanesOf(['p2'], twoPanels, 'p4')).toEqual({ listed: ['p2', 'p4'], isChanged: true })
-  expect(besidePanesOf(['p2', 'p4'], twoPanels, 'p4')).toEqual({ listed: ['p2', 'p4'], isChanged: false })
-  expect(besidePanesOf(undefined, twoPanels)).toEqual({ listed: [], isChanged: false })
+test('any other look has no tab until Herdr draws it, then the tab it was drawn in, whichever tab has focus', () => {
+  for (const placement of [inTab, { ...inTab, beside: 't1' }, { ...inTab, beside: 't9' }]) {
+    expect(tabOf(placement, twoPanels, 'tab1', null)).toBeNull()
+    expect(tabOf(placement, twoPanels, 'tab1', 'tab3')).toBe('tab3')
+  }
 })
 
 test('props place the look by the pane they name, the terminal a panel was split beside, or an overlay', () => {

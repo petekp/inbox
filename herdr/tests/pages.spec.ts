@@ -154,17 +154,23 @@ test("changing terminals shows that terminal's session with its supervisor above
   expect(titleOf(panel)).toBe('All sessions')
 })
 
-test("work in another tab brings the pane back to its terminal's session, and leaves All in place", async () => {
+test("work in another tab brings the pane back to its terminal's session, from a session's page and from All", async () => {
   const panel = await openedOn(LEAD)
+  const visitElsewhere = () => {
+    focusTerminal('t9', 'elsewhere')
+    panel.panel.checkTab(panel.cx as never)
+    focusTerminal(LEAD.address)
+    panel.panel.checkTab(panel.cx as never)
+  }
   openByName(panel, WORKER)
   panel.panel.checkTab(panel.cx as never)
   expect(titleOf(panel)).toBe(WORKER.address)
-  focusTerminal('t9', 'elsewhere')
-  panel.panel.checkTab(panel.cx as never)
+  visitElsewhere()
   expect(titleOf(panel)).toBe(LEAD.address)
   toAll(panel)
-  panel.panel.checkTab(panel.cx as never)
   expect(titleOf(panel)).toBe('All sessions')
+  visitElsewhere()
+  expect(titleOf(panel)).toBe(LEAD.address)
 })
 
 test('a press on the bar or a name acts only while the page it was drawn on is on top', async () => {

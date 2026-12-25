@@ -7,7 +7,6 @@ import {
   hc,
   home,
   panes,
-  props,
   readTextFile,
   run,
   settings,
@@ -27,7 +26,7 @@ import { buttonEvents, hasField, reopenEvents } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
 import { drawnFacts } from './drawn-facts'
 import type { ReadHooks } from './entry-reads'
-import { follow, keptBesidePanes, placementOf, splitPaneOf, tabOf } from './follow'
+import { follow } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed, PageFollowed } from './follow'
 import { KeyMoves } from './key-moves'
@@ -56,6 +55,7 @@ import { isPaneShown, ownPaneId } from './status-look'
 import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
 import { labelOwnPanel } from './own-panel-label'
+import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
@@ -67,6 +67,7 @@ const focusedTerminal = () => focused()?.terminal ?? null
 export default class Inbox extends View implements PagePane {
   static store = new SessionStore()
   tab: string | null = null
+  private readonly ownTab = new OwnTab(herdr)
   last: string | null = null
   pane: string | undefined = undefined
   /** What runs on the terminal the look follows. */
@@ -95,7 +96,8 @@ export default class Inbox extends View implements PagePane {
       (this.coming ?? this.pages).page.prepareForStep(cx) ||
       this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
-    facts: () => drawnFacts(herdr, !!this.focus?.is_focused()),
+    facts: () => `${this.ownTab.at(panes())} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
+    isPlaced: () => isChecking() || this.ownTab.at(panes()) !== null,
     focused: focusedTerminal,
     isChecking,
   })
@@ -390,14 +392,10 @@ export default class Inbox extends View implements PagePane {
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: PaneContext): void {
     if (!this.focus?.is_focused()) this.isFieldLost = false
-    const placement = placementOf(props())
     const paneList = panes()
     const terminalRecords = terminalRecordsOf(terminals(), spaces())
-    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
-    const isBeside = placement.beside !== undefined
-    const besidePane = isBeside ? ownPane : undefined
-    const besidePanes = keptBesidePanes(herdr, paneList, besidePane, cx)
-    this.tab = tabOf(placement, paneList, terminalRecords, besidePanes, focused()?.tab, this.tab)
+    const { tab, placement, ownPane, isBeside } = this.ownTab.placeIn(paneList, terminalRecords)
+    this.tab = tab
     if (this.tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
       return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx)
@@ -492,6 +490,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   render(cx: Context): Element {
+    this.ownTab.drew()
     return this.steps.render(cx)
   }
 }
