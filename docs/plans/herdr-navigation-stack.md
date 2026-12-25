@@ -95,7 +95,7 @@ A press must reach the session it was drawn for:
 
 ## The pages
 
-- All draws stopped turns, open dialogs, and blocked helpers and coordinators, then a card for each coordinator, the other sessions, PRs, Finds and Quiet. A card's header folds its rows, and its Open page opens the coordinator's page. A heading that names a session is pressed whole and opens it, and so is any other session. In a group that mixes sessions, such as Needs you now, the session's name on the row opens it.
+- All draws a card for each coordinator with up to three rows that wait, the other sessions, PRs, Finds and Quiet. A card's header, and the line that says how many more rows wait, open the coordinator's page. A heading that names a session is pressed whole and opens it, and so is any other session.
 - A supervisor, which is a session with a live session under it other than a delegate, has a Group tab, first and open by default. A delegate's questions show in its coordinator's Asks, so a coordinator of delegates alone has no Group tab. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
 - When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes. With a reply open there, it stays until the person goes to another tab or page.
 - Another terminal's session has a line under its tabs that says so, with Go to it.

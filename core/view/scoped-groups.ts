@@ -9,9 +9,6 @@ export type ScopedGroup = {
   sessionKey?: SessionKey
 }
 
-/** The group of the rows that hold a session up until the person acts, as an open dialog does. */
-export const NEEDS_YOU_NOW = { id: 'urgent', title: 'Needs you now' } as const
-
 type ScopedAskGroup = ScopedGroup & { urgent: boolean; rows: ScopedAskRow[] }
 type ScopedFindingGroup = ScopedGroup & { rows: ScopedFindingRow[] }
 
@@ -165,7 +162,7 @@ export function groupScopedAsks(
   if (apiErrorStops.length > 0 || (isMultiSession && showsResumeResult))
     groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops })
   if (urgent.length > 0) {
-    groups.push({ ...NEEDS_YOU_NOW, urgent: true, rows: [...urgent].sort(compareUrgentAsks) })
+    groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: [...urgent].sort(compareUrgentAsks) })
   }
   const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
     if (a.direct !== b.direct) return a.direct ? -1 : 1

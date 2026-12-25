@@ -13,7 +13,7 @@ import {
   scopedRow,
   startedAfresh,
   toAll,
-  toOpenCards,
+  writeAsks,
 } from './agents'
 import { allOf, type Painted } from './gpui-stand-in'
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
@@ -22,7 +22,7 @@ import { STROKE } from './stroke-fades'
 beforeEach(startedAfresh)
 
 const FAR = 100_000
-const ROW = scopedRow(WORKER, 'd13')
+const ROW = scopedRow(WORKER, 'd12')
 
 const listOn = (panel: Panel) => {
   const list = found(panel.paint(), 'inbox-list')
@@ -33,7 +33,7 @@ const listOn = (panel: Panel) => {
 
 async function onAll(open?: () => Promise<Panel>) {
   const panel = await openedOn(LEAD, open)
-  toOpenCards(panel)
+  toAll(panel)
   Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
   panel.panel.scroll?.read()
   panel.paint()
@@ -53,7 +53,7 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   const field = panel.panel.input?.state
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const other = scopedRow(LEAD, 'd12')
+  const other = scopedRow(LEAD, 'd11')
   expect(isDrawn(panel, other)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()
@@ -93,7 +93,7 @@ test('rows left out keep the heights they settle at, whichever part of the list 
 
 test('a row scrolled out of view and back draws at once as it did before it left', async () => {
   const panel = await onAll()
-  const row = scopedRow(LEAD, 'd13')
+  const row = scopedRow(LEAD, 'd12')
   listOn(panel).scroll.viewport = 600
   panel.panel.scroll?.read()
   const measured = () => {
@@ -175,11 +175,11 @@ test('rows that open out of sight glide in boxes with only their connectors, and
           return [n.id, { ids, strokes, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
         }),
     )
-  panel.press('w')
+  await writeAsks(panel, WORKER, false)
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
   scrollTo(40)
-  panel.press('w')
+  await writeAsks(panel, WORKER, true)
   panel.paint()
   later(20)
   const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)

@@ -1,172 +1,82 @@
-import { div } from 'gpui-kit'
+import { PathBuilder, div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
-import { QUESTION_MARK, TASK_MARK } from '../../core/view/help'
-import { CARD_PAD_PT, CARD_TILE_OUTDENT_PT, CARD_TILE_PT, MIN_TEXT_COLUMN_PT, SPACE_UNIT } from '../../core/view/layout'
-import { LEAVE_FADE_MS } from '../../core/view/row-motion'
-import type { CardBlock } from './card-block'
-import { turnedChevronEl } from './paint-chevron'
-import { fadeEl, markEl, nestedEl } from './paint-parts'
+import type { CardBlock, CardMoreBlock } from './card-block'
+import type { Block } from './blocks'
+import { fillInsetsOf } from './paint-frame'
+import { padOf } from './paint-gaps'
+import { nestedEl } from './paint-parts'
 import { partsOf } from './paint-status-line'
 import {
   EDGE,
-  FILL_INSET,
   FILL_RADIUS,
-  HEAD_LINE,
   HEAD_TEXT,
   INSET,
   LINE_HEIGHT,
-  MARK_W,
   SMALL_GAP,
-  CONTROL_GAP,
-  cardColorsOf,
+  TEXT_PILL_PAD_X,
+  faintOf,
   pressedFillOf,
+  pressedOverOf,
   scopedId,
-  supportingOf,
 } from './paint-theme'
-import type { Paint, Theme } from './paint-theme'
+import type { Paint } from './paint-theme'
 
-/** The height of the name's line, which the tile, the counts and the way in center on. */
-const NAME_H = 6 * SPACE_UNIT
-const DOT_PX = 6
-/** The room the counts and "Open page" take beside a name. */
-const NAME_ASIDE_W = 40 * SPACE_UNIT
+const SESSION_NAME_TEXT = 14
+const CHEVRON_PX = 12
+const CHEVRON_PATH = PathBuilder.stroke(1)
+  .move_to('37.5%', '25%')
+  .line_to('62.5%', '50%')
+  .line_to('37.5%', '75%')
+  .build()
 
-type Fading = (part: string, isShown: boolean, el: Element) => Element
-
-const layerEl = (): Element => div().absolute().top(0).left(0).size_full().rounded(FILL_RADIUS)
-
-/** The tile that starts a header: the way its card folds, or a dot for a card with nothing to fold. */
-function tileEl(b: CardBlock, t: Theme, fading: Fading): Element {
-  const { tile, tileMark } = cardColorsOf(t)
-  const isDot = b.toggle === null
-  const centered = (el: Element) =>
-    h_flex().absolute().top(0).left(0).size_full().items_center().justify_center().child(el)
-  const dotEl = (color: Color) =>
-    div()
-      .w(DOT_PX)
-      .h(DOT_PX)
-      .rounded(DOT_PX / 2)
-      .bg(color)
-
-  return h_flex()
-    .w(MARK_W)
-    .h(NAME_H)
+/** The › that says a press opens a page, on a line of text. */
+const chevronEl = (color: Color): Element =>
+  h_flex()
     .flex_none()
+    .w(CHEVRON_PX)
+    .h(LINE_HEIGHT)
     .items_center()
-    .child(
-      div()
-        .relative()
-        .ml(-CARD_TILE_OUTDENT_PT)
-        .w(CARD_TILE_PT)
-        .h(CARD_TILE_PT)
-        .child(fading('clear dot', b.isClear, centered(dotEl(t.muted))))
-        .child(
-          fading(
-            'tile',
-            !b.isClear,
-            div()
-              .absolute()
-              .top(0)
-              .left(0)
-              .size_full()
-              .rounded(FILL_RADIUS)
-              .bg(tile)
-              .child(fading('dot', isDot, centered(dotEl(tileMark))))
-              .child(fading('fold', !isDot && b.isOpen, centered(turnedChevronEl('up', tileMark))))
-              .child(fading('unfold', !isDot && !b.isOpen, centered(turnedChevronEl('down', tileMark)))),
-          ),
-        ),
-    )
-}
+    .child(window.paint_path(CHEVRON_PATH, color).size(`${CHEVRON_PX}px`))
 
 /**
- * What waits in the card, each kind with its mark. An open card hides the counts and keeps their room, so its name never
- * wraps anew.
+ * A session's header on All: its name, with a quiet › at the end of its line, over what it does now. A press anywhere on
+ * it opens the session's page. The › brightens with the header's fill. Its bright copy fades in over it on hover, since
+ * the kit styles an element only on its own hover.
  */
-function countsEls(b: CardBlock, p: Paint, fading: Fading): Element[] {
-  const items = [
-    { part: 'questions', mark: QUESTION_MARK, count: b.counts.questions },
-    { part: 'tasks', mark: TASK_MARK, count: b.counts.tasks },
-  ]
-
-  return items.flatMap(({ part, mark, count }) => {
-    if (count === 0) return []
-    const markBox = div()
-      .w(DOT_PX * 2)
-      .overflow_hidden()
-      .child(markEl({ text: mark.mark, tone: mark.tone, isRunning: false }, p.t))
-
-    return [
-      fading(part, !b.isOpen, h_flex().flex_none().items_center().gap(SMALL_GAP).child(markBox).child(`${count}`)),
-    ]
-  })
-}
-
-/** The way to the coordinator's page, outlined under the pointer and after the person came back from that page. */
-function pageButtonEl(b: CardBlock, p: Paint, isInert: boolean): Element {
+export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Element {
   const { t } = p
-  const isLeft = p.leftKey === b.opens
-  const supporting = supportingOf(t, b.isClear ? t.background : cardColorsOf(t).fill)
-
-  return h_flex()
-    .id(scopedId(`page of ${b.id}`, p))
-    .flex_none()
-    .h(NAME_H)
-    .px(SMALL_GAP)
-    .mr(-SMALL_GAP - 1)
-    .gap(SMALL_GAP)
-    .items_center()
+  const { partEl } = partsOf('card', b.id, null, p)
+  const fill = fillInsetsOf(b, p)
+  const pad = padOf(b)
+  const layer = () => div().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right)
+  const press = layer()
+    .id(scopedId(`press ${b.id}`, p))
     .rounded(FILL_RADIUS)
-    .border_1()
-    .border_color(isLeft ? t.input : '#00000000')
-    .text_color(isLeft ? t.foreground : supporting)
-    .accessibility_label(`${SESSION_CARD_COPY.openPage}: ${b.name}`)
     .when(!isInert, e =>
       e
-        .hover(s => s.border_color(t.input).text_color(t.foreground))
-        .active(s => s.border_color(t.input).text_color(t.foreground).bg(pressedFillOf(t)))
-        .on_click((_e, cx) => {
-          cx.stop_propagation()
+        .accessibility_label(`${SESSION_CARD_COPY.open}: ${b.name}`)
+        .when(!b.isSelected, h => h.hover(s => s.bg(t.hover)))
+        .active(s => s.bg(b.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
+        .on_click((e, cx) => {
+          const isSecondClick = e.click_count > 1
+          if (isSecondClick) return
+          p.select(b.id, cx)
           p.open(b.opens, cx)
         }),
     )
-    .child(SESSION_CARD_COPY.openPage)
-    .child(turnedChevronEl('right', supporting))
-}
-
-/**
- * A coordinator's header on All: its fill, or an outline while nothing in the card waits, its tile, its name and
- * sentence, what waits, and the way to its page. The fill and the outline are layers that fade, since GPUI fades an
- * opacity and sets a color at once. A press anywhere else on the header folds or opens the card.
- */
-export function cardEl(b: CardBlock, p: Paint, isInert: boolean): Element {
-  const { t } = p
-  const { toggle } = b
-  const { fill } = cardColorsOf(t)
-  const { partEl } = partsOf('card', b.id, null, p)
-  const fading: Fading = (part, isShown, el) => {
-    const name = `card ${part} ${b.id}`
-    return fadeEl(el.id(scopedId(name, p)), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p)
-  }
-  const isFoldable = toggle !== null && !isInert
-  const press = layerEl()
-    .id(scopedId(`press ${b.id}`, p))
-    .when(isFoldable, e =>
-      e
-        .accessibility_label(`${toggle?.label}: ${b.name}`)
-        .hover(s => s.bg(t.hover))
-        .active(s => s.bg(pressedFillOf(t)))
-        .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+  const isCoordinator = b.card?.isFramed === true
+  const chevronAt = (el: Element) => el.absolute().top(0).right(0)
+  const bright = layer()
+    .id(scopedId(`bright ${b.id}`, p))
+    .opacity(b.isSelected ? 1 : 0)
+    .when(!isInert, e => e.hover(s => s.opacity(1)))
+    .child(
+      chevronAt(chevronEl(t.foreground))
+        .top(pad)
+        .right(EDGE - fill.right),
     )
-  const counts = countsEls(b, p, fading)
-  const aside = [
-    ...(b.note === null ? [] : [div().flex_none().text_color(t.muted).child(b.note)]),
-    ...(counts.length === 0 ? [] : [partEl('mark', h_flex().flex_none().gap(CONTROL_GAP).children(counts))]),
-  ]
-  const textRoom = p.rowTextRoom - b.depth * p.step
-  const isAsideUnder = textRoom < NAME_ASIDE_W + MIN_TEXT_COLUMN_PT
   const name = partEl(
     'name',
     div()
@@ -174,48 +84,97 @@ export function cardEl(b: CardBlock, p: Paint, isInert: boolean): Element {
       .flex_shrink_1()
       .whitespace_normal()
       .font_semibold()
-      .text_size(HEAD_TEXT)
-      .line_height(HEAD_LINE)
+      .text_size(isCoordinator ? HEAD_TEXT : SESSION_NAME_TEXT)
       .child(b.name),
   )
-  const asideEl = (els: Element[]) => h_flex().h(NAME_H).flex_none().items_center().gap(INSET).children(els)
-  const page = pageButtonEl(b, p, isInert)
-  const quietLine = (text: string) =>
-    div()
-      .whitespace_normal()
-      .text_color(b.isClear ? t.muted : supportingOf(t, fill))
-      .child(text)
-  const under = partEl('under', v_flex().children([b.origin, b.sentence].filter(text => text !== null).map(quietLine)))
-  const text = v_flex()
-    .flex_1()
-    .min_w(0)
+  const under = partEl(
+    'under',
+    v_flex()
+      .text_color(t.muted)
+      .children(
+        [b.origin, b.sentence].filter(text => text !== null).map(text => div().whitespace_normal().child(text)),
+      ),
+  )
+
+  return div()
+    .relative()
+    .line_height(`${LINE_HEIGHT}px`)
+    .child(press)
     .child(
-      h_flex()
-        .items_start()
-        .child(name)
-        .when(!isAsideUnder, e =>
-          e
-            .children(aside.length === 0 ? [] : [asideEl(aside).ml(INSET)])
+      nestedEl(v_flex(), `indent ${b.id}`, b.depth, p)
+        .pl(EDGE)
+        .pt(fill.top + pad)
+        .pb(pad)
+        .child(
+          h_flex()
+            .items_start()
+            .child(name)
+            .when(b.note !== null, e =>
+              e.child(
+                div()
+                  .flex_none()
+                  .ml(INSET)
+                  .text_color(t.muted)
+                  .child(b.note ?? ''),
+              ),
+            )
             .child(div().flex_1().min_w(INSET))
-            .child(page),
+            .child(chevronEl(faintOf(t))),
+        )
+        .child(
+          div()
+            .pr(CHEVRON_PX + INSET)
+            .child(under),
         ),
     )
-    .child(under)
-    .when(isAsideUnder, e => e.child(h_flex().child(asideEl(aside)).child(div().flex_1()).child(page)))
+    .child(bright)
+}
 
-  return nestedEl(div(), `indent ${b.id}`, b.depth, p)
-    .pl(FILL_INSET)
+/** The line that ends a card's rows and opens the page the rest are on. */
+export function cardMoreEl(b: CardMoreBlock & Block, p: Paint, isInert: boolean): Element {
+  const { t } = p
+  const words = (id: string, color: Color) =>
+    h_flex()
+      .id(scopedId(`${id} ${b.id}`, p))
+      .gap(SMALL_GAP)
+      .text_color(color)
+      .child(b.text)
+      .child(chevronEl(color))
+
+  return nestedEl(h_flex(), `indent ${b.id}`, b.depth, p)
+    .pl(EDGE)
+    .py(padOf(b))
     .child(
-      h_flex()
+      div()
+        .id(scopedId(`press ${b.id}`, p))
         .relative()
-        .mr(FILL_INSET - EDGE)
-        .items_start()
-        .p(CARD_PAD_PT)
-        .line_height(`${LINE_HEIGHT}px`)
-        .child(fading('outline', b.isClear, layerEl().border_1().border_color(t.border)))
-        .child(fading('fill', !b.isClear, layerEl().bg(fill)))
-        .child(press)
-        .child(tileEl(b, t, fading))
-        .child(text),
+        .flex_none()
+        .px(TEXT_PILL_PAD_X)
+        .mx(-TEXT_PILL_PAD_X)
+        .rounded(FILL_RADIUS)
+        .when(!isInert, e =>
+          e
+            .accessibility_label(b.text)
+            .active(s => s.bg(pressedFillOf(t)))
+            .on_click((e, cx) => {
+              const isSecondClick = e.click_count > 1
+              if (isSecondClick) return
+              p.select(b.header, cx)
+              p.open(b.opens, cx)
+            }),
+        )
+        .child(words('words', t.muted))
+        .child(
+          div()
+            .id(scopedId(`bright ${b.id}`, p))
+            .absolute()
+            .top(0)
+            .left(0)
+            .size_full()
+            .px(TEXT_PILL_PAD_X)
+            .opacity(0)
+            .when(!isInert, e => e.hover(s => s.opacity(1)))
+            .child(words('bright words', t.foreground)),
+        ),
     )
 }

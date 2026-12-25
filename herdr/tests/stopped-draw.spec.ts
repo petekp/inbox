@@ -174,6 +174,10 @@ for (const { name, on, idOf } of PAGES) {
 
   const onTwoRows = async () => {
     const panel = await openOn(on)
+    const session = sessionOf(panel)
+    const { overview: status } = session.ledger
+    const overview = status ? { ...status, children: [] } : status
+    await panel.publish({ ...session, ledger: { ...session.ledger, overview } })
     const { scroll } = nodeIn(panel.paint(), n => n.id === 'inbox-list', 'the list')
     if (scroll) Object.assign(scroll, { viewport: 2_000, content: 2_000 })
     panel.panel.scroll?.read()
@@ -275,9 +279,6 @@ test('w opens the sections on screen, and no other, when the draw of one more se
     const panel = await openOn('all')
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
-    panel.paint()
-    panel.press('w')
-    later(SETTLED_MS)
     panel.paint()
     later(SETTLED_MS)
     const onScreen = drawn(panel)

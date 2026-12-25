@@ -431,7 +431,6 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   expect(unsureOutcome.is).toBe('unknown')
 
-  // The All page's tree includes ancestor 'past' strokes, 'mid'/'last' branches, and 'down' trunks.
   files.set('box-2:/remote/inbox/sessions/r3.json', makeRemoteEnv('r3'))
   files.set('box-2:/remote/inbox/sessions/r4.json', makeRemoteEnv('r4'))
   const controller = new ScopeController(placeOn)
@@ -483,11 +482,8 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   const rootNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r1')
   const midChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r2')
   const grandChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r3')
-  expect(rootNode?.kind === 'card' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
-  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([
-    { depth: 0, is: 'mid' },
-    { depth: 1, is: 'down' },
-  ])
+  expect(rootNode?.kind === 'card' ? rootNode.tree : []).toEqual([])
+  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([{ depth: 0, is: 'mid' }])
   // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0 and 'last' at depth 1.
   expect(grandChildNode?.kind === 'card' ? grandChildNode.tree : []).toEqual([
     { depth: 0, is: 'past' },

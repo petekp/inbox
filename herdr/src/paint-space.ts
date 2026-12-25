@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
-import { isOpenRow } from './blocks'
+import { isKeyStop, isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import { TEXT_PILL_PAD_X } from './paint-theme'
@@ -24,6 +24,7 @@ import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
+import { frameEls } from './paint-frame'
 
 /** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
 const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>
@@ -97,6 +98,7 @@ function contentEl(
   fade: (e: Element, id?: string) => Element,
   isSelectionTaken: boolean,
   copy: Element | null,
+  frame: Element[],
 ): Element {
   const id = b.id
   const isRow = b.kind === 'row'
@@ -106,7 +108,8 @@ function contentEl(
 
   return highlight
     .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p)))
-    .when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, e => e.relative())
+    .when(frame.length + strokes.length + highlight.layers.length > 0 || copy !== null, e => e.relative())
+    .children(frame)
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
@@ -259,7 +262,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   yield
   const feeds = feedsOf(drawn, moves)
   const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
-  const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
+  const isSelectionTaken = drawn.some(b => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   /** What draws a part. The function this gives runs in the row's own draw, and the rest here, in the page's step. */
   const drawOf = (part: ListPart): (() => Element) => {
@@ -279,9 +282,13 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
     const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
     const strokes = (key: string) => contentStrokeEls(key, b, Math.round(firstLineAt(b)), p, f, passes, fed)
+    const cardLook = b.card ? looks[drawn.findIndex(x => x.id === b.card?.id)] : undefined
+    const frame = (part: 'space' | 'content', key: string) =>
+      frameEls(b, part, key, p).map(e => (cardLook ?? look).fade(e, `frame ${part} ${key}`))
     if (part.is === 'box') {
       const key = look.m?.springId ?? b.id
-      return () => emptyBoxEl(s, heights[i] ?? part.height, p, spaceColumns(key), strokes(key))
+      const columns = () => [...frame('space', key), ...spaceColumns(key)]
+      return () => emptyBoxEl(s, heights[i] ?? part.height, p, columns(), [...frame('content', key), ...strokes(key)])
     }
     return () => {
       const own: Paint = {
@@ -308,7 +315,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
       return v_flex()
         .id(`box ${key}`)
         .flex_none()
-        .child(spaceEl(s, p, spaceColumns(key)))
+        .child(spaceEl(s, p, [...frame('space', key), ...spaceColumns(key)]))
         .child(
           contentEl(
             b,
@@ -319,6 +326,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
             fade,
             isSelectionTaken,
             reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p),
+            frame('content', key),
           ),
         )
     }

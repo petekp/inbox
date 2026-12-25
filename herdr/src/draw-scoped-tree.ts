@@ -19,7 +19,7 @@ import type { RowSession } from './row-inputs'
 /** Whether `key` is the session whose own Group list `scope` is. */
 export const isRootOf = (scope: Scope, key: SessionKey): boolean => scope.kind === 'fleet' && scope.rootKey === key
 
-export const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
+const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
   ancestors.flatMap((hasMore, depth) => (hasMore ? [{ depth, is: 'past' as const }] : []))
 
 /** What a Status tree draws its asks' rows with, as the Asks tab draws them. */

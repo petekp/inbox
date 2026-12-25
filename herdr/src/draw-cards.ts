@@ -1,16 +1,11 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
-import type { BlockedAgent, SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
-import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
-import { scopedAskId } from '../../core/view/scoped-plan'
-import type { ScopedAskRow } from '../../core/view/scoped-view'
-import type { Block, StatusLine, TreeStroke } from './blocks'
-import { button } from './blocks'
-import { cardIdOf } from './card-block'
+import { SESSION_CARD_COPY, type BlockedAgent, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
+import { scopedRowSource } from '../../core/view/scoped-groups'
+import type { Block, RowBlock, TreeStroke } from './blocks'
+import { button, GO_TO_TERMINAL } from './blocks'
 import type { CardBlock } from './card-block'
 import { addReplyTarget, type ScopedActionTarget, type ScopedReplyTarget } from './draw-scoped'
 import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
-import { pastStrokes } from './draw-scoped-tree'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
@@ -23,163 +18,146 @@ type PageRows = {
   clock: RowClock
 }
 
-const rowIdsIn = (lines: readonly SessionLine[]): string[] => lines.flatMap(l => l.asks.map(scopedAskId))
+/** Where a block hangs: its depth, its connectors, and the columns that run on past it to the blocks below. */
+type Place = { depth: number; tree: TreeStroke[]; past: TreeStroke[] }
 
-/** The rows the page shows, in the order it draws them. */
-export const pageRowIds = (page: SessionsPage): string[] =>
-  rowIdsIn(page.sessions.filter(s => s.kind === 'session' || s.isOpen))
+const headerIdOf = ({ kind, sessionKey }: SessionCard): string =>
+  `${kind === 'coordinator' ? 'card' : 'scoped-node'} ${sessionKey}`
 
-/** The page's rows in the same order, with the rows its folded cards hide. */
-export const everyPageRowId = (page: SessionsPage): string[] => rowIdsIn(page.sessions)
+/** The headers and rows of `cards`, in the order to draw them. */
+export const cardStopIds = (cards: readonly SessionCard[]): string[] =>
+  cards.flatMap(c => [headerIdOf(c), ...c.rows.map(r => r.id), ...cardStopIds(c.cards)])
 
-/** The card each row is in, whether or not the card shows it. */
-export const cardKeysOf = (page: SessionsPage): ReadonlyMap<string, SessionKey> =>
-  new Map(
-    page.sessions
-      .filter(s => s.kind === 'card')
-      .flatMap(c => c.asks.map((row): [string, SessionKey] => [scopedAskId(row), c.sessionKey])),
-  )
+/** The first row of `cards`, or null. */
+export const firstCardRowId = (cards: readonly SessionCard[]): string | null =>
+  cards.flatMap(c => [c.rows[0]?.id ?? firstCardRowId(c.cards)]).find(id => id !== null) ?? null
 
-function askBlock(row: ScopedAskRow, line: SessionLine, depth: number, tree: TreeStroke[], o: PageRows): Block {
+/** An agent that waits in its own terminal. Its row opens to why it waits and the way there. */
+function agentBlock(agent: BlockedAgent, card: SessionCard, { depth, tree }: Place, o: PageRows): RowBlock {
+  const { id, startedBy, opens } = agent
+  const isSelected = id === o.ui.selectedKey
+  const isCollapsed = o.ui.collapsedRows.has(id)
+  const isOpen = isSelected && !isCollapsed
+  const terminal = agent.terminal ?? o.lookup(opens)?.terminal
+  const buttonId = `${id} session`
+  if (isOpen && terminal)
+    o.actions.set(buttonId, {
+      id: buttonId,
+      sessionKey: opens,
+      label: GO_TO_TERMINAL,
+      preconditions: [],
+      focusTerminal: terminal,
+    })
+  const source = startedBy === null || startedBy.sessionKey === card.sessionKey ? null : startedBy.name
+
+  return {
+    kind: 'row',
+    id,
+    depth,
+    tree,
+    mark: agent.mark,
+    title: agent.title,
+    age: null,
+    ...(source === null ? {} : { source, isSourceUnder: true as const }),
+    opens,
+    feedback: null,
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...(isCollapsed ? { isCollapsed: true as const } : {}),
+    body: isOpen && agent.summary ? [{ part: 'context', text: agent.summary, tone: 'muted' }] : [],
+    buttons: isOpen && terminal ? [button(buttonId, GO_TO_TERMINAL, 'normal', { is: 'focusTerminal' })] : [],
+    field: null,
+  }
+}
+
+function rowBlock(r: CardRow, card: SessionCard, place: Place, o: PageRows): Block {
+  if (r.is === 'agent') return agentBlock(r.agent, card, place, o)
+  const { row } = r
   const entry = o.lookup(row.sessionKey)
-  const isOwn = row.sessionKey === line.sessionKey
+  const isOwn = row.sessionKey === card.sessionKey
   const source = scopedRowSource(
     { ...row, shownAgent: null },
-    { id: line.sessionKey, title: line.name, sessionKey: line.sessionKey },
+    { id: card.sessionKey, title: card.name, sessionKey: card.sessionKey },
   )
   addReplyTarget(o.replyTargets, row, entry)
 
-  return askRowBlock(row, {
-    ui: o.ui,
-    isSelected: scopedAskId(row) === o.ui.selectedKey,
-    actions: o.actions,
-    entry,
-    opens: row.sessionKey,
-    age: o.clock.ageOf(row.ask.at),
-    ...(source ? { source } : {}),
-    context: isOwn ? null : row.goal,
-    depth,
-    ...(tree.length > 0 ? { tree } : {}),
-  })
+  return {
+    ...askRowBlock(row, {
+      ui: o.ui,
+      isSelected: r.id === o.ui.selectedKey,
+      actions: o.actions,
+      entry,
+      opens: row.sessionKey,
+      age: o.clock.ageOf(row.ask.at),
+      ...(source ? { source } : {}),
+      context: isOwn ? null : row.goal,
+      depth: place.depth,
+      tree: place.tree,
+    }),
+    ...(source ? { isSourceUnder: true as const } : {}),
+  }
 }
 
-/**
- * A coordinator's header, then its rows while it is open. The rows line up with the header's tile. In a card with other
- * cards under it, they step in instead, on the connector that runs to those cards.
- */
-function cardBlocks(card: SessionCard, o: PageRows): Block[] {
-  const { depth, hasCardsUnder } = card
-  const past = pastStrokes(card.ancestorHasMore)
-  const id = cardIdOf(card.sessionKey)
+/** A session's header, then on its connectors its rows, the way to the rest of them, and the coordinators it runs. */
+function cardBlocks(card: SessionCard, { depth, tree, past }: Place, o: PageRows): Block[] {
+  const id = headerIdOf(card)
+  const items: ((place: Place) => Block[])[] = [
+    ...card.rows.map(r => (place: Place) => [rowBlock(r, card, place, o)]),
+    ...(card.moreCount > 0
+      ? [
+          (place: Place): Block[] => [
+            {
+              kind: 'cardMore',
+              id: `more ${id}`,
+              opens: card.sessionKey,
+              header: id,
+              depth: place.depth,
+              tree: place.tree,
+              text: SESSION_CARD_COPY.moreForYou(card.moreCount),
+            },
+          ],
+        ]
+      : []),
+    ...card.cards.map(c => (place: Place) => cardBlocks(c, place, o)),
+  ]
   const header: CardBlock = {
     kind: 'card',
     id,
     opens: card.sessionKey,
     depth,
-    tree: [
-      ...past,
-      ...(card.branch === null ? [] : [{ depth: depth - 1, is: card.branch }]),
-      ...(hasCardsUnder ? [{ depth, is: 'down' as const }] : []),
-    ],
+    tree,
     name: card.name,
     origin: card.origin,
     sentence: card.sentence,
     note: card.unread,
-    counts: card.counts,
-    isClear: card.isClear,
-    isOpen: card.isOpen,
-    toggle:
-      card.asks.length === 0
-        ? null
-        : button(`${id} toggle`, card.isOpen ? SESSION_CARD_COPY.fold : SESSION_CARD_COPY.unfold, 'quiet', {
-            is: 'view',
-            change: { toggleFold: id },
-          }),
-  }
-  if (!card.isOpen) return [header]
-  const beside = card.branch === 'mid' ? [...past, { depth: depth - 1, is: 'past' as const }] : past
-  const tree = hasCardsUnder ? [...beside, { depth, is: 'mid' as const }] : beside
-
-  return [header, ...card.asks.map(row => askBlock(row, card, hasCardsUnder ? depth + 1 : depth, tree, o))]
-}
-
-/** A session that is no coordinator: its name and its sentence, then what waits on it. */
-function lineBlocks(line: SessionLine, o: PageRows): Block[] {
-  const { asks } = line
-  const under = [line.origin, line.sentence].filter(text => text !== null)
-  const session: StatusLine = {
-    kind: 'status',
-    id: `scoped-node ${line.sessionKey}`,
-    depth: 0,
-    mark: line.mark,
-    name: line.name,
-    isBold: false,
-    nameLevel: 'supporting',
-    stall: line.unread ? { text: line.unread, tone: 'muted' } : null,
-    under: under.map(text => ({ text, level: 'muted' })),
-    buttons: [],
-    opens: line.sessionKey,
-    ...(asks.length > 0 ? { tree: [{ depth: 0, is: 'down' }] } : {}),
+    isSelected: id === o.ui.selectedKey,
   }
 
   return [
-    session,
-    ...asks.map((row, i) => askBlock(row, line, 1, [{ depth: 0, is: i === asks.length - 1 ? 'last' : 'mid' }], o)),
+    header,
+    ...items.flatMap((blocksAt, i) => {
+      const isLast = i === items.length - 1
+      return blocksAt({
+        depth: depth + 1,
+        tree: [...past, { depth, is: isLast ? 'last' : 'mid' }],
+        past: isLast ? past : [...past, { depth, is: 'past' }],
+      })
+    }),
   ]
 }
 
-function blockedAgentBlock(agent: BlockedAgent): StatusLine {
-  const under = [agent.startedBy, agent.summary].filter(text => text !== null)
+/** The cards. A coordinator's has a frame around all it holds, and other sessions stand in the list without one. */
+export function sessionsPageBlocks(cards: readonly SessionCard[], o: PageRows): Block[] {
+  return cards.flatMap((card): Block[] => {
+    const id = headerIdOf(card)
+    const isFramed = card.kind === 'coordinator'
+    const end: Block[] = isFramed ? [{ kind: 'cardEnd', id: `end ${id}` }] : []
 
-  return {
-    kind: 'status',
-    id: agent.id,
-    depth: 0,
-    mark: agent.mark,
-    name: agent.name,
-    isBold: false,
-    nameLevel: 'plain',
-    stall: null,
-    under: under.map(text => ({ text, level: 'muted' })),
-    buttons: [],
-    opens: agent.opens,
-  }
-}
-
-/** The stopped turns and open dialogs in `blocks`, then the helpers and coordinators that wait in their own terminal, under one title that counts both. */
-export function withBlockedAgents(blocks: readonly Block[], agents: readonly BlockedAgent[]): Block[] {
-  if (agents.length === 0) return [...blocks]
-  const title = `scoped-group-${NEEDS_YOU_NOW.id}`
-  const rows = agents.map(blockedAgentBlock)
-  if (blocks.some(b => b.id === title)) {
-    const counted = blocks.map(b =>
-      b.kind === 'heading' && b.id === title ? { ...b, count: (b.count ?? 0) + rows.length } : b,
-    )
-    return [...counted, ...rows]
-  }
-  const heading: Block = {
-    kind: 'heading',
-    id: title,
-    text: NEEDS_YOU_NOW.title,
-    count: rows.length,
-    mark: { text: '!', tone: 'needsYou', isRunning: false },
-    buttons: [],
-    isLabel: false,
-  }
-
-  return [...blocks, heading, ...rows]
-}
-
-/** The cards and the other sessions, with a section's space above them and wherever one kind follows the other. */
-export function sessionsPageBlocks(page: SessionsPage, o: PageRows, isFirst: boolean): Block[] {
-  return page.sessions.flatMap((session, i): Block[] => {
-    const above = page.sessions[i - 1]
-    const isSpacedAbove = above ? above.kind !== session.kind : !isFirst
-    const gap: Block = { kind: 'gap', id: `gap ${session.sessionKey}` }
-
-    return [
-      ...(isSpacedAbove ? [gap] : []),
-      ...(session.kind === 'card' ? cardBlocks(session, o) : lineBlocks(session, o)),
-    ]
+    return [...cardBlocks(card, { depth: 0, tree: [], past: [] }, o), ...end].map(b => ({
+      ...b,
+      card: { id, isFramed },
+    }))
   })
 }

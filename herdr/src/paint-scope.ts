@@ -185,9 +185,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     press: (b, on, isAll) => by(on, c => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
     collapse: (id, isCollapsed, on, isAll) =>
       by(on, c =>
-        drawnOn.list
-          ? drawnOn.list.toggleCollapse(id, c, drawnOn.rows)
-          : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), c),
+        list ? list.toggleCollapse(id, c) : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), c),
       ),
     select: (id, on) =>
       by(on, c => (list ? list.selectRow(id, c) : page.apply(titleClickEvents(page.ui, id, false, false), c))),

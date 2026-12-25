@@ -14,7 +14,7 @@ import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
-import type { CardBlock } from './card-block'
+import type { CardBlock, CardEndBlock, CardMoreBlock } from './card-block'
 import type { NoteBlock } from './note-block'
 import { styledWordsOf } from './styled-words'
 import type { StyledWord } from './styled-words'
@@ -166,6 +166,8 @@ export type RowBlock = {
   age: string | null
   /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
   source?: string
+  /** Its source always takes the line under its title, as in a card on All, and its age stays beside the title. */
+  isSourceUnder?: true
   /** The session a scoped row comes from, whose page its `source` opens. */
   opens?: SessionKey
   /**
@@ -233,7 +235,10 @@ export type Aged = { lead: string; at: number }
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
 
-export const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
+const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
+
+/** Whether `j` and `k` stop on the block: a row, or a session's header on All. */
+export const isKeyStop = (b: Block): b is RowBlock | CardBlock => b.kind === 'card' || isSelectableRow(b)
 
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
@@ -414,6 +419,8 @@ type BlockKind =
     }
   | NoteBlock
   | CardBlock
+  | CardMoreBlock
+  | CardEndBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.
@@ -441,5 +448,8 @@ type BlockKind =
       feedback: { text: string; tone: Tone } | null
     }
 
-/** A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text. */
-export type Block = BlockKind & { isAtText?: true }
+/**
+ * A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text.
+ * `card` is the card on All it is in, by the id of the card's first header, and whether a frame runs around that card.
+ */
+export type Block = BlockKind & { isAtText?: true; card?: { id: string; isFramed: boolean } }
