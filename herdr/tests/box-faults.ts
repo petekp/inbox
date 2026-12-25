@@ -26,14 +26,14 @@ const CARD: Lines = {
   starts: [CARD_EDGE],
   ends: [CARD_EDGE, CARD_EDGE - AGE_END_BEARING_PT, CARD_EDGE + PAGE_ARROW_W + INSET],
 }
-export const PAGE_LINES = [PAGE]
+const PAGE_LINES = [PAGE]
 export const CARD_LINES = [CARD, PAGE]
 export const HELP_LINES = [{ ...PAGE, starts: [EDGE, EDGE + HELP_INDENT + HELP_COLUMN] }]
 
 const SLACK = 0.5
 const TOP_SLACK = 2
 
-export type Fault = { rule: string; box: string; says: string }
+type Fault = { rule: string; box: string; says: string }
 
 const textIn = (n: Painted): string => (n.text ?? '') + n.kids.map(textIn).join(' ')
 const idAbove = (n: Painted): string | null => (n.parent === null ? null : (n.parent.id ?? idAbove(n.parent)))

@@ -166,7 +166,7 @@ test('a row closed again while its turned-back panel still shows faint shuts its
   const timings: [number, number, boolean][] = [
     [200, 260, true],
     [200, 300, true],
-    [250, 420, false],
+    [250, 500, false],
   ]
   for (const [backAt, shutAt, isFaint] of timings) {
     const { heights } = framesOf(

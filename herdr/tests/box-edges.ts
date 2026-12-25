@@ -1,7 +1,7 @@
 import type { Painted } from './gpui-stand-in'
 import { layout } from './layout'
 
-export type Edges = { left: number | null; right: number | null; top: number | null; bottom: number | null }
+type Edges = { left: number | null; right: number | null; top: number | null; bottom: number | null }
 export type Drawn = Edges & { node: Painted; nested: number; inner: Edges }
 
 const flowOf = (n: Painted) => n.kids.filter(k => !k.style.isAbsolute)
