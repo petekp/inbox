@@ -74,7 +74,7 @@ function withBlockedAgents(blocks: Block[], agents: Block[]): Block[] {
     id: title,
     text: NEEDS_YOU_NOW.title,
     count: agents.length,
-    mark: { text: '!', tone: 'needsYou', isRunning: false },
+    mark: null,
     buttons: [],
     isLabel: false,
   }

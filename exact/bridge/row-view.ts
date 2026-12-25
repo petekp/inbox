@@ -42,6 +42,9 @@ type Inbox = Result<'loadInbox'>
 type Row = Inbox['asks'][number]
 type Button = Row['actions'][number]
 type Group = Inbox['askGroups'][number]
+
+/** A group's title draws no mark. An installed client at `VIEW_SCHEMA` rejects a group that lacks these fields. */
+export const NO_GROUP_MARK = { mark: '', tone: '', color: '' }
 export type AllowedAction = {
   press: RowPress | PrPress
   disabled: boolean
@@ -299,8 +302,6 @@ export function projectRowGroups(
   const group = (
     id: string,
     title: string,
-    mark: string,
-    tone: ToneName,
     rows: RowView[],
     closed: (SessionView['needsYou']['closed']['questions'][number] | SessionView['findings']['closed'][number])[],
   ): Group => {
@@ -359,9 +360,7 @@ export function projectRowGroups(
     return {
       id,
       title,
-      mark,
-      tone,
-      color: toneColor(tone),
+      ...NO_GROUP_MARK,
       count: waitingCount(rows),
       empty: rows.length === 0 ? groupEmptyText(title) : '',
       rows: rows.map(row => ({
@@ -376,15 +375,11 @@ export function projectRowGroups(
     }
   }
   const groups = {
-    askGroups: NEEDS_YOU_GROUPS.map(g =>
-      group(g.list, g.title, g.mark.mark, g.mark.tone, view.needsYou[g.list], view.needsYou.closed[g.list]),
-    ),
+    askGroups: NEEDS_YOU_GROUPS.map(g => group(g.list, g.title, view.needsYou[g.list], view.needsYou.closed[g.list])),
     findingGroups: Object.entries(FINDING_GROUPS).map(([kind, info]) =>
       group(
         kind,
         info.title,
-        info.mark,
-        info.tone,
         view.findings.rows.filter(row => row.finding?.kind === kind),
         view.findings.closed.filter(row => row.kind === kind),
       ),

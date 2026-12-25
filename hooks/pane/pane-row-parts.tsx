@@ -1,14 +1,13 @@
 import type { UiPressArgument } from 'claude-code'
 import type { FoldKind } from '../../types'
 import { groupEmptyText } from '../../core/view/banners'
-import { RESULT_MARK_CELLS, toneSvg } from './desktop-svg'
+import { RESULT_MARK_CELLS } from './desktop-svg'
 import { closedTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import type { CountsUnits } from '../../core/view/status-folds'
 import { foldClient } from './pane-row-clients'
 import { heldClients } from './held-clients'
 import { LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
-import type { Tone } from './palettes'
 import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { childPos } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
@@ -77,7 +76,6 @@ export function paneRowParts(
     settledLayout,
     desktopFrame,
     treeRow,
-    ToneSvg,
     desktopHairline,
     markGlyph,
     markWidth,
@@ -91,16 +89,10 @@ export function paneRowParts(
         })
       : treeRow('last', null, <Text color={pal.muted}>{groupEmptyText(title)}</Text>, `empty-${title}`, 0, textAt)
   /**
-   * A Finds group's title leads with its kind's mark, since its rows draw none. `aside` is muted text at the title's right end. A title with no mark starts at the edge on desktop,
-   * except under a PR, whose title starts at the text column.
+   * A group's title. On desktop it starts where its rows' marks do, or under a PR at the text column. The terminal
+   * starts it over its rows' tree. `aside` is muted text at the title's right end.
    */
-  const groupTitle = (
-    title: string,
-    count: number,
-    mark?: { mark: string; tone: Tone },
-    isUnderPr = false,
-    aside?: string,
-  ) => {
+  const groupTitle = (title: string, count: number, isUnderPr = false, aside?: string) => {
     const titled = (
       <Text>
         <Text bold>{title}</Text>
@@ -116,40 +108,17 @@ export function paneRowParts(
     ) : (
       titled
     )
-    const markSvg = mark && ToneSvg ? toneSvg(mark.tone, mark.mark) : null
-    const lead = mark ? (
-      <Box width={RESULT_MARK_CELLS} flexShrink={0}>
-        {ToneSvg && markSvg ? (
-          <ToneSvg
-            source={markSvg.source}
-            alt={mark.mark}
-            width={markSvg.cells * DESKTOP_CELL_PT}
-            height={DESKTOP_LINE_PT}
-          />
-        ) : (
-          <Text color={pal.mark[mark.tone]}>{mark.mark}</Text>
-        )}
-      </Box>
-    ) : null
-    const line = lead ? (
-      <Box flexDirection="row">
-        {lead}
-        {words}
-      </Box>
-    ) : (
-      words
-    )
 
     return look === 'desktop' ? (
       desktopFrame({
         padY: 0,
         padBelow: desktopPad(LIST_MARGIN_PT),
-        mark: lead,
-        ...(lead || isUnderPr ? {} : { markCells: 0 }),
-        children: words,
+        ...(isUnderPr
+          ? { children: words }
+          : { markCells: 0, children: <Box marginLeft={-DESKTOP_MARK_CELLS}>{words}</Box> }),
       })
     ) : (
-      <Box paddingLeft={TREE_LINE_AT}>{line}</Box>
+      <Box paddingLeft={TREE_LINE_AT}>{words}</Box>
     )
   }
   const section = (children: JSX.Element | JSX.Element[], padTop: number = blankLine) =>

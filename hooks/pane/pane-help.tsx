@@ -60,7 +60,7 @@ export function paneHelp({
   /** Which inbox build this is, in the muted words of the legend. A build with no version, as in a test, draws none. */
   const versionText = mod.version ? helpVersionText(mod.version, mod.isNextBuild) : undefined
   const helpKeysSection = () =>
-    section([groupTitle(HELP_COPY.keys, 0, undefined, false, versionText), ...keyRows(keyList, 'help-key')])
+    section([groupTitle(HELP_COPY.keys, 0, false, versionText), ...keyRows(keyList, 'help-key')])
   const helpMarksSection = () =>
     section([
       groupTitle(HELP_COPY.indicators, 0),

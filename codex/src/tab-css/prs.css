@@ -84,8 +84,8 @@ section.pr-entry {
 section.other-prs {
   padding-bottom: 0;
 }
-section.other-prs .group-title.unmarked,
-section.older-prs .group-title.unmarked {
+section.other-prs .group-title,
+section.older-prs .group-title {
   padding-left: var(--text-x);
 }
 section.other-prs + section::before {

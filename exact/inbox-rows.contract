@@ -84,8 +84,6 @@ component InboxRows
             if gi > 0
               box height=1 margin="0 0 12px 40px" background-color="surface.soft"
             row gap=8 padding="0 16px 4px 16px" align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0)
-              column width=16 align-items="center"
-                MarkGlyph(mark=g.mark, color=g.color, running=false, reduced=reduced, size=13)
               row gap=6 align-items="baseline" flex=1 min-width=0
                 text g.title role="heading" aria-level=2 font-size=(compact ? 13 : 14) font-weight=600 color="ink.primary"
                 if g.count > 0

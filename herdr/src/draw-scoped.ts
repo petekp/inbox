@@ -97,7 +97,7 @@ export function askGroupHeading(
       id: `scoped-group-${group.id}`,
       text: group.title,
       count: group.rows.length > 0 ? group.rows.length : null,
-      mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
+      mark: null,
       buttons: resume
         ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]
         : [],

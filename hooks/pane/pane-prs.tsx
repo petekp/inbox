@@ -149,7 +149,7 @@ export function panePrBlocks({
       ? []
       : [
           <Box key={`group-${key}`} marginTop={blankLine}>
-            {groupTitle(title, group.length, undefined, true)}
+            {groupTitle(title, group.length, true)}
           </Box>,
           ...titleGap(),
           ...divided(

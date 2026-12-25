@@ -247,9 +247,15 @@ const isUnderLabel = (text: Drawn, drawn: Drawn[]) =>
     return isPill && isNext && left !== null && text.inner.left === left + BUTTON_LABEL_X
   })
 
+const isSectionTitle = (n: Painted) =>
+  n.style.isSemibold === true && /^drawing (scoped-)?group/.test(idAbove(n) ?? '')
+const isIconColumn = (at: number, lines: Lines[]) => lines.some(l => l.starts.some(start => !differ(at, start)))
+
 function textFaults(d: Drawn, drawn: Drawn[], lines: Lines[]): string[][] {
   const { left, right } = d.inner
   const faults: string[][] = []
+  if (left !== null && isSectionTitle(d.node) && !isIconColumn(left, lines))
+    faults.push(['title', `starts at ${left}, not with its rows' icons`])
   if (left !== null && !isStart(left, lines) && !isUnderLabel(d, drawn)) faults.push(['text', `starts at ${left}`])
   if (right !== null && right < EDGE + MARK_W && !isEnd(right, lines)) faults.push(['text', `ends at ${right}`])
 

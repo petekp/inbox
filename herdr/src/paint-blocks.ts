@@ -20,7 +20,7 @@ import {
 import { fieldEl } from './paint-field'
 import { fillPadOf } from './paint-frame'
 import { emptyEl } from './paint-empty'
-import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
 import { cardEl, cardMoreEl } from './paint-card'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
@@ -123,7 +123,7 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
   return [fadeEl(el, name, fade.opacity, fade, p)]
 }
 
-/** A group's heading. A marked one hangs its mark in the mark column, with its text where its rows' text starts. One with no mark starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */
+/** A group's heading, which starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */
 function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
   if (b.isLabel) return labelEl(b, p, isInert)
   const { t } = p
@@ -138,7 +138,6 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .pr(p.edge)
     .items_center()
     .when(b.result !== undefined, e => e.min_h(BUTTON_H))
-    .when(b.mark !== null, e => e.child(markEl(b.mark, t)))
     .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
     .child(div().flex_1())
