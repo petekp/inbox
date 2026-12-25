@@ -304,7 +304,17 @@ export class HerdrProvider {
   /** Drops what it read when the session left the list or moved meanwhile, or a newer read overtook it. */
   private async readUnder(lease: ReadLease, isCheck: boolean, clock: ReadClock, hooks: ReadHooks): Promise<void> {
     const entry = this.sessions.get(lease.key)
-    if (entry === undefined) return
+    if (entry !== undefined)
+      await this.readEntry(entry, lease, isCheck, clock, hooks).finally(() => hooks.ended?.(lease.key))
+  }
+
+  private async readEntry(
+    entry: CachedSession,
+    lease: ReadLease,
+    isCheck: boolean,
+    clock: ReadClock,
+    hooks: ReadHooks,
+  ): Promise<void> {
     const { place, stored } = entry
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)

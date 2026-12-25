@@ -266,6 +266,11 @@ const outOfSight: Record<
 }
 
 async function changeRows(panel: Panel) {
+  changeFile(panel)
+  await reread(panel)
+}
+
+function changeFile(panel: Panel) {
   const read = panel.panel.scopes.provider.entryOf(keyOf(HERE))?.held.read
   if (read?.is !== 'read') throw new Error('the session was not read')
   const { ledger } = read.session
@@ -275,7 +280,6 @@ async function changeRows(panel: Panel) {
   const file = JSON.parse(fileOf(HERE, now()))
   const changed = { ...rest, items: [...items, { ...asked, id: 'd99', at: now() }] }
   sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, session: { ...file.session, ledger: changed } }))
-  await reread(panel)
 }
 
 const rowsIn = (root: Painted) => allOf(root).flatMap(n => (n.id?.startsWith('row ') ? [n.id] : []))
@@ -304,5 +308,23 @@ for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
     expect(rowsIn(root)).not.toContain('row d12')
     expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
     expect(panel.panel.page.ui.newRows.d99?.shownAt).toBe(now())
+  })
+
+  if (where === 'Help') continue
+
+  test(`a change to the session that is first read on the way back from ${where} is drawn at rest`, async () => {
+    const panel = await openedOn(HERE)
+    panel.paint()
+    await leave(panel)
+    later(20_000)
+    changeFile(panel)
+    later(1_000)
+    await comeBack(panel)
+    await panel.settle()
+    await reread(panel)
+    const root = panel.paint()
+    expect(rowsIn(root)).toContain('row d99')
+    expect(rowsIn(root)).not.toContain('row d12')
+    expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
   })
 }

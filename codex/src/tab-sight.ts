@@ -23,6 +23,11 @@ export function noteSight() {
   markAtRest(true)
 }
 
+/** Takes over from the page this one replaces. While that one is at rest, this one stays so until its own next read. */
+export function takeSight() {
+  if (document.documentElement.classList.contains('at-rest')) noteSight()
+}
+
 /** Takes the read `seq` as drawn. The first one asked for since the page showed ends the draws at rest. */
 export function noteReadDrawn(seq: number) {
   if (returnRead === null || isPageHidden() || seq < returnRead) return

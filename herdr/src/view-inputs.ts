@@ -1,5 +1,5 @@
 import { closedAt } from '../../core/domain/ledger-close'
-import { earliestOf, type Holds } from '../../core/view/timing'
+import { earliestOf, isShownSince, isUnseenAt, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -18,13 +18,16 @@ export const placingTimes = ({ ledger, lastActions }: Session): number[] => [
 ]
 
 /**
- * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but two. Of
- * `shownSince`, a view reads only which of `times` came after it. `listInput` keeps a row closed since then in place,
- * so with no such time a view reads none of it.
+ * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
+ * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass. `listInput` keeps a row closed
+ * at one of those in place, so with none a view reads none of it.
  */
 export function viewInputsKey({ holds, notes }: ViewInputs, times: readonly number[]): string {
-  const { shownSince, listInput, ...whole } = holds
-  const placedSince = shownSince === null ? null : earliestOf(times.filter(at => at >= shownSince))
+  const { shownSince, timesAway, listInput, ...whole } = holds
+  const shown = times.filter(at => isShownSince(at, shownSince))
+  const placedSince = earliestOf(shown.filter(at => !isUnseenAt(at, timesAway)))
+  if (placedSince === null) return JSON.stringify([whole, notes])
+  const unseen = shown.filter(at => at > placedSince && isUnseenAt(at, timesAway))
 
-  return JSON.stringify([whole, notes, placedSince, placedSince === null ? null : listInput])
+  return JSON.stringify([whole, notes, placedSince, unseen, listInput])
 }

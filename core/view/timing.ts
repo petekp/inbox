@@ -86,13 +86,21 @@ export function isListInUseSince(input: ListInput | null, at: number, now: numbe
   return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at
 }
 
+/** A time the person could not see the tab the look shows. `to` is null while it lasts. */
+export type TimeAway = { from: number; to: number | null }
+
+/** Whether something at `at` happened while the person could not see the tab. */
+export function isUnseenAt(at: number, timesAway: readonly TimeAway[] | undefined): boolean {
+  return timesAway?.some(({ from, to }) => at >= from && (to === null || at < to)) ?? false
+}
+
 /**
  * What a look holds in place besides the session: the rows replies hold, the rows closed while it shows them, and the
  * person's input on the list, which keeps due rows from folding under it.
  */
 export type Holds = Pick<
   ViewInput,
-  'replies' | 'drafted' | 'discarded' | 'shownSince' | 'listInput' | 'undoShown' | 'undoOut'
+  'replies' | 'drafted' | 'discarded' | 'shownSince' | 'timesAway' | 'listInput' | 'undoShown' | 'undoOut'
 >
 
 export const NO_HOLDS: Holds = { replies: {}, discarded: {}, shownSince: null, listInput: null }
@@ -139,7 +147,7 @@ export function earliestOf(times: (number | null)[]): number | null {
  */
 export type Placing = Pick<
   ViewInput,
-  'shownSince' | 'lastTypedMessageAt' | 'listInput' | 'now' | 'settleWindowMs' | 'undoShown' | 'undoOut'
+  'shownSince' | 'timesAway' | 'lastTypedMessageAt' | 'listInput' | 'now' | 'settleWindowMs' | 'undoShown' | 'undoOut'
 > & { pressOutSince: number | null }
 
 /**
@@ -159,11 +167,12 @@ export function isSendOnItsWay(delivery: ClosedDelivery): boolean {
  * since before then, until they stop for FOLD_QUIET_MS, so nothing moves under a press. A hold keeps only a row that has
  * not folded yet: a press, input or message that begins after the row came due leaves it folded. `sentAt` is when a
  * message that did not leave at its press left, as a Done message does. A row whose Undo the look still shows, named by
- * `id` in `undoShown`, stays too. Leaving the tab, by switching tab or closing the inbox, folds it at once.
+ * `id` in `undoShown`, stays too. Leaving the tab, by switching tab or closing the inbox, folds it at once. A row that
+ * settled while the person could not see the tab is folded when they see it again.
  */
 export function isSettledInPlace(
   state: Pick<SettledState, 'at' | 'canUndo' | 'delivery'> & { sentAt?: number },
-  { shownSince, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }: Placing,
+  { shownSince, timesAway, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }: Placing,
   id?: string,
 ): boolean {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs)
@@ -175,7 +184,7 @@ export function isSettledInPlace(
     isPressOutSince(pressOutSince, dueAt) ||
     isListInUseSince(listInput, dueAt, now)
 
-  return isShownSince(state.at, shownSince) && isWaiting
+  return isShownSince(state.at, shownSince) && !isUnseenAt(state.at, timesAway) && isWaiting
 }
 
 /**

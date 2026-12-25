@@ -17,7 +17,8 @@ import {
 import { allRows, settledRowIds } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
-import { isShownSince } from './timing'
+import { isShownSince, isUnseenAt } from './timing'
+import type { TimeAway } from './timing'
 import { isListInUse, tabWaits } from './ui-controller-selection'
 import {
   type HostFacts,
@@ -56,16 +57,34 @@ function moveTo(ui: UiState, tab: ShownTab, now: number): UiStep {
   return withCommands(shownTab({ ...ui, selection }, tab, now), { kind: 'tab-shown', tab, startsOver: true })
 }
 
+/** How many times away the state holds. When a new one passes that, rows that settled before the oldest one ended fold. */
+const MOST_TIMES_AWAY = 8
+
+/** The times away of a tab that begins to show at `now`. */
+const firstTimesAway = (isSeen: boolean, now: number): TimeAway[] => (isSeen ? [] : [{ from: now, to: null }])
+
+/** `ui` once the person cannot see its tab, from `now`. */
+function outOfSight(ui: UiState, now: number): UiState {
+  const isAway = ui.timesAway.at(-1)?.to === null
+  if (isAway || ui.shownSince === null) return ui
+  const [oldest, ...newer] = ui.timesAway
+  const isFull = ui.timesAway.length >= MOST_TIMES_AWAY
+  const kept = isFull ? { shownSince: oldest?.to ?? ui.shownSince, timesAway: newer } : ui
+
+  return { ...ui, shownSince: kept.shownSince, timesAway: [...kept.timesAway, { from: now, to: null }] }
+}
+
 /** `ui` showing `tab`. The person's own switch keeps the target tab's cursor. */
 export function shownTab(ui: UiState, tab: ShownTab, now: number): UiState {
+  if (ui.isHelpShown) return shownTab(helpShown(ui, false, now), tab, now)
   const isChanged = tab !== ui.tab
   const newRows = ui.isVisible && isRowTab(tab) ? asRecord(showNewRows(newRowsOf(ui), tab, now)) : ui.newRows
 
   return {
     ...ui,
     tab,
-    isHelpShown: false,
     shownSince: isChanged && ui.shownSince !== null ? now : ui.shownSince,
+    timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
@@ -77,6 +96,7 @@ export function opened(ui: UiState, now: number, isFirst = false): UiState {
   return {
     ...ui,
     shownSince: now,
+    timesAway: firstTimesAway(ui.isVisible && !ui.isHelpShown, now),
     isOpening: true,
     opensOnAsks: true,
     isFirstOpen: isFirst,
@@ -91,6 +111,7 @@ export function closed(ui: UiState): UiState {
   return {
     ...ui,
     shownSince: null,
+    timesAway: [],
     typing: null,
     isHelpShown: false,
     isOpening: false,
@@ -102,29 +123,31 @@ export function closed(ui: UiState): UiState {
 }
 
 /**
- * `ui` as the person sees its tab again. Nothing that happened meanwhile moves: a row closed by now folds at once, and
- * the title tint of the tab's new rows starts now.
+ * `ui` as the person sees its tab again. Nothing that happened meanwhile moves: a row closed meanwhile is folded, and the
+ * title tint of the tab's new rows starts now. A row that closed before they looked away keeps its place and its Undo.
  */
 function backInSight(ui: UiState, now: number): UiState {
   const isTabShown = ui.isVisible && !ui.isHelpShown && ui.shownSince !== null
   if (!isTabShown) return ui
   const newRows = isRowTab(ui.tab) ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows
 
-  return { ...ui, shownSince: now, newRows }
+  return { ...ui, timesAway: ui.timesAway.map(time => ({ from: time.from, to: time.to ?? now })), newRows }
 }
 
 /** Help shown or closed. */
 export function helpShown(ui: UiState, isShown: boolean, now: number): UiState {
+  if (ui.isHelpShown === isShown) return ui
   const next = { ...ui, isHelpShown: isShown }
 
-  return ui.isHelpShown && !isShown ? backInSight(next, now) : next
+  return isShown ? outOfSight(next, now) : backInSight(next, now)
 }
 
 /** A page that shows again also reconsiders Asks. */
 export function visible(ui: UiState, isVisible: boolean, now: number): UiState {
+  if (ui.isVisible === isVisible) return ui
   const next = { ...ui, isVisible }
 
-  return isVisible && !ui.isVisible ? { ...backInSight(next, now), opensOnAsks: true } : next
+  return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now)
 }
 
 const TINT_MS = NEW_HOLD_MS + NEW_FADE_MS
@@ -135,7 +158,7 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   for (const r of allRows(view)) {
     if (r.state.is !== 'settled') continue
     const key = `${r.id}:${r.state.at}`
-    const isSeen = ui.isVisible && isShownSince(r.state.at, ui.shownSince)
+    const isSeen = isShownSince(r.state.at, ui.shownSince) && !isUnseenAt(r.state.at, ui.timesAway)
     const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined)
     if (at !== undefined && now - at < TINT_MS) seen[key] = at
   }

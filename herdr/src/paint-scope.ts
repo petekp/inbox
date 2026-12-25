@@ -169,7 +169,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== last.tracksOf || isShort || sight.isAtRest
+  const isNewPage = tracksOf !== last.tracksOf || isShort
+  const isFirst = isNewPage || sight.isAtRest
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -374,7 +375,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       const height = read.height > 0 ? read.height : heightBeforeRead
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, wrapsAt }
       const isAgain = near !== next.near
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain)
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain)
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {

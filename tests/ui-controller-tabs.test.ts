@@ -169,13 +169,32 @@ for (const [when, [away, back]] of Object.entries(outOfSight)) {
   test(`a row closed while ${when} is folded and untinted at once after, and one closed since stays a while`, () => {
     const s = sessionWith({ items: [question('i1'), question('i2')] })
     const isWaiting = (run: ReturnType<typeof send>, session: typeof s, id: string, now: number) =>
-      viewOf(session, run.ui, now).needsYou.questions.some(r => r.item.id === id)
+      viewOf(session, run.ui, now).needsYou.questions.some(r => r.id === id)
     const left = send(openOn(s).ui, s, away, T0 + 10)
     const one = closedByAgent(s, 'i1', T0 + 100)
     const returned = read(send(read(left.ui, one, T0 + 100).ui, one, back, T0 + 200).ui, one, T0 + 210)
     expect([isWaiting(returned, one, 'i1', T0 + 210), Object.keys(returned.ui.closedSeen)]).toEqual([false, []])
     const both = closedByAgent(one, 'i2', T0 + 300)
     expect(isWaiting(read(returned.ui, both, T0 + 310), both, 'i2', T0 + 310)).toBe(true)
+  })
+}
+
+for (const [when, [away, back]] of Object.entries(outOfSight)) {
+  test(`a row closed in sight keeps its place while ${when} for a moment, however often that happens`, () => {
+    const s = sessionWith({ items: [question('i1'), question('i2'), question('i3')] })
+    const start = openOn(s)
+    const seen = closedByAgent(s, 'i1', T0 + 10)
+    const trip = (ui: typeof start.ui, session: typeof s, at: number) =>
+      read(send(read(send(ui, session, away, at).ui, session, at + 6).ui, session, back, at + 10).ui, session, at + 11)
+    const once = trip(read(start.ui, seen, T0 + 11).ui, closedByAgent(seen, 'i2', T0 + 25), T0 + 20)
+    const both = closedByAgent(closedByAgent(seen, 'i2', T0 + 25), 'i3', T0 + 45)
+    const twice = trip(once.ui, both, T0 + 40)
+    const listed = (ui: typeof start.ui, now: number) => viewOf(both, ui, now).needsYou.questions.map(r => r.id)
+    expect(listed(twice.ui, T0 + 60)).toEqual(['i1'])
+    let { ui } = twice
+    for (let at = T0 + 100; at < T0 + 1_000; at += 50) ui = trip(ui, both, at).ui
+    expect(listed(ui, T0 + 1_000)).toEqual([])
+    expect(ui.timesAway.length).toBeLessThan(10)
   })
 }
 

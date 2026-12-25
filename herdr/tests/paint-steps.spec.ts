@@ -298,8 +298,8 @@ test('a hidden pane whose content changes works out a page every 5 seconds, and 
   const { clock, pane } = await opened()
   pane.drawnPages.length = 0
   pane.show(false)
-  pane.sight.looked(false)
   pane.ask()
+  pane.sight.looked(false)
   await clock.advance(2_000)
   pane.ask()
   await clock.advance(10_000)
@@ -315,17 +315,55 @@ test('a hidden pane whose content changes works out a page every 5 seconds, and 
   ])
 })
 
-test('a pane whose draws never come counts as hidden after two looks, and one drawn in time does not', async () => {
-  const { pane } = await opened()
-  const { sight } = pane
-  sight.drawAsked()
+test('a pane whose draws never come counts as hidden after two looks, and one drawn or used in time does not', () => {
+  const sight = new PaneSight()
+  sight.drawAsked(NOW)
+  sight.looked(true)
+  sight.drew(NOW)
+  sight.drawAsked(NOW)
+  sight.looked(true)
+  sight.used(NOW)
   sight.looked(true)
   expect(sight.isOut).toBe(false)
-  sight.drew(NOW)
-  sight.drawAsked()
-  sight.looked(true)
   sight.looked(true)
   expect(sight.isOut).toBe(true)
+})
+
+test('a pane whose tab is not in front asks for a draw, and counts as hidden only when that does not come', () => {
+  const sight = new PaneSight()
+  sight.looked(true)
+  expect(sight.looked(false)).toBe(true)
+  sight.drawAsked(NOW)
+  expect(sight.drew(NOW + 10)).toBe(false)
+  sight.looked(false)
+  expect([sight.isOut, sight.pageBegins(NOW).isAtRest]).toEqual([false, false])
+  sight.drawAsked(NOW)
+  sight.looked(false)
+  expect(sight.isOut).toBe(true)
+})
+
+test('pages rest until one shows what the read of a page just opened found, and move for a change after it', () => {
+  const sight = new PaneSight()
+  sight.readsStarted(NOW)
+  const first = sight.pageBegins(NOW)
+  first.shown()
+  sight.drawAsked(NOW)
+  sight.readsEnded()
+  const second = sight.pageBegins(NOW)
+  second.shown()
+  expect([first.isAtRest, second.isAtRest, sight.pageBegins(NOW).isAtRest]).toEqual([true, true, false])
+})
+
+test('a read that finds nothing, or never ends, keeps no later page at rest', () => {
+  const sight = new PaneSight()
+  sight.readsStarted(NOW)
+  sight.pageBegins(NOW).shown()
+  sight.readsEnded()
+  expect(sight.pageBegins(NOW).isAtRest).toBe(false)
+  sight.readsStarted(NOW)
+  sight.pageBegins(NOW).shown()
+  expect(sight.pageBegins(NOW + 1_000).isAtRest).toBe(true)
+  expect(sight.pageBegins(NOW + 4_000).isAtRest).toBe(false)
 })
 
 test('a pane closed during a wait leaves no timer and tries no more', async () => {

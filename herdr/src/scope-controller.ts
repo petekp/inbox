@@ -30,6 +30,8 @@ export class ScopeController implements ListHost {
   private readonly groups = new Map<SessionKey, ScopedList>()
   private pollStarted = false
   private readonly refreshes = new ReadGate()
+  /** What to run once the next refresh to begin ends. */
+  private readonly waiting: (() => void)[] = []
 
   constructor(
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
@@ -77,12 +79,14 @@ export class ScopeController implements ListHost {
     if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 
-  /** Herdr can refuse a task. A later tick can retry the same read. `ended` runs once a read this call started ends. */
+  /** Herdr can refuse a task. A later tick can retry the same read. `ended` runs once a read begun by then ends. */
   refresh(cx: ScopeContext, ended?: () => void): void {
+    if (ended) this.waiting.push(ended)
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
+      const waiting = this.waiting.splice(0)
       await this.readAll(runCx)
       if (this.settleReplies()) runCx.notify()
-      ended?.()
+      for (const ended of waiting) ended()
     })
   }
 

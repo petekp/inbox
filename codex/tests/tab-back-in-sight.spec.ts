@@ -51,5 +51,14 @@ test('what changed while the Codex tab was hidden shows its final form in the fi
       moves.some(m => m.key === 'i4'),
       'a row that comes in sight does not slide in',
     )
+
+    close('i2')
+    await after(3_100)
+    assert.ok(rowOf('i2'), 'the row closed in sight left at once')
+    await turn('hidden')
+    await after(500)
+    await turn('visible')
+    await after(100)
+    assert.ok(rowOf('i2'), 'the row closed in sight is gone after a moment out of sight')
   }, context)
 })

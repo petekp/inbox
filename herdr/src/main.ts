@@ -35,7 +35,7 @@ import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
 import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
-import { PaneSight, cameBack, hide, lookAtPane } from './pane-sight'
+import { PaneSight, cameBack, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
 import { SessionStore } from './session-store'
@@ -307,13 +307,11 @@ export default class Inbox extends View implements PagePane {
 
   /** Tells the session page of each read of its session. */
   readHooks(cx: LookContext): ReadHooks {
-    const shownOf = (key: SessionKey) => [this.page, this.coming?.page].find(page => page?.key === key)
+    return readHooksOf(this, cx)
+  }
 
-    return {
-      held: key => shownOf(key)?.took(cx),
-      settled: key => shownOf(key)?.settled(cx),
-      changed: () => cx.notify(),
-    }
+  entered(page: SessionPage, cx: LookContext): void {
+    readAtRest(this, page, cx)
   }
 
   /**

@@ -169,10 +169,12 @@ export class PaneSteps {
 
   /** `cx` for an event or task of the pane's own. */
   contextOf(cx: Context): PaneContext {
-    return paneContext(cx, () => {
-      this.askAnew()
-      this.work.sight.drawAsked()
-    })
+    return paneContext(cx, () => this.askFromPane())
+  }
+
+  private askFromPane(): void {
+    this.askAnew()
+    this.work.sight.drawAsked(Date.now())
   }
 
   /** `cx` for what the person did in the pane outside its rows. */
@@ -180,7 +182,7 @@ export class PaneSteps {
     return paneContext(
       cx,
       () => this.askForInput(),
-      () => this.askAnew(),
+      () => this.askFromPane(),
     )
   }
 
@@ -303,6 +305,7 @@ export class PaneSteps {
   }
 
   private askForInput(): void {
+    this.work.sight.used(Date.now())
     this.askAnew()
     this.tries.heard()
   }
