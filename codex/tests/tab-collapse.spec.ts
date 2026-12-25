@@ -108,7 +108,7 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     await until(() => held.some(h => h.name === 'inbox_view'))
     pressTitle('Tag the release')
     assert.ok(openRow() === null, 'a row is open')
-    assert.equal(held.filter(h => h.name === 'inbox_press').length, 2)
+    assert.equal(held.filter(h => h.name === 'inbox_press').length, 1)
     isHolding = false
     for (const h of held.splice(0)) {
       let isTaken = false
@@ -116,6 +116,8 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
       await until(() => isTaken)
       assert.ok(openRow() === null, `a row opened after a held ${h.name} answer`)
     }
+    await until(() => pressesTaken === 4)
+    assert.ok(openRow() === null, 'a row opened after the second save')
     const asked = viewsAsked
     await until(() => latestViewTaken > asked)
     assert.ok(openRow() === null, 'a row opened after the next poll')
@@ -195,8 +197,10 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     const beforeCopy = tab.heldPresses()
     copy.click()
     await tab.until(() => tab.heldPresses() === beforeCopy + 1)
-    tab.releasePresses()
-    await tab.until(() => tab.document.querySelector('.copy-box') !== null)
+    await tab.until(() => {
+      tab.releasePresses()
+      return tab.document.querySelector('.copy-box') !== null
+    })
     click('.row.selected .copy-box .muted')
     assert.ok(isOpen(), 'a click on the label of the box with the text to copy leaves the row open')
     const reply = [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Reply')
@@ -213,6 +217,40 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     await tab.until(() => tab.heldPresses() === sent + 1)
     assert.match(find('.row.settled').textContent, /Ship it today\?·Sending: Ship/)
     tab.releasePresses()
+  } finally {
+    await tab.close()
+  }
+})
+
+test('a row folded and opened again stays open with its box when the server takes the newest press first', async () => {
+  const [first] = task().ledger.items
+  assert.ok(first !== undefined, 'the fixture has a task')
+  const item = { ...first, helps: [{ kind: 'terminal' as const, command: 'npm login', name: 'npm login' }] }
+  const tab = await builtTab([item], {}, { isPressHeld: true })
+  const line = () => {
+    const found = tab.document.querySelector('.row button.line') as { click(): void } | null
+    assert.ok(found !== null, 'the row is drawn')
+    return found
+  }
+  const isOpen = () => tab.document.querySelector('.row.selected') !== null
+  try {
+    await tab.until(isOpen)
+    line().click()
+    line().click()
+    const copy = [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Copy npm login')
+    assert.ok(copy !== undefined, 'the copy button is drawn')
+    copy.click()
+    await tab.until(() => tab.heldPresses() > 0)
+    let answered = 0
+    while (tab.heldPresses() > 0) {
+      tab.releaseNewestPress()
+      answered++
+      await tab.until(() => tab.answeredPresses() === answered)
+    }
+    const views = tab.answeredViews()
+    await tab.until(() => tab.answeredViews() > views + 1)
+    assert.ok(isOpen(), 'the row folded by itself')
+    assert.ok(tab.document.querySelector('.copy-box') !== null, 'the box with the text to copy is gone')
   } finally {
     await tab.close()
   }
