@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T22:02:11.845Z. 943013 characters follow.
+// Built at 2026-12-25T22:20:52.499Z. 945489 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -9959,6 +9959,7 @@ var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
 var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
 var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_PAD_X_PT = 2 * SPACE_UNIT;
 var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
@@ -9993,6 +9994,7 @@ function actionsOutdent(step, s) {
 }
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var LINE_LEADING_PT = 5;
 var CARD_BORDER_PT = 1;
 var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
 var CARD_PAD_X_PT = 3 * SPACE_UNIT;
@@ -11526,7 +11528,7 @@ var paneFit = (reported, zoom, isGoalMet, edge = EDGE) => {
     edge,
     step: nesting.step,
     statusInset: nesting.inset,
-    tabRowRoom: Math.max(0, width - 2 * EDGE)
+    tabRowRoom: Math.max(0, width - 2 * FILL_INSET)
   };
 };
 var onSize = (view, key, read) => (size, cx) => {
@@ -12740,6 +12742,7 @@ function fillOf(b, p) {
     radius: b.card?.isFramed ? 0 : CARD_RADIUS_PT - CARD_BORDER_PT
   };
 }
+var fillPadOf = (b, p) => p.edge - fillOf(b, p).left;
 function frameEls(b, part, key, p) {
   if (!b.card?.isFramed || part === "space" && isCardStart(b))
     return [];
@@ -12770,6 +12773,22 @@ var CHECKBOX_PX = 11;
 var CHECK_PATH = PathBuilder.stroke(1.5).move_to("27%", "53%").line_to("43%", "69%").line_to("74%", "31%").build();
 var checkboxEl = (color, isChecked = true) => div2().relative().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3).when(isChecked, (e) => e.child(window.paint_path(CHECK_PATH, color).absolute().top(0).left(0).size(`${CHECKBOX_PX - 2}px`)));
 
+// src/button-widths.ts
+var buttonWidthKey = (b) => `width ${b.id} ${b.label}`;
+function besidePillCount(buttons, lastPill, p, room) {
+  const widths = buttons.flatMap((b) => p.heights.widthOf(buttonWidthKey(b)) ?? []);
+  if (widths.length < buttons.length)
+    return null;
+  let lineWidth = 0;
+  for (const [n, width] of widths.entries()) {
+    const isOnLine = lineWidth === 0 || lineWidth + CONTROL_GAP + width <= room;
+    if (!isOnLine && n > lastPill)
+      return n - lastPill - 1;
+    lineWidth = isOnLine && lineWidth > 0 ? lineWidth + CONTROL_GAP + width : width;
+  }
+  return buttons.length - 1 - lastPill;
+}
+
 // src/paint-guard.ts
 import { div as div3 } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -12779,22 +12798,23 @@ var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
 });
 var guardEl = (el, p, isInert) => isInert ? el : ownPressEl(el, p);
 var guardBox = (box, el, reach, p, isInert) => guardEl(box, p, isInert).pl(reach.left).ml(-reach.left).pr(reach.right).mr(-reach.right).py(reach.y).my(-reach.y).child(el);
-var sideReach = (first, last = first) => ({
+var sideReach = (first) => ({
   left: CONTROL_REACH_PT + (first.emphasis === "quiet" ? TEXT_PILL_PAD_X_PT : 0),
-  right: last.emphasis === "quiet" ? Math.max(0, CONTROL_REACH_PT - TEXT_PILL_PAD_X_PT) : CONTROL_REACH_PT
+  right: CONTROL_REACH_PT
 });
-var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT) => {
+var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT, moreLeft = 0) => {
   const box = isWrapping ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none();
-  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert);
+  const { left, right } = sideReach(b);
+  return guardBox(box, el, { left: left + moreLeft, right, y: reachY }, p, isInert);
 };
 var answerGuardEl = (el, b, p, isInert, isWrapping) => buttonGuardEl(el, b, p, isInert, isWrapping, ANSWER_REACH_PT);
-var edgeGuardEls = (buttons, p, isInert, at = { left: 0, top: 0 }) => {
+var edgeGuardEls = (buttons, p, isInert) => {
   const [first] = buttons;
   if (first === undefined)
     return [];
-  const { left, right } = sideReach(first, buttons.at(-1));
-  const strip = () => guardEl(div3().absolute().left(at.left - left).right(-right).h(CONTROL_REACH_PT), p, isInert);
-  return [strip().top(at.top - CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
+  const { left, right } = sideReach(first);
+  const strip = () => guardEl(div3().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
+  return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
 };
 var fieldGuardEl = (el, p, isInert) => {
   const reach = CONTROL_REACH_PT;
@@ -12898,6 +12918,13 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
       p.press(b, cx, e.modifiers.alt);
   });
 }
+var lineEndButtonEls = (buttons, p, isInert, fillPad) => buttons.map((b, i) => {
+  const el = buttonEl(b, p, isInert);
+  const isLastQuiet = b.emphasis === "quiet" && i === buttons.length - 1;
+  const before = buttons[i - 1];
+  const isBesidePill = before !== undefined && before.emphasis !== "quiet";
+  return isLastQuiet ? el.px(fillPad).ml(isBesidePill ? 0 : -fillPad).mr(-fillPad) : el;
+});
 var markedKey = (b) => `marked ${b.id} ${b.label}`;
 var markedLabelEls = (buttons, p) => buttons.flatMap((b) => b.unmarkedLabel === undefined ? [] : [
   h_flex2().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().px(BUTTON_PAD_X).border_1().child(b.label).on_size_change(p.sizeReport(markedKey(b), true))
@@ -12915,18 +12942,33 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0;
   const followUps = buttons.filter((b) => b.isFollowUp);
   const others = buttons.filter((b) => !b.isFollowUp);
+  const lastPill = others.findLastIndex((b) => b.emphasis !== "quiet");
+  const upToLastPill = others.slice(0, lastPill + 1);
   const recommended = others.filter((b) => b.unmarkedLabel !== undefined);
   const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent));
+  const quietCount = others.length - upToLastPill.length;
+  const isGroupOneButton = quietCount + followUps.length === 1;
+  const canSplitGroup = lastPill >= 0 && quietCount > 0 && !isGroupOneButton;
+  const isAnyTimed = others.some((b) => b.runsOutAt !== undefined);
+  const areWidthsRead = canSplitGroup && !isAnyTimed && room !== undefined;
+  const fitCount = areWidthsRead ? besidePillCount(others, lastPill, p, room) : null;
+  const besidePill = canSplitGroup ? fitCount ?? quietCount : 0;
+  const isPlaceUnknown = areWidthsRead && fitCount === null && outdent > 0;
+  const firstLines = others.slice(0, upToLastPill.length + besidePill);
+  const quietAtEnd = others.slice(firstLines.length);
+  const firstInGroup = quietAtEnd[0] ?? followUps[0];
+  const outdentOf = (b) => b === firstInGroup ? outdent : 0;
   const otherEl = (b) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room);
-    const canWrap = b.runsOutAt === undefined;
-    if (endGap === undefined)
-      return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap));
-    const roomUnder = b.emphasis === "quiet" ? 0 : CONTROL_GAP;
-    return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap, 0).pb(roomUnder));
+    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, (e) => e.on_size_change(p.sizeReport(buttonWidthKey(b), true)));
+    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined, undefined, outdentOf(b));
   };
-  const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0));
-  return h_flex2().flex_wrap().when(endGap === undefined, (e) => e.items_center().gap(CONTROL_GAP)).when(endGap !== undefined, (e) => e.items_start().gap_x(CONTROL_GAP).mb((endGap ?? 0) - CONTROL_GAP).relative().children(edgeGuardEls(others, p, others.every(inertOf), { left: indent - outdent, top: above }))).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map(otherEl)).when(followUps.length > 0, (e) => e.child(h_flex2().relative().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)))));
+  const firstLinesEl = (b) => {
+    const isUnseen = isPlaceUnknown && !upToLastPill.includes(b);
+    return shown(b, otherEl(b).pb(CONTROL_GAP).mb(0)).when(isUnseen, (e) => e.opacity(0));
+  };
+  const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0, outdentOf(b)));
+  const followUpsEl = h_flex2().relative().flex_wrap().items_center().gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)));
+  return h_flex2().flex_wrap().items_start().gap_x(CONTROL_GAP).pt(above).pl(indent - outdent).mb((endGap ?? 0) - CONTROL_GAP).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(firstLines.map(firstLinesEl)).when(quietAtEnd.length + followUps.length > 0, (e) => e.child(h_flex2().flex_wrap().items_start().min_w(0).ml(outdent).gap(CONTROL_GAP).pb(endGap === undefined ? CONTROL_GAP : 0).children(quietAtEnd.map((b) => shown(b, otherEl(b)))).when(followUps.length > 0, (x) => x.child(followUpsEl))));
 };
 var isCheckbox = (m) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark;
 function markGlyphEl(m, t, tint = null) {
@@ -12992,16 +13034,16 @@ function tabsEl(tabs, p) {
   const wordsWidth = p.heights.widthOf(TAB_WORDS);
   const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
   const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
-  return h_flex4().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
+  return h_flex4().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex4().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
+    return h_flex4().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
   })).child(tabWordsEl(tabs, p));
 }
 var tabToneOf = (tab) => tab === "overview" ? null : tab;
 var TAB_WORDS = "tab words";
 function tabWordsEl(tabs, p) {
-  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div7().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
+  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(FILL_PAD_X_PT).child(tab.label).when(tab.badge !== null, (e) => e.child(div7().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
 }
 var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
 var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
@@ -13013,7 +13055,7 @@ function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = fal
   const lead = div7().font_semibold().text_color(tone).child(b.lead);
   const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex4().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div7().child(withWholeCommand(b.body ?? ""))));
   const row = (areButtonsUnder ? v_flex3().items_start() : h_flex4().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex4().flex_none().gap(CONTROL_GAP).children(buttons)));
-  return v_flex3().mx(isOnCards(p) ? FILL_INSET : EDGE).px(isOnCards(p) ? CARD_PAD_X_PT - CARD_BORDER_PT : INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
+  return v_flex3().mx(FILL_INSET).px((isOnCards(p) ? CARD_PAD_X_PT : FILL_PAD_X_PT) - CARD_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
 var sessionNoteEl = (text, p) => div7().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text);
 var FILL = PathBuilder2.fill().add_polygon([
@@ -14399,8 +14441,12 @@ var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== n
 function isPanelFaintShort(t, height, now) {
   if (isPanelFaint(t, now))
     return true;
-  const isShort = t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
-  return t.track.state === "opening" && t.panelSteps !== null && isShort && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
+  return t.track.state === "opening" && t.panelSteps !== null && isSpaceShort(t, height, now) && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
+}
+var isSpaceShort = (t, height, now) => t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
+function closeFadeMs(t, height, now) {
+  const isEasingIn = t.track.state === "opening" && t.panelSteps?.findLast((s) => s.at <= now)?.isEasedIn === true;
+  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS;
 }
 var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
 var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
@@ -14470,7 +14516,7 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null, i
   const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
   if (isClosingWhileFadingIn && last) {
     const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false };
+    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false };
   }
   const isPressed = last?.isPanelPressed ?? false;
   const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
@@ -18475,7 +18521,9 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
   const panelHolds = new Map(stepping.flatMap((b) => {
     const old = was.rows.get(b.id);
     const isClosing = b.kind === "row" && !moved.has(b.id) && targetOf(b) === "closed";
-    return old && isClosing && isPanelShown(old, b.id) ? [[b.id, now + panelFadeWaitMs(old) + LEAVE_FADE_MS]] : [];
+    if (!old || !isClosing || !isPanelShown(old, b.id))
+      return [];
+    return [[b.id, now + panelFadeWaitMs(old) + closeFadeMs(old, heightOf(panelId(b.id)) ?? 0, now)]];
   }));
   const swaps = new Map;
   for (const [i, b] of stepping.entries()) {
@@ -18635,16 +18683,16 @@ var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
 function backEl(back, onBack, p) {
   const { t } = p;
-  return h_flex5().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
+  return h_flex5().id("back").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).ml(-FILL_PAD_X_PT).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
 }
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div15().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div15().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
-  return h_flex5().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div15().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
+  return h_flex5().id("other-terminal").mx(FILL_INSET).mt(CONTROL_GAP).px(FILL_PAD_X_PT).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div15().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(FILL_PAD_X_PT).mx(-FILL_PAD_X_PT).py(CONTROL_GAP).my(-CONTROL_GAP).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
 }
 
 // src/paint-screen.ts
@@ -18887,7 +18935,7 @@ var sessionLinkEl = (el, key, p, isInert) => el.rounded(FILL_RADIUS).when(p.left
 // src/paint-status-line.ts
 var statusPartEl = (text) => div23().min_w(0).max_w_full().whitespace_normal().child(text);
 var lastWordEl = (word, after) => h_flex10().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
-var fillReachEl = (el) => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X);
+var fillReachEl = (el, pad) => el.px(pad).mx(-pad);
 var nameColorOf = (level, t) => level === "faint" ? faintOf(t) : level === "supporting" ? supportingOf(t) : t.muted;
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf3(prefix, id, mark, p) {
@@ -18906,14 +18954,13 @@ function partsOf3(prefix, id, mark, p) {
 function labelEl2(b, p, isInert) {
   const { t } = p;
   const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
-  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
+  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, fillPadOf(b, p)));
   if (b.opens !== undefined)
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`;
   const isNameCut = p.isNarrow && b.isNameCut === true;
-  const isEndQuiet = isOnCards(p) && b.buttons.at(-1)?.emphasis === "quiet";
   const name = isNameCut ? div23().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
-  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons.when(isEndQuiet, (e) => e.mr(-2 * TEXT_PILL_PAD_X))));
+  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
@@ -18963,8 +19010,8 @@ function statusEl(s, p, isInert) {
     partEl("under", v_flex11().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted)))),
     partEl("was", v_flex11().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
   ];
-  const headEls = s.opens === undefined ? [fillReachEl(nameEl), ...textEls] : [
-    sessionLinkEl(fillReachEl(v_flex11().id(scopedId(`open ${s.id}`, p))).child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }))).children(textEls), s.opens, p, isInert)
+  const headEls = s.opens === undefined ? [fillReachEl(nameEl, fillPadOf(s, p)), ...textEls] : [
+    sessionLinkEl(fillReachEl(v_flex11().id(scopedId(`open ${s.id}`, p)), fillPadOf(s, p)).child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP))).children(textEls), s.opens, p, isInert).rounded(fillOf(s, p).radius)
   ];
   return nestedEl(v_flex11(), `indent ${s.id}`, s.depth, p).pl(p.edge).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div23().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
 }
@@ -19527,7 +19574,7 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
   const controlsX = from.isAtEdge ? 0 : MARK_W;
   const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS;
-  const endGap = isOnCards(p) && under.length === 0 ? CONTROLS_END_GAP : undefined;
+  const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
   const actionsEndGap = from.field ? undefined : endGap;
   const controls = [
     ...actions.length > 0 ? [
@@ -19541,7 +19588,7 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
     ...body.els,
     ...warning ? [warning] : [],
     ...under.length && controls.length ? [
-      div32().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex14().children(controls)))
+      div32().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex14().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
     ] : controls,
     ...under
   ];
@@ -19550,7 +19597,6 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const key = panelId(r.id);
   return [panelFadeEl(r, m, p, v_flex14().id(key).on_size_change(p.sizeReport(key)).children(parts))];
 }
-var CONTROLS_END_GAP = CARD_PAD_X_PT - CARD_BORDER_PT - ROW_PAD_PT;
 var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
 var rowStep = (r, p) => r.tree ? p.step : MARK_W;
 function underEls(r, from, m, p, above) {
@@ -19589,7 +19635,7 @@ function prEl(b, p, isInert) {
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex15().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex19().gap(CONTROL_GAP).items_center().child(div33().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex19().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex15().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex19().gap(CONTROL_GAP).items_center().child(div33().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex19().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
@@ -19603,7 +19649,7 @@ function headingEl(b, p, isInert) {
   if (b.isLabel)
     return labelEl2(b, p, isInert);
   const { t } = p;
-  const buttons = h_flex19().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
+  const buttons = h_flex19().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)));
   return h_flex19().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div33().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div33().flex_1()).when(b.aside !== undefined, (e) => e.child(div33().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div33().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div33().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, chevron, t) => {
@@ -19636,7 +19682,7 @@ function foldEl(b, p, isInert) {
   const fold = b.kind === "fold" ? b : null;
   const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: "muted" });
   const text = fold === null ? div33().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
-  const line = h_flex19().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  const line = h_flex19().id(`fold press ${b.id}`).min_w(0).items_start().px(fillPadOf(b, p)).mx(-fillPadOf(b, p)).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
   return nestedEl(h_flex19(), `fold ${b.id}`, b.depth, p).pl(p.edge + (fold?.isAtEdge === true ? 0 : MARK_W)).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
