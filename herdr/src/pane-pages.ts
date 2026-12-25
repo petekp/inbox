@@ -53,6 +53,8 @@ export class PanePages {
   sessions: Sessions
   private path: Page[] = [{ is: 'none' }]
   private leftPage: SessionPage
+  /** The header on All whose press opened the page on top, until a finished draw shows that page. */
+  private pressedHeader: string | null = null
   /** How the page on top came into view, until the look has brought it there. */
   private entering: Move | null = null
   /** The list of sessions the page shows, All's or a Group tab's, with what it lists. Null on a session's own tabs. */
@@ -149,13 +151,16 @@ export class PanePages {
     this.settle('follow', cx)
   }
 
-  open(key: SessionKey, cx: LookContext): void {
+  /** Opens the page of session `key`. `header` is the header on All that was pressed, which has the cursor on the way back. */
+  open(key: SessionKey, cx: LookContext, header: string | null = null): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
+    this.pressedHeader = header
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
   }
 
   back(cx: LookContext): void {
+    this.pressedHeader = null
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
   }
@@ -238,7 +243,9 @@ export class PanePages {
     if (isListLeft && from.list !== null) {
       from.list.leave()
       from.list.isOpening = true
+      if (this.pressedHeader !== null) from.list.selectedKey = this.pressedHeader
     }
+    this.pressedHeader = null
     if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
     if (from.page === this.page) return
     from.page.leave(Date.now())

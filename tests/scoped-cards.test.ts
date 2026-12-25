@@ -228,6 +228,19 @@ describe('scoped-cards', () => {
     expect(cardIn(over, 'Harbor').moreCount).toBe(1)
   })
 
+  test('gives a row that left and came back, as when a press on it failed, the place it had', () => {
+    const withAsks = (...asks: SummaryAsk[]) => [session('Harbor', null, { asks }), session('Tides', 'Harbor')]
+    const [a, b, c, d] = asksOf('a', 'b', 'c', 'd')
+    if (!a || !b || !c || !d) throw new Error('an ask is missing')
+    const full = pageOf(withAsks(a, b, c, d))
+    const [first, ...others] = rowsIn(full, 'Harbor')
+    const left = pageOf(withAsks(...[a, b, c, d].filter(({ id }) => id !== first)), full.order)
+    const back = pageOf(withAsks(a, b, c, d), left.order)
+
+    expect(rowsIn(left, 'Harbor').slice(0, 2)).toEqual(others)
+    expect(rowsIn(back, 'Harbor')).toEqual(rowsIn(full, 'Harbor'))
+  })
+
   test('lists a stopped turn and an open dialog before the questions of a card', () => {
     const page = pageOf([
       session('Harbor', null, { asks: [ask('own', 90)] }),

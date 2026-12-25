@@ -189,9 +189,22 @@ const compareRows = (own: SessionKey) => {
 export const shownIn = (cards: readonly SessionCard[]): string[] =>
   cards.flatMap(c => [c.sessionKey, ...c.rows.map(r => r.id), ...shownIn(c.cards)])
 
+/** `shown`, with each item of `order` that no longer shows still after the one it followed. */
+function withPlacesHeld(order: ShownOrder, shown: ShownOrder): ShownOrder {
+  const isShown = new Set(shown)
+  const held = [...shown]
+  order.forEach((id, n) => {
+    const before = order[n - 1]
+    if (!isShown.has(id)) held.splice(before === undefined ? 0 : held.indexOf(before) + 1, 0, id)
+  })
+
+  return held
+}
+
 /**
  * All, as a card for each session. `order` is what the last draw showed, empty at first. Once every session was read,
- * what shows holds its order until the person comes to All again: a new row goes last, or counts in `moreCount`.
+ * what shows holds its order until the person comes to All again: a new row goes last, or counts in `moreCount`,
+ * and one that left and came back, as when a press on it failed, takes its place again.
  * `replyingTo` is the row with an open reply, which always shows. `isOpening` says the person comes to All with this
  * draw, which sorts it afresh.
  */
@@ -201,7 +214,8 @@ export function sessionsPage(
   replyingTo: string | null = null,
   isOpening = false,
 ): SessionsPage {
-  const places = new Map((isOpening ? [] : order).map((id, place) => [id, place]))
+  const kept = isOpening ? [] : order
+  const places = new Map(kept.map((id, place) => [id, place]))
   const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
   const inShownOrder = <T>(items: readonly T[], idOf: (item: T) => string): T[] => {
     const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
@@ -245,5 +259,5 @@ export function sessionsPage(
   const cards = cardsOf([...shown, ...active])
   const isKept = view.unreadSessions === 0 || order.length > 0
 
-  return { cards, quiet, order: isKept ? shownIn(cards) : order }
+  return { cards, quiet, order: isKept ? withPlacesHeld(kept, shownIn(cards)) : order }
 }

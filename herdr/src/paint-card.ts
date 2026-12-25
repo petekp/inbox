@@ -62,8 +62,7 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
         .on_click((e, cx) => {
           const isSecondClick = e.click_count > 1
           if (isSecondClick) return
-          p.select(b.id, cx)
-          p.open(b.opens, cx)
+          p.open(b.opens, cx, b.id)
         }),
     )
   const isCoordinator = b.card?.isFramed === true
@@ -159,8 +158,7 @@ export function cardMoreEl(b: CardMoreBlock & Block, p: Paint, isInert: boolean)
             .on_click((e, cx) => {
               const isSecondClick = e.click_count > 1
               if (isSecondClick) return
-              p.select(b.header, cx)
-              p.open(b.opens, cx)
+              p.open(b.opens, cx, b.header)
             }),
         )
         .child(words('words', t.muted))

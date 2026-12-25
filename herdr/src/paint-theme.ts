@@ -323,7 +323,7 @@ export type Paint = {
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: LookTab, cx: Context) => void
   /** Opens the page of session `key`. */
-  open: (key: SessionKey, cx: Context) => void
+  open: (key: SessionKey, cx: Context, header?: string) => void
   /** The session the person came back from, whose line is lit until their next move. */
   leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>

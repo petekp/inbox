@@ -294,6 +294,7 @@ for (const label of ['Explain', 'Reply'])
 
 test('a press on the All page that Herdr stopped just after it went out never reads "Not sent" once applied', async () => {
   const panel = await openOn('all')
+  panel.press('j')
   const queue = queueOf(panel)
   wrapSend(queue, send => {
     const sent = send()

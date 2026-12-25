@@ -190,7 +190,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     select: (id, on) =>
       by(on, c => (list ? list.selectRow(id, c) : page.apply(titleClickEvents(page.ui, id, false, false), c))),
     pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
-    open: (key, on) => by(on, c => host.movePage(place, to => to.open(key, c), c)),
+    open: (key, on, header) => by(on, c => host.movePage(place, to => to.open(key, c, header), c)),
   })
   const paint: Paint = {
     t,
