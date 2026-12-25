@@ -31,7 +31,6 @@ component InboxRows
     session: string
     onLocal: action
     optionsShown: string[]
-    folds: string[]
     emptyTitle: string
     emptyHint: string
     findings: bool
@@ -43,8 +42,6 @@ component InboxRows
     disconnected: bool
     pending: bool
     onToggle: action
-    onFold: action
-    onEarlier: action
     onChoose: action
   state selectedPara = ""
   state selectedIn = ""
@@ -135,40 +132,3 @@ component InboxRows
                   text (r.localText != "" ? r.localText : r.row.id == submittedRow and isSendingRow ? "Sending…" : r.row.feedback) padding-left=24 padding-top=2 color=(r.localFailed or r.row.feedbackTone == "error" ? "tone.error" : r.row.feedbackTone == "done" ? "tone.done" : "ink.muted") testId=`feedback-${r.row.id}`
             if g.empty != ""
               text g.empty -exact-layout-transition=rowLayout(reduced) padding="6px 16px 6px 40px" color="ink.muted"
-            if g.closedLabel != ""
-              button -exact-layout-transition=rowLayout(reduced) press=onFold(g.id) appearance="none" background-color="transparent" border-width=0 padding=`2px ${textPillInset(1)}px` margin=`4px 16px 0 ${40 - textPillInset(1)}px` border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes(g.id) testId=`closed-fold-${g.id}`
-                :hover
-                  background-color="transparent"
-                :active
-                  background-color="surface.pressed"
-                row gap=4 align-items="center"
-                  text g.closedLabel color="ink.muted"
-                  ActionIcon(name=(folds.includes(g.id) ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
-            if folds.includes(g.id)
-              box height=4
-              for r in g.closed key=r.id
-                row gap=8 padding="6px 16px 6px 40px" align-items="start" -exact-layout-transition=rowLayout(reduced) -exact-exit-animation=rowExit(reduced) testId=`closed-${r.id}`
-                  column width=16 padding-top=6 align-items="center"
-                    MarkGlyph(mark=r.mark, color=r.color, running=r.running, reduced=reduced, size=8)
-                  column flex=1 min-width=0 gap=0
-                    column color="ink.primary"
-                      ClampedInlineText(parts=r.title, maxLines=1, bold=false)
-                    text (r.id == submittedRow and isSendingRow ? "Sending…" : r.outcome) color=(r.failed ? "tone.error" : "ink.age") line-clamp=1 text-overflow="ellipsis"
-                    if r.actions.length > 0
-                      row gap=8 padding-top=2
-                        for a in r.actions key=a.key
-                          button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or disconnected or pending or (r.id == submittedRow and isSendingRow)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or disconnected or pending ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
-                            :hover
-                              background-color="transparent"
-                            :active
-                              background-color="surface.pressed"
-                            text a.label color="ink.muted"
-                  if r.age != ""
-                    text r.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
-              if g.earlierLabel != ""
-                button press=onEarlier(g.id) appearance="none" border-width=0 background-color="transparent" padding="6px 16px 6px 64px" text-align="left" testId=`earlier-${g.id}`
-                  :hover
-                    background-color="transparent"
-                  :active
-                    background-color="surface.pressed"
-                  text g.earlierLabel color="ink.muted"

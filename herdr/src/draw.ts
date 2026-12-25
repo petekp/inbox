@@ -1,8 +1,5 @@
-import type { FoldKind } from '../../types'
 import type { RowPress } from '../../core/domain/presses'
 import type { OutsideSession, ResultMark, RowView } from '../../core/view/rows'
-import { closedLineView } from '../../core/view/closed-line'
-import type { ClosedLineView } from '../../core/view/closed-line'
 import {
   NEEDS_YOU_GROUPS,
   ROW_COPY,
@@ -38,12 +35,11 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import type { PressKind } from '../../types'
+import type { Finding, PressKind } from '../../types'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
-import { closedFoldBlocks } from './draw-closed'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { statusBlocks } from './draw-status'
@@ -60,8 +56,6 @@ const LOOK = 'herdr'
 export type LookUi = {
   tab: ShownTab
   selected: string | null
-  unfolded: FoldKind[]
-  closedAll: FoldKind[]
   optionsShown: string[]
   statusUnfolded: string[]
   typing: string | null
@@ -283,11 +277,10 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   }
 }
 
-type Group = { kind: FoldKind; title: string; mark: Mark | null; rows: RowView[]; closed: ClosedLineView[] }
+type Group = { kind: 'question' | 'task' | Finding['kind']; title: string; mark: Mark | null; rows: RowView[] }
 
-/** A group: its heading with the count that waits, its rows, then its Closed fold, open or shut. */
+/** A group: its heading with the count that waits, then its rows. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
-  const settled = new Set(g.rows.filter(r => r.state.is === 'settled').map(r => r.id))
   const count = waitingCount(g.rows)
   const out: Block[] = [
     {
@@ -313,22 +306,16 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
       depth: 0,
     })
 
-  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)]
+  return out
 }
 
-function groupsOf(
-  view: SessionView,
-  tab: 'needsYou' | 'findings',
-  shownSince: number,
-  outside: OutsideSession,
-): Group[] {
+function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
   if (tab === 'needsYou')
     return NEEDS_YOU_GROUPS.map(g => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
       rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)),
-      closed: view.needsYou.closed[g.list].map(d => closedLineView(d, outside)),
     }))
 
   return (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
@@ -336,7 +323,6 @@ function groupsOf(
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
     rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
-    closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f, outside)),
   }))
 }
 
@@ -350,13 +336,13 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
   const { view, shownSince } = screen
   if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
 
-  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed)
+  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince), view.collapsed)
 }
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen))
+  const groups = groupsOf(screen.view, tab, screen.shownSince)
   const stop = tab === 'needsYou' ? stopBlocks(screen.stop, screen.now) : []
-  const drawn = groups.filter(g => g.rows.length > 0 || g.closed.length > 0).length
+  const drawn = groups.filter(g => g.rows.length > 0).length
   const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 })
   if (empty) return [emptyBlock(tab, empty)]
   if (drawn === 0) return stop

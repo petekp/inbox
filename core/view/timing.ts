@@ -145,21 +145,22 @@ export type Placing = Pick<
 /**
  * Whether a row's message is still on its way to the agent: held for Undo, or sent and not yet taken. Every look and
  * the view read this one test. A held message counts from its press until its host records the send, so the row keeps
- * its place through the moment Undo ends, when a redraw can come before the release. A row whose message was refused
- * or could not be confirmed is not on its way: it folds once Undo ends, and its Closed line shows what happened.
+ * its place through the moment Undo ends, when a redraw can come before the release. A message that was refused or
+ * could not be confirmed is not on its way.
  */
 export function isSendOnItsWay(delivery: ClosedDelivery): boolean {
   return delivery === 'held' || delivery === 'sending' || delivery === 'queued'
 }
 
 /**
- * Whether a settled row stays in place, with its result. It stays while the look shows the tab it settled on, until it
- * comes due by `foldDueAt`, and folds into its group's Closed fold then. A due row waits while its message is on its way,
- * while a press begun before it came due is still out on a row of its tab, and while the person has been using the list
- * since before then, until they stop for FOLD_QUIET_MS, so nothing moves under a press. A hold keeps only a row that has
- * not folded yet: a press, input or message that begins after the row came due leaves it folded. `sentAt` is when a
- * message that did not leave at its press left, as a Done message does. A row whose Undo the look still shows, named by
- * `id` in `undoShown`, stays too. Leaving the tab, by switching tab or closing the inbox, folds it at once.
+ * Whether a settled row stays in place, with its result. A row whose message is on its way stays until the agent takes
+ * the message, whichever tab the look shows, unless the message left after the row came due. Any other row stays while the look shows the tab it settled on, until it
+ * comes due by `foldDueAt`, and leaves the list then. A due row waits while a press begun before it came due is still out
+ * on a row of its tab, and while the person has been using the list since before then, until they stop for
+ * FOLD_QUIET_MS, so nothing moves under a press. A hold keeps only a row that has not left yet: a press, input or message
+ * that begins after the row came due does not bring it back. `sentAt` is when a message that did not leave at its press
+ * left, as a Done message does. A row whose Undo the look still shows, named by `id` in `undoShown`, stays too. Leaving
+ * the tab, by switching tab or closing the inbox, takes a row with no message on its way off the list at once.
  */
 export function isSettledInPlace(
   state: Pick<SettledState, 'at' | 'canUndo' | 'delivery'> & { sentAt?: number },
@@ -168,14 +169,11 @@ export function isSettledInPlace(
 ): boolean {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs)
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id)
+  const isWaitingOnItsMessage = isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt
   const isWaiting =
-    now < dueAt ||
-    isUndoShown ||
-    (isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt) ||
-    isPressOutSince(pressOutSince, dueAt) ||
-    isListInUseSince(listInput, dueAt, now)
+    now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now)
 
-  return isShownSince(state.at, shownSince) && isWaiting
+  return isWaitingOnItsMessage || (isShownSince(state.at, shownSince) && isWaiting)
 }
 
 /**
@@ -206,10 +204,11 @@ export function nextFoldAt(
 
 /**
  * Whether a look drawing from a view it read before switching tabs still draws `row`. The view it reads next leaves a
- * settled row out once the look shows its tab from after the row settled, so the row folds without being drawn first.
+ * settled row out once the look shows its tab from after the row settled, unless its message is on its way, so the row
+ * goes without being drawn first.
  */
 export function isDrawnInPlace(row: Pick<RowView, 'state'>, shownSince: number | null): boolean {
-  return row.state.is !== 'settled' || isShownSince(row.state.at, shownSince)
+  return row.state.is !== 'settled' || isSendOnItsWay(row.state.delivery) || isShownSince(row.state.at, shownSince)
 }
 
 /** The discards a look keeps: a discard keeps its row folded for as long as the row could stay in place. */

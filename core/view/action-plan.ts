@@ -15,7 +15,6 @@ import {
   isWaitingRow,
   optionNote,
   optionReasonLine,
-  refusalOf,
   sessionKeyOf,
   type OutsideSession,
 } from './rows'
@@ -315,10 +314,6 @@ export function rowsIn<R>(entries: DrawnEntry<R>[]): R[] {
   return entries.flatMap(x => ('row' in x ? [x.row] : []))
 }
 
-export function settledIn(entries: DrawnEntry<unknown>[]): Set<string> {
-  return new Set(entries.flatMap(x => ('settled' in x ? [x.settled.id] : [])))
-}
-
 type ActionKey = { slot: 'action'; action: ActionView; hotkey: string }
 
 export type PlannedKey =
@@ -392,8 +387,7 @@ export function rowKeyPlan(
       })
   }
 
-  const notSent = r.feedback?.is === 'notSent' ? r.feedback.reason : null
-  const refusal = r.state.is === 'settled' ? refusalOf(r.state.delivery) : notSent
+  const refusal = r.feedback?.is === 'notSent' ? r.feedback.reason : null
   const sessionKey = sessionKeyOf(refusal, outside)
 
   return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey }

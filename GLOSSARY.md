@@ -89,19 +89,17 @@ reads "Reply not confirmed" with the reply's words. After Discard, it folds at o
 **Settled row**:
 A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
-`SETTLED_MS` after the close, then folds into the Closed fold or leaves the
-list. Where its press allows Undo, it offers Undo for that time. It folds
-sooner when the person switches tab, closes the inbox, or sends a message they
-typed once its Undo has ended. A message a press sent does not fold it. It
-stays past that time while its message is on its way to the agent, and while
-a press is under way on a row of its tab. It also waits while the person is
+`SETTLED_MS` after the close, then leaves the list. Where its press allows
+Undo, it offers Undo for that time. It leaves sooner when the person switches tab, closes the inbox, or sends a message they
+typed once its Undo has ended. A message a press sent does not take it off.
+While its message is on its way to the agent it stays, whichever tab shows. It
+stays past that time while a press is under way on a row of its tab. It also waits while the person is
 using the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
-pointer move. A refused or unconfirmed message does not hold it: its Closed
-line shows what happened. Its title and mark take a tint that shows how it closed, from
+pointer move. An unconfirmed message does not hold it. When its message is
+refused, the row opens again and says why. Its title and mark take a tint that shows how it closed, from
 the press on. The tint is in the done tone once the row was handled (answered,
 done, or closed by the agent), at every step of its message's way. There is
-none once the row was dismissed or lapsed, and it is in the error tone once a message
-failed to send (`closedTitleTone`). It holds then fades back to the title's own
+none once the row was dismissed or lapsed (`closedTitleTone`). It holds then fades back to the title's own
 color on the clock of a new row's tint, from when a look first draws the row
 closed (`closedTitleClock`). Its mark and label carry the state from then on. A
 settled PR takes no tint.

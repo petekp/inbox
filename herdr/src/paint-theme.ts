@@ -223,7 +223,7 @@ export const CHILD_GAP = CHILD_GAP_PT
 export const ITEM_GAP = ITEM_GAP_PT
 /** A heading to what it heads, so it reads as that part's label. */
 export const HEAD_GAP = HEAD_GAP_PT
-/** A list's rows to its group's title above and its Closed fold below, from the title's line or to the fold's label. */
+/** A list's rows to its group's title above, from the title's line. */
 export const LIST_MARGIN = LIST_MARGIN_PT
 /** Text to the buttons under it, and one button to the next. */
 export const CONTROL_GAP = CONTROL_GAP_PT

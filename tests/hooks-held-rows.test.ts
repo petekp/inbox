@@ -4,7 +4,7 @@ import { PRESS_GUARD_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { BAND, PANE, openTitle, selectRow, replyField, replyKey } from './hooks-helpers'
 
-test('a question Claude closes while the person types an answer stays in place with its field and words, out of the count, until its answer sends, then settles and folds into Closed', async ($, on) => {
+test('a question Claude closes while the person types an answer stays in place with its field and words, out of the count, until its answer sends, then settles and leaves the list', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -36,7 +36,6 @@ test('a question Claude closes while the person types an answer stays in place w
   expect(await pane.find({ key: 'discard-i2' })).toBeDefined()
   expect(await pane.find({ key: 'cancel-i2' })).toBeUndefined()
   expect(await band.find({ text: /Asks 1/ })).toBeDefined()
-  expect(await pane.find({ text: /closed/ })).toBeUndefined()
 
   await pane.press({ key: 'send-i2' })
   await clock.settle()
@@ -48,12 +47,9 @@ test('a question Claude closes while the person types an answer stays in place w
   await clock.advance(9000)
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-i2' })).toBeUndefined()
-  expect(await pane.find({ text: /1 closed/ })).toBeDefined()
-  await pane.press({ key: 'fold-question' })
-  expect((await pane.find({ key: 'closed-i2' }))?.text).toMatch(/⊘\s*Closed\sby\sClaude/)
 })
 
-test('a held row and the rows that closed while the tab shows stay in place, and the reply still sends, after more items close than the Closed list keeps', async ($, on) => {
+test('a held row and the rows that closed while the tab shows stay in place, and the reply still sends, after more items close than the ledger keeps', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -119,7 +115,7 @@ test('a held row and the rows that closed while the tab shows stay in place, and
   expect(await pane.find({ key: 'settled-i2' })).toBeDefined()
 })
 
-test('a held row whose field closed when the pane lost focus keeps the cursor when Claude closes it, Discard ends its reply and folds it into Closed at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {
+test('a held row whose field closed when the pane lost focus keeps the cursor when Claude closes it, Discard ends its reply and takes it off the list at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -159,7 +155,6 @@ test('a held row whose field closed when the pane lost focus keeps the cursor wh
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-i2' })).toBeUndefined()
   expect(await pane.find({ text: /settled\sin\schat/ })).toBeUndefined()
-  expect(await pane.find({ text: /1 closed/ })).toBeDefined()
   expect(w.sent).toEqual([])
 
   await selectRow(pane, 'i1')
@@ -170,7 +165,6 @@ test('a held row whose field closed when the pane lost focus keeps the cursor wh
   await clock.advance(9000)
   expect(await pane.find({ key: 'row-i1' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
-  expect(await pane.find({ text: /2 closed/ })).toBeDefined()
 })
 
 test('a held row’s label that does not fit beside its title takes its own line under it with no separator, and stays beside the title where it fits', async ($, on) => {
@@ -238,7 +232,6 @@ test('a new ask takes the cursor from a held row, which stays in place saying it
   expect(await pane.find({ key: 'answer-i3-0' })).toBeDefined()
   expect(await pane.find({ key: 'discard-i2' })).toBeUndefined()
   expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/Your\sdraft\sis\skept/)
-  expect(await pane.find({ text: /closed/ })).toBeUndefined()
 
   await selectRow(pane, 'i2')
   await clock.advance(PRESS_GUARD_MS)

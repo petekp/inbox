@@ -121,7 +121,7 @@ test('an upgrade leaves the removed demo for the previous real session without l
       atomicWriteFile: async (uri: string, bytes: Uint8Array) => writeFile(join(root, uri.split('/').at(-1)!), bytes),
     },
   } as unknown as Storage
-  const real = {
+  const { earlier: _earlier, ...real } = {
     id: session,
     name: 'Real session',
     tab: 'prs',
@@ -139,6 +139,7 @@ test('an upgrade leaves the removed demo for the previous real session without l
   }
   const sample = {
     ...real,
+    earlier: ['issue'],
     id: 'f'.repeat(64),
     name: 'Sample Inbox',
     tab: 'asks',

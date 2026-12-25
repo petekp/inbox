@@ -103,7 +103,7 @@ test('a withdrawn remote answer reads not sent when the person types before the 
   expect(w.editorText).toBe('Re "Use Node or Python?": Node and tests')
 })
 
-test('a remote Done whose message Escape withdraws reads failed in its command log and receipt, and Not sent with Undo', async () => {
+test('a remote Done whose message Escape withdraws reads failed in its command log and receipt, and reopens its task as Not sent', async () => {
   const herdr = await withHerdrApp()
   const id = herdr.rowId('task')
   await herdr.send({ action: 'done', id })
@@ -112,5 +112,6 @@ test('a remote Done whose message Escape withdraws reads failed in its command l
   expect(herdr.command()).toMatchObject({ ...NOT_SENT, error: REASON })
   expect(herdr.receipt()).toMatchObject(NOT_SENT)
   const view = await herdr.view()
-  expect(view.needsYou.closed.tasks.map(c => c.delivery)).toEqual([{ error: REASON, canUndo: true }])
+  expect(view.needsYou.tasks.map(r => r.id)).toContain(id)
+  expect(view.lastActions[id]?.delivery).toMatchObject({ state: 'failed', reason: REASON })
 })

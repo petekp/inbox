@@ -4,7 +4,7 @@ import { recordPress } from '../view/pressed'
 import {
   doneWake,
   markSentToAgent,
-  refuseDoneNotification,
+  reopenRefusedDone,
   reopenOnFailure,
   withFailure,
   withUnconfirmed,
@@ -368,7 +368,7 @@ async function sendDeferred<S extends Session>(
         (actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId),
         after.lastActions,
       )
-      return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, deliveryId, reason) }
+      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) }
     }
     return send.rows.reduce((failed, { id, at }) => {
       const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId)

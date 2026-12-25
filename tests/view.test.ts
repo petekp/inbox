@@ -136,12 +136,10 @@ test('a row that comes due while the person keeps using the list waits until the
   expect(isSettledInPlace(settled, placing(due + FOLD_QUIET_MS + 1, { listInput: later }))).toBe(false)
 })
 
-test('a row whose message is on its way stays past the settle window, a refused or unconfirmed one folds then, and a message typed after its Undo ended folds a row before the window', () => {
+test('a row whose message is on its way stays past the settle window, an unconfirmed one folds then, and a message typed after its Undo ended folds a row before the window', () => {
   expect(isSettledInPlace({ ...settled, delivery: 'queued' }, placing(AT + 10 * SETTLED_MS))).toBe(true)
   expect(isSettledInPlace({ ...settled, delivery: 'held' }, placing(AT + SETTLED_MS))).toBe(true)
   expect(isSettledInPlace({ ...settled, delivery: 'unconfirmed' }, placing(AT + SETTLED_MS))).toBe(false)
-  const refused = { error: 'blocked', canUndo: false }
-  expect(isSettledInPlace({ ...settled, delivery: refused }, placing(AT + SETTLED_MS))).toBe(false)
   expect(isSettledInPlace(settled, placing(AT + 20, { lastTypedMessageAt: AT + 10 }))).toBe(false)
   expect(isSettledInPlace({ ...settled, canUndo: true }, placing(AT + 20, { lastTypedMessageAt: AT + 10 }))).toBe(true)
 })
@@ -235,13 +233,12 @@ test('a reply reads with the words the person typed at every step of its way, on
   expect(deliveryLabel('arrived', 'Replied')).toBe('Replied')
 })
 
-test('a settled row reads its reply’s words with its message’s step, and a refused message with why', () => {
+test('a settled row reads its reply’s words with its message’s step', () => {
   expect(settledLabel('Replied', 'queued', 'Call it hello')).toBe('Queued reply: Call it hello')
   expect(settledLabel('Replied', 'sending', 'Call it hello')).toBe('Sending reply: Call it hello')
   expect(settledLabel('Replied', null, 'Call it hello')).toBe('Replied: Call it hello')
   expect(settledLabel('Yes', 'held')).toBe('Yes')
   expect(settledLabel('Yes', 'unconfirmed')).toBe('Not confirmed: Yes')
-  expect(settledLabel('Yes', { error: 'a hook refused it', canUndo: true })).toBe('Yes · Not sent: a hook refused it')
 })
 
 const dismissedAt = (at: number, now: number, undoOut: string[]) => {
@@ -344,6 +341,7 @@ const ask = (id: string, turn: number, kind: Item['kind'] = 'question'): Item =>
 test('the inbox view lists questions and tasks newest reply first, counts each open one as waiting, and marks an open question ? and an open task □', () => {
   const s = emptySession()
   const v = inboxView({
+    sent: [],
     ledger: { ...s.ledger, items: [ask('q1', 1), ask('t1', 2, 'task'), ask('q2', 3)] },
     lastActions: {},
     notes: {},

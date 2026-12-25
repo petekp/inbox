@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 import { applyUpdate } from '../../core/domain/ledger-update'
 import { parseReply } from '../../core/domain/reply-parse'
-import { QUEUED_AFTER_MS } from '../../core/view/timing'
+import { QUEUED_AFTER_MS, pendingDeliveryAt } from '../../core/view/timing'
 import { notePrompt, viewOf } from '../src/core'
 import type { View } from '../src/core'
 import { makeServer } from '../src/server'
@@ -15,7 +15,7 @@ import { readState, statePath, updateState } from '../src/state'
 import { tempDir } from './helpers'
 import { setup } from './server-fixtures'
 
-test('a row the tab holds keeps its closed record through more closes than the Closed list keeps, from the agent’s tools and the per-reply update, and its reply still sends', async () => {
+test('a row the tab holds keeps its closed record through more closes than the ledger keeps, from the agent’s tools and the per-reply update, and its reply still sends', async () => {
   const { dir, calls, call } = await setup(0)
   const others = Array.from({ length: 13 }, (_, n) => `i${n + 2}`)
   await updateState(dir, 's1', s => ({
@@ -55,7 +55,7 @@ test('a row the tab holds keeps its closed record through more closes than the C
   )
 })
 
-test('every row the agent closes while the tab shows its tab keeps its closed record and stays in place, through more closes than the Closed list keeps', async () => {
+test('every row the agent closes while the tab shows its tab keeps its closed record and stays in place, through more closes than the ledger keeps', async () => {
   const { dir, call } = await setup(0)
   const others = Array.from({ length: 13 }, (_, n) => `i${n + 2}`)
   await updateState(dir, 's1', s => ({
@@ -209,10 +209,9 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     assert.equal(new Set(['i1', 'i2'].map(id => state.lastActions[id]?.delivery?.state)).size, 1)
     assert.ok(state.ledger.closed.every(c => c.isSentToAgent))
     const expected = failure === 'none' ? 'queued' : 'unconfirmed'
-    assert.deepEqual(
-      viewOf(state, now + QUEUED_AFTER_MS).needsYou.closed.tasks.map(c => c.delivery),
-      [expected, expected],
-    )
+    const deliveries = (at: number) => ['i1', 'i2'].map(id => pendingDeliveryAt(state.lastActions[id], at))
+    assert.deepEqual(deliveries(now + QUEUED_AFTER_MS), [expected, expected])
+    assert.deepEqual(viewOf(state, now + QUEUED_AFTER_MS).needsYou.tasks, [])
     handle = server()
     await call('inbox_view')
     await call('inbox_view')
@@ -222,9 +221,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     state = notePrompt(await readState(dir, 's1'), state.sent[0]!.text, now).state
     const isOutcomeLost = failure === 'queue'
     assert.equal(state.sent.length, 0)
-    assert.deepEqual(
-      viewOf(state, now).needsYou.closed.tasks.map(c => c.delivery),
-      isOutcomeLost ? ['unconfirmed', 'unconfirmed'] : [null, null],
-    )
+    assert.deepEqual(deliveries(now), isOutcomeLost ? ['unconfirmed', 'unconfirmed'] : [null, null])
+    assert.deepEqual(viewOf(state, now).needsYou.tasks, [])
   })
 }

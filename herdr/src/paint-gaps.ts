@@ -13,9 +13,6 @@ import {
   SECTION_GAP,
 } from './paint-theme'
 
-/** A group's Closed fold, which ends its list. */
-const isClosedFold = (b: Block): boolean => b.kind === 'fold' && 'closedFold' in b.change
-
 /** A PR's head in its dismissed form, which draws its title, its outcome and Undo. */
 const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== null && b.id.startsWith('pr:')
 
@@ -23,13 +20,11 @@ const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== nul
 const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milestone'
 
 /**
- * The padding a block keeps inside its own box, above and below. It counts toward the space. A Closed fold pads
- * `LIST_MARGIN`, so its label sits that far under the last row's box while the two boxes meet. A dismissed PR pads
+ * The padding a block keeps inside its own box, above and below. It counts toward the space. A dismissed PR pads
  * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone pads nothing.
  * A session's label pads `LINK_PAD`, the edge its fill keeps around its text.
  */
 export function padOf(b: Block): number {
-  if (isClosedFold(b)) return LIST_MARGIN
   if (isSettledPr(b) || isMilestone(b)) return 0
   if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
 
@@ -70,7 +65,7 @@ function itemGap(prev: Block, b: Block): number {
 function gapBetween(prev: Block, b: Block): number {
   if ('gapAbove' in b && b.gapAbove !== undefined) return b.gapAbove
   if (isMilestone(prev)) return isMilestone(b) ? LIST_GAP : HEAD_GAP
-  if (isTitle(prev) || isClosedFold(b)) return LIST_MARGIN_TO_TEXT
+  if (isTitle(prev)) return LIST_MARGIN_TO_TEXT
   const isLabelled = prev.kind === 'heading' || (prev.kind === 'rule' && prev.text !== null)
   if (isLabelled) return HEAD_GAP
   if (prev.kind === 'rule' || b.kind === 'rule') return SECTION_GAP / 2

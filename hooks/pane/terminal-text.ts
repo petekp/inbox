@@ -247,8 +247,7 @@ export function collapsedRowText(
 
 /**
  * A settled row's title and result label as `fits` measures a line. Every look cuts a settled title to one line at a
- * word (`cutLine`), so the list does not jump when the row folds into the one-line Closed fold. The label, cut to one
- * line, follows `statusAfterTitle`.
+ * word (`cutLine`). The label, cut to one line, follows `statusAfterTitle`.
  */
 function settledTitleLine(title: string, label: string, fits: (text: string) => boolean) {
   const shown = cutLine(title, fits)

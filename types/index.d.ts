@@ -329,7 +329,7 @@ export type Closed = {
   item?: Item
   /** A Done notification that may have reached the agent, so Undo cannot retract it. */
   isSentToAgent?: true
-  doneNotification?: { id: string; error?: string }
+  doneNotification?: { id: string }
   commandId?: string
 }
 
@@ -371,12 +371,10 @@ export type LastAction = {
    */
   isUnlinked?: true
   /**
-   * A PR's Dismiss, and the Reopen that reads the PR back: the PR's title, which its line in the PRs tab's Closed list
-   * shows. Missing on a Dismiss saved before the inbox kept it, whose line names the PR by its number.
+   * A PR's Dismiss: the PR's title, which the Status names a merged or closed PR with. Missing on a Dismiss saved before
+   * the inbox kept it.
    */
   prTitle?: string
-  /** A Reopen that reads its PR back: when the Dismiss it undoes was pressed, so its line keeps its place meanwhile. */
-  dismissedAt?: number
   /**
    * The row's latest explanation, in Claude Code. `replyId` is the transcript row where its reply's text begins, which
    * Show explanation scrolls to, and a later press on the row keeps it. `isAwaitingReply` marks an Explain press whose
@@ -449,9 +447,6 @@ export type Finding = {
   /** When the question that had replaced it closed with the work undone, which reopened it. */
   reopenedAt?: number
 }
-
-/** A Closed fold: a group's on Asks or Finds, or `pr`, the PRs tab's. */
-export type FoldKind = Item['kind'] | Finding['kind'] | 'pr'
 
 export type ClosedFinding = Finding & Pick<Closed, 'how' | 'outcome'> & { closedAt: number }
 
@@ -1079,9 +1074,6 @@ export type UiState = {
    * takes the reply. Null once the cursor leaves the row, a field opens, another press goes out or the reply is refused.
    */
   repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
-  unfolded: FoldKind[]
-  /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
-  closedAll: FoldKind[]
   statusUnfolded: string[]
   optionsShown: string[]
 
@@ -1147,8 +1139,6 @@ declare module 'claude-code' {
       discarded: Record<string, number>
       shown: { tab: Tab | PageTab; isDemo: boolean; since: number } | null
       notes: Record<string, RowNote>
-      unfolded: FoldKind[]
-      closedAll: FoldKind[]
       statusUnfolded: string[]
       optionsShown: string[]
       isHelpShown: boolean

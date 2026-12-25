@@ -80,7 +80,6 @@ In omp, run the pass with a fresh `HOME` set on each command, so it cannot touch
 | Band | Start omp in the sample project. | The band shows above the prompt and names `/inbox`. |
 | Panel | Run `/inbox`, switch tabs with Tab and `1` to `4`, and close with Escape. | The panel opens over the band and shows each of the four tabs, Status first. The band returns on close. |
 | Press that sends | Press an answer on a question row. | The agent receives your message, and the row shows its ✓. |
-| Closed list | Close a question, select its group's Closed line, and press Enter twice. | The closed row shows under the line, then folds away. |
 
 In agy, the inbox shows only in the Herdr app's panel. Install it as [antigravity/README.md](../antigravity/README.md) says, on the test machine, and note the agy version. First remove both `<app home>/mods/inbox` and `<app home>/inbox/herdr-mod.json`, since a saved answer stops the install. Run these rows before the Herdr pass, then run that pass's shared rows with agy too. Run each agy command for these rows in its own Herdr app terminal, and the `herdr-app` commands in another.
 

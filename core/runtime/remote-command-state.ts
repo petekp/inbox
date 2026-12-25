@@ -1,5 +1,6 @@
-import { isDoneNoticeDue, refuseDoneNotification, reopenOnFailure } from '../view/press-reducer'
-import type { Delivery, RemoteCommandRecord, Session } from '../../types'
+import { isDoneNoticeDue, reopenOnFailure, reopenRefusedDone } from '../view/press-reducer'
+import { reopenItem } from '../domain/ledger-close'
+import type { Delivery, LastAction, RemoteCommandRecord, Session } from '../../types'
 
 /**
  * A session's command log: each remote command a host admitted, by id, and `floor`, the latest command time outside
@@ -62,7 +63,7 @@ export const withRecord = (log: CommandLog, id: string, record: RemoteCommandRec
  * host will send one, which it does only for the current turn's tasks (`isDoneNoticeDue`).
  */
 function awaitsDoneNotice(c: Session['ledger']['closed'][number], s: Session): boolean {
-  return c.doneNotification ? !c.doneNotification.error : isDoneNoticeDue(c, s.ledger.turn)
+  return c.doneNotification !== undefined || isDoneNoticeDue(c, s.ledger.turn)
 }
 
 const isDoneAwaited = (s: Session, row: string) => s.ledger.closed.some(c => c.id === row && awaitsDoneNotice(c, s))
@@ -279,37 +280,32 @@ function unsentMessage(s: Session, delivery: Delivery | undefined): { id: string
 
 /**
  * Marks Not sent with `reason` what command `id` left to send for `row`: its held message, its own message that no
- * running send will deliver, and the Done it closed the row with. Only call it when nothing still sends for the
- * command. Returns `s` itself when there is nothing to mark.
+ * running send will deliver, and the Done it closed a task with, which opens again. Only call it when nothing still
+ * sends for the command. Returns `s` itself when there is nothing to mark.
  */
 export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: string, reason: string): S {
   const last = s.lastActions[row]
   const delivery = last?.commandId === id ? last.delivery : undefined
   const unsent = unsentMessage(s, delivery)
   const isRowBlocked = delivery?.state === 'held' || unsent !== null
-  const unsentDone = unsent?.id ?? null
-  const isDoneBlocked = (c: Session['ledger']['closed'][number]) =>
-    c.commandId === id &&
-    (!c.doneNotification ||
-      (c.how === 'done' && c.doneNotification.id === unsentDone && c.doneNotification.error === undefined))
-  if (!isRowBlocked && !s.ledger.closed.some(isDoneBlocked)) return s
+  const unsentDone = s.ledger.closed.filter(c => c.commandId === id && c.item && !c.doneNotification)
+  if (!isRowBlocked && unsentDone.length === 0) return s
+  const failed: Delivery = { state: 'failed', reason }
   const reopened = isRowBlocked && last?.kind === 'mark' ? reopenOnFailure(s.ledger, row, last.at) : s.ledger
-  const ledger = unsentDone ? refuseDoneNotification(reopened, unsentDone, reason) : reopened
+  const ledger = unsent?.id ? reopenRefusedDone(reopened, unsent.id) : reopened
+  const doneActions = unsentDone.map((c): [string, LastAction] => [
+    c.id,
+    { kind: 'mark', action: 'done', text: 'Done', at: c.at, commandId: id, delivery: failed },
+  ])
 
   return {
     ...s,
-    lastActions:
-      isRowBlocked && last
-        ? { ...s.lastActions, [row]: { ...last, delivery: { state: 'failed', reason } } }
-        : s.lastActions,
-    ledger: {
-      ...ledger,
-      closed: ledger.closed.map(c =>
-        c.commandId === id && !c.doneNotification
-          ? { ...c, doneNotification: { id: `${id}:blocked`, error: reason } }
-          : c,
-      ),
+    lastActions: {
+      ...s.lastActions,
+      ...Object.fromEntries(doneActions),
+      ...(isRowBlocked && last ? { [row]: { ...last, delivery: failed } } : {}),
     },
+    ledger: unsentDone.reduce((l, c) => reopenItem(l, c.id), ledger),
   }
 }
 

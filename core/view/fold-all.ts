@@ -1,18 +1,13 @@
 import { shownMilestones } from './status-folds'
-import type { FoldKind } from '../../types'
 import { listWaits } from './action-plan'
-import { FINDING_GROUPS } from './help'
 import { openPrViews } from './pr-views'
 import { prRowWaits } from './pr-rows'
-import { NEEDS_YOU_GROUPS } from './rows'
 import type { SessionView } from './session-view'
 import type { StatusRow } from './status-page'
 import type { ShownTab } from './tabs'
 
 /** Every fold a tab draws, by kind of fold. */
 type TabFolds = {
-  /** The Closed folds of Asks and Finds, by group, and the PRs tab's. */
-  closed: FoldKind[]
   /** The Status's counts fold, by id. */
   statusFolds: string[]
   /** The Status parents that fold their rows behind their name, by id. */
@@ -23,14 +18,12 @@ type TabFolds = {
 
 /** Which folds the person has open. A row or parent is open unless `collapsed` names it. */
 type FoldState = {
-  unfolded: readonly FoldKind[]
   statusUnfolded: readonly string[]
   collapsed: readonly string[]
 }
 
 /** The change that folds or opens every fold of a tab: each list as it should be saved, and the collapses that change. */
 type FoldAllChange = {
-  unfolded: FoldKind[]
   statusUnfolded: string[]
   collapses: { id: string; isCollapsed: boolean }[]
 }
@@ -51,12 +44,11 @@ const statusFoldsOf = (view: SessionView): Pick<TabFolds, 'statusFolds' | 'paren
 
 /** The folds `tab` draws in `view`. A row that has settled draws no collapse, so it is left out. */
 export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
-  const none: TabFolds = { closed: [], statusFolds: [], parents: [], rows: [] }
+  const none: TabFolds = { statusFolds: [], parents: [], rows: [] }
   if (tab === 'overview') return { ...none, ...statusFoldsOf(view) }
   if (tab === 'prs') {
     return {
       ...none,
-      closed: view.prs.closed.length > 0 ? ['pr'] : [],
       rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(r => r.id),
     }
   }
@@ -65,14 +57,9 @@ export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
       .filter(r => r.state.is !== 'settled')
       .map(r => r.id),
   )
-  const closed =
-    tab === 'needsYou'
-      ? NEEDS_YOU_GROUPS.filter(g => view.needsYou.closed[g.list].length > 0).map(g => g.kind)
-      : (Object.keys(FINDING_GROUPS) as FoldKind[]).filter(kind => view.findings.closed.some(f => f.kind === kind))
 
   return {
     ...none,
-    closed,
     rows: listWaits(view)[tab].flatMap(r => (live.has(r.id) ? [r.id] : [])),
   }
 }
@@ -82,7 +69,6 @@ function isAnyFoldOpen(folds: TabFolds, state: FoldState): boolean {
   const isOpen = (id: string) => !state.collapsed.includes(id)
 
   return (
-    folds.closed.some(k => state.unfolded.includes(k)) ||
     folds.statusFolds.some(id => state.statusUnfolded.includes(id)) ||
     folds.parents.some(isOpen) ||
     folds.rows.some(isOpen)
@@ -108,7 +94,6 @@ export function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean | 
   const collapsible = [...folds.parents, ...folds.rows]
 
   return {
-    unfolded: set(state.unfolded, folds.closed),
     statusUnfolded: set(state.statusUnfolded, folds.statusFolds),
     collapses: collapsible.flatMap(id =>
       state.collapsed.includes(id) === opening ? [{ id, isCollapsed: !opening }] : [],

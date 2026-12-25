@@ -246,11 +246,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     )
     .child(text)
 
-  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
-    .pl(fold?.isAtEdge === true ? EDGE : TEXT_X)
-    .py(padOf(b))
-    .items_start()
-    .child(line)
+  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p).pl(TEXT_X).py(padOf(b)).items_start().child(line)
 }
 
 /**

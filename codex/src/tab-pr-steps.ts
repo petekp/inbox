@@ -37,7 +37,7 @@ export type OpenPrBlock = { block: DrawnPrBlock; tracks: Map<string, RowTrack> }
 
 /**
  * The PRs tab as the tab draws it: its blocks, the rows the view lists, the open row, and Clear merged and closed, which
- * keeps its last actions while it leaves. `stepFolds` steps its Closed list.
+ * keeps its last actions while it leaves.
  */
 export type DrawnPrs = {
   blocks: DrawnPrBlock[]

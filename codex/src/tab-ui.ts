@@ -161,7 +161,7 @@ function step(events: UiEvent[], v: View, now: number) {
 /**
  * Runs `events` through the shared controller on the server's view with the presses the tab draws applied, runs their
  * commands, and draws unless told not to. A press drawn applied changes that view, and the controller reads it then, as
- * it reads a view the server sends, so a row it lists again, as Reopen's, grows in.
+ * it reads a view the server sends, so a row it lists again, as Undo's, grows in.
  */
 export function dispatch(events: UiEvent[], { isDrawn = true } = {}) {
   const server = tabState.serverView
@@ -348,7 +348,6 @@ function resetForConversation() {
   shownAnswers.clear()
   clearDelivered()
   tabState.lastLists = null
-  tabState.lastFolds = null
   openFresh()
 }
 
@@ -482,7 +481,6 @@ export function resetView() {
   shownAnswers.clear()
   clearDelivered()
   tabState.lastLists = null
-  tabState.lastFolds = null
 }
 
 document.addEventListener(

@@ -208,18 +208,16 @@ test('after the reply, an explained row that stays open reads its result', async
   expect(text(screen, onRow(waiting(screen, 'd11')))).toContain('✓ Explained')
 })
 
-test('a row closed with Done shows its label and Undo, u returns the undo press, and the row folds into its Closed line when Undo ends', async () => {
+test('a row closed with Done shows its label and Undo, u returns the undo press, and the row leaves the list when Undo ends', async () => {
   const demo = await afterPresses({ action: 'done', id: 'd14' })
   const screen = await demo.screen()
   const out = text(screen, INITIAL_UI)
   expect(out).toMatch(/Put on the glasses and pair them with this Mac\s+✓ Done\s+u Undo/)
-  expect(out).toContain('2 closed')
   for (const width of [30, 46])
     expect(text(screen, INITIAL_UI, width), `at ${width} columns`).toMatch(/Put on the.*… {2}✓ Done/)
   expect(keyed(screen, INITIAL_UI, 'u', NOW).press).toEqual({ action: 'undo', id: 'd14' })
   const later = text(await demo.advance(), INITIAL_UI)
   expect(later).not.toContain('Put on the glasses')
-  expect(later).toContain('3 closed')
 })
 
 test('a settled row is skipped when moving and the selection leaves it', async () => {

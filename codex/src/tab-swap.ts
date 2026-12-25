@@ -4,7 +4,7 @@ import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
 import { restoredUi } from '../../core/view/ui-controller'
 import { freshUi, NO_UI_CURSOR } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
-import type { Draft, FoldKind } from '../../types'
+import type { Draft } from '../../types'
 import { tabState, inboxWindow, handoff, root, CODEX_LOOK } from './tab-state'
 import type { Kept, CandidatePage, PageHandoff } from './tab-state'
 import { later, cancelTimer, dispose, callTool, READ_TIMEOUT_MS } from './tab-host'
@@ -30,7 +30,7 @@ export function keptOf(ui: UiState, isDemo: boolean): Kept {
     typing: ui.typing,
     drafts: Object.entries(ui.drafts).filter(([id, d]) => ui.sentReplies[id]?.text !== d.text.trim()),
     optionsShown: [...ui.optionsShown],
-    unfolded: [...ui.unfolded],
+    unfolded: [],
     ...(ui.shownSince === null ? {} : { shownSince: ui.shownSince }),
     statusUnfolded: [...ui.statusUnfolded],
     ui: { version: 3, state: restoredUi(ui) },
@@ -44,7 +44,6 @@ export function uiOfKept(kept: Kept, now: number): UiState {
   const cursor = (id: string | null) => (id ? { id, index: 0, guard: null } : NO_UI_CURSOR)
   // A draft an earlier page kept as text began before now, so a row that closed before this page stays closed.
   const draft = (d: Draft | string): Draft => (typeof d === 'string' ? { text: d, since: now } : d)
-  const unfolded = kept.unfolded.flatMap((g): FoldKind[] => (g === 'finding' ? ['issue', 'opportunity'] : [g]))
 
   return {
     ...fresh,
@@ -54,7 +53,6 @@ export function uiOfKept(kept: Kept, now: number): UiState {
     typing: kept.typing,
     drafts: Object.fromEntries(kept.drafts.map(([id, d]) => [id, draft(d)])),
     optionsShown: [...kept.optionsShown],
-    unfolded: [...new Set(unfolded)],
     statusUnfolded: [...(kept.statusUnfolded ?? [])],
   }
 }

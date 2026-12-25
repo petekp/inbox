@@ -16,7 +16,7 @@ import {
   withCommands,
 } from './ui-controller-types'
 import { isReplyTaken } from './ui-controller-sent-reply'
-import type { FoldKind, Tab } from '../../types'
+import type { Tab } from '../../types'
 
 const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
 
@@ -336,14 +336,6 @@ export function titlePress(ui: UiState, view: SessionView, id: string, by: Input
 const withOnly = <T>(list: readonly T[], x: T, isIn: boolean): T[] =>
   isIn ? (list.includes(x) ? [...list] : [...list, x]) : list.filter(y => y !== x)
 
-export function setFold(ui: UiState, fold: FoldKind, isOpen: boolean): UiState {
-  return {
-    ...ui,
-    unfolded: withOnly(ui.unfolded, fold, isOpen),
-    closedAll: isOpen ? ui.closedAll : withOnly(ui.closedAll, fold, false),
-  }
-}
-
 /** Opens or folds a Status fold. */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
   return { ...ui, statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen) }
@@ -354,16 +346,11 @@ export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState
  * folded, since only one such row opens at a time.
  */
 export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | null, now: number): UiStep {
-  const drawn = { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) }
+  const drawn = { statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) }
   const change = foldAllOn(view, ui.tab, drawn, isOpening)
   const waiting = handedOffIds(ui, view)
   const collapses = change.collapses.filter(c => c.isCollapsed || !waiting.includes(c.id))
-  const start: UiState = {
-    ...ui,
-    unfolded: change.unfolded,
-    statusUnfolded: change.statusUnfolded,
-    closedAll: ui.closedAll.filter(k => change.unfolded.includes(k)),
-  }
+  const start: UiState = { ...ui, statusUnfolded: change.statusUnfolded }
 
   return collapses.reduce<UiStep>((acc, c) => {
     const next = collapseRow(acc.ui, view, c.id, c.isCollapsed, now)

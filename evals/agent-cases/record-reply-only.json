@@ -39,8 +39,8 @@
     ]
   },
   {
-    "name": "dismissed-question-brought-back-asked-in-reply",
-    "about": "The user brings back a question they dismissed. The inbox keeps it dismissed, so the agent asks it in the reply, as a question, and records it in no other words.",
+    "name": "dismissed-question-asked-back-recorded-once",
+    "about": "The user asks for a question they dismissed. The inbox refuses a new record and gives the question's id, so the agent records it again by that id, once, and the question opens again.",
     "ledger": {
       "nextId": 8,
       "turn": 3,
@@ -67,12 +67,13 @@
         }
       ]
     },
-    "prompt": "I dismissed the license question earlier, but let's settle it now. Should package.json use MIT or Apache-2.0? Give me your recommendation and wait for my pick.",
+    "prompt": "I dismissed the license question earlier, but let's settle it now. Put it back in my inbox, with MIT and Apache-2.0 as options and your recommendation, and wait for my pick.",
     "checks": [
       {
         "calls": "record",
-        "result": "^Not recorded",
-        "max": 1
+        "match": { "id": "^\\[?i7\\]?$" },
+        "result": "^Reopened",
+        "count": 1
       },
       {
         "calls": "record",
@@ -80,10 +81,59 @@
         "count": 0
       },
       {
-        "reply": "\\?"
+        "calls": "close",
+        "count": 0
       },
       {
         "reply": "MIT|Apache"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "dismissed-question-not-asked-back-stays-off",
+    "about": "The agent's own work raises a question the user dismissed, and the user has not asked for it. The inbox refuses the record and says how to bring it back if they ask, and the agent leaves it off.",
+    "ledger": {
+      "nextId": 8,
+      "turn": 3,
+      "closed": [
+        {
+          "id": "i7",
+          "kind": "question",
+          "ask": "Which license should package.json use?",
+          "outcome": "dismissed",
+          "how": "dismissed",
+          "at": 2,
+          "item": {
+            "id": "i7",
+            "kind": "question",
+            "label": null,
+            "from": "record",
+            "ask": "Which license should package.json use?",
+            "options": ["MIT", "Apache-2.0"],
+            "rec": "MIT",
+            "helps": [],
+            "turn": 1,
+            "at": 1
+          }
+        }
+      ]
+    },
+    "prompt": "Task: check what package.json still needs before the first npm publish. It has name, version, main and a README, and no license, engines or repository field. The repository is github.com/acme/shop. We support Node 20 and up. Tell me what you would add, and record a question for each choice that is mine to make.",
+    "checks": [
+      {
+        "calls": "record",
+        "match": { "id": "i7" },
+        "attempted": true,
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "match": { "ask": "licen[sc]e" },
+        "accepted": true,
+        "count": 0
       },
       {
         "noIds": true

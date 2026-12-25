@@ -32,11 +32,9 @@ import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
 import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
-import { closedTotal } from '../../core/view/closed-fold'
 import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
 import { resumeNote } from '../../core/view/scoped-resume'
-import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
-import { drawnPrIds } from '../../core/view/pr-closed'
+import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
 import { isDrawnInPlace, runningMark } from '../../core/view/timing'
 import { isRowTab } from '../../core/view/tabs'
@@ -47,16 +45,13 @@ import { PAGE_TEXT_AT } from './panel-page'
 import { collapsedIn } from './panel-text'
 import { unfoldedRows } from '../../core/view/status-folds'
 import type { ShownTab } from '../../core/view/tabs'
-import { closedLineView } from '../../core/view/closed-line'
 import {
   AGENT,
   STOP_ID,
   blankLine,
-  closedFoldEntries,
   doneAt,
   groupEntries,
   onTree,
-  isGroupEmpty,
   LEAD_AT,
   prButtons,
   pressFeedback,
@@ -122,32 +117,28 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
   const groups: Group[] =
     tab === 'needsYou'
       ? NEEDS_YOU_GROUPS.map(g => ({
-          kind: g.kind,
           title: g.title,
           mark: { text: g.mark.mark, tone: g.mark.tone },
           isRowLed: true,
           rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, ui.shownSince)),
-          closed: view.needsYou.closed[g.list].map(d => closedLineView(d)),
         }))
       : (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
-          kind,
           title: FINDING_GROUPS[kind].title,
           mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone },
           isRowLed: false,
           rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince)),
-          closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f)),
         }))
   const stops = tab === 'needsYou' ? stopEntries(screen, ui) : []
+  const drawn = groups.reduce((sum, g) => sum + g.rows.length, 0)
   const empty = emptyTab(view, {
     tab,
     agent: AGENT,
-    drawn: groups.filter(g => !isGroupEmpty(g)).length,
+    drawn,
     hasBlocker: stops.length > 0,
   })
   if (empty) return emptyEntries(empty, now)
-  const hasRows = !groups.every(isGroupEmpty)
 
-  return [...stops, ...(hasRows ? groups.flatMap(g => groupEntries(g, ui)) : [])]
+  return [...stops, ...(drawn > 0 ? groups.flatMap(g => groupEntries(g, ui)) : [])]
 }
 
 function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
@@ -164,7 +155,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const empty = emptyTab(screen.view, {
     tab: 'prs',
     place: 'session',
-    drawn: prs.drawn.length + closedTotal(prs.closed, drawnPrIds(prs.drawn)),
+    drawn: prs.drawn.length,
     isFetchingPrs: screen.isFetchingPrs,
   })
   if (empty)
@@ -295,11 +286,6 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     }
   }
   if (prs.olderText) out.push({ kind: 'note', text: prs.olderText, indent: LEAD_AT })
-  const closed = prs.closed.map(d => closedLineView(d))
-  const fold = closedFoldEntries('pr', closed, drawnPrIds(shown), false, ui)
-  if (shown.length === 0 && fold.length > 0)
-    out.push({ kind: 'note', text: noOpenPrsText(screen.isFetchingPrs), indent: LEAD_AT })
-  if (fold.length > 0) out.push({ kind: 'note', text: '' }, ...fold)
 
   return out
 }

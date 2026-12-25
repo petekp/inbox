@@ -1,9 +1,13 @@
 import { expect, test } from 'bun:test'
 
+import { demoSession } from '../../core/view/demo'
+import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { statusListRows } from '../../core/view/status-folds'
 import type { Block } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
-import { demoScreen, uiOn } from './fixtures'
+import { NO_TRACKS } from '../src/tracks'
+import { AGENT, NOW, demoScreen, uiOn } from './fixtures'
+import { moveRows } from './move-rows'
 
 test('a Status parent draws a chevron after its name that folds its rows away and opens them, the fold hides the rows under it and its connector, and the press saves the collapse', () => {
   const screen = demoScreen()
@@ -56,4 +60,30 @@ test('the press on a parent’s chevron saves its collapse and opens it again', 
 
   expect(toggleOf([])).toEqual({ is: 'collapse', id: 's1', isCollapsed: true })
   expect(toggleOf(['s1'])).toEqual({ is: 'collapse', id: 's1', isCollapsed: false })
+})
+
+test('a fold’s lines enter shut and open at the next draw, and a shut fold fades them out, then shuts them', () => {
+  const boxesOf = (moved: ReturnType<typeof moveRows>) => lines.map(id => moved.motion.get(id)?.box ?? null)
+  const demo = demoSession(NOW, AGENT)
+  const status = demo.ledger.overview
+  const subject = status?.subjects.find(x => x.status === 'working')
+  if (!status || !subject) throw new Error('the demo has no Status subject under way')
+  const other = (id: string) => ({ ...subject, id, name: id, changedAt: NOW - 2 * 60 * 60_000 })
+  const subjects = [...status.subjects, other('s21'), other('s22')]
+  const serves = { ...status.serves, s21: 'none', s22: 'none' }
+  const counted = demoScreen({ ...demo, ledger: { ...demo.ledger, overview: { ...status, subjects, serves } } })
+  const shut = tabBlocks(counted, uiOn('overview'))
+  const open = tabBlocks(counted, uiOn('overview', { statusUnfolded: ['other-counts'] }))
+  const lines = open.filter(b => !shut.some(x => x.id === b.id)).map(b => b.id)
+  expect(lines.length).toBeGreaterThan(0)
+  const rest = moveRows(shut, NO_TRACKS, NOW, true)
+  const start = moveRows(open, rest.tracks, NOW + 1, false)
+  const next = moveRows(open, start.tracks, NOW + 17, false)
+  const back = moveRows(shut, next.tracks, NOW + 50, false)
+  const gone = moveRows(shut, back.tracks, NOW + 50 + LEAVE_FADE_MS, false)
+  expect(boxesOf(start).every(b => b === 'shut')).toBe(true)
+  expect(boxesOf(next).every(b => b === 'open')).toBe(true)
+  expect(lines.map(id => back.motion.get(id)?.isShown)).toEqual(lines.map(() => false))
+  expect(boxesOf(gone).every(b => b === 'shut')).toBe(true)
+  expect(gone.blocks.filter(b => lines.includes(b.id)).length).toBe(lines.length)
 })

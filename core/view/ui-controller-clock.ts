@@ -64,7 +64,7 @@ function tintWakeAt(ui: UiState, view: SessionView, now: number): number | null 
 /** When the next running-mark frame is due, for a look that draws the marks as text frames. */
 function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null {
   if (ui.config.runningMarks !== 'frames' || ui.shownSince === null) return null
-  const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, kind => ui.unfolded.includes(kind))
+  const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown)
 
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null
 }

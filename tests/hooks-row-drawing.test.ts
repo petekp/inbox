@@ -7,9 +7,8 @@ import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { inboxView, perTurnStatus } from '../core/view/view'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { rowKeyPlan } from '../core/view/action-plan'
-import { ROW_COPY } from '../core/view/rows'
 import { w, world } from './hooks-world'
-import { click, PANE, selectRow, leaveAndReturn, replyKey } from './hooks-helpers'
+import { click, PANE, selectRow, replyKey } from './hooks-helpers'
 
 test('in the terminal and desktop looks, an open row’s follow-ups are never split between rows: the terminal gives them a row of their own when they do not fit after its buttons, and desktop draws Reply as a Button and its links box asks for the width of the rest', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -20,6 +19,7 @@ test('in the terminal and desktop looks, an open row’s follow-ups are never sp
   const view = inboxView({
     ledger,
     lastActions,
+    sent: [],
     notes,
     turns,
     sessionPrs: NO_SESSION_PRS,
@@ -212,7 +212,7 @@ for (const surface of ['terminal', 'desktop'] as const)
     expect(color).toBe('suggestion')
   })
 
-test('on desktop, a cancelled question’s ✗ is drawn as a shape and a dismissed one’s ✕ as text, so the two read apart, and the terminal labels the dismissed one’s Reopen as plainly as any other button', async ($, on) => {
+test('on desktop, a cancelled question’s ✗ is drawn as a shape and a dismissed one’s ✕ as text, so the two settled rows read apart', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -232,23 +232,16 @@ test('on desktop, a cancelled question’s ✗ is drawn as a shape and a dismiss
     id: 'i2',
     reason: 'no longer applies: voice already takes over',
   } as never)
-  await clock.advance(SETTLED_MS)
-  await leaveAndReturn(pane, clock, 'needsYou')
-  await pane.press({ key: 'fold-question' })
   await clock.settle()
-  expect((await pane.find({ key: 'reopen-i1', type: 'Button' }))?.props.label).toBe(ROW_COPY.reopen)
 
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()
-  await desktop.post({ isUnfolded: true }, { in: 'fold-question' })
-  await clock.settle()
-  const cancelledMark = (await desktop.find({ key: 'closed-i2-mark' }))?.children.find(
+  const cancelledMark = (await desktop.find({ key: 'settled-i2-mark' }))?.children.find(
     c => typeof c === 'object' && (c as { type?: string }).type === 'Svg',
   ) as { props: { alt?: string } } | undefined
   expect(cancelledMark?.props.alt).toBe('✗')
-  expect((await desktop.find({ key: 'closed-i1' }))?.text).toMatch(/✕/)
-  expect(await desktop.find({ key: 'closed-i1-mark' })).toBeUndefined()
+  expect((await desktop.find({ key: 'settled-i1' }))?.text).toMatch(/✕/)
 })
 
 test('on desktop at 30 and 56 columns, an unselected row’s title keeps every word its two lines hold, and is cut only past them: between words, or inside a word only when one word is wider than a line', async ($, on) => {

@@ -72,7 +72,7 @@ async function makeFullSnapshot(now: number) {
 }
 
 describe('schema=5 view projections', () => {
-  test('projectRowGroups populates rowMark, hasTree, feedbackTone, button emphasis/out, and closed rows', async () => {
+  test('projectRowGroups populates rowMark, hasTree, feedbackTone and button emphasis/out', async () => {
     const now = 1_700_000_000_000
     const base = fixtureSession(now)
     const questionWithTree = base.ledger.items.find(item => item.id === 'i11')!
@@ -80,19 +80,7 @@ describe('schema=5 view projections', () => {
     questionWithoutTree.context = undefined
     questionWithoutTree.earlier = undefined
     const settledTask = base.ledger.items.find(item => item.kind === 'task')!
-    const settledQuestion = base.ledger.items.find(item => item.id === 'i12')!
-    let ledger = closeItem(base.ledger, settledTask.id, { how: 'done', outcome: 'done' }, now - 5_000)
-    ledger = closeItem(ledger, settledQuestion.id, { how: 'done', outcome: 'Pinch' }, now - 4_000)
-    ledger = {
-      ...ledger,
-      closed: ledger.closed.map(c =>
-        c.id === settledQuestion.id
-          ? { ...c, doneNotification: { id: 'n1', error: 'Host refused delivery' } }
-          : c.id === 'i6'
-            ? { ...c, doneNotification: { id: 'n2', error: 'Rejected' } }
-            : c,
-      ),
-    }
+    const ledger = closeItem(base.ledger, settledTask.id, { how: 'done', outcome: 'done' }, now - 5_000)
     const state = {
       ...base,
       ledger,
@@ -116,7 +104,6 @@ describe('schema=5 view projections', () => {
     const qTree = askRows.find(r => r.id === questionWithTree.id)!
     const qBare = askRows.find(r => r.id === questionWithoutTree.id)!
     const settledOk = askRows.find(r => r.id === settledTask.id)!
-    const settledErr = askRows.find(r => r.id === settledQuestion.id)!
     const discussed = askRows.find(r => r.id === 'i13')!
     const openFinding = groups.findingGroups.flatMap(g => g.rows)[0]!
 
@@ -140,10 +127,6 @@ describe('schema=5 view projections', () => {
     )
     expect(settledOk.mark).toBe('✓')
 
-    expect(settledErr.feedbackTone).toBe('error')
-    expect(settledErr.markTone).toBe('errorMark')
-    expect(settledErr.markColor).toContain(toneColors('errorMark').dark)
-
     const discussedSource = view.needsYou.questions.find(r => r.id === 'i13')!
     expect(discussed.feedbackTone).toBe(feedbackTone(discussedSource.feedback))
     const explainBtn = discussed.shownActions.find(b => b.label.startsWith('Explain'))!
@@ -158,34 +141,6 @@ describe('schema=5 view projections', () => {
     expect(normalOption.button.emphasis).toBe('normal')
     expect(normalOption.button.primary).toBe(false)
     expect(qTree.shownActions.find(b => b.label === 'Dismiss')?.emphasis).toBe('quiet')
-
-    const expandedGroups = projectRowGroups(
-      binding,
-      view,
-      new Map(),
-      allowed,
-      REMOTE_ACTIONS,
-      now,
-      () => '',
-      'Claude',
-      false,
-      ['questions'],
-    )
-    const reopenClosed = expandedGroups.askGroups.flatMap(g => g.closed).find(c => c.actions.length > 0)
-    expect(reopenClosed?.mark).toBe('✕')
-    expect(reopenClosed?.tone).toBe('')
-    expect(reopenClosed?.color).toBe('-exact-secondary-label')
-    expect(reopenClosed?.actions[0]).toMatchObject({ emphasis: 'quiet', out: false, label: 'Reopen' })
-
-    const doneClosed = expandedGroups.askGroups.flatMap(g => g.closed).find(c => c.id === 'i5')
-    expect(doneClosed?.mark).toBe('✓')
-    expect(doneClosed?.tone).toBe('')
-    expect(doneClosed?.color).toBe('-exact-secondary-label')
-
-    const errorClosed = expandedGroups.askGroups.flatMap(g => g.closed).find(c => c.id === 'i6')
-    expect(errorClosed?.mark).toBe('')
-    expect(errorClosed?.tone).toBe('')
-    expect(errorClosed?.outcome).toContain('Not sent: Rejected')
   })
 
   test('projectStatus lists the Now line before the goal it replaced', () => {

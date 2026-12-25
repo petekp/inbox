@@ -36,12 +36,10 @@ export type LastAction = {
    */
   isUnlinked?: true
   /**
-   * A PR's Dismiss, and the Reopen that reads the PR back: the PR's title, which its line in the PRs tab's Closed list
-   * shows. Missing on a Dismiss saved before the inbox kept it, whose line names the PR by its number.
+   * A PR's Dismiss: the PR's title, which the Status names a merged or closed PR with. Missing on a Dismiss saved before
+   * the inbox kept it.
    */
   prTitle?: string
-  /** A Reopen that reads its PR back: when the Dismiss it undoes was pressed, so its line keeps its place meanwhile. */
-  dismissedAt?: number
   /**
    * The row's latest explanation, in Claude Code. `replyId` is the transcript row where its reply's text begins, which
    * Show explanation scrolls to, and a later press on the row keeps it. `isAwaitingReply` marks an Explain press whose

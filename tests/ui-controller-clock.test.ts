@@ -176,11 +176,11 @@ test('a restored look keeps drafts, folds and cursors, and drops presses, timers
 test('a restored look keeps its cursors and folds, and drops the closes and arrivals it held while the list was in use', () => {
   const { ui } = openOn(S)
   const picked = send(ui, S, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, T0 + 10)
-  const folded = send(picked.ui, S, { type: 'fold', fold: 'question', isOpen: true }, T0 + 11)
+  const folded = send(picked.ui, S, { type: 'status-fold', id: 'other-counts', isOpen: true }, T0 + 11)
   const closed = closedByAgent(S, 'i2', T0 + 20)
   const restored = restoredUi(read(folded.ui, closed, T0 + 20).ui)
   expect(restored.selection.needsYou.id).toBe('i2')
-  expect(restored.unfolded).toEqual(folded.ui.unfolded)
+  expect(restored.statusUnfolded).toEqual(['other-counts'])
   const quiet = T0 + 11 + FOLD_QUIET_MS
   expect(send(restored, closed, { type: 'tick' }, quiet).ui.selection.needsYou.id).toBe('i2')
   const empty = sessionWith({})

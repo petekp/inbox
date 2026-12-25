@@ -1,4 +1,4 @@
-import type { Ledger, LastAction, RowNote, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
+import type { Ledger, LastAction, RowNote, Session, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
 import { questionNumbers } from '../domain/inbox-text'
@@ -9,21 +9,12 @@ import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff } from '../domain/last-actions'
-import { isHeldSend, isUndoable } from './pressed'
+import { isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput } from './timing'
-import {
-  closedRowState,
-  optionDescriptionsOf,
-  isWaitingRow,
-  outcomeLabel,
-  closedMark,
-  shortOutcome,
-  deliveryLabel,
-  ROW_COPY,
-} from './rows'
-import type { RowView, ClosedDelivery, ResultMark, RowState, SettledState } from './rows'
+import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, deliveryLabel, ROW_COPY } from './rows'
+import type { RowView, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
@@ -37,6 +28,8 @@ type ItemStatus = { error: string | null }
 export type ViewInput = {
   ledger: Ledger
   lastActions: Record<string, LastAction>
+  /** The messages sent and not yet matched to a prompt, which tell a send still running from one that may be lost. */
+  sent: Session['sent']
   notes: Record<string, RowNote>
   turns: Turns
   sessionPrs: SessionPrs
@@ -79,18 +72,14 @@ export type InboxView = {
     count: number
     questions: RowView[]
     tasks: RowView[]
-    closed: { questions: ClosedView<Closed>[]; tasks: ClosedView<Closed>[] }
     /** When the oldest press still under way on a row of the tab began, or null. A settled row there that was in place then waits for it. */
     pressOutSince: number | null
   }
-  findings: { count: number; rows: RowView[]; closed: ClosedView<ClosedFinding>[]; pressOutSince: number | null }
+  findings: { count: number; rows: RowView[]; pressOutSince: number | null }
   status: ItemStatus
   /** The rows that draw collapsed, by id. Each look draws a collapsed row closed, even while it is selected. */
   collapsed: string[]
 }
-
-/** A closed entry as a look draws it. `mark` is `closedMark` of the entry and its delivery. */
-type ClosedView<T> = T & { canRestore: boolean; delivery: ClosedDelivery; outcomeLabel: string; mark: ResultMark }
 
 const HOLDS_UP_TEXT = 'Holds up'
 
@@ -111,6 +100,7 @@ const withSentAt = (state: SettledState, send: LastAction | undefined): SettledS
 export function inboxView({
   ledger,
   lastActions,
+  sent,
   notes,
   turns,
   sessionPrs,
@@ -222,7 +212,7 @@ export function inboxView({
   const isFixSettled = (id: string) => {
     const last = lastActions[id]
 
-    return isFixSent(last) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
+    return isFixSent(last, sent) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
   }
   const placedFindings = new Map(
     ledger.closedFindings.filter(f => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map(f => [f.id, f] as const),
@@ -255,9 +245,7 @@ export function inboxView({
         at,
         now,
         settleWindowMs,
-        'doneNotification' in closed && closed.doneNotification?.error !== undefined
-          ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) }
-          : pendingDeliveryAt(send, now),
+        pendingDeliveryAt(send, now),
         isPressedAnswer(closed),
       )
 
@@ -265,12 +253,12 @@ export function inboxView({
     }
 
     const last = lastActions[id]
-    const sent = ledger.findings.find(f => f.id === id)
-    if (sent && isFixSent(last))
+    const finding = ledger.findings.find(f => f.id === id)
+    if (finding && isFixSent(last, sent))
       return withSentAt(
         {
           is: 'settled',
-          label: fixLabel(sent),
+          label: fixLabel(finding),
           at: last.at,
           canUndo: isUndoLeft(last.at, now, settleWindowMs),
           offersUndo: true,
@@ -357,70 +345,17 @@ export function inboxView({
         otherMachine,
       }),
     )
-  const held = new Set([...questionRows, ...taskRows, ...findingRows].filter(r => r.state.is === 'held').map(r => r.id))
-  const closed: ClosedView<Closed>[] = [...ledger.closed]
-    .filter(d => !held.has(d.id))
-    .reverse()
-    .map(d => {
-      const delivery: ClosedDelivery =
-        d.doneNotification?.error !== undefined
-          ? { error: d.doneNotification.error, canUndo: isUndoable(d) }
-          : (d.how === 'answered' || d.how === 'done') &&
-              lastActions[d.id]?.kind === 'mark' &&
-              lastActions[d.id]?.at === d.at
-            ? pendingDeliveryAt(lastActions[d.id], now)
-            : null
-
-      return {
-        ...d,
-        canRestore: d.item !== undefined,
-        outcomeLabel: outcomeLabel(d),
-        delivery,
-        mark: closedMark(closedState(d), delivery),
-      }
-    })
-  const fixesSent: ClosedView<ClosedFinding>[] = ledger.findings
-    .filter(f => isFixSent(lastActions[f.id]))
-    .map(f => {
-      const outcome = fixLabel(f)
-      const delivery = pendingDeliveryAt(lastActions[f.id], now)
-
-      return {
-        ...f,
-        canRestore: true,
-        how: 'answered',
-        outcome,
-        outcomeLabel: outcomeLabel({ ...f, outcome }),
-        closedAt: lastActions[f.id]!.at,
-        delivery,
-        mark: closedMark(closedState({ how: 'answered', outcome }), delivery),
-      }
-    })
-
   return {
     needsYou: {
       count: counted.length,
       questions: questionRows,
       tasks: taskRows,
-      closed: { questions: closed.filter(d => d.kind === 'question'), tasks: closed.filter(d => d.kind === 'task') },
       pressOutSince: placingFor.needsYou.pressOutSince,
     },
     findings: {
       count: findingRows.filter(isWaitingRow).length,
       pressOutSince: placingFor.findings.pressOutSince,
       rows: findingRows,
-      closed: [
-        ...ledger.closedFindings
-          .filter(f => !held.has(f.id))
-          .map(f => ({
-            ...f,
-            canRestore: true,
-            outcomeLabel: outcomeLabel(f),
-            delivery: null,
-            mark: closedMark(closedState(f), null),
-          })),
-        ...fixesSent,
-      ].sort((a, b) => b.closedAt - a.closedAt),
     },
     status,
     collapsed,

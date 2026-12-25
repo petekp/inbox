@@ -1,10 +1,8 @@
 import {
   addNewRows,
   ARRIVAL_TABS,
-  closedGroups,
   followTo,
   isPrsTabEmpty,
-  isEmptyForFollowing,
   listedRowIds,
   NEW_FADE_MS,
   NEW_HOLD_MS,
@@ -14,7 +12,7 @@ import {
   showNewRows,
   type NewRows,
 } from './arrivals'
-import { allRows, settledRowIds } from './rows'
+import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
 import { isListInUse, tabWaits } from './ui-controller-selection'
@@ -37,12 +35,9 @@ function isShownEmpty(ui: UiState, view: SessionView, tab: Tab): boolean {
   if (tab === 'prs') return isPrsTabEmpty(view.prs.drawn.length, ui.host.isFetchingPrs)
   const rows = tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows
 
-  return isEmptyForFollowing({
-    rows,
-    settled: new Set(settledRowIds(rows)),
-    closed: closedGroups(view, tab, kind => ui.unfolded.includes(kind)),
-    hasBlocker: tab === 'needsYou' && ui.host.hasAsksBlocker,
-  })
+  const hasBlocker = tab === 'needsYou' && ui.host.hasAsksBlocker
+
+  return rows.length === 0 && !hasBlocker
 }
 
 /**

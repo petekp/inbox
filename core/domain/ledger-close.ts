@@ -155,7 +155,7 @@ export function asksAbout(item: Pick<Item, 'ask' | 'label'>, finding: Finding, i
 
 /**
  * Cuts each closed list to its newest MAX_CLOSED records. It keeps every older record whose id is in `keep`, and every
- * record the person dismissed, so a dismissed row can be reopened for the rest of the session.
+ * record the person dismissed, so the agent cannot record a dismissed row again.
  * closeItem, closeFinding and applyUpdate do not cut, so each host runs this on every ledger it commits.
  */
 export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {

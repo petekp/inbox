@@ -70,31 +70,26 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   expect((await close({ id: 'i2', reason: 'again' })).result).toBe('Already closed: you closed it earlier.')
   expect((await close({ id: 'f3', reason: 'fixed again' })).result).toBe('Already closed: you closed it earlier.')
 
-  await clock.advance(9000)
-  expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
-  expect(await pane.find({ text: /^Deno$/ })).toBeUndefined()
-  await pane.press({ key: 'fold-question' })
-  expect(await pane.find({ text: /^Deno$/ })).toBeDefined()
-  expect(await pane.find({ text: /^Closed by Claude: no longer applies$/ })).toBeDefined()
+  const settledText = async () => (await pane.find({ key: 'settled-i2' }))?.text
+  expect(await settledText()).toMatch(/Closed by Claude: no longer applies/)
   expect((await close({ id: 'i2', answer: 'Call it hello' })).result).toBe(
     'Closed "Name the command greet?" with the user\'s answer, in place of your earlier reason. Name it by what it says, never by its id.',
   )
   await clock.settle()
-  expect(await pane.find({ text: /^Call it hello$/ })).toBeDefined()
-  expect(await pane.find({ text: /^Closed by Claude: no longer applies$/ })).toBeUndefined()
+  expect(await settledText()).toMatch(/Call it hello/)
+  expect(await settledText()).not.toMatch(/no longer applies/)
+
+  await clock.advance(9000)
+  expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
+  expect(await pane.find({ text: /^Deno$/ })).toBeUndefined()
 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ key: 'row-f3' })).toBeUndefined()
-  expect(await pane.find({ text: 'No open issues' })).toBeDefined()
-  expect(await pane.find({ text: 'No open opportunities' })).toBeDefined()
-  expect((await pane.find({ key: 'fold-issue' }))?.props.label).toBe('1 closed\u00a0›')
-  await pane.press({ key: 'fold-issue' })
-  expect(await pane.find({ text: /^README is stale$/ })).toBeDefined()
-  expect(await pane.find({ text: /^Closed by Claude: fixed$/ })).toBeDefined()
+  expect(await pane.find({ text: 'No findings yet' })).toBeDefined()
   await arrive($)
 })
 
-test('Dismiss settles a question in place with Undo, which brings it back open and selected, a second close reaches Claude too, the row folds into Closed when Undo ends but waits while the person presses on the list, and a message typed while Undo lasts folds the row when Undo ends', async ($, on) => {
+test('Dismiss settles a question in place with Undo, which brings it back open and selected, a second close reaches Claude too, the row leaves the list when Undo ends but waits while the person presses on the list, and a message typed while Undo lasts folds the row when Undo ends', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -150,7 +145,7 @@ test('Dismiss settles a question in place with Undo, which brings it back open a
   expect(await pane.find({ key: 'undo-i1' })).toBeUndefined()
   await clock.advance(FOLD_QUIET_MS)
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
-  expect((await pane.find({ key: 'fold-question' }))?.props.label).toBe('1 closed\u00a0›')
+  expect(await pane.find({ key: 'row-i1' })).toBeUndefined()
   expect(await pane.find({ key: 'explain-i2-key' })).toBeDefined()
 
   await clock.advance(PRESS_GUARD_MS)
@@ -161,7 +156,7 @@ test('Dismiss settles a question in place with Undo, which brings it back open a
   expect(await pane.find({ key: 'undo-i2' })).toBeDefined()
   await clock.advance(SETTLED_MS)
   expect(await pane.find({ key: 'settled-i2' })).toBeUndefined()
-  expect((await pane.find({ key: 'fold-question' }))?.props.label).toBe('2 closed\u00a0›')
+  expect(await pane.find({ key: 'row-i2' })).toBeUndefined()
 })
 
 test('Undo draws its row open and selected in the first draw that lists it, before the controller reads the view', async ($, on) => {

@@ -8,7 +8,7 @@ import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import type { FoldKind, Session } from '../../types'
+import type { Session } from '../../types'
 import { hasAgeTurned } from '../src/ages'
 import { startBackground } from '../src/background'
 import { HERDR_LOOK } from '../src/controller'
@@ -27,12 +27,7 @@ import { groupScope, listOn } from './list-on'
 import { ownContext } from './own-context'
 
 const FILE = '/app/inbox/sessions/s1.json'
-const FOLDS: FoldKind[] = ['question', 'task', 'issue', 'opportunity', 'pr']
-const UNFOLDED: Partial<LookUi> = {
-  selected: 'd11',
-  unfolded: FOLDS,
-  closedAll: FOLDS,
-}
+const SELECTED: Partial<LookUi> = { selected: 'd11' }
 const TABS: ShownTab[] = ['needsYou', 'findings', 'prs', 'overview']
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -47,7 +42,6 @@ function readOf(session: Session) {
 const demo = (): Session => JSON.parse(demoEnvelopeText()).session
 
 const PR = 'acme/visor#27'
-const REOPENED_PR = 'acme/visor#99'
 
 afterEach(() => {
   setSystemTime()
@@ -61,8 +55,6 @@ function agedSession(): Session {
   const items = ledger.items.map(i =>
     i.earlier ? { ...i, earlier: { ...i.earlier, at: NOW - 23.5 * HOUR + 23 * MINUTE + 35 * SECOND } } : i,
   )
-  const closed = ledger.closed.map(c => ({ ...c, at: NOW - 77 * MINUTE - 55 * SECOND }))
-  const closedFindings = ledger.closedFindings.map(c => ({ ...c, closedAt: NOW - 90 * MINUTE - 15 * SECOND }))
   const subjects = ledger.overview?.subjects.map(x =>
     x.id === 's5' ? { ...x, changedAt: NOW - 24 * HOUR + 37 * MINUTE + 5 * SECOND } : x,
   )
@@ -82,16 +74,8 @@ function agedSession(): Session {
   const views = Object.fromEntries(
     Object.entries(s.prViews.views).map(([ref, v]) => [ref, { ...v, fetchedAt: NOW - 33 * SECOND }]),
   )
-  const reopened = {
-    kind: 'local' as const,
-    action: 'pr-undo',
-    text: 'Reopen',
-    at: NOW,
-    dismissedAt: NOW - 2 * HOUR - 50 * MINUTE - 25 * SECOND,
-    result: { state: 'failed' as const, at: NOW, parts: [] },
-  }
   const lastActions = Object.fromEntries(
-    Object.entries({ ...s.lastActions, [`pr:${REOPENED_PR}`]: reopened }).map(([id, last]) => [
+    Object.entries(s.lastActions).map(([id, last]) => [
       id,
       last.action === 'pr-dismiss'
         ? { ...last, at: NOW - 2 * HOUR - 5 * MINUTE - 25 * SECOND }
@@ -104,7 +88,7 @@ function agedSession(): Session {
     ...s,
     stop: { ...stop, at: NOW - 2 * HOUR - 24 * MINUTE - 15 * SECOND },
     lastActions,
-    ledger: { ...ledger, items, closed, closedFindings, overview, prOrder, prs: [...ledger.prs, REOPENED_PR] },
+    ledger: { ...ledger, items, overview, prOrder },
     prViews: { ...s.prViews, views },
   }
 }
@@ -112,14 +96,11 @@ function agedSession(): Session {
 function pressedSession(): Session {
   const dismissedOne = dismissedSession('d12', NOW - 6 * SECOND)
   const s = dismissedSession('d13', NOW - 30 * MINUTE, dismissedOne)
-  const closed = s.ledger.closed.map(c =>
-    c.id === 'd13' ? { ...c, how: 'claude' as const, outcome: 'closed by Claude' } : c,
-  )
   const dismissed = { kind: 'mark' as const, action: 'pr-dismiss', text: 'Dismissed', at: NOW - 7 * SECOND }
   const opened = { kind: 'local' as const, action: 'open', text: 'Open', at: NOW, result: PENDING }
   const lastActions = { ...s.lastActions, [`pr:${PR}`]: dismissed, d11: opened }
   const closedFindings = s.ledger.closedFindings.map(c => ({ ...c, closedAt: NOW - 5 * SECOND }))
-  return { ...s, ledger: { ...s.ledger, closed, closedFindings }, lastActions }
+  return { ...s, ledger: { ...s.ledger, closedFindings }, lastActions }
 }
 
 const timesIn = (value: unknown): number[] =>
@@ -253,7 +234,7 @@ test('the look knows each time an age it draws reads differently', () => {
   const viewAt = (now: number): SessionView => readView(read, now, holds, {}, null)
   const drawnAt = (view: SessionView, now: number) => {
     const screen = { ...demoScreen(), view, now, stop: stopScreenOf(read) }
-    return JSON.stringify(TABS.map(tab => [chrome(screen, tab), tabBlocks(screen, uiOn(tab, UNFOLDED))]))
+    return JSON.stringify(TABS.map(tab => [chrome(screen, tab), tabBlocks(screen, uiOn(tab, SELECTED))]))
   }
   const steps = Array.from({ length: 70 * 6 }, (_, i) => i * 10 * SECOND)
   const missed: number[] = []
@@ -268,7 +249,7 @@ test('the look knows each time an age it draws reads differently', () => {
     const isWoken = (readWakeAt(ui, view, since) ?? Infinity) <= now
     if (nextDrawn !== drawn) {
       turned += 1
-      if (!isWoken && !hasAgeTurned(read.session, view, FOLDS, since, now)) missed.push(step)
+      if (!isWoken && !hasAgeTurned(read.session, view, since, now)) missed.push(step)
     }
     ;[since, view, drawn] = [now, next, nextDrawn]
   }

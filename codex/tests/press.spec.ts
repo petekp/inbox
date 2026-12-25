@@ -142,7 +142,7 @@ test('Clear merged and closed dismisses every merged and closed PR but the branc
   assert.deepEqual(applyPrPress(r.ledger, prViews, r.lasts, { action: 'pr-clear-finished' }, ctx), { stale: true })
 })
 
-test('Fix hands a finding off and settles it as the choice made, each press with no ✓ until its message arrives, then lists it in the Closed fold though an applied turn leaves it open; File issue folds it until the reply, which leaves it Still open or closes it with the issue; Discuss keeps it open; a close moves it to Closed', () => {
+test('Fix hands a finding off and settles it as the choice made, each press with no ✓ until its message arrives, then drops it once its message arrives though an applied turn leaves it open; File issue folds it until the reply, which leaves it Still open or closes it with the issue; Discuss keeps it open; a close settles it and then takes it off the list', () => {
   const w = withItems()
   const s = {
     ...w,
@@ -182,13 +182,14 @@ test('Fix hands a finding off and settles it as the choice made, each press with
   assert.deepEqual(drawnAt({ ...sent, lastActions: withArrival(sent.lastActions, message) }, 80), ['✓', 'Fix'])
   const started = notePrompt(sent, 'Please address this finding you recorded:', 70).state
   const applied = { ...started, presence: { ...started.presence, turnsApplied: started.presence.turnsStarted } }
-  const moved = viewOf(applied, 80 + SETTLE_WINDOW_MS).findings
+  assert.deepEqual(
+    viewOf(applied, 80 + SETTLE_WINDOW_MS).findings.rows.map(r => r.state.is),
+    ['settled'],
+  )
+  const arrived = { ...applied, lastActions: withArrival(applied.lastActions, message) }
+  const moved = viewOf(arrived, 80 + SETTLE_WINDOW_MS).findings
   assert.deepEqual(moved.rows, [])
   assert.equal(moved.count, 0)
-  assert.deepEqual(
-    moved.closed.map(f => [f.id, f.outcome]),
-    [['f3', 'Fix']],
-  )
   const filing = pressed(s, { action: 'issue', id: 'f3' })
   assert.ok(!('stale' in filing))
   assert.equal(filing.effects.length, 1)
@@ -222,7 +223,6 @@ test('Fix hands a finding off and settles it as the choice made, each press with
     [['f3', 'open', 'Still open']],
   )
   assert.equal(stillOpen.count, 1)
-  assert.deepEqual(stillOpen.closed, [])
   const filedAndClosed = {
     ...leftOpen,
     ledger: recordClose(CODEX, leftOpen.ledger, { id: 'f3', reason: 'LIN-12' }, 90, {
@@ -230,8 +230,9 @@ test('Fix hands a finding off and settles it as the choice made, each press with
       turnStartedAt: null,
     }).ledger,
   }
+  assert.deepEqual(viewOf(filedAndClosed, 90 + SETTLE_WINDOW_MS).findings.rows, [])
   assert.deepEqual(
-    viewOf(filedAndClosed, 90 + SETTLE_WINDOW_MS).findings.closed.map(f => [f.id, f.outcome]),
+    filedAndClosed.ledger.closedFindings.map(f => [f.id, f.outcome]),
     [['f3', 'closed by Codex: LIN-12']],
   )
   const discussed = viewOf(after(s, { action: 'discuss', id: 'f3' }), 60).findings
@@ -266,7 +267,7 @@ test('Fix hands a finding off and settles it as the choice made, each press with
   const closed = viewOf(closedBy, 90 + SETTLE_WINDOW_MS)
   assert.deepEqual(closed.findings.rows, [])
   assert.deepEqual(
-    closed.findings.closed.map(f => [f.id, f.title, f.outcome]),
+    closedBy.ledger.closedFindings.map(f => [f.id, f.title, f.outcome]),
     [['f3', 'No lint script', 'closed by Codex: fixed']],
   )
   const dismissed = pressed(s, { action: 'dismiss', id: 'f3' })

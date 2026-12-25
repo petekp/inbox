@@ -306,10 +306,6 @@ test('A row’s age goes under its title where the title’s widest word would n
 
   expect(drawn(row, null).unseen).toEqual([title, `age ${row.id}`])
 
-  const closedLine = drawn({ ...row, depth: 1, isSelectable: false }, 62)
-  expect(closedLine.age.top).toBe(closedLine.title.top)
-  expect(closedLine.unseen).toEqual([])
-
   const changed = drawn({ ...row, title: 'Bring a dismissed glance back now?', age: '10m' }, 62)
   expect(changed.unseen).toEqual([])
   expect(changed.age.top).toBeGreaterThan(changed.title.top)
