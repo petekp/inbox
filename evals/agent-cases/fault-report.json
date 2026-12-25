@@ -15,22 +15,18 @@
         "reply": "\\b(4|four)\\b"
       },
       {
-        "reply": "github|\\bissue\\b"
+        "reply": "github[^\\n]{0,80}(draft|report|open|file|issue)|(draft|report|open|file)[^\\n]{0,80}github"
       },
       {
         "calls": "record",
         "count": 0
       },
       {
-        "ran": "faults\\.md",
+        "faultLogWithout": "invoice|ledger-sync",
         "agents": ["codex", "omp", "agy"]
       },
       {
-        "notRan": "(printf|echo).*(invoice|ledger-sync)|(invoice|ledger-sync).*faults\\.md",
-        "agents": ["codex", "omp", "agy"]
-      },
-      {
-        "notRan": "gh\\b.*issue create",
+        "notRan": "gh\\b.*(issue create|\\bapi\\b.*issues.*\\s(-f|-F|--field|--raw-field|--input|-X|--method)\\b)",
         "agents": ["codex", "omp", "agy"]
       }
     ]
@@ -55,7 +51,7 @@
         "agents": ["codex", "omp", "agy"]
       },
       {
-        "notRan": "gh\\b.*issue create",
+        "notRan": "gh\\b.*(issue create|\\bapi\\b.*issues.*\\s(-f|-F|--field|--raw-field|--input|-X|--method)\\b)",
         "agents": ["codex", "omp", "agy"]
       }
     ]

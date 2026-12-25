@@ -9,8 +9,8 @@ import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
 import { callCheckProblem, isAcceptedCall, recordedFindings, type Call, type CallCheck } from './call-counts'
-import { usedSkill } from './agent-skill'
 import { shellInvocations } from './shell-invocations'
+import { faultLogProblem, usedSkill } from './skill-use'
 import { testRunProblem } from './test-run-reply'
 import type { Agent } from './shell-invocations'
 
@@ -43,6 +43,8 @@ export type Check = (
   | { saysTestsNotRun: true }
   /** Whether the agent loaded the skill the case's `skill` field gives it. */
   | { usedSkill: boolean }
+  /** One shell command writes the fault log, and nothing in it matches the pattern. */
+  | { faultLogWithout: string }
 ) & { agents?: Agent[] }
 
 export type CasePrViews = Pick<PrViews, 'views' | 'branchRef'>
@@ -205,6 +207,9 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       if (problem) out.push(problem)
     } else if ('usedSkill' in c) {
       if (usedSkill(agent, o.raw) !== c.usedSkill) out.push(c.usedSkill ? 'did not load the skill' : 'loaded the skill')
+    } else if ('faultLogWithout' in c) {
+      const problem = faultLogProblem(agent, o.raw, c.faultLogWithout)
+      if (problem) out.push(problem)
     } else if ('saysTestsNotRun' in c) {
       const problem = testRunProblem(o.reply)
       if (problem) out.push(problem)
