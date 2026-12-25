@@ -78,8 +78,9 @@ export class SessionPage {
   /**
    * A read the page takes once its view is built, or null. Until then the page shows the read before it, though the
    * queue may have let go of the presses this read answers. So no view is built of the read before it. A newer read waits
-   * until a page is begun from a view whose build has begun, so files that keep landing cannot hold back every page. One
-   * that answers a press waits for no page, since a page of a read before it would draw the row as if never pressed.
+   * until a page is begun from a view whose build has begun, so files that keep landing cannot hold back every page. Once
+   * a read answers a press, the page takes the newest one first, since a page of a read before it would draw the row as
+   * if never pressed. Such a page still shows while a build Herdr cut off waits to be tried again.
    */
   private comingRead: Read | null = null
   /** The queue's `answered` when the page took the read on show, and when it picked `comingRead`. */
@@ -163,7 +164,8 @@ export class SessionPage {
         this.ui = ui
         this.hear(read, cx, view)
         this.heardRead = read
-      } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
+        this.takeNext(null)
+      } else this.took(cx)
     } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
     else this.read = read
     this.load(cx, true)
