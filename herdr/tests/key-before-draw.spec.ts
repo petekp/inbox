@@ -40,7 +40,7 @@ const placeOf = (panel: Panel) => {
 for (const { name, on, idOf } of PAGES) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
     const panel = await openOn(on)
-    const next = on === 'session' ? 'd12' : 'd13'
+    const next = on === 'group' ? 'd13' : 'd12'
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])
