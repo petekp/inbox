@@ -9,7 +9,7 @@ import { sessionView } from '../core/view/session-view'
 import { isDrawnInPlace, NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { LastAction } from '../types'
 import { fakeHost } from './session-fake-host'
-import { question, sessionWith, T0 } from './ui-controller-helpers'
+import { finding, question, sessionWith, T0 } from './ui-controller-helpers'
 
 const REPLY: RowPress = { action: 'type', id: 'i1', text: 'Use Node' }
 const CANCEL: RowPress = { action: 'undo', id: 'i1' }
@@ -22,7 +22,9 @@ const EXPLAINED: LastAction = {
   delivery: { state: 'arrived' },
 }
 
-async function replied(before: Record<string, LastAction> = {}) {
+const FIX: RowPress = { action: 'address', id: 'f1' }
+
+async function pressed(p: RowPress, before: Record<string, LastAction> = {}) {
   const clock = { now: T0 }
   const sent: string[] = []
   const host = {
@@ -34,8 +36,12 @@ async function replied(before: Record<string, LastAction> = {}) {
       return { state: 'accepted' as const, queuedId: null }
     },
   }
-  await host.update(s => ({ ...s, ...sessionWith({ items: [question('i1')] }), lastActions: before }))
-  await press(host, REPLY, false, NO_HOLDS)
+  await host.update(s => ({
+    ...s,
+    ...sessionWith({ items: [question('i1')], findings: [finding('f1')] }),
+    lastActions: before,
+  }))
+  await press(host, p, false, NO_HOLDS)
   const drawn = sessionView(await host.read(), T0 + 10, SETTLED_MS, NO_HOLDS)
   const cancel = () => press(host, CANCEL, false, NO_HOLDS, undefined, drawnPreconditions(drawn, CANCEL))
 
@@ -44,7 +50,7 @@ async function replied(before: Record<string, LastAction> = {}) {
 
 test('Cancel takes back a held reply whose question the agent changed or closed since the row was drawn', async () => {
   for (const change of ['reworded', 'closed'] as const) {
-    const { host, clock, sent, cancel } = await replied()
+    const { host, clock, sent, cancel } = await pressed(REPLY)
     await host.update(s => ({
       ...s,
       ledger:
@@ -61,7 +67,7 @@ test('Cancel takes back a held reply whose question the agent changed or closed 
 })
 
 test('a Cancel that comes after the reply left says it was sent', async () => {
-  const { host, clock, sent, cancel } = await replied()
+  const { host, clock, sent, cancel } = await pressed(REPLY)
   clock.now += SETTLED_MS + 1
   await wakeAfterSettle(host)
   const { error, note } = await cancel()
@@ -69,15 +75,17 @@ test('a Cancel that comes after the reply left says it was sent', async () => {
 })
 
 test('Cancel puts back what the row said before the held press', async () => {
-  const { host, cancel } = await replied({ i1: EXPLAINED })
+  const { host, cancel } = await pressed(REPLY, { i1: EXPLAINED })
   await cancel()
   expect((await host.read()).lastActions).toEqual({ i1: EXPLAINED })
 })
 
-test('a row whose reply is held keeps its place and its Cancel on a tab shown after the press', async () => {
-  const { host } = await replied()
-  const shownSince = T0 + 1000
-  const view = sessionView(await host.read(), T0 + 2000, SETTLED_MS, { ...NO_HOLDS, shownSince })
-  const drawn = allRows(view).filter(row => isDrawnInPlace(row, shownSince))
-  expect(drawn.map(row => [row.id, row.actions.map(a => a.label)])).toEqual([['i1', ['Cancel']]])
+test('a row whose reply or Fix is held keeps its place and its Cancel on a tab shown after the press', async () => {
+  for (const p of [REPLY, FIX]) {
+    const { host } = await pressed(p)
+    const shownSince = T0 + 1000
+    const view = sessionView(await host.read(), T0 + 2000, SETTLED_MS, { ...NO_HOLDS, shownSince })
+    const drawn = allRows(view).filter(row => isDrawnInPlace(row, shownSince))
+    expect(drawn.find(row => row.id === p.id)?.actions.map(a => a.label)).toEqual(['Cancel'])
+  }
 })

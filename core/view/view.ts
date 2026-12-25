@@ -226,10 +226,12 @@ export function inboxView({
   const placedItems = new Map(
     ledger.closed.filter(d => d.item && !isOpen(d.id) && isPlaced(d)).map(d => [d.id, d] as const),
   )
+  /** Whether a Fix that left has folded its finding. A held one keeps it, since Cancel can still take the Fix back. */
   const isFixSettled = (id: string) => {
     const last = lastActions[id]
+    const hasLeft = isFixSent(last) && !isHeldSend(last)
 
-    return isFixSent(last) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
+    return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
   }
   const placedFindings = new Map(
     ledger.closedFindings.filter(f => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map(f => [f.id, f] as const),
