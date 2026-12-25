@@ -59,7 +59,7 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
     error: text => lineEl(text, t.ansi1, 0),
     buttons: (buttons, isGoing, shown) =>
       buttonsEl(buttons, p, 0, x => isInert || isGoing(x), false, CONTROL_GAP, shown),
-    result: f => feedbackEl(f, t),
+    result: f => feedbackEl(b.id, f, p),
   })
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))
 
@@ -106,7 +106,7 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
         ),
     )
     .when(b.under !== null, e => e.child(lineEl(b.under ?? '', t.muted, 0)))
-    .when(b.feedback !== null, e => e.child(feedbackEl(b.feedback!, t)))
+    .when(b.feedback !== null, e => e.child(feedbackEl(b.id, b.feedback!, p)))
 }
 
 /**
@@ -293,7 +293,7 @@ export function blockEl(b: Block, p: Paint): Element {
       b.banner,
       t,
       b.buttons.map(x => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))),
-      b.feedback ? feedbackEl(b.feedback, t) : null,
+      b.feedback ? feedbackEl(b.id, b.feedback, p) : null,
       b.after,
       b.areButtonsUnder === true,
     )

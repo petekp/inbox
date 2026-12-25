@@ -6,7 +6,7 @@ export type TitleProps = {
   title: string
   /** The title's tint, or null for the theme's own. */
   titleColor: string | null
-  /** Muted text after the title, such as a press's result, or empty for none. */
+  /** Text after the title, such as a press's result, or empty for none. */
   after: string
   /** Whether `after` draws on lines of its own under the title, rather than beside it. A line feed starts a new line. */
   isAfterUnder: boolean
@@ -14,7 +14,7 @@ export type TitleProps = {
   pad: number
   /** The rounded fill's Box props, `roundedFill(pad)`. */
   fill: FillBox
-  colors: { muted: string | null; pressed: string | null; pressedText: string | null }
+  colors: { after: string | null; pressed: string | null; pressedText: string | null }
 }
 
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
@@ -34,7 +34,7 @@ export function titleTree(
     return c ? { color: c } : {}
   }
 
-  const after = props.after ? [Text({ ...colored(props.colors.muted), children: props.after })] : []
+  const after = props.after ? [Text({ ...colored(props.colors.after), children: props.after })] : []
 
   return Box({
     flexDirection: 'column',
@@ -49,7 +49,7 @@ export function titleTree(
         ],
       }),
       ...(props.isAfterUnder
-        ? props.after.split('\n').map(line => Text({ wrap: 'wrap', ...colored(props.colors.muted), children: line }))
+        ? props.after.split('\n').map(line => Text({ wrap: 'wrap', ...colored(props.colors.after), children: line }))
         : []),
     ],
   })

@@ -42,7 +42,6 @@ import {
   settledLabel,
   settledMark,
   type SettledState,
-  settledTone,
   shortAgo,
 } from '../../core/view/rows'
 import { earlierLabel, foldLabel } from '../../core/view/closed-fold'
@@ -403,7 +402,7 @@ export function paneRowParts(
   const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   const settledContent = (
     what: string,
-    { label, at, delivery, closedAs, reply }: SettledState,
+    { label, at, delivery, reply }: SettledState,
     undo: RowPress | PrPress | null,
     mark: ResultMark | null,
     textCells: number,
@@ -428,7 +427,7 @@ export function paneRowParts(
           mark,
           `settled-${what}`,
           titleColor ?? pal.muted,
-          <Text wrap="truncate-end" color={settledTone({ delivery, closedAs }) === 'done' ? pal.tone.done : pal.muted}>
+          <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
             {terminalSettledLabel(settledLabel(label, delivery, reply), textCells, mark !== null, undo !== null)}
           </Text>,
         )}

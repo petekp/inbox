@@ -165,7 +165,7 @@ describe('publishedText', () => {
     const commentsDrawn = (s: Session) =>
       sessionView(s, 10, 1000, NO_HOLDS).prs.drawn.flatMap(({ pr }) =>
         pr.threads.map(t => ({
-          title: threadRowText(pr, t, {}).title,
+          title: threadRowText(pr, t, {}, 1000).title,
           quote: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS),
           reply: t.reply && clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS),
         })),

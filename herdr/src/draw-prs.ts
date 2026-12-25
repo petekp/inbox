@@ -103,7 +103,7 @@ type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons' | 'warning'> & {
 
 function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressState): PrRow {
   const id = prThreadId(pr, t)
-  const text = threadRowText(pr, t, screen.view.lastActions)
+  const text = threadRowText(pr, t, screen.view.lastActions, screen.now)
   const { rest } = commentParts(t.body)
   const plan = threadActions(pr, t, presses, outsideOf(screen))
   const { keys, more } = splitFollowUps(plan.actions)
@@ -191,7 +191,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     title: pr.title,
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
-    settled: { label: mark ? `${mark} ${label}` : label, tone: 'muted', tint: null, at: state.at },
+    settled: { label: mark ? `${mark} ${label}` : label, tint: null, at: state.at },
     isDim: true,
     isSelectable: false,
     isSelected: false,

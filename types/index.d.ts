@@ -1060,7 +1060,10 @@ export type UiState = {
   heldArrivals: Partial<Record<Tab, string[]>>
   /** Each new row's tab, and when its tab first showed it, or null until then. */
   newRows: Record<string, { tab: string; shownAt: number | null }>
+  /** When the look first saw each closed row and each done press result, for their tints. */
   closedSeen: Record<string, number>
+  /** The press results the look saw before they were done, so a tint starts once one is. */
+  pendingResults: string[]
 
   selection: Record<Tab, UiCursor>
   statusSelection: string | null

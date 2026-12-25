@@ -252,7 +252,7 @@ test('an open the look ran while its host takes no presses shows how it went, th
   const { after } = timer
   timer.after = (ms: number, fn: (cx: unknown) => void) => {
     if (ms === 0) return after(ms, fn as never)
-    if (ms === SETTLED_MS) fades.push(fn)
+    if (ms > 0) fades.push(fn)
     return { cancel() {}, is_done: () => false }
   }
   panel.click(
