@@ -5,7 +5,6 @@ import type { Effect } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { DOT, shortAgo } from '../../core/view/rows'
 import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
 import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-page-parts'
@@ -16,6 +15,7 @@ import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
 import type { CardBlock, CardEndBlock, CardMoreBlock } from './card-block'
 import type { NoteBlock } from './note-block'
+import type { PressLine } from './press-line'
 import { styledWordsOf } from './styled-words'
 import type { StyledWord } from './styled-words'
 
@@ -174,10 +174,12 @@ export type RowBlock = {
    * The row's press status, or a Closed line's outcome, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
    */
-  feedback: { text: string; tone: Tone; source: Feedback | null; aged?: Aged } | null
-  /** Shown once the row has closed, until it folds. */
-  /** `bar` is the tone of the bar at the row's left edge, or null for a PR, which draws none. */
-  settled: { label: string; tone: Tone; tint: 'done' | 'muted' | 'error' | null; at: number } | null
+  feedback: (PressLine & { source: Feedback | null }) | null
+  /**
+   * Shown once the row has closed, until it folds. `tint` is the tone its title, mark and label take while they fade, or
+   * null for a PR, which takes none.
+   */
+  settled: { label: string; tint: 'done' | 'muted' | 'error' | null; at: number } | null
   isDim: boolean
   /** Whether the person can select it to see its body and buttons. */
   isSelectable: boolean
@@ -206,7 +208,7 @@ export type RowBlock = {
    * The line the row had above its buttons, kept while a press puts its status under them, and when its hold let go,
    * while it leaves. See `holdLinesAbove`.
    */
-  heldLine?: { text: string; tone: Tone; isHidden: boolean; leftAt?: number }
+  heldLine?: Omit<PressLine, 'aged'> & { isHidden: boolean; leftAt?: number }
   /** When the status the row draws after its title, above any buttons, came, while its box still opens to hold it. */
   lineCameAt?: number
   /** The status that came took the place of a status of another kind, so its box moves from that line's height. */
@@ -229,9 +231,6 @@ export type AddedLines = { keys: string[]; at: number; cameAt: number }
 /** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
 export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
 
-/** A status's words and the time its age counts from. */
-export type Aged = { lead: string; at: number }
-
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
 
@@ -240,10 +239,11 @@ const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSel
 /** Whether `j` and `k` stop on the block: a row, or a session's header on All. */
 export const isKeyStop = (b: Block): b is RowBlock | CardBlock => b.kind === 'card' || isSelectableRow(b)
 
-export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
+/** The id of the block the look shows as selected, or null. */
+export const selectedIn = (blocks: readonly Block[]): string | null =>
+  blocks.find(b => 'isSelected' in b && b.isSelected)?.id ?? null
 
-/** A status that ends with its age: its words, then how long ago its time was. */
-export const agedText = (a: Aged, now: number): string => `${a.lead}${DOT}${shortAgo(now - a.at)}`
+export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
 /**
  * The goal's path beside a Status block, in the milestones' mark column. Beside a milestone, `above` runs through the
@@ -316,7 +316,7 @@ export type PrBlock = {
   /** The stopped warning above its buttons, from `prStoppedWarningOf`, or null. */
   warning: string | null
   buttons: Button[]
-  feedback: { text: string; tone: Tone } | null
+  feedback: PressLine | null
 }
 
 /**
@@ -327,7 +327,7 @@ type EmptyUnderParts = {
   id: string
   text: string | null
   buttons: Button[]
-  feedback: { text: string; tone: Tone } | null
+  feedback: PressLine | null
   field: Field | null
 }
 
@@ -353,7 +353,7 @@ export type LineBlock = {
   text: string | null
   under: string | null
   buttons: Button[]
-  feedback: { text: string; tone: Tone } | null
+  feedback: PressLine | null
 }
 
 type BlockKind =
@@ -444,7 +444,7 @@ type BlockKind =
       cause?: string
       areButtonsUnder?: true
       buttons: Button[]
-      feedback: { text: string; tone: Tone } | null
+      feedback: PressLine | null
     }
 
 /**

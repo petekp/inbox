@@ -18,6 +18,8 @@ import type { RowPress } from '../domain/presses'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { startPress } from '../runtime/host-press'
 import { pressOn } from '../runtime/session-presses'
+import { isHeldSend } from '../view/pressed'
+import { isCancelOfHeld } from '../view/press-preconditions'
 import { NO_HOLDS } from '../view/timing'
 import { canonical, PRESS_LIFETIME_MS, rowFields, rowVersion } from '../domain/preconditions'
 
@@ -72,10 +74,11 @@ export const isRemoteRowDigest = (value: string): boolean =>
   value.startsWith(ROW_DIGEST_PREFIX) && /^[a-f0-9]{64}$/.test(value.slice(ROW_DIGEST_PREFIX.length))
 
 /**
- * Whether the row a command presses is still as its look read it. The published file holds only the PR data
+ * Whether the row a command presses is still as its look read it, or the command cancels its held message. The published file holds only the PR data
  * `withDrawnPrData` keeps, so a PR row also matches on that. It matches on the whole data for a look that read all of it.
  */
 async function matchesRow(s: Session, command: RemoteCommand): Promise<boolean> {
+  if (isCancelOfHeld(s, command.press)) return true
   const id = pressRowId(command.press)
   const matches = async (held: Session) =>
     command.expected ===
@@ -139,7 +142,11 @@ function supportsRemotePress(p: RowPress | PrPress, host: Pick<PressHost<Session
 function isAgentStep<S extends Session>(s: S, p: RowPress | PrPress, now: number, host: PressHost<S>): boolean {
   if (p.action !== 'step') return true
   const planned = pressOn(s, p, now, { settleWindowMs: host.settleWindowMs, holds: NO_HOLDS }, host)
-  return !('stale' in planned) && planned.effects.length > 0 && planned.effects.every(effect => effect.kind === 'send')
+  if ('stale' in planned) return false
+  const isMessageHeld = Object.values(planned.lasts).some(isHeldSend)
+  const hasLocalEffect = planned.effects.some(effect => effect.kind !== 'send')
+
+  return !hasLocalEffect && (isMessageHeld || planned.effects.length > 0)
 }
 
 /**

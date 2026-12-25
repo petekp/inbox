@@ -161,7 +161,7 @@ test('an Undo pressed before the host applied the answer opens its row at the pr
   const { panel, session, file } = await answered()
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
-  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.click(buttonOf(panel, 'd11', 'Cancel'))
   panel.paint()
   expect(rowOf(panel.panel.blocks, 'd11').settled).toBeNull()
   expect(labelsOf(panel.panel.blocks, 'd11')).toContain('Flick')
@@ -180,7 +180,7 @@ test('an answer and its Undo that the host takes and applies before the look rea
   const { panel, session, file } = await answered()
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
-  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.click(buttonOf(panel, 'd11', 'Cancel'))
   panel.paint()
   await panel.settle()
   const undo = found(pressFiles().at(-1), 'the Undo’s press file')
@@ -200,7 +200,7 @@ async function undone() {
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   const settled = panel.panel.blocks
-  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.click(buttonOf(panel, 'd11', 'Cancel'))
   panel.paint()
   const atPress = panel.panel.blocks
   await panel.settle()
@@ -252,7 +252,7 @@ test('an open the look ran while its host takes no presses shows how it went, th
   const { after } = timer
   timer.after = (ms: number, fn: (cx: unknown) => void) => {
     if (ms === 0) return after(ms, fn as never)
-    if (ms === SETTLED_MS) fades.push(fn)
+    if (ms > 0) fades.push(fn)
     return { cancel() {}, is_done: () => false }
   }
   panel.click(
@@ -319,7 +319,8 @@ for (const what of ['Explain', 'Reply'] as const)
         const draw = () => {
           later(20)
           panel.drawAsked()
-          told.push(rowOf(panel.panel.blocks, 'd13').feedback?.text)
+          const row = rowOf(panel.panel.blocks, 'd13')
+          told.push(row.settled?.label ?? row.feedback?.text)
         }
         const land = async (s: Session, lastPress: LastPress | null) => {
           await panel.publish({ ...s }, { lastPress })
@@ -332,7 +333,9 @@ for (const what of ['Explain', 'Reply'] as const)
           draw()
         }
 
-        expect([...new Set(told)]).toEqual(['Sending…', what === 'Explain' ? 'Explaining…' : 'Sending reply: Ship it'])
+        expect([...new Set(told)]).toEqual(
+          what === 'Explain' ? ['Sending…', 'Explaining…'] : ['Sending reply: Ship it'],
+        )
       })
 
 test('a page with a draft never shows a press as unpressed on the way back from All, when its host answered it meanwhile', async () => {

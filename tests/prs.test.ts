@@ -353,8 +353,8 @@ describe('prs', () => {
       ['deploy', 'cancelled'],
     ])
     expect(readiness(pr).text).toBe('Blocked: 1 failing check, 2 cancelled checks')
-    expect(checkRowText(pr, pr.checks[2]!)).toMatchObject({ meta: 'Cancelled after 3m 2s', fold: null })
-    expect(checkRowText(pr, pr.checks[1]!).fold).toEqual({
+    expect(checkRowText(pr, pr.checks[2]!, [])).toMatchObject({ meta: 'Cancelled after 3m 2s', fold: null })
+    expect(checkRowText(pr, pr.checks[1]!, []).fold).toEqual({
       note: 'Stopped when CI / lint failed. Fixing that one runs this again.',
     })
     expect(buttons('lint')).toEqual([

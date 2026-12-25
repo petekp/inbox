@@ -1,3 +1,5 @@
+import { tintStepsAfter } from '../../core/view/arrivals'
+import { isDoneResult } from '../../core/view/feedback'
 import { besideUnsent, type RowLine } from './out'
 
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
@@ -28,6 +30,16 @@ export class RowLines {
   nextFadeAt(): number | null {
     const times = [...this.fadesAtOf].flatMap(([line, at]) => (Object.values(this.all).includes(line) ? [at] : []))
     return times.length ? Math.min(...times) : null
+  }
+
+  /** When the tint of a line that `fadeAt` timed next takes a step, or null when none fades. No read records its result. */
+  nextTintStepAt(now: number): number | null {
+    const steps = Object.values(this.all).flatMap(line =>
+      this.fadesAtOf.has(line) && line.source.is === 'local' && isDoneResult(line.source)
+        ? tintStepsAfter(line.source.result.at, now)
+        : [],
+    )
+    return steps.length ? Math.min(...steps) : null
   }
 
   /** Takes away each line whose time ended by `now`. */

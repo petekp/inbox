@@ -4,6 +4,7 @@ import {
   recoverStrandedCommands,
   remoteCommandState,
   undoneCommand,
+  reopenedOnRefusal,
 } from './remote-command-state'
 import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
@@ -33,14 +34,15 @@ import {
 } from './session-presses'
 import type { Pressed, SendOutcome } from './session-presses'
 import type { Holds } from '../view/timing'
-import { refusal, type Precondition } from '../domain/preconditions'
+import type { Precondition } from '../domain/preconditions'
+import { lateCancel, pressRefusal } from '../view/press-preconditions'
 import type { RowNote, Session } from '../../types'
 import type { SessionHost } from './session-host'
 import type { RanPart } from '../remote/herdr-press-file'
 import { checkPrFirst, withoutCheck } from './host-press-checks'
 
 /**
- * Runs what waited for the settle window to pass: the answers and Fixes held for Undo, then the Done message.
+ * Runs what waited for the settle window to pass: the messages held for Cancel, then the Done message.
  * `current` is the session when the host has just read it.
  */
 export async function wakeAfterSettle<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
@@ -59,7 +61,7 @@ export type PressOutcome = {
   isUnconfirmed: boolean
   /** The message was refused, and the pressed row still reads that failure, since no later press replaced it. */
   isRowFailed: boolean
-  /** The press closed a row with Done or held its message for Undo. Call `wakeAfterSettle` once the settle window has passed. */
+  /** The press closed a row with Done or held its message for Cancel. Call `wakeAfterSettle` once the settle window has passed. */
   wakesAfterSettle: boolean
 }
 
@@ -92,7 +94,7 @@ export type PressHost<S extends Session> = Pick<
 type StartedPress = {
   /** The effects the press runs. Null when it was stale or could not be saved, so it runs nothing. */
   effects: Effect[] | null
-  /** The delivery id of the message `finish` sends, or later sends once its Undo runs out, when the press sends one. */
+  /** The delivery id of the message `finish` sends, or later sends once its Cancel runs out, when the press sends one. */
   deliveryId?: string
   /** The time the press was saved at, which its row's last press carries. */
   pressedAt?: number
@@ -137,7 +139,7 @@ export async function startPress<S extends Session>(
   pressedAt?: number,
   ran?: readonly RanPart[],
 ): Promise<StartedPress> {
-  const early = isStale || when.length === 0 ? null : refusal(await host.read(), when, await host.now())
+  const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now())
   if (early) return refusedPress(early)
   const rowId = pressRowId(p)
   const rowLast = (await host.read()).lastActions[rowId]
@@ -195,8 +197,8 @@ export async function startPress<S extends Session>(
       return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
     },
     saveLasts: async f => (await host.update(s => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
-    saveLedger: async f => {
-      await host.update(s => ({ ...s, ledger: f(s.ledger) }))
+    reopenRefused: async (id, at) => {
+      await host.update(s => reopenedOnRefusal(s, id, at))
     },
   }
   const isOut = async () =>
@@ -243,13 +245,14 @@ export async function startPress<S extends Session>(
       const s = withoutCheck(withHolds(saved, holds), check)
       if (note) return s
       const now = await host.now()
-      error = refusal(s, when, now)
+      error = pressRefusal(s, p, when, now)
       if (error) return s
       const at =
         typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
       const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
       if ('stale' in r) {
-        note = 'stale'
+        error = lateCancel(s, p)
+        note = error ? null : 'stale'
         return s
       }
       const firstSend = r.effects.find(e => e.kind === 'send')

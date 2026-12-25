@@ -218,7 +218,7 @@ test('Copy command puts the command on the clipboard and its banner says so, or 
   const copied: string[] = []
   copies.copy(copy, { write_to_clipboard: text => void copied.push(text), notify: () => undefined })
   expect(copied).toEqual(['claude --resume s1'])
-  expect(notTaking()?.feedback).toEqual({ text: '✓ Copied the command', tone: 'done' })
+  expect(notTaking()?.feedback).toEqual({ text: '✓ Copied the command', tone: 'muted' })
 
   const refusing = {
     write_to_clipboard: () => {

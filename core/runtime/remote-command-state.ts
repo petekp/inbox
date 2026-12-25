@@ -278,6 +278,19 @@ function unsentMessage(s: Session, delivery: Delivery | undefined): { id: string
 }
 
 /**
+ * `s` with row `id` open again as `reopenOnFailure` says, after the message of its press at `at` was not sent. The agent
+ * takes a row it closed itself as closed, so its next prompt then lists the open rows again.
+ */
+export function reopenedOnRefusal<S extends Pick<Session, 'ledger' | 'told'>>(s: S, id: string, at: number): S {
+  const ledger = reopenOnFailure(s.ledger, id, at)
+  if (ledger === s.ledger) return s
+  const last = s.ledger.closed.findLast(c => c.id === id) ?? s.ledger.closedFindings.findLast(f => f.id === id)
+  const inbox = last?.how === 'claude' ? null : s.told.inbox
+
+  return { ...s, ledger, told: { inbox, closed: s.told.closed.filter(c => c !== id) } }
+}
+
+/**
  * Marks Not sent with `reason` what command `id` left to send for `row`: its held message, its own message that no
  * running send will deliver, and the Done it closed the row with. Only call it when nothing still sends for the
  * command. Returns `s` itself when there is nothing to mark.
@@ -293,11 +306,11 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
     (!c.doneNotification ||
       (c.how === 'done' && c.doneNotification.id === unsentDone && c.doneNotification.error === undefined))
   if (!isRowBlocked && !s.ledger.closed.some(isDoneBlocked)) return s
-  const reopened = isRowBlocked && last?.kind === 'mark' ? reopenOnFailure(s.ledger, row, last.at) : s.ledger
-  const ledger = unsentDone ? refuseDoneNotification(reopened, unsentDone, reason) : reopened
+  const reopened = isRowBlocked && last ? reopenedOnRefusal(s, row, last.at) : s
+  const ledger = unsentDone ? refuseDoneNotification(reopened.ledger, unsentDone, reason) : reopened.ledger
 
   return {
-    ...s,
+    ...reopened,
     lastActions:
       isRowBlocked && last
         ? { ...s.lastActions, [row]: { ...last, delivery: { state: 'failed', reason } } }

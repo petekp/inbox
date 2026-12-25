@@ -211,7 +211,7 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     const sent = tab.heldPresses()
     click(answer)
     await tab.until(() => tab.heldPresses() === sent + 1)
-    assert.match(find('.row.settled').textContent, /Ship it today\?·Ship/)
+    assert.match(find('.row.settled').textContent, /Ship it today\?·Sending: Ship/)
     tab.releasePresses()
   } finally {
     await tab.close()

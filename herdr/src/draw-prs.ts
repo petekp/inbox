@@ -52,7 +52,8 @@ import { closedTotal } from '../../core/view/closed-fold'
 import type { OutsideSession } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
-import { agedText, button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { agedText } from './press-line'
 import type { Block, Button, Does, LineBlock, Mark, RowBlock, Tone } from './blocks'
 import type { LookScreen, LookUi } from './draw'
 
@@ -112,7 +113,7 @@ type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons' | 'warning'> & {
 
 function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressState): PrRow {
   const id = prThreadId(pr, t)
-  const text = threadRowText(pr, t, screen.view.lastActions)
+  const text = threadRowText(pr, t, screen.view.lastActions, screen.now)
   const { rest } = commentParts(t.body)
   const plan = threadActions(pr, t, presses, outsideOf(screen))
   const { keys, more } = splitFollowUps(plan.actions)
@@ -147,8 +148,8 @@ function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressStat
 
 function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
   const id = prCheckId(pr, c)
-  const text = checkRowText(pr, c)
   const plan = checkActions(pr, c, presses, outsideOf(screen))
+  const text = checkRowText(pr, c, plan.actions)
   const feedback = prFeedback(screen, id)
 
   return {
@@ -158,7 +159,7 @@ function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState)
     mark: markOf(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: feedback ?? (text.fold ? { text: text.fold.note, tone: 'muted', source: null } : null),
+    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
@@ -200,7 +201,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     title: pr.title,
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
-    settled: { label: mark ? `${mark} ${label}` : label, tone: 'muted', tint: null, at: state.at },
+    settled: { label: mark ? `${mark} ${label}` : label, tint: null, at: state.at },
     isDim: true,
     isSelectable: false,
     isSelected: false,

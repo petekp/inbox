@@ -31,7 +31,7 @@ import { commentParts } from '../../core/domain/prs'
 import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
-import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
+import { NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
 import { closedTotal } from '../../core/view/closed-fold'
 import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
 import { resumeNote } from '../../core/view/scoped-resume'
@@ -159,6 +159,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const markLead = (mark: PrRowMark): Lead => ({
     text: mark.isRunning ? runningMark(now) : mark.text,
     tone: mark.tone ?? (mark.isRunning || !mark.text ? 'sep' : 'dim'),
+    isDone: mark.isDone,
   })
   const out: Entry[] = []
   const empty = emptyTab(screen.view, {
@@ -208,9 +209,9 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           isDim: true,
           settled: {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tone: settledTone(state),
             tint: null,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
+            undoLabel: state.undoLabel,
             at: state.at,
           },
         },
@@ -242,7 +243,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     })
     const threadEntry = (t: PrThread): Entry => {
       const id = prThreadId(pr, t)
-      const text = threadRowText(pr, t, lastActions)
+      const text = threadRowText(pr, t, lastActions, now)
       const feedback = pressFeedback(screen, id, now, text.mark.isDone)
       return {
         kind: 'row',
@@ -264,7 +265,8 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     }
     const checkEntry = (c: PrCheck): Entry => {
       const id = prCheckId(pr, c)
-      const text = checkRowText(pr, c)
+      const { actions } = checkActions(pr, c, presses)
+      const text = checkRowText(pr, c, actions)
       const feedback = pressFeedback(screen, id, now, text.mark.isDone)
       return {
         kind: 'row',
@@ -278,7 +280,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
           age: doneAt(feedback) ?? c.finishedAt ?? null,
           feedback,
-          buttons: prButtons(checkActions(pr, c, presses).actions),
+          buttons: prButtons(actions),
           isWaiting: isWaiting(id),
         },
       }

@@ -1,4 +1,4 @@
-import { NEW_FADE_MS, NEW_HOLD_MS, NEW_STEPS, titleTintEndsAt } from './arrivals'
+import { tintStepsAfter, titleTintEndsAt } from './arrivals'
 import { prMarkId } from './pr-rows'
 import { allRows, type SettledState } from './rows'
 import { PRESS_TIMEOUT_MS, showsRunningMark, type SessionView } from './session-view'
@@ -20,8 +20,8 @@ import { hasHeldArrivals, newRowsOf } from './ui-controller-tabs'
 import { COLLAPSE_WAIT_MS, type UiCommand, type UiState, type UiStep, withCommands } from './ui-controller-types'
 
 /**
- * When a settled row's spent Undo stops keeping its place, if its message is still queued then. The host sends an
- * answer or Fix held for Undo once Undo ends, and a message still queued `QUEUED_AFTER_MS` after it left waits for the
+ * When a settled row's spent Undo stops keeping its place, if its message is still queued then. The host sends a
+ * message held for Cancel once Cancel ends, and one still queued `QUEUED_AFTER_MS` after it left waits for the
  * agent and reads Queued from then.
  */
 export const undoPlaceEndsAt = (state: SettledState): number =>
@@ -52,19 +52,15 @@ function tintWakeAt(ui: UiState, view: SessionView, now: number): number | null 
   const seen = new Map(Object.entries(ui.closedSeen))
   const endsAt = titleTintEndsAt(newRowsOf(ui), view, seen, now)
   if (ui.config.titleTint === 'end' || endsAt === null) return endsAt
-  const step = NEW_FADE_MS / NEW_STEPS
   const starts = [...Object.values(ui.newRows).flatMap(r => (r.shownAt === null ? [] : [r.shownAt])), ...seen.values()]
-  const steps = starts.flatMap(at =>
-    Array.from({ length: NEW_STEPS + 1 }, (_, k) => at + NEW_HOLD_MS + k * step).filter(t => t > now),
-  )
 
-  return earliestOf([...steps, endsAt])
+  return earliestOf([...starts.flatMap(at => tintStepsAfter(at, now)), endsAt])
 }
 
 /** When the next running-mark frame is due, for a look that draws the marks as text frames. */
 function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null {
   if (ui.config.runningMarks !== 'frames' || ui.shownSince === null) return null
-  const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, kind => ui.unfolded.includes(kind))
+  const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, kind => ui.unfolded.includes(kind), now)
 
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null
 }

@@ -380,6 +380,8 @@ export type Paint = {
   reflow: ReflowHold
   /** The leaving blocks whose space closes at once, since it is outside the window. */
   unseen: UnseenSpace
+  /** The block the page shows as selected, which `rowMark` marks, or null. */
+  selected: string | null
   /** The parts of the list this draw shows, or null for every block. */
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */

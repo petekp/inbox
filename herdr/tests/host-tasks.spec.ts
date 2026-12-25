@@ -7,6 +7,7 @@ import type { PlaceRead } from '../src/place'
 import { READ_LEASE_MS } from '../src/reads'
 import { REREAD_MS } from '../src/status-look'
 import { NearView } from '../src/near-view'
+import { UnseenSpace } from '../src/unseen-space'
 import { ScopeController } from '../src/scope-controller'
 import { HerdrProvider } from '../src/herdr-provider'
 import { readSession, type ReadSession } from '../../core/remote/herdr-read'
@@ -207,7 +208,7 @@ test('a list edge read Herdr refuses to start or to wait for leaves the next one
   for (const leave of [0, 1]) {
     const tasks = new HostTasks()
     const { cx } = contextOn(tasks)
-    const scroll = new ListScroll(() => new NearView())
+    const scroll = new ListScroll(() => ({ near: new NearView(), unseen: new UnseenSpace() }))
     const free = fillPool(tasks, leave)
     scroll.watch(cx, 'all')
     free()
@@ -489,7 +490,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   press()
   expect(pr().feedback?.text).toStartWith('Opening ')
   await settle()
-  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'done', 1])
+  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'muted', 1])
   const freeAllButOne = fillPool(tasks, 1)
   press()
   freeAllButOne()
@@ -501,7 +502,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   expect(pr().feedback?.text).toStartWith('Not applied: ')
   press()
   await settle()
-  expect([pr().feedback?.tone, opened.length]).toEqual(['done', 2])
+  expect([pr().feedback?.tone, opened.length]).toEqual(['muted', 2])
 })
 
 test('a fold Herdr refuses to save throws nothing, and is saved on the next try', async () => {

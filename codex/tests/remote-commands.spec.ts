@@ -84,7 +84,7 @@ test('a full unresolved history retains its pending commands and publishes a dur
   const attempted: RemoteCommand[] = []
   for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
-    const next = f.command(`Pending reply ${i}`)
+    const next = f.command()
     attempted.push(next)
     await f.run(next)
   }
@@ -161,7 +161,7 @@ test('eviction covers a completed command whose timestamp is ahead of the host c
   await f.commands.update(log => arrived(log, future.id))
   for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
-    await f.run(f.command(`Queued ${i}`))
+    await f.run(f.command())
   }
   assert.equal((await f.commands.read()).commands[future.id], undefined)
   const sent = f.delivered.length
@@ -277,7 +277,7 @@ test('a session an earlier build saved with its commands keeps their outcomes in
   const log = await f.commands.read()
   await f.commands.update(() => EMPTY_LOG)
   f.setState({ ...f.state(), remoteCommands: log.commands, remoteCommandFloor: log.floor })
-  await f.run(f.command('Next reply'))
+  await f.run({ ...f.command(), press: { action: 'compare', id: 'i1' } })
   assert.equal('remoteCommands' in f.state(), false)
   const moved = await f.commands.read()
   assert.equal(moved.commands[c.id]?.state, 'applied')
@@ -322,7 +322,7 @@ test('evicting a refused command with forward clock skew or overflow does not ad
   assert.equal((await f.receipt(unsupported.id))?.state, 'refused')
   for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
-    await f.run(f.command(`Fill ${i}`))
+    await f.run(f.command())
   }
   const log = await f.commands.read()
   assert.equal(log.commands[unsupported.id], undefined)

@@ -4102,7 +4102,8 @@ var CLOSED_MARKS = {
 };
 var PR_MARKS = {
   waiting: { text: WAITS_ON_YOU_MARK.mark, tone: "needsYou" },
-  sent: { text: SUBJECT_MARKS.done.mark, tone: "done" },
+  sent: { text: SUBJECT_MARKS.done.mark, tone: null },
+  queued: { text: SUBJECT_MARKS.queued.mark, tone: null },
   failing: { text: FINDING_GROUPS.issue.mark, tone: "error" },
   cancelled: { text: "\u2298", tone: null }
 };
@@ -4112,10 +4113,15 @@ var MARK_LEGEND = [
     mark: RUNNING_MARK,
     tone: "working",
     isRunning: true,
-    words: "Working. It moves while the work runs or your message is on its way."
+    words: "Working. It moves while the work runs or your message is being sent."
   },
   { mark: IDLE_MARK.mark, tone: IDLE_MARK.tone, isRunning: false, words: "Working, with nothing running right now" },
-  { mark: SUBJECT_MARKS.queued.mark, tone: null, isRunning: false, words: "Queued: not started yet" },
+  {
+    mark: SUBJECT_MARKS.queued.mark,
+    tone: null,
+    isRunning: false,
+    words: "Queued: not started yet, or your message waits for the agent"
+  },
   {
     mark: SUBJECT_MARKS["waits-on-other"].mark,
     tone: null,
@@ -4146,7 +4152,7 @@ var MARK_LEGEND = [
     isRunning: false,
     words: "Waits on your answer or approval: a delegate, a permission or a review thread"
   },
-  { mark: SUBJECT_MARKS.done.mark, tone: "done", isRunning: false, words: "Done, or handed to the agent" },
+  { mark: SUBJECT_MARKS.done.mark, tone: null, isRunning: false, words: "Done, or handed to the agent" },
   { mark: SUBJECT_MARKS.dropped.mark, tone: null, isRunning: false, words: stoppedWords("dropped work") },
   { mark: CLOSED_MARKS.dismissed, tone: null, isRunning: false, words: "Dismissed by you" },
   {
@@ -6474,6 +6480,7 @@ function isHandedOffDone(row) {
   return row.state.is === "handedOff" && (f?.is === "done" || f?.is === "local" && f.result.state === "done");
 }
 var RUNNING_RESULT = { text: RUNNING_MARK, isRunning: true };
+var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
 function rowResultMark(row) {
   if (row.state.is === "settled")
     return settledMark(row.state);
@@ -6482,9 +6489,11 @@ function rowResultMark(row) {
     return RUNNING_RESULT;
   if (row.state.is !== "handedOff" || !f)
     return null;
-  if (f.is === "sending" || f.is === "queued")
+  if (f.is === "sending")
     return RUNNING_RESULT;
-  return isHandedOffDone(row) ? { text: SUBJECT_MARKS.done.mark, isRunning: false, tone: "done" } : { text: "", isRunning: false };
+  if (f.is === "queued")
+    return QUEUED_RESULT;
+  return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : "", isRunning: false };
 }
 function openMark(row) {
   if (row.type === "finding")
@@ -6530,7 +6539,6 @@ function deliveryLabel(step, label, reply) {
 function settledMark(state) {
   return closedMark(state.closedAs, state.delivery);
 }
-var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
 function closedMark(state, delivery) {
   if (delivery === "sending")
     return RUNNING_RESULT;
@@ -6540,9 +6548,6 @@ function closedMark(state, delivery) {
 }
 function canUndoRefused(delivery) {
   return delivery !== null && typeof delivery === "object" && delivery.canUndo;
-}
-function settledTone(state) {
-  return state.delivery === null && state.closedAs === "handled" ? "done" : "muted";
 }
 function closedTitleTone(state) {
   if (isSendRefused(state.delivery))
@@ -6641,11 +6646,11 @@ function prBlockRows(pr, isSettled, rowOf) {
   const cancelled = isSettled ? [] : cancelledChecks(pr).map(rowOf.check);
   return { threads, checks, cancelled, rows: [...threads, ...checks, ...cancelled] };
 }
-function threadRowText(pr, t, lastActions) {
+function threadRowText(pr, t, lastActions, now) {
   const isSent = threadSentIn(lastActions)(pr, t);
   const isChanged = !isSent && t.isLinesChanged;
   return {
-    mark: threadMark(isSent ? lastActions[prThreadId(pr, t)]?.delivery : null),
+    mark: threadMark(isSent, lastActions[prThreadId(pr, t)], now),
     fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` } : {} : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
     meta: [
@@ -6655,14 +6660,20 @@ function threadRowText(pr, t, lastActions) {
     ].filter(Boolean).join(DOT)
   };
 }
-function threadMark(delivery) {
-  if (delivery === null)
+function threadMark(isSent, last, now) {
+  if (!isSent)
     return { ...PR_MARKS.waiting, isDone: false, isRunning: false };
-  if (delivery?.state === "queued")
-    return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true };
-  if (delivery?.state === "unconfirmed")
-    return { text: "", tone: null, isDone: false, isRunning: false };
-  return { ...PR_MARKS.sent, isDone: true, isRunning: false };
+  switch (pendingDeliveryAt(last, now)) {
+    case "held":
+    case "sending":
+      return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true };
+    case "queued":
+      return { ...PR_MARKS.queued, isDone: false, isRunning: false };
+    case "unconfirmed":
+      return { text: "", tone: null, isDone: false, isRunning: false };
+    case null:
+      return { ...PR_MARKS.sent, isDone: true, isRunning: false };
+  }
 }
 function checkRowText(pr, c) {
   const sibling = failedSibling(pr, c);
@@ -6685,8 +6696,8 @@ function threadSentIn(lastActions) {
     return last?.kind === "handoff" && last.delivery?.state !== "failed" && last.at > ((t.reply ?? t).at ?? 0);
   };
 }
-function isPrTabRunning(prs, lastActions) {
-  return prs.some((pr) => waitingThreads(pr).some((t) => threadRowText(pr, t, lastActions).mark.isRunning));
+function isPrTabRunning(prs, lastActions, now) {
+  return prs.some((pr) => waitingThreads(pr).some((t) => threadRowText(pr, t, lastActions, now).mark.isRunning));
 }
 function prRowWaits(prs, lastActions, collapsed = []) {
   const isSent = threadSentIn(lastActions);
@@ -8267,10 +8278,9 @@ var STILL_WAITING_AFTER = new Set(["check-fix"]);
 function isFailure(f) {
   return f?.is === "notSent" || f?.is === "local" && f.result.state === "failed";
 }
-function feedbackTone(f) {
-  if (isFailure(f))
-    return "error";
-  return f?.is === "done" || f?.is === "local" && f.result.state === "done" ? "done" : "muted";
+var feedbackTone = (f) => isFailure(f) ? "error" : "muted";
+function isDoneResult(f) {
+  return f?.is === "done" || f?.is === "local" && f.result.state === "done";
 }
 function hasAge(f) {
   return f.is === "done" || f.is === "working" || f.is === "stillOpen" || f.is === "noComparison" || f.is === "sending" || f.is === "queued" || f.is === "unconfirmed" || f.is === "closed";
@@ -11259,6 +11269,7 @@ function isPrsTabEmpty(drawnCount, isFetching) {
 }
 var NEW_HOLD_MS = 1500;
 var NEW_FADE_MS = 3000;
+var TINT_MS = NEW_HOLD_MS + NEW_FADE_MS;
 var NEW_STEPS = 6;
 function addNewRows(rows, added) {
   const next = new Map(rows);
@@ -11300,31 +11311,70 @@ function steppedShare(row, now, steps = NEW_STEPS) {
   const faded = Math.max(0, now - row.shownAt - NEW_HOLD_MS);
   return newRowShare(row, row.shownAt + NEW_HOLD_MS + Math.floor(faded / step) * step);
 }
+function tintStepsAfter(shownAt, now) {
+  const step = NEW_FADE_MS / NEW_STEPS;
+  return Array.from({ length: NEW_STEPS + 1 }, (_, k) => shownAt + NEW_HOLD_MS + k * step).filter((at) => at > now);
+}
 var TITLE_TINT = 0.65;
+var RESULT_KEY = "result ";
+var resultAt = (f) => f.is === "local" ? f.result.at : f.at;
+var resultKey = (id, f) => f.is === "local" ? `${RESULT_KEY}${id}:${f.result.at}` : ("at" in f) ? `${RESULT_KEY}${id}:${f.at}` : null;
 function closedTitleClock(seen, id, closedAt, now) {
   const key = `${id}:${closedAt}`;
-  const total = NEW_HOLD_MS + NEW_FADE_MS;
   let shownAt = seen.get(key);
   if (shownAt === undefined) {
-    if (now - closedAt >= total)
+    if (now - closedAt >= TINT_MS)
       return;
     shownAt = now;
     seen.set(key, shownAt);
   }
-  return now - shownAt < total ? { tab: "", shownAt } : undefined;
+  return clockFrom(shownAt, now);
+}
+var clockFrom = (shownAt, now) => now - shownAt < TINT_MS ? { tab: "", shownAt } : undefined;
+function resultClock(seen, id, f, now) {
+  if (!isDoneResult(f))
+    return;
+  const key = resultKey(id, f);
+  const shownAt = (key === null ? undefined : seen.get(key)) ?? (f.is === "local" ? resultAt(f) : undefined);
+  return shownAt === undefined ? undefined : clockFrom(shownAt, now);
+}
+function seenResults(was, results, isVisible, now) {
+  const seen = {};
+  const pending = [];
+  for (const { id, f, coveredAt } of results) {
+    const key = resultKey(id, f);
+    const coveredKey = coveredAt === undefined ? null : `${RESULT_KEY}${id}:${coveredAt}`;
+    if (coveredKey !== null && coveredKey !== key && was.pending.includes(coveredKey))
+      pending.push(coveredKey);
+    if (key === null)
+      continue;
+    const wasPending = was.pending.includes(key);
+    if (!isDoneResult(f) || wasPending && !isVisible) {
+      pending.push(key);
+      continue;
+    }
+    const isJustDone = isVisible && (wasPending || now - resultAt(f) < TINT_MS);
+    const startsAt = f.is === "local" ? resultAt(f) : now;
+    const at = was.seen.get(key) ?? (isJustDone ? startsAt : undefined);
+    if (at !== undefined && clockFrom(at, now))
+      seen[key] = at;
+  }
+  return { seen, pending };
 }
 function steppedTitleTint(clock, now) {
   return steppedShare(clock, now) * TITLE_TINT;
 }
 function titleTintEndsAt(rows, v, seen, now) {
-  const total = NEW_HOLD_MS + NEW_FADE_MS;
-  const ends = [...rows.values()].flatMap((r) => r.shownAt === null ? [] : [r.shownAt + total]);
+  const ends = [
+    ...[...rows.values()].flatMap((r) => r.shownAt === null ? [] : [r.shownAt + TINT_MS]),
+    ...[...seen].flatMap(([key, at]) => key.startsWith(RESULT_KEY) ? [at + TINT_MS] : [])
+  ];
   for (const r of [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]) {
     if (r.state.is !== "settled" || closedTitleTone(r.state) === "muted")
       continue;
-    const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < total ? now : undefined);
+    const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < TINT_MS ? now : undefined);
     if (shownAt !== undefined)
-      ends.push(shownAt + total);
+      ends.push(shownAt + TINT_MS);
   }
   const next = Math.min(...ends.filter((at) => at > now), Infinity);
   return next === Infinity ? null : next;
@@ -12689,14 +12739,14 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   };
   return { undrawable };
 }
-function showsRunningMark(v, shown, isHelpShown, isUnfolded) {
+function showsRunningMark(v, shown, isHelpShown, isUnfolded, now) {
   if (isHelpShown)
     return MARK_LEGEND.some((m) => m.isRunning);
   if (!isRowTab(shown))
     return hasRunningMark(v.statusPage);
   if (shown === "prs") {
     const isClosedRunning = isUnfolded("pr") && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some((d) => d.mark.isRunning);
-    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions) || isClosedRunning;
+    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now) || isClosedRunning;
   }
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === "checking";
 }
@@ -13201,6 +13251,7 @@ function freshUi(config, tab = "needsYou") {
     heldArrivals: {},
     newRows: {},
     closedSeen: {},
+    pendingResults: [],
     selection: { needsYou: NO_UI_CURSOR, findings: NO_UI_CURSOR, prs: NO_UI_CURSOR },
     statusSelection: null,
     waitingSeen: {},
@@ -13738,6 +13789,7 @@ function opened(ui, now, isFirst = false) {
     rowsSeen: {},
     newRows: {},
     closedSeen: {},
+    pendingResults: [],
     heldArrivals: {}
   };
 }
@@ -13762,7 +13814,6 @@ function helpShown(ui, isShown, now) {
 function visible(ui, isVisible) {
   return { ...ui, isVisible, opensOnAsks: ui.opensOnAsks || isVisible && !ui.isVisible };
 }
-var TINT_MS = NEW_HOLD_MS + NEW_FADE_MS;
 function seenClosed(ui, view, now) {
   const seen = {};
   for (const r of allRows(view)) {
@@ -13775,6 +13826,21 @@ function seenClosed(ui, view, now) {
   }
   return seen;
 }
+function resultsIn(view, now) {
+  const rows = allRows(view).map((r) => ({ id: r.id, f: r.feedback }));
+  const prs = Object.entries(view.lastActions).filter(([id]) => isPrRowId(id)).map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }));
+  return [...rows, ...prs].flatMap(({ id, f }) => {
+    if (!f)
+      return [];
+    const isCovering = f.is === "local" || f.is === "note";
+    return [isCovering ? { id, f, coveredAt: view.lastActions[id]?.at } : { id, f }];
+  });
+}
+function seenTints(ui, view, now) {
+  const was = { seen: new Map(Object.entries(ui.closedSeen)), pending: ui.pendingResults };
+  const results = seenResults(was, resultsIn(view, now), ui.isVisible, now);
+  return { closedSeen: { ...seenClosed(ui, view, now), ...results.seen }, pendingResults: results.pending };
+}
 function recordTabs(ui, view, host, now) {
   const listed = { ...listedRowIds(view), prs: host.isFetchingPrs ? null : prRowIds(view.prs.drawn) };
   const seen = Object.fromEntries(Object.entries(ui.rowsSeen).map(([t, ids]) => [t, new Set(ids)]));
@@ -13784,7 +13850,7 @@ function recordTabs(ui, view, host, now) {
   const newRows = isTinting && isRowTab(ui.tab) && !ui.isHelpShown ? showNewRows(added, ui.tab, now) : added;
   const rowsSeen = Object.fromEntries(Object.entries(recorded.seen).map(([t, ids]) => [t, [...ids ?? []]]));
   return {
-    ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), closedSeen: seenClosed(ui, view, now) },
+    ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), ...seenTints(ui, view, now) },
     added: recorded.added
   };
 }
@@ -13845,15 +13911,13 @@ function tintWakeAt(ui, view, now) {
   const endsAt = titleTintEndsAt(newRowsOf(ui), view, seen, now);
   if (ui.config.titleTint === "end" || endsAt === null)
     return endsAt;
-  const step = NEW_FADE_MS / NEW_STEPS;
   const starts = [...Object.values(ui.newRows).flatMap((r) => r.shownAt === null ? [] : [r.shownAt]), ...seen.values()];
-  const steps = starts.flatMap((at) => Array.from({ length: NEW_STEPS + 1 }, (_, k) => at + NEW_HOLD_MS + k * step).filter((t) => t > now));
-  return earliestOf([...steps, endsAt]);
+  return earliestOf([...starts.flatMap((at) => tintStepsAfter(at, now)), endsAt]);
 }
 function frameWakeAt(ui, view, now) {
   if (ui.config.runningMarks !== "frames" || ui.shownSince === null)
     return null;
-  const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, (kind) => ui.unfolded.includes(kind));
+  const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, (kind) => ui.unfolded.includes(kind), now);
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null;
 }
 function readWakeAt(ui, view, now) {
@@ -14668,10 +14732,7 @@ var blankLine = (id) => ({
   isFolded: false,
   isTabButtons: false
 });
-function feedbackToneOf(f) {
-  const tone = feedbackTone(f);
-  return tone === "muted" ? null : tone;
-}
+var feedbackToneOf = (f) => feedbackTone(f) === "error" ? "error" : null;
 function answerRowOf2(row, isAllShown) {
   const { answerRow } = rowKeyPlan(row, isAllShown);
   return answerRow ? { answerRow } : {};
@@ -14750,7 +14811,6 @@ function lineOfRow(row, isAllShown) {
     feedback: feedbackLabel && f ? { text: feedbackLabel, tone: feedbackToneOf(f), source: f } : null,
     settled: state.is === "settled" ? {
       label: settledLabel(state.label, state.delivery, state.reply),
-      tone: settledTone(state),
       tint: closedTitleTone(state) === "muted" ? null : closedTitleTone(state),
       undo: undo ? undo.press : null,
       at: state.at
@@ -14896,6 +14956,10 @@ function withUnshownPress(line, screen, ui) {
 }
 
 // src/panel-draw.ts
+function tintOf(tone, clock, now) {
+  const share = steppedTitleTint(clock, now);
+  return tone && share > 0 ? { tone, share } : undefined;
+}
 function boxed(inner, tone, width, s) {
   const room = width - 4;
   const fill = (l) => s.banner(tone, "fill", ` ${l}${" ".repeat(Math.max(0, room - visibleLength(l)))} `);
@@ -14993,25 +15057,26 @@ function markText(mark, now, s, tint) {
 function feedbackPaint(tone, s) {
   return (text) => tone ? s.tone(tone, text) : s.dim(text);
 }
+var resultPaint = (tone, s, tint) => tint ? (text) => s.tint(tint.tone, tint.share, text, "dim") : feedbackPaint(tone, s);
 function paintMark(m, now, s) {
   return feedbackPaint(m.tone, s)(m.isRunning ? runningMark(now) : textMark(m.mark));
 }
-function wholeStatus(line, mark, indent, room, s) {
-  if (!line.feedback)
-    return [];
+function wholeStatus(text, mark, indent, room, paint) {
   const markCells = visibleLength(mark);
-  const paint = feedbackPaint(line.feedback.tone, s);
-  return wrapText(line.feedback.text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
+  return wrapText(text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
 }
 function drawLine(line, isSelected, d) {
   const { ui, width, now, style: s } = d;
+  const seen = new Map(Object.entries(ui.closedSeen));
+  const resultTint = tintOf("done", resultClock(seen, line.id, line.feedback?.source ?? null, now), now);
+  const paintFeedback = resultPaint(line.feedback?.tone ?? null, s, resultTint);
   if (line.isTabButtons) {
     const cursor = isSelected ? s.tone("accent", "\u276F") : " ";
     const cells = line.buttons.map((b, i) => buttonCell(b, isSelected && i === focusOf2(line, ui), s));
     const title = line.title ? `${line.title}  ` : "";
     const head = ` ${cursor} `;
     const buttons = `${head}${title}${cells.join("")}`;
-    const status = line.feedback ? `  ${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}` : "";
+    const status = line.feedback ? `  ${paintFeedback(line.feedback.text)}` : "";
     if (!status)
       return [fit(buttons, width)];
     const together = `${buttons}${status}`;
@@ -15025,18 +15090,16 @@ function drawLine(line, isSelected, d) {
   const isFinishedLocal = source?.is === "local" && source.result.state !== "pending";
   const isLineItsOwnButton = line.buttons.length === 0;
   const statusUnder = line.feedback && line.settled === null && !isShut(line, ui) && isStatusUnderActions(source, isOpen) && !(isLineItsOwnButton && isFinishedLocal) ? line.feedback : null;
-  const clock = line.settled ? closedTitleClock(new Map(Object.entries(ui.closedSeen)), line.id, line.settled.at, now) : line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab);
-  const tintTone = line.settled ? line.settled.tint : "key";
-  const tintShare = steppedTitleTint(clock, now);
-  const tint = tintTone && tintShare > 0 ? { tone: tintTone, share: tintShare } : undefined;
-  const mark = markText(line.mark, now, s, line.settled ? tint : undefined);
+  const clock = line.settled ? closedTitleClock(seen, line.id, line.settled.at, now) : line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab);
+  const tint = tintOf(line.settled ? line.settled.tint : "key", clock, now);
+  const mark = markText(line.mark, now, s, line.settled ? tint : resultTint);
   const cursor = isSelected ? s.tone("accent", "\u276F") : " ";
-  const lead = leadText(line.lead, s, tint);
+  const lead = leadText(line.lead, s, tint ?? (line.lead?.isDone ? resultTint : undefined));
   const head = isOnTree ? `${cursor}${s.dim(line.tree === "mid" ? "\u251C\u2500" : "\u2514\u2500")} ${lead}` : `${line.tree === "off" ? " " : ""} ${" ".repeat(pad)}${cursor} ${lead}`;
   const age = line.isSending ? s.dim(SENDING) : line.age !== null && line.settled === null ? s.dim(ago(now - line.age)) : "";
   const besideAge = age ? width - visibleLength(`  ${age} `) : width;
   const settledLabel = line.settled ? cutSettledLabel(line.settled.label, besideAge - visibleLength(head) - visibleLength(`  ${mark}`) - (line.settled.undo ? visibleLength(`  ${UNDO_KEY} Undo`) : 0)) : "";
-  const after = line.settled ? `  ${mark}${line.settled.tone === "done" ? s.tone("done", settledLabel) : s.dim(settledLabel)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ""}` : line.feedback && !statusUnder ? `  ${mark}${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}` : "";
+  const after = line.settled ? `  ${mark}${resultPaint(null, s, tint)(settledLabel)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ""}` : line.feedback && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : "";
   const paintTitle = (text) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text;
     return tint ? s.tint(tint.tone, tint.share, own) : own;
@@ -15053,7 +15116,7 @@ function drawLine(line, isSelected, d) {
   const first = wrapped ? spread(`${head}${paintTitle(wrapped[0])}`, `${age} `, width) : spread(fit(`${head}${paintTitle(shownTitle)}${status}${after}`, besideAge), `${age} `, width);
   const underTitle = wrapped ? [
     ...wrapped.slice(1).map((t) => " ".repeat(indent) + paintTitle(t)),
-    ...statusUnder ? [] : wholeStatus(line, mark, indent, room, s)
+    ...statusUnder || !line.feedback ? [] : wholeStatus(line.feedback.text, mark, indent, room, paintFeedback)
   ] : [];
   const lines = (rest) => [first, ...[...underTitle, ...rest].map((l) => gutter + l)];
   if (line.settled || isShut(line, ui))
@@ -15086,7 +15149,7 @@ function drawLine(line, isSelected, d) {
   }
   if (statusUnder) {
     const markCells = mark ? 2 : 0;
-    const [top, ...under] = indented(statusUnder.text, indent + markCells, room, 4, feedbackPaint(statusUnder.tone, s));
+    const [top, ...under] = indented(statusUnder.text, indent + markCells, room, 4, paintFeedback);
     if (top !== undefined)
       out.push(" ".repeat(indent) + mark + top.slice(indent + markCells), ...under);
   }
@@ -15608,7 +15671,8 @@ function prEntries(screen, ui, now) {
   const isWaiting = (id) => waits.some((w) => w.id === id && w.isWaiting);
   const markLead = (mark) => ({
     text: mark.isRunning ? runningMark(now) : mark.text,
-    tone: mark.tone ?? (mark.isRunning || !mark.text ? "sep" : "dim")
+    tone: mark.tone ?? (mark.isRunning || !mark.text ? "sep" : "dim"),
+    isDone: mark.isDone
   });
   const out = [];
   const empty = emptyTab(screen.view, {
@@ -15658,7 +15722,6 @@ function prEntries(screen, ui, now) {
           isDim: true,
           settled: {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tone: settledTone(state),
             tint: null,
             undo: state.canUndo ? { action: "pr-undo", ref: pr.ref } : null,
             at: state.at
@@ -15692,7 +15755,7 @@ function prEntries(screen, ui, now) {
     });
     const threadEntry = (t) => {
       const id = prThreadId(pr, t);
-      const text = threadRowText(pr, t, lastActions);
+      const text = threadRowText(pr, t, lastActions, now);
       const feedback = pressFeedback(screen, id, now, text.mark.isDone);
       return {
         kind: "row",

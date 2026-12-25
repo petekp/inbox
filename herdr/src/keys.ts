@@ -9,7 +9,7 @@ export type KeyTab = { id: ShownTab; isSelected: boolean }
 
 /**
  * What a key does in the look: an event for the shared controller, a press of a drawn button, a move between pages or
- * tabs, giving focus back to the terminal, or nothing.
+ * tabs, giving focus back to the terminal, scrolling to the selected row, or nothing.
  */
 type KeyMove =
   | { is: 'event'; event: UiEvent }
@@ -19,6 +19,7 @@ type KeyMove =
   | { is: 'open'; key: SessionKey }
   | { is: 'tab'; tab: ShownTab }
   | { is: 'leave' }
+  | { is: 'show-selected' }
   | null
 
 const TAB_KEYS: ReadonlyMap<string, ShownTab> = new Map(shownTabs().map(t => [t.hotkey, t.id]))
@@ -41,7 +42,8 @@ const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
  * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
- * the screen shows something else than `blocks` holds for it, or lacks a move the person made.
+ * the screen shows something else than `blocks` holds for it, or lacks a move the person made. One for the selected row
+ * or header shows it instead while `isOutOfView` says it is out of the list's window.
  */
 export function keyMove(
   key: string,
@@ -50,6 +52,7 @@ export function keyMove(
   typing: string | null,
   isHelpShown = false,
   isBehind: (blockId?: string) => boolean = () => false,
+  isOutOfView: (blockId: string) => boolean = () => false,
 ): KeyMove {
   if (isHelpShown) return key === '?' || key === 'backspace' || key === 'escape' ? { is: 'help' } : null
   if (typing !== null) return key === 'escape' ? event({ type: 'close-field', id: typing, isDiscard: false }) : null
@@ -70,19 +73,21 @@ export function keyMove(
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })
   if (key === UNDO_KEY) return isBehind() ? null : event({ type: 'undo-key' })
   const selected = blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)
-  const shownAsHeld = selected && !isBehind(selected.id) ? selected : null
+  const onShown = (stop: { id: string }, move: KeyMove): KeyMove => {
+    if (isBehind(stop.id)) return null
+    return isOutOfView(stop.id) ? { is: 'show-selected' } : move
+  }
   if (key === 'enter') {
     const stop = blocks.find(b => isKeyStop(b) && b.isSelected)
-    const opens = stop && 'opens' in stop && !isBehind(stop.id) ? stop.opens : undefined
-    return opens ? { is: 'open', key: opens } : null
+    return stop && 'opens' in stop && stop.opens ? onShown(stop, { is: 'open', key: stop.opens }) : null
   }
-  if (key === COLLAPSE_KEY && shownAsHeld?.isSelectable)
-    return event({ type: 'collapse', id: shownAsHeld.id, isCollapsed: !shownAsHeld.isCollapsed })
+  if (key === COLLAPSE_KEY && selected?.isSelectable)
+    return onShown(selected, event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed }))
   const lineButtons = (b: Block): readonly Button[] =>
     b.kind === 'line' || b.kind === 'banner' ? b.buttons : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
   const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
   const pressed = pressedOf(selected?.buttons ?? [])
-  if (pressed) return shownAsHeld ? { is: 'press', button: pressed } : null
+  if (selected && pressed) return onShown(selected, { is: 'press', button: pressed })
   const line = blocks.find(b => pressedOf(lineButtons(b)))
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined
 

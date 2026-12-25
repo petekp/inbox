@@ -4,7 +4,6 @@ import { foldGlyph } from '../../core/view/fold-chevron'
 import type { PrAction } from '../../core/view/pr-press'
 import {
   closedTitleTone,
-  settledTone,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -25,7 +24,7 @@ import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
-import type { RowView, ResultMark } from '../../core/view/rows'
+import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import type { Feedback } from '../../core/view/feedback'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
@@ -69,7 +68,12 @@ export type ButtonFace = Omit<Button, 'press'>
 type TreePlace = 'mid' | 'last' | 'off'
 
 /** `dim` draws the lead as the panel's other muted marks. */
-export type Lead = { text: string; tone: Tone | 'dim' | null }
+export type Lead = {
+  text: string
+  tone: Tone | 'dim' | null
+  /** The lead is the ✓ of the row's press result, whose tint it takes. */
+  isDone?: boolean
+}
 
 export type Line = {
   id: string
@@ -89,12 +93,12 @@ export type Line = {
   file: string | null
   feedback: { text: string; tone: Tone | null; source: Feedback | null } | null
   /** Set once the row has closed and its label shows until it leaves. */
-  /** `tint` is the tone the row's title takes while it fades, or null for a PR, which takes none. */
+  /** `tint` is the tone the row's title, mark and label take while it fades, or null for a PR, which takes none. */
   settled: {
     label: string
-    tone: 'done' | 'muted'
     tint: 'done' | 'muted' | 'error' | null
     undo: PanelPress | null
+    undoLabel: UndoLabel
     at: number
   } | null
   buttons: Button[]
@@ -177,11 +181,7 @@ export const blankLine = (id: string): Line => ({
   isTabButtons: false,
 })
 
-function feedbackToneOf(f: Feedback): Tone | null {
-  const tone = feedbackTone(f)
-
-  return tone === 'muted' ? null : tone
-}
+const feedbackToneOf = (f: Feedback): Tone | null => (feedbackTone(f) === 'error' ? 'error' : null)
 
 function answerRowOf(row: RowView, isAllShown: boolean): { answerRow?: AnswerRow } {
   const { answerRow } = rowKeyPlan(row, isAllShown)
@@ -270,9 +270,9 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
       state.is === 'settled'
         ? {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tone: settledTone(state),
             tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
             undo: undo ? undo.press : null,
+            undoLabel: state.undoLabel,
             at: state.at,
           }
         : null,
