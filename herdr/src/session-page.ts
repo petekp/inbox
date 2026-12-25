@@ -78,9 +78,12 @@ export class SessionPage {
   /**
    * A read the page takes once its view is built, or null. Until then the page shows the read before it, though the
    * queue may have let go of the presses this read answers. So no view is built of the read before it. A newer read waits
-   * until a page is begun from a view whose build has begun, so files that keep landing cannot hold back every page.
+   * until a page is begun from a view whose build has begun, so files that keep landing cannot hold back every page. One
+   * that answers a press waits for no page, since a page of a read before it would draw the row as if never pressed.
    */
   private comingRead: Read | null = null
+  /** The queue's `answered` when the page took the read on show, and when it picked `comingRead`. */
+  private answered = { shown: 0, coming: 0 }
 
   constructor(
     public entry: CachedSession | null,
@@ -207,10 +210,10 @@ export class SessionPage {
     if (isNew && held?.is === 'read') {
       if (!this.isOpened) this.ui = this.openedUi()
       const view = this.adopted(held, this.ui, Date.now())
-      if (view === null) this.comingRead ??= held
-      else this.take(held, view, cx)
+      if (view !== null) this.take(held, view, cx)
+      else if (this.comingRead === null) this.takeNext(held)
     } else {
-      this.comingRead = null
+      this.takeNext(null)
       this.read = held
       this.pane.tookRead(this, Date.now())
     }
@@ -221,7 +224,15 @@ export class SessionPage {
     this.hear(read, cx, view)
     this.viewCache.prepare(cx)
     this.heardRead = read
-    this.comingRead = this.newestRead === read ? null : this.newestRead
+    this.answered.shown = this.answered.coming
+    this.takeNext(this.newestRead === read ? null : this.newestRead)
+  }
+
+  /** Has the page take `read`, the newest one, next. With null the read on show is the newest. */
+  private takeNext(read: Read | null): void {
+    this.comingRead = read
+    this.answered.coming = this.queue.answered
+    if (read === null) this.answered.shown = this.queue.answered
   }
 
   private get newestRead(): Read | null {
@@ -229,10 +240,12 @@ export class SessionPage {
     return read?.is === 'read' ? read : null
   }
 
-  /** Moves on to the newest read, unless the view of the one before it is under way. */
+  /** Moves on to the newest read, unless the view of the one before it is under way and no press was answered since. */
   private pickComing(): void {
     const read = this.comingRead
-    if (read !== null && !this.viewCache.hasBegun(this.shownFor(read))) this.comingRead = this.newestRead
+    if (read === null) return
+    const isAnswered = this.answered.coming !== this.queue.answered
+    if (isAnswered || !this.viewCache.hasBegun(this.shownFor(read))) this.takeNext(this.newestRead)
   }
 
   /**
@@ -241,7 +254,8 @@ export class SessionPage {
    */
   prepareForStep(cx: LookContext): boolean {
     const read = this.readSession
-    const isPageDue = this.comingRead !== null && read !== null && this.viewCache.isUnusedOf(read)
+    const isAnswered = this.answered.shown !== this.queue.answered
+    const isPageDue = this.comingRead !== null && !isAnswered && read !== null && this.viewCache.isUnusedOf(read)
     if (isPageDue) return this.runWaitingSteps(cx)
     this.pickComing()
     const isPressedOnly = read !== null && this.comingRead === null && this.isShownNew
@@ -290,6 +304,7 @@ export class SessionPage {
 
   /** Gives the controller how its presses went, once a read checked them, and draws. */
   settled(cx: LookContext): void {
+    if (this.comingRead === null) this.takeNext(null)
     this.hearPresses(cx)
     checkOuts(this, this.queue, cx)
   }

@@ -85,6 +85,8 @@ export class PressQueue {
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
+  /** How many presses reads have answered. */
+  answered = 0
   /** When the last press sent stops being good. */
   private lastExpiresAt = 0
   /** The presses still out whose ends no one will take, so they are not kept. */
@@ -409,6 +411,7 @@ export class PressQueue {
       this.keep(remaining)
       for (const [rowId, line] of Object.entries(settled.lines)) this.rowLines.set(rowId, line)
       this.pushEnded(settled.ended)
+      this.answered += settled.ended.length
       for (const out of settled.toClaim) {
         try {
           const isClaimed = await this.io.claim(out.path)
