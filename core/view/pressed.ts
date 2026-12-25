@@ -124,14 +124,31 @@ export type PressContext = PressTexts & {
   localPressId?: string
 }
 
+/** Whether nothing still has to be recorded on `last`, so it can wait in a held press for Cancel to put it back. */
+function isOver(last: LastAction): boolean {
+  const hasArrived = last.delivery === undefined || last.delivery.state === 'arrived'
+
+  return last.kind !== 'local' && hasArrived && !last.explanation?.isAwaitingReply
+}
+
 /** `last` with its message held until Cancel ends. Nothing leaves until the host releases it. */
 function held(
   last: LastAction,
   message: string,
   by: Press | null,
   ctx: Pick<PressContext, 'now' | 'holdMs'>,
+  previous?: LastAction,
 ): LastAction {
-  return { ...last, delivery: { state: 'held', message, until: ctx.now + ctx.holdMs, by } }
+  const kept = previous && isOver(previous) ? { previous } : {}
+
+  return { ...last, delivery: { state: 'held', message, until: ctx.now + ctx.holdMs, by, ...kept } }
+}
+
+/** What Cancel leaves as the row's last press: the one before the held press, or none. */
+function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
+  const previous = last.delivery?.state === 'held' ? last.delivery.previous : undefined
+
+  return previous ? { last: previous } : { dropLast: true }
 }
 
 /** How the question that asked for a finding closes when the person presses the finding's Fix. */
@@ -174,20 +191,20 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
 
   if (p.action === 'undo') {
     const isOpenFinding = ledger.findings.some(f => f.id === p.id)
-    if (last && isHeldHandoff(last)) {
-      const asker = ledger.closed.findLast(c => c.outcome === fixSentOutcome(p.id) && c.at === last.at)
+    if (last && isHeldSend(last)) {
+      const isClosedByPress = (c: Closed) =>
+        c.at === last.at && (c.id === p.id ? c.how === 'answered' : c.outcome === fixSentOutcome(p.id))
+      const closedByPress = ledger.closed.findLast(isClosedByPress)
+      const takenBack = { ...unchanged, ...lastBeforeHeld(last) }
 
-      if (!asker) return { ...unchanged, dropLast: true }
-
-      return { ...unchanged, ledger: reopenItem(ledger, asker.id), reopenedId: asker.id, dropLast: true }
+      return closedByPress
+        ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id }
+        : takenBack
     }
     if (isOpenFinding && last?.action === 'address' && !last.isKept)
       return { ...unchanged, last: { ...last, isKept: true } }
     if (ledger.items.some(i => i.id === p.id) || isOpenFinding) return stale
     const closed = ledger.closed.findLast(c => c.id === p.id)
-    const isHeldAnswer = closed?.how === 'answered' && isHeldSend(last) && last?.at === closed.at
-    if (closed?.item && isHeldAnswer)
-      return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id, dropLast: true }
     if (closed?.item && isUndoable(closed)) return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id }
     const closedFinding = ledger.closedFindings.findLast(f => f.id === p.id)
     if (closedFinding && isUndoable(closedFinding))
@@ -206,7 +223,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
 
   const handOff = (text: string, by: Press | null = null) => ({
     ledger,
-    last: held(record('handoff'), text, by, ctx),
+    last: held(record('handoff'), text, by, ctx, last),
     effects: [] as Effect[],
   })
   const finding = ledger.findings.find(f => f.id === p.id)
@@ -257,7 +274,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   }
   const answered = (answer: string): PressResult => ({
     ledger: closeItem(ledger, item.id, { how: 'answered', outcome: answer }, ctx.now),
-    last: held(record('mark'), answerMessage(item, answer), { id: item.id, action: 'answer' }, ctx),
+    last: held(record('mark'), answerMessage(item, answer), { id: item.id, action: 'answer' }, ctx, last),
     effects: [],
   })
   switch (p.action) {

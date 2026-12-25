@@ -47,7 +47,7 @@ export function rowFeedbackText(row: RowView, look: Look): string | null {
  * When a row's press under way began, or null while none is: its talk press waits on the agent's reply, its message is
  * sending, or its open or copy runs. A settled row on its tab that was still in place when the press began waits for it
  * to end, so nothing shifts under the row being worked on. A queued or unconfirmed message does not count, since it can
- * wait a whole turn or for good. A message held for Undo counts from when its host sent it, so a row that folded while
+ * wait a whole turn or for good. A message held for Cancel counts from when its host sent it, so a row that folded while
  * it was held does not come back.
  */
 export function pressUnderWaySince(f: Feedback | null): number | null {
@@ -364,7 +364,7 @@ const warningOf = (isSendHeld: boolean, sends: boolean, shown: string | null): s
 /**
  * The stopped warning for an open row with `buttons` and the press result `shown` on it, or null. It shows while
  * `isSendHeld`, when a button sends a message, and until the row reads the refusal itself. A row's Mark, such as an
- * answer, sends once its Undo runs out.
+ * answer, sends once its Cancel runs out.
  */
 export const stoppedWarningOf = (isSendHeld: boolean, buttons: Buttons, shown: string | null): string | null =>
   warningOf(

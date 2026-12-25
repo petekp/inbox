@@ -57,6 +57,8 @@ export type RowState =
       /** When the close's message left, once the host has recorded it. It reads Queued `QUEUED_AFTER_MS` after that. */
       sentAt?: number
       closedAs: ClosedState
+      /** Its question, task or finding is still open while its message is held, so a tab shown since the press draws it too. */
+      isStillOpen?: true
       /** The words of a reply sent after the close, which the label reads with. */
       reply?: string
     }

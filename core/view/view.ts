@@ -237,7 +237,7 @@ export function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks } = needsYouOrder(placed)
   const numbers = questionNumbers(ledger, ledger.turn + 1)
-  const handOffState = (last: LastAction, label: string): SettledState => ({
+  const handOffState = (id: string, last: LastAction, label: string): SettledState => ({
     is: 'settled',
     label,
     at: last.at,
@@ -246,13 +246,14 @@ export function inboxView({
     undoLabel: ROW_COPY.cancel,
     delivery: pendingDeliveryAt(last, now),
     closedAs: 'handled',
+    ...(isHeldSend(last) && isOpen(id) ? { isStillOpen: true as const } : {}),
     ...(last.reply !== undefined ? { reply: last.reply } : {}),
   })
   const stateOf = (id: string): RowState => {
     const last = lastActions[id]
     const finding = placed.findings.find(f => f.id === id)
     const pressedLabel = finding && last?.action === 'address' ? fixLabel(finding) : last?.text
-    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(last, pressedLabel)
+    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(id, last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
       const at = closedAt(closed)
@@ -287,7 +288,7 @@ export function inboxView({
       return withSentAt(state, send)
     }
 
-    if (finding && isFixSent(last)) return withSentAt(handOffState(last, fixLabel(finding)), last)
+    if (finding && isFixSent(last)) return withSentAt(handOffState(id, last, fixLabel(finding)), last)
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }

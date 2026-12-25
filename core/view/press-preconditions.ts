@@ -1,7 +1,8 @@
-import type { PrView } from '../../types'
-import { rowVersion, type Precondition } from '../domain/preconditions'
+import type { PrView, Session } from '../../types'
+import { refusal, rowVersion, type Precondition } from '../domain/preconditions'
 import type { RowPress } from '../domain/presses'
 import { isPrPress, type PrPress } from './pr-press'
+import { isHeldSend } from './pressed'
 
 /** What a press from a view is checked against: each drawn row's version by row id, and each drawn PR's head commit by ref. */
 export type DrawnVersions = { rows: Record<string, string>; prHeads: Record<string, string> }
@@ -31,4 +32,32 @@ export function drawnPreconditions(view: { drawnVersions: DrawnVersions }, p: Ro
   const version = view.drawnVersions.rows[p.id]
 
   return version === undefined ? [] : [{ kind: 'row-version', row: p.id, version }]
+}
+
+/** Whether `p` takes back a message still held, which it can however its row changed since it was drawn. */
+export function isCancelOfHeld(s: Pick<Session, 'lastActions'>, p: RowPress | PrPress): boolean {
+  return !isPrPress(p) && p.action === 'undo' && isHeldSend(s.lastActions[p.id])
+}
+
+/** Why an Undo or Cancel came too late to stop its row's message, or null when no message of that row has left. */
+export function lateCancel(s: Pick<Session, 'lastActions'>, p: RowPress | PrPress): string | null {
+  if (isPrPress(p) || p.action !== 'undo') return null
+  const last = s.lastActions[p.id]
+  const state = last?.action === 'done' ? undefined : last?.delivery?.state
+  const hasLeft = state === 'queued' || state === 'unconfirmed' || state === 'arrived'
+
+  return hasLeft ? 'Too late to cancel. The message was already sent.' : null
+}
+
+/** Why press `p` must not run on `s` at `now`, or null when each of `when` that applies to it holds. */
+export function pressRefusal(
+  s: Session,
+  p: RowPress | PrPress,
+  when: readonly Precondition[],
+  now: number,
+): string | null {
+  const applying = isCancelOfHeld(s, p) ? when.filter(c => c.kind !== 'row-version') : when
+  const reason = refusal(s, applying, now)
+
+  return reason === null ? null : (lateCancel(s, p) ?? reason)
 }

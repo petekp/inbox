@@ -35,7 +35,7 @@ export function timedChangeAt(lastActions: Record<string, LastAction>, now: numb
   return ends.length > 0 ? Math.min(...ends) : null
 }
 
-/** When a queued message left: the host's send for one held for Undo, else the press that sent it. */
+/** When a queued message left: the host's send for one held for Cancel, else the press that sent it. */
 export function queuedSentAt(last: LastAction): number {
   return last.delivery?.state === 'queued' ? (last.delivery.sentAt ?? last.at) : last.at
 }
@@ -45,7 +45,7 @@ function isQueuedAt(last: LastAction | undefined, now: number): boolean {
 }
 
 /**
- * A send still on its way, or held for Undo before it leaves. For its first QUEUED_AFTER_MS after it was sent, a queued
+ * A send still on its way, or held for Cancel before it leaves. For its first QUEUED_AFTER_MS after it was sent, a queued
  * send reads as sending, so a send that the agent takes at once never reads Queued. None reads as delivered, so none
  * draws a ✓.
  */
@@ -143,10 +143,10 @@ export type Placing = Pick<
 > & { pressOutSince: number | null }
 
 /**
- * Whether a row's message is still on its way to the agent: held for Undo, or sent and not yet taken. Every look and
+ * Whether a row's message is still on its way to the agent: held for Cancel, or sent and not yet taken. Every look and
  * the view read this one test. A held message counts from its press until its host records the send, so the row keeps
- * its place through the moment Undo ends, when a redraw can come before the release. A row whose message was refused
- * or could not be confirmed is not on its way: it folds once Undo ends, and its Closed line shows what happened.
+ * its place through the moment Cancel ends, when a redraw can come before the release. A row whose message was refused
+ * or could not be confirmed is not on its way: it folds once Cancel ends, and its Closed line shows what happened.
  */
 export function isSendOnItsWay(delivery: ClosedDelivery): boolean {
   return delivery === 'held' || delivery === 'sending' || delivery === 'queued'
@@ -207,9 +207,12 @@ export function nextFoldAt(
 /**
  * Whether a look drawing from a view it read before switching tabs still draws `row`. The view it reads next leaves a
  * settled row out once the look shows its tab from after the row settled, so the row folds without being drawn first.
+ * A row whose message is held while its item is still open stays, with its Cancel.
  */
 export function isDrawnInPlace(row: Pick<RowView, 'state'>, shownSince: number | null): boolean {
-  return row.state.is !== 'settled' || isShownSince(row.state.at, shownSince)
+  const isLeftBehind = row.state.is === 'settled' && !row.state.isStillOpen && !isShownSince(row.state.at, shownSince)
+
+  return !isLeftBehind
 }
 
 /** The discards a look keeps: a discard keeps its row folded for as long as the row could stay in place. */
