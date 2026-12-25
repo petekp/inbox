@@ -48,6 +48,7 @@ function listOf() {
         above: 0,
         height: drawnBefore.has(block.id) ? TALL : undefined,
         isSettled: draws > DRAWS_TO_SETTLE,
+        isPanelLeftOut: false,
       }
     })
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, aim, wrapsAt } as const

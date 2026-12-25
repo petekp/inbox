@@ -265,7 +265,14 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   )
   yield
   const feeds = feedsOf(drawn, moves)
-  let items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
+  const itemsBy = (isSettled: (id: string) => boolean) =>
+    spaces.map((s, i) => ({
+      ...s,
+      height: heights[i],
+      isSettled: isSettled(s.block.id),
+      isPanelLeftOut: p.motion.get(s.block.id)?.isPanelLeftOut ?? false,
+    }))
+  let items = itemsBy(id => p.heights.isSettled(id))
   const isSelectionTaken = drawn.some(b => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   /** What draws a part. The function this gives runs in the row's own draw, and the rest here, in the page's step. */
@@ -374,7 +381,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
       heights[i] = fitHeight(b, p.motion.get(b.id), p)
       aimAt(b, heights[i])
     })
-    items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: !newlySized.has(s.block.id) }))
+    items = itemsBy(id => !newlySized.has(id))
     const rows = yield* pick(unseen, id => newlySized.has(id))
     p.heights.settle()
 

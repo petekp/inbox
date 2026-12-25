@@ -3,6 +3,7 @@ import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { selectedIn, type Block, type Button } from './blocks'
+import { takesSizes } from './box-heights'
 import { NO_DRAW, drawOf, fieldHints, hasField, isAnswerDraw } from './controller'
 import { helpBlocks } from './draw-help'
 import { messagePageBlocks } from './draw-coordinator'
@@ -407,12 +408,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES))
     )
   }
-  /** Whether the sizes reported since are only of blocks at rest that no page worked out before this one measured. */
-  const canTakeSizes = () => {
-    const { heights } = next
-    const isFormed = !isForming && !heights.wasForming
-    return isFormed && !heights.isPageDue && [...heights.newlySized].every(id => !moved.motion.get(id)?.box)
-  }
+  const canTakeSizes = () => !isForming && !next.heights.wasForming && takesSizes(moved.motion, next.heights)
   const heldField = () => {
     const { input } = host
     const isForPage = input !== null && !isHelpShown && input.owner === pages.fieldOwner
