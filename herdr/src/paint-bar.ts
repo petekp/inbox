@@ -131,6 +131,8 @@ export function otherTerminalEl(onGo: (cx: Context) => void, p: Paint): Element 
         .flex_none()
         .px(FILL_PAD_X_PT)
         .mx(-FILL_PAD_X_PT)
+        .py(CONTROL_GAP)
+        .my(-CONTROL_GAP)
         .rounded(FILL_RADIUS)
         .font_semibold()
         .text_color(t.foreground)

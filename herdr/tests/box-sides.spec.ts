@@ -3,7 +3,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { demoSession } from '../../core/view/demo'
 import { HERE, LEAD, WORKER, later, now, openByName, openedOn, type Panel, startedAfresh, toAll } from './agents'
 import { edgesOf } from './box-edges'
-import { CARD_LINES, faultsOn } from './box-faults'
+import { CARD_LINES, HELP_LINES, faultsOn } from './box-faults'
 import { allOf } from './gpui-stand-in'
 
 const { LINE_HEIGHT } = await import('../src/paint-theme')
@@ -63,13 +63,29 @@ test("All and another terminal's page have even space in and around each box", a
   toAll(panel)
   expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
   openByName(panel, WORKER)
+  expect(faultsOnTabs(panel)).toEqual([])
+})
+
+test('the sections under the cards on All have even space in and around each box when open', async () => {
+  const panel = await openedOn(LEAD)
+  toAll(panel)
+  click(panel, 'button all-prs-toggle')
+  click(panel, 'button all-finds-toggle')
+  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
+})
+
+test('the goal field has even space in and around each box', async () => {
+  const panel = await openedOn(HERE)
+  click(panel, 'tab overview')
+  atRest(panel)
+  click(panel, 'button goal 0')
   expect(faultsOn(atRest(panel))).toEqual([])
 })
 
 test('Help has even space in and around each box', async () => {
   const panel = await openedOn(HERE)
   click(panel, 'help')
-  expect(faultsOn(atRest(panel))).toEqual([])
+  expect(faultsOn(atRest(panel), HELP_LINES)).toEqual([])
 })
 
 test('a row with a reply field has even space in and around each box', async () => {

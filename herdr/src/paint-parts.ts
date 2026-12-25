@@ -137,7 +137,7 @@ export const lineEndButtonEls = (buttons: Button[], p: Paint, isInert: boolean, 
     const el = buttonEl(b, p, isInert)
     const isLastQuiet = b.emphasis === 'quiet' && i === buttons.length - 1
 
-    return isLastQuiet ? el.pr(fillPad).mr(-fillPad) : el
+    return isLastQuiet ? el.px(fillPad).mx(-fillPad) : el
   })
 
 /**

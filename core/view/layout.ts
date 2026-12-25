@@ -75,7 +75,11 @@ export const TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT
  */
 export const FILL_INSET_PT = 2 * SPACE_UNIT
 
-/** From a fill's edge to the text in it, so the text sits `EDGE_PT` from the panel's edges, as text with no fill does. */
+/**
+ * From the edge of a fill on `FILL_INSET_PT` to the text in it, so the text sits `EDGE_PT` from the panel's edges, as text
+ * with no fill does. In the Herdr look, a text control whose fill starts or ends there takes this in place of
+ * `TEXT_PILL_PAD_X_PT`.
+ */
 export const FILL_PAD_X_PT = 2 * SPACE_UNIT
 
 /**
