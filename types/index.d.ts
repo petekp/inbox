@@ -1054,6 +1054,8 @@ export type UiState = {
   tab: Tab | PageTab
   isHelpShown: boolean
   shownSince: number | null
+  /** The times since `shownSince` when the person could not see the tab. The last one has no end while they cannot. */
+  timesAway: { from: number; to: number | null }[]
   isVisible: boolean
   isOpening: boolean
   opensOnAsks: boolean

@@ -40,6 +40,7 @@ export function holdsOf(ui: UiState, now: number): Holds {
     drafted: draftedRows(ui.drafts),
     discarded: keptDiscards(ui.discarded, ui.shownSince),
     shownSince: ui.shownSince,
+    timesAway: ui.timesAway,
     listInput: ui.listInput,
     ...(undoShown === undefined ? {} : { undoShown }),
     undoOut,

@@ -12,6 +12,8 @@ import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
+import { type NestedViewClass, StandInEntity } from './stand-in-entity'
+import { SIDES, type Side } from './stand-in-sides'
 import { askForPage } from './whole-work'
 
 export { StandInScroll } from './scroll-stand-in'
@@ -58,23 +60,6 @@ export type Painted = {
   easeIns: Set<string>
   onSize: ((size: { width: number; height: number }, cx: unknown) => void) | null
   scroll: StandInScroll | null
-}
-
-type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml' | 'mr'
-const SIDES: Record<string, Side[]> = {
-  pt: ['pt'],
-  pb: ['pb'],
-  py: ['pt', 'pb'],
-  pl: ['pl'],
-  pr: ['pr'],
-  px: ['pl', 'pr'],
-  p: ['pt', 'pb', 'pl', 'pr'],
-  mt: ['mt'],
-  mb: ['mb'],
-  my: ['mt', 'mb'],
-  ml: ['ml'],
-  mr: ['mr'],
-  mx: ['ml'],
 }
 
 let isRendering = false
@@ -165,6 +150,7 @@ export const copyPlace = {
   agentTitle: null as string | null,
   agentSession: 's1',
   isReadHeld: false,
+  isZoomed: false,
 }
 export const typeIn = (state: unknown, text: string) => (state as StandInField).typeIn(text)
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
@@ -176,19 +162,6 @@ export const giveKeysElsewhere = () => {
 }
 
 type StandInContext = ReturnType<typeof standInContext>
-type NestedView = { init(props: unknown): void; render(): unknown }
-
-class StandInEntity {
-  readonly view: NestedView
-  constructor(View: new () => NestedView, props: unknown) {
-    if (isRendering) throw new Error('cx.new cannot run during render or layout')
-    this.view = new View()
-    this.view.init(props)
-  }
-  release() {
-    return true
-  }
-}
 
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
@@ -197,7 +170,8 @@ function standInContext() {
   const cx = {
     notifies: 0,
     isStopped: false,
-    notify() {
+    notify(view?: StandInEntity<Painted>) {
+      view?.changed()
       cx.notifies += 1
     },
     stop_propagation() {
@@ -215,7 +189,10 @@ function standInContext() {
     sleep: (ms?: number) => tasks.sleep(ms),
     timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
-    new: (View: new () => NestedView, props: unknown) => new StandInEntity(View, props),
+    new: (View: NestedViewClass, props: unknown) => {
+      if (isRendering) throw new Error('cx.new cannot run during render or layout')
+      return new StandInEntity<Painted>(View, props)
+    },
   }
 
   return cx
@@ -323,7 +300,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
 const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
 
 const nodeOf = (e: unknown): Painted | null => {
-  if (e instanceof StandInEntity) return nodeOf(e.view.render())
+  if (e instanceof StandInEntity) return e.drawn(nodeOf)
   return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
 }
 
@@ -397,7 +374,7 @@ export const appModules = {
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
-    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
+    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
     terminals: () => [
       ...extraTerminals,
@@ -468,6 +445,7 @@ export async function openPanel(built?: InboxClass) {
     shared: new Map(),
     agentTitle: null,
     isReadHeld: false,
+    isZoomed: false,
   })
   Inbox.store = new SessionStore()
   const panel = new Inbox()
@@ -476,9 +454,12 @@ export async function openPanel(built?: InboxClass) {
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
+  let fieldDrawn: StandInField | 'panel' | null = null
   const drawOnce = () => {
     const root = rendered(() => nodeOf(panel.render(cx as never))) as Painted
-    if (keys instanceof StandInField && allOf(root).every(n => n.field !== keys)) giveKeysElsewhere()
+    const isKeysDrawn = allOf(root).some(n => n.field !== null && n.field === keys)
+    if (!isKeysDrawn && keys !== null && keys === fieldDrawn) giveKeysElsewhere()
+    fieldDrawn = isKeysDrawn ? keys : null
     return root
   }
   const drawAsked = () => {

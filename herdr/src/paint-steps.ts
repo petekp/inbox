@@ -2,11 +2,17 @@ import { div } from 'gpui-kit'
 import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
 import type { DrawMemory } from './draw-memory'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
+import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
+import type { PaneSight } from './pane-sight'
+import { LOOK_TICK_MS } from './status-look'
 import { StepTries, waitAfter } from './step-tries'
 
-/** A row of a page: the key its view is kept by, what draws it, and the block whose content it shows, if any. */
-export type PageRow = { key: string; draw: () => Element; blockId?: string }
+/**
+ * A row of a page: the key its view is kept by, what draws it, the block whose content it shows, if any, and when the
+ * time of a button on it ends.
+ */
+export type PageRow = { key: string; draw: () => Element; blockId?: string; endsAt?: number }
 
 /** A page a step worked out, for draws to show. */
 export type Page = {
@@ -47,6 +53,11 @@ type PaneWork = {
   focused(): string | null
   /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
   isChecking(): boolean
+  sight: PaneSight
+  /** Runs before a page is worked out for a hidden pane. */
+  hide(): void
+  /** Runs as the pane comes back into sight, before its next page is worked out. */
+  cameBack(cx: PaneContext): void
 }
 
 type PaneTask = (cx: PaneContext) => void
@@ -127,6 +138,7 @@ export class PaneSteps {
   private readonly stuck = new Set<string>()
   /** The views of rows that got a new one, which the pane may still show. */
   private replaced: Entity[] = []
+  private readonly ends = new RowEnds()
   /** Whether an event on a row is running, whose tasks and text fields would end with the row. A draw clears a cut one's. */
   isInRow = false
 
@@ -143,7 +155,10 @@ export class PaneSteps {
 
   /** Lets rows wake the pane, and works out the first page, or leaves it to the first draw. */
   init(cx: Context): void {
-    if (!this.work.isChecking()) this.wakeOnAsk(cx)
+    if (!this.work.isChecking()) {
+      this.wakeOnAsk(cx)
+      cx.timer.every(LOOK_TICK_MS, own => this.stepHidden(own))
+    }
     if (!this.work.isPlaced()) return
     this.tries.starts('prepare', cx)
     this.step(cx, Date.now())
@@ -160,9 +175,22 @@ export class PaneSteps {
     })
   }
 
+  /** Works out a page Herdr shows as the pane comes back, when one is due. No draw of a hidden pane sets the step. */
+  private stepHidden(cx: Context): void {
+    const isPageDue = this.isAsked && this.half === null
+    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now(), () => this.work.isPlaced())) return
+    this.work.hide()
+    this.setStep(cx)
+  }
+
   /** `cx` for an event or task of the pane's own. */
   contextOf(cx: Context): PaneContext {
-    return paneContext(cx, () => this.askAnew())
+    return paneContext(cx, () => this.askFromPane())
+  }
+
+  private askFromPane(): void {
+    this.askAnew()
+    this.work.sight.drawAsked(Date.now())
   }
 
   /** `cx` for what the person did in the pane outside its rows. */
@@ -170,7 +198,7 @@ export class PaneSteps {
     return paneContext(
       cx,
       () => this.askForInput(),
-      () => this.askAnew(),
+      () => this.askFromPane(),
     )
   }
 
@@ -246,6 +274,10 @@ export class PaneSteps {
   render(cx: Context): Element {
     this.tries.sawOutside(cx)
     this.isInRow = false
+    if (this.work.sight.drew(Date.now())) {
+      this.work.cameBack(this.contextOf(cx))
+      this.askAnew()
+    }
     const { latest } = this
     if (!this.work.isChecking()) this.setCalls(cx)
     if (latest === null) return div()
@@ -289,6 +321,7 @@ export class PaneSteps {
   }
 
   private askForInput(): void {
+    this.work.sight.used(Date.now())
     this.askAnew()
     this.tries.heard()
   }
@@ -360,7 +393,8 @@ export class PaneSteps {
     this.tries.sawOutside(cx)
     const { half } = this
     if (half !== null) return this.goOn(half, cx, startedAt)
-    if (!this.isAsked || this.isUndrawn || !this.work.isPlaced()) return
+    const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut
+    if (!this.isAsked || isWaitingForDraw || !this.work.isPlaced()) return
     if (this.tries.msUntilNext() > 0) return this.setStep(cx)
     const pickedAgain = this.pickedAgain()
     if (pickedAgain !== null) {
@@ -423,6 +457,7 @@ export class PaneSteps {
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] }
     this.tries.finished(page.isShort)
     cx.notify()
+    if (!this.work.isChecking()) for (const row of page.rows) this.ends.set(row, () => this.rows.get(row.key), cx)
   }
 
   private isDrawnBy(key: string, draw: PageRow['draw']): boolean {

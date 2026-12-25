@@ -73,7 +73,8 @@ export async function goTo(panel: Panel, at: Agent) {
 }
 
 export async function reread(panel: Panel) {
-  await panel.panel.scopes.provider.refresh(panel.cx, true, now(), panel.panel.readHooks(panel.cx as never))
+  const cx = panel.panel.steps.contextOf(panel.cx as never)
+  await panel.panel.scopes.provider.refresh(panel.cx, true, now(), panel.panel.readHooks(cx))
   await panel.settle()
 }
 

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T12:17:32.107Z. 881401 characters follow.
+// Built at 2026-12-25T15:55:33.958Z. 892287 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2060,9 +2060,19 @@ function withListInput(input, at) {
 function isListInUseSince(input, at, now) {
   return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at;
 }
+function isUnseenAt(at, timesAway) {
+  return timesAway?.some(({ from, to }) => at >= from && (to === null || at < to)) ?? false;
+}
 var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null };
 function isShownSince(at, shownSince) {
   return shownSince !== null && at >= shownSince;
+}
+function isSeenAt(at, { shownSince, timesAway }) {
+  return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+}
+function isTabShownFor({ at, canUndo, delivery }, sight, now) {
+  const isCancelLeft = delivery === "held" && canUndo && isUndoLeft(at, now, SETTLED_MS);
+  return isSeenAt(at, sight) || isCancelLeft && sight.shownSince !== null;
 }
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
@@ -2079,11 +2089,11 @@ function earliestOf(times) {
 function isSendOnItsWay(delivery) {
   return delivery === "held" || delivery === "sending" || delivery === "queued";
 }
-function isSettledInPlace(state, { shownSince, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }, id) {
+function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }, id) {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id);
   const isWaiting = now < dueAt || isUndoShown || isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
-  return isShownSince(state.at, shownSince) && isWaiting;
+  return isTabShownFor(state, { shownSince, timesAway }, now) && isWaiting;
 }
 function nextFoldAt(settled, {
   lastTypedMessageAt,
@@ -2101,9 +2111,9 @@ function nextFoldAt(settled, {
   });
   return times.length > 0 ? Math.min(...times) : null;
 }
-function isDrawnInPlace(row, shownSince) {
-  const isLeftBehind = row.state.is === "settled" && !row.state.isStillOpen && !isShownSince(row.state.at, shownSince);
-  return !isLeftBehind;
+function isDrawnInPlace({ state }, shownSince, now, timesAway) {
+  const isKept = state.is !== "settled" || state.isStillOpen || isTabShownFor(state, { shownSince, timesAway }, now);
+  return isKept;
 }
 function keptDiscards(discarded, shownSince) {
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)));
@@ -4299,6 +4309,7 @@ function inboxView({
   drafted = [],
   discarded,
   shownSince,
+  timesAway,
   lastTypedMessageAt,
   listInput,
   undoShown,
@@ -4313,6 +4324,7 @@ function inboxView({
   const pressOutSinceWhere = (isOnTab) => earliestOf(Object.entries(lastActions).map(([id, last]) => isOnTab(id) ? pressUnderWaySince(feedbackOf(id, last, undefined, turns, now, reportedAtOf(id))) : null));
   const placingOn = (pressOutSince) => ({
     shownSince,
+    timesAway,
     lastTypedMessageAt,
     listInput,
     now,
@@ -5176,10 +5188,11 @@ function showsRunningMark(v, shown, isHelpShown, isUnfolded, now) {
   }
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === "checking";
 }
-function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOut }, settleWindowMs, gh) {
+function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoShown, undoOut }, settleWindowMs, gh) {
   const pressOutSince = earliestOf(Object.entries(lastActions).map(([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, s.presence, now)) : null));
   const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
     shownSince,
+    timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     listInput,
     now,
@@ -5271,6 +5284,7 @@ function freshUi(config, tab = "needsYou") {
     tab,
     isHelpShown: false,
     shownSince: null,
+    timesAway: [],
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,
@@ -5600,6 +5614,7 @@ function holdsOf(ui, now) {
     drafted: draftedRows(ui.drafts),
     discarded: keptDiscards(ui.discarded, ui.shownSince),
     shownSince: ui.shownSince,
+    timesAway: ui.timesAway,
     listInput: ui.listInput,
     ...undoShown === undefined ? {} : { undoShown },
     undoOut
@@ -5820,14 +5835,27 @@ function moveTo(ui, tab, now) {
   const selection = isRowTab(tab) ? { ...ui.selection, [tab]: NO_UI_CURSOR } : ui.selection;
   return withCommands(shownTab({ ...ui, selection }, tab, now), { kind: "tab-shown", tab, startsOver: true });
 }
+var MOST_TIMES_AWAY = 8;
+var firstTimesAway = (isSeen, now) => isSeen ? [] : [{ from: now, to: null }];
+function outOfSight(ui, now) {
+  const isAway = ui.timesAway.at(-1)?.to === null;
+  if (isAway || ui.shownSince === null)
+    return ui;
+  const [oldest, ...newer] = ui.timesAway;
+  const isFull = ui.timesAway.length >= MOST_TIMES_AWAY;
+  const kept = isFull ? { shownSince: oldest?.to ?? ui.shownSince, timesAway: newer } : ui;
+  return { ...ui, shownSince: kept.shownSince, timesAway: [...kept.timesAway, { from: now, to: null }] };
+}
 function shownTab(ui, tab, now) {
+  if (ui.isHelpShown)
+    return shownTab(helpShown(ui, false, now), tab, now);
   const isChanged = tab !== ui.tab;
   const newRows = ui.isVisible && isRowTab(tab) ? asRecord(showNewRows(newRowsOf(ui), tab, now)) : ui.newRows;
   return {
     ...ui,
     tab,
-    isHelpShown: false,
     shownSince: isChanged && ui.shownSince !== null ? now : ui.shownSince,
+    timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
@@ -5838,6 +5866,7 @@ function opened(ui, now, isFirst = false) {
   return {
     ...ui,
     shownSince: now,
+    timesAway: firstTimesAway(ui.isVisible && !ui.isHelpShown, now),
     isOpening: true,
     opensOnAsks: true,
     isFirstOpen: isFirst,
@@ -5852,6 +5881,7 @@ function closed(ui) {
   return {
     ...ui,
     shownSince: null,
+    timesAway: [],
     typing: null,
     isHelpShown: false,
     isOpening: false,
@@ -5861,13 +5891,24 @@ function closed(ui) {
     heldClose: {}
   };
 }
-function helpShown(ui, isShown, now) {
-  const isTabShown = !isShown && ui.isVisible && ui.shownSince !== null && isRowTab(ui.tab);
-  const newRows = isTabShown ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows;
-  return { ...ui, isHelpShown: isShown, newRows };
+var isTabSeen = (ui) => ui.isVisible && !ui.isHelpShown && ui.shownSince !== null;
+function backInSight(ui, now) {
+  if (!isTabSeen(ui))
+    return ui;
+  const newRows = isRowTab(ui.tab) ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows;
+  return { ...ui, timesAway: ui.timesAway.map((time) => ({ from: time.from, to: time.to ?? now })), newRows };
 }
-function visible(ui, isVisible) {
-  return { ...ui, isVisible, opensOnAsks: ui.opensOnAsks || isVisible && !ui.isVisible };
+function helpShown(ui, isShown, now) {
+  if (ui.isHelpShown === isShown)
+    return ui;
+  const next = { ...ui, isHelpShown: isShown };
+  return isShown ? outOfSight(next, now) : backInSight(next, now);
+}
+function visible(ui, isVisible, now) {
+  if (ui.isVisible === isVisible)
+    return ui;
+  const next = { ...ui, isVisible };
+  return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now);
 }
 function seenClosed(ui, view, now) {
   const seen = {};
@@ -5875,12 +5916,18 @@ function seenClosed(ui, view, now) {
     if (r.state.is !== "settled")
       continue;
     const key = `${r.id}:${r.state.at}`;
-    const at = ui.closedSeen[key] ?? (ui.isVisible && now - r.state.at < TINT_MS ? now : undefined);
+    const isSeenNow = isTabSeen(ui) && isDrawnInPlace(r, ui.shownSince, now, ui.timesAway);
+    const isSeen = isSeenAt(r.state.at, ui) || isSeenNow;
+    const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined);
     if (at !== undefined && now - at < TINT_MS)
       seen[key] = at;
   }
   return seen;
 }
+var withSeenClosed = (ui, view, now) => ({
+  ...ui,
+  closedSeen: { ...ui.closedSeen, ...seenClosed(ui, view, now) }
+});
 function resultsIn(view, now) {
   const rows = allRows(view).map((r) => ({ id: r.id, f: r.feedback }));
   const prs = Object.entries(view.lastActions).filter(([id]) => isPrRowId(id)).map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }));
@@ -5893,16 +5940,16 @@ function resultsIn(view, now) {
 }
 function seenTints(ui, view, now) {
   const was = { seen: new Map(Object.entries(ui.closedSeen)), pending: ui.pendingResults };
-  const results = seenResults(was, resultsIn(view, now), ui.isVisible, now);
+  const results = seenResults(was, resultsIn(view, now), isTabSeen(ui), now);
   return { closedSeen: { ...seenClosed(ui, view, now), ...results.seen }, pendingResults: results.pending };
 }
 function recordTabs(ui, view, host, now) {
   const listed = { ...listedRowIds(view), prs: host.isFetchingPrs ? null : prRowIds(view.prs.drawn) };
   const seen = Object.fromEntries(Object.entries(ui.rowsSeen).map(([t, ids]) => [t, new Set(ids)]));
   const recorded = recordRows(seen, listed);
-  const isTinting = ui.isVisible && ui.shownSince !== null;
-  const added = addNewRows(newRowsOf(ui), isTinting ? recorded.added : {});
-  const newRows = isTinting && isRowTab(ui.tab) && !ui.isHelpShown ? showNewRows(added, ui.tab, now) : added;
+  const isOpen = ui.shownSince !== null;
+  const added = addNewRows(newRowsOf(ui), isOpen ? recorded.added : {});
+  const newRows = isTabSeen(ui) && isRowTab(ui.tab) ? showNewRows(added, ui.tab, now) : added;
   const rowsSeen = Object.fromEntries(Object.entries(recorded.seen).map(([t, ids]) => [t, [...ids ?? []]]));
   return {
     ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), ...seenTints(ui, view, now) },
@@ -5956,7 +6003,8 @@ function settledStates(view) {
 function seenSettled(ui, view, now) {
   if (ui.config.undoClock !== "first-read")
     return {};
-  return Object.fromEntries(settledStates(view).map(({ id }) => [id, ui.undoSeen[id] ?? now]));
+  const firstSeenAt = ({ at }) => isSeenAt(at, ui) ? now : at;
+  return Object.fromEntries(settledStates(view).map(({ id, state }) => [id, ui.undoSeen[id] ?? firstSeenAt(state)]));
 }
 var nextBoundary = (now, step) => (Math.floor(now / step) + 1) * step;
 function tintWakeAt(ui, view, now) {
@@ -6078,7 +6126,7 @@ function read(ui, view, host, now) {
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
 function due(step, view, now) {
-  return chain({ ...step, ui: expired(expirePresses(step.ui, view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
+  return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
 }
 var heldKeys = (ui, now) => {
   const holds = holdsOf(ui, now);
@@ -6125,7 +6173,7 @@ function handle(ui, view, e, now) {
     case "read":
       return read(ui, view, e.host, now);
     case "visible":
-      return withCommands(visible(ui, e.isVisible));
+      return withCommands(visible(ui, e.isVisible, now));
     case "show-tab":
       return withCommands(shownTab(ui, e.tab, now), { kind: "tab-shown", tab: e.tab, startsOver: false });
     case "show-help":
@@ -8662,20 +8710,20 @@ function groupBlocks(g, ui, selected, screen) {
     });
   return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)];
 }
-function groupsOf(view, tab, shownSince, outside) {
+function groupsOf(view, tab, shownSince, outside, now) {
   if (tab === "needsYou")
     return NEEDS_YOU_GROUPS.map((g) => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
-      rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince)),
+      rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince, now)),
       closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, outside))
     }));
   return Object.keys(FINDING_GROUPS).map((kind) => ({
     kind,
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
-    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
+    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince, now)),
     closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f, outside))
   }));
 }
@@ -8684,10 +8732,10 @@ function rowWaits(screen, tab) {
   const { view, shownSince } = screen;
   if (tab === "prs")
     return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed);
-  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed);
+  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen), screen.now), view.collapsed);
 }
 function rowTabBlocks(screen, ui, tab) {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen));
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now);
   const stop = tab === "needsYou" ? stopBlocks(screen.stop, screen.now) : [];
   const drawn = groups.filter((g) => g.rows.length > 0 || g.closed.length > 0).length;
   const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 });
@@ -10325,6 +10373,7 @@ function timeLeftOf(b, drawn, now) {
   return b.runsOutAt > now ? { is: "emptying" } : null;
 }
 var timedButtons = (blocks) => blocks.flatMap((b) => b.kind === "row" ? b.buttons : []).filter((b) => b.runsOutAt !== undefined);
+var timeEndsAt = (block) => timedButtons(block ? [block] : []).find((b) => !b.isOut && !b.isSpent)?.runsOutAt;
 function timeLeftDraws(blocks, drawn, now) {
   return new Map(timedButtons(blocks).flatMap((b) => {
     const left = timeLeftOf(b, drawn, now);
@@ -10365,12 +10414,14 @@ function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
 }
 
 // src/paint-parts.ts
-function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
+function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const { t } = p;
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt();
+  const b = isTimeOver ? { ...planned, isSpent: true } : planned;
   const label = shownLabel(b, p, room);
   const isPill = b.emphasis !== "quiet";
   const runsOutAt = b.runsOutAt;
-  const left = p.timeLeft.get(b.id);
+  const left = b.isSpent ? undefined : p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
   const base = h_flex2().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
@@ -11612,7 +11663,7 @@ function* spacedRows(shown, paint, el) {
     const id = drawn[part.index]?.id ?? "";
     return `box ${p.motion.get(id)?.springId ?? id}`;
   };
-  const blockIdOf = (part) => part.is === "block" ? drawn[part.index]?.id : undefined;
+  const blockOf = (part) => part.is === "block" ? drawn[part.index] : undefined;
   const leftOutBy = (part) => part.is === "space" ? part.ids : part.is === "box" ? [drawn[part.index]?.id ?? ""] : [];
   let last = new Map;
   const pick = function* (unseen) {
@@ -11626,7 +11677,8 @@ function* spacedRows(shown, paint, el) {
       const row = part.is === "block" && last.get(part.index) || {
         key: keyOf(part),
         draw: drawOf(part),
-        blockId: blockIdOf(part)
+        blockId: blockOf(part)?.id,
+        endsAt: timeEndsAt(blockOf(part))
       };
       if (part.is === "block")
         blockRows.set(part.index, row);
@@ -14470,14 +14522,19 @@ class CutTries {
 // src/view-inputs.ts
 var viewInputsOf = (ui, now) => ({ holds: holdsOf(ui, now), notes: notesOf(ui) });
 var placingTimes = ({ ledger, lastActions }) => [
-  ...ledger.closed.map(closedAt),
-  ...ledger.closedFindings.map(closedAt),
-  ...Object.values(lastActions).map((last) => last.at)
+  ...[...ledger.closed, ...ledger.closedFindings].map((c) => ({ at: closedAt(c), isHeld: false })),
+  ...Object.values(lastActions).map((last) => ({ at: last.at, isHeld: isHeldSend(last) }))
 ];
 function viewInputsKey({ holds, notes }, times) {
-  const { shownSince, listInput, ...whole } = holds;
-  const placedSince = shownSince === null ? null : earliestOf(times.filter((at) => at >= shownSince));
-  return JSON.stringify([whole, notes, placedSince, placedSince === null ? null : listInput]);
+  const { shownSince, timesAway, listInput, ...whole } = holds;
+  const isSeen = (at) => isSeenAt(at, { shownSince, timesAway });
+  const shown = times.map((t) => t.at).filter((at) => isShownSince(at, shownSince));
+  const placedSince = earliestOf(shown.filter(isSeen));
+  const isCancelShown = shownSince !== null && times.some((t) => t.isHeld);
+  if (placedSince === null)
+    return JSON.stringify([whole, notes, isCancelShown]);
+  const unseen = shown.filter((at) => at > placedSince && !isSeen(at));
+  return JSON.stringify([whole, notes, isCancelShown, placedSince, unseen, listInput]);
 }
 
 // src/view-cache.ts
@@ -14746,7 +14803,7 @@ class SessionPage {
       cx.timer.after(0, (cx) => this.isCurrent() && this.hearPresses(cx));
     else
       this.read = read;
-    this.load(cx, true);
+    this.pane.entered(this, cx);
   }
   adopted(read, ui, now) {
     const { entry, queue, machine } = this;
@@ -14754,11 +14811,11 @@ class SessionPage {
     return view && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, view, now) ? view : null;
   }
   openedUi() {
-    const ui = opened(this.ui, this.shownAt);
+    const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen };
     return this.isReturn ? { ...ui, isOpening: false, opensOnAsks: false } : ui;
   }
   leave(now) {
-    this.ui = closed(this.ui);
+    this.ui = { ...closed(this.ui), isVisible: true };
     this.shownAt = now;
     this.isOpened = false;
     this.outTimer?.cancel();
@@ -14856,6 +14913,8 @@ class SessionPage {
     return true;
   }
   hear(read, cx, view) {
+    if (!this.isOpened)
+      this.ui = recordTabs(this.ui, view, hostFactsOf(read), Date.now()).ui;
     this.isOpened = true;
     this.read = read;
     this.viewed = { read, view };
@@ -15192,6 +15251,193 @@ class PanePages {
       back: above ? { label: above.is === "all" ? "All" : this.nameOf(above) } : null
     };
   }
+}
+
+// src/pane-sight.ts
+var HIDDEN_LOOKS = 2;
+var LATE_DRAW_MS = 250;
+var HIDDEN_PAGE_MS = 5000;
+var APP_HIDDEN_PAGE_MS = 2000;
+var UNUSED_TURN_MS = 4000;
+var LONGEST_READ_MS = 3000;
+var isPast = (at, ms, now) => Math.abs(now - at) >= ms;
+
+class PaneSight {
+  static hiddenPageAt = -Infinity;
+  static longestWaitFrom = Infinity;
+  state = "in";
+  drawDueSince = null;
+  isPageDue = false;
+  missedLooks = 0;
+  wasInFront = true;
+  isBehind = false;
+  pageAt = -Infinity;
+  awaited = new Map;
+  shows = null;
+  returns = { made: 0, shown: 0 };
+  cameAt = 0;
+  drawnAt = 0;
+  isAway = false;
+  get isOut() {
+    return this.state === "out";
+  }
+  drawAsked(now) {
+    this.drawDueSince ??= now;
+    this.isPageDue = true;
+  }
+  used(now) {
+    this.missedLooks = 0;
+    if (!this.isOut)
+      this.drawnAt = now;
+  }
+  looked(isInFront) {
+    const isLeft = this.wasInFront && !isInFront;
+    this.wasInFront = isInFront;
+    this.isBehind ||= !isInFront;
+    const isDrawDue = this.drawDueSince !== null;
+    this.missedLooks = isDrawDue ? this.missedLooks + 1 : 0;
+    if (this.missedLooks >= (isInFront ? HIDDEN_LOOKS : 1))
+      this.state = "out";
+    return !isDrawDue && (isLeft || this.isOut && isInFront);
+  }
+  wentAway(tab, focusedTab) {
+    const wasAway = this.isAway;
+    this.isAway = focusedTab !== tab;
+    return this.isAway && !wasAway;
+  }
+  drew(now) {
+    const isLate = this.drawDueSince !== null && isPast(this.drawDueSince, LATE_DRAW_MS, now);
+    const isBack = this.isOut || isLate && this.isBehind;
+    this.isBehind = false;
+    this.drawDueSince = null;
+    this.missedLooks = 0;
+    if (isBack) {
+      this.isPageDue = true;
+      this.came(now);
+    } else
+      this.drawnAt = now;
+    return isBack;
+  }
+  takesHiddenPage(now, isPlaced) {
+    if (this.pageAt > now)
+      this.pageAt = -Infinity;
+    if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now))
+      return false;
+    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt);
+    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now);
+    if (!isFirst || !isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now))
+      return false;
+    this.pageAt = now;
+    PaneSight.longestWaitFrom = Infinity;
+    if (!isPlaced())
+      return false;
+    PaneSight.hiddenPageAt = now;
+    return true;
+  }
+  readsStarted(keys, now) {
+    this.awaited = new Map([...this.awaited, ...keys.map((key) => [key, now])]);
+    if (!this.isOut)
+      this.came(now);
+  }
+  came(now) {
+    this.state = "back";
+    this.cameAt = now;
+    this.returns.made += 1;
+  }
+  readEnded(key, begunAt) {
+    const from = this.awaited.get(key);
+    if (from === undefined || begunAt < from)
+      return;
+    if (this.isPageDue)
+      this.returns.made += 1;
+    this.stopWaiting((other) => other === key);
+  }
+  stopWaiting(isOver) {
+    this.awaited = new Map([...this.awaited].filter(([key, from]) => !isOver(key, from)));
+    this.settle();
+  }
+  get isWaiting() {
+    const { shows } = this;
+    return shows === "list" ? this.awaited.size > 0 : shows !== null && this.awaited.has(shows);
+  }
+  settle() {
+    const isShown = this.returns.shown === this.returns.made;
+    if (this.state === "back" && isShown && !this.isPageDue && !this.isWaiting)
+      this.state = "in";
+  }
+  pageBegins(now, shows, isBehind = false) {
+    const { made } = this.returns;
+    this.isPageDue = false;
+    this.shows = shows;
+    this.stopWaiting((_, from) => isPast(from, LONGEST_READ_MS, now));
+    if (this.state === "in" && this.isWaiting)
+      this.state = "back";
+    const isNextAtRest = isBehind && this.state === "back" && !isPast(this.cameAt, LONGEST_READ_MS, now);
+    if (isNextAtRest)
+      this.returns.made += 1;
+    return {
+      isAtRest: this.state !== "in",
+      shown: () => {
+        this.returns.shown = Math.max(this.returns.shown, made);
+        this.settle();
+      }
+    };
+  }
+  hiddenUi(ui) {
+    const newRows = Object.fromEntries(Object.entries(ui.newRows).map(([id, row]) => {
+      const isUnseen = ui.isVisible && row.shownAt !== null && row.shownAt > this.drawnAt;
+      return [id, isUnseen ? { ...row, shownAt: null } : row];
+    }));
+    return visible({ ...ui, newRows }, false, this.drawnAt);
+  }
+}
+function hide({ sight, shownNext: { page } }) {
+  page.ui = sight.hiddenUi(page.ui);
+}
+function lookAtPane(look, focusedTab, cx) {
+  const { sight, tab } = look;
+  if (sight.looked(look.isInFront()))
+    cx.notify();
+  if (sight.isOut && look.shownNext.page.ui.isVisible)
+    hide(look);
+  if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab))
+    return;
+  look.nextPages().leaveTab(cx);
+  cx.notify();
+}
+function hearInSight(page, cx) {
+  cx.timer.after(0, (own) => page.isCurrent() && page.apply([{ type: "tick" }], own));
+}
+function readAtRest({ sight }, page, cx) {
+  if (page.key !== null && page.read !== null)
+    sight.readsStarted([page.key], Date.now());
+  page.load(cx, true);
+  hearInSight(page, cx);
+}
+function readAllAtRest(look, cx) {
+  const { sight, scopes } = look;
+  const from = Date.now();
+  look.track(cx);
+  sight.readsStarted(scopes.provider.live.map((session) => session.sessionKey), from);
+  if (look.shownNext.list === null)
+    readAtRest(look, look.shownNext.page, cx);
+  scopes.refresh(cx);
+}
+function cameBack2(look, cx) {
+  const { sight, shownNext } = look;
+  const { page } = shownNext;
+  const { opensOnAsks } = page.ui;
+  page.ui = { ...visible(sight.hiddenUi(page.ui), true, Date.now()), opensOnAsks };
+  cx.timer.after(0, (own) => readAllAtRest(look, own));
+}
+function readHooksOf(look, cx) {
+  const shownOf = (key) => [look.page, look.shownNext.page].find((page) => page.key === key);
+  return {
+    held: (key) => shownOf(key)?.took(cx),
+    settled: (key) => shownOf(key)?.settled(cx),
+    changed: () => cx.notify(),
+    ended: (key, begunAt) => look.sight.readEnded(key, begunAt)
+  };
 }
 
 // src/refusal-notice.ts
@@ -17852,11 +18098,13 @@ function ownPaneId(knownPane, panes, tab, terminals, followed, { isBeside, curre
 }
 function isPaneShown(paneId, panes, spaces, window2, tabId) {
   const own = panes.find((p) => p.pane === paneId);
-  const shownTabId = own?.tab ?? (paneId === undefined ? tabId ?? undefined : undefined);
-  const tab = spaces.find((s) => s.active)?.tabs.find((t) => t.id === shownTabId);
-  if (!own)
-    return paneId === undefined && tabId != null && window2?.active === true && tab?.active === true;
-  return window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
+  const isTabShown = window2?.active === true && isTabInFront(paneId, panes, spaces, tabId);
+  const isTabZoomed = spaces.some((s) => s.active && s.tabs.some((t) => t.id === own?.tab && t.zoomed));
+  return isTabShown && (own === undefined || !isTabZoomed || own.zoomed);
+}
+function isTabInFront(paneId, panes, spaces, tabId) {
+  const ownTab = paneId === undefined ? tabId : panes.find((p) => p.pane === paneId)?.tab;
+  return spaces.some((s) => s.active && s.tabs.some((t) => t.id === ownTab && t.active));
 }
 function statusPlaced(blocks, heightOf, page, room) {
   const milestones = (page.goal?.milestones ?? []).map((m) => [m.id, seenMilestoneIds(m)]);
@@ -17970,6 +18218,7 @@ function* workOutPage(host, env, cx, isShort) {
   const { ui } = page;
   const shownList = isHelpShown ? null : pages.shown;
   const list = shownList?.list ?? null;
+  const sight = isInboxShown ? host.sight.pageBegins(now, page.key, page.comingRead !== null) : host.sight.pageBegins(now, list ? "list" : null);
   const last = host.drawn;
   const next = nextMemory(last);
   const status = copied(host.look.status);
@@ -17996,7 +18245,8 @@ function* workOutPage(host, env, cx, isShort) {
   const pageName = page.homeKey ?? pages.top.is;
   const shownName = isHelpShown ? "help" : list ? "list" : ui.tab;
   const tracksOf = `${pageName} ${shownName}`;
-  const isFirst = tracksOf !== last.tracksOf || isShort;
+  const isNewPage = tracksOf !== last.tracksOf || isShort;
+  const isFirst = isNewPage || sight.isAtRest;
   const resized = next.heights.takeResized();
   let isForming = false;
   const { place } = pages;
@@ -18042,6 +18292,7 @@ function* workOutPage(host, env, cx, isShort) {
       };
     },
     now,
+    drawnAt: Date.now,
     newRows: newRowsOf(ui),
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
@@ -18087,6 +18338,7 @@ function* workOutPage(host, env, cx, isShort) {
     if (scoped)
       list?.drew(scoped);
     host.turned(shownCx);
+    sight.shown();
   };
   if (screen?.is === "message") {
     next.timeLeft = new Map;
@@ -18173,7 +18425,7 @@ function* workOutPage(host, env, cx, isShort) {
       const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps);
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt };
       const isAgain = near !== next.near;
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain);
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain);
     };
   } else
     next.near.forget();
@@ -18470,6 +18722,7 @@ class PaneSteps {
   isDrawAgainSet = false;
   stuck = new Set;
   replaced = [];
+  ends = new Map;
   isInRow = false;
   constructor(work) {
     this.work = work;
@@ -18481,8 +18734,10 @@ class PaneSteps {
     return this.latest !== null && !this.latest.isDrawn;
   }
   init(cx) {
-    if (!this.work.isChecking())
+    if (!this.work.isChecking()) {
       this.wakeOnAsk(cx);
+      cx.timer.every(LOOK_TICK_MS, (own) => this.stepHidden(own));
+    }
     if (!this.work.isPlaced())
       return;
     this.tries.starts("prepare", cx);
@@ -18498,11 +18753,22 @@ class PaneSteps {
       }
     });
   }
+  stepHidden(cx) {
+    const isPageDue = this.isAsked && this.half === null;
+    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now(), () => this.work.isPlaced()))
+      return;
+    this.work.hide();
+    this.setStep(cx);
+  }
   contextOf(cx) {
-    return paneContext(cx, () => this.askAnew());
+    return paneContext(cx, () => this.askFromPane());
+  }
+  askFromPane() {
+    this.askAnew();
+    this.work.sight.drawAsked(Date.now());
   }
   inputContextOf(cx) {
-    return paneContext(cx, () => this.askForInput(), () => this.askAnew());
+    return paneContext(cx, () => this.askForInput(), () => this.askFromPane());
   }
   inRow(cx, run) {
     const ask = () => {
@@ -18555,6 +18821,10 @@ class PaneSteps {
   render(cx) {
     this.tries.sawOutside(cx);
     this.isInRow = false;
+    if (this.work.sight.drew(Date.now())) {
+      this.work.cameBack(this.contextOf(cx));
+      this.askAnew();
+    }
     const { latest } = this;
     if (!this.work.isChecking())
       this.setCalls(cx);
@@ -18597,6 +18867,7 @@ class PaneSteps {
     this.askWhole();
   }
   askForInput() {
+    this.work.sight.used(Date.now());
     this.askAnew();
     this.tries.heard();
   }
@@ -18653,7 +18924,8 @@ class PaneSteps {
     const { half } = this;
     if (half !== null)
       return this.goOn(half, cx, startedAt);
-    if (!this.isAsked || this.isUndrawn || !this.work.isPlaced())
+    const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut;
+    if (!this.isAsked || isWaitingForDraw || !this.work.isPlaced())
       return;
     if (this.tries.msUntilNext() > 0)
       return this.setStep(cx);
@@ -18716,6 +18988,24 @@ class PaneSteps {
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] };
     this.tries.finished(page.isShort);
     cx.notify();
+    if (!this.work.isChecking())
+      for (const row of page.rows)
+        this.drawAtEnd(row, cx);
+  }
+  drawAtEnd({ key, endsAt }, cx) {
+    if (endsAt === undefined || endsAt <= Date.now() || this.ends.get(key) === endsAt)
+      return;
+    const drawAnew = (own) => {
+      if (this.ends.get(key) === endsAt)
+        this.ends.delete(key);
+      const view = this.rows.get(key);
+      if (view)
+        own.notify(view);
+    };
+    try {
+      cx.timer.after(endsAt - Date.now(), drawAnew);
+      this.ends.set(key, endsAt);
+    } catch {}
   }
   isDrawnBy(key, draw) {
     const { latest } = this;
@@ -19340,6 +19630,9 @@ class HerdrProvider {
     this.store = store;
     this.homes = new SessionHomes(placeOn, hasPage);
   }
+  get live() {
+    return [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
+  }
   syncTerminals(rawTerminals, now, followed = null) {
     const labeled = oneTerminalPerSession(rawTerminals.filter((t) => {
       const sid = t.labels?.[SESSION_LABEL];
@@ -19465,7 +19758,7 @@ class HerdrProvider {
     if (running !== null)
       this.pendingRefresh = null;
     const work = async () => {
-      const targets = [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
+      const targets = this.live;
       let hasChanged = false;
       let index = 0;
       const noted = {
@@ -19497,8 +19790,11 @@ class HerdrProvider {
   }
   async readUnder(lease, isCheck, clock, hooks) {
     const entry = this.sessions.get(lease.key);
-    if (entry === undefined)
-      return;
+    const begunAt = Date.now();
+    if (entry !== undefined)
+      await this.readEntry(entry, lease, isCheck, clock, hooks).finally(() => hooks.ended?.(lease.key, begunAt));
+  }
+  async readEntry(entry, lease, isCheck, clock, hooks) {
     const { place, stored } = entry;
     const number = stored.startRead();
     const held = () => isCheck ? stored.held.read : null;
@@ -21383,6 +21679,9 @@ class OwnTab {
   drew() {
     this.drawnIn = this.herdr.focused()?.tab ?? this.drawnIn;
   }
+  get isOverlay() {
+    return placementOf(this.herdr.props()).isOverlay;
+  }
   at(panes) {
     return tabOf(placementOf(this.herdr.props()), panes, this.herdr.focused()?.tab, this.drawnIn);
   }
@@ -21440,19 +21739,22 @@ class Inbox extends View2 {
   input = null;
   focus = null;
   isFieldLost = false;
-  isAway = false;
+  sight = new PaneSight;
   isMoved = false;
   lastSession = new LastSession;
   replyDue = null;
   movedAt = 0;
   notice = new RefusalNotice;
   steps = new PaneSteps({
-    prepare: (cx) => this.scopes.provider.summarizePressed() || (this.coming ?? this.pages).page.prepareForStep(cx) || this.drawn.fetched.preparePart(Date.now()),
+    prepare: (cx) => this.scopes.provider.summarizePressed() || this.shownNext.page.prepareForStep(cx) || this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
     facts: () => `${this.ownTab.at(panes())} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
     isPlaced: () => isChecking() || this.ownTab.at(panes()) !== null,
     focused: focusedTerminal,
-    isChecking
+    isChecking,
+    sight: this.sight,
+    hide: () => hide(this),
+    cameBack: (cx) => cameBack2(this, cx)
   });
   keyMoves = new KeyMoves(this);
   look = new LookReports;
@@ -21464,7 +21766,7 @@ class Inbox extends View2 {
     onMoved: (isPress) => this.moved(Date.now(), isPress),
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx) => this.readHooks(cx),
-    hasPage: (homeKey) => (this.coming ?? this.pages).kept.has(homeKey),
+    hasPage: (homeKey) => this.shownNext.kept.has(homeKey),
     store: Inbox.store
   });
   undrawn = firstMemory(new PanePages(this));
@@ -21477,6 +21779,9 @@ class Inbox extends View2 {
   isTypedOn = false;
   get pages() {
     return this.drawn.pages;
+  }
+  get shownNext() {
+    return this.coming ?? this.pages;
   }
   nextPages() {
     const latest = this.steps.page?.memory.pages ?? this.pages;
@@ -21567,6 +21872,8 @@ class Inbox extends View2 {
         fieldCx.notify();
       });
     }
+    if (pages.isInboxShown && !left.isInboxShown)
+      hearInSight(pages.page, cx);
     this.turnedTo = pages;
     this.keyMoves.turned(cx);
     if (!isLatest)
@@ -21585,7 +21892,7 @@ class Inbox extends View2 {
   }
   stay() {
     const { pages } = this;
-    pages.stay(this.coming ?? pages, this.drawn.lastDraw.tab);
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab);
     this.coming = copied(pages);
     this.isPageChosen = false;
   }
@@ -21620,12 +21927,10 @@ class Inbox extends View2 {
     this.scopes.provider.read(key, isCheck, cx, (runCx) => this.readHooks(runCx));
   }
   readHooks(cx) {
-    const shownOf = (key) => [this.page, this.coming?.page].find((page) => page?.key === key);
-    return {
-      held: (key) => shownOf(key)?.took(cx),
-      settled: (key) => shownOf(key)?.settled(cx),
-      changed: () => cx.notify()
-    };
+    return readHooksOf(this, cx);
+  }
+  entered(page, cx) {
+    readAtRest(this, page, cx);
   }
   syncInput(isMove, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true) {
     const { page, list, typing, isHelpShown } = this.pages;
@@ -21677,17 +21982,12 @@ class Inbox extends View2 {
     const win = herdrWindow();
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab);
   }
+  isInFront() {
+    return this.ownTab.isOverlay ? isTabInFront(this.pane, panes(), spaces(), this.tab) : this.isOnScreen();
+  }
   checkTab(cx) {
     this.steps.startHanded(cx);
-    const at = focused();
-    if (at === null || this.tab === null)
-      return;
-    const wasAway = this.isAway;
-    this.isAway = at.tab !== this.tab;
-    if (!this.isAway || wasAway)
-      return;
-    this.nextPages().leaveTab(cx);
-    cx.notify();
+    lookAtPane(this, focused()?.tab ?? null, cx);
   }
   async checkLook(isClosing = false) {
     const { isInboxShown, page } = this.pages;

@@ -350,6 +350,8 @@ export type Paint = {
     blockId?: string,
   ) => (size: { width: number; height: number }, cx: Context) => void
   now: number
+  /** The clock as Herdr draws, later than `now` on a page worked out before its draw. */
+  drawnAt: () => number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows
   /** When the look first drew each closed row, which starts its title's tint. */

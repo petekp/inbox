@@ -10,7 +10,6 @@ import { messagePageBlocks } from './draw-coordinator'
 import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
 import { copied, nextMemory, type DrawMemory } from './draw-memory'
-import { zoomOf } from './heights'
 import { fittedScreen } from './fetched'
 import type { Followed } from './follow'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
@@ -29,10 +28,12 @@ import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
 import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
+import type { PaintEnv } from './paint-env'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
-import type { Paint, Theme } from './paint-theme'
+import type { Paint } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
+import type { PaneSight } from './pane-sight'
 import type { PaneWidth } from './pane-width'
 import type { RefusalNotice } from './refusal-notice'
 import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
@@ -56,6 +57,7 @@ type InboxRenderHost = {
   movedAt: number
   notice: RefusalNotice
   steps: PaneSteps
+  sight: PaneSight
   look: LookReports
   scroll: ListScroll | null
   /** Whether the open text field went while the person typed in it. */
@@ -108,15 +110,6 @@ const leftOutOf = ({ lastDrawn }: NearView): Paint['wasLeftOut'] => {
   return id => lastDrawn !== null && !lastDrawn.has(id)
 }
 
-type PaintEnv = { t: Theme; mono: string; zoom: number }
-
-/** What Herdr's `theme()` and `settings()` say of how the look draws. */
-export function paintEnvOf(theme: unknown, settings: Record<string, unknown>): PaintEnv {
-  const mono = (theme as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
-
-  return { t: theme as Theme, mono, zoom: zoomOf(settings) }
-}
-
 /** Works out the page to show, with what draws it. `isShort` is as in `PaneSteps`. */
 export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneContext, isShort: boolean): PageWork {
   const { t, mono, zoom } = env
@@ -128,14 +121,17 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pages = host.nextPages()
   const { page, isHelpShown, isInboxShown } = pages
   const { ui } = page
+  const { under } = pages
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
+  const sight = isInboxShown
+    ? host.sight.pageBegins(now, under ? 'list' : page.key, page.comingRead !== null)
+    : host.sight.pageBegins(now, list ? 'list' : null)
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)
   next.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
-  const { under } = pages
   const at = { tab: ui.tab, hasOwnRow: hasOwnRow({ ui, view }) }
   const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort) : null
   const runBlocks = runRows?.under ?? null
@@ -169,7 +165,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
   const drawnList = list ?? (runRows ? under?.list : null)
-  const isFirst = tracksOf !== last.tracksOf || isShort || drawnList?.isOpening === true
+  const isNewPage = tracksOf !== last.tracksOf || isShort
+  const isFirst = isNewPage || sight.isAtRest || drawnList?.isOpening === true
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -224,6 +221,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       }
     },
     now,
+    drawnAt: Date.now,
     newRows: newRowsOf(ui),
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
@@ -274,6 +272,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     if (scoped) list?.drew(scoped)
     if (runRows) under?.list.drew(runRows)
     host.turned(shownCx)
+    sight.shown()
   }
 
   if (screen?.is === 'message' && runBlocks === null) {
@@ -384,7 +383,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps)
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt }
       const isAgain = near !== next.near
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain)
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain)
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {

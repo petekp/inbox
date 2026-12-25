@@ -217,7 +217,7 @@ function prTabOf(
   s: Session,
   lastActions: Record<string, LastAction>,
   now: number,
-  { shownSince, listInput, undoShown, undoOut }: Holds,
+  { shownSince, timesAway, listInput, undoShown, undoOut }: Holds,
   settleWindowMs: number,
   gh: GhSync,
 ): PrTab {
@@ -228,6 +228,7 @@ function prTabOf(
   )
   const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
     shownSince,
+    timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     listInput,
     now,

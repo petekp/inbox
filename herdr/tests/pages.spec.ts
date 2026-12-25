@@ -1,6 +1,13 @@
 import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
+import { closeItem } from '../../core/domain/ledger-close'
+import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { reopenedOnRefusal } from '../../core/runtime/remote-command-state'
+import { pressOn } from '../../core/runtime/session-presses'
+import { withLasts } from '../../core/view/pressed'
+import { SETTLED_MS } from '../../core/view/timing'
+import type { Session } from '../../types'
 import {
   AT_SHELL,
   HERE,
@@ -22,13 +29,24 @@ import {
   pathOf,
   pressesSent,
   reread,
+  scopedRow,
   sentOnlyTo,
   startedAfresh,
   terminalOf,
   toAll,
   toTab,
 } from './agents'
-import { allOf, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
+import {
+  allOf,
+  copyPlace,
+  focusTerminal,
+  hostTasks,
+  sessionFiles,
+  setExtraTerminals,
+  typeIn,
+  wokenTerminals,
+  writtenFiles,
+} from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
@@ -251,3 +269,262 @@ test('back shows a session scrolled where the person left it', async () => {
   await panel.settle()
   expect(scrollOf().y).toBe(120)
 })
+
+const lookAtTab = (panel: Panel) => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+
+const outOfSight: Record<
+  string,
+  { leave(panel: Panel): Promise<void> | void; comeBack(panel: Panel): Promise<void> | void }
+> = {
+  'another tab': {
+    leave: panel => (focusTerminal('t9', 'tab2'), lookAtTab(panel)),
+    comeBack: panel => (focusTerminal(HERE.address), lookAtTab(panel)),
+  },
+  'a zoomed terminal beside it': {
+    leave: panel => ((copyPlace.isZoomed = true), lookAtTab(panel)),
+    comeBack: panel => ((copyPlace.isZoomed = false), lookAtTab(panel)),
+  },
+  Help: { leave: panel => press(panel, 'help'), comeBack: panel => press(panel, 'back') },
+  "another terminal's page": { leave: panel => goTo(panel, LEAD), comeBack: panel => goTo(panel, HERE) },
+}
+
+async function changeRows(panel: Panel, of = HERE) {
+  changeFile(panel, of)
+  await reread(panel)
+}
+
+function changeFile(panel: Panel, of = HERE) {
+  const read = panel.panel.scopes.provider.entryOf(keyOf(of))?.held.read
+  if (read?.is !== 'read') throw new Error('the session was not read')
+  const { ledger } = read.session
+  const asked = ledger.items.find(i => i.id === 'd13')
+  if (!asked) throw new Error('d13 is not listed')
+  const { items, ...rest } = closeItem(ledger, 'd12', { how: 'claude', outcome: 'handled' }, now())
+  const file = JSON.parse(fileOf(of, now()))
+  const changed = { ...rest, items: [...items, { ...asked, id: 'd99', at: now() }] }
+  sessionFiles.set(pathOf(of), JSON.stringify({ ...file, session: { ...file.session, ledger: changed } }))
+}
+
+const rowsIn = (root: Painted) => allOf(root).flatMap(n => (n.id?.startsWith('row ') ? [n.id] : []))
+
+test('a row closed while the person looks at the page stays in place, and a new one fades in', async () => {
+  const panel = await openedOn(HERE)
+  panel.paint()
+  later(20_000)
+  await changeRows(panel)
+  const root = panel.paint()
+  expect(rowsIn(root)).toEqual(expect.arrayContaining(['row d12', 'row d99']))
+  expect(found(root, 'drawing d99').style.opacity).toBe(0)
+})
+
+test('a change animates in an overlay drawn over a zoomed terminal beside a docked inbox', async () => {
+  const panel = await openedOn(HERE)
+  copyPlace.panes = copyPlace.panes.map(p => (p.pane === 'p-inbox' ? { ...p, mod: 'inbox' } : p))
+  Object.assign(copyPlace, { props: { overlay: 'o1' }, isZoomed: true })
+  panel.paint()
+  lookAtTab(panel)
+  later(20_000)
+  await changeRows(panel)
+  later(1_000)
+  lookAtTab(panel)
+  const root = panel.paint()
+  expect(rowsIn(root)).toEqual(expect.arrayContaining(['row d12', 'row d99']))
+  expect(found(root, 'drawing d99').style.opacity).toBe(0)
+})
+
+test("a change to a session a coordinator runs fades in on its page once the page's own session was read", async () => {
+  const panel = await openedOn(LEAD)
+  toAll(panel)
+  openByName(panel, LEAD)
+  await panel.settle()
+  panel.paint()
+  expect(panel.panel.pages.under).not.toBeNull()
+  press(panel, 'tab needsYou')
+  panel.paint()
+  later(300)
+  await changeRows(panel, WORKER)
+  const root = panel.paint()
+  expect(rowsIn(root)).toContain(scopedRow(WORKER, 'd99'))
+  expect(found(root, `drawing scoped:${keyOf(WORKER)}/d99`).style.opacity).toBe(0)
+})
+
+test("a change to a session a coordinator runs is drawn at rest on the way back to the coordinator's terminal", async () => {
+  const panel = await openedOn(LEAD)
+  press(panel, 'tab needsYou')
+  panel.paint()
+  await goTo(panel, WORKER)
+  panel.paint()
+  await outOfSight['another tab']?.leave(panel)
+  later(20_000)
+  changeFile(panel, SAME_ID)
+  later(1_000)
+  focusTerminal(LEAD.address)
+  lookAtTab(panel)
+  panel.paint()
+  await panel.settle()
+  await reread(panel)
+  const root = panel.paint()
+  expect(rowsIn(root)).toContain(scopedRow(SAME_ID, 'd99'))
+  expect(found(root, `drawing scoped:${keyOf(SAME_ID)}/d99`).style.opacity).toBeUndefined()
+})
+
+test('the rows of a session that started while the pane was hidden are drawn at rest', async () => {
+  const panel = await openedOn(HERE)
+  toAll(panel)
+  await panel.settle()
+  const zoomed = outOfSight['a zoomed terminal beside it']
+  await zoomed?.leave(panel)
+  later(1_000)
+  lookAtTab(panel)
+  later(20_000)
+  const started = { ...WORKER, address: 't6', id: 's-started' }
+  sessionFiles.set(pathOf(started), fileOf(started, now()))
+  setExtraTerminals([LEAD, SAME_ID, WORKER, started].map(a => terminalOf(a)))
+  await zoomed?.comeBack(panel)
+  panel.paint()
+  await panel.settle()
+  const root = panel.paint()
+  const drawings = allOf(root).filter(n => n.id?.startsWith(`drawing scoped:${keyOf(started)}/`))
+  expect(drawings.length).toBeGreaterThan(0)
+  expect(drawings.filter(n => n.style.opacity !== undefined)).toEqual([])
+})
+
+for (const from of [WORKER, LEAD])
+  test(`a change read before the first page is drawn at rest on a return from ${from.address} to another session's page with a draft`, async () => {
+    const panel = await openedOn(SAME_ID)
+    panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
+    const { input } = panel.panel
+    if (input === null) throw new Error('no reply is open')
+    typeIn(input.state, 'Ship')
+    panel.press('escape')
+    await panel.settle()
+    await goTo(panel, from)
+    await outOfSight['another tab']?.leave(panel)
+    later(20_000)
+    changeFile(panel, SAME_ID)
+    later(1_000)
+    focusTerminal(SAME_ID.address)
+    lookAtTab(panel)
+    panel.panel.render(panel.cx as never)
+    await panel.settle()
+    const root = panel.paint()
+    expect(panel.panel.page.ui.drafts.d13?.text).toBe('Ship')
+    expect(rowsIn(root)).toContain('row d99')
+    expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
+  })
+
+for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
+  test(`a row closed while the person looked at ${where} is not drawn on the way back, and a new one is drawn at rest with its new-row mark`, async () => {
+    const panel = await openedOn(HERE)
+    panel.paint()
+    await leave(panel)
+    later(20_000)
+    await changeRows(panel)
+    later(1_000)
+    await comeBack(panel)
+    const root = panel.paint()
+    expect(rowsIn(root)).toContain('row d99')
+    expect(rowsIn(root)).not.toContain('row d12')
+    expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
+    expect(panel.panel.page.ui.newRows.d99?.shownAt).toBe(now())
+  })
+
+  if (where === 'Help') continue
+
+  test(`a change to the session that is first read on the way back from ${where} is drawn at rest`, async () => {
+    const panel = await openedOn(HERE)
+    panel.paint()
+    await leave(panel)
+    later(20_000)
+    changeFile(panel)
+    later(1_000)
+    await comeBack(panel)
+    await panel.settle()
+    await reread(panel)
+    const root = panel.paint()
+    expect(rowsIn(root)).toContain('row d99')
+    expect(rowsIn(root)).not.toContain('row d12')
+    expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
+  })
+}
+
+type Outcome = 'waiting' | 'sent' | 'refused'
+
+function hostWrites(session: Session, id: string, outcome: Outcome) {
+  const last = session.lastActions['d11']
+  if (last?.delivery?.state !== 'held') throw new Error('the answer is not held')
+  const { message } = last.delivery
+  const delivery = {
+    waiting: last.delivery,
+    sent: { state: 'queued' as const, message, id: 'm1', sentAt: last.at + SETTLED_MS },
+    refused: { state: 'failed' as const, reason: 'The session ended.' },
+  }[outcome]
+  const { ledger } = outcome === 'refused' ? reopenedOnRefusal(session, 'd11', last.at) : session
+  const file = JSON.parse(fileOf(HERE, now()))
+  const lastActions = { ...session.lastActions, d11: { ...last, delivery } }
+  const written = { ...file.session, ledger, lastActions }
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, session: written, lastPress: { id, outcome: 'applied' } }))
+}
+
+function painted(panel: Panel) {
+  for (const ms of [0, 300, 300]) {
+    later(ms)
+    panel.paint()
+  }
+  return panel.paint()
+}
+
+async function answerHeld(panel: Panel) {
+  panel.click(buttonOf(panel, pageRow('d11'), 'Flick'))
+  panel.paint()
+  await panel.settle()
+  const read = pressFile(writtenFiles.at(-1)?.text ?? '')
+  const session = panel.panel.page.readSession?.session
+  if (!read.ok || !isPressFile(read.file) || !session) throw new Error('the answer was not written')
+  const { id, press: answer, pressedAt, holds } = read.file
+  const compare = { comparePage: '', compareInBackground: false }
+  const applied = pressOn(session, answer, pressedAt, { settleWindowMs: SETTLED_MS, holds }, compare)
+  if ('stale' in applied) throw new Error('the answer is stale')
+  const lastActions = withLasts(session.lastActions, applied.lasts, applied.drop)
+  const held = { ...session, ledger: applied.ledger, lastActions }
+  hostWrites(held, id, 'waiting')
+  await reread(panel)
+  painted(panel)
+  return (outcome: Outcome) => hostWrites(held, id, outcome)
+}
+
+const heldRowOf = (root: Painted) => {
+  const row = allOf(root).find(n => n.id === pageRow('d11'))
+  const drawn = row ? allOf(row) : []
+  const isLive = drawn.some(n => n.label === 'Cancel' && n.click !== null)
+  return { isLive, texts: drawn.flatMap(n => n.text ?? []) }
+}
+
+const heldReturns: [Outcome, number, string][] = [
+  ['waiting', 500, 'Sending: Flick'],
+  ['sent', 7_000, 'Queued: Flick'],
+  ['refused', 7_000, 'Not sent: The session ended.'],
+]
+
+for (const [where, { leave, comeBack }] of Object.entries(outOfSight))
+  test.each(heldReturns)(
+    `an answer %s after %i ms behind ${where} shows so on the return, with a Cancel only while it works`,
+    async (outcome, awayMs, line) => {
+      const panel = await openedOn(HERE)
+      const write = await answerHeld(panel)
+      await leave(panel)
+      later(awayMs)
+      hostTasks().runWaiting(awayMs)
+      write(outcome)
+      await comeBack(panel)
+      const isFolded = where === "another terminal's page" && outcome === 'sent'
+      const isCancelLeft = outcome === 'waiting'
+      expect(heldRowOf(panel.drawOnce()).isLive).toBe(isCancelLeft)
+      await panel.settle()
+      await reread(panel)
+      const { isLive, texts } = heldRowOf(painted(panel))
+      expect(isLive).toBe(isCancelLeft)
+      if (isFolded) expect(texts).toEqual([])
+      else expect(texts).toContain(line)
+    },
+  )

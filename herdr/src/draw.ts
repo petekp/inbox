@@ -318,17 +318,18 @@ function groupsOf(
   tab: 'needsYou' | 'findings',
   shownSince: number,
   outside: OutsideSession,
+  now: number,
 ): Group[] {
   if (tab === 'needsYou')
     return ASK_GROUPS.map(g => ({
       ...g,
-      rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)),
+      rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince, now)),
       closed: view.needsYou.closed[g.list].map(d => closedLineView(d, outside)),
     }))
 
   return FIND_GROUPS.map(g => ({
     ...g,
-    rows: view.findings.rows.filter(r => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince)),
+    rows: view.findings.rows.filter(r => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince, now)),
     closed: view.findings.closed.filter(f => f.kind === g.kind).map(f => closedLineView(f, outside)),
   }))
 }
@@ -343,11 +344,13 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
   const { view, shownSince } = screen
   if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
 
-  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed)
+  return tab === 'overview'
+    ? []
+    : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen), screen.now), view.collapsed)
 }
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen))
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now)
   const { under } = screen
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const drawn = groups.filter(

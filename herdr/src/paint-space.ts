@@ -14,6 +14,7 @@ import { rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { workOutTitle } from './title-cut'
+import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
 import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
@@ -292,10 +293,14 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const { wasLeftOut } = p
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
     const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
-    const strokes = (key: string) => contentStrokeEls(key, b, Math.round(firstLineAt(b)), p, f, passes, fed)
+    const lineAt = Math.round(firstLineAt(b))
+    const strokes = (key: string) => contentStrokeEls(key, b, lineAt, p, f, passes, fed)
     const cardLook = b.card ? looks[drawn.findIndex(x => x.id === b.card?.id)] : undefined
-    const frame = (part: 'space' | 'content', key: string) =>
-      frameEls(b, part, key, p).map(e => (cardLook ?? look).fade(e, `frame ${part} ${key}`))
+    const { fade: frameFade } = cardLook ?? look
+    const frame = b.card?.isFramed
+      ? (part: 'space' | 'content', key: string) =>
+          frameEls(b, part, key, p).map(e => frameFade(e, `frame ${part} ${key}`))
+      : () => []
     if (part.is === 'box') {
       const key = look.m?.springId ?? b.id
       const columns = () => [...frame('space', key), ...spaceColumns(key)]
@@ -348,7 +353,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return `box ${p.motion.get(id)?.springId ?? id}`
   }
 
-  const blockIdOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index]?.id : undefined)
+  const blockOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index] : undefined)
   const leftOutBy = (part: ListPart): readonly string[] =>
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
@@ -361,9 +366,9 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const rows: PageRow[] = []
     for (const part of parts) {
       yield
-      const blockId = blockIdOf(part)
-      const kept = part.is === 'block' && blockId !== undefined && !isStale(blockId) ? last.get(part.index) : undefined
-      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId }
+      const block = blockOf(part)
+      const kept = part.is === 'block' && block !== undefined && !isStale(block.id) ? last.get(part.index) : undefined
+      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) }
       if (part.is === 'block') blockRows.set(part.index, row)
       const item = part.is === 'block' ? items[part.index] : undefined
       if (item && item.block.id === p.selected) rows.push(rowMark(item, p.listRoom))

@@ -43,7 +43,8 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
  * its press is out. A spent Undo keeps its place and its label's, drawn with no border, as quiet as a button whose press is out. It carries its fade from its
  * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
- * however late that draw came. A button of a block that is leaving draws but
+ * however late that draw came. A row can be drawn after its page was worked out, as when a hidden pane comes back, so
+ * a timed button whose time ended since draws spent. A button of a block that is leaving draws but
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
@@ -51,7 +52,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * label is hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
  */
 export function buttonEl(
-  b: Button,
+  planned: Button,
   p: Paint,
   isInert = false,
   canWrap = false,
@@ -59,10 +60,12 @@ export function buttonEl(
   room?: number,
 ): Element {
   const { t } = p
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt()
+  const b: Button = isTimeOver ? { ...planned, isSpent: true } : planned
   const label = shownLabel(b, p, room)
   const isPill = b.emphasis !== 'quiet'
   const runsOutAt = b.runsOutAt
-  const left = p.timeLeft.get(b.id)
+  const left = b.isSpent ? undefined : p.timeLeft.get(b.id)
   const isWrapping = canWrap && runsOutAt === undefined
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()

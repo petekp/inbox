@@ -3,7 +3,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
 import { emptySession } from '../../core/view/session-files'
-import { NO_HOLDS } from '../../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
@@ -213,37 +213,54 @@ for (const { on, address } of KINDS) {
   })
 }
 
-test('two states of the look with one key read the same view', () => {
-  const read = readOf(pressedSession())
-  const times = placingTimes(read.session)
-  const edges = [...new Set(timesIn(read.session))].flatMap(t => [t, t + 1])
-  const base: ViewInputs = { holds: { ...NO_HOLDS, shownSince: NOW - HOUR }, notes: {} }
-  const replies = { d13: NOW - 2 * HOUR }
-  const states: ViewInputs[] = [
-    base,
-    ...[null, 0, ...edges].flatMap(shownSince =>
-      [null, { since: NOW - 8 * SECOND, last: NOW }, { since: NOW, last: NOW }].map(listInput => ({
-        ...base,
-        holds: { ...base.holds, shownSince, listInput },
-      })),
-    ),
-    { ...base, holds: { ...base.holds, replies } },
-    { ...base, holds: { ...base.holds, replies, drafted: ['d13'] } },
-    { ...base, holds: { ...base.holds, replies, discarded: { d13: NOW } } },
-    { ...base, holds: { ...base.holds, undoShown: ['d12'] } },
-    { ...base, holds: { ...base.holds, listInput: { since: NOW - 8 * SECOND, last: NOW }, undoOut: [`pr:${PR}`] } },
-    { ...base, notes: { d11: { text: 'Copied', at: NOW } as never } },
-  ]
-  const viewOf = ({ holds, notes }: ViewInputs) => JSON.stringify(readView(read, NOW, holds, notes, null))
-  const byKey = new Map<string, Set<string>>()
-  for (const state of states) {
-    const key = viewInputsKey(state, times)
-    byKey.set(key, (byKey.get(key) ?? new Set()).add(viewOf(state)))
+function withHeldAnswer(s: Session, at: number): Session {
+  const last = {
+    kind: 'mark' as const,
+    action: 'answer',
+    text: 'Yes',
+    at,
+    delivery: { state: 'held' as const, message: 'Yes', until: at + SETTLED_MS, by: null },
   }
+  const closed = s.ledger.closed.map(c => (c.id === 'd12' ? { ...c, how: 'answered' as const, closedAt: at } : c))
+  return { ...s, ledger: { ...s.ledger, closed }, lastActions: { ...s.lastActions, d12: last } }
+}
 
-  expect(byKey.size).toBeLessThan(states.length)
-  expect([...byKey.values()].map(views => views.size)).toEqual([...byKey].map(() => 1))
-})
+for (const [holding, session] of [
+  ['nothing', pressedSession()],
+  ['an answer', withHeldAnswer(pressedSession(), NOW - 2 * SECOND)],
+] as const)
+  test(`two states of the look with one key read the same view while ${holding} waits for its Cancel`, () => {
+    const read = readOf(session)
+    const times = placingTimes(read.session)
+    const edges = [...new Set(timesIn(read.session))].flatMap(t => [t, t + 1])
+    const base: ViewInputs = { holds: { ...NO_HOLDS, shownSince: NOW - HOUR }, notes: {} }
+    const replies = { d13: NOW - 2 * HOUR }
+    const states: ViewInputs[] = [
+      base,
+      ...[null, 0, ...edges].flatMap(shownSince =>
+        [null, { since: NOW - 8 * SECOND, last: NOW }, { since: NOW, last: NOW }].map(listInput => ({
+          ...base,
+          holds: { ...base.holds, shownSince, listInput },
+        })),
+      ),
+      ...edges.map(from => ({ ...base, holds: { ...base.holds, timesAway: [{ from, to: NOW }] } })),
+      { ...base, holds: { ...base.holds, replies } },
+      { ...base, holds: { ...base.holds, replies, drafted: ['d13'] } },
+      { ...base, holds: { ...base.holds, replies, discarded: { d13: NOW } } },
+      { ...base, holds: { ...base.holds, undoShown: ['d12'] } },
+      { ...base, holds: { ...base.holds, listInput: { since: NOW - 8 * SECOND, last: NOW }, undoOut: [`pr:${PR}`] } },
+      { ...base, notes: { d11: { text: 'Copied', at: NOW } as never } },
+    ]
+    const viewOf = ({ holds, notes }: ViewInputs) => JSON.stringify(readView(read, NOW, holds, notes, null))
+    const byKey = new Map<string, Set<string>>()
+    for (const state of states) {
+      const key = viewInputsKey(state, times)
+      byKey.set(key, (byKey.get(key) ?? new Set()).add(viewOf(state)))
+    }
+
+    expect(byKey.size).toBeLessThan(states.length)
+    expect([...byKey.values()].map(views => views.size)).toEqual([...byKey].map(() => 1))
+  })
 
 test('the look knows each time an age it draws reads differently', () => {
   const read = readOf(agedSession())

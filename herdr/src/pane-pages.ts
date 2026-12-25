@@ -8,6 +8,7 @@ import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
+import { keptPages } from './kept-pages'
 import { appHomeOf } from './machine'
 import { HOME, followTerminal, goBack, moved, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
@@ -15,7 +16,7 @@ import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
-import { SessionPage, keptPages, type PagePane } from './session-page'
+import { SessionPage, type PagePane } from './session-page'
 
 /** What the pages use of the pane. */
 type PagesPane = PagePane & {

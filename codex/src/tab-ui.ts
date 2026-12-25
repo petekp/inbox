@@ -36,6 +36,7 @@ import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
 import { revealRow } from './tab-wake'
 import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
+import { noteReadDrawn, noteSight } from './tab-sight'
 import { startOver } from './tab-places'
 import { withShownPresses } from './tab-shown-press'
 import { TAB_CONFIG } from './tab-config'
@@ -417,7 +418,15 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     tabState.isReadDraw = false
     tabState.answeredRows = new Set()
   }
+  noteReadDrawn(seq)
   drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
+}
+
+/** What a read holds. A page's first read opens the inbox, so it asks for the rows a look that shows its tab keeps. */
+function readHolds() {
+  const holds = holdsOf(tabState.ui, Date.now())
+
+  return isFreshOpen ? { ...holds, shownSince: Date.now() } : holds
 }
 
 export async function read() {
@@ -426,7 +435,7 @@ export async function read() {
   try {
     const next = await callTool<View>(
       'inbox_view',
-      { demo: tabState.isDemo, tab: tabState.ui.tab, ...holdsOf(tabState.ui, Date.now()), shownRows: takeShownRows() },
+      { demo: tabState.isDemo, tab: tabState.ui.tab, ...readHolds(), shownRows: takeShownRows() },
       READ_TIMEOUT_MS,
     )
     if (tabState.isDisposed || generation !== tabState.viewGeneration) return
@@ -514,6 +523,7 @@ document.addEventListener(
   'visibilitychange',
   () => {
     if (!tabState.isActive) return
+    noteSight()
     dispatch([{ type: 'visible', isVisible: document.visibilityState === 'visible' }], { isDrawn: false })
     if (document.visibilityState === 'visible') void read()
   },
