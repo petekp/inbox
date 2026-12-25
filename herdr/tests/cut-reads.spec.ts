@@ -210,7 +210,7 @@ test('a second reply its host queued folds its row, though Herdr cuts off the pa
     sessionFiles.set(file, JSON.stringify({ ...herdrEnvelope(source, session), lastPress }))
   }
   const isOpen = () => {
-    const view = panel.page.viewAt(Date.now())
+    const { view } = panel.page
     if (view === null) throw new Error('the page has no view')
     return openRowOf(panel.page.ui, view, 'needsYou') === 'd13'
   }
