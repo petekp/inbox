@@ -12,6 +12,7 @@ import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
+import { type NestedViewClass, StandInEntity } from './stand-in-entity'
 
 export { StandInScroll } from './scroll-stand-in'
 
@@ -175,19 +176,6 @@ export const giveKeysElsewhere = () => {
 }
 
 type StandInContext = ReturnType<typeof standInContext>
-type NestedView = { init(props: unknown): void; render(): unknown }
-
-class StandInEntity {
-  readonly view: NestedView
-  constructor(View: new () => NestedView, props: unknown) {
-    if (isRendering) throw new Error('cx.new cannot run during render or layout')
-    this.view = new View()
-    this.view.init(props)
-  }
-  release() {
-    return true
-  }
-}
 
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
@@ -196,7 +184,8 @@ function standInContext() {
   const cx = {
     notifies: 0,
     isStopped: false,
-    notify() {
+    notify(view?: StandInEntity<Painted>) {
+      view?.changed()
       cx.notifies += 1
     },
     stop_propagation() {
@@ -214,7 +203,10 @@ function standInContext() {
     sleep: (ms?: number) => tasks.sleep(ms),
     timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
-    new: (View: new () => NestedView, props: unknown) => new StandInEntity(View, props),
+    new: (View: NestedViewClass, props: unknown) => {
+      if (isRendering) throw new Error('cx.new cannot run during render or layout')
+      return new StandInEntity<Painted>(View, props)
+    },
   }
 
   return cx
@@ -322,7 +314,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
 const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
 
 const nodeOf = (e: unknown): Painted | null => {
-  if (e instanceof StandInEntity) return nodeOf(e.view.render())
+  if (e instanceof StandInEntity) return e.drawn(nodeOf)
   return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
 }
 
@@ -475,9 +467,12 @@ export async function openPanel(built?: InboxClass) {
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
+  let fieldDrawn: StandInField | 'panel' | null = null
   const drawOnce = () => {
     const root = rendered(() => nodeOf(panel.render(cx as never))) as Painted
-    if (keys instanceof StandInField && allOf(root).every(n => n.field !== keys)) giveKeysElsewhere()
+    const isKeysDrawn = allOf(root).some(n => n.field !== null && n.field === keys)
+    if (!isKeysDrawn && keys !== null && keys === fieldDrawn) giveKeysElsewhere()
+    fieldDrawn = isKeysDrawn ? keys : null
     return root
   }
   const drawAsked = () => {
