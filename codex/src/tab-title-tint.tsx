@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { NEW_FADE_MS, NEW_HOLD_MS, resultClock, TITLE_TINT, type NewRow } from '../../core/view/arrivals'
 import type { Feedback } from '../../core/view/feedback'
-import { reducedMotion } from './tab-motion'
+import { isMotionReduced } from './tab-sight'
 import { tabState } from './tab-state'
 
 const EASE_IN_OUT_SINE = 'cubic-bezier(0.37, 0, 0.63, 1)'
@@ -29,7 +29,7 @@ export function TitleTint({
     const el = ref.current
     if (!el || shownAt === null) return
     const total = NEW_HOLD_MS + NEW_FADE_MS
-    const frames = reducedMotion.matches
+    const frames = isMotionReduced()
       ? [{ '--tint': TINT }, { '--tint': TINT, offset: 0.9999 }, { '--tint': '0%' }]
       : [
           { '--tint': TINT },

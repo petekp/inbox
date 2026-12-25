@@ -31,6 +31,7 @@ import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
+import type { PaneSight } from './pane-sight'
 import type { PaneWidth } from './pane-width'
 import type { RefusalNotice } from './refusal-notice'
 import type { DrawnRows } from './scope-draw'
@@ -57,6 +58,7 @@ type InboxRenderHost = {
   movedAt: number
   notice: RefusalNotice
   steps: PaneSteps
+  sight: PaneSight
   look: LookReports
   scroll: ListScroll | null
   /** Whether the open text field went while the person typed in it. */
@@ -139,6 +141,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const { ui } = page
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
+  const sight = isInboxShown
+    ? host.sight.pageBegins(now, page.key, page.comingRead !== null)
+    : host.sight.pageBegins(now, list ? 'list' : null)
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)
@@ -168,7 +173,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== last.tracksOf || isShort || list?.isOpening === true
+  const isNewPage = tracksOf !== last.tracksOf || isShort
+  const isFirst = isNewPage || sight.isAtRest || list?.isOpening === true
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -217,6 +223,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       }
     },
     now,
+    drawnAt: Date.now,
     newRows: newRowsOf(ui),
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
@@ -267,6 +274,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     host.look.status = status
     if (scoped) list?.drew(scoped)
     host.turned(shownCx)
+    sight.shown()
   }
 
   if (screen?.is === 'message') {
@@ -375,7 +383,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps)
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt }
       const isAgain = near !== next.near
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain)
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain)
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {

@@ -14,6 +14,7 @@ import { rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { workOutTitle } from './title-cut'
+import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
 import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
@@ -338,7 +339,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return `box ${p.motion.get(id)?.springId ?? id}`
   }
 
-  const blockIdOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index]?.id : undefined)
+  const blockOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index] : undefined)
   const leftOutBy = (part: ListPart): readonly string[] =>
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
@@ -354,7 +355,8 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
       const row = (part.is === 'block' && last.get(part.index)) || {
         key: keyOf(part),
         draw: drawOf(part),
-        blockId: blockIdOf(part),
+        blockId: blockOf(part)?.id,
+        endsAt: timeEndsAt(blockOf(part)),
       }
       if (part.is === 'block') blockRows.set(part.index, row)
       const item = part.is === 'block' ? items[part.index] : undefined
