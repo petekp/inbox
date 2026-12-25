@@ -172,5 +172,6 @@ export function titleFades(isOpening: boolean): { taken: TitleFade; left: TitleF
   return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } }
 }
 
-/** The vertical offset of content at `opacity`: none when shown, `SLIDE_PX` above its place when faded out. */
-export const slideOffset = (opacity: number): number => -SLIDE_PX * (1 - Math.min(1, Math.max(0, opacity)))
+/** The vertical offset of content at `opacity`: none when shown, `slidePx` above its place when faded out. */
+export const slideOffset = (opacity: number, slidePx = SLIDE_PX): number =>
+  -slidePx * (1 - Math.min(1, Math.max(0, opacity)))

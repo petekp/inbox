@@ -17,7 +17,10 @@ import { fileURLToPath } from 'node:url'
 
 import * as esbuild from 'esbuild'
 
+import { assembleTabHtml, buildTabScript, toneVars } from '../scripts/build-mcp-tab.mjs'
+
 const here = dirname(fileURLToPath(import.meta.url))
+const root = dirname(here)
 const mode = process.argv[2] ?? ''
 const { version } = JSON.parse(readFileSync(join(here, 'plugin', '.codex-plugin', 'plugin.json'), 'utf8'))
 
@@ -46,94 +49,18 @@ async function serverBuild() {
 const isDemoRecording = process.env.INBOX_DEMO_RECORDING === '1'
 const isDemoButton = mode === '--dev' || process.env.INBOX_DEMO_BUTTON === '1' || isDemoRecording
 
-async function buildTabScript(build) {
-  const tab = await esbuild.build({
-    absWorkingDir: here,
-    define: {
-      SERVER_BUILD: JSON.stringify(build),
-      VERSION: JSON.stringify(version),
-      DEMO_BUTTON: JSON.stringify(isDemoButton),
-      DEMO_RECORDING: JSON.stringify(isDemoRecording),
-    },
-    entryPoints: ['src/tab.tsx'],
-    bundle: true,
-    platform: 'browser',
-    format: 'iife',
-    target: 'chrome120',
-    jsx: 'automatic',
-    jsxImportSource: 'preact',
-    minify: true,
-    legalComments: 'none',
-    logLevel: 'warning',
-    write: false,
-  })
-  const script = tab.outputFiles[0].text
-  // The script sits inside a <script> element, which the first "</script" in it would end.
-  if (/<\/script/i.test(script))
-    throw new Error('The tab script contains "</script", which would end its element early.')
-
-  return script
-}
-
-async function toneVars() {
-  const out = await esbuild.build({
-    absWorkingDir: here,
-    entryPoints: ['../core/view/tones.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    write: false,
-    logLevel: 'warning',
-  })
-  const tones = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)
-  const vars = t =>
-    [
-      `--key: ${t.key};`,
-      `--amber: ${t.needsYou};`,
-      `--findings: ${t.findings};`,
-      `--tasks: ${t.tasks};`,
-      `--prs: ${t.prs};`,
-      `--done: ${t.done};`,
-      `--success: ${t.success};`,
-      `--opportunity: ${t.opportunity};`,
-      `--error: ${t.error};`,
-      `--error-mark: ${t.errorMark};`,
-      `--supporting-share: ${tones.SUPPORTING_TEXT_SHARE * 100}%;`,
-      `--pressed-steps: ${tones.PRESSED_STEPS};`,
-      `--filled-hover-step: ${tones.FILLED_HOVER_STEP * 100}%;`,
-    ].join(' ')
-
-  return { light: vars(tones.LIGHT_TONES), dark: vars(tones.DARK_TONES) }
-}
-
-const TAB_CSS = join(here, 'src', 'tab-css')
-
-function tabPage(html, script, tones) {
-  const named = []
-  const page = html.replace(/^( *)\/\*TAB_CSS:([\w-]+)\*\/$/gm, (_, indent, name) => {
-    named.push(`${name}.css`)
-    return readFileSync(join(TAB_CSS, `${name}.css`), 'utf8')
-      .trimEnd()
-      .replace(/^(?=.)/gm, indent)
-  })
-  const unnamed = readdirSync(TAB_CSS).filter(file => file.endsWith('.css') && !named.includes(file))
-  if (unnamed.length > 0) throw new Error(`tab.html has no /*TAB_CSS:…*/ line for ${unnamed.join(', ')}.`)
-
-  return page
-    .replaceAll('/*TONES:light*/', () => tones.light)
-    .replaceAll('/*TONES:dark*/', () => tones.dark)
-    .replace('/*TAB_SCRIPT*/', () => script)
-}
-
 const build = await serverBuild()
-const tones = await toneVars()
-const tabScript = mode === '--dev' ? '' : await buildTabScript(build)
+const tones = await toneVars(root, esbuild)
+const tabScript =
+  mode === '--dev'
+    ? ''
+    : await buildTabScript({ root, esbuild, host: 'codex', version, serverBuild: build, isDemoButton, isDemoRecording })
 
 const inlineTab = (script, pageTones = tones) => ({
   name: 'inline-tab',
   setup(build) {
-    build.onLoad({ filter: /[/\\]tab\.html$/ }, args => ({
-      contents: tabPage(readFileSync(args.path, 'utf8'), script, pageTones),
+    build.onLoad({ filter: /[/\\]tab\.html$/ }, () => ({
+      contents: assembleTabHtml(root, script, pageTones),
       loader: 'text',
     }))
   },
@@ -175,9 +102,17 @@ if (mode === '--dev') {
   const write = async () => {
     try {
       const build = await serverBuild()
-      const script = await buildTabScript(build)
-      const pageTones = await toneVars()
-      writeFileSync(`${page}.tmp`, tabPage(readFileSync(join(here, 'src', 'tab.html'), 'utf8'), script, pageTones))
+      const script = await buildTabScript({
+        root,
+        esbuild,
+        host: 'codex',
+        version,
+        serverBuild: build,
+        isDemoButton,
+        isDemoRecording,
+      })
+      const pageTones = await toneVars(root, esbuild)
+      writeFileSync(`${page}.tmp`, assembleTabHtml(root, script, pageTones))
       renameSync(`${page}.tmp`, page)
       const server = await esbuild.build({
         ...common,

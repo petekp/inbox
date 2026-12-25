@@ -203,7 +203,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
     for (const line of found.lines) await noteActivity(m, line)
     void linkPrs(m, found.prRefs)
     const taskId = toolRecord('Bash', ran.result)?.backgroundTaskId
-    const waitsOn = steps.filter(step => step.isWaitForEnd).map(step => step.name)
+    const waitsOn = steps.filter(step => step.isWaitForEnd && !step.hasTimeLimit).map(step => step.name)
     if (taskId && isDelegateCommand) {
       for (const name of waitsOn) for (const id of [taskId, e.tool_use_id]) if (id) delegateWaits.set(id, name)
     } else if (!taskId && waitsOn.length > 0) {

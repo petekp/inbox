@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Inbox">
+  <style>
+    rect { fill: #111111; }
+    @media (prefers-color-scheme: dark) {
+      rect { fill: #ffffff; }
+    }
+  </style>
+  <rect x="36" y="22" width="14" height="14"/>
+  <rect x="16" y="46" width="34" height="12"/>
+  <rect x="36" y="46" width="14" height="48"/>
+  <rect x="16" y="94" width="44" height="12"/>
+  <rect x="68" y="22" width="44" height="84"/>
+</svg>

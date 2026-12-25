@@ -17,6 +17,7 @@ import { ScopeController } from '../src/scope-controller'
 import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 function makeController(files: Map<string, string>, now: number) {
   const calls = {
@@ -132,7 +133,7 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   ])
 
   const controller = makeController(files, now)
-  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  const cx = ownContext({ ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } })
   const terms = [
     {
       address: 't-meta',

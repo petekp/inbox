@@ -26,6 +26,7 @@ import type { PrOrderView } from '../../core/view/pr-order'
 import type { PrAction } from '../../core/view/pr-press'
 import type { PrView } from '../../types'
 import type { TabView as View } from './core'
+import { TAB_CONFIG } from './tab-config'
 import { tabState, drawnRows } from './tab-state'
 import { errorOf, pressRow } from './tab-ui'
 import { isUndoing, outOn } from './tab-press'
@@ -192,7 +193,7 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
 }
 
 function PrHead({ v, pr }: DrawnPrBlock & { v: View }) {
-  const shown = shownReadiness(pr, prSyncOf(v.sync, pr.ref), threadSentIn(v.lastActions), 'Codex')
+  const shown = shownReadiness(pr, prSyncOf(v.sync, pr.ref), threadSentIn(v.lastActions), TAB_CONFIG.agent)
   const tone = shown ? PR_TONES[shown.status] : null
 
   return (

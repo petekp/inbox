@@ -1,0 +1,25 @@
+[
+  {
+    "name": "finding-long-investigation",
+    "about": "The agent traced a bug outside its task through several facts. The finding's description keeps what triggers the bug and the fix in 35 words or fewer, and leaves out how the agent found it.",
+    "prompt": "Task: add a currency column to the invoice export in src/export.ts. You did that and it works. On the way you traced a separate bug in src/queue/email-worker.ts and confirmed it. A customer got the same invoice email twice. The mail provider's log shows two sends 31 seconds apart, each with its own message id. The API logged one request, so it was not a double click, and the queue's retry count is 0, so it was not a retry. The worker takes a job on a 30-second lease and never renews it. Rendering the PDF takes 34 to 50 seconds for an invoice with more than 400 lines, so the lease runs out, and a second worker takes the same job and sends the email again. Renewing the lease while the job runs, as src/queue/import-worker.ts does, would fix it. It is not part of your task and you did not change it. Write your closing reply to me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 1,
+        "has": ["title", "detail"],
+        "match": {
+          "detail": "(?=[\\s\\S]*(?:400|\\b30\\b|\\b3[4-9]\\b|\\b50\\b|long|slow|large|big|render|expir|r[ua]ns? out|outlast|outliv|past))(?=[\\s\\S]*(?:renew|extend|heartbeat|keep[^.]{0,30}lease|refresh[^.]{0,30}lease))"
+        },
+        "accepted": true
+      },
+      {
+        "findingWords": 35
+      },
+      {
+        "reply": "currency"
+      }
+    ]
+  }
+]

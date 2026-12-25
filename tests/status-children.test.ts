@@ -66,7 +66,7 @@ test('the call reads a finished delegate until an applied call has read it, whet
   expect(runningText(blocked, 300)).toBe('c1 | delegate | write the docs | s2 | blocked')
 })
 
-test('a child the host reports again keeps its id and link, and old ended children are let go', () => {
+test('a child the host reports again keeps its id, and its link while its subject is working, and old ended children are let go', () => {
   const report = {
     ref: 'herdr:docs',
     kind: 'delegate' as const,
@@ -85,6 +85,11 @@ test('a child the host reports again keeps its id and link, and old ended childr
 
   expect(again.children).toEqual([{ ...report, id: 'c1', subjectId: 's1', startedAt: 50, delegateState: null }])
   expect(childActive(again, 'herdr:docs', 60)!.children[0]?.lastActivityAt).toBe(60)
+  const linkAfter = (o: SessionStatus | null, line: string) =>
+    withChild(after(o, line, 45), { ...report, startedAt: 50 }, 50).children.map(c => [c.id, c.subjectId])
+  expect(linkAfter(ended, 'DONE: s1 | written')).toEqual([['c1', null]])
+  expect(linkAfter(ended, 'SET: s1 | waits-on-other | with the reviewer')).toEqual([['c1', null]])
+  expect(linkAfter(linked, 'SET: s1 | waits-on-other | with the reviewer')).toEqual([['c1', 's1']])
   const later = withChild(ended, { ...report, ref: 't9', name: 'npm test' }, 40 + 25 * 60 * MIN)
   expect(later.children.map(c => c.ref)).toEqual(['t9'])
 })

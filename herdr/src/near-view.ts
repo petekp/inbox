@@ -57,15 +57,15 @@ const MEASURED_PER_DRAW = 12
  * until the block has settled, and the block is drawn until then. After that it holds while the block reads the same at
  * the same width. A block above the view that is new or reads differently is drawn, so the rows on screen do not shift
  * later. The rest are measured a few at a time in the next draws, so the scroll bar is true. At a new width that takes in
- * the blocks above the view, since drawing them all at once can pass Herdr's limit for a draw.
+ * the blocks above the view, since drawing them all at once holds up the app.
  */
 export class NearView {
   private readonly kept = new Map<ListPlace, ReadonlyMap<string, Kept>>()
   private last: { place: ListPlace; wrapsAt: string; forms: ReadonlyMap<string, string> } | null = null
   /** Where the nearest blocks left out above and below the view end and start. */
   private drawn = { from: -Infinity, to: Infinity }
-  /** Where the list was at the last draw, and whether it rests there on the blocks in view. */
-  private view = { y: 0, height: 0, isRested: false }
+  /** Where the list was at the last draw. */
+  private view = { y: 0, height: 0 }
   /** When the look draws again to draw more blocks, or null. */
   nextAt: number | null = null
 
@@ -92,21 +92,13 @@ export class NearView {
 
   /**
    * The parts one draw shows. The first draw of a page, or at a new width, shows only the blocks in view, so it is short.
-   * After the last try the list stays that short until it scrolls or its size changes.
    */
-  partsOf(
-    items: readonly ListItem[],
-    view: ListView,
-    tracks: Tracks,
-    now: number,
-    { isFirst, isLastTry }: { isFirst: boolean; isLastTry: boolean },
-  ): ListPart[] {
+  partsOf(items: readonly ListItem[], view: ListView, tracks: Tracks, now: number, isFirst: boolean): ListPart[] {
     const { place, wrapsAt } = view
     const last = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last.forms : null
     const was = this.kept.get(place)
-    const isRested = isLastTry || (last !== null && this.view.isRested && this.isAt(view.y, view.height))
-    this.view = { y: view.y, height: view.height, isRested }
-    const isOnlyView = isFirst || last === null || isRested
+    this.view = { y: view.y, height: view.height }
+    const isOnlyView = isFirst || last === null
     const forms = new Map<string, string>()
     const kept = new Map<string, Kept>()
     let y = view.start
@@ -193,7 +185,7 @@ export class NearView {
     })
     this.last = { place, wrapsAt, forms }
     const isMoreDue = isLeftUnmeasured || isSettling || (isOnlyView && forms.size < items.length)
-    this.nextAt = isMoreDue && !isRested ? now + NEXT_FRAME_MS : null
+    this.nextAt = isMoreDue ? now + NEXT_FRAME_MS : null
 
     return parts
   }

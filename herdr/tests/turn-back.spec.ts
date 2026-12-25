@@ -13,7 +13,7 @@ const { allOf, openPanel } = await import('./gpui-stand-in')
 const { HeldFades } = await import('../src/held-fades')
 const { NEXT_FRAME_MS } = await import('../src/block-glide')
 const { tabBlocks } = await import('../src/draw')
-const { moveRows } = await import('../src/motion')
+const { moveRows } = await import('./move-rows')
 const { trackedTimes } = await import('../src/tracked-times')
 const { NO_TRACKS } = await import('../src/tracks')
 

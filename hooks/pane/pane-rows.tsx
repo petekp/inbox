@@ -218,10 +218,12 @@ export function paneRows(
           : (row.body ?? null)
     const isTrunkBridged = look === 'terminal' && isSelected && row.view !== undefined && hasTree(row.view, options)
     const descriptionsBlock = row.view ? askTree(row.view.id, descriptionEntries, textWidth, spaceBetween) : null
-    const bodyEnd: RowPart = body ? (row.bodyEnd ?? 'detail') : 'title'
+    const bodyEnd: RowPart = body ? (row.bodyEnd ?? 'prText') : 'title'
     const treeEnd = (isDesktopTree ? treeEntries : descriptionEntries).at(-1)?.part ?? bodyEnd
     const actionsPart = isTyping ? 'field' : 'buttons'
-    const bodyBlock = body ? <Box marginTop={spaceBetween('title', 'detail')}>{body}</Box> : null
+    const bodyBlock = body ? (
+      <Box marginTop={spaceBetween('title', row.bodyEnd ? 'detail' : 'prText')}>{body}</Box>
+    ) : null
     const trunked = (above: JSX.Element) =>
       isTrunkBridged ? (
         <Box

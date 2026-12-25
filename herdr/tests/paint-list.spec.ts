@@ -36,7 +36,10 @@ test('a move the look makes opens its tab at the top, and a switch to another se
   const panel = await openPanel()
   scrollOf(panel).y = 120
   show(panel, 'tab findings').y = 80
-  panel.panel.page.run({ kind: 'tab-shown', tab: 'needsYou', startsOver: true }, null, panel.cx as never)
+  panel.panel.page.run(
+    { kind: 'tab-shown', tab: 'needsYou', startsOver: true },
+    panel.panel.steps.contextOf(panel.cx as never),
+  )
   expect(show(panel, 'tab needsYou').y).toBe(0)
   expect(show(panel, 'tab findings').y).toBe(80)
   focusTerminal('t2')

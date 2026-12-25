@@ -11,7 +11,7 @@ import type { PrPress } from './pr-press'
 
 /** The label of a dismissed PR's block while it settles. */
 export const PR_DISMISSED_LABEL = 'Dismissed'
-/** The labels of a PR's block that settles because a fetch found it merged, or closed without merging. */
+/** The labels of the block of a PR that had merged, or closed without merging, when a fetch or the person took it off the tab. */
 export const PR_MERGED_LABEL = 'Merged'
 export const PR_CLOSED_LABEL = 'Closed'
 
@@ -77,7 +77,7 @@ export function openPrViews(drawn: DrawnPr[]): PrView[] {
   return drawn.filter(d => d.state.is === 'open').map(d => d.pr)
 }
 
-/** How a PR's Dismiss closed it: merged, closed without a merge, or dismissed by the person. */
+/** How a PR's Dismiss closed it: merged, closed without a merge, or dismissed by the person while it was open. */
 export function prCloseOf(mark: Pick<LastAction, 'text'>): Pick<Closed, 'how' | 'outcome'> {
   if (mark.text === PR_MERGED_LABEL) return { how: 'update', outcome: PR_MERGED_LABEL }
   if (mark.text === PR_CLOSED_LABEL) return { how: 'expired', outcome: PR_CLOSED_LABEL }

@@ -12,7 +12,7 @@ export const RECORD_LIMITS = {
   why: 120,
   steps: 4000,
   title: 120,
-  detail: 600,
+  detail: 240,
   path: 300,
 } as const satisfies Limits
 

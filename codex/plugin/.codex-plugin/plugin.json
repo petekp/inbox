@@ -13,6 +13,8 @@
     "shortDescription": "What waits on you in this conversation",
     "developerName": "Pete Petrash",
     "category": "Developer Tools",
-    "capabilities": ["Interactive"]
+    "capabilities": ["Interactive"],
+    "logo": "./assets/logo.svg",
+    "composerIcon": "./assets/logo.svg"
   }
 }

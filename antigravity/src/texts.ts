@@ -24,3 +24,12 @@ export const ANTIGRAVITY: Host = {
   intro:
     "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the inbox pane in Herdr, and your findings, in the pane's Finds tab.",
 }
+
+export const ANTIGRAVITY_DESKTOP: Host = {
+  ...ANTIGRAVITY,
+  surface: 'the Inbox side pane in Antigravity',
+  findingsIn: 'the Finds tab of the Inbox side pane',
+  prsIn: 'the PRs tab of the Inbox side pane',
+  intro:
+    "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the Inbox side pane in Antigravity, and your findings, in the pane's Finds tab.",
+}

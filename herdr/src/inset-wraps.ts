@@ -50,6 +50,11 @@ export class InsetWraps {
     return view
   }
 
+  /** Starts a draw. */
+  begin(): void {
+    this.draw += 1
+  }
+
   /** Ends a draw: forgets each line it did not draw, and sets `nextAt`. */
   drew(now: number): void {
     const ends: number[] = []
@@ -57,7 +62,6 @@ export class InsetWraps {
       if (line.drawnIn !== this.draw) this.lines.delete(id)
       else if (keptAt(line, now) !== line.inset) ends.push(line.until)
     this.nextAt = ends.length === 0 ? null : Math.min(...ends)
-    this.draw += 1
   }
 }
 

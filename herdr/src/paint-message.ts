@@ -72,20 +72,16 @@ export class MessageLook {
   }
 
   /**
-   * The element for `m` in the draw `p` paints, and when the look next draws for its change, or null. A message has no
+   * What draws `m` as `p` paints it, and when the look next draws for its change, or null. A message has no
    * page that forms: its first draw is at once, and after that only a box whose height changed with the pane's width,
    * as `isResized` says, takes its height at once.
    */
-  draw(m: Message, p: Paint, isResized: (key: string) => boolean): { el: Element; nextAt: number | null } {
+  draw(m: Message, p: Paint, isResized: (key: string) => boolean): { draw: () => Element; nextAt: number | null } {
     const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`)
     this.state = state
 
-    return {
-      el: messageEl(
-        messageDrawn(state, p.now, p.heights, isResized, h => p.boxes.aimedAt(BOX, h, p.now)),
-        p,
-      ),
-      nextAt: messageNextAt(state, p.now),
-    }
+    const drawn = messageDrawn(state, p.now, p.heights, isResized, h => p.boxes.aimedAt(BOX, h, p.now))
+
+    return { draw: () => messageEl(drawn, p), nextAt: messageNextAt(state, p.now) }
   }
 }

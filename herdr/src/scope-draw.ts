@@ -44,7 +44,7 @@ export type RowsDraw = ScopedDrawResult & {
   read: { inputs: RowInputs; clock: RowClock } | null
 }
 
-/** The rows for `inputs` at `now`: those of the last finished draw while all they were built from reads the same. */
+/** The rows for `inputs` at `now`: those last worked out while all they were built from reads the same. */
 export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): RowsDraw {
   const read = last?.read
   const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now)

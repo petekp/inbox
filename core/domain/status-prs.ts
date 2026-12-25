@@ -1,7 +1,7 @@
 import type { Session, SessionStatus } from '../../types'
 import { splitLinked } from './pr-fetch'
 import { namedPrs } from './pr-refs'
-import { clipWords, NL } from './status-limits'
+import { clipWords, isOpen, NL } from './status-limits'
 
 /** A PR the Status call may say work waits on. The title is null until a fetch has read the PR. */
 export type StatusPr = { ref: string; title: string | null }
@@ -11,6 +11,9 @@ export type StatusPr = { ref: string; title: string | null }
  * of the linked ones that merged or closed, whose links go.
  */
 export type StatusPrs = { open: readonly StatusPr[]; ended: ReadonlySet<string> }
+
+/** A linked PR that merged, or closed without merging, as the Status call reads it. */
+export type EndedPr = StatusPr & { how: 'merged' | 'closed' }
 
 export const NO_PRS: StatusPrs = { open: [], ended: new Set() }
 
@@ -41,12 +44,27 @@ export function linkedPrRef(ref: string, prs: readonly StatusPr[]): string | nul
   return refs.find(known => known.toLowerCase() === named?.toLowerCase()) ?? null
 }
 
+const titleRead = (title: string | null) =>
+  title === null ? '-' : clipWords(title.replaceAll('|', '/'), TITLE_READ_WORDS)
+
 /** The open PRs as the Status call reads them, each with the subjects and milestones that wait on it. */
 export function prsText(o: SessionStatus | null, prs: readonly StatusPr[]): string {
+  return prs.map(({ ref, title }) => `${ref} | ${titleRead(title)} | ${o?.prSubjects[ref]?.join(', ') || '-'}`).join(NL)
+}
+
+/** The ids of the open subjects and milestones linked to the PR `ref`. */
+export function openWorkLinkedTo(o: SessionStatus | null, ref: string): string[] {
+  const open = new Set([...(o?.subjects ?? []), ...(o?.milestones ?? [])].filter(isOpen).map(x => x.id))
+
+  return (o?.prSubjects[ref] ?? []).filter(id => open.has(id))
+}
+
+/** The ended PRs as the Status call reads them, each with its open work. One with no open work asks for nothing, so it is left out. */
+export function endedPrsText(o: SessionStatus | null, prs: readonly EndedPr[]): string {
   return prs
-    .map(({ ref, title }) => {
-      const read = title === null ? '-' : clipWords(title.replaceAll('|', '/'), TITLE_READ_WORDS)
-      return `${ref} | ${read} | ${o?.prSubjects[ref]?.join(', ') || '-'}`
+    .flatMap(({ ref, title, how }) => {
+      const work = openWorkLinkedTo(o, ref)
+      return work.length === 0 ? [] : [`${ref} | ${titleRead(title)} | ${how} | ${work.join(', ')}`]
     })
     .join(NL)
 }

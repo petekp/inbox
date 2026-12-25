@@ -2,9 +2,11 @@ import { mock } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import type { HEIGHT_SPRING } from '../../core/view/springs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
-import { keepRead } from '../src/entry-reads'
+import { hearStored } from '../src/entry-reads'
+import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
@@ -13,6 +15,7 @@ import { StandInScroll } from './scroll-stand-in'
 
 export { StandInScroll } from './scroll-stand-in'
 
+type SpringConfig = typeof HEIGHT_SPRING
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
 
@@ -47,7 +50,7 @@ export type Painted = {
     isCentered?: boolean
     isWrapping?: boolean
   }
-  springs: Set<string>
+  springs: Map<string, SpringConfig>
   transitions: Map<string, number>
   delays: Map<string, number>
   easeIns: Set<string>
@@ -110,6 +113,7 @@ class StandInField {
   set_value(text: string) {
     this.text = text
   }
+  set_selected_range(_range: { start: number; end: number }) {}
   set_auto_grow(_least: number, _most: number) {}
   submit(keys: { shift?: boolean } = {}) {
     this.handlers.get('submit')?.(keys, standInContext())
@@ -169,6 +173,19 @@ export const giveKeysElsewhere = () => {
 }
 
 type StandInContext = ReturnType<typeof standInContext>
+type NestedView = { init(props: unknown): void; render(): unknown }
+
+class StandInEntity {
+  readonly view: NestedView
+  constructor(View: new () => NestedView, props: unknown) {
+    if (isRendering) throw new Error('cx.new cannot run during render or layout')
+    this.view = new View()
+    this.view.init(props)
+  }
+  release() {
+    return true
+  }
+}
 
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
@@ -195,18 +212,16 @@ function standInContext() {
     sleep: (ms?: number) => tasks.sleep(ms),
     timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
+    new: (View: new () => NestedView, props: unknown) => new StandInEntity(View, props),
   }
 
   return cx
 }
 
 const NODE = Symbol('painted')
-export const elements = { made: 0, stopAt: Infinity }
 const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
-  elements.made += 1
-  if (elements.made > elements.stopAt) throw new Error('interrupted')
   const node: Painted = {
     id: null,
     label: null,
@@ -224,7 +239,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     flow,
     text: null,
     style: {},
-    springs: new Set(),
+    springs: new Map(),
     transitions: new Map(),
     delays: new Map(),
     easeIns: new Set(),
@@ -252,7 +267,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           const [first, second] = args
           if (key === 'when') return first ? (second as (e: unknown) => unknown)(proxy) : proxy
           if (key === 'child') adopt(first)
-          if (key === 'children') (first as unknown[]).forEach(adopt)
+          if (key === 'children')
+            for (const kid of first as unknown[]) adopt(typeof kid === 'string' ? textEl(kid) : kid)
           if (key === 'id') node.id = String(first)
           if (key === 'track_scroll') node.scroll = first as StandInScroll
           if (key === 'accessibility_label') node.label = String(first)
@@ -281,7 +297,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'bg') node.style.isFilled = true
           if (key === 'justify_center') node.style.isCentered = true
           if (key === 'flex_wrap') node.style.isWrapping = true
-          if (key === 'spring') node.springs.add(String(first))
+          if (key === 'spring') node.springs.set(String(first), second as SpringConfig)
           if (key === 'transition') node.transitions.set(String(first), (second as { duration: number }).duration)
           if (key === 'transition') node.delays.set(String(first), (second as { delay?: number }).delay ?? 0)
           if (key === 'transition' && (second as { easing?: string }).easing === 'ease-in')
@@ -299,8 +315,12 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
   return proxy
 }
 
-const nodeOf = (e: unknown): Painted | null =>
-  typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
+const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
+
+const nodeOf = (e: unknown): Painted | null => {
+  if (e instanceof StandInEntity) return nodeOf(e.view.render())
+  return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
+}
 
 export const columnOf = (kids: unknown[], lineHeight: string): Painted =>
   nodeOf(
@@ -443,14 +463,27 @@ export async function openPanel(built?: InboxClass) {
     agentTitle: null,
     isReadHeld: false,
   })
+  Inbox.store = new SessionStore()
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
+  const drawOnce = () => {
+    const root = rendered(() => nodeOf(panel.render(cx as never))) as Painted
+    if (keys instanceof StandInField && allOf(root).every(n => n.field !== keys)) giveKeysElsewhere()
+    return root
+  }
+  const drawAsked = () => {
+    const root = drawOnce()
+    tasks.runNext()
+    return root
+  }
   const paint = () => {
-    const root = nodeOf(rendered(() => panel.render(cx as never))) as Painted
+    panel.steps?.sized(true)
+    drawAsked()
+    const root = drawAsked()
     motionIds = checkMotionIds(root, motionIds, Date.now())
 
     return root
@@ -468,6 +501,7 @@ export async function openPanel(built?: InboxClass) {
       at.click?.(event, cx)
       if (at === reached) break
     }
+    drawAsked()
   }
   /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
   const mouseDown = (target: Painted): Painted => {
@@ -485,7 +519,7 @@ export async function openPanel(built?: InboxClass) {
   const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
-      ?.keyDown?.({ keystroke: key }, cx)
+      ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)
   }
 
   const sizeReports = new SizeReports()
@@ -498,14 +532,23 @@ export async function openPanel(built?: InboxClass) {
     )
   }
 
-  const publish = (session: Session, also: Partial<ReadFile> = {}) => {
+  const publish = async (session: Session, also: Partial<ReadFile> = {}) => {
     const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
     const read = entry?.held.read
     if (!entry || read?.is !== 'read') throw new Error('no session read')
-    return keepRead(entry, { ...read, session, published: session, ...also }, cx, panel.readHooks(cx as never))
+    const { stored } = entry
+    const got = { ...read, session, published: session, ...also }
+    await stored.endRead(
+      stored.startRead(),
+      got,
+      cx,
+      () => null,
+      () => true,
+    )
+    return hearStored(entry, cx, panel.readHooks(cx as never))
   }
 
-  const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
+  const run = (events: UiEvent[]) => panel.page.apply(events, panel.steps.contextOf(cx as never))
 
-  return { panel, paint, mouseDown, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, drawOnce, drawAsked, mouseDown, click, press, settle, measure, publish, run, cx }
 }

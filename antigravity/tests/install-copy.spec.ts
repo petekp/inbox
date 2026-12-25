@@ -24,7 +24,7 @@ test("an install copies each program agy runs, and the Herdr mod the server's st
 
     await copyBuilt(built, dist)
 
-    for (const program of ['run-node.sh', 'hook.mjs', 'approve.mjs', 'server.mjs', 'update.mjs'])
+    for (const program of ['run-node.sh', 'hook.mjs', 'approve.mjs', 'server.mjs', 'update.mjs', 'assets/logo.svg'])
       expect(existsSync(join(dist, program))).toBe(true)
     expect(await keepHerdrModCurrent(startFiles, appHome, join(dist, 'herdr-mod'), Date.now())).toMatchObject({
       is: 'installed',

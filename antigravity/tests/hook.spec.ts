@@ -30,7 +30,13 @@ async function harness() {
     dir,
     now: () => NOW,
     run: async () => ({ code: 1, stdout: '', stderr: '' }),
-    activation: async () => ({ isHost: true, terminal: 't1', process: '4242-start', agyPath: '/opt/agy/bin/agy' }),
+    activation: async () => ({
+      isHost: true,
+      mode: 'herdr',
+      terminal: 't1',
+      process: '4242-start',
+      agyPath: '/opt/agy/bin/agy',
+    }),
     startUpdate: id => void updates.push(id),
     onWrite: async s => {
       order.push('publish')

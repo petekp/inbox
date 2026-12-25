@@ -147,7 +147,7 @@ test('rendered-page hold: subjectInPlaceOf catches mark drift', () => {
       ? { ...page.goal, milestones: page.goal.milestones.map(m => ({ ...m, mark: IDLE_MARK.mark })) }
       : null,
   }
-  expect(renderedPageFailures(s, badMark, now).some(m => m.includes('in-place mark'))).toBe(true)
+  expect(renderedPageFailures(s, badMark, now).some(m => m.includes('draws ◐, and work runs under it'))).toBe(true)
 })
 
 test('rendered-page hold & goalText(): idle marks, a met goal’s milestones line, and shownMilestones serialization', () => {

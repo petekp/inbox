@@ -56,7 +56,7 @@ function longSession(copies: number, reads: { n: number }): Session {
 async function rowsReadByDraws(copies: number): Promise<Record<string, number>> {
   const reads = { n: 0 }
   const { paint, publish, click } = await openPanel()
-  publish(longSession(copies, reads))
+  await publish(longSession(copies, reads))
   const byTab: Record<string, number> = {}
   for (const tab of ['Asks', 'Status', 'Finds', 'PRs']) {
     const tabButton = allOf(paint()).find(n => n.label?.startsWith(tab))

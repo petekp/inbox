@@ -6,7 +6,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 
 | File | Role |
 | --- | --- |
-| `antigravity/src/activation.ts` | Antigravity host. `hostActivation`: whether an agy process runs the host, decided once per process from its arguments, its Herdr terminal and that terminal's foreground program. |
+| `antigravity/src/activation.ts` | Antigravity host. `hostActivation`: decides whether the parent process runs the host in Herdr CLI mode (`agy` in a Herdr terminal) or Antigravity desktop mode (`language_server`), cached per process (format 3). |
 | `antigravity/src/hook-events.ts` | Antigravity host. `parseHook` reads a hook's payload, and `turnEvents` turns it into turn events with the process's tracker. `injectedSteps` builds the notes agy reads. |
 | `antigravity/src/outside-command.ts` | Antigravity host. `answerOutsideHost` answers a hook in an agy process that does not run the host: it ends the person's `/inbox:open` turn with why the inbox cannot open, and keeps a marker per conversation so agy's own turn after background work runs. |
 | `antigravity/src/hook.ts` | Antigravity host. `handleHook`: applies one hook's events to its session in one save under the process's tracker lock, after the reads that can be slow. It claims the Herdr terminal on a start, then publishes, marks arrivals and starts the update. |
@@ -33,4 +33,9 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/install-main.ts` | Antigravity host. `install.mjs --home <folder>`: writes the plugin folder under that home, and installs or updates the inbox mod in the Herdr app there. |
 | `antigravity/src/install-copy.ts` | Antigravity host. `copyBuilt`, which copies the built programs and the Herdr mod into the plugin's `dist`, each by a rename. |
 | `antigravity/src/run-node.sh` | Antigravity host. `run-node.sh`, which runs each hook and the MCP server with the Node in `dist/node-path`. It checks that Node's version again once the file at that path changed. When a Node version manager removed that Node, or it is older than 22, it takes the real path of a Node 22 or later on PATH and saves it there. Otherwise it says why on stderr and in `herdr.log`, and a hook prints `{}`. |
+| `antigravity/src/desktop-delivery.ts` | Antigravity desktop host. `desktopDelivery`: per-conversation FIFO queue holding outbound press messages during running turns and dispatching them via `pendingMessages` for iframe `ui/message` delivery. |
+| `antigravity/src/desktop-host.ts` | Antigravity desktop host. `createDesktopHandlers`: serves `inbox_view`, `inbox_press`, `inbox_delivery` and demo requests without deadlocking send presses. |
+| `antigravity/src/desktop-view.ts` | Antigravity desktop host. Builds `McpTabView` from `AgyState`, blank new-chat views, and per-conversation demo sessions. |
+| `antigravity/src/server-tools.ts` | Antigravity host. `HERDR_TOOLS`, `DESKTOP_TOOLS` (with `aux_pane` entrypoint and `hideFloatingComposer: true`), and `agentSessionOf` / `paneSessionOf` for `_meta` routing. |
+| `antigravity/src/tab-page.ts` | Antigravity desktop host. `TAB_HTML`: placeholder replaced at build time by `antigravity/build.mjs` with the bundled MCP App tab HTML. |
 | `antigravity/src/texts.ts` | Antigravity host. `ANTIGRAVITY`, the host's names in the texts the agent and the inbox model read. |

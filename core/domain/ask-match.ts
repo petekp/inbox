@@ -83,9 +83,16 @@ export function repeatsSubject(a: string, b: string): boolean {
 /**
  * An open question or task of a session under this one in its fleet: a session it started, or one such a session
  * started, at any depth. `tab` and `terminal` name the Herdr tab and terminal that session runs in. `ask` is cut as the
- * session's summary cuts it: at most its length, ending in "…" when cut.
+ * session's summary cuts it: at most its length, ending in "…" when cut. `mayHaveEnded` says that nothing could tell
+ * whether the session still runs.
  */
-export type AskBelow = { kind: 'question' | 'task'; ask: string; tab: string; terminal: string }
+export type AskBelow = {
+  kind: 'question' | 'task'
+  ask: string
+  tab: string
+  terminal: string
+  mayHaveEnded?: true
+}
 
 /**
  * The stems of words a session uses to pass on another session's ask: who asks or waits, and for what. "approving"

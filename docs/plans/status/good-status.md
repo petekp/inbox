@@ -109,7 +109,7 @@ The person can trust a mark at a glance. A piece that is delivered, dropped or f
 - **Bad:** `○ Dark mode toggle: filed for later`. Filed work is closed.
 - **Bad:** nine pieces are open, and the page shows six, with no fold and no ✓ or ✗ for the other three.
 
-A milestone's mark follows the work that serves it. It reads as being worked on while any of that work is, and it closes once that work is closed and some of it was delivered. The person reads the goal block first, so a `○` milestone over a `●` row tells them nothing has started on it when it has.
+A milestone's mark follows the work that serves it. It reads as being worked on while any of that work is or a delegate works under it, `◐` while nothing runs for it right now, and as waiting while all of its open work waits. It closes once that work is closed and some of it was delivered. The person reads the goal block first, so a `○` milestone over a `●` row tells them nothing has started on it when it has.
 
 - **Good:** `● Under 100 ms`, over `● Search index: 0.3 s, the target is 100 ms`.
 - **Bad:** `○ Under 100 ms`, over `● Search index: 0.3 s, the target is 100 ms`.

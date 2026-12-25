@@ -2,9 +2,20 @@ import type { Element } from 'gpui-kit'
 import { SLIDE_PX, slideOffset } from '../../core/view/row-motion'
 import type { Block } from './blocks'
 import type { RowMotion } from './block-motion'
+import { LINE_HEIGHT, TEXT } from './paint-theme'
 import type { Paint } from './paint-theme'
+import { padOf } from './paint-gaps'
 import { fadeEl, stillEl } from './paint-parts'
 import { isCopyId } from './heights'
+
+/** The space a line keeps above its letters. */
+const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
+
+/**
+ * How far block `b`'s content slides as it fades: `SLIDE_PX`, or the space above its first letters when that is less.
+ * Its box clips it, so a longer slide would cut the tops of letters that still show.
+ */
+const slidePxOf = (b: Block): number => Math.min(SLIDE_PX, padOf(b) + LEADING_PX)
 
 /**
  * How the box of block `b`, moving as `m` says, fades and slides its content, from `startsAt`, or at once when null:
@@ -35,7 +46,7 @@ export function boxFadeOf(b: Block, m: RowMotion | undefined, isMeasured: boolea
   const slide = (e: Element): Element => {
     if (!m?.box) return e
     const stoppedAt = isStopped ? p.fades.handedOf(name) : null
-    const top = stoppedAt !== null ? slideOffset(stoppedAt) : isShown ? 0 : -SLIDE_PX
+    const top = slideOffset(stoppedAt ?? (isShown ? 1 : 0), slidePxOf(b))
 
     return e
       .relative()

@@ -1,3 +1,5 @@
+/** Which MCP App host this tab bundle targets. */
+declare const TAB_HOST: 'codex' | 'antigravity'
 /** A fingerprint of the server's sources, which build.mjs stamps into the server and into the tab page. */
 declare const SERVER_BUILD: string
 /** The plugin's version, which build.mjs reads from the Codex manifest. */

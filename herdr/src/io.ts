@@ -2,8 +2,8 @@ import type { Run } from '../../core/domain/gh'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_WRITE, addressOn } from './machine'
 import { placesOn } from './place'
-import { claimedPath } from './press-queue'
-import type { QueueIo } from './press-queue'
+import { claimedPath } from './queue-io'
+import type { QueueIo } from './queue-io'
 import type { HereIo } from './run-here'
 
 type Ran = { code: number; stdout: string; stderr: string }

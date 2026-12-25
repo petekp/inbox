@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
+import { NEXT_BUILD_MARK } from '../../core/view/banners'
+import { cachedHtmlReader } from '../../node-host/mcp-tab'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
@@ -12,7 +15,7 @@ import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
-import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
+import { followHerdrPresses, followHerdrSaves, followSessionSaves } from '../../node-host/herdr-follow'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { followLocalPresses } from '../../node-host/local-presses'
@@ -30,8 +33,10 @@ import { lockWatcher, openConversations } from './presence'
 import { makeServer } from './server'
 import type { EventStream } from './server-terminal'
 import { agyStore } from './state'
+import { TAB_HTML } from './tab-page'
 
 declare const VERSION: string
+declare const SERVER_BUILD: string
 
 const dist = dirname(fileURLToPath(import.meta.url))
 const pluginRoot = dirname(dist)
@@ -108,6 +113,8 @@ const server = makeServer({
       log,
     ),
   followSaves: heard => followHerdrSaves(env, 'antigravity', dir, heard, log),
+  followDesktopSaves: heard => followSessionSaves(dir, 'antigravity', heard, log),
+  notify: msg => void process.stdout.write(`${JSON.stringify(msg)}\n`),
   herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
   removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
   sweep: () => sweepCallFolders(dir, isPidRunning),
@@ -125,6 +132,10 @@ const server = makeServer({
       lsof: process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof',
     }),
   watchLocks: lockWatcher(agyCliDir(env)),
+  tabHtml: TAB_HTML,
+  devPage: cachedHtmlReader(async () => env.INBOX_ANTIGRAVITY_TAB_HTML || null),
+  build: SERVER_BUILD,
+  isNextBuild: existsSync(join(pluginRoot, NEXT_BUILD_MARK)),
   log: text => log(`agy ${VERSION}: ${text}`),
 })
 

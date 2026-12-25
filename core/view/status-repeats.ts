@@ -1,6 +1,7 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isNamedAlike, isOpen, stems } from '../domain/status-limits'
 import { statusListRows, type IsCollapsed } from './status-folds'
+import { SUBJECT_MARKS, WAITS_ON_YOU_MARK } from './help'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
@@ -98,23 +99,34 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row, links and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work. The row draws whichever of the two
- * names has more key words, and the milestone's on a tie.
+ * it holds, which its fold counts. The row keeps the milestone's own mark, which follows all its work. It takes the
+ * subject's mark while the subject stands for a delegate that waits on the person, or for one that finished with no
+ * other work open. While no piece has started and no delegate works, it draws ○, since its text is the subject's, such as
+ * "not started". `others` are the milestone's other subjects. A milestone an open ask holds keeps its tone, which counts
+ * the asks on all its work. The row draws whichever of the two names has more key words, and the milestone's on a tie.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
   subjectRows: StatusRow[],
   rest: StatusRow[] = [],
   restCount = 0,
+  others: readonly Subject[] = [],
 ): MilestoneRow {
   const [row, ...under] = subjectRows
   if (row?.kind !== 'subject') return m
+  const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark
+  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark
+  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen)
+  const hasNoPieceStarted =
+    row.mark === SUBJECT_MARKS.queued.mark && others.every(x => x.status === 'queued' || x.status === 'dropped')
+  const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark
+  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m
   const work = [...under.map(r => ('branch' in r ? { ...r, branch: null } : r)), ...rest]
 
   return {
     ...m,
-    mark: row.mark,
-    tone: isHeldTone(m.tone) ? m.tone : row.tone,
+    mark,
+    tone: isHeldTone(m.tone) ? m.tone : tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,

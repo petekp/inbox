@@ -155,7 +155,7 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
-# Antigravity runs its type check and tests here. Its local plugin build runs separately.
+# Antigravity builds its local plugin (into gitignored antigravity/plugin/) and runs its type check and tests here.
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x antigravity: not checked. Install Bun: https://bun.sh"
     status=1
@@ -163,6 +163,7 @@ elif [ ! -d "$DIR/antigravity/node_modules" ]; then
     echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
     status=1
 else
+    check "antigravity build" npm --prefix "$DIR/antigravity" run --silent build
     check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
     check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
 fi

@@ -48,7 +48,7 @@ Every design point was seen in a disposable probe before it went into this plan.
 - A first run of the agent eval for agy, `./scripts/eval.sh --suite agent --agent agy`. Its harness is built, and its preflight passed on m2 with no model call, in a signed-in test home. A case run there with an unreadable sign-in stopped before agy started the probe, so no run has yet shown the probe's tools reaching the model.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].
 - `agy plugin validate --strict` on the built plugin in `check.sh`, skipped where agy is not installed, as on CI.
-- A check of the Antigravity desktop app. Its data folder suggests it loads the same plugins, but launching it would take over Pete's screen, so it was not run.
+- Live pass of the `Antigravity.app` desktop side pane (`aux_pane` + `ui/message`). Activation, hook payloads, `_meta["antigravity.google/conversation_id"]`, `ui/message` on idle, `+` -> **Inbox** with `visibility: ['app']` on `inbox_view`, and `agy acp` from the desktop MCP server are verified on `hub-2.43.1` / `agy 1.6.4`; cancelling a turn in `Antigravity.app` 2.43.1 emits no `Stop` hook and marks the last transcript step `status: CANCELED` (handled in `isTranscriptTurnEnded`).
 
 ## After v1
 

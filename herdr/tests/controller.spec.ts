@@ -65,17 +65,34 @@ async function opened() {
   return panel
 }
 
+test('a press on a row the agent closed since the last draw moves on as any press does, and the next key presses no row it has not drawn', async () => {
+  const selectedAfter = async (isClosed: boolean) => {
+    const panel = await opened()
+    const root = panel.paint()
+    if (isClosed) await panel.publish(closedByAgent(demo(), 'd11', clock))
+    panel.press('b', root)
+    panel.press('b', root)
+    expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d11'])
+    panel.paint()
+
+    return selectedIn(panel.panel.blocks)
+  }
+
+  expect(await selectedAfter(true)).toBe('d12')
+  expect(await selectedAfter(false)).toBe('d12')
+})
+
 test('rows that arrive while the shown tab is empty move the look to their tab, once the list is quiet', async () => {
   const run = async (isPointing: boolean) => {
     const panel = await opened()
-    panel.publish(emptied(demo()))
+    await panel.publish(emptied(demo()))
     later(2 * FOLD_QUIET_MS)
     const arrived = {
       ...emptied(demo()),
       ledger: { ...emptied(demo()).ledger, findings: demo().ledger.findings.slice(0, 1) },
     }
     if (isPointing) useList(panel, 'pointer')
-    panel.publish(arrived)
+    await panel.publish(arrived)
     const atArrival = panel.panel.page.ui.tab
     later(FOLD_QUIET_MS)
     panel.run([{ type: 'tick' }])
@@ -127,7 +144,7 @@ test('the agent’s close of the open row opens the next row only once the list 
     panel.click(nodeOf(panel, 'row d13'))
     later(2 * FOLD_QUIET_MS)
     if (isScrolled) useList(panel, 'wheel')
-    panel.publish(closedByAgent(demo(), 'd13', clock))
+    await panel.publish(closedByAgent(demo(), 'd13', clock))
     panel.paint()
     const atClose = selectedIn(panel.panel.blocks)
     later(FOLD_QUIET_MS)
@@ -144,7 +161,7 @@ test('a pointer moving over the list holds a row the agent closed past its fold,
   const run = async (isPointing: boolean) => {
     const panel = await opened()
     const closedAt = clock
-    panel.publish(closedByAgent(demo(), 'd15', closedAt))
+    await panel.publish(closedByAgent(demo(), 'd15', closedAt))
     later(SETTLED_MS - 300)
     const point = () => useList(panel, 'pointer')
     if (isPointing) point()
@@ -167,7 +184,7 @@ test('a pointer moving over the list holds a row the agent closed past its fold,
 test('a read, a tick or a pointer over the list leaves the keys where the person put them', async () => {
   const panel = await opened()
   giveKeysElsewhere()
-  panel.publish(demo())
+  await panel.publish(demo())
   panel.run([{ type: 'tick' }])
   useList(panel, 'pointer')
   expect(keysHolder()).toBeNull()
@@ -250,7 +267,7 @@ for (const change of ['unchanged', 'changed']) {
     const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
     if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
     const reads = spyOn(place, 'read')
-    panel.panel.pages.open('herdr:local:s1', panel.cx as never)
+    panel.panel.pages.open('herdr:local:s1', panel.panel.steps.contextOf(panel.cx as never))
     panel.paint()
     await panel.settle()
     expect(reads).toHaveBeenCalledTimes(1)

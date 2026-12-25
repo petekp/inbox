@@ -10,6 +10,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { Tab } from '../../types'
 import type { TabView as View } from './core'
 import { tabState } from './tab-state'
+import { TAB_CONFIG } from './tab-config'
 import { dispatch, drawnTab, read, resetView } from './tab-ui'
 import { swapPage } from './tab-swap'
 import { pulseInStep, MarkGlyph, markClassOf, GroupTitle, Banner } from './tab-parts'
@@ -74,7 +75,7 @@ const LATE_READ_MS = 60_000
 /** The banners under the tab bar, each keyed by its kind. */
 export function tabBanners(v: View): BannerLine[] {
   return tabBarBanners(
-    signInBanner(v.source?.session.stop ?? null, 'codex'),
+    signInBanner(v.source?.session.stop ?? null, TAB_CONFIG.client),
     [
       ...(tabState.serverNote ? [bannerOf(tabState.serverNote.kind, tabState.serverNote.text)] : []),
       ...(v.hooksTrust ? [bannerOf('hooks-trust', HOOKS_TRUST_TEXT[v.hooksTrust])] : []),

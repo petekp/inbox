@@ -7,7 +7,7 @@ import { statusSync } from './sync-state'
 import type { StatusSync, TurnSync } from './sync-state'
 import type { StatusTone } from './help'
 import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
-import type { GoalParts } from './status-goal-page'
+import type { GoalParts, MilestoneRow } from './status-goal-page'
 import { childRow, newestClosedFirst, textBeyondName } from './status-page-parts'
 import type { ClosedWork, ListContext, LooseChild, PartSplit, StatusAskRow } from './status-page-parts'
 import { linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
@@ -52,6 +52,8 @@ export type StatusRow = {
       hasChildren: boolean
       /** Its children, which a fold on its name hides. 0 while it draws none, and its name then takes no press. */
       foldCount: number
+      /** The delegate named like it that the row stands for, or null. A look that shows the row has shown it. */
+      standsFor: string | null
       /** The open ask hung under it as its `ask` row, a question before a task. Null while no open ask holds it up. */
       ask: { id: string; kind: Item['kind'] } | null
     }
@@ -161,7 +163,6 @@ export function statusPage(
 ): StatusPage {
   const o = s.ledger.overview
   const sync = statusSync(s)
-  const look = o?.lastLookAt ?? null
   const subjects = (o?.subjects ?? []).filter(x => x.into === null)
   const isNew = (x: Subject) => o === null || !isSubjectSeen(o, x)
   const heldIds = new Set(s.ledger.items.flatMap(i => o?.askSubjects[i.id] ?? []))
@@ -173,7 +174,8 @@ export function statusPage(
     isHeld(x) ? 'held' : x.status === 'done' || x.status === 'dropped' ? 'closed' : x.status
   const pageOrder = (x: Subject, y: Subject) =>
     STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt
-  const goalParts = goalPage(o, s.ledger.items)
+  const isTurnRunning = s.presence.isTurnRunning && turn.is === 'fresh'
+  const goalParts = goalPage(o, s.ledger.items, isTurnRunning)
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map(m => m.id))
   const servedBy = (x: Subject) => (o?.goal ? o.serves[x.id] : undefined)
   /** The milestone the page draws `x` under: one it serves that the goal shows. */
@@ -266,11 +268,9 @@ export function statusPage(
     linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : []),
     milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : []),
     running,
-    isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
+    isTurnRunning,
     now,
   }
-  /** Rows the page draws with nothing under them: a counts fold's, and a seen subject in its milestone's place. */
-  const foldCtx: ListContext = { ...ctx, running: [], linksOf: () => [] }
   const loose = running.flatMap((child): LooseChild[] => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? '')) return []
     const holder = subjects.find(x => x.id === child.subjectId)
@@ -283,7 +283,6 @@ export function statusPage(
     other: otherWork,
     looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
-    foldCtx,
     isUnneeded,
     pageOrder,
   })
@@ -311,10 +310,8 @@ export function statusPage(
     underMilestones,
     loose,
     looseRows,
-    look,
     isNew,
     ctx,
-    foldCtx,
   })
 
   return withoutRepeatedNow(
@@ -336,5 +333,13 @@ export function statusPage(
 export function seenWorkIds(row: StatusRow): string[] {
   if (row.kind === 'fold') return row.workIds
 
-  return row.kind === 'subject' || row.kind === 'child' ? [row.id] : []
+  if (row.kind === 'child') return [row.id]
+  if (row.kind !== 'subject') return []
+
+  return row.standsFor === null ? [row.id] : [row.id, row.standsFor]
+}
+
+/** The work a look counts as seen while the milestone's name is on screen: it, and the subject drawn in its place. */
+export function seenMilestoneIds(m: Pick<MilestoneRow, 'id' | 'subject'>): string[] {
+  return [m.id, ...(m.subject ? seenWorkIds(m.subject) : [])]
 }

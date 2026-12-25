@@ -7,7 +7,7 @@ import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks, tabCells } from '../src/draw'
 import { HOLD_MS, NEXT_FRAME_MS } from '../src/block-glide'
 import { swapPartFade } from '../src/block-swap'
-import { moveRows } from '../src/motion'
+import { moveRows } from './move-rows'
 import { NO_TRACKS } from '../src/tracks'
 import { heldTabs } from '../src/held-form'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
@@ -344,7 +344,7 @@ async function nextPanelWait(isPressed: boolean) {
     tick()
     if (isPressed) panel.click(allOf(row!).find(n => n.label === 'Dismiss')!)
     panel.paint()
-    panel.publish(dismissedSession(rowId, at))
+    await panel.publish(dismissedSession(rowId, at))
     tick()
     panel.measure(() => ({ width: 300, height: 40 }))
     for (let ms = NEXT_FRAME_MS; ms <= ROW_STATE_MS.closing; ms += NEXT_FRAME_MS) {

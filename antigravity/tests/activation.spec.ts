@@ -40,9 +40,29 @@ function installHerdrLook(appHome: string) {
 test('the recorded interactive agy in the foreground of its Herdr terminal with the look installed runs the host', () => {
   expect(activation(facts)).toEqual({
     isHost: true,
+    mode: 'herdr',
     terminal: 't31',
     process: '19310-Thu-Dec-10-19-01-02-2026',
     agyPath: '/home/person/.local/bin/agy',
+  })
+})
+
+test('Antigravity desktop language_server runs the host in desktop mode without Herdr', () => {
+  expect(
+    activation({
+      ...facts,
+      args: null,
+      terminal: null,
+      foregroundPid: null,
+      hasHerdrLook: false,
+      agyPath: null,
+      isDesktop: true,
+    }),
+  ).toEqual({
+    isHost: true,
+    mode: 'desktop',
+    process: facts.process,
+    agyPath: null,
   })
 })
 
@@ -131,6 +151,7 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
 
     const expected: Activation = {
       isHost: true,
+      mode: 'herdr',
       terminal: 't31',
       process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
       agyPath: '/home/person/.local/bin/agy',
@@ -139,7 +160,7 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
     expect(psEnv).toEqual({ LC_ALL: 'C', TZ: 'UTC' })
     expect(existsSync(deadFile)).toBe(false)
     expect(existsSync(liveFile)).toBe(true)
-    expect(JSON.parse(readFileSync(join(dir, `${expected.process}.json`), 'utf8'))).toEqual({ ...expected, format: 2 })
+    expect(JSON.parse(readFileSync(join(dir, `${expected.process}.json`), 'utf8'))).toEqual({ ...expected, format: 3 })
 
     expect(await decide()).toEqual(expected)
     expect(hcCalls).toBe(1)
@@ -147,6 +168,7 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
     startedAt = 'Thu Dec 10 21:44:09 2026'
     expect(await decide()).toEqual({
       isHost: true,
+      mode: 'herdr',
       terminal: 't31',
       process: `${AGY_PID}-Thu-Dec-10-21-44-09-2026`,
       agyPath: '/home/person/.local/bin/agy',
@@ -238,6 +260,7 @@ test('hostActivation saves no decision, and answers undecided, when hc get fails
     mode = 'ok'
     expect(await call()).toEqual({
       isHost: true,
+      mode: 'herdr',
       terminal: 't31',
       process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
       agyPath: '/home/person/.local/bin/agy',
@@ -281,11 +304,74 @@ test('hostActivation reads an agy path that has spaces, two in a row too, into a
         JSON.stringify({ isHost: true, terminal: 't31', process: processId, agyPath: 'Tools/agy' }),
       )
       isProgramUnread = false
-      const decided = { isHost: true as const, terminal: 't31', process: processId, agyPath: program }
+      const decided = {
+        isHost: true as const,
+        mode: 'herdr' as const,
+        terminal: 't31',
+        process: processId,
+        agyPath: program,
+      }
       expect(await call()).toEqual(decided)
       isProgramUnread = true
       expect(await call()).toEqual(decided)
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('hostActivation re-evaluates format-2 false decisions and activates Antigravity desktop language_server', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'inbox-agy-desktop-'))
+  const dir = join(root, 'activation')
+  mkdirSync(dir, { recursive: true })
+  const processId = '93562-Thu-Dec-24-05-47-02-2026'
+  writeFileSync(
+    join(dir, `${processId}.json`),
+    JSON.stringify({ isHost: false, why: 'the parent process is not agy', format: 2 }),
+  )
+  const comm = '/Applications/Antigravity.app/Contents/Resources/bin/language_server'
+  const cmd = `${comm} --standalone --override_ide_name antigravity --subclient_type hub --app_data_dir antigravity`
+  try {
+    const run: Run = async args => {
+      if (args.includes('comm=') && !args.includes('command=')) return { code: 0, stdout: `${comm}\n`, stderr: '' }
+      if (args[0] === 'ps') return { code: 0, stdout: `Thu Dec 24 05:47:02 2026     ${cmd}\n`, stderr: '' }
+      return { code: 1, stdout: '', stderr: 'hc should not be called' }
+    }
+    const decision = await hostActivation({
+      run,
+      hc: ['hc'],
+      agyPid: 93562,
+      env: {},
+      dir,
+      isRunning: () => true,
+    })
+    expect(decision).toEqual({ isHost: true, mode: 'desktop', process: processId, agyPath: null })
+    expect(JSON.parse(readFileSync(join(dir, `${processId}.json`), 'utf8'))).toEqual({
+      ...decision,
+      format: 3,
+    })
+
+    const cliId = '93563-Thu-Dec-24-05-47-03-2026'
+    writeFileSync(
+      join(dir, `${cliId}.json`),
+      JSON.stringify({ isHost: false, why: 'the Herdr inbox look is not installed', format: 2 }),
+    )
+    const cliRun: Run = async args => {
+      if (args.includes('comm=') && !args.includes('command='))
+        return { code: 0, stdout: `${tui.split(' ')[0]}\n`, stderr: '' }
+      if (args[0] === 'ps') return { code: 0, stdout: `Thu Dec 24 05:47:03 2026     ${tui}\n`, stderr: '' }
+      return { code: 1, stdout: '', stderr: 'hc should not be called' }
+    }
+    const cliDecision = await hostActivation({
+      run: cliRun,
+      hc: ['hc'],
+      agyPid: 93563,
+      env: { HC_TERMINAL_ID: 't31' },
+      dir,
+      isRunning: () => true,
+    })
+    expect(cliDecision).toEqual({ isHost: false, why: 'the Herdr inbox look is not installed' })
+    expect(JSON.parse(readFileSync(join(dir, `${cliId}.json`), 'utf8')).format).toBe(3)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -2,7 +2,7 @@ import { readWakeAt } from '../../core/view/ui-controller-clock'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
 import { NEXT_FRAME_MS } from './block-glide'
-import type { moveRows } from './motion'
+import type { MovedRows } from './motion'
 import { timeLeftNextAt } from './time-left'
 
 /**
@@ -10,7 +10,7 @@ import { timeLeftNextAt } from './time-left'
  * start of a held fade or a held line's next step (`heldAt`). The shared controller's wake covers the rest, such as a
  * fold, a title tint's step and an Undo ending.
  */
-export function nextDrawAt(now: number, moved: ReturnType<typeof moveRows>, heldAt: (number | null)[]): number | null {
+export function nextDrawAt(now: number, moved: MovedRows, heldAt: (number | null)[]): number | null {
   const isStarting = [...moved.motion.values()].some(m => m.isStart)
   const wakeAt = [
     isStarting ? now + NEXT_FRAME_MS : null,

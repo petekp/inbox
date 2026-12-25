@@ -123,9 +123,9 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...(quote ? [{ part: 'detail' as const, text: quote, ...spansOf(quote), tone: null }] : []),
-      { part: 'detail', text: `${threadWhere(t)}${DOT}@${t.author}`, tone: 'muted' as const },
-      ...(reply ? [{ part: 'detail' as const, text: reply, ...spansOf(reply), tone: null }] : []),
+      ...(quote ? [{ part: 'prText' as const, text: quote, ...spansOf(quote), tone: null }] : []),
+      { part: 'prText', text: `${threadWhere(t)}${DOT}@${t.author}`, tone: 'muted' as const },
+      ...(reply ? [{ part: 'prText' as const, text: reply, ...spansOf(reply), tone: null }] : []),
     ],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
@@ -153,7 +153,7 @@ function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressStat
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
-    body: [{ part: 'detail', text: text.meta, tone: 'muted' }],
+    body: [{ part: 'prText', text: text.meta, tone: 'muted' }],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
       ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`)),

@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
-import { opsOf, NO_ASKS, after } from './status-helpers'
+import { after, NO_ASKS, opsOf } from './status-helpers'
 
 test('a SERVES line places work the same answer started and finished under its milestone, and that work alone never closes the milestone or meets the goal', () => {
   const answer = [

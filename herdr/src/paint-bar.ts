@@ -84,8 +84,6 @@ export function barEl(parts: BarParts, p: Paint): Element {
     .px(EDGE)
     .py(CONTROL_GAP)
     .items_center()
-    .border_b(1)
-    .border_color(t.border)
     .children(bar.back ? [backEl(bar.back, onBack, p)] : [])
     .child(div().id('page-title').flex_1().min_w(0).truncate().font_semibold().child(bar.title))
     .child(

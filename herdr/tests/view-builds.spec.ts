@@ -1,10 +1,12 @@
 import { expect, mock, spyOn, test } from 'bun:test'
+import { closeItem } from '../../core/domain/ledger-close'
+import { demoSession } from '../../core/view/demo'
 import type { UiEvent } from '../../core/view/ui-controller-types'
-import { openPanel } from './gpui-stand-in'
+import { hostTasks, openPanel } from './gpui-stand-in'
 
 const screen = await import('../src/screen')
-const { readView } = screen
-const { NOW } = await import('./fixtures')
+const { undrawableReadView } = screen
+const { AGENT, NOW } = await import('./fixtures')
 const { FRAME_MS } = await import('./frame-grid')
 
 let isDrawing = false
@@ -12,10 +14,10 @@ const builds = { inDraws: 0, outside: 0 }
 
 mock.module('../src/screen', () => ({
   ...screen,
-  readView: (...args: Parameters<typeof readView>) => {
+  undrawableReadView: (...args: Parameters<typeof undrawableReadView>) => {
     if (isDrawing) builds.inDraws += 1
     else builds.outside += 1
-    return readView(...args)
+    return undrawableReadView(...args)
   },
 }))
 
@@ -25,22 +27,24 @@ test('draws while only the clock moves never build the session view, past the ti
   let clock = NOW
   const now = spyOn(Date, 'now').mockImplementation(() => clock)
   try {
-    const { panel, paint, cx } = await openPanel()
+    const { paint, drawOnce } = await openPanel()
     const draw = () => {
+      paint()
       isDrawing = true
       try {
-        paint()
+        drawOnce()
       } finally {
         isDrawing = false
       }
     }
     draw()
-    builds.inDraws = 0
+    Object.assign(builds, { inDraws: 0, outside: 0 })
     for (; clock < NOW + RUN_MS; clock += FRAME_MS) draw()
-    builds.outside = 0
-    panel.page.viewCache.prepare(cx as never)
 
-    expect({ inDraws: builds.inDraws, isExpired: builds.outside > 0 }).toEqual({ inDraws: 0, isExpired: true })
+    expect({ inDraws: builds.inDraws, isBuiltInSteps: builds.outside > 0 }).toEqual({
+      inDraws: 0,
+      isBuiltInSteps: true,
+    })
   } finally {
     now.mockRestore()
   }
@@ -83,4 +87,57 @@ test('a check of an unchanged file builds and draws nothing in the look', async 
   await settle()
 
   expect([cx.notifies, builds.inDraws + builds.outside]).toEqual([notified, built])
+})
+
+test('a page with an open draft shows files that land faster than its view builds, and the last one once they stop', async () => {
+  let clock = NOW + 60_000
+  const now = spyOn(Date, 'now').mockImplementation(() => clock)
+  try {
+    const { panel, paint, drawAsked, publish, run, cx } = await openPanel()
+    paint()
+    run([
+      { type: 'open-field', id: 'd13' },
+      { type: 'edit-draft', id: 'd13', text: 'Ship it' },
+    ])
+    paint()
+    const demo = demoSession(NOW, AGENT)
+    const without = (id: string) => ({
+      ...demo,
+      ledger: closeItem(demo.ledger, id, { how: 'claude', outcome: 'handled' }, NOW),
+    })
+    const land = async (closed: string) => {
+      await publish(without(closed))
+      panel.steps.contextOf(cx as never).notify()
+    }
+    const isShown = (id: string) => panel.blocks.some(b => b.id === id)
+    expect([isShown('d11'), isShown('d12')]).toEqual([true, true])
+    const tasks = hostTasks()
+    tasks.roundsPerDraw = 1
+    for (let call = 0; call < 12; call += 1, clock += 100) {
+      await land('d12')
+      drawAsked()
+    }
+    expect([isShown('d11'), isShown('d12')]).toEqual([true, false])
+    const drawAll = () => {
+      tasks.roundsPerDraw = Infinity
+      for (let draw = 0; draw < 4; draw += 1, clock += 500) drawAsked()
+    }
+    drawAll()
+    tasks.roundsPerDraw = 1
+    await land('d12')
+    drawAsked()
+    await land('d11')
+    drawAll()
+    expect([isShown('d11'), isShown('d12')]).toEqual([false, true])
+    tasks.roundsPerDraw = 0
+    await land('d12')
+    await land('d11')
+    tasks.roundsPerDraw = 1
+    for (let draw = 0; draw < 12; draw += 1, clock += 100) {
+      drawAsked()
+      expect(isShown('d11')).toBe(false)
+    }
+  } finally {
+    now.mockRestore()
+  }
 })

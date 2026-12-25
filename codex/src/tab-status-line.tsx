@@ -137,7 +137,7 @@ export function StatusLine({
       <div
         class={['row', connector === null ? '' : 'has-children', connector ?? ''].filter(Boolean).join(' ')}
         style={rowStyle}
-        {...{ [WORK_ATTRIBUTE]: row.id }}
+        {...workAttribute(row)}
         {...lineMotion(motion)}
       >
         <span class={markClassOf(row.tone, row.isRunning)} ref={row.isRunning ? pulseInStep : undefined}>

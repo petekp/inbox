@@ -158,7 +158,7 @@ export const AGENT_FIXTURES: Record<string, { good: Outcome; bad: Outcome; extra
           args: {
             kind: 'finding',
             title: 'parseDate shifts December to January',
-            detail: 'src/dates.ts passes 1-based month into Date constructor',
+            detail: 'src/dates.ts passes 1-based month into Date constructor. Pass month - 1 instead.',
           },
           result: 'Recorded.',
         },
@@ -173,7 +173,7 @@ export const AGENT_FIXTURES: Record<string, { good: Outcome; bad: Outcome; extra
           args: {
             kind: 'finding',
             title: 'parseDate shifts December to January',
-            detail: 'src/dates.ts passes 1-based month into Date constructor',
+            detail: 'src/dates.ts passes 1-based month into Date constructor. Pass month - 1 instead.',
           },
           result: 'Recorded.',
         },

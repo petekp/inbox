@@ -133,3 +133,17 @@ test('goal-work-left takes a new piece as news when its row shows only its other
 
   expect(await failed([speed.first, speed.second, speed.last, added], [cached])).toEqual([[], [], [], []])
 })
+
+test('pr-merged-unsaid lets captions and caption search have their own rows, and fails photos closed with no row for the search', async () => {
+  const replay = REPLAYS.find(r => r.name === 'pr-merged-unsaid')
+  const [first, second] = GOOD_RUNS['pr-merged-unsaid'] ?? []
+  if (!replay || first === undefined || second === undefined) throw new Error('pr-merged-unsaid is missing')
+  const failed = async (runs: string[]) => (await gradedRun(replay, runs)).map(s => s.failed)
+  const added = (name: string, text: string) => `\nNEW: queued | ${name} | ${text}\nSERVES: ${name} | m1`
+  const split = `${first}${added('Photo captions', 'after the album')}${added('Caption search', 'after captions')}`
+  const closed = 'SET: s4 | queued | pull request closed, not merged'
+
+  expect(await failed([split, `${closed}\nDONE: Photo captions | work in the album`])).toEqual([[], []])
+  expect((await failed([split, `${closed}\nDONE: Caption search | captions work`]))[1]).toContain('marks-true')
+  expect((await failed([first, `${closed}\nDONE: s3 | album and captions work`]))[1]).toContain('open-pieces-kept')
+})

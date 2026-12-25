@@ -1,7 +1,8 @@
-import { isOpen } from '../core/domain/status-limits'
+import { isOpen, isUnderWay } from '../core/domain/status-limits'
 import { IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
+import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
-import type { Child, SessionStatus, Subject } from '../types'
+import type { Child, Milestone, SessionStatus, Subject } from '../types'
 
 const comparableName = (name: string) =>
   name
@@ -36,8 +37,54 @@ function marksFor(s: Subject, lone: Child | null): string[] {
   ]
 }
 
+/**
+ * Why the mark `row` draws for milestone `m` cannot be true, judged from what the page draws under it, or null. It rules
+ * out marks one at a time and never works out the right one, so it does not repeat the page's own rule.
+ */
+function untrueMark(row: MilestoneRow, m: Milestone, o: SessionStatus, isTurnRunning: boolean): string | null {
+  if (!isOpen(m)) return row.mark === SUBJECT_MARKS[m.status].mark ? null : `it is ${m.status}`
+  const serving = o.subjects.filter(s => s.into === null && o.serves[s.id] === m.id)
+  const open = serving.filter(isOpen)
+  const inPlace = row.subject
+  const isDelegateBlocked = inPlace?.mark === WAITS_ON_YOU_MARK.mark
+  const isDelegateFinished = inPlace?.mark === SUBJECT_MARKS.done.mark && open.every(s => s.id === inPlace.id)
+  if (isDelegateBlocked || isDelegateFinished)
+    return row.mark === inPlace.mark ? null : `the delegate in its line draws ${inPlace.mark}`
+  const isChildAtWork = o.children.some(
+    c => c.endedAt === null && c.delegateState !== 'blocked' && serving.some(s => s.id === c.subjectId),
+  )
+  const isRowRunning = [inPlace, ...row.rows].some(r => r !== null && 'isRunning' in r && r.isRunning)
+  if (isChildAtWork || isRowRunning) return row.mark === SUBJECT_MARKS.working.mark ? null : 'work runs under it'
+  const isAnyWorking = open.some(s => s.status === 'working')
+  const saysNotStarted = inPlace !== null && serving.every(s => s.status === 'queued' || s.status === 'dropped')
+  const ruledOut = [
+    { mark: SUBJECT_MARKS.working.mark, isWrong: !isTurnRunning, why: 'nothing runs' },
+    {
+      mark: SUBJECT_MARKS.working.mark,
+      isWrong: open.length > 0 && !isAnyWorking,
+      why: 'no row under it is worked on',
+    },
+    { mark: SUBJECT_MARKS.queued.mark, isWrong: open.some(isUnderWay), why: 'work under it has started' },
+    { mark: SUBJECT_MARKS['waits-on-other'].mark, isWrong: isAnyWorking, why: 'a row under it is worked on' },
+    ...[IDLE_MARK, SUBJECT_MARKS['waits-on-other']].map(({ mark }) => ({
+      mark,
+      isWrong: saysNotStarted,
+      why: 'its line stands for work that has not started',
+    })),
+    { mark: SUBJECT_MARKS.done.mark, isWrong: true, why: 'it is open' },
+    { mark: SUBJECT_MARKS.dropped.mark, isWrong: true, why: 'it is open' },
+  ]
+
+  return ruledOut.find(r => r.mark === row.mark && r.isWrong)?.why ?? null
+}
+
 /** Compares the mark, name, text and milestone of every subject and milestone row, folded ones too, with the saved Status. */
-export function rowFailures(o: SessionStatus, page: StatusPage, shownChildren: readonly Child[]): string[] {
+export function rowFailures(
+  o: SessionStatus,
+  page: StatusPage,
+  shownChildren: readonly Child[],
+  isTurnRunning: boolean,
+): string[] {
   const milestones = page.goal?.milestones ?? []
   const shownIds = new Set(milestones.map(m => m.id))
   const places = [
@@ -65,12 +112,11 @@ export function rowFailures(o: SessionStatus, page: StatusPage, shownChildren: r
   })
   const milestoneProblems = milestones.flatMap(row => {
     const m = o.milestones.find(x => x.id === row.id)
-    if (!m || row.subject) return []
+    if (!m) return []
+    const why = untrueMark(row, m, o, isTurnRunning)
     return [
-      ...(row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
-      ...(row.mark === SUBJECT_MARKS[m.status].mark
-        ? []
-        : [`milestone "${m.name}" is ${m.status} and draws ${row.mark}`]),
+      ...(row.subject || row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
+      ...(why === null ? [] : [`milestone "${m.name}" draws ${row.mark}, and ${why}`]),
     ]
   })
   return [...subjectProblems, ...milestoneProblems]

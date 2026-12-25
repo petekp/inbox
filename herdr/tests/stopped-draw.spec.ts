@@ -12,29 +12,26 @@ import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
 import { SessionPage } from '../src/session-page'
 import { toAll } from './agents'
+import { steps } from './counted-mod'
 import { NOW } from './fixtures'
-import {
-  allOf,
-  elements,
-  focusTerminal,
-  openPanel,
-  sessionFiles,
-  setExtraTerminals,
-  typeIn,
-  writtenFiles,
-} from './gpui-stand-in'
+import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals, typeIn, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import {
   PAGES,
-  SHARES_PAINTED,
+  SHARES_DONE,
+  SHARES_OF_PAGE,
   agentAt,
   buttonIn,
   drawn,
+  drawnAgain,
   nodeIn,
+  openCounted,
   openOn,
+  pageWaitingFor,
   pressesSent,
+  rowStopped,
   sessionOf,
-  stopDraw,
+  stopStep,
   withItem,
 } from './stopped-draws'
 
@@ -46,14 +43,69 @@ beforeEach(() => {
   writtenFiles.length = 0
 })
 afterEach(() => {
-  elements.stopAt = Infinity
+  steps.stopAt = Infinity
   setExtraTerminals([])
+})
+
+test('an answer pressed as the pane hides goes out at the next look at its tab, with no draw', async () => {
+  const panel = await openOn('session')
+  const row = nodeIn(drawn(panel).root, n => n.id === 'row d11', 'd11')
+  if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
+  later(1_000)
+  const { root } = drawn(panel)
+  const click = { click_count: 1, modifiers: {} }
+  buttonIn(root, 'd11', 'Flick').click?.(click as never, panel.cx)
+  await panel.settle()
+  const sentBefore = pressesSent()
+  panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+  await panel.settle()
+
+  expect([sentBefore, pressesSent()]).toMatchObject([[], [{ press: { action: 'answer', option: 'Flick' } }]])
+})
+
+test('a click on Merge names the head commit on screen while a page with a newer one waits for its draw', async () => {
+  const panel = await openOn('session')
+  const withHead = (headSha: string) => {
+    const session = sessionOf(panel)
+    const pr = session.prViews.views['acme/visor#29']
+    if (!pr) throw new Error('the sample has no PR 29')
+    const views = { ...session.prViews.views, [pr.ref]: { ...pr, headSha, fetchedAt: clock } }
+    return { ...session, prViews: { ...session.prViews, views } }
+  }
+  await panel.publish(withHead('aaa111'))
+  panel.click(nodeIn(panel.paint(), n => n.id === 'tab prs', 'the PRs tab'))
+  later(1_000)
+  const { root } = drawn(panel)
+  await panel.publish(withHead('bbb222'))
+  pageWaitingFor(panel)
+  panel.click(nodeIn(root, n => n.label === 'Merge', 'Merge'))
+  await panel.settle()
+
+  expect(pressesSent()).toMatchObject([{ press: { action: 'pr-merge', ref: 'acme/visor#29' }, head: 'aaa111' }])
 })
 
 for (const { name, on, idOf } of PAGES) {
   for (const by of ['click', 'key'] as const) {
+    test(`a ${by} on an answer of ${name} sends the answer on screen while a page with new ones waits for its draw`, async () => {
+      const panel = await openOn(on)
+      const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
+      if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
+      later(1_000)
+      const { root } = drawn(panel)
+      const session = sessionOf(panel)
+      await panel.publish(withItem(session, 'd11', i => ({ ...i, options: ['Delete them', ...i.options] })))
+      pageWaitingFor(panel)
+      if (by === 'click') panel.click(buttonIn(root, idOf('d11'), 'Flick'))
+      else panel.press('b', root)
+      await panel.settle()
+
+      expect(pressesSent()).toMatchObject([
+        { press: { action: 'answer', id: 'd11', option: 'Flick' }, version: rowVersion(session, 'd11') },
+      ])
+    })
+
     test(`a ${by} on an answer of ${name} sends the answer on screen when the draw of new ones was stopped`, async () => {
-      for (const share of SHARES_PAINTED) {
+      for (const share of SHARES_DONE) {
         writtenFiles.length = 0
         const panel = await openOn(on)
         const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
@@ -62,7 +114,7 @@ for (const { name, on, idOf } of PAGES) {
         const onScreen = drawn(panel)
         const session = sessionOf(panel)
         await panel.publish(withItem(session, 'd11', i => ({ ...i, options: ['Delete them', ...i.options] })))
-        stopDraw(panel, share, onScreen.count)
+        stopStep(panel, share, onScreen.count)
         if (by === 'click') panel.click(buttonIn(onScreen.root, idOf('d11'), 'Flick'))
         else panel.press('b', onScreen.root)
         await panel.settle()
@@ -78,8 +130,28 @@ for (const { name, on, idOf } of PAGES) {
     })
   }
 
+  test(`a row of ${name} whose own draw was stopped takes a click for what it shows, and no key`, async () => {
+    const panel = await openOn(on)
+    const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
+    if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
+    later(1_000)
+    const { root } = drawn(panel)
+    const session = sessionOf(panel)
+    await panel.publish(withItem(session, 'd11', i => ({ ...i, options: ['Delete them', ...i.options] })))
+    const stopped = rowStopped(panel, idOf('d11'))
+    panel.press('b', stopped.root)
+    await panel.settle()
+    expect(pressesSent()).toEqual([])
+    panel.click(buttonIn(root, idOf('d11'), 'Flick'))
+    await panel.settle()
+
+    expect(pressesSent()).toMatchObject([
+      { press: { action: 'answer', id: 'd11', option: 'Flick' }, version: rowVersion(session, 'd11') },
+    ])
+  })
+
   test(`a reply sent from the field on ${name} names the question on screen when the draw of a new one was stopped`, async () => {
-    for (const share of SHARES_PAINTED) {
+    for (const share of SHARES_DONE) {
       writtenFiles.length = 0
       const panel = await openOn(on)
       const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
@@ -89,7 +161,7 @@ for (const { name, on, idOf } of PAGES) {
       const onScreen = drawn(panel)
       const session = sessionOf(panel)
       await panel.publish(withItem(session, 'd11', i => ({ ...i, ask: 'Delete the old gestures?' })))
-      stopDraw(panel, share, onScreen.count)
+      stopStep(panel, share, onScreen.count)
       const field = panel.panel.input?.state
       if (!field) throw new Error('the reply field is not open')
       typeIn(field, 'Yes')
@@ -112,8 +184,9 @@ for (const { name, on, idOf } of PAGES) {
       }
       return drawn(panel)
     }
+    const rowOf = (root: Painted, row: string) => nodeIn(root, n => n.id === `row ${idOf(row)}`, row)
     const select = (row: string) => {
-      panel.click(nodeIn(panel.paint(), n => n.id === `row ${idOf(row)}`, row))
+      panel.click(rowOf(panel.paint(), row))
       later(1)
     }
     const answersOf = (root: Painted) => {
@@ -124,17 +197,15 @@ for (const { name, on, idOf } of PAGES) {
     select('d13')
     settled()
     select('d11')
-    return { panel, settled, select, answersOf, open: settled() }
+    return { panel, settled, select, rowOf, answersOf, open: settled() }
   }
 
   test(`a row of ${name} closes at once in the draw after a stopped one, and the next row to close glides`, async () => {
-    for (const share of SHARES_PAINTED) {
-      const { panel, settled, select, answersOf, open } = await onTwoRows()
+    for (const share of SHARES_OF_PAGE) {
+      const { panel, settled, select, rowOf, answersOf, open } = await onTwoRows()
       expect(answersOf(open.root)).toEqual(['Flick'])
-      select('d13')
-      stopDraw(panel, share, open.count)
-      later(150)
-      expect(answersOf(panel.paint())).toEqual(['Yes'])
+      stopStep(panel, share, open.count, () => panel.click(rowOf(open.root, 'd13')))
+      expect(answersOf(drawnAgain(panel, later))).toEqual(['Yes'])
       expect(answersOf(settled().root)).toEqual(['Yes'])
       select('d12')
       expect(answersOf(panel.paint())).toEqual(['Yes'])
@@ -143,13 +214,11 @@ for (const { name, on, idOf } of PAGES) {
   })
 
   test(`an answer pressed on ${name} as the draw after a stopped one shows it goes to its own question`, async () => {
-    for (const share of SHARES_PAINTED) {
+    for (const share of SHARES_OF_PAGE) {
       writtenFiles.length = 0
-      const { panel, select, open } = await onTwoRows()
-      select('d13')
-      stopDraw(panel, share, open.count)
-      later(150)
-      const retried = panel.paint()
+      const { panel, rowOf, open } = await onTwoRows()
+      stopStep(panel, share, open.count, () => panel.click(rowOf(open.root, 'd13')))
+      const retried = drawnAgain(panel, later)
       later(1_000)
       panel.click(buttonIn(retried, idOf('d13'), 'Yes'))
       await panel.settle()
@@ -163,7 +232,7 @@ for (const { name, on, idOf } of PAGES) {
       const isHidden = (n: Painted | null): boolean => n !== null && (n.style.opacity === 0 || isHidden(n.parent))
       return allOf(root).flatMap(n => (n.text !== null && n.text !== '' && isHidden(n) ? [n.text] : []))
     }
-    for (const share of SHARES_PAINTED) {
+    for (const share of SHARES_DONE) {
       const panel = await openOn(on)
       const sizeOf = () => ({ width: 300, height: 20 })
       const settled = () => {
@@ -174,7 +243,7 @@ for (const { name, on, idOf } of PAGES) {
         return drawn(panel)
       }
       const before = settled()
-      stopDraw(panel, share, before.count)
+      stopStep(panel, share, drawn(panel).count)
 
       expect(hiddenTexts(settled().root)).toEqual(hiddenTexts(before.root))
     }
@@ -182,16 +251,16 @@ for (const { name, on, idOf } of PAGES) {
 }
 
 test('an answer pressed while the draw of another session was stopped goes to the session on screen', async () => {
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_DONE) {
     writtenFiles.length = 0
-    const panel = await openPanel()
+    const panel = await openCounted()
     panel.paint()
     later(1_000)
     const onScreen = drawn(panel)
     const session = sessionOf(panel)
     setExtraTerminals([agentAt('t5', { [SESSION_LABEL]: 's-other' })])
     focusTerminal('t5')
-    stopDraw(panel, share, 10)
+    stopStep(panel, share, 10)
     panel.click(buttonIn(onScreen.root, 'd11', 'Flick'))
     await panel.settle()
 
@@ -202,7 +271,7 @@ test('an answer pressed while the draw of another session was stopped goes to th
 })
 
 test('w opens the sections on screen, and no other, when the draw of one more section was stopped', async () => {
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_DONE) {
     const panel = await openOn('all')
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
@@ -213,7 +282,7 @@ test('w opens the sections on screen, and no other, when the draw of one more se
     const onScreen = drawn(panel)
     expect(allOf(onScreen.root).some(n => n.id === 'button all-finds-toggle')).toBe(false)
     await panel.publish(session)
-    stopDraw(panel, share, onScreen.count)
+    stopStep(panel, share, onScreen.count)
     panel.press('w', onScreen.root)
 
     expect([...panel.panel.scopes.all.expandedFolds]).toEqual(['all-prs'])
@@ -230,9 +299,9 @@ test('Resume all resumes the sessions its count on screen covers when the draw o
   }
   const put = (id: string, isStopped: boolean) =>
     sessionFiles.set(`here /app/inbox/sessions/${id}.json`, fileOf(id, isStopped))
-  for (const share of SHARES_PAINTED) {
+  for (const share of SHARES_DONE) {
     writtenFiles.length = 0
-    const panel = await openPanel()
+    const panel = await openCounted()
     setExtraTerminals(
       ['s-a', 's-b', 's-c'].map(id => agentAt(`t-${id}`, { [SESSION_LABEL]: id, [HOME_LABEL]: '/app' })),
     )
@@ -246,7 +315,7 @@ test('Resume all resumes the sessions its count on screen covers when the draw o
     put('s-c', true)
     later(5_000)
     await panel.panel.scopes.provider.refresh(panel.cx as never, false, clock)
-    stopDraw(panel, share, onScreen.count)
+    stopStep(panel, share, onScreen.count)
     panel.click(nodeIn(onScreen.root, n => n.label === 'Resume 2', 'Resume 2'))
     await panel.settle()
 
@@ -269,7 +338,7 @@ test('a session whose first draw was stopped as it came into view shows its inbo
     throw new Error('interrupted')
   })
   focusTerminal('t5')
-  expect(() => panel.paint()).toThrow('interrupted')
+  panel.paint()
   enter.mockRestore()
   panel.paint()
   await panel.settle()
@@ -288,7 +357,7 @@ test('Help gives way to the terminal the person moved to when the draw that saw 
     throw new Error('interrupted')
   })
   focusTerminal('t5')
-  expect(() => panel.paint()).toThrow('interrupted')
+  panel.paint()
   sync.mockRestore()
   panel.paint()
 
@@ -296,16 +365,16 @@ test('Help gives way to the terminal the person moved to when the draw that saw 
 })
 
 test('a Status counts as seen as the last finished draw showed it, not as a stopped draw had it', async () => {
-  for (const share of SHARES_PAINTED.slice(1)) {
+  for (const share of SHARES_DONE.slice(1)) {
     writtenFiles.length = 0
-    const panel = await openPanel()
+    const panel = await openCounted()
     panel.panel.page.apply([{ type: 'show-tab', tab: 'overview' }], panel.cx as never)
     const onScreen = drawn(panel)
     const read = panel.panel.page.readSession
     if (read === null) throw new Error('the panel read no session')
     const { envelope, session } = read
     await panel.publish(session, { envelope: { ...envelope, writtenAt: envelope.writtenAt + 1_000 } })
-    stopDraw(panel, share, onScreen.count)
+    stopStep(panel, share, onScreen.count)
     for (let lookedMs = 0; lookedMs <= LOOK_MIN_MS; lookedMs += 1_000) {
       await panel.panel.checkLook()
       later(1_000)

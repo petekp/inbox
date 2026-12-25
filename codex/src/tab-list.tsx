@@ -333,7 +333,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
   const isTyping = !!row.typing && tabState.ui.typing === row.id
   const kept = isLeft ? leftPanelLines.get(row.id) : undefined
   const status = (kept?.status ?? statusLines.get(row.id))?.[0]
-  const bodyEnd: RowPart = row.body ? (row.bodyEnd?.() ?? 'detail') : 'title'
+  const bodyEnd: RowPart = row.body ? (row.bodyEnd?.() ?? 'prText') : 'title'
   const actionsAbove: RowPart = status ? 'status' : bodyEnd
   const lines = kept?.press ?? pressLines.get(row.id) ?? []
   const actionsPart = isTyping ? 'field' : 'buttons'
@@ -341,7 +341,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
   return (
     <div class={`panel${isClosing ? ' closing' : ''}${isRowGuarded(row.id) ? ' guarded' : ''}`} inert={isClosing}>
       {row.body ? (
-        <div class="body" {...(row.bodyEnd ? {} : partAttrs('title', 'detail'))}>
+        <div class="body" {...(row.bodyEnd ? {} : partAttrs('title', 'prText'))}>
           {row.body()}
         </div>
       ) : null}

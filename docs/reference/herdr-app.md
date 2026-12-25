@@ -67,6 +67,18 @@ Checked on 2026-11-30 with Herdr app 0.1.18 in a VM, with a probe in the inbox's
 
 `runHerdr` in `fuzz/look-herdr.ts` draws the same way: every read and press asks for a draw, and one draw runs per 16 ms frame on the grid `herdr/tests/frame-grid.ts` gives, the grid `framesOf` uses.
 
+## How long one call of a mod may run
+
+Checked on 2026-12-23 with Herdr app 0.1.21 in a VM with 4 cores, with scratch mods in place of the inbox pane, quiet and with 24 busy programs. The rule for the clock is from `crates/herdr-shell/src/engine/quickjs/sandbox.rs` in [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app).
+
+- A render may run 50 ms. An event, a timer and `init` may run 500 ms.
+- The engine looks at the clock once in every 10,000 steps of the script, and the time starts at a call's first look. So Herdr cannot stop a call of under 10,000 steps, however long a busy Mac makes it wait. `herdr/tests/row-steps.spec.ts` counts the steps of each row's draw.
+- A render that is stopped, throws, or returns nothing shows an error over the view's last picture. A stopped timer shows nothing. No `catch` or `finally` of a stopped call runs.
+- A view made with `cx.new` in `init`, an event or a timer can be kept and drawn as a child. Herdr gives each such view its own 50 ms, shows its error over that view alone, and draws it again only once it changed.
+- An element from an earlier render cannot be used again: "this element belongs to a previous render pass".
+- When a kept view goes, Herdr ends the tasks its events started, and drops the events of a text field that one of its events opened. Only a timer that a view sets in its own render belongs to that view.
+- The app has one thread for the scripts and the window. A key typed in a terminal waits until a running call ends.
+
 ## `herdr-app check` and missing exports
 
 Checked on 2026-11-26 with Herdr app 0.1.18, by running `herdr-app check` with a scratch `HOME` and `HERDR_APP_HOME`.

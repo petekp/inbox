@@ -13,6 +13,7 @@
   "devDependencies": {
     "@oven/bun-darwin-aarch64": "1.4.4",
     "@types/bun": "1.3.0",
+    "prettier": "3.9.9",
     "typescript": "7.0.2"
   }
 }

@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Context, Element } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
 import { Textarea, TextareaState, v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
 import { REPLY_FIELD_LINES, TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
@@ -7,10 +7,13 @@ import type { Field } from './blocks'
 import { buttonEvents } from './controller'
 import { isEnterEdit } from './enter-edit'
 import type { FieldOpening } from './field-wait'
+import type { PaneContext } from './paint-context'
+import type { TypedKey } from './paint-screen'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 import { fieldGuardEl } from './paint-guard'
+import type { PaneSteps } from './paint-steps'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
@@ -21,53 +24,78 @@ export type OpenField = {
   state: TextareaState
   /** Whether the person's keys go to it, rather than to a terminal. */
   hasKeys: boolean
-  /** Whether a finished draw showed it. Until then it takes letters but sends nothing. */
+  /** Whether a finished draw showed it. Until then it takes letters but sends nothing, as while its row is behind. */
   isShown: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
+  /** Ends what its letters do, and gives its text field, which the rows on screen may still show. */
+  close: () => TextareaState
 }
 
-type FieldOf = {
-  rowId: string
-  page: SessionPage
-  list: ScopedList | null
+/** The row a reply is typed on, on the page or list it is on. */
+type Drafted = { rowId: string; page: SessionPage; list: ScopedList | null }
+
+const draftOf = ({ rowId, page, list }: Drafted): string =>
+  list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? '')
+
+const editDraft = ({ rowId, page, list }: Drafted, text: string, cx: PaneContext): void => {
+  if (list) list.editDraft(rowId, text, cx)
+  else page.apply([{ type: 'edit-draft', id: rowId, text }], cx)
+}
+
+/** Puts a key typed before the row's field is made into its draft, which the field opens with. Gives whether it did. */
+export function typeAhead(of: Drafted, { keystroke, key_char }: TypedKey, cx: PaneContext): boolean {
+  const draft = draftOf(of)
+  const isBackspace = keystroke === 'backspace'
+  const isLetter = key_char !== undefined && key_char >= ' '
+  if (isBackspace) editDraft(of, [...draft].slice(0, -1).join(''), cx)
+  else if (isLetter) editDraft(of, draft + key_char, cx)
+  return isBackspace || isLetter
+}
+
+type FieldOf = Drafted & {
   hint: string | undefined
   onEdit: () => void
+  steps: PaneSteps
 }
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { rowId, page, list, hint, onEdit }: FieldOf,
+  { hint, onEdit, steps, ...of }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
-  const state = TextareaState.new({
-    placeholder: (list ? list.typingHint : hint) ?? '',
-    value: list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? ''),
-  })
+  const { rowId, page, list } = of
+  const draft = draftOf(of)
+  const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? '', value: draft })
+  state.set_selected_range({ start: draft.length, end: draft.length })
   state.set_auto_grow(1, REPLY_FIELD_LINES)
   const terminal = focusedTerminal()
-  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal }
-  const edited = (value: string, cx: Context) => {
-    if (list) list.editDraft(rowId, value, cx)
-    else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
+  let isClosed = false
+  const close = () => {
+    isClosed = true
+    return state
   }
+  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
+  const edited = (value: string, cx: PaneContext) => editDraft(of, value, cx)
   let text = state.value()
   let before = text
   state.on('change', (_e, cx) => {
+    if (isClosed) return
     before = text
     text = state.value()
     onEdit()
-    edited(text, cx)
+    edited(text, steps.inputContextOf(cx))
   })
-  state.on('submit', (e, cx) => {
-    if (e.shift) return
+  state.on('submit', (e, eventCx) => {
+    if (e.shift || isClosed) return
+    const cx = steps.inputContextOf(eventCx)
     if (isEnterEdit(before, text)) {
       text = before
       state.set_value(before)
       edited(text, cx)
     }
-    if (!field.isShown) return
+    if (!field.isShown || steps.isBehind(rowId)) return
     if (list) list.sendDraft(rowId, cx)
     else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
   })

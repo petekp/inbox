@@ -116,3 +116,33 @@ export function followHerdrSaves(
     watcher?.close()
   }
 }
+
+/**
+ * Watches `dir/sessions` for any `host` session state file change, as when a hook saved it, without requiring a Herdr
+ * terminal. Used by desktop MCP App hosts such as Antigravity desktop.
+ */
+export function followSessionSaves(
+  dir: string,
+  host: ClientId,
+  heard: (sessionId: string) => void,
+  log: (text: string) => void,
+): () => void {
+  const root = join(dir, 'sessions')
+  let isStopped = false
+  let watcher: FSWatcher | null = null
+  void mkdir(root, { recursive: true })
+    .then(() => {
+      if (isStopped) return
+      watcher = watch(root, (_event, name) => {
+        if (!name || !isSessionFile(name)) return
+        heard(name.slice(0, -'.json'.length))
+      })
+      watcher.on('error', err => log(`Saves of ${host} sessions not watched: ${message(err)}`))
+    })
+    .catch((err: unknown) => log(`Saves of ${host} sessions not watched: ${message(err)}`))
+
+  return () => {
+    isStopped = true
+    watcher?.close()
+  }
+}

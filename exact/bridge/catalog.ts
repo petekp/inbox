@@ -7,21 +7,21 @@ import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from 
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { sessionDisplayName } from '../../core/domain/session-tree'
-import { forgetRemoteClock } from './remote-clock'
+import { agentClock, forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
 import { basename, resolve } from 'node:path'
 import { hostname } from 'node:os'
 import { readFile, writeFile, rename } from 'node:fs/promises'
 import { runtimeRoot } from '../tools/paths'
 import { publishedTerminal, remoteHost } from './remote'
-import { classifySessionReadFailure, readInbox, UnreadableInbox } from './read-inbox'
+import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
+import { keepOnlyListed, readListedSession } from './listed-session'
 import { finalizeSessionSnapshot } from './inbox-projection'
 import { isSessionFile } from '../../core/view/session-files'
-import { summaryAskCount } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { terminalNamer } from './terminal-name'
-import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
+import { activeBinding, boundTerminal, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
 import { coreRequest, listTerminals, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
@@ -157,7 +157,7 @@ async function discover() {
   }
   try {
     const [terminals, machineResult] = await Promise.all([
-      listTerminals(selected),
+      listTerminals(selected, true),
       coreRequest('machine.list', {}, selected),
     ])
     latestTerminals = terminals
@@ -238,35 +238,31 @@ async function discover() {
           } else {
             unavailable = undefined
             try {
-              const published = await readInbox(binding, { retryTorn: false, verifiedConnected: true })
+              const { envelope, projectFolder, ...listed } = await readListedSession(id, binding)
+              const running = isLocal ? terminal : await boundTerminal(binding)
               if (
-                published.envelope.sessionId !== session ||
-                published.envelope.terminal !== publishedTerminal(binding) ||
-                published.envelope.host !== terminal.status?.app
+                envelope.sessionId !== session ||
+                envelope.terminal !== publishedTerminal(binding) ||
+                envelope.host !== running.status?.app
               )
                 throw new UnreadableInbox({ cause: 'damaged', why: 'published session does not match terminal' })
-              const current = await currentView(0, binding)
-              if (!current) throw new Error('The Inbox is unavailable.')
+              const clock = await agentClock(binding)
               hadReadable = true
-              entry.project = basename(published.projectFolder ?? '')
-              entry.agent = published.envelope.agent
+              entry.project = basename(projectFolder ?? '')
+              entry.agent = envelope.agent
               entry.state =
                 terminal.status?.state === 'blocked'
                   ? 'waiting'
-                  : current.snapshot.running || terminal.status?.state === 'working'
+                  : listed.isTurnRunning || terminal.status?.state === 'working'
                     ? 'working'
                     : 'active'
-              entry.asks = summaryAskCount(current.session, current.view, current.openDialog ?? null, entry.agent)
-              entry.attention = entryAttention({
-                asks: entry.asks,
-                findings: current.view.findings.count,
-                prs: current.view.prs.count,
-              })
-              entry.fresh = current.snapshot.fresh
+              entry.asks = listed.counts.asks
+              entry.attention = entryAttention(listed.counts)
+              entry.fresh = clock.reliable && listed.isLedgerCurrent
               entry.reason = ''
               entry.readOnly =
                 process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
-                  ? !current.canPublish || published.envelope.remoteProtocol !== 2
+                  ? !(clock.reliable && clock.privateFiles) || envelope.remoteProtocol !== 2
                   : id !== defaultId
             } catch (error) {
               const failed = classifySessionReadFailure(error, entry.agent)
@@ -283,6 +279,7 @@ async function discover() {
         })
       }),
     )
+    keepOnlyListed(present)
     for (const [id, saved] of entries)
       if (!present.has(id)) {
         const offline =

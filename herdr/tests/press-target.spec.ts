@@ -253,12 +253,6 @@ for (const at of [HERE, SAME_ID]) {
 
 test('a reply taken back while All covered its page opens its field again on the way back', async () => {
   const panel = await openedOn(HERE)
-  const { timer } = panel.cx
-  const { after } = timer
-  timer.after = (ms, fn) => {
-    if (ms === 0) setTimeout(() => fn(panel.cx), 0)
-    return after(ms, fn)
-  }
   panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
   panel.run([{ type: 'edit-draft', id: 'd13', text: 'Ship it' }])
   panel.click(buttonOf(panel, pageRow('d13'), 'Send'))

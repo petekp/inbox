@@ -79,6 +79,7 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     was: text(r => [r.was && `${WAS_PREFIX}${r.was}`]),
     hasChildren: STYLE,
     foldCount: BUTTON,
+    standsFor: KEY,
     ask: BUTTON,
   },
   child: {

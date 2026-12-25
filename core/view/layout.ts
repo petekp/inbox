@@ -15,7 +15,7 @@ export const LINE_PT = 5 * SPACE_UNIT
  */
 export const DESKTOP_LINE_PT = 20
 
-/** Between the lines of one item, such as a title and its detail. */
+/** Between the lines of one item, such as a title and a question's context. */
 export const INSIDE_GAP_PT = 0
 
 /** Between two one-line items of a list. */

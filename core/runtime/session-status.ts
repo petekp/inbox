@@ -12,7 +12,7 @@ import { applyStatus } from '../domain/status-ops'
 import { openStatusPrs } from '../domain/status-prs'
 import type { StatusPrs } from '../domain/status-prs'
 import type { StatusAnswer } from '../domain/status'
-import { dismissal, prCloseOf } from '../view/pr-views'
+import { endedLinkedPrs } from '../view/pr-ended'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
 
 /**
@@ -25,18 +25,16 @@ export function isStatusCallCurrent(s: Session, appliedAfter: number): boolean {
 }
 
 /**
- * The session's PRs as a Status answer applies. A linked PR ended once its view, or the Dismiss a fetch gave it, says it
- * merged or closed. One the session no longer tracks, as after a switch to another branch, has not ended.
+ * The session's PRs as a Status answer applies. The link of an ended PR goes only when the call read it as ended, in
+ * `readEnded`, so one that merged while the call ran is left for the next call to read.
  */
-export function statusPrsOf(s: Pick<Session, 'ledger' | 'prViews' | 'lastActions'>): StatusPrs {
-  const isEnded = (ref: string) => {
-    const view = s.prViews.views[ref]
-    if (view !== undefined) return view.state !== 'OPEN'
-    const mark = dismissal(s.lastActions, ref)
-    return mark !== null && prCloseOf(mark).how !== 'dismissed'
-  }
+export function statusPrsOf(
+  s: Pick<Session, 'ledger' | 'prViews' | 'lastActions'>,
+  readEnded: readonly string[] = endedLinkedPrs(s).map(pr => pr.ref),
+): StatusPrs {
+  const ended = endedLinkedPrs(s).map(pr => pr.ref)
 
-  return { open: openStatusPrs(s), ended: new Set(Object.keys(s.ledger.overview?.prSubjects ?? {}).filter(isEnded)) }
+  return { open: openStatusPrs(s), ended: new Set(ended.filter(ref => readEnded.includes(ref))) }
 }
 
 /**
@@ -44,6 +42,7 @@ export function statusPrsOf(s: Pick<Session, 'ledger' | 'prViews' | 'lastActions
  * `turnsApplied` when the update landed. The answer is dropped unless `isStatusCallCurrent`. A saved failure stays
  * until a catch-up call writes (`isCatchUp` also covers a run that cannot catch up), since only a catch-up reads the exchange the failed call missed. `readAt` is when the call read the
  * Status. `readSetAt` is when the goal the call read was set, and `readRemovedAt` when the person made the removal it read.
+ * `readEnded` are the linked PRs it read as merged or closed.
  */
 export function appliedStatus<S extends Session>(
   s: S,
@@ -52,12 +51,21 @@ export function appliedStatus<S extends Session>(
   now: number,
   readSetAt: number | null = s.ledger.overview?.goal?.setAt ?? null,
   isCatchUp = false,
-  readAt = now,
+  readAt: number | null = now,
   readRemovedAt: number | null = s.ledger.overview?.goalRemoved?.removedAt ?? null,
+  readEnded?: readonly string[],
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
   const askIds = new Set(s.ledger.items.map(i => i.id))
-  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt, statusPrsOf(s))
+  const applied = applyStatus(
+    s.ledger.overview,
+    answer,
+    now,
+    askIds,
+    readSetAt,
+    readRemovedAt,
+    statusPrsOf(s, readEnded),
+  )
 
   return {
     ...s,

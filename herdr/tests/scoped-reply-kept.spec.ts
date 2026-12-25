@@ -7,12 +7,14 @@ import { noteText } from '../../core/view/press-reducer'
 import { emptySession } from '../../core/view/session-files'
 import type { Delivery, Item, LastAction } from '../../types'
 import { GIVE_UP_MS } from '../src/out'
+import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { PressQueue } from '../src/press-queue'
 import { ScopeController } from '../src/scope-controller'
 import { SentReplies } from '../src/sent-replies'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 type Published = { pressId: string; outcome: 'applied' | 'stale'; delivery?: Delivery }
 
@@ -71,21 +73,15 @@ async function groupReply() {
     claim: async (path: string) => presses.delete(path),
     wake: async () => undefined,
   }
-  type TestCx = {
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: (ms: number, fn: (c: TestCx) => void) => { cancel(): void }; after: () => { cancel(): void } }
-  }
-  const ticks: ((c: TestCx) => void)[] = []
-  const cx: TestCx = {
+  const ticks: ((cx: PaneContext) => void)[] = []
+  const cx: PaneContext = ownContext({
     notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       void fn(cx)
     },
     timer: { every: (_ms, fn) => (ticks.push(fn), { cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
   const controller = new ScopeController(placesOn(calls, io, () => io))
   controller.init(false, () => true, cx)
   const labels = (session: string, more: Record<string, string>) => ({

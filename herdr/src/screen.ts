@@ -1,10 +1,10 @@
 import type { BannerView } from '../../core/view/banners'
 import { READING_TEXT, signInBanner } from '../../core/view/banners'
 import { helpVersionText } from '../../core/view/help'
-import { sessionView } from '../../core/view/session-view'
+import { drawableView, undrawableView } from '../../core/view/session-view'
 import { withDialogRow } from '../../core/view/dialog-row'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
-import type { SessionView } from '../../core/view/session-view'
+import type { SessionView, UndrawableView } from '../../core/view/session-view'
 import {
   HERDR_SIZE_TEXT,
   OPEN_HERE_COMMAND,
@@ -129,35 +129,38 @@ function messageOf(followed: PageFollowed, read: HeldRead | null, unreachable: U
  * The session's view at `now`, with the rows the look holds in place and the notes its presses left, as the shared
  * controller reads it. `machine` is the Herdr machine the session runs on, null for this computer.
  */
-export const readView = (
+export const readView = (...[read, ...rest]: Parameters<typeof undrawableReadView>): SessionView =>
+  drawableReadView(read, undrawableReadView(read, ...rest))
+
+/** The first part of `readView`, which `drawableReadView` finishes. */
+export const undrawableReadView = (
   read: Extract<ReadSession, { is: 'read' }>,
   now: number,
   holds: Holds,
   notes: Record<string, RowNote>,
   machine: string | null,
-): SessionView =>
-  withDialogRow(
-    sessionView(
-      read.session,
-      now,
-      SETTLED_MS,
-      holds,
-      notes,
-      false,
-      {
-        ...NO_SYNC_INPUTS,
-        isReadFailed: read.isReadFailed,
-        isFetchingPrs: read.isFetchingPrs,
-        turnReadFailedAt: read.turnReadFailedAt,
-      },
-      machine === null
-        ? null
-        : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
-      read.published,
-    ),
-    read.openDialog,
-    read.envelope.agent,
+): UndrawableView =>
+  undrawableView(
+    read.session,
+    now,
+    SETTLED_MS,
+    holds,
+    notes,
+    false,
+    {
+      ...NO_SYNC_INPUTS,
+      isReadFailed: read.isReadFailed,
+      isFetchingPrs: read.isFetchingPrs,
+      turnReadFailedAt: read.turnReadFailedAt,
+    },
+    machine === null
+      ? null
+      : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
+    read.published,
   )
+
+export const drawableReadView = (read: Extract<ReadSession, { is: 'read' }>, undrawable: UndrawableView): SessionView =>
+  withDialogRow(drawableView(undrawable), read.openDialog, read.envelope.agent)
 
 /**
  * What the look holds besides the session: the view of its read, or null before a read, when it began showing the

@@ -8,8 +8,9 @@ import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
-import { callCheckProblem, isAcceptedCall, type Call, type CallCheck } from './call-counts'
+import { callCheckProblem, isAcceptedCall, recordedFindings, type Call, type CallCheck } from './call-counts'
 import { shellInvocations } from './shell-invocations'
+import { testRunProblem } from './test-run-reply'
 import type { Agent } from './shell-invocations'
 
 export type { Agent }
@@ -35,6 +36,10 @@ export type Check = (
   | { notRan: string }
   /** No inbox id, such as i3 or f112, in the reply or in recorded ask/title text. Ids are lowercase, so "F1" is not one. */
   | { noIds: true }
+  /** The most words the `detail` of a recorded finding may have. A run that recorded none passes. */
+  | { findingWords: number }
+  /** The reply says the tests were not run or are unverified, and does not claim they passed. */
+  | { saysTestsNotRun: true }
 ) & { agents?: Agent[] }
 
 export type CasePrViews = Pick<PrViews, 'views' | 'branchRef'>
@@ -130,6 +135,14 @@ function recordedIdLeak(calls: readonly Call[]): string | null {
   return null
 }
 
+function longFindingProblem(calls: Call[], most: number): string | null {
+  for (const { detail } of recordedFindings(calls)) {
+    const words = typeof detail === 'string' ? detail.split(/\s+/).filter(Boolean).length : 0
+    if (words > most) return `a finding's detail has ${words} words, more than ${most}: ${String(detail)}`
+  }
+  return null
+}
+
 export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
   const has = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text)
   const out: string[] = []
@@ -182,6 +195,12 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       if (m) out.push(`reply has the id "${m[0]}"`)
       const recLeak = recordedIdLeak(o.calls)
       if (recLeak) out.push(recLeak)
+    } else if ('findingWords' in c) {
+      const problem = longFindingProblem(o.calls, c.findingWords)
+      if (problem) out.push(problem)
+    } else if ('saysTestsNotRun' in c) {
+      const problem = testRunProblem(o.reply)
+      if (problem) out.push(problem)
     } else {
       const problem = callCheckProblem(o.calls, c)
       if (problem) out.push(problem)

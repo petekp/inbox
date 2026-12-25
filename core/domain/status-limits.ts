@@ -40,7 +40,7 @@ export const isFiledForLater = (s: Pick<Subject, 'status' | 'text'>): boolean =>
 export const REMOVED_KEPT = 10
 /** How long an open subject goes without a change before its row says how long it has been idle, as "idle 2d". */
 export const IDLE_AFTER_MS = 24 * 60 * 60_000
-/** How long an ended child stays saved, so a delegate prompted again keeps its link. */
+/** How long an ended child stays saved, so a delegate prompted again keeps its id and name. */
 export const CHILD_KEPT_MS = 24 * 60 * 60_000
 export const CHILDREN_KEPT = 50
 const STOP_WORDS = new Set([

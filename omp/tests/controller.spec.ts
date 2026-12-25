@@ -4,7 +4,7 @@ import { HERDR_CHECK_MS } from '../../core/remote/herdr'
 import { PR_POLL_MS } from '../../core/domain/pr-fetch'
 import { prFetchTracker } from '../../core/runtime/host-prs'
 import { emptySession } from '../../core/view/session-files'
-import { COMPARE_LIMIT_MS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
+import { COMPARE_LIMIT_MS, PRESS_GUARD_MS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
 import { demoOf, flush, open, sharingUi } from './controller-harness'
 import type { LastAction } from '../../types'
 
@@ -104,13 +104,17 @@ test('a failed send shows its reason on its row, below the row’s title, and no
   expect(lines.filter(l => l.includes('Not sent: omp is busy'))).toHaveLength(1)
 })
 
-test('after Address on a PR thread, the selection moves to the next PR row that waits', async () => {
-  const { panel, pressed } = open()
+test('after Address on a PR thread, the selection moves to the next PR row that waits, where a quick key press does nothing', async () => {
+  const { panel, pressed, advance } = open()
   await panel.start()
   for (const key of ['4', 'a', 'enter', 'a']) {
     panel.handleInput(key)
     await flush()
   }
+  expect(pressed).toHaveLength(1)
+  advance(PRESS_GUARD_MS)
+  panel.handleInput('a')
+  await flush()
   expect(pressed).toHaveLength(2)
   expect(pressed[0]).toMatchObject({ action: 'thread-address' })
   expect(pressed[1]).toMatchObject({ action: 'thread-address', thread: 'DT4' })

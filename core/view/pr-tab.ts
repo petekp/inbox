@@ -228,19 +228,22 @@ function withDismissed(ledger: Ledger, refs: string[]): Ledger {
 }
 
 /**
- * The Dismiss press on `ref`, with the PR's `title` for its Closed line. It notes a PR the session had not linked, so
- * its Undo does not link it.
+ * The Dismiss press on `ref`, with the PR's title for its Closed line. It reads "Merged" or "Closed" when the PR has
+ * ended, so the Status still learns that once the PR's view is gone. It notes a PR the session had not linked, so its
+ * Undo does not link it.
  */
 function dismissPress(
   ledger: Ledger,
   ref: string,
-  title: string | undefined,
+  view: Pick<PrView, 'title' | 'state'> | undefined,
   ctx: { now: number; turnsStarted: number },
   previous: LastAction | undefined,
 ): LastAction {
+  const hasEnded = view !== undefined && view.state !== 'OPEN'
+  const label = !hasEnded ? PR_DISMISSED_LABEL : view.state === 'MERGED' ? PR_MERGED_LABEL : PR_CLOSED_LABEL
   const last = {
-    ...recordPress('mark', 'pr-dismiss', PR_DISMISSED_LABEL, ctx, previous),
-    ...(title ? { prTitle: title } : {}),
+    ...recordPress('mark', 'pr-dismiss', label, ctx, previous),
+    ...(view?.title ? { prTitle: view.title } : {}),
   }
 
   return ledger.prs.includes(ref) ? last : { ...last, isUnlinked: true }
@@ -307,9 +310,8 @@ export function withFinishedPrsSettled(
   if (finished.length === 0) return { ledger: s.ledger, lastActions: s.lastActions }
   const lasts = finished.map(pr => {
     const id = prMarkId(pr.ref)
-    const label = pr.state === 'MERGED' ? PR_MERGED_LABEL : PR_CLOSED_LABEL
 
-    return [id, { ...dismissPress(s.ledger, pr.ref, pr.title, ctx, s.lastActions[id]), text: label }] as const
+    return [id, dismissPress(s.ledger, pr.ref, pr, ctx, s.lastActions[id])] as const
   })
 
   return {
@@ -376,7 +378,7 @@ export function applyPrPress(
     if (refs.length === 0) return stale
     const lasts = refs.map(ref => {
       const id = prMarkId(ref)
-      return [id, dismissPress(ledger, ref, prState.views[ref]?.title, ctx, lastActions[id])] as const
+      return [id, dismissPress(ledger, ref, prState.views[ref], ctx, lastActions[id])] as const
     })
     return applied({ ledger: withDismissed(ledger, refs), lasts: Object.fromEntries(lasts) })
   }
@@ -460,7 +462,7 @@ export function applyPrPress(
       if (!tabPrs(ledger).includes(p.ref) || prState.branchRef === p.ref) return stale
       return applied({
         ledger: withDismissed(ledger, [p.ref]),
-        lasts: { [markId]: dismissPress(ledger, p.ref, pr.title, ctx, lastActions[markId]) },
+        lasts: { [markId]: dismissPress(ledger, p.ref, pr, ctx, lastActions[markId]) },
       })
     case 'check-fix': {
       const check = pr.checks.find(c => checkKey(c) === p.check && c.bucket === 'fail')

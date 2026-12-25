@@ -114,13 +114,13 @@ test('a set goal draws Edit and Remove at the right end of its Goal heading row,
     'Pilot ready to announce',
     `Now: ${page.head!.description}`,
     '✓ Fixes built',
-    '○ Announced',
+    '◌ Announced',
     'after deploy',
     '◌ Glasses trial',
   ]
   const at = order.map(s => lineAt(lines, s))
   expect(at).toEqual([...at].sort((a, b) => a - b))
-  expect(['✓ Fixes built', '○ Announced', '◌ Glasses trial'].map(s => lines[lineAt(lines, s) - 1])).toEqual([
+  expect(['✓ Fixes built', '◌ Announced', '◌ Glasses trial'].map(s => lines[lineAt(lines, s) - 1])).toEqual([
     '',
     ' ✓ Fixes built',
     ' │ after deploy',

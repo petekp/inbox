@@ -40,9 +40,14 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
     const { tabState, drawnRows } = await import('../src/tab-state')
     const { stepStatus } = await import('../src/tab-status-steps')
     const now = Date.now()
-    const demo = demoState(now)
-    const overview = demo.ledger.overview
-    if (!overview) throw new Error('the demo has no Status')
+    const sample = demoState(now)
+    const saved = sample.ledger.overview
+    if (!saved) throw new Error('the demo has no Status')
+    const overview = {
+      ...saved,
+      subjects: saved.subjects.map(s => (s.id === 's5' ? { ...s, status: 'queued' as const } : s)),
+    }
+    const demo = { ...sample, ledger: { ...sample.ledger, overview } }
     const typed: SessionState = {
       ...demo,
       ledger: { ...demo.ledger, overview: setTypedGoal(overview, 'Pinch and flick ship in the beta', now) },

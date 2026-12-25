@@ -200,7 +200,10 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
     nextId: Math.max(time(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children].map(w => w.id))),
+    missedInLastLook: missedOf(
+      o.missedInLastLook,
+      new Set([...subjects, ...children, ...goal.milestones].map(w => w.id)),
+    ),
     look: lookAt === null ? null : { startedAt: lookAt },
     lastCallReadAt: 'lastCallReadAt' in o ? time(o.lastCallReadAt) : newestEnd(children),
     changedAt: time(o.changedAt),

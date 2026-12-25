@@ -8,12 +8,14 @@ import { pressFile } from '../../core/remote/herdr-press-file'
 import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
+import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 import { listOn } from './list-on'
+import { ownContext } from './own-context'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
   const s = emptySession()
@@ -149,24 +151,14 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
 
   const placeOn = placesOn(calls, ioFor(null), m => ioFor(m))
   const controller = new ScopeController(placeOn)
-  type TestCx = {
-    notifies: number
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
-  }
-  const cx: TestCx = {
-    notifies: 0,
-    notify() {
-      cx.notifies++
-    },
+  const cx: PaneContext = ownContext({
+    notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       void fn(cx)
     },
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
 
   const terminals: HerdrTerminalRecord[] = [
     {
@@ -476,12 +468,12 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       },
     ],
     false,
-    {
+    ownContext({
       notify() {},
       sleep: async () => undefined,
       spawn() {},
       timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-    },
+    }),
     now,
   )
   await controller.provider.refresh(NO_WAIT, true, now)

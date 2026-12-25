@@ -3,7 +3,7 @@ import { SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/
 import type { GoalBar, GoalSegment } from '../../core/view/goal-bar'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
-import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
+import { seenMilestoneIds, STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine } from '../../core/view/status-page-parts'
 import type { StatusPage } from '../../core/view/status-page'
 import { milestoneRows, shownMilestones } from '../../core/view/status-folds'
@@ -51,9 +51,8 @@ export function goalPartId(part: GoalPart): string | null {
   return part.is === 'keys' ? GOAL_KEYS_ID : null
 }
 
-/** The subjects a part stands for, which a look counts as seen while it shows: a subject drawn in a milestone's place. */
-export const goalPartSubjects = (part: GoalPart): string[] =>
-  part.is === 'milestone' && part.row.subject ? [part.row.subject.id] : []
+/** The work a part stands for, which a look counts as seen while it shows: a milestone, and a subject in its place. */
+export const goalPartWorkIds = (part: GoalPart): string[] => (part.is === 'milestone' ? seenMilestoneIds(part.row) : [])
 
 const goalEntry = (part: GoalPart): Entry => ({ kind: 'goal', part })
 

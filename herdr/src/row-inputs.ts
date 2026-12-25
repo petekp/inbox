@@ -1,6 +1,7 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { LocalResult } from '../../types'
-import type { CachedSession, HerdrProvider } from './herdr-provider'
+import type { CachedSession } from './cached-session'
+import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
 import type { ResumeAllDraw } from './resume-all'
@@ -109,6 +110,19 @@ const INPUTS: Rules<RowInputs> = {
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
   /** Only a cursor on no row reads these, and `drawRows` keeps no such draw. */
   lastRowIds: { isSame: () => true },
+}
+
+const heldQueue = mapOf<RowSession>({ isSame: (was, now) => SESSION.queue.isSame(was.queue, now.queue) })
+
+/**
+ * `now` with the sessions `was` had, for a try after one Herdr cut off, so files that keep changing cannot make each try
+ * start over. A press or an answer since then changes a queue, and takes the sessions as they are now.
+ */
+export function withSessionsOf(was: RowInputs, now: RowInputs): RowInputs {
+  if (!INPUTS.scope.isSame(was.scope, now.scope) || !heldQueue.isSame(was.sessions, now.sessions)) return now
+  const { listed, tree, sessions } = was
+
+  return { ...now, listed, tree, sessions }
 }
 
 /** The rules every input is kept and compared by. An input or a session field with no rule fails the type check. */

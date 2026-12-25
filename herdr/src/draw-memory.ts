@@ -13,6 +13,7 @@ import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
 import type { PanePages } from './pane-pages'
 import { SpentLeaves } from './spent-leaves'
+import { UnseenSpace } from './unseen-space'
 import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
 import { NO_TRACKS, type Tracks } from './tracks'
@@ -25,6 +26,8 @@ import { NO_TRACKS, type Tracks } from './tracks'
 export type DrawMemory = {
   /** The pages, with the one drawn on top. */
   pages: PanePages
+  /** The row whose field was open as the draw was worked out, or null. One opened since shows from the next draw. */
+  typing: string | null
   /** The view of its session the draw showed, or null for a draw that showed no session's view. */
   view: SessionView | null
   /** The terminal the draw followed. */
@@ -49,11 +52,13 @@ export type DrawMemory = {
   insets: InsetWraps
   reflow: ReflowHold
   near: NearView
+  unseen: UnseenSpace
   spentLeaves: SpentLeaves
 }
 
 export const firstMemory = (pages: PanePages): DrawMemory => ({
   pages,
+  typing: null,
   view: null,
   terminal: null,
   shownGroup: null,
@@ -73,6 +78,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   insets: new InsetWraps(),
   reflow: new ReflowHold(),
   near: new NearView(),
+  unseen: new UnseenSpace(),
   spentLeaves: new SpentLeaves(),
 })
 
@@ -83,13 +89,22 @@ export const nextMemory = (last: DrawMemory): DrawMemory => ({
   heights: copied(last.heights),
   fetched: copied(last.fetched),
   message: copied(last.message),
-  fades: copied(last.fades),
-  boxes: copied(last.boxes),
-  insets: copied(last.insets),
+  fades: begun(last.fades),
+  boxes: begun(last.boxes),
+  insets: begun(last.insets),
   reflow: copied(last.reflow),
   near: copied(last.near),
+  unseen: copied(last.unseen),
   spentLeaves: copied(last.spentLeaves),
 })
+
+/** A copy of `from` for the next draw. */
+function begun<T extends { begin: () => void }>(from: T): T {
+  const next = copied(from)
+  next.begin()
+
+  return next
+}
 
 /** `from` with fields, maps and sets of its own. The values in them are shared, so a draw replaces one to change it. */
 export function copied<T extends object>(from: T): T {

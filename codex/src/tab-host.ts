@@ -59,6 +59,7 @@ window.addEventListener(
   'message',
   e => {
     if (tabState.isDisposed) return
+    if (e.source !== null && e.source !== parent) return
     const m = e.data
     if (!m || m.jsonrpc !== '2.0') return
     if (m.id != null && !m.method && pending.has(m.id)) {

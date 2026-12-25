@@ -85,7 +85,8 @@ function nearestAround(is: boolean[]): { above: (number | undefined)[]; below: (
  * runs on, or has running past it, and the nearest block below runs in. A block nested deeper than a column, with no
  * stroke in it, is no nearest block for that column. A block between them that enters or leaves, as the Later label
  * or a last row whose column ends at its arm, then keeps the column whole across its gliding box, and so does each
- * row nested under the row above it. A block whose box is shutting is no neighbor.
+ * row nested under the row above it. A block whose box is shutting is no neighbor. A column that only starts at a
+ * shutting block, as at a moved row's old copy above its delegates, still runs past it, since the stroke that starts there leaves with the block.
  */
 export function passingOf(blocks: Block[], isShut: (b: Block) => boolean): Column[][] {
   const ins = blocks.map(runsIn)
@@ -99,13 +100,16 @@ export function passingOf(blocks: Block[], isShut: (b: Block) => boolean): Colum
 
     return depthOf(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth)
   }
+  const isShutAt = blocks.map(isShut)
   const nearest = depths.map(depth => nearestAround(blocks.map((_, j) => isNearest(j, depth))))
   for (const i of blocks.keys()) {
     out.push(
       depths.flatMap((depth, d) => {
         const from = nearest[d]?.above[i]
         const into = nearest[d]?.below[i]
-        if (has(ons[i], depth) || from === undefined || into === undefined || !has(ins[into], depth)) return []
+        const isStartOnly = isShutAt[i] === true && !has(ins[i], depth)
+        const isOwnLine = has(ons[i], depth) && !isStartOnly
+        if (isOwnLine || from === undefined || into === undefined || !has(ins[into], depth)) return []
         const c = [...(ons[from] ?? []), ...(out[from] ?? [])].find(o => o.depth === depth)
 
         return c ? [c] : []

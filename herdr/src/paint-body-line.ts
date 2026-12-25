@@ -5,7 +5,7 @@ import type { BodyLine, Button } from './blocks'
 import { BUTTON_LABEL_X, EDGE, LINE_HEIGHT, MARK_W, bodyTextColor } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { PATH_X, lineColor } from './paint-strokes'
-import { partedTextEl, spanWordEls, wordEls } from './paint-text'
+import { partedTextEl, styledTextEl, wordEls } from './paint-text'
 import { ARM_END, answersEl, armEl, trunkEl } from './paint-tree'
 
 /** A line under a row's title, `above` under the part above it, with its part of the tree that hangs from the row's mark. */
@@ -42,12 +42,10 @@ export const bodyLineEl = (
         : l.tree === 'last'
           ? [trunkEl(0, armAt + 1, t, isSelected), arm]
           : []
-  const line = l.spans
-    ? h_flex()
-        .flex_wrap()
+  const line = l.words
+    ? styledTextEl(l.words, textColor, p?.mono ?? null, t)
         .pl(MARK_W)
         .pt(above)
-        .children(spanWordEls(l.spans, textColor, p?.mono ?? null, t))
     : l.lead
       ? h_flex()
           .flex_wrap()

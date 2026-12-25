@@ -4,7 +4,7 @@ import type { RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
-import { contentBoxId } from './paint-space'
+import { contentBoxId } from './box-heights'
 import { panelId } from './heights'
 
 /**

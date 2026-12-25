@@ -32,7 +32,7 @@ import {
 } from './pane-status-tops'
 import type { Drawn, RowTop } from './pane-status-tops'
 import { GOAL_KEYS_ID, statusKeyPlan, type StatusKeyTarget } from '../../core/view/status-keys'
-import { seenWorkIds, type StatusRow, WAS_PREFIX } from '../../core/view/status-page'
+import { seenMilestoneIds, seenWorkIds, type StatusRow, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
 import { countsText, countsUnits, hasTreeDown, isParentCollapsed, unfoldedRows } from '../../core/view/status-folds'
 import { foldGlyph } from '../../core/view/fold-chevron'
@@ -254,7 +254,7 @@ export function paneStatus(
     statusPartLine,
     isCollapsed,
     parentName,
-    seenTops: (r, padY) => seenTops(r, padY),
+    seenTops: (m, padY) => seenTops(seenMilestoneIds(m), padY),
     pathAt: depth =>
       paneStatusPath(
         {
@@ -278,8 +278,8 @@ export function paneStatus(
     )
   // On desktop a row's first line starts under its frame's border and padding.
   const firstLine = (padY: number) => (look === 'desktop' ? desktopSpaceLines(desktopFrameEdge(padY)) : 0)
-  const seenTops = (r: StatusRow, padY = STATUS_PAD_Y) =>
-    seenWorkIds(r).map(id => [id, exactly(firstLine(padY))] as [string, RowTop])
+  const seenTops = (ids: string[], padY = STATUS_PAD_Y) =>
+    ids.map(id => [id, exactly(firstLine(padY))] as [string, RowTop])
   const statusRow = (r: StatusRow, n: number, pad: { padY: number; padBelow: number }, rowAbovePad: number) => {
     if (r.kind === 'subject') {
       const mark = statusMark(r)
@@ -324,7 +324,7 @@ export function paneStatus(
         ...pad,
       })
 
-      return { ...line, tops: seenTops(r, pad.padY) }
+      return { ...line, tops: seenTops(seenWorkIds(r), pad.padY) }
     }
     if (r.kind === 'child') {
       const mark = statusMark(r)
@@ -340,7 +340,7 @@ export function paneStatus(
         ...pad,
       })
 
-      return { ...line, tops: seenTops(r, pad.padY) }
+      return { ...line, tops: seenTops(seenWorkIds(r), pad.padY) }
     }
     if (r.kind === 'ask' || r.kind === 'link') {
       const isRowSelected = look === 'terminal' && r.id === statusKeyRow?.id
@@ -408,7 +408,7 @@ export function paneStatus(
       ...pad,
     })
 
-    return { ...fold, tops: seenTops(r, pad.padY) }
+    return { ...fold, tops: seenTops(seenWorkIds(r), pad.padY) }
   }
   /** A Status list's rows, each padded by half the gap `statusGaps` sets on each side, as desktop writes padding. */
   /** Status rows, each padded as `pads` says, by default half the gap beside it. */

@@ -1,6 +1,6 @@
 import { allOf, type Painted } from './gpui-stand-in'
 
-const motionOf = (n: Painted): string[] => [...n.transitions.keys(), ...n.springs].sort()
+const motionOf = (n: Painted): string[] => [...n.transitions.keys(), ...n.springs.keys()].sort()
 
 const AT_NO_SIZE = ', at no size'
 

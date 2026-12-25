@@ -78,7 +78,8 @@ function parseStep(line: string): TranscriptStep | null {
     typeof row.type === 'string' &&
     typeof row.status === 'string'
   if (!hasRequired) return null
-  const content = row.content === undefined ? '' : typeof row.content === 'string' ? row.content : null
+  const content =
+    row.content === undefined || row.content === null ? '' : typeof row.content === 'string' ? row.content : null
   const error =
     row.error === undefined || row.error === null ? null : typeof row.error === 'string' ? row.error : undefined
   const toolCalls = readToolCalls(row.tool_calls)
@@ -126,15 +127,36 @@ export function compactionOf(steps: readonly TranscriptStep[], text: string): nu
   return steps.slice(checkpointAt + 1).some(step => step.content.includes(text)) ? null : checkpoint.index
 }
 
-/** The last turn's reply: the PLANNER_RESPONSE contents after the last USER_INPUT, skipping ERROR steps, joined. Empty after Esc. */
+/** The last turn's reply: the PLANNER_RESPONSE contents after the last USER_INPUT, skipping ERROR and CANCELED steps, joined. Empty after Esc. */
 export function lastReply(steps: readonly TranscriptStep[]): string {
   const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
   const after = lastUserAt === -1 ? steps : steps.slice(lastUserAt + 1)
   const texts = after
-    .filter(step => step.type === 'PLANNER_RESPONSE' && step.status !== 'ERROR')
+    .filter(step => step.type === 'PLANNER_RESPONSE' && step.status !== 'ERROR' && step.status !== 'CANCELED')
     .map(step => step.content)
 
   return turnReply(texts)
+}
+
+/**
+ * Whether the transcript shows that a running turn starting at `minStepIndex` has reached a terminal step whose Stop
+ * hook did not arrive: either a `CANCELED` last step (tool or planner cancel in Antigravity.app) or a final tool-free
+ * `PLANNER_RESPONSE DONE` with no running subagent. Returns false for any step where the turn may still continue
+ * (thinking, running a tool, a permission-denied tool error where the model is told to proceed, a planner error that
+ * may retry, or a running subagent on a DONE reply).
+ */
+export function isTranscriptTurnEnded(
+  steps: readonly TranscriptStep[],
+  minStepIndex: number,
+  hasRunningChild: boolean,
+): boolean {
+  const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
+  const after = lastUserAt === -1 ? steps.filter(step => step.index >= minStepIndex) : steps.slice(lastUserAt + 1)
+  const last = after.at(-1)
+  if (!last || last.index < minStepIndex) return false
+  if (last.status === 'CANCELED') return true
+
+  return last.type === 'PLANNER_RESPONSE' && last.status === 'DONE' && last.toolCalls.length === 0 && !hasRunningChild
 }
 
 /** The turn activity line for one of agy's tools, or null for inbox tools and tools the inbox does not report. */
@@ -233,7 +255,7 @@ export function conversationTurns(steps: readonly TranscriptStep[]): Turn[] {
       continue
     }
     if (step.type === 'PLANNER_RESPONSE') {
-      const text = step.status === 'ERROR' ? '' : step.content.trim()
+      const text = step.status === 'ERROR' || step.status === 'CANCELED' ? '' : step.content.trim()
       const activity: string[] = []
       let consumed = 0
       for (const call of step.toolCalls) {
@@ -254,7 +276,11 @@ export function conversationTurns(steps: readonly TranscriptStep[]): Turn[] {
         }
         const line = agyToolActivity(call.name, call.args)
         if (line !== null) activity.push(line)
-        const isRanCommand = call.name === 'run_command' && outcomeStep !== undefined && outcomeStep.status !== 'ERROR'
+        const isRanCommand =
+          call.name === 'run_command' &&
+          outcomeStep !== undefined &&
+          outcomeStep.status !== 'ERROR' &&
+          outcomeStep.status !== 'CANCELED'
         if (isRanCommand) {
           const output = outcomeStep.content.replace(STEP_HEADER, '')
           activity.push(...commandFindings(textArg(call.args, 'CommandLine'), output).lines)

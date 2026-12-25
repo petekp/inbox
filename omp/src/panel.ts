@@ -23,7 +23,7 @@ import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
 import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
-import { drawGoalPart, goalPartId, goalPartSubjects, workRowLines } from './panel-goal'
+import { drawGoalPart, goalPartId, goalPartWorkIds, workRowLines } from './panel-goal'
 import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT, pageStep } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
 import { collapsedIn, fit, indented, spread } from './panel-text'
@@ -216,7 +216,7 @@ export function drawPanel(
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title)
     } else if (e.kind === 'page' || e.kind === 'goal') {
       const start = body.length
-      const seen = e.kind === 'page' ? seenWorkIds(e.row) : goalPartSubjects(e.part)
+      const seen = e.kind === 'page' ? seenWorkIds(e.row) : goalPartWorkIds(e.part)
       subjectAt.push(...seen.map(id => [id, start] as [string, number]))
       const id = e.kind === 'page' ? e.row.id : goalPartId(e.part)
       const isSelected = id !== null && id === pageSelected?.id

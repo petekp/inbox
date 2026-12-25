@@ -225,7 +225,7 @@ test('the Status page draws the goal’s and each row’s buttons in their plans
   }
 })
 
-test('the Status page draws the goal’s milestones on a path: a seen done one as its name, the line from each to the next and beside its work, dashed into the next one, and Later above the ones that wait', () => {
+test('the Status page draws the goal’s milestones on a path: a seen done one as its name, the line from each to the next and beside its work, dashed into the next one, and Later above a queued one past it', () => {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const drawn = screen.view.statusPage.goal!.milestones.map(m => blocks.find(b => b.id === m.id)!)
@@ -233,12 +233,20 @@ test('the Status page draws the goal’s milestones on a path: a seen done one a
   expect(drawn.map(b => ('path' in b ? b.path : null))).toEqual([
     { is: 'milestone', above: null, below: 'continues' },
     { is: 'milestone', above: 'continues', below: 'continues' },
+    { is: 'milestone', above: 'continues', below: 'continues' },
     { is: 'milestone', above: 'continues', below: 'to-next' },
     { is: 'milestone', above: 'to-next', below: null },
-    { is: 'milestone', above: null, below: null },
   ])
-  expect(blocks.find(b => b.id === 's1')).toMatchObject({ path: { is: 'work', line: 'to-next' } })
-  expect(blocks.findIndex(b => b.id === 'goal later')).toBe(blocks.findIndex(b => b.id === 'm5') - 1)
+  expect(blocks.find(b => b.id === 's5')).toMatchObject({ path: { is: 'work', line: 'to-next' } })
+  const s = demoSession(NOW, AGENT)
+  const o = s.ledger.overview
+  if (!o) throw new Error('the demo has no Status')
+  const subjects = o.subjects.map(x => (x.id === 's5' ? { ...x, status: 'queued' as const } : x))
+  const queued = tabBlocks(
+    demoScreen({ ...s, ledger: { ...s.ledger, overview: { ...o, subjects } } }),
+    uiOn('overview'),
+  )
+  expect(queued.findIndex(b => b.id === 'goal later')).toBe(queued.findIndex(b => b.id === 'm5') - 1)
 })
 
 test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines at the text column, and one line that names its milestones in place of them, and its field at the text column', () => {
@@ -286,7 +294,7 @@ test('the Status page joins each parent to the rows under it: work beside the pa
     undefined,
     undefined,
     undefined,
-    [{ depth: 0, is: 'down' }],
+    undefined,
     [{ depth: 0, is: 'down' }],
   ])
   expect(['s1', 'c1', 'c4', 's3', 's3-ask', 's2', 'c5'].map(treeOf)).toEqual([

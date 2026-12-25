@@ -6,6 +6,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { Feedback } from '../../core/view/feedback'
 import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
+import { asksStop } from '../../core/view/banners'
 import { reduceUi, rowErrorOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
@@ -16,6 +17,7 @@ import {
   openRowOf,
   selectedOf,
 } from '../../core/view/ui-controller-selection'
+import { freshUi } from '../../core/view/ui-controller-types'
 import type {
   HostFacts,
   InputKind,
@@ -36,12 +38,14 @@ import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
 import { startOver } from './tab-places'
 import { withShownPresses } from './tab-shown-press'
+import { TAB_CONFIG } from './tab-config'
+import { clearDelivered, drainPendingMessages } from './tab-delivery'
 import { isShownAtPress } from '../../core/view/shown-press'
 import { withUnshownReplies } from '../../core/view/unshown-press'
 
 const hostFacts = (v: View): HostFacts => ({
   isFetchingPrs: v.isFetchingPrs,
-  hasAsksBlocker: v.heard !== 'heard',
+  hasAsksBlocker: v.heard !== 'heard' || asksStop(v.source?.session.stop ?? null) !== null,
   lastTypedMessageAt: null,
 })
 
@@ -197,6 +201,7 @@ const shownAnswers = new Map<string, Promise<unknown>>()
 async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   const generation = tabState.viewGeneration
   const v = tabState.serverView
+  const thread = v?.thread ?? null
   const rowId = pressRowId(c.press)
   const pressedAt = tabState.ui.pressesOut[c.pressId]?.at ?? Date.now()
   const shown =
@@ -226,6 +231,8 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   let next: View | null = null
   try {
     const r = await answer
+    if (tabState.isDisposed || generation !== tabState.viewGeneration) return
+    if (thread !== null && r.view && r.view.thread !== thread) return
     if (r.copy) copies.set(rowId, r.copy)
     outcome = {
       error: r.error,
@@ -236,6 +243,8 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
     next = r.view ?? null
   } catch {
     const current = shown ? await viewAfterSilence() : null
+    if (tabState.isDisposed || generation !== tabState.viewGeneration) return
+    if (thread !== null && current && current.thread !== thread) return
     const isTaken = shown !== null && current !== null && !doesPressApply(current, shown)
     outcome = {
       error: isTaken ? null : 'Not confirmed: the inbox did not answer.',
@@ -256,6 +265,12 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   else dispatch([settled])
 }
 
+function onDeliveryReply(reply: PressReply, expectedGeneration: number, expectedThread: string | null) {
+  if (tabState.isDisposed || expectedGeneration !== tabState.viewGeneration) return
+  if (expectedThread !== null && reply.view.thread !== expectedThread) return
+  applyView(reply.view, ++tabState.requested)
+}
+
 /**
  * The server's view, read again after a press drawn applied got no answer, or null when this read fails too. The press
  * stays drawn applied while it reads, so a press the server applied settles with no move.
@@ -270,6 +285,7 @@ const viewAfterSilence = (): Promise<View | null> =>
 /** Saves a collapse. The controller draws it collapsed until a view shows it, whatever order the answers come in. */
 function saveCollapse(id: string, isCollapsed: boolean) {
   const generation = tabState.viewGeneration
+  const thread = tabState.serverView?.thread ?? null
   const seq = ++tabState.requested
   callTool<PressReply>('inbox_press', {
     press: { action: 'collapse', id, isCollapsed },
@@ -278,7 +294,9 @@ function saveCollapse(id: string, isCollapsed: boolean) {
     ...holdsOf(tabState.ui, Date.now()),
   })
     .then(r => {
-      if (!tabState.isDisposed && generation === tabState.viewGeneration && r.view) applyView(r.view, seq)
+      if (tabState.isDisposed || generation !== tabState.viewGeneration || !r.view) return
+      if (thread !== null && r.view.thread !== thread) return
+      applyView(r.view, seq)
     })
     .catch(() => undefined)
 }
@@ -305,9 +323,49 @@ function markEntering(before: UiState['rowsSeen'], after: UiState['rowsSeen']) {
   }
 }
 
+function resetForConversation() {
+  const prev = tabState.ui
+  const isVisible = document.visibilityState === 'visible'
+  tabState.ui = {
+    ...freshUi(prev.config, 'needsYou'),
+    host: prev.host,
+    isVisible,
+    shownSince: isVisible ? Date.now() : null,
+    nextPressId: prev.nextPressId,
+  }
+  tabState.viewGeneration++
+  tabState.serverView = null
+  tabState.view = null
+  tabState.thread = null
+  if (wake) cancelTimer(wake.timer)
+  wake = null
+  pendingReveal = null
+  drawnRows.clear()
+  entering.clear()
+  closingFolds.clear()
+  copies.clear()
+  localOuts.clear()
+  shownAnswers.clear()
+  clearDelivered()
+  tabState.lastLists = null
+  tabState.lastFolds = null
+  openFresh()
+}
+
 /** Takes a view the server sent: the controller reads it, with the answers to presses it carries, and the tab draws it. */
 function applyView(next: View, seq: number, answers: UiEvent[] = []) {
-  if (tabState.isDisposed || seq < tabState.shown) return
+  if (tabState.isDisposed) return
+  if (seq < tabState.shown) {
+    if (next.pendingMessages?.length && next.thread === tabState.thread)
+      drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
+    return
+  }
+  let appliedAnswers = answers
+  if (tabState.thread !== null && next.thread !== tabState.thread) {
+    resetForConversation()
+    appliedAnswers = []
+  }
+  tabState.thread = next.thread
   tabState.shown = seq
   tabState.readError = null
   tabState.pollFailures = 0
@@ -318,11 +376,13 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     ...(isFreshOpen ? [{ type: 'opened', isFirst: true } as const] : []),
     ...(isVisible === tabState.ui.isVisible ? [] : [{ type: 'visible', isVisible } as const]),
     { type: 'read', host: hostFacts(next) },
-    ...answers,
+    ...appliedAnswers,
   ]
   isFreshOpen = false
   const before = tabState.ui.rowsSeen
-  const answered = answers.flatMap(a => (a.type === 'press-settled' ? [tabState.ui.pressesOut[a.pressId]?.rowId] : []))
+  const answered = appliedAnswers.flatMap(a =>
+    a.type === 'press-settled' ? [tabState.ui.pressesOut[a.pressId]?.rowId] : [],
+  )
   dispatch(events, { isDrawn: false })
   markEntering(before, tabState.ui.rowsSeen)
   tabState.isReadDraw = true
@@ -333,6 +393,7 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     tabState.isReadDraw = false
     tabState.answeredRows = new Set()
   }
+  drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
 }
 
 export async function read() {
@@ -344,14 +405,19 @@ export async function read() {
       { demo: tabState.isDemo, tab: tabState.ui.tab, ...holdsOf(tabState.ui, Date.now()), shownRows: takeShownRows() },
       READ_TIMEOUT_MS,
     )
-    if (generation !== tabState.viewGeneration || seq < tabState.shown) return
+    if (tabState.isDisposed || generation !== tabState.viewGeneration) return
+    if (seq < tabState.shown) {
+      if (next.pendingMessages?.length && next.thread === tabState.thread)
+        drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
+      return
+    }
     tabState.requestedPage = next.devPage
     if (tabState.updateError?.page !== tabState.requestedPage) tabState.updateError = null
     const isPageOld = tabState.requestedPage !== PAGE
     if (isPageOld && !tabState.updateError && tabState.isActive) void swapPage(tabState.requestedPage)
     tabState.serverNote = next.isPluginFolderGone
       ? {
-          text: 'Quit and reopen Codex to load the installed inbox. Its files were moved or removed, so it still runs the version Codex started with.',
+          text: TAB_CONFIG.goneText,
           kind: 'server-gone',
         }
       : next.serverLoadError
@@ -414,6 +480,7 @@ export function resetView() {
   copies.clear()
   localOuts.clear()
   shownAnswers.clear()
+  clearDelivered()
   tabState.lastLists = null
   tabState.lastFolds = null
 }

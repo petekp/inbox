@@ -2,12 +2,33 @@ const HOST_TASK_LIMIT = 1024
 
 export const NO_WAIT = { sleep: async () => undefined, timer: { after: () => ({ cancel() {} }) } }
 
-type Due = { at: number; fire: () => void; isCancelled: boolean }
+export const hostCall = { isRunning: false, stopped: 0, count: 0 }
+
+function noteStop(error: unknown): void {
+  if (!(error instanceof Error) || error.message !== 'interrupted') throw error
+  hostCall.stopped += 1
+}
+
+function inOneCall(run: () => void): void {
+  hostCall.isRunning = true
+  hostCall.count += 1
+  try {
+    run()
+  } catch (error) {
+    noteStop(error)
+  } finally {
+    hostCall.isRunning = false
+  }
+}
+
+type Due = { at: number; ms: number; fire: () => void; isCancelled: boolean }
 
 export class HostTasks {
   outstanding = 0
   now = 0
+  roundsPerDraw = Infinity
   private due: Due[] = []
+  private waiting: Due[] = []
 
   constructor(private readonly isClockStopped = true) {}
 
@@ -24,10 +45,31 @@ export class HostTasks {
   }
 
   private schedule(ms: number, fire: () => void): Due {
-    const due = { at: this.now + ms, fire, isCancelled: false }
-    if (!this.isClockStopped) this.due.push(due)
-    else if (ms === 0) setTimeout(() => due.isCancelled || fire(), 0)
+    const due: Due = {
+      at: this.now + ms,
+      ms,
+      fire: () => ((due.isCancelled = true), inOneCall(fire)),
+      isCancelled: false,
+    }
+    if (!this.isClockStopped || ms === 0) this.due.push(due)
+    else this.waiting.push(due)
+    if (ms === 0) setTimeout(() => due.isCancelled || due.fire(), 0)
     return due
+  }
+
+  runWaiting(longestMs: number): void {
+    const next = this.waiting.filter(d => !d.isCancelled && d.ms <= longestMs)
+    this.waiting = this.waiting.filter(d => !d.isCancelled && d.ms > longestMs)
+    for (const due of next) if (!due.isCancelled) due.fire()
+  }
+
+  runNext(): void {
+    for (let round = 0; round < this.roundsPerDraw; round += 1) {
+      const next = this.due.filter(d => !d.isCancelled && d.ms === 0)
+      this.due = this.due.filter(d => !d.isCancelled && d.ms !== 0)
+      if (next.length === 0) return
+      for (const due of next) if (!due.isCancelled) due.fire()
+    }
   }
 
   call<T>(run: () => Promise<T>): Promise<T> {
@@ -38,10 +80,11 @@ export class HostTasks {
   spawn<C>(cx: C, body: (cx: C) => unknown) {
     const end = this.take('cx.spawn(fn)')
     let isDone = false
-    void (async () => body(cx))().finally(() => {
+    const ended = () => {
       isDone = true
       end()
-    })
+    }
+    void (async () => body(cx))().catch(noteStop).finally(ended)
     return { cancel: end, is_done: () => isDone }
   }
 
@@ -87,9 +130,9 @@ export class HostTasks {
       const next = this.due.filter(d => !d.isCancelled && d.at <= until).sort((a, b) => a.at - b.at)[0]
       if (next === undefined) break
       this.due = this.due.filter(d => d !== next)
-      this.now = next.at
+      this.now = Math.max(this.now, next.at)
       next.fire()
     }
-    this.now = until
+    this.now = Math.max(this.now, until)
   }
 }

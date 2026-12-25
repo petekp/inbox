@@ -34,13 +34,19 @@ function terminalsBelow(listed: TerminalListEntry[], own: string): TerminalListE
   return below.filter(isAgentRunning)
 }
 
-/** The summaries in `read` whose process still runs, or every one when that cannot be told or a summary names none. */
-async function runningOnly(read: (SessionSummary | null)[], files: SummaryReads): Promise<SessionSummary[]> {
+/** The summaries in `read` whose process runs, or may still run when that cannot be told or a summary names none. */
+async function runningOnly(
+  read: (SessionSummary | null)[],
+  files: SummaryReads,
+): Promise<{ summary: SessionSummary; mayHaveEnded?: true }[]> {
   const summaries = read.flatMap(s => (s ? [s] : []))
   const pids = summaries.flatMap(s => (s.pid === null ? [] : [s.pid]))
   const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null
 
-  return summaries.filter(s => live === null || s.pid === null || live.has(s.pid))
+  return summaries.flatMap(summary => {
+    if (live === null || summary.pid === null) return [{ summary, mayHaveEnded: true as const }]
+    return live.has(summary.pid) ? [{ summary }] : []
+  })
 }
 
 /** The tab a terminal shows in Herdr's sidebar, as the Herdr look names its session. */
@@ -84,12 +90,12 @@ export async function asksBelow(
       const address = t.address as string
       const tab = tabOf(t, address)
 
-      return summaries.flatMap(s =>
-        s?.sessionId !== sessionId
+      return summaries.flatMap(({ summary, ...running }) =>
+        summary.sessionId !== sessionId
           ? []
-          : s.asks.flatMap(a =>
+          : summary.asks.flatMap(a =>
               a.kind === 'question' || a.kind === 'task'
-                ? [{ kind: a.kind, ask: a.title, tab, terminal: address }]
+                ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }]
                 : [],
             ),
       )

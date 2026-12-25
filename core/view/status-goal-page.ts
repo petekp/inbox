@@ -1,9 +1,10 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
 import type { GoalBar } from './goal-bar'
-import { heldToneOf, SUBJECT_MARKS } from './help'
+import { heldToneOf, IDLE_MARK, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import type { StatusRow } from './status-page'
+import { isWorkRunningFor, withStatusOfWork } from './status-milestone-mark'
 import { askRows, namedList, textBeyondName } from './status-page-parts'
 import { milestonePath, namesOnlyMilestoneUnderWay } from './status-path'
 import type { PathLine, PathPlace, PathStep } from './status-path'
@@ -146,6 +147,7 @@ function milestoneRow(
   o: SessionStatus,
   items: readonly Item[],
   heldWork: ReadonlyMap<string, (Subject | Milestone)[]>,
+  isTurnRunning: boolean,
 ): MilestoneRow {
   const m = step.milestone
   const isOpen = isOpenStatus(m)
@@ -163,11 +165,12 @@ function milestoneRow(
     return owners.some(work => work.id === m.id) && !owners.some(work => openServing.has(work.id))
   })
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity)
+  const isIdle = m.status === 'working' && !isWorkRunningFor(m, o, items, isTurnRunning)
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0)
 
   return {
     id: m.id,
-    ...SUBJECT_MARKS[m.status],
+    ...(isIdle ? IDLE_MARK : SUBJECT_MARKS[m.status]),
     ...(isHeld ? { tone: heldToneOf(holds.map(i => i.kind)) } : {}),
     name: m.name,
     place: step.place,
@@ -183,15 +186,17 @@ function milestoneRow(
   }
 }
 
-/** The goal block with its Now line and its milestones in path order, from the saved Status and the open asks. */
-export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalParts {
+/**
+ * The goal block with its Now line and its milestones in path order, from the saved Status and the open asks. A
+ * milestone's mark and place follow its open work, as `withStatusOfWork` says.
+ */
+export function goalPage(o: SessionStatus | null, items: readonly Item[], isTurnRunning: boolean): GoalParts {
   const g = o?.goal ?? null
   if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null }
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt)
-  const kept = o.milestones.filter(m => m.status !== 'dropped')
-  const shown = o.milestones.filter(
-    m => m.status !== 'dropped' || (o.lastLookAt !== null && m.changedAt > o.lastLookAt),
-  )
+  const drawn = o.milestones.map(m => withStatusOfWork(m, o))
+  const kept = drawn.filter(m => m.status !== 'dropped')
+  const shown = drawn.filter(m => m.status !== 'dropped' || (o.lastLookAt !== null && m.changedAt > o.lastLookAt))
   const isMet = g.metAt !== null
   const head = o.head
   const nowText = head ? head.description || head.title : null
@@ -199,7 +204,7 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
   const heldWork = new Map(items.map(i => [i.id, heldWorkOf(o, i.id)]))
   const milestones = g.isAwaitingMilestones
     ? []
-    : milestonePath(shown).map(step => milestoneRow(step, o, items, heldWork))
+    : milestonePath(shown).map(step => milestoneRow(step, o, items, heldWork, isTurnRunning))
 
   return {
     goal: {
