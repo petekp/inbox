@@ -129,11 +129,16 @@ export function buttonEl(
 }
 
 /**
- * `line`, which holds `buttons` at the end of a text line, moved so the label of a last quiet button ends where the text
- * does. A quiet button keeps space past its label, which would end the label short of it.
+ * The buttons at the end of a text line. A last quiet button's label ends where the line's text does, and its fill
+ * reaches `fillPad` past the label, to where the rows' fills end.
  */
-export const lineEndEl = (line: Element, buttons: Button[]): Element =>
-  buttons.at(-1)?.emphasis === 'quiet' ? line.mr(-2 * TEXT_PILL_PAD_X) : line
+export const lineEndButtonEls = (buttons: Button[], p: Paint, isInert: boolean, fillPad: number): Element[] =>
+  buttons.map((b, i) => {
+    const el = buttonEl(b, p, isInert)
+    const isLastQuiet = b.emphasis === 'quiet' && i === buttons.length - 1
+
+    return isLastQuiet ? el.pr(fillPad).mr(-fillPad) : el
+  })
 
 /**
  * The key a recommended answer's whole label, drawn hidden on one line, reports its width under. It names the label,

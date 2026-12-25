@@ -13,14 +13,14 @@ import {
   LIST_GAP,
   MARK_W,
   SEP,
-  TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
   pressedFillOf,
 } from './paint-theme'
 import { fieldEl } from './paint-field'
+import { fillPadOf } from './paint-frame'
 import { emptyEl } from './paint-empty'
-import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndEl, markEl, nestedEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl } from './paint-parts'
 import { cardEl, cardMoreEl } from './paint-card'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
@@ -99,13 +99,10 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
         )
         .when(b.buttons.length > 0, e =>
           e.child(
-            lineEndEl(
-              h_flex()
-                .flex_none()
-                .gap(CONTROL_GAP)
-                .children(b.buttons.map(x => buttonEl(x, p, isInert))),
-              b.buttons,
-            ),
+            h_flex()
+              .flex_none()
+              .gap(CONTROL_GAP)
+              .children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p))),
           ),
         ),
     )
@@ -134,7 +131,7 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .flex_none()
     .gap(CONTROL_GAP)
     .items_center()
-    .children(b.buttons.map(x => buttonEl(x, p, isInert)))
+    .children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)))
 
   return h_flex()
     .pl(p.edge)
@@ -168,7 +165,7 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
           ),
       ),
     )
-    .child(lineEndEl(buttons, b.buttons))
+    .child(buttons)
 }
 
 /**
@@ -238,8 +235,8 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .id(`fold press ${b.id}`)
     .min_w(0)
     .items_start()
-    .px(TEXT_PILL_PAD_X)
-    .mx(-TEXT_PILL_PAD_X)
+    .px(fillPadOf(b, p))
+    .mx(-fillPadOf(b, p))
     .rounded(FILL_RADIUS)
     .text_color(t.muted)
     .accessibility_label(b.text)

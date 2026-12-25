@@ -5,7 +5,6 @@ export type Box = {
   radius: number
   left?: number
   right?: number
-  outRight?: number
   isSpanning: { top: boolean; bottom: boolean }
   isEndAligned: boolean
   isStartAligned: boolean
@@ -61,7 +60,6 @@ export function styleBox(box: Box, key: string, arg: unknown): void {
   if (key === 'rounded' && typeof arg === 'number') box.radius = arg
   if (key === 'right') box.right = arg as number
   if (key === 'left') box.left = arg as number
-  if (key === 'mx') box.outRight = arg as number
   if (key === 'inset_0') {
     box.left = 0
     box.right = 0

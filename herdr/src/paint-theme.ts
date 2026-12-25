@@ -375,7 +375,7 @@ export type Paint = {
   step: number
   /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
   statusInset: number
-  /** The width the tab row holds inside the pane's padding. */
+  /** The width the tab row holds between the rows' fills' edges. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
   fades: HeldFades
@@ -425,7 +425,7 @@ export const paneFit = (
     edge,
     step: nesting.step,
     statusInset: nesting.inset,
-    tabRowRoom: Math.max(0, width - 2 * EDGE),
+    tabRowRoom: Math.max(0, width - 2 * FILL_INSET),
   }
 }
 

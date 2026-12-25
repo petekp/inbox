@@ -4,7 +4,6 @@ import { layout } from './layout'
 export type Edges = { left: number | null; right: number | null; top: number | null; bottom: number | null }
 export type Drawn = Edges & { node: Painted; nested: number; inner: Edges }
 
-const outRight = (n: Painted) => n.style.mr ?? n.box.outRight ?? 0
 const flowOf = (n: Painted) => n.kids.filter(k => !k.style.isAbsolute)
 const known = (n: Painted): number | null => n.style.w ?? n.box.size ?? null
 const grows = (n: Painted) => n.style.isGrowing === true || n.box.isFull
@@ -53,7 +52,7 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
     const put = (k: Painted, l: number | null, r: number | null, isHugged: boolean) => {
       const shift = k.style.left ?? 0
       const x0 = l === null ? null : l + (k.style.ml ?? 0) + shift
-      const x1 = r === null ? null : r + outRight(k) - shift
+      const x1 = r === null ? null : r + (k.style.mr ?? 0) - shift
       place(k, x0, x1, nested + shift, y0, y1, isHugged)
     }
     for (const k of n.kids) {
@@ -83,14 +82,14 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
     for (const k of flow) {
       lefts.push(x)
       const w = known(k)
-      x = x === null || w === null || n.style.isWrapping ? null : x + (k.style.ml ?? 0) + w + outRight(k) + gap
+      x = x === null || w === null || n.style.isWrapping ? null : x + (k.style.ml ?? 0) + w + (k.style.mr ?? 0) + gap
     }
     const rights: (number | null)[] = []
     let r: number | null = isHugging || isFilled || n.box.isEndAligned ? cr : null
     for (const k of [...flow].reverse()) {
       rights.unshift(r)
       const w = known(k)
-      r = r === null || w === null ? null : r + (k.style.ml ?? 0) + w + outRight(k) + gap
+      r = r === null || w === null ? null : r + (k.style.ml ?? 0) + w + (k.style.mr ?? 0) + gap
     }
     if (n.box.isCenterAligned && own)
       for (const k of flow) {

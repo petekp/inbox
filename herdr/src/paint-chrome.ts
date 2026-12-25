@@ -30,7 +30,7 @@ import {
 import type { Paint, Theme } from './paint-theme'
 
 /**
- * A session's tabs with their counts, inside the panel's padding. A tab is a pill of a button's size, and only the
+ * A session's tabs with their counts. The first tab's fill starts where the rows' fills do, with its label on the panel's edge. A tab is a pill of a button's size, and only the
  * selected tab's label is bold. The tabs show their words where the row in words fits on one line, else their symbols,
  * as `fitTabs` decides. The words never wrap, so a draw before the copy's new width reaches the look cuts the row instead
  * of changing its height.
@@ -45,7 +45,7 @@ export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
     .relative()
     .flex_none()
     .when(naming === 'symbols', e => e.flex_wrap())
-    .px(EDGE)
+    .px(FILL_INSET)
     .pt(EDGE)
     .pb(CONTROL_GAP)
     .gap_x(SMALL_GAP)
@@ -59,7 +59,7 @@ export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
         return h_flex()
           .id(`tab ${tab.id}`)
           .h(BUTTON_H)
-          .px(INSET)
+          .px(FILL_PAD_X_PT)
           .items_center()
           .rounded(FILL_RADIUS)
           .accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label)
@@ -104,7 +104,7 @@ function tabWordsEl(tabs: DrawnTab[], p: Paint): Element {
       tabs.map(tab =>
         h_flex()
           .flex_none()
-          .px(INSET)
+          .px(FILL_PAD_X_PT)
           .child(tab.label)
           .when(tab.badge !== null, e =>
             e.child(
