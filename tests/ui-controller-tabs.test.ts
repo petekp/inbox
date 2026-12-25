@@ -8,6 +8,7 @@ import { FOLD_QUIET_MS, SETTLED_MS } from '../core/view/timing'
 import { reduceUi } from '../core/view/ui-controller'
 import { openRowOf, selectedOf } from '../core/view/ui-controller-selection'
 import { freshUi } from '../core/view/ui-controller-types'
+import type { LastAction } from '../types'
 import {
   closedByAgent,
   FACTS,
@@ -195,6 +196,23 @@ for (const [when, [away, back]] of Object.entries(outOfSight)) {
     for (let at = T0 + 100; at < T0 + 1_000; at += 50) ui = trip(ui, both, at).ui
     expect(listed(ui, T0 + 1_000)).toEqual([])
     expect(ui.timesAway.length).toBeLessThan(10)
+  })
+}
+
+for (const [when, [away, back]] of Object.entries(outOfSight)) {
+  test(`a press that finishes while ${when} is tinted once the list is back in sight`, () => {
+    const s = sessionWith({ findings: [finding('f1')] })
+    const pressed: LastAction = { kind: 'talk', action: 'explain', text: 'Explain', at: T0 + 5, turnsStarted: 0 }
+    const waiting = { ...s, lastActions: { f1: pressed } }
+    const left = send(read(openOn(s, T0, 'findings').ui, waiting, T0 + 10).ui, waiting, away, T0 + 20)
+    const done = {
+      ...waiting,
+      lastActions: { f1: { ...pressed, repliedAt: T0 + 50_000 } },
+      presence: { ...s.presence, turnsStarted: 1, turnsApplied: 1 },
+    }
+    const during = read(left.ui, done, T0 + 60_000)
+    const returned = read(send(during.ui, done, back, T0 + 120_000).ui, done, T0 + 120_001)
+    expect([Object.keys(during.ui.closedSeen), Object.values(returned.ui.closedSeen)]).toEqual([[], [T0 + 120_001]])
   })
 }
 
