@@ -22,9 +22,12 @@ export type DrawnOn = {
   runs: (DrawnList & { ids: ReadonlySet<string> }) | null
 }
 
-/** Whether the page has a row of its own on its tab, which holds the cursor unless it is on another session's row. */
+/**
+ * Whether the page has a row of its own on its tab, which holds the cursor unless it is on another session's row. The
+ * row of an open reply holds it also while the session's file can't be read, so the reply shows again once it can.
+ */
 export const hasOwnRow = ({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean =>
-  view !== null && selectedOf(ui, view, ui.tab) !== null
+  ui.typing !== null || (view !== null && selectedOf(ui, view, ui.tab) !== null)
 
 /** The list that has block or button `id`, or null for one of the page's own. */
 export const listOf = ({ all, runs }: DrawnOn, id: string): DrawnList | null => all ?? (runs?.ids.has(id) ? runs : null)
@@ -57,13 +60,13 @@ export function applyKeyEvent(on: DrawnOn, event: UiEvent, cx: LookContext): voi
   if (event.type === 'step') return stepRows(on, event, cx)
   const from =
     event.type === 'collapse' ? listOf(on, event.id) : event.type === 'close-field' ? typingListOf(on) : on.all
-  if (from) from.list.apply(event, cx, from.rows)
+  if (from) from.list.apply(event, cx)
   else on.page.apply([event], cx)
 }
 
 /** Moves the cursor from the row it is on now to the next of `event.ids`, whichever session's it is. */
 function stepRows({ page, all, runs }: DrawnOn, event: Extract<UiEvent, { type: 'step' }>, cx: LookContext): void {
-  if (all) return all.list.apply(event, cx, all.rows)
+  if (all) return all.list.apply(event, cx)
   if (runs === null) return page.apply([event], cx)
   const { ids, by } = event
   const view = page.view
@@ -71,7 +74,7 @@ function stepRows({ page, all, runs }: DrawnOn, event: Extract<UiEvent, { type: 
   const at = from === null ? -1 : ids.indexOf(from)
   const to = ids[steppedIndex(at, by, ids.length)]
   if (to === undefined) return
-  if (runs.ids.has(to)) return runs.list.stepRow([to], by, cx, runs.rows)
+  if (runs.ids.has(to)) return runs.list.stepRow([to], by, cx)
   const isFromOwn = from !== null && at >= 0 && !runs.ids.has(from)
   const own = ids.filter(id => !runs.ids.has(id))
   page.apply([isFromOwn ? { ...event, ids: own } : { type: 'select', tab: page.ui.tab, id: to, by: 'key' }], cx)

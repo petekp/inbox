@@ -243,7 +243,7 @@ export const buttonsEl = (
 const isCheckbox = (m: Mark | null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark
 
 /** A mark by itself, as wide as it draws. */
-export function markGlyphEl(m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null) {
+function markGlyphEl(m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null) {
   const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))
   if (isCheckbox(m)) return checkboxEl(color, m?.text === NEEDS_YOU_MARKS.task.mark)
 

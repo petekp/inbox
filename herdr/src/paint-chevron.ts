@@ -21,32 +21,19 @@ const CORNERS = {
     [12, 15],
     [18, 9],
   ],
-  up: [
-    [6, 15],
-    [12, 9],
-    [18, 15],
-  ],
 } as const
 
-const pathOf = (corners: (typeof CORNERS)[keyof typeof CORNERS]) => {
-  const [first, ...rest] = corners.map(([x, y]) => [`${(x / GRID) * 100}%`, `${(y / GRID) * 100}%`] as const)
+const pathOf = (isOpen: boolean) => {
+  const [first, ...rest] = CORNERS[isOpen ? 'open' : 'folded'].map(
+    ([x, y]) => [`${(x / GRID) * 100}%`, `${(y / GRID) * 100}%`] as const,
+  )
   const path = PathBuilder.stroke(STROKE_PX).move_to(first![0], first![1])
 
   return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build()
 }
 
-const FOLDED_PATH = pathOf(CORNERS.folded)
-const OPEN_PATH = pathOf(CORNERS.open)
-const TURNED_PATHS = { right: FOLDED_PATH, down: OPEN_PATH, up: pathOf(CORNERS.up) }
-
-/** The fold chevron's shape alone, turned one way, in `color`. */
-export const turnedChevronEl = (turn: keyof typeof TURNED_PATHS, color: Theme['muted']): Element =>
-  div()
-    .relative()
-    .flex_none()
-    .w(SIZE_PX)
-    .h(SIZE_PX)
-    .child(window.paint_path(TURNED_PATHS[turn], color).absolute().top(0).left(0).size(`${SIZE_PX}px`))
+const FOLDED_PATH = pathOf(false)
+const OPEN_PATH = pathOf(true)
 
 /**
  * A fold's chevron, drawn from the same path as the Codex tab's icon, in `color`. When `isLive`, hovering it draws a

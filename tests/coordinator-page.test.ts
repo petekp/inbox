@@ -15,7 +15,13 @@ import type { StatusPage } from '../core/view/status-page'
 import { childRow } from '../core/view/status-page-parts'
 import { ask, damaged, helper, keyOf, session, terminal } from './scoped-sessions'
 
-type Reading = { unread?: string[]; damaged?: string; terminals?: LiveTerminal[]; order?: ShownOrder }
+type Reading = {
+  unread?: string[]
+  damaged?: string
+  terminals?: LiveTerminal[]
+  order?: ShownOrder
+  isOpening?: boolean
+}
 
 const pageOf = (summaries: SessionSummary[], o: Reading = {}) =>
   coordinatorPage(
@@ -28,6 +34,7 @@ const pageOf = (summaries: SessionSummary[], o: Reading = {}) =>
     }),
     keyOf('Harbor'),
     o.order ?? [],
+    o.isOpening,
   )
 
 const asksIn = (page: CoordinatorPage) => page.questions.map(row => [row.sessionName, row.ask.id])
@@ -65,11 +72,11 @@ describe('coordinator-page', () => {
     ])
 
     expect(sessionsIn(page)).toEqual(['Sails', 'Anchors', 'Buoy lights', 'Buoys'])
-    expect(page.sessions.map(s => [s.isWaiting, s.isCoordinator, s.isEnded])).toEqual([
-      [true, true, false],
-      [false, false, false],
-      [false, false, false],
-      [false, false, true],
+    expect(page.sessions.map(s => [s.isWaiting, s.isEnded])).toEqual([
+      [true, false],
+      [false, false],
+      [false, false],
+      [false, true],
     ])
   })
 
@@ -89,11 +96,11 @@ describe('coordinator-page', () => {
     expect(treeOf(pageOf(at([ask('stitch', 40)], []), { order: before.order }).sessions)).toEqual([sails, ['Anchors']])
   })
 
-  test('says that a session was not read on its own line only, and keeps the tile above it filled', () => {
+  test('says that a session was not read on its own line only', () => {
     const summaries = [session('Harbor', null), session('Sails', 'Harbor'), session('Sail cloth', 'Sails')]
     const [sails] = pageOf(summaries, { unread: ['Sail cloth'] }).sessions
 
-    expect([sails?.unread, sails?.isClear, sails?.under[0]?.unread]).toEqual([null, false, 'reading'])
+    expect([sails?.unread, sails?.under[0]?.unread]).toEqual([null, 'reading'])
   })
 
   test('marks a session with what waits in it or under it at any depth: ? for a question, □ while only tasks wait', () => {
@@ -178,15 +185,15 @@ describe('coordinator-page', () => {
       { terminals: [terminal('Rope', null, true), terminal('Paint', null, true)] },
     )
 
-    expect(page.blockedAgents.map(a => [a.name, a.opens]).sort()).toEqual([
-      ['Paint', keyOf('Docks')],
-      ['Rope', null],
+    expect(page.blockedAgents.map(a => [a.title, a.startedBy?.sessionKey, a.opens]).sort()).toEqual([
+      ['Paint waits in its terminal', keyOf('Docks'), keyOf('Docks')],
+      ['Rope waits in its terminal', undefined, null],
     ])
     expect(page.counts.needsYou).toBe(0)
     expect(page.sessions.map(s => [s.isWaiting, s.mark])).toEqual([[true, page.blockedAgents[0]?.mark]])
   })
 
-  test('holds the order it showed, so a new ask and a newly waiting session move nothing above them', () => {
+  test('holds the order it showed, so a new ask and a newly waiting session move nothing above them until the person opens the page again', () => {
     const harbor = session('Harbor', null)
     const before = pageOf([
       harbor,
@@ -204,7 +211,11 @@ describe('coordinator-page', () => {
 
     expect(asksIn(after).map(([, id]) => id)).toEqual(['paint', 'cloth'])
     expect(sessionsIn(after)).toEqual(sessionsIn(before))
-    expect(sessionsIn(pageOf(summaries))).toEqual(['Docks', 'Sails', 'Anchors'])
+    expect(sessionsIn(pageOf(summaries, { order: before.order, isOpening: true }))).toEqual([
+      'Docks',
+      'Sails',
+      'Anchors',
+    ])
   })
 
   test('says which session is not read yet or can’t be read, and leaves the coordinator’s own out of the count', () => {

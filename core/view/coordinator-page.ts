@@ -3,8 +3,7 @@ import type { Child } from '../../types'
 import {
   blockedAgentsOf,
   everyUnder,
-  isCardAsk,
-  isCoordinator,
+  holdsUp,
   keepsShownOrder,
   unreadNoteOf,
   type BlockedAgent,
@@ -25,7 +24,7 @@ import type {
 } from './scoped-view'
 import type { StatusPage } from './status-page'
 
-/** Whether session `key` has a coordinator's page, by the rule `isCoordinator` gives All for its card. */
+/** Whether session `key` has a coordinator's page, by the rule `isCoordinator` in `scoped-cards.ts` gives All for its card. */
 export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean {
   const node = tree.byKey.get(key)
   if (node === undefined) return false
@@ -41,7 +40,7 @@ type WaitMark = ReturnType<typeof scopedAskMark>
 
 /** The mark Asks gives the first of what waits in a session or under it, in the order Asks lists them, or null. */
 function waitMarkOf(asks: readonly ScopedAskRow[], isHelperBlocked: boolean): WaitMark | null {
-  const leading = asks.find(row => row.ask.kind === 'stop') ?? asks.find(row => !isCardAsk(row))
+  const leading = asks.find(row => row.ask.kind === 'stop') ?? asks.find(holdsUp)
   if (leading) return scopedAskMark(leading)
   if (isHelperBlocked) return TERMINAL_WAIT_MARK
   const listed = asks.find(row => row.ask.kind === 'question') ?? asks[0]
@@ -57,10 +56,6 @@ export type RunSession = {
   mark: ReturnType<typeof sessionMark> | WaitMark
   /** Something waits on the person in the session or under it. */
   isWaiting: boolean
-  /** It runs sessions of its own, so its line is marked as All marks a coordinator. */
-  isCoordinator: boolean
-  /** Nothing waits in the session or under it, and each of those sessions was read. */
-  isClear: boolean
   isEnded: boolean
   /** Why this session's own line may miss something. Those under it say so on theirs. */
   unread: UnreadNote | null
@@ -119,9 +114,15 @@ const fromSession = <T extends ScopedAskRow | ScopedFindingRow>(row: T): T => ({
 /**
  * What the page of coordinator `rootKey` adds to its own tabs. `view` is the coordinator's group, and `order` what the
  * last draw kept, empty at first. Once every session was read, what shows holds its order, so a new ask comes last.
+ * `isOpening` says the person comes to the page with this draw, which sorts it afresh.
  */
-export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: ShownOrder): CoordinatorPage {
-  const { isKept, inShownOrder } = keepsShownOrder(order, view)
+export function coordinatorPage(
+  view: ScopedView,
+  rootKey: SessionKey,
+  order: ShownOrder,
+  isOpening = false,
+): CoordinatorPage {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
   const roots = view.status.nodes
   const nodes = new Map(roots.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
@@ -130,7 +131,7 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
   const findings = view.findings.filter(isUnder).map(fromSession)
   const blocked = blockedAgentsOf(nodes, view.terminals, rootKey)
   const holders = new Set(blocked.map(a => a.opens))
-  const listedAsks = inShownOrder(asks.filter(isCardAsk).sort(compareGroupedAsks), scopedAskId)
+  const listedAsks = inShownOrder(asks.filter(row => !holdsUp(row)).sort(compareGroupedAsks), scopedAskId)
   const listedFindings = inShownOrder(findings.sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
@@ -157,8 +158,6 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
       name: sessionDisplayName(node.sessionName),
       mark: isReached && waitMark ? waitMark : sessionMark(node),
       isWaiting: waitMark !== null,
-      isCoordinator: isCoordinator(node),
-      isClear: waitMark === null && unreadNoteOf(held, unreadable) === null,
       isEnded,
       unread: unreadNoteOf([node], unreadable),
       under: isEnded ? [] : ordered(runBy(node).map(lineOf)),
@@ -168,7 +167,7 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
   const isRootUnread = roots.some(n => n.sessionKey === rootKey && n.isUnread && n.state !== 'ended')
 
   return {
-    stops: asks.filter(row => !isCardAsk(row)),
+    stops: asks.filter(holdsUp),
     apiErrorStops: view.asks.filter(isApiErrorStop),
     blockedAgents,
     questions: listedAsks.filter(row => row.ask.kind === 'question'),
@@ -179,14 +178,12 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
     sessions,
     counts: { needsYou: listedAsks.length, findings: findings.length },
     unreadSessions: view.unreadSessions - Number(isRootUnread),
-    order: isKept
-      ? [
-          ...blockedAgents.map(a => a.id),
-          ...listedAsks.map(scopedAskId),
-          ...listedFindings.map(scopedFindingId),
-          ...sessions.flatMap(everyRunSession).map(s => s.sessionKey),
-        ]
-      : order,
+    order: orderWith([
+      ...blockedAgents.map(a => a.id),
+      ...listedAsks.map(scopedAskId),
+      ...listedFindings.map(scopedFindingId),
+      ...sessions.flatMap(everyRunSession).map(s => s.sessionKey),
+    ]),
   }
 }
 

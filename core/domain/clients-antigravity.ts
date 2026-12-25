@@ -218,5 +218,6 @@ export const ANTIGRAVITY: Client = {
     'scoped-inbox': { kind: 'full' },
     'resume-all': { kind: 'full' },
     'not-taking-presses': { kind: 'full' },
+    'fault-report': { kind: 'full' },
   },
 }

@@ -20,7 +20,7 @@ const noteOf = ({ isEnded, unread }: RunSession) => unread ?? (isEnded ? 'ended'
 
 /**
  * A session the coordinator runs, by its name alone, then the sessions it runs, one step in on the connector All's cards
- * use. A coordinator's tile is filled or outlined as its card on All is.
+ * use.
  */
 function sessionLines(s: RunSession, place: TreePlace): StatusLine[] {
   const note = noteOf(s)
@@ -30,7 +30,6 @@ function sessionLines(s: RunSession, place: TreePlace): StatusLine[] {
     id: `run ${s.sessionKey}`,
     depth: place.depth,
     mark: s.mark,
-    ...(s.isCoordinator ? { tile: s.isClear ? 'clear' : 'filled' } : {}),
     name: s.name,
     isBold: false,
     nameLevel: s.isEnded ? 'muted' : 'supporting',

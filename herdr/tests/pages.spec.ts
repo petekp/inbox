@@ -188,22 +188,6 @@ test('a press on the bar or a name acts only while the page it was drawn on is o
   expect(titleOf(panel)).toBe(LEAD.address)
 })
 
-test('a session’s row on All takes the press over its description as well as its name', async () => {
-  const panel = await openedOn(LEAD)
-  const { labels, ...rest } = terminalOf(WORKER)
-  const { 'fleet.role': _role, 'fleet.parent': _parent, ...ownLabels } = labels
-  const envelope = JSON.parse(fileOf(WORKER, now()))
-  envelope.session.ledger.overview.children = []
-  sessionFiles.set(pathOf(WORKER), JSON.stringify(envelope))
-  setExtraTerminals([terminalOf(LEAD), { ...rest, labels: ownLabels }])
-  await reread(panel)
-  toAll(panel)
-  const row = nameOn(panel.paint(), WORKER)
-  expect(allOf(row).flatMap(n => n.text ?? [])).toEqual(
-    expect.arrayContaining([WORKER.address, 'Adding a pinch that dismisses glances']),
-  )
-})
-
 test("an ended agent's page stays until another terminal has focus or a session starts in its terminal", async () => {
   const panel = await openedOn(WORKER)
   const others = [LEAD, SAME_ID].map(a => terminalOf(a))

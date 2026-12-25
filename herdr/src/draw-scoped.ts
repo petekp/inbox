@@ -50,12 +50,10 @@ export type ScopedDrawResult = {
   actions: Map<string, ScopedActionTarget>
   replyTargets: Map<string, ScopedReplyTarget>
   selectedKey: string | null
-  /** The cards and sessions of All. */
+  /** The cards of All. */
   page?: SessionsPage
   /** On a coordinator's page, what the sessions it runs add to the tab shown. `blocks` has the same blocks in one list. */
   under?: CoordinatorRows
-  /** All's rows in the order it draws them, with the rows its folded cards hide. */
-  everyRowId?: readonly string[]
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
 }
@@ -77,6 +75,38 @@ export function addReplyTarget(
     preconditions,
     label: ROW_COPY.send,
   })
+}
+
+/**
+ * The heading of an ask group. That of the stopped turns has Resume all, and says what it would send now and whether the
+ * result of its last press shows. `stops` is what Resume all continues.
+ */
+export function askGroupHeading(
+  group: ReturnType<typeof groupScopedAsks>[number],
+  draw: ResumeAllDraw | undefined,
+  clock: RowClock,
+  stops: readonly ScopedAskRow[] = group.rows,
+): { block: Extract<Block, { kind: 'heading' }>; resumeAll: ScopedDrawResult['resumeAll'] } {
+  const heading = group.id === API_ERROR_STOPS.id && draw ? resumeHeadingOf(stops, draw, clock) : null
+  const resume = heading?.button
+  const offered = resume && !resume.isOut ? resumeAllPress(stops, resume.sessionKeys) : null
+
+  return {
+    block: {
+      kind: 'heading',
+      id: `scoped-group-${group.id}`,
+      text: group.title,
+      count: group.rows.length > 0 ? group.rows.length : null,
+      mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
+      buttons: resume
+        ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]
+        : [],
+      ...(heading?.result ? { result: heading.result } : {}),
+      isLabel: !group.urgent,
+      isNameCut: true,
+    },
+    resumeAll: heading ? { offered, isResultShown: heading.isResultShown } : undefined,
+  }
 }
 
 /**
@@ -148,27 +178,9 @@ export function drawScopedScreen(o: {
     const blocks: Block[] = []
     let resumeAll: ScopedDrawResult['resumeAll']
     for (const group of groups) {
-      const stops = o.apiErrorStops ?? group.rows
-      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(stops, o.resumeAll, clock) : null
-      const resume = heading?.button
-      if (heading) {
-        const offered = resume && !resume.isOut ? resumeAllPress(stops, resume.sessionKeys) : null
-        resumeAll = { offered, isResultShown: heading.isResultShown }
-      }
-      blocks.push({
-        kind: 'heading',
-        id: `scoped-group-${group.id}`,
-        text: group.title,
-        count: group.rows.length > 0 ? group.rows.length : null,
-        mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
-        buttons: resume
-          ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]
-          : [],
-        ...(group.sessionKey ? { opens: group.sessionKey } : {}),
-        ...(heading?.result ? { result: heading.result } : {}),
-        isLabel: !group.urgent,
-        isNameCut: true,
-      })
+      const heading = askGroupHeading(group, o.resumeAll, clock, o.apiErrorStops)
+      resumeAll ??= heading.resumeAll
+      blocks.push({ ...heading.block, ...(group.sessionKey ? { opens: group.sessionKey } : {}) })
       for (const row of group.rows) {
         registerAskReply(row)
         const source = scopedRowSource(row, group)

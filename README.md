@@ -412,7 +412,8 @@ tells Claude a few seconds later, or once Claude's running turn ends.
 storage. It prunes older saves beyond 40 ended sessions and can remove
 ended sessions sooner if the store fills. It saves question history to find earlier
 answers from the last 180 days across sessions. Items can name people in
-the conversation. Nothing goes to the plugin's author.
+the conversation. Nothing goes to the plugin's author
+unless you approve a [fault report](docs/fault-reports.md).
 
 It also adds the `/inbox` command.
 

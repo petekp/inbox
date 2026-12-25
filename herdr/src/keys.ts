@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
-import { isSelectableRow, type Block, type Button, type RowBlock } from './blocks'
+import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
 
 /** A tab as the keys see it. */
 export type KeyTab = { id: ShownTab; isSelected: boolean }
@@ -35,8 +35,8 @@ function stepTab(tabs: KeyTab[], by: 1 | -1): ShownTab | null {
 const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
 
 /**
- * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, enter opens the selected
- * row's session, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
+ * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, enter opens the session of
+ * the selected row or header, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
  * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
@@ -64,14 +64,18 @@ export function keyMove(
   if (numbered) return { is: 'tab', tab: numbered.id }
   const rowStep = rowStepOf(key)
   if (rowStep !== null) {
-    const ids = blocks.filter(isSelectableRow).map(r => r.id)
+    const ids = blocks.filter(isKeyStop).map(r => r.id)
     return ids.length > 0 ? event({ type: 'step', by: rowStep, ids }) : null
   }
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })
   if (key === UNDO_KEY) return isBehind() ? null : event({ type: 'undo-key' })
   const selected = blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)
   const shownAsHeld = selected && !isBehind(selected.id) ? selected : null
-  if (key === 'enter') return shownAsHeld?.opens ? { is: 'open', key: shownAsHeld.opens } : null
+  if (key === 'enter') {
+    const stop = blocks.find(b => isKeyStop(b) && b.isSelected)
+    const opens = stop && 'opens' in stop && !isBehind(stop.id) ? stop.opens : undefined
+    return opens ? { is: 'open', key: opens } : null
+  }
   if (key === COLLAPSE_KEY && shownAsHeld?.isSelectable)
     return event({ type: 'collapse', id: shownAsHeld.id, isCollapsed: !shownAsHeld.isCollapsed })
   const lineButtons = (b: Block): readonly Button[] =>

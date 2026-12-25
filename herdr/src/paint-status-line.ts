@@ -21,7 +21,6 @@ import {
   pressedFillOf,
 } from './paint-theme'
 import { scopedId } from './paint-theme'
-import { coordinatorMarkEl } from './paint-tile'
 import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
@@ -218,7 +217,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         // The second click of a double-click would fold again what the first one opened.
         .on_click((e, cx) => (toggle && e.click_count <= 1 ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
     )
-    .child(partEl('mark', s.tile === undefined ? markEl(s.mark, t) : coordinatorMarkEl(s.mark, s.tile, t)))
+    .child(partEl('mark', markEl(s.mark, t)))
     .child(
       partEl(
         'name',

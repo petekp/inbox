@@ -1,18 +1,39 @@
 import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { isCardAsk, sessionsPage, type CardFolds, type ShownOrder } from '../../core/view/scoped-cards'
+import { sessionsPage, type ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
+import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import type { ScopedView } from '../../core/view/scoped-view'
 import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import type { Block } from './blocks'
 import { button } from './blocks'
-import { everyPageRowId, pageRowIds, sessionsPageBlocks, withBlockedAgents } from './draw-cards'
-import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
+import { cardStopIds, firstCardRowId, sessionsPageBlocks } from './draw-cards'
+import {
+  askGroupHeading,
+  drawScopedScreen,
+  type ScopedActionTarget,
+  type ScopedDrawResult,
+  type ScopedReplyTarget,
+} from './draw-scoped'
 import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
+
+/**
+ * The line above All's cards that resumes every stopped turn at once, or null. The rows it counts are in their cards. A
+ * single stop has Resume on its own row, so the line shows for two or more, and while its press is out or its result shows.
+ */
+function resumeLineOf(view: ScopedView, draw: ResumeAllDraw | undefined, clock: RowClock) {
+  const isResultDue = isResumeResultDue(draw, clock)
+  const group = groupScopedAsks(view.asks, view.scope, isResultDue).find(g => g.id === API_ERROR_STOPS.id)
+  if (!group) return null
+  const heading = askGroupHeading(group, draw, clock)
+  const isPressOut = heading.block.buttons.some(b => b.isOut)
+
+  return group.rows.length > 1 || isPressOut || isResultDue ? heading : null
+}
 
 /** What a list of several sessions' rows draws from. */
 export type ListScreen = {
@@ -23,8 +44,7 @@ export type ListScreen = {
   localResults?: ReadonlyMap<string, LocalResult>
   resumeAll?: ResumeAllDraw
   expandedFolds: ReadonlySet<string>
-  /** The cards the person folded or opened, and the order the last draw showed, which All's cards keep. */
-  cardFolds?: CardFolds
+  /** The order the last draw showed, which All's cards keep. */
   shownOrder?: ShownOrder
   isOpening?: boolean
   /** Whether a coordinator's page has a row of its own on the tab, which the cursor is on until the person moves it. */
@@ -52,56 +72,45 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const showFinds = expandedFolds.has('all-finds')
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
-  const page = sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing, o.isOpening)
-  const { quiet } = page
-  const hasSessions = page.sessions.length > 0
-  /** The asks above every session, which no card lists. */
-  const topAsks = view.asks.filter(ask => !isCardAsk(ask))
+  const page = sessionsPage(view, o.shownOrder ?? [], typing, o.isOpening)
+  const { cards, quiet } = page
 
-  const askRowIds =
-    topAsks.length > 0 ? groupScopedAsks(topAsks, view.scope).flatMap(g => g.rows.map(r => `scoped:${r.key}`)) : []
   const findingRowIds =
     view.findings.length > 0
       ? groupScopedFindings(view.findings, view.scope).flatMap(g => g.rows.map(r => `scoped:${r.key}`))
       : []
-  const selectable = (pageRows: string[]) => [...askRowIds, ...pageRows, ...(showFinds ? findingRowIds : [])]
-  const selectableIds = selectable(pageRowIds(page))
-  const everyRowId = selectable(everyPageRowId(page))
-  const isPageKept = page.order.length > 0
-  const firstKey = isPageKept ? (selectableIds[0] ?? null) : null
-  const isShown = selectedKey !== null && selectableIds.includes(selectedKey)
-  /** On All, a selected row whose card is folded stays selected, so it is open again when its card opens. */
-  const isFoldedAway = !isShown && selectedKey !== null && everyRowId.includes(selectedKey)
-  const effectiveSelected = isShown ? selectedKey : isFoldedAway ? null : firstKey
+  const shownFindingIds = showFinds ? findingRowIds : []
+  const firstRowId = firstCardRowId(cards) ?? shownFindingIds[0] ?? null
+  const isShown = selectedKey !== null && [...cardStopIds(cards), ...shownFindingIds].includes(selectedKey)
+  const effectiveSelected = isShown ? selectedKey : page.order.length > 0 ? firstRowId : null
 
   const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors }
-  const section = (tab: 'needsYou' | 'findings' | 'prs') =>
+  const section = (tab: 'findings' | 'prs') =>
     drawScopedScreen({
       ...ui,
-      view: tab === 'needsYou' ? { ...view, asks: topAsks } : view,
+      view,
       tab,
       clock,
       lookup,
       section: { actions, replyTargets },
-      resumeAll: o.resumeAll,
       localResults: o.localResults,
     })
   const tree = (nodes: typeof quiet) =>
     drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
-  const showAsks = topAsks.length > 0 || isResumeResultDue(o.resumeAll, clock)
-  const asks = showAsks ? section('needsYou') : null
-  const topBlocks = withBlockedAgents(asks?.blocks ?? [], page.blockedAgents)
+  const resumeLine = resumeLineOf(view, o.resumeAll, clock)
+  const hasCards = resumeLine !== null || cards.length > 0
 
-  if (!showAsks && !hasSessions && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
+  if (!hasCards && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
 
-  const blocks: Block[] = [...topBlocks]
+  const blocks: Block[] = [
+    ...(resumeLine ? [resumeLine.block] : []),
+    ...sessionsPageBlocks(cards, { ui, actions, replyTargets, lookup, clock }),
+  ]
 
-  blocks.push(...sessionsPageBlocks(page, { ui, actions, replyTargets, lookup, clock }, blocks.length === 0))
-
-  if (!showAsks && !hasSessions && view.canSayNothingNeeded) {
+  if (!hasCards && view.canSayNothingNeeded) {
     blocks.push({
       kind: 'note',
       id: 'all-clear',
@@ -180,8 +189,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
-    resumeAll: asks?.resumeAll,
+    resumeAll: resumeLine?.resumeAll,
     page,
-    everyRowId,
   }
 }

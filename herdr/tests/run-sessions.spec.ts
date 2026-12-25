@@ -78,15 +78,15 @@ function linesOn(status: string | null, helpers: Record<string, string>) {
       const stroke = b.tree?.find(s => s.depth === depth)
       return stroke ? COLUMN[stroke.is] : ' '
     })
-    return [`${columns.join('')} ${b.tile ? `[${b.tile}] ` : ''}${b.name}`]
+    return [`${columns.join('')} ${b.name}`]
   })
 }
 
 test('the sessions a coordinator runs draw as a tree, each coordinator with those it runs joined under it', () => {
   expect(linesOn(null, {})).toEqual([
     '== Sessions',
-    '┐ [filled] Sails',
-    '├┐ [filled] Sail thread',
+    '┐ Sails',
+    '├┐ Sail thread',
     '│└  Spools',
     '└  Sail cloth',
     '  Anchors',
@@ -96,24 +96,17 @@ test('the sessions a coordinator runs draw as a tree, each coordinator with thos
 test('a coordinator listed under its work has the sessions it runs there, and no line under Sessions', () => {
   const lines = linesOn('NEW: working | Masts | two raised', { Sails: 's1', Anchors: 's1' })
 
-  expect(lines).toEqual([
-    '┐ Masts',
-    '├┐ Sails',
-    '│├┐ [filled] Sail thread',
-    '││└  Spools',
-    '│└  Sail cloth',
-    '└  Anchors',
-  ])
+  expect(lines).toEqual(['┐ Masts', '├┐ Sails', '│├┐ Sail thread', '││└  Spools', '│└  Sail cloth', '└  Anchors'])
 })
 
 test('the sessions of a coordinator whose work has its name follow that row, beside a milestone’s path too', () => {
-  const nested = ['├┐ [filled] Sail thread', '│└  Spools', '└  Sail cloth', '== Sessions', '  Anchors']
+  const nested = ['├┐ Sail thread', '│└  Spools', '└  Sail cloth', '== Sessions', '  Anchors']
   expect(linesOn('NEW: working | Sails | cut', { Sails: 's1' })).toEqual(['┐ Sails', ...nested])
 
   const path = 'GOAL: The boat sails | working Sails; queued Launch\nNEW: working | Sails | cut\nSERVES: Sails | Sails'
   expect(linesOn(path, { Sails: 's1' })).toEqual([
     '  Sails',
-    '╶┐ [filled] Sail thread',
+    '╶┐ Sail thread',
     ' └  Spools',
     '╶  Sail cloth',
     '  Launch',

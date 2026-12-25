@@ -20,17 +20,8 @@ type Parted = StatusLine | LabelHeading | CardBlock
 const isParted = (b: Block): b is Parted =>
   b.kind === 'status' || b.kind === 'card' || (b.kind === 'heading' && b.isLabel)
 
-/** A card's counts change as its mark does. */
-const countsKey = ({ counts: { questions, tasks } }: CardBlock): string =>
-  questions + tasks > 0 ? `${questions} ${tasks}` : ''
-
 const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
-  mark: s =>
-    s.kind === 'card'
-      ? countsKey(s)
-      : s.mark
-        ? `${s.mark.text} ${s.mark.tone} ${s.kind === 'status' ? (s.tile ?? '') : ''}`
-        : '',
+  mark: s => (s.kind !== 'card' && s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
   name: s => (s.kind === 'heading' ? s.text : s.kind === 'card' ? s.name : `${s.name} ${s.nameTone ?? ''}`),
   under: s =>
     s.kind === 'heading'
@@ -212,7 +203,6 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
     if (b.kind !== 'card' || from.kind !== 'card') return from
     return {
       ...b,
-      counts: held('mark') ? from.counts : b.counts,
       name: held('name') ? from.name : b.name,
       origin: held('under') ? from.origin : b.origin,
       sentence: held('under') ? from.sentence : b.sentence,

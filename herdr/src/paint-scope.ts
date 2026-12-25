@@ -165,7 +165,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== last.tracksOf || isShort || list?.isOpening === true
+  const drawnList = list ?? (runRows ? under?.list : null)
+  const isFirst = tracksOf !== last.tracksOf || isShort || drawnList?.isOpening === true
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -185,7 +186,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     collapse: (id, isCollapsed, on, isAll) =>
       by(on, c => {
         const from = listOf(drawnOn, id)
-        if (from) from.list.toggleCollapse(id, c, from.rows)
+        if (from) from.list.toggleCollapse(id, c)
         else clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, c)
       }),
     select: (id, on) =>
@@ -195,7 +196,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         else clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c)
       }),
     pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
-    open: (key, on) => by(on, c => host.movePage(place, to => to.open(key, c), c)),
+    open: (key, on, header) => by(on, c => host.movePage(place, to => to.open(key, c, header), c)),
   })
   const paint: Paint = {
     t,

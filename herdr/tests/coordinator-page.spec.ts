@@ -90,6 +90,31 @@ test('a coordinator’s page opens on Status, with four tabs and a line for each
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
 })
 
+test('the sessions on a coordinator’s Status keep their order while it shows, and sort again as the person opens it', async () => {
+  const panel = await openedOn(LEAD)
+  const run = [SAME_ID, WORKER]
+  const runOrder = () => {
+    const ids = idsOn(panel)
+    return run.toSorted((a, b) => ids.indexOf(`open run ${keyOf(a)}`) - ids.indexOf(`open run ${keyOf(b)}`))
+  }
+  const openAgain = () => {
+    toAll(panel)
+    openByName(panel, LEAD)
+    panel.paint()
+  }
+  for (const a of run) save(a, emptySession())
+  await reread(panel)
+  openAgain()
+  const last = runOrder()[1]
+  if (!last) throw new Error('a session is missing')
+  save(last, demoSession(NOW, AGENT))
+  await reread(panel)
+  panel.paint()
+  expect(runOrder()[1]).toBe(last)
+  openAgain()
+  expect(runOrder()[0]).toBe(last)
+})
+
 test('a read that brings new asks leaves a coordinator’s page on the tab it shows, with nothing of its own there', async () => {
   const panel = await openedOn(LEAD)
   save(LEAD, emptySession())

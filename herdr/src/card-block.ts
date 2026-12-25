@@ -1,7 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import type { Button, TreeStroke } from './blocks'
+import type { TreeStroke } from './blocks'
 
-/** A coordinator's header on All. Its page opens from its button, and the rest of it folds the rows under it. */
+/** The header of a session on All: its name and what it does now. The whole header opens the session's page. */
 export type CardBlock = {
   kind: 'card'
   id: string
@@ -9,22 +9,25 @@ export type CardBlock = {
   depth: number
   tree: TreeStroke[]
   name: string
-  /** The coordinator's machine, when it is not this one, and the parent it lost, or null. */
+  /** The session's machine, when it is not this one, and the parent it lost, or null. */
   origin: string | null
   sentence: string | null
   /** Why the card may miss something, as "reading", or null. */
   note: string | null
-  counts: { questions: number; tasks: number }
-  /** Nothing in the card waits, so its header is an outline with no fill. */
-  isClear: boolean
-  isOpen: boolean
-  /** The press that folds or opens the card, or null for a card with no rows. */
-  toggle: Button | null
+  isSelected: boolean
 }
 
-const CARD_ID = 'card '
+/** The line that ends a card's rows, as "2 more for you", which opens the session's page, where the rest are. */
+export type CardMoreBlock = {
+  kind: 'cardMore'
+  id: string
+  opens: SessionKey
+  /** The card's header, which the person comes back to. */
+  header: string
+  depth: number
+  tree: TreeStroke[]
+  text: string
+}
 
-export const cardIdOf = (key: SessionKey): string => `${CARD_ID}${key}`
-
-/** The coordinator whose card block `id` is, or null for another block. */
-export const cardKeyOf = (id: string): SessionKey | null => (id.startsWith(CARD_ID) ? id.slice(CARD_ID.length) : null)
+/** The bottom edge of a card's frame, under all it holds. */
+export type CardEndBlock = { kind: 'cardEnd'; id: string }

@@ -206,8 +206,9 @@ test('Resume all resumes every stopped session in the All scope and reports each
   expect(gone.some(b => b.id === 'scoped-group-api-error-stops')).toBe(false)
 })
 
-async function oneStopped(runsTasks: boolean) {
-  const files = new Map([['/app/inbox/sessions/s-a.json', envelope('s-a', stopped(now - 3000))]])
+async function twoStopped(runsTasks: boolean) {
+  const ids = ['s-a', 's-b']
+  const files = new Map(ids.map(id => ['/app/inbox/sessions/' + id + '.json', envelope(id, stopped(now - 3000))]))
   const calls = {
     appHome: () => '/app',
     home: () => '/home',
@@ -241,15 +242,13 @@ async function oneStopped(runsTasks: boolean) {
   const { list, draw } = listOn(controller, { kind: 'all' })
   controller.init(false, () => true, cx)
   controller.syncTerminals(
-    [
-      {
-        address: 't-s-a',
-        labels: { [SESSION_LABEL]: 's-a', [HOME_LABEL]: '/app' },
-        program: { name: 'Claude Code', shell: false },
-        state: 'live',
-        report: { app: 'claude-code' },
-      },
-    ],
+    ids.map(id => ({
+      address: 't-' + id,
+      labels: { [SESSION_LABEL]: id, [HOME_LABEL]: '/app' },
+      program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
+    })),
     false,
     cx,
     now,
@@ -265,16 +264,16 @@ async function oneStopped(runsTasks: boolean) {
 }
 
 test('Resume all counts a Resume its host took but never recorded as not confirmed, not failed', async () => {
-  const { controller, draw, clock } = await oneStopped(true)
+  const { controller, draw, clock } = await twoStopped(true)
   const givenUp = now + GIVE_UP_MS + 1000
   clock.now = givenUp
   await controller.provider.refresh(NO_WAIT, false, givenUp)
-  expect(headingOf(draw(givenUp).blocks).result).toEqual([{ text: '1 not confirmed', tone: 'muted' }])
+  expect(headingOf(draw(givenUp).blocks).result).toEqual([{ text: '2 not confirmed', tone: 'muted' }])
 })
 
 test('Resume all that Herdr stopped before it was sent reads "Not sent", and can be pressed again', async () => {
-  const { draw, clock, written, tasks, timers } = await oneStopped(false)
-  expect(headingOf(draw(now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resuming 1…', true]])
+  const { draw, clock, written, tasks, timers } = await twoStopped(false)
+  expect(headingOf(draw(now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resuming 2…', true]])
   clock.now = now + START_BY_MS
   for (const { ms, fire } of timers) if (ms === START_BY_MS) fire()
 
@@ -285,7 +284,7 @@ test('Resume all that Herdr stopped before it was sent reads "Not sent", and can
     tone: 'error',
   })
   const shownUntil = clock.now + SETTLED_MS
-  expect(headingOf(draw(shownUntil).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resume 1', false]])
+  expect(headingOf(draw(shownUntil).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resume 2', false]])
   await Promise.all(tasks.map(run => run()))
   expect(written).toEqual([])
 })

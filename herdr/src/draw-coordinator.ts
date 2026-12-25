@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { coordinatorPage, prSessionNames, scopedFindingId, type RunSession } from '../../core/view/coordinator-page'
 import { prMarkId } from '../../core/view/pr-rows'
 import type { ShownOrder } from '../../core/view/scoped-cards'
-import { scopedRowSource } from '../../core/view/scoped-groups'
+import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -10,7 +10,7 @@ import type { FoldKind } from '../../types'
 import type { Block } from './blocks'
 import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
-import { withBlockedAgents } from './draw-cards'
+import { blockedAgentBlock } from './draw-cards'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { addReplyTarget, drawScopedScreen, type ScopedDrawResult } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
@@ -59,14 +59,41 @@ const idsIn = (block: Block): string[] => [
   ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),
 ]
 
+/** The stopped turns and open dialogs in `blocks`, then `agents`, under one title that counts both. */
+function withBlockedAgents(blocks: Block[], agents: Block[]): Block[] {
+  if (agents.length === 0) return blocks
+  const title = `scoped-group-${NEEDS_YOU_NOW.id}`
+  if (blocks.some(b => b.id === title)) {
+    const counted = blocks.map(b =>
+      b.kind === 'heading' && b.id === title ? { ...b, count: (b.count ?? 0) + agents.length } : b,
+    )
+    return [...counted, ...agents]
+  }
+  const heading: Block = {
+    kind: 'heading',
+    id: title,
+    text: NEEDS_YOU_NOW.title,
+    count: agents.length,
+    mark: { text: '!', tone: 'needsYou', isRunning: false },
+    buttons: [],
+    isLabel: false,
+  }
+
+  return [...blocks, heading, ...agents]
+}
+
 /** The rows of the sessions coordinator `rootKey` runs, for `tab` of its page to draw among its own. */
 export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: ShownTab): ScopedDrawResult {
   const { view, selectedKey, clock, lookup, localResults, resumeAll } = o
-  const page = coordinatorPage(view, rootKey, o.shownOrder ?? [])
+  const page = coordinatorPage(view, rootKey, o.shownOrder ?? [], o.isOpening)
   const actions: ScopedDrawResult['actions'] = new Map()
   const replyTargets: ScopedDrawResult['replyTargets'] = new Map()
   const rowIdsByTab = [
-    [...page.stops, ...page.questions, ...page.tasks].map(scopedAskId),
+    [
+      ...page.stops.map(scopedAskId),
+      ...page.blockedAgents.map(a => a.id),
+      ...[...page.questions, ...page.tasks].map(scopedAskId),
+    ],
     [...page.issues, ...page.opportunities].map(scopedFindingId),
   ]
   const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey)
@@ -124,7 +151,10 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     ...degradedBanners({ ...view, degradedSources: sources }),
     ...notTakingPressesBanners(runNodes, lookup).map(onlyOfItsKind),
   ]
-  const top = withBlockedAgents(stops?.blocks ?? [], page.blockedAgents)
+  const top = withBlockedAgents(
+    stops?.blocks ?? [],
+    page.blockedAgents.map(a => blockedAgentBlock(a, rootKey, { depth: 0, tree: [] }, rows)),
+  )
   const groups: CoordinatorRows['groups'] = {
     ...(tab === 'needsYou' && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) }),
     ...(tab === 'findings' && {

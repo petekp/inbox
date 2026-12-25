@@ -1,11 +1,10 @@
-import { CARD_GAP_PT, CARD_PAD_PT, LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { CARD_FRAME_PAD_PT, CARD_GAP_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Block, RowBlock } from './blocks'
 import {
   BANNER_GAP,
   CHILD_GAP,
   CONTROL_GAP,
   HEAD_GAP,
-  HEAD_LINE,
   INSIDE_GAP,
   ITEM_GAP,
   LINK_PAD,
@@ -33,14 +32,17 @@ export function padOf(b: Block): number {
   if (isClosedFold(b)) return LIST_MARGIN
   if (isSettledPr(b) || isMilestone(b)) return 0
   if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
-  if (b.kind === 'card') return CARD_PAD_PT
 
-  return b.kind === 'row' || b.kind === 'fold' || b.kind === 'more' ? ROW_PAD_PT : 0
+  return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }
 
-/** From a block's top to its first line's, where its connectors meet its mark. A card's name has a taller line. */
-export const firstLineAt = (b: Block): number =>
-  padOf(b) + (b.kind === 'card' ? (Number.parseInt(HEAD_LINE) - LINE_PT) / 2 : 0)
+const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'more', 'card', 'cardMore'])
+
+/** Whether `b` is the first header of a card on All. */
+const isCardStart = (b: Block): boolean => b.card !== undefined && b.card.id === b.id
+
+/** From a block's top to its first line's, where its connectors meet its mark. */
+export const firstLineAt = (b: Block): number => padOf(b) + (isCardStart(b) && b.card?.isFramed ? CARD_FRAME_PAD_PT : 0)
 
 /** From a group's title, or the last line of its list, to the text of the next block: a row's padding past its box. */
 const LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT
@@ -76,8 +78,6 @@ function itemGap(prev: Block, b: Block): number {
 function gapBetween(prev: Block, b: Block): number {
   if ('gapAbove' in b && b.gapAbove !== undefined) return b.gapAbove
   if (isMilestone(prev)) return isMilestone(b) ? LIST_GAP : HEAD_GAP
-  if (prev.kind === 'card') return CARD_PAD_PT + (b.kind === 'card' ? CARD_GAP_PT + CARD_PAD_PT : LIST_MARGIN_TO_TEXT)
-  if (b.kind === 'card' && prev.kind === 'row') return ROW_PAD_PT + ITEM_GAP + CARD_PAD_PT
   if (isTitle(prev) || isClosedFold(b)) return LIST_MARGIN_TO_TEXT
   const isLabelled = prev.kind === 'heading' || (prev.kind === 'rule' && prev.text !== null)
   if (isLabelled) return HEAD_GAP
@@ -93,9 +93,11 @@ function gapBetween(prev: Block, b: Block): number {
 /** The space above `b`, after `prev`: `section`, the space a gap block opened, or else the space between the two. */
 function aboveOf(prev: Block | null, b: Block, section: number | null): number {
   if (prev === null) return 0
+  if (b.card !== undefined && prev.card?.id === b.card.id) return b.kind === 'card' ? LIST_GAP : 0
+  if (b.card !== undefined && prev.card !== undefined) return CARD_GAP_PT
   const gap = section ?? gapBetween(prev, b)
 
-  return Math.max(0, gap - padOf(prev) - padOf(b))
+  return Math.max(0, gap - padOf(prev) - (b.card?.isFramed ? 0 : padOf(b)))
 }
 
 /** A drawn block and the space above it. */

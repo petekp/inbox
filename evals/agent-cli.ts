@@ -72,9 +72,13 @@ export function lines(stdout: string): Record<string, any>[] {
 
 export const PROBE_TOOLS = agentTools(CLAUDE_CODE).map(t => `mcp__${PROBE}__${t.name}`)
 
-/** Throws unless the session has exactly the connected probe server, exact expected tools, and only built-in plugins. */
-export function assertOnlyProbe(init: Record<string, any>) {
-  const problem = checkClaudeInit(init, PROBE, PROBE_TOOLS)
+/**
+ * Throws unless the session has exactly the connected probe server, exact expected tools, and only built-in plugins,
+ * with the Skill tool and the plugin in folder `skillPlugin` when the run was given one.
+ */
+export function assertOnlyProbe(init: Record<string, any>, skillPlugin: string | null = null) {
+  const tools = skillPlugin === null ? PROBE_TOOLS : [...PROBE_TOOLS, 'Skill']
+  const problem = checkClaudeInit(init, PROBE, tools, skillPlugin)
   if (problem) throw new IsolationError(problem)
 }
 

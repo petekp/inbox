@@ -1,5 +1,5 @@
 import { shownTabs } from '../../core/view/tabs'
-import { isSelectableRow, type Block, type Button } from './blocks'
+import { isKeyStop, type Block, type Button } from './blocks'
 import type { DrawMemory } from './draw-memory'
 import { keyMove, rowStepOf, type KeyTab } from './keys'
 import type { LookContext } from './look-presses'
@@ -85,7 +85,7 @@ export class KeyMoves {
     this.pane.steps.moved()
     cx.timer.after(0, own => {
       const { pages, blocks, drawn } = this.pane
-      const ids = blocks.filter(isSelectableRow).map(b => b.id)
+      const ids = blocks.filter(isKeyStop).map(b => b.id)
       const by = this.rowsAhead > 0 ? 1 : -1
       const isOnRows = pages.typing === null && !pages.isHelpShown && ids.length > 0
       for (let left = Math.abs(this.rowsAhead); isOnRows && left > 0; left -= 1)

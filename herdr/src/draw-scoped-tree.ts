@@ -27,12 +27,6 @@ export const treeStrokes = ({ depth, branch, ancestorHasMore }: TreePlace, hasUn
   ...(hasUnder ? [{ depth, is: 'down' as const }] : []),
 ]
 
-/** The connectors beside the rows under a session's own line. */
-export const strokesBeside = ({ depth, branch, ancestorHasMore }: TreePlace): TreeStroke[] => [
-  ...pastStrokes(ancestorHasMore),
-  ...(branch === 'mid' ? [{ depth: depth - 1, is: 'past' as const }] : []),
-]
-
 /** What a Status tree draws its asks' rows with, as the Asks tab draws them. */
 type TreeAsks = {
   ui: ScopedRowUi
