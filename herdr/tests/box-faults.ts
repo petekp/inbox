@@ -247,8 +247,7 @@ const isUnderLabel = (text: Drawn, drawn: Drawn[]) =>
     return isPill && isNext && left !== null && text.inner.left === left + BUTTON_LABEL_X
   })
 
-const isSectionTitle = (n: Painted) =>
-  n.style.isSemibold === true && /^drawing (scoped-)?group/.test(idAbove(n) ?? '')
+const isSectionTitle = (n: Painted) => n.style.isSemibold === true && /^drawing (scoped-)?group/.test(idAbove(n) ?? '')
 const isIconColumn = (at: number, lines: Lines[]) => lines.some(l => l.starts.some(start => !differ(at, start)))
 
 function textFaults(d: Drawn, drawn: Drawn[], lines: Lines[]): string[][] {
