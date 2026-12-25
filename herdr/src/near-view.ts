@@ -138,7 +138,7 @@ export class NearView {
       const isSettled = isSizeSettled && !isPanelLeftOut
       const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true
       const isMeasured = isFromLastDraw && isSettled && !hasJustStopped
-      isSettling ||= isFromLastDraw && (!isSettled || hasJustStopped)
+      isSettling ||= isFromLastDraw && (!isSizeSettled || hasJustStopped)
       const isRestingForm = isMeasured && (!isMoving || slide !== null)
       const estimate = isRewrapped ? { form, wrapsAt: '' } : { form: '', wrapsAt }
       const known = isFromLastDraw ? { ...(isRestingForm ? { form, wrapsAt } : estimate), height } : old

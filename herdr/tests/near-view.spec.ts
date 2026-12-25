@@ -32,6 +32,7 @@ type Draw = {
   wrapsAt?: string
   tracks?: typeof NO_TRACKS
   now?: number
+  panelLeftOutOf?: string
 }
 
 function listOf() {
@@ -40,7 +41,16 @@ function listOf() {
   let drawnBefore: ReadonlySet<string> = new Set()
   let hasNewSizes = false
   const draw = (d: Draw = {}) => {
-    const { blocks = LINES, y = 0, aim = null, isFirst = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
+    const {
+      blocks = LINES,
+      y = 0,
+      aim = null,
+      isFirst = false,
+      wrapsAt = '300 1',
+      tracks,
+      now = AT_REST,
+      panelLeftOutOf,
+    } = d
     const items = blocks.map(block => {
       const draws = drawsOf.get(`${block.id} ${wrapsAt}`) ?? 0
       return {
@@ -48,7 +58,7 @@ function listOf() {
         above: 0,
         height: drawnBefore.has(block.id) ? TALL : undefined,
         isSettled: draws > DRAWS_TO_SETTLE,
-        isPanelLeftOut: false,
+        isPanelLeftOut: block.id === panelLeftOutOf,
       }
     })
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, aim, wrapsAt } as const
@@ -198,6 +208,25 @@ test('a row measured while it opened and closed is measured again once it rests'
   const back = { blocks, tracks, now: AT_REST + 60_000, y: 2_000 }
   expect(draw({ ...back, isFirst: true }).ids).toContain(closed.id)
   expect(draw(back).ids).not.toContain(closed.id)
+})
+
+test('a row that closes stays drawn out of view, and asks for no draws but those of its glide', () => {
+  const { near, draw, measureAll } = listOf()
+  measureAll()
+  const closed = tabBlocks(demoScreen(), uiOn('needsYou')).find(
+    b => b.kind === 'row' && b.isSelectable && !b.isSelected,
+  )
+  if (closed?.kind !== 'row') throw new Error('the demo shows no closed row')
+  const withRow = (isSelected: boolean) => LINES.map((b, i) => (i === 5 ? { ...closed, isSelected } : b))
+  const open = moveRows(withRow(true), NO_TRACKS, NOW, true)
+  for (let draws = 0; draws < 4; draws += 1) draw({ blocks: open.blocks, tracks: open.tracks })
+  const { blocks, tracks } = moveRows(withRow(false), open.tracks, AT_REST, false)
+  const far = { blocks, tracks, y: 2_000, panelLeftOutOf: closed.id }
+  for (const ms of [0, 16, 32, 48]) draw({ ...far, now: AT_REST + ms })
+  expect(draw({ ...far, now: AT_REST + 64 }).ids).toContain(closed.id)
+  expect(near.nextAt).toBeNull()
+  draw({ ...far, now: AT_REST + 60_000 })
+  expect(near.nextAt).not.toBeNull()
 })
 
 test('a scroll just after blocks close asks for a draw before it reaches the ones left out', () => {
