@@ -159,7 +159,7 @@ test('desktop ends a turn after a contentless PLANNER_RESPONSE CANCELED step eve
   await s.server.end()
 })
 
-test('a CANCELED step followed by more steps stays running, and a cut-off turn that continues flips back to running before sending a press', async () => {
+test('a CANCELED step followed by more steps stays running, and late hooks after a cancel or normal Stop leave the turn ended', async () => {
   const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
 
   await writeSteps(
@@ -204,9 +204,18 @@ test('a CANCELED step followed by more steps stays running, and a cut-off turn t
   expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
   await s.tool(
     'inbox_delivery',
-    { deliveryId: ended.pendingMessages[0]?.deliveryId ?? '', outcome: { state: 'rejected', reason: 'retry' } },
+    { deliveryId: ended.pendingMessages[0]?.deliveryId ?? '', outcome: { state: 'accepted', queuedId: null } },
     { [CONV_META]: CONV_A },
   )
+
+  await fire({
+    hookEventName: 'PostToolUse',
+    toolCall: { id: 'c2', name: 'run_command', args: { CommandLine: 'sleep 60' } },
+    result: '',
+    error: 'canceled',
+    stepIdx: 1,
+  })
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
 
   await fire({
     hookEventName: 'PreInvocation',
@@ -214,13 +223,35 @@ test('a CANCELED step followed by more steps stays running, and a cut-off turn t
     initialNumSteps: 2,
     lastUserInput: 'run tests',
   })
-  const resumed = await agyStore.readState(s.dir, CONV_A)
-  expect(resumed.presence.isTurnRunning).toBe(true)
-  expect(resumed.turn.cutOff).toBeUndefined()
-  expect(resumed.turnStartStep).toBe(2)
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
 
-  await s.tool('inbox_press', { press: { action: 'discuss', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
-  expect((await poll()).pendingMessages).toEqual([])
-  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+  await fire({
+    hookEventName: 'PreInvocation',
+    invocationNum: 0,
+    initialNumSteps: 3,
+    lastUserInput: 'next turn',
+  })
+  await fire({
+    hookEventName: 'Stop',
+    terminationReason: 'NO_TOOL_CALL',
+    error: '',
+    fullyIdle: true,
+  })
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+
+  await fire({
+    hookEventName: 'PostToolUse',
+    toolCall: { id: 'c3', name: 'run_command', args: { CommandLine: 'ls' } },
+    result: 'ok',
+    error: '',
+    stepIdx: 4,
+  })
+  await fire({
+    hookEventName: 'PreInvocation',
+    invocationNum: 1,
+    initialNumSteps: 5,
+    lastUserInput: 'next turn',
+  })
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
   await s.server.end()
 })
