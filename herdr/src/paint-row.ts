@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { AGE_END_BEARING_PT, LINE_LEADING_PT } from '../../core/view/layout'
+import { AGE_END_BEARING_PT, CONTROL_REACH_PT, LINE_LEADING_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -382,7 +382,7 @@ function panelEl(
       ? [
           div()
             .pt(gapOf(firstControl))
-            .child(fitEl(controlsKey, p, v_flex().children(controls))),
+            .child(fitEl(controlsKey, p, v_flex().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT)),
         ]
       : controls),
     ...under,
