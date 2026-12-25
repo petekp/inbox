@@ -45,7 +45,7 @@ function paneOn(clock: HostTasks) {
     throw new Error('interrupted')
   }
   const workOut = function* (_cx: unknown, isShort: boolean): PageWork {
-    const sight = pane.sight.pageBegins(NOW + clock.now, false)
+    const sight = pane.sight.pageBegins(NOW + clock.now, null)
     pane.pages.push({ at: clock.now, isShort, isCut: pane.cutsLeft.page > 0 })
     const drawn = { page: pane.pages.length, isAtRest: sight.isAtRest }
     pane.calls.push('page')

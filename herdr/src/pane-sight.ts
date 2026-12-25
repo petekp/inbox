@@ -3,6 +3,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import { visible } from '../../core/view/ui-controller-tabs'
 import type { ReadHooks } from './entry-reads'
 import type { LookContext } from './look-presses'
+import type { PaneContext } from './paint-context'
 import type { PanePages } from './pane-pages'
 import type { SessionPage } from './session-page'
 
@@ -24,10 +25,8 @@ const UNUSED_TURN_MS = 3_000
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
 const LONGEST_READ_MS = 3_000
 
-type AwaitedRead = SessionKey | 'every session'
-
-/** A read the pages wait for, and since when. */
-type Wait = { read: AwaitedRead; from: number }
+/** What a page shows: one session, a list of many, or neither, as Help. */
+type Shows = SessionKey | 'list' | null
 
 /** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
 const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
@@ -50,10 +49,13 @@ export class PaneSight {
   /** Whether a look since the last draw found another tab or a zoomed pane in front of the pane. */
   private isBehind = false
   private pageAt = -Infinity
-  /** The reads the pages wait for: of the page the pane came to, and of every session, for which only a list waits. */
-  private awaited: Wait[] = []
-  private isListShown = false
-  /** Counts the times the pane came back into sight or came to a page, and names the last one a page at rest showed. */
+  /** The sessions whose reads the pages wait for, and since when. A list waits for each, and a session's page for its own. */
+  private awaited: ReadonlyMap<SessionKey, number> = new Map()
+  private shows: Shows = null
+  /**
+   * Counts the times the pane came back into sight or came to a page, and the awaited reads that found something. Names
+   * the last one a page at rest showed.
+   */
   private returns = { made: 0, shown: 0 }
   private drawnAt = 0
   private isAway = false
@@ -128,32 +130,30 @@ export class PaneSight {
     return true
   }
 
-  /**
-   * Has the pages stay at rest until `read`, just started, ends, for `LONGEST_READ_MS` at most. It takes the place of
-   * an earlier wait of its kind, since the pane left that page or was hidden since.
-   */
-  readStarted(read: AwaitedRead, now: number): void {
-    const isOfAll = (other: AwaitedRead) => other === 'every session'
-    this.awaited = [...this.awaited.filter(wait => isOfAll(wait.read) !== isOfAll(read)), { read, from: now }]
+  /** Has the pages that show one of `keys` stay at rest until its read, just started, ends, for `LONGEST_READ_MS` at most. */
+  readsStarted(keys: SessionKey[], now: number): void {
+    this.awaited = new Map([...this.awaited, ...keys.map(key => [key, now] as const)])
     if (this.isOut) return
     this.state = 'back'
     this.returns.made += 1
   }
 
-  /** Ends the wait for `read`. One that began before the wait says nothing of what the person came to. */
-  readEnded(read: AwaitedRead, begunAt: number): void {
-    this.stopWaiting(wait => wait.read === read && begunAt >= wait.from)
+  /** Ends the wait for the read of `key`. A read that began before the wait says nothing of what the person came to. */
+  readEnded(key: SessionKey, begunAt: number): void {
+    const from = this.awaited.get(key)
+    if (from === undefined || begunAt < from) return
+    if (this.isPageDue) this.returns.made += 1
+    this.stopWaiting(other => other === key)
   }
 
-  private stopWaiting(isOver: (wait: Wait) => boolean): void {
-    const left = this.awaited.filter(wait => !isOver(wait))
-    if (left.length === this.awaited.length) return
-    this.awaited = left
+  private stopWaiting(isOver: (key: SessionKey, from: number) => boolean): void {
+    this.awaited = new Map([...this.awaited].filter(([key, from]) => !isOver(key, from)))
     this.settle()
   }
 
   private get isWaiting(): boolean {
-    return this.awaited.some(({ read }) => this.isListShown || read !== 'every session')
+    const { shows } = this
+    return shows === 'list' ? this.awaited.size > 0 : shows !== null && this.awaited.has(shows)
   }
 
   /** Lets pages move again once one at rest showed all that the reads found. */
@@ -162,15 +162,12 @@ export class PaneSight {
     if (this.state === 'back' && isShown && !this.isPageDue && !this.isWaiting) this.state = 'in'
   }
 
-  /**
-   * For a page whose work begins, which shows a list of sessions or one session: whether it is drawn at rest, and what
-   * to run once it is on screen.
-   */
-  pageBegins(now: number, isListShown: boolean): { isAtRest: boolean; shown: () => void } {
+  /** For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. */
+  pageBegins(now: number, shows: Shows): { isAtRest: boolean; shown: () => void } {
     const { made } = this.returns
     this.isPageDue = false
-    this.isListShown = isListShown
-    this.stopWaiting(wait => isPast(wait.from, LONGEST_READ_MS, now))
+    this.shows = shows
+    this.stopWaiting((_, from) => isPast(from, LONGEST_READ_MS, now))
     if (this.state === 'in' && this.isWaiting) this.state = 'back'
     return {
       isAtRest: this.state !== 'in',
@@ -202,7 +199,9 @@ type Look = {
   readonly shownNext: PanePages
   nextPages(): PanePages
   isInFront(): boolean
-  scopes: { refresh(cx: LookContext, ended: (begunAt: number) => void): void }
+  /** Takes what Herdr lists now, and turns to the page for it. */
+  track(cx: PaneContext): void
+  scopes: { refresh(cx: LookContext): void; provider: { live: { sessionKey: SessionKey }[] } }
 }
 
 /** Has the hidden pane's page hold nothing for the person to see. */
@@ -225,22 +224,30 @@ export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContex
  * The other sessions of a Group tab were read while the pane was in view, or are being read since it came back.
  */
 export function readAtRest({ sight }: Pick<Look, 'sight'>, page: SessionPage, cx: LookContext): void {
-  if (page.key !== null && page.read !== null) sight.readStarted(page.key, Date.now())
+  if (page.key !== null && page.read !== null) sight.readsStarted([page.key], Date.now())
   page.load(cx, true)
 }
 
+/** Reads every session Herdr lists by now, since any can have changed or started while the pane was out of sight. */
+function readAllAtRest(look: Look, cx: PaneContext): void {
+  const { sight, scopes } = look
+  const from = Date.now()
+  look.track(cx)
+  sight.readsStarted(
+    scopes.provider.live.map(session => session.sessionKey),
+    from,
+  )
+  if (look.shownNext.list === null) readAtRest(look, look.shownNext.page, cx)
+  scopes.refresh(cx)
+}
+
 /** Runs as the pane comes back into sight, before its next page is worked out. */
-export function cameBack(look: Look, cx: LookContext): void {
-  const { sight, shownNext, scopes } = look
-  const now = Date.now()
+export function cameBack(look: Look, cx: PaneContext): void {
+  const { sight, shownNext } = look
   const { page } = shownNext
   const { opensOnAsks } = page.ui
-  page.ui = { ...visible(sight.hiddenUi(page.ui), true, now), opensOnAsks }
-  sight.readStarted('every session', now)
-  cx.timer.after(0, own => {
-    if (look.shownNext.list === null) readAtRest(look, look.shownNext.page, own)
-    scopes.refresh(own, begunAt => sight.readEnded('every session', begunAt))
-  })
+  page.ui = { ...visible(sight.hiddenUi(page.ui), true, Date.now()), opensOnAsks }
+  cx.timer.after(0, own => readAllAtRest(look, own))
 }
 
 /** Tells the session pages of the pane, and its sight, of each read of their sessions. */

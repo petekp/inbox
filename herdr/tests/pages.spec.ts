@@ -351,6 +351,27 @@ test("a change to another session of the group is drawn at rest on the way back 
   expect(found(root, `drawing scoped:${keyOf(SAME_ID)}/d99`).style.opacity).toBeUndefined()
 })
 
+test('the rows of a session that started while the pane was hidden are drawn at rest', async () => {
+  const panel = await openedOn(HERE)
+  toAll(panel)
+  await panel.settle()
+  const zoomed = outOfSight['a zoomed terminal beside it']
+  await zoomed?.leave(panel)
+  later(1_000)
+  lookAtTab(panel)
+  later(20_000)
+  const started = { ...WORKER, address: 't6', id: 's-started' }
+  sessionFiles.set(pathOf(started), fileOf(started, now()))
+  setExtraTerminals([LEAD, SAME_ID, WORKER, started].map(a => terminalOf(a)))
+  await zoomed?.comeBack(panel)
+  panel.paint()
+  await panel.settle()
+  const root = panel.paint()
+  const drawings = allOf(root).filter(n => n.id?.startsWith(`drawing scoped:${keyOf(started)}/`))
+  expect(drawings.length).toBeGreaterThan(0)
+  expect(drawings.filter(n => n.style.opacity !== undefined)).toEqual([])
+})
+
 for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
   test(`a row closed while the person looked at ${where} is not drawn on the way back, and a new one is drawn at rest with its new-row mark`, async () => {
     const panel = await openedOn(HERE)

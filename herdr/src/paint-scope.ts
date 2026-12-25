@@ -139,7 +139,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const { ui } = page
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
-  const sight = host.sight.pageBegins(now, list !== null)
+  const sight = host.sight.pageBegins(now, list ? 'list' : isHelpShown ? null : page.key)
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)

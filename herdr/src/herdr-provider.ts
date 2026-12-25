@@ -104,6 +104,11 @@ export class HerdrProvider {
     this.homes = new SessionHomes(placeOn, hasPage)
   }
 
+  /** The sessions a refresh reads. */
+  get live(): CachedSession[] {
+    return [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+  }
+
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
   syncTerminals(
     rawTerminals: readonly HerdrTerminalRecord[],
@@ -259,7 +264,7 @@ export class HerdrProvider {
     }
     if (running !== null) this.pendingRefresh = null
     const work = async (): Promise<boolean> => {
-      const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+      const targets = this.live
       let hasChanged = false
       let index = 0
       const noted: ReadHooks = {
