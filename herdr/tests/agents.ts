@@ -8,6 +8,7 @@ import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
   allOf,
+  copyPlace,
   focusTerminal,
   openPanel,
   sessionFiles,
@@ -70,6 +71,22 @@ export async function goTo(panel: Panel, at: Agent) {
   await panel.settle()
   await panel.settle()
   panel.paint()
+}
+
+export async function changedWhileHidden(panel: Panel, change: () => void, beforeReads = () => {}) {
+  const lookAtTab = () => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+  copyPlace.isZoomed = true
+  lookAtTab()
+  later(1_000)
+  lookAtTab()
+  later(20_000)
+  change()
+  copyPlace.isZoomed = false
+  lookAtTab()
+  panel.paint()
+  beforeReads()
+  await panel.settle()
+  return panel.paint()
 }
 
 export async function reread(panel: Panel) {

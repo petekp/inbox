@@ -10,6 +10,7 @@ import {
   SAME_ID,
   WORKER,
   buttonOf,
+  changedWhileHidden,
   folderOf,
   found,
   keyOf,
@@ -31,6 +32,7 @@ import {
 } from './agents'
 import { AGENT, NOW } from './fixtures'
 import { allOf, sessionFiles } from './gpui-stand-in'
+import { ListWindow } from './list-window'
 
 beforeEach(startedAfresh)
 
@@ -90,19 +92,21 @@ test('a coordinator’s page opens on Status, with four tabs and a line for each
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
 })
 
+const RUN = [SAME_ID, WORKER]
+function runOrderOn(panel: Panel) {
+  const ids = idsOn(panel)
+  return RUN.toSorted((a, b) => ids.indexOf(`open run ${keyOf(a)}`) - ids.indexOf(`open run ${keyOf(b)}`))
+}
+
 test('the sessions on a coordinator’s Status keep their order while it shows, and sort again as the person opens it', async () => {
   const panel = await openedOn(LEAD)
-  const run = [SAME_ID, WORKER]
-  const runOrder = () => {
-    const ids = idsOn(panel)
-    return run.toSorted((a, b) => ids.indexOf(`open run ${keyOf(a)}`) - ids.indexOf(`open run ${keyOf(b)}`))
-  }
+  const runOrder = () => runOrderOn(panel)
   const openAgain = () => {
     toAll(panel)
     openByName(panel, LEAD)
     panel.paint()
   }
-  for (const a of run) save(a, emptySession())
+  for (const a of RUN) save(a, emptySession())
   await reread(panel)
   openAgain()
   const last = runOrder()[1]
@@ -113,6 +117,26 @@ test('the sessions on a coordinator’s Status keep their order while it shows, 
   expect(runOrder()[1]).toBe(last)
   openAgain()
   expect(runOrder()[0]).toBe(last)
+})
+
+test('the sessions on a coordinator’s Status sort by what the reads of a return find, unless the person scrolled before they ended', async () => {
+  const panel = await openedOn(LEAD)
+  for (const a of RUN) save(a, emptySession())
+  await reread(panel)
+  toAll(panel)
+  openByName(panel, LEAD)
+  const [first, last] = runOrderOn(panel)
+  if (!first || !last) throw new Error('a session is missing')
+
+  await changedWhileHidden(panel, () => save(last, demoSession(NOW, AGENT)))
+  expect(runOrderOn(panel)).toEqual([last, first])
+
+  await changedWhileHidden(panel, () => save(last, emptySession()))
+  expect(runOrderOn(panel)).toEqual([first, last])
+
+  const scroll = () => new ListWindow(panel, 300).wheelTo(40)
+  await changedWhileHidden(panel, () => save(last, demoSession(NOW, AGENT)), scroll)
+  expect(runOrderOn(panel)).toEqual([first, last])
 })
 
 test('a read that brings new asks leaves a coordinator’s page on the tab it shows, with nothing of its own there', async () => {

@@ -133,7 +133,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
   const at = { tab: ui.tab, hasOwnRow: hasOwnRow({ ui, view }) }
-  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort) : null
+  const runRows =
+    isInboxShown && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null
   const runBlocks = runRows?.under ?? null
   yield
   const look = {
@@ -147,7 +148,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
-  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort) : null
+  const scoped = shownList
+    ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isSortedAfresh)
+    : null
   yield
   const rows = scoped?.drawn ?? null
   next.pages = pages
@@ -387,6 +390,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {
+    host.sight.acted()
     if (list) return list.sentReplies.useList()
     if (runRows) under?.list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS

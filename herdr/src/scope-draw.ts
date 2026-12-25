@@ -58,9 +58,13 @@ export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): 
     : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now))
 }
 
-/** Whether rows built from `read` are those of `inputs`. A cursor on no row went by `lastRowIds`, so those must match too. */
+/**
+ * Whether rows built from `read` are those of `inputs`. Rows sorted afresh are the same when sorted afresh again. A
+ * cursor on no row went by `lastRowIds`, so those must match too.
+ */
 function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inputs: RowInputs): boolean {
-  if (ROW_INPUTS.isSame(next, inputs)) return true
+  const isSortedAgain = was.isOpening && inputs.isOpening
+  if (ROW_INPUTS.isSame({ ...next, isOpening: isSortedAgain }, inputs)) return true
   return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds)
 }
 

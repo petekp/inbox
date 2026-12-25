@@ -164,7 +164,10 @@ export default class Inbox extends View implements PagePane {
   init(_props: unknown, initCx: Context): void {
     const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
-    this.scroll = new ListScroll(() => this.drawn)
+    this.scroll = new ListScroll(
+      () => this.drawn,
+      () => this.sight.acted(),
+    )
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
     startPanelRequests(herdr, isChecking, cx)

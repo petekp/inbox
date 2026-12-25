@@ -60,6 +60,8 @@ export class PaneSight {
   private cameAt = 0
   private drawnAt = 0
   private isAway = false
+  /** Whether the person pressed, moved or scrolled in the pane since it was last hidden, and so knows its rows' order. */
+  private isInUse = false
 
   get isOut(): boolean {
     return this.state === 'out'
@@ -71,8 +73,14 @@ export class PaneSight {
     this.isPageDue = true
   }
 
+  /** The person acted on the rows as they are, so they keep their order until the pane was hidden again. */
+  acted(): void {
+    this.isInUse = true
+  }
+
   /** The person used the pane, so they see it, however late its draws are. */
   used(now: number): void {
+    this.acted()
     this.missedLooks = 0
     if (!this.isOut) this.drawnAt = now
   }
@@ -88,7 +96,10 @@ export class PaneSight {
     this.isBehind ||= !isInFront
     const isDrawDue = this.drawDueSince !== null
     this.missedLooks = isDrawDue ? this.missedLooks + 1 : 0
-    if (this.missedLooks >= (isInFront ? HIDDEN_LOOKS : 1)) this.state = 'out'
+    if (this.missedLooks >= (isInFront ? HIDDEN_LOOKS : 1) && !this.isOut) {
+      this.state = 'out'
+      this.isInUse = false
+    }
 
     return !isDrawDue && (isLeft || (this.isOut && isInFront))
   }
@@ -108,6 +119,7 @@ export class PaneSight {
     this.drawDueSince = null
     this.missedLooks = 0
     if (isBack) {
+      if (!this.isOut) this.isInUse = false
       this.isPageDue = true
       this.came(now)
     } else this.drawnAt = now
@@ -170,10 +182,15 @@ export class PaneSight {
   }
 
   /**
-   * For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. `isBehind` is
-   * whether it leaves out what the last read of its session found, which the page after it shows.
+   * For a page whose work begins: whether it is drawn at rest, whether it sorts its rows afresh, and what to run once it
+   * is on screen. `isBehind` is whether it leaves out what the last read of its session found, which the page after it
+   * shows.
    */
-  pageBegins(now: number, shows: Shows, isBehind = false): { isAtRest: boolean; shown: () => void } {
+  pageBegins(
+    now: number,
+    shows: Shows,
+    isBehind = false,
+  ): { isAtRest: boolean; isSortedAfresh: boolean; shown: () => void } {
     const { made } = this.returns
     this.isPageDue = false
     this.shows = shows
@@ -181,8 +198,10 @@ export class PaneSight {
     if (this.state === 'in' && this.isWaiting) this.state = 'back'
     const isNextAtRest = isBehind && this.state === 'back' && !isPast(this.cameAt, LONGEST_READ_MS, now)
     if (isNextAtRest) this.returns.made += 1
+    const isAtRest = this.state !== 'in'
     return {
-      isAtRest: this.state !== 'in',
+      isAtRest,
+      isSortedAfresh: isAtRest && !this.isInUse,
       shown: () => {
         this.returns.shown = Math.max(this.returns.shown, made)
         this.settle()

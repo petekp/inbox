@@ -7,17 +7,22 @@ import {
   WORKER,
   type Panel,
   buttonOf,
+  changedWhileHidden,
+  fileOf,
   found,
   keyOf,
+  now,
   openByName,
   openedOn,
+  pathOf,
   scopedRow,
   startedAfresh,
   toAll,
   writeAsks,
 } from './agents'
-import { allOf } from './gpui-stand-in'
+import { allOf, sessionFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { emptySession } from '../../core/view/session-files'
 
 beforeEach(startedAfresh)
 
@@ -71,6 +76,31 @@ test('All sorts as the pane is shown again after nobody could see it, unless a r
   expect(orderOf(panel)).toEqual(OLD)
   all.rest()
   expect(orderOf(panel)).toEqual(SORTED)
+})
+
+test('All sorts what the reads of a return find, at rest, unless the person moved before they ended', async () => {
+  const panel = await openedOn(LEAD)
+  const returnTo = (hasAsks: boolean, beforeReads?: () => void) =>
+    changedWhileHidden(
+      panel,
+      () => {
+        const file = JSON.parse(fileOf(SAME_ID, now()))
+        sessionFiles.set(pathOf(SAME_ID), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+      },
+      beforeReads,
+    )
+  await writeAsks(panel, SAME_ID, false)
+  toAll(panel)
+  expect(orderOf(panel)).toEqual(OLD)
+
+  const root = await returnTo(true)
+  expect(headersIn(root)).toEqual(SORTED)
+  const drawings = allOf(root).filter(n => n.id?.startsWith(`drawing scoped:${keyOf(SAME_ID)}/`))
+  expect(drawings.length).toBeGreaterThan(0)
+  expect(drawings.filter(n => n.style.opacity !== undefined)).toEqual([])
+
+  expect(headersIn(await returnTo(false))).toEqual(OLD)
+  expect(headersIn(await returnTo(true, () => panel.press('j')))).toEqual(OLD)
 })
 
 test('Help over All and a reply that closes there leave its order', async () => {

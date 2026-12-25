@@ -42,7 +42,7 @@ export type RowInputs = TabRows & {
   expandedFolds: ReadonlySet<string>
   /** The order of All the last finished draw showed. */
   shownOrder: ShownOrder
-  /** Whether the person comes to the list with this draw, which sorts All afresh. */
+  /** Whether this draw sorts the list afresh, as the person comes to it or sees it again. */
   isOpening: boolean
   pressErrors: ReadonlyMap<string, string>
   localResults: ReadonlyMap<string, LocalResult>

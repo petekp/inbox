@@ -212,6 +212,7 @@ export class PaneSteps {
       this.wakePane()
     }
     this.isInRow = true
+    this.work.sight.acted()
     run(rowContext(cx, ask, (task, isAgain) => this.hand(task, isAgain)))
     this.isInRow = false
   }

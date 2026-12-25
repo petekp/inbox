@@ -208,7 +208,10 @@ test('a list edge read Herdr refuses to start or to wait for leaves the next one
   for (const leave of [0, 1]) {
     const tasks = new HostTasks()
     const { cx } = contextOn(tasks)
-    const scroll = new ListScroll(() => ({ near: new NearView(), unseen: new UnseenSpace() }))
+    const scroll = new ListScroll(
+      () => ({ near: new NearView(), unseen: new UnseenSpace() }),
+      () => {},
+    )
     const free = fillPool(tasks, leave)
     scroll.watch(cx, 'all')
     free()
