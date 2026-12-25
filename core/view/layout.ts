@@ -211,6 +211,12 @@ export const CARD_PAD_X_PT = 3 * SPACE_UNIT
  */
 export const CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT
 
+/**
+ * The space the font leaves after the h, m or d that ends an age. An age on All takes it back, so its ink ends level with
+ * the arrows.
+ */
+export const AGE_END_BEARING_PT = 1.5
+
 /** The space between two cards. */
 export const CARD_GAP_PT = 2 * SPACE_UNIT
 

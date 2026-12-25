@@ -2,7 +2,7 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { CARD_BORDER_PT, CARD_RADIUS_PT } from '../../core/view/layout'
 import type { Block } from './blocks'
-import { CARD_EDGE, EDGE, FILL_INSET, FILL_RADIUS, flatten, mixInto } from './paint-theme'
+import { CARD_EDGE, FILL_INSET, FILL_RADIUS, flatten, mixInto } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** The share of the text color a card's fill mixes into the background, so its frame holds a surface of its own. */
@@ -13,27 +13,25 @@ const surfaceOf = (t: Theme) => mixInto(t.foreground, t.background, FILL_SHARE)
 /** Whether `b` is the first header of a card on All. */
 export const isCardStart = (b: Block): boolean => b.card !== undefined && b.card.id === b.id
 
-export const isInCard = (b: Block): boolean => b.card !== undefined
-
-/** How far from the panel's edges the text of `b` starts, and its ages and arrows end. */
-export const edgeOf = (b: Block): number => (isInCard(b) ? CARD_EDGE : EDGE)
+/** Whether the page is All, where every block stands on the two columns of the cards. */
+export const isOnCards = (p: Pick<Paint, 'edge'>): boolean => p.edge === CARD_EDGE
 
 /** Where the fill of a row or header sits, in from the panel's edges and from the top of its box, and its corner. */
 export type Fill = { left: number; right: number; top: number; radius: number }
 
 /**
  * The fill of `b`. In a card it reaches the frame's line on both sides, with square corners, which the frame's ends
- * (`frameEndEl`) round. A card with no frame has nothing to round them, so its fills have the frame's corner.
+ * (`frameEndEls`) round. On All, a block outside a frame has nothing to round them, so its fill has the frame's corner.
  */
-export function fillOf(b: Block): Fill {
-  if (!b.card) return { left: FILL_INSET, right: FILL_INSET, top: 0, radius: FILL_RADIUS }
+export function fillOf(b: Block, p: Pick<Paint, 'edge'>): Fill {
+  if (!isOnCards(p)) return { left: FILL_INSET, right: FILL_INSET, top: 0, radius: FILL_RADIUS }
   const inset = FILL_INSET + CARD_BORDER_PT
 
   return {
     left: inset,
     right: inset,
     top: isCardStart(b) ? CARD_BORDER_PT : 0,
-    radius: b.card.isFramed ? 0 : CARD_RADIUS_PT - CARD_BORDER_PT,
+    radius: b.card?.isFramed ? 0 : CARD_RADIUS_PT - CARD_BORDER_PT,
   }
 }
 

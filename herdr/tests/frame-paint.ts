@@ -59,6 +59,7 @@ export function paintOf(
     unseen,
     wasLeftOut: () => false,
     idScope: '',
+    edge: EDGE,
     step: nesting.step,
     statusInset: nesting.inset,
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),

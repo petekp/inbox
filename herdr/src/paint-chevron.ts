@@ -1,6 +1,7 @@
 import { PathBuilder, div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
+import { SPACE_UNIT } from '../../core/view/layout'
 import { LINE_HEIGHT, SMALL_GAP, faintOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 import type { TextLevel } from '../../core/view/status-page-parts'
@@ -102,3 +103,21 @@ export function foldChevronEl(
           ],
     )
 }
+
+/** The › is as wide as its line, so it ends where the ages under it do. */
+export const PAGE_ARROW_W = SPACE_UNIT
+const PAGE_ARROW_H = 3 * SPACE_UNIT
+const PAGE_ARROW_PATH = PathBuilder.stroke(1)
+  .move_to('12.5%', '25%')
+  .line_to('87.5%', '50%')
+  .line_to('12.5%', '75%')
+  .build()
+
+/** The › that says a press opens a page, on a line of text. */
+export const pageArrowEl = (color: Color): Element =>
+  h_flex()
+    .flex_none()
+    .w(PAGE_ARROW_W)
+    .h(LINE_HEIGHT)
+    .items_center()
+    .child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H))

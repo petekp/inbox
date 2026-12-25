@@ -1,12 +1,12 @@
-import { PathBuilder, div } from 'gpui-kit'
+import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { SPACE_UNIT } from '../../core/view/layout'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
 import type { CardBlock, CardMoreBlock } from './card-block'
 import type { Block } from './blocks'
-import { edgeOf, fillOf } from './paint-frame'
+import { PAGE_ARROW_W, pageArrowEl } from './paint-chevron'
+import { fillOf } from './paint-frame'
 import { firstLineAt, padOf } from './paint-gaps'
 import { nestedEl } from './paint-parts'
 import { partsOf } from './paint-status-line'
@@ -23,24 +23,6 @@ import {
 import type { Paint } from './paint-theme'
 
 const SESSION_NAME_TEXT = 14
-/** The › is as wide as its line, so it ends where the ages under it do. */
-const CHEVRON_W = SPACE_UNIT
-const CHEVRON_H = 3 * SPACE_UNIT
-const CHEVRON_PATH = PathBuilder.stroke(1)
-  .move_to('12.5%', '25%')
-  .line_to('87.5%', '50%')
-  .line_to('12.5%', '75%')
-  .build()
-
-/** The › that says a press opens a page, on a line of text. */
-const chevronEl = (color: Color): Element =>
-  h_flex()
-    .flex_none()
-    .w(CHEVRON_W)
-    .h(LINE_HEIGHT)
-    .items_center()
-    .child(window.paint_path(CHEVRON_PATH, color).w(CHEVRON_W).h(CHEVRON_H))
-
 type Pressable = { b: Block; label: string; opens: SessionKey; header: string; isSelected: boolean }
 
 /**
@@ -55,7 +37,7 @@ function pressLayers(
   isInert: boolean,
 ): { under: Element; over: Element } {
   const { t } = p
-  const fill = fillOf(b)
+  const fill = fillOf(b, p)
   const layer = () => div().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right)
   const under = layer()
     .id(scopedId(`press ${b.id}`, p))
@@ -84,7 +66,6 @@ function pressLayers(
 export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { partEl } = partsOf('card', b.id, null, p)
-  const edge = edgeOf(b)
   const press = {
     b,
     label: `${SESSION_CARD_COPY.open}: ${b.name}`,
@@ -92,8 +73,8 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
     header: b.id,
     isSelected: b.isSelected,
   }
-  const brightChevron = chevronEl(t.foreground).right(edge - fillOf(b).right)
-  const { under: fill, over } = pressLayers(press, brightChevron, p, isInert)
+  const brightArrow = pageArrowEl(t.foreground).right(p.edge - fillOf(b, p).right)
+  const { under: fill, over } = pressLayers(press, brightArrow, p, isInert)
   const isCoordinator = b.card?.isFramed === true
   const name = partEl(
     'name',
@@ -119,8 +100,8 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
     .line_height(`${LINE_HEIGHT}px`)
     .child(fill)
     .child(
-      nestedEl(v_flex(), `indent ${b.id}`, b.depth, p, 0, edge)
-        .pl(edge)
+      nestedEl(v_flex(), `indent ${b.id}`, b.depth, p)
+        .pl(p.edge)
         .pt(firstLineAt(b))
         .pb(padOf(b))
         .child(
@@ -137,11 +118,11 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
               ),
             )
             .child(div().flex_1().min_w(INSET))
-            .child(chevronEl(faintOf(t))),
+            .child(pageArrowEl(faintOf(t))),
         )
         .child(
           div()
-            .pr(CHEVRON_W + INSET)
+            .pr(PAGE_ARROW_W + INSET)
             .child(under),
         ),
     )
@@ -151,15 +132,14 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
 /** The line that ends a card's rows and opens the page the rest are on. */
 export function cardMoreEl(b: CardMoreBlock & Block, p: Paint, isInert: boolean): Element {
   const { t } = p
-  const edge = edgeOf(b)
-  const words = (color: Color) => h_flex().gap(SMALL_GAP).text_color(color).child(b.text).child(chevronEl(color))
+  const words = (color: Color) => h_flex().gap(SMALL_GAP).text_color(color).child(b.text).child(pageArrowEl(color))
   const press = { b, label: b.text, opens: b.opens, header: b.header, isSelected: false }
-  const brightWords = words(t.foreground).left(edge + b.depth * p.step - fillOf(b).left)
+  const brightWords = words(t.foreground).left(p.edge + b.depth * p.step - fillOf(b, p).left)
   const { under: fill, over } = pressLayers(press, brightWords, p, isInert)
 
   return div()
     .relative()
     .child(fill)
-    .child(nestedEl(h_flex(), `indent ${b.id}`, b.depth, p, 0, edge).pl(edge).py(padOf(b)).child(words(t.muted)))
+    .child(nestedEl(h_flex(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).child(words(t.muted)))
     .child(over)
 }

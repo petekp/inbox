@@ -6,10 +6,10 @@ import type { Column } from './stroke-columns'
 import type { Fade, StrokeFades } from './paint-stroke-fades'
 import { EDGE, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-import { edgeOf, isInCard } from './paint-frame'
+import { isOnCards } from './paint-frame'
 
 /** What a stroke takes from the draw: the theme's colors, the nesting step, and the fill it runs over, if any. */
-type StrokePaint = Pick<Paint, 't' | 'step' | 'statusInset'> & { under?: Theme[keyof Theme] }
+type StrokePaint = Pick<Paint, 't' | 'step' | 'statusInset' | 'edge'> & { under?: Theme[keyof Theme] }
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 
@@ -28,8 +28,8 @@ export const PATH_X = EDGE + 4
 /** How far block `b` draws in from its place: a met goal's milestones' inset when it `isAtText`. */
 export const insetOf = (b: Block, p: Pick<Paint, 'statusInset'>): number => (b.isAtText ? p.statusInset : 0)
 
-/** How far the strokes of `b` draw in from their place. A card's text starts further in than the panel's. */
-const strokeInsetOf = (b: Block, p: Pick<Paint, 'statusInset'>): number => insetOf(b, p) + edgeOf(b) - EDGE
+/** How far the strokes of `b` draw in from their place, which `PATH_X` gives for a list whose text starts at `EDGE`. */
+const strokeInsetOf = (b: Block, p: Pick<Paint, 'statusInset' | 'edge'>): number => insetOf(b, p) + p.edge - EDGE
 
 /**
  * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
@@ -144,7 +144,7 @@ export function contentStrokeEls(
   const armAt = Math.round(top + LINE_HEIGHT / 2)
   /** Where a line leaving the block's first line downward starts: clear of a milestone's mark, else under the line. */
   const downFrom = path?.is === 'milestone' ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT
-  const isOnFill = isInCard(b) && 'isSelected' in b && b.isSelected
+  const isOnFill = isOnCards(paint) && 'isSelected' in b && b.isSelected
   const p = isOnFill ? { ...paint, under: paint.t.selected } : paint
   const inset = strokeInsetOf(b, p)
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`

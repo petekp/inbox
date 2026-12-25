@@ -51,7 +51,7 @@ export function highlightOf(
       .when(isRowHoverable(b, m), h =>
         h.hover(s => s.bg(p.t.hover)).active(s => s.bg(pressedOverOf(p.t, p.t.selected))),
       )
-  const fill = fillOf(b)
+  const fill = fillOf(b, p)
   const layer = () =>
     div().id(id).absolute().top(fill.top).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius)
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id)

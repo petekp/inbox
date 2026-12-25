@@ -27,7 +27,7 @@ import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
 import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
-import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
+import { CARD_EDGE, EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
@@ -151,7 +151,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const view = page.viewCache.drawn(now, cx)
   const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
-  const fit = fitted?.fit ?? paneFit(host, zoom, false)
+  const fit = fitted?.fit ?? paneFit(host, zoom, false, list && pages.top.is === 'all' ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const scoped = shownList
     ? shownList.list.draw(pages.sessions, shownList.scope, now, isShort, sight.isSortedAfresh)

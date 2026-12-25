@@ -7,7 +7,6 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
-  EDGE,
   END_SPACE,
   FILL_INSET,
   SEP,
@@ -28,8 +27,9 @@ import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
 import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
+import { isOnCards } from './paint-frame'
 import { ruleLine } from './paint-notes'
-import { foldChevronEl } from './paint-chevron'
+import { foldChevronEl, pageArrowEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
 import { helpLineEl } from './paint-help-line'
 import { sessionLinkEl } from './paint-session-link'
@@ -100,12 +100,14 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
   if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
   const isNameCut = p.isNarrow && b.isNameCut === true
+  /** On All, the label of a quiet button ends on the ages' column, so the space beside it reaches past the line's end. */
+  const isEndQuiet = isOnCards(p) && b.buttons.at(-1)?.emphasis === 'quiet'
   const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
 
   return h_flex()
     .when(!isNameCut, e => e.flex_wrap())
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .gap(CONTROL_GAP)
     .items_center()
     .child(
@@ -116,7 +118,12 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
         .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
     .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
-    .child(partEl('buttons', buttons))
+    .child(
+      partEl(
+        'buttons',
+        buttons.when(isEndQuiet, e => e.mr(-2 * TEXT_PILL_PAD_X)),
+      ),
+    )
 }
 
 /** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut before its count. */
@@ -132,7 +139,7 @@ function sessionLabelEl(
     .id(`open ${b.id}`)
     .flex_1()
     .min_w(0)
-    .px(EDGE - FILL_INSET)
+    .px(p.edge - FILL_INSET)
     .py(LINK_PAD)
     .gap(CONTROL_GAP)
     .items_center()
@@ -145,7 +152,7 @@ function sessionLabelEl(
         .children(b.count === null ? [] : [div().flex_none().child(`${SEP}${b.count}`)]),
     )
     .child(ruleLine(t).min_w(0))
-    .child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' }))
+    .child(pageArrowEl(t.muted))
 
   return h_flex()
     .mx(FILL_INSET)
@@ -249,7 +256,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         ]
 
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
-    .pl(EDGE)
+    .pl(p.edge)
     .children(headEls)
     .when(s.buttons.length > 0, e =>
       e.child(

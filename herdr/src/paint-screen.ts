@@ -46,7 +46,7 @@ const topEls = ({ bar, tabs, otherTerminal, banners, note }: PageTop, p: Paint):
     p,
     v_flex()
       .children(otherTerminal ? [otherTerminal] : [])
-      .children(banners.map(b => bannerEl(b, p.t).mt(EDGE)))
+      .children(banners.map(b => bannerEl(b, p).mt(EDGE)))
       .when(note !== null, e => e.child(sessionNoteEl(note ?? '', p.t))),
   ),
 ]
