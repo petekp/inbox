@@ -319,13 +319,14 @@ function groupsOf(
   tab: 'needsYou' | 'findings',
   shownSince: number,
   outside: OutsideSession,
+  now: number,
 ): Group[] {
   if (tab === 'needsYou')
     return NEEDS_YOU_GROUPS.map(g => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
-      rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)),
+      rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince, now)),
       closed: view.needsYou.closed[g.list].map(d => closedLineView(d, outside)),
     }))
 
@@ -333,7 +334,7 @@ function groupsOf(
     kind,
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
-    rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
+    rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, shownSince, now)),
     closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f, outside)),
   }))
 }
@@ -348,11 +349,13 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
   const { view, shownSince } = screen
   if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
 
-  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed)
+  return tab === 'overview'
+    ? []
+    : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen), screen.now), view.collapsed)
 }
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen))
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now)
   const stop = tab === 'needsYou' ? stopBlocks(screen.stop, screen.now) : []
   const drawn = groups.filter(g => g.rows.length > 0 || g.closed.length > 0).length
   const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 })

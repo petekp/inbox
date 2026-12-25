@@ -43,7 +43,7 @@ function isSeenInPlace(seenAt: number, { input, now, pressOutSince }: TabPlacing
 export function isTabInPlace(id: string, state: SettledState, p: TabPlacing): boolean {
   const isWaiting = isSendOnItsWay(state.delivery) || isSeenInPlace(p.seen.get(id) ?? p.now, p)
 
-  return isDrawnInPlace({ state }, p.shownSince) && isWaiting
+  return isDrawnInPlace({ state }, p.shownSince, p.now) && isWaiting
 }
 
 /**

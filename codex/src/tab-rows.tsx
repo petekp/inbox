@@ -259,7 +259,7 @@ export function prPlan(v: View): { blocks: PrBlockPlan[]; rows: Row[] } {
   }
   for (const d of v.prs.drawn) {
     const id = prMarkId(d.pr.ref)
-    const isShown = d.state.is === 'settled' ? isTabInPlace(id, d.state, placing) : isDrawnInPlace(d, shownSince)
+    const isShown = d.state.is === 'settled' ? isTabInPlace(id, d.state, placing) : isDrawnInPlace(d, shownSince, now)
     if (!isShown && !isUndoing(id)) continue
     blocks.push({
       ...d,

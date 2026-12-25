@@ -26,6 +26,7 @@ const EXPLAINED: LastAction = {
 }
 
 const FIX: RowPress = { action: 'address', id: 'f1' }
+const ANSWER: RowPress = { action: 'answer', id: 'i1', option: 'Yes' }
 
 const REFUSED = 'Codex is not running'
 const PROMPT = { text: 'Go on', isPress: false, isOpen: false }
@@ -90,14 +91,28 @@ test('Cancel puts back what the row said before the held press', async () => {
   expect((await host.read()).lastActions).toEqual({ i1: EXPLAINED })
 })
 
-test('a row whose reply or Fix is held keeps its place and its Cancel on a tab shown after the press', async () => {
-  for (const p of [REPLY, FIX]) {
-    const { host } = await pressed(p)
-    const shownSince = T0 + 1000
-    const view = sessionView(await host.read(), T0 + 2000, SETTLED_MS, { ...NO_HOLDS, shownSince })
-    const drawn = allRows(view).filter(row => isDrawnInPlace(row, shownSince))
-    expect(drawn.find(row => row.id === p.id)?.actions.map(a => a.label)).toEqual(['Cancel'])
+test('a row whose answer, reply or Fix is held keeps its place and its Cancel on a tab shown after the press, until Cancel ends', async () => {
+  const shownSince = T0 + 1000
+  type Host = Awaited<ReturnType<typeof pressed>>['host']
+  const cancelsAt = async (host: Host, now: number, id: string, readAt = now) => {
+    const view = sessionView(await host.read(), readAt, SETTLED_MS, { ...NO_HOLDS, shownSince })
+    const row = allRows(view).find(r => r.id === id && isDrawnInPlace(r, shownSince, now))
+    return row?.actions.map(a => a.label) ?? 'folded'
   }
+  for (const p of [ANSWER, REPLY, FIX])
+    for (const isClosedByAgent of [false, true]) {
+      const { host } = await pressed(p)
+      const closing = { how: 'claude', outcome: 'handled' } as const
+      if (isClosedByAgent)
+        await host.update(s => ({
+          ...s,
+          ledger: closeFinding(closeItem(s.ledger, p.id, closing, T0 + 500), p.id, closing, T0 + 500),
+        }))
+      expect(await cancelsAt(host, T0 + SETTLED_MS - 1, p.id)).toEqual(['Cancel'])
+      const isClosed = p === ANSWER || isClosedByAgent
+      for (const readAt of isClosed ? [T0 + SETTLED_MS, T0 + 2000] : [])
+        expect(await cancelsAt(host, T0 + SETTLED_MS, p.id, readAt)).toBe('folded')
+    }
 })
 
 async function drawnAfterRefusal(p: RowPress, closing: Pick<Closed, 'how' | 'outcome'>, askedAs?: string) {
