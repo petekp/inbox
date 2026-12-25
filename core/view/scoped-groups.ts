@@ -9,6 +9,9 @@ export type ScopedGroup = {
   sessionKey?: SessionKey
 }
 
+/** The group of the rows that hold a session up until the person acts, as an open dialog does. */
+export const NEEDS_YOU_NOW = { id: 'urgent', title: 'Needs you now' } as const
+
 type ScopedAskGroup = ScopedGroup & { urgent: boolean; rows: ScopedAskRow[] }
 type ScopedFindingGroup = ScopedGroup & { rows: ScopedFindingRow[] }
 
@@ -72,7 +75,7 @@ function compareAskRecency(a: ScopedAskRow, b: ScopedAskRow): number {
 }
 
 /** Questions before tasks, then the more urgent, then the newer. */
-function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
+export function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
   if (kindDiff !== 0) return kindDiff
   if (a.tier !== b.tier) return a.tier - b.tier
@@ -98,7 +101,8 @@ function compareUrgentAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   return compareAskRecency(a, b)
 }
 
-function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): number {
+/** Issues before opportunities, then the newer. */
+export function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): number {
   const kindDiff = (a.finding.kind === 'issue' ? 0 : 1) - (b.finding.kind === 'issue' ? 0 : 1)
   if (kindDiff !== 0) return kindDiff
   if (a.finding.at !== b.finding.at) return b.finding.at - a.finding.at
@@ -162,7 +166,7 @@ export function groupScopedAsks(
   if (apiErrorStops.length > 0 || (isMultiSession && showsResumeResult))
     groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops })
   if (urgent.length > 0) {
-    groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: [...urgent].sort(compareUrgentAsks) })
+    groups.push({ ...NEEDS_YOU_NOW, urgent: true, rows: [...urgent].sort(compareUrgentAsks) })
   }
   const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
     if (a.direct !== b.direct) return a.direct ? -1 : 1

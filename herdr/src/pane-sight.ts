@@ -25,7 +25,7 @@ const UNUSED_TURN_MS = 4_000
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
 const LONGEST_READ_MS = 3_000
 
-/** What a page shows: one session, a list of many, or neither, as Help. */
+/** What a page shows: one session, rows of many, as All and a coordinator's page do, or neither, as Help. */
 type Shows = SessionKey | 'list' | null
 
 /** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
@@ -266,7 +266,7 @@ export function hearInSight(page: SessionPage, cx: LookContext): void {
 
 /**
  * Reads the session of `page`, and has it draw at rest what the read finds, since that changed before the person came.
- * The other sessions of a Group tab were read while the pane was in view, or are being read since it came back.
+ * The sessions it runs were read while the pane was in view, or are being read since it came back.
  */
 export function readAtRest({ sight }: Pick<Look, 'sight'>, page: SessionPage, cx: LookContext): void {
   if (page.key !== null && page.read !== null) sight.readsStarted([page.key], Date.now())

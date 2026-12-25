@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Color, Element } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { AGE_END_BEARING_PT, CARD_BORDER_PT, CARD_PAD_X_PT, ROW_PAD_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
@@ -15,7 +15,6 @@ import {
   LINE_HEIGHT,
   MARK_W,
   SOURCE_SHARE,
-  faintOf,
   pressedFillOf,
   pressedOverOf,
 } from './paint-theme'
@@ -56,7 +55,6 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const isTrunkFadingWithForm =
     swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
-  const faint = faintOf(t, r.isSelected ? t.selected : t.background)
   const trunkFadeEl = (el: Element) =>
     isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
@@ -75,14 +73,14 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p)))
-    .children(sourceAgeEls(r, shown, swap, p, faint, false, beside).map(a => unseenWhile(isMeasuring, a)))
+    .children(sourceAgeEls(r, shown, swap, p, false, beside).map(a => unseenWhile(isMeasuring, a)))
   const sourceLine = hasLineUnder
     ? h_flex()
         .id(`source line ${r.id}`)
         .relative()
         .min_w(0)
         .pl(r.isAtEdge ? 0 : MARK_W)
-        .children(sourceAgeEls(r, shown, swap, p, faint, true, under))
+        .children(sourceAgeEls(r, shown, swap, p, true, under))
         .when(hasTree, e => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`))))
     : null
   const { lines, over } = titleLineEls(
@@ -186,7 +184,7 @@ function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 
 }
 
 /**
- * A row's source and age, faint, beside its title or on the line under it, where the title keeps its whole line: in a
+ * A row's source and age, muted, beside its title or on the line under it, where the title keeps its whole line: in a
  * narrow pane when the row has a source, and wherever the title's widest word would not fit beside the age
  * (`ageFitOf`). The source of a row that `isSourceUnder` is always under it. `parts` says which of the two this line has. Beside the title, the source takes at most `SOURCE_SHARE` of the line. The source is cut in
  * its middle. They fade with the row's form when its age or source changes (`isAgeSwapped`).
@@ -196,7 +194,6 @@ function sourceAgeEls(
   shown: RowBlock,
   swap: SwapMotion | null,
   p: Paint,
-  faint: Color,
   isUnderTitle: boolean,
   parts: { source: boolean; age: boolean },
 ): Element[] {
@@ -213,7 +210,7 @@ function sourceAgeEls(
           .when(!isUnderTitle, e => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET))
           .truncate()
           .text_ellipsis_middle()
-          .text_color(shown.isSourceUnder ? p.t.muted : faint)
+          .text_color(p.t.muted)
           .when(opens !== undefined, e =>
             ownPressEl(e, p)
               .hover(s => s.text_color(p.t.foreground))
@@ -235,7 +232,7 @@ function sourceAgeEls(
             .flex_none()
             .when(!hasSource && !isUnderTitle, a => a.ml(INSET))
             .when(isOnCards(p), a => a.mr(-AGE_END_BEARING_PT))
-            .text_color(faint)
+            .text_color(p.t.muted)
             .child(!hasSource ? shown.age : `${DOT}${shown.age}`),
         ]
 

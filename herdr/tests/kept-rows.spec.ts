@@ -4,6 +4,7 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
+import type { ShownTab } from '../../core/view/tabs'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
@@ -121,18 +122,19 @@ async function world(isGroup: boolean) {
   await read()
 
   const scope = isGroup ? groupScope(LEAD) : ({ kind: 'all' } as const)
-  const list = isGroup ? controller.groupOf(LEAD) : controller.all
-  const at = { now: NOW, followedKey: null as string | null }
+  const list = isGroup ? controller.runBy(LEAD) : controller.all
+  const at = { now: NOW, followedKey: null as string | null, tab: 'needsYou' as ShownTab }
+  const tabRows = () => ({ tab: at.tab, hasOwnRow: false })
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {
-    const rows = list.draw(sessions(), scope, at.now, false)
+    const rows = list.draw(sessions(), scope, tabRows(), at.now, false)
     frozen(rows.view)
     frozen(rows.blocks)
     list.drew(rows)
     return rows
   }
-  const cut = () => list.draw(sessions(), scope, at.now, true)
-  const inputs = () => list.inputsFor(sessions(), scope)
+  const cut = () => list.draw(sessions(), scope, tabRows(), at.now, true)
+  const inputs = () => list.inputsFor(sessions(), scope, tabRows())
   const fresh = () => rowsFor(null, inputs(), at.now)
   const buttonOn = (rowId: string, label: string): Button => {
     list.selectRow(rowId, cx)
@@ -188,6 +190,7 @@ const CHANGES: [string, (w: World) => unknown][] = [
   ['a reply field opens', async w => w.press(w.buttonOn(ROW, 'Reply'))],
   ['words are typed', w => w.list.editDraft(ROW, 'Ship it', w.cx)],
   ['the reply field closes', w => w.list.closeField(false, w.cx)],
+  ['the page shows PRs', w => (w.at.tab = 'prs')],
   [
     'an open the look ran has ended',
     w => {
@@ -196,6 +199,7 @@ const CHANGES: [string, (w: World) => unknown][] = [
     },
   ],
   ['the result of the open has shown its time', w => (w.at.now += SETTLED_MS)],
+  ['the page shows Asks', w => (w.at.tab = 'needsYou')],
   [
     'a press is refused',
     async w => {
@@ -240,10 +244,11 @@ const CHANGES: [string, (w: World) => unknown][] = [
 ]
 
 for (const isGroup of [false, true])
-  test(`${isGroup ? 'Group' : 'All'} keeps its rows while nothing changes, and draws what a fresh build would after each change`, async () => {
+  test(`${isGroup ? 'A coordinator’s page' : 'All'} keeps its rows while nothing changes, and draws what a fresh build would after each change`, async () => {
     const w = await world(isGroup)
     w.draw()
-    for (const [name, change] of CHANGES) {
+    const changes = CHANGES.filter(([name]) => !name.startsWith(isGroup ? 'every fold' : 'the page shows'))
+    for (const [name, change] of changes) {
       const before = w.draw()
       expect([name, w.draw() === before]).toEqual([name, true])
       await change(w)
@@ -275,6 +280,8 @@ type Changes<T> = { [K in keyof T]-?: (value: T[K]) => T[K] }
 
 const INPUT_CHANGES: Changes<Compared> = {
   scope: () => groupScope(LEAD),
+  tab: () => 'prs',
+  hasOwnRow: hasOwnRow => !hasOwnRow,
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
   followedKey: () => WORKER,
   selectedKey: () => ROW,
@@ -296,14 +303,12 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
   terminals: terminals => terminals.map(t => ({ ...t, isBlocked: true })),
 }
 
-const SESSION_CHANGES: Changes<Omit<RowSession, 'queue'>> = {
+const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view'>> = {
   terminal: () => 't-moved',
   machine: () => 'm2',
   ended: ended => !ended,
-  held: held => ({ ...held }),
-  readable: () => null,
-  view: () => null,
   summary: summary => ({ ...summary }),
+  summarized: revision => revision + 1,
 }
 
 const QUEUE_CHANGES: Changes<RowSession['queue']> = {

@@ -28,6 +28,7 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
+  toTab,
 } from './agents'
 import {
   allOf,
@@ -81,12 +82,12 @@ test('a page keeps its tab, its reply and the keys while a session starts to sho
   for (const a of [LEAD, WORKER]) sessionFiles.set(pathOf(a), fileOf(a, now()))
   setExtraTerminals([terminalOf(LEAD), alone(SAME_ID)])
   await goTo(panel, LEAD)
-  expect([panel.panel.pages.sessions.unread, panel.panel.page.isGroupPicked]).toEqual([[keyOf(SAME_ID)], null])
+  expect(panel.panel.pages.sessions.unread).toEqual([keyOf(SAME_ID)])
   const field = openReply(panel, pageRow('d13'))
   setExtraTerminals([terminalOf(LEAD), alone(SAME_ID), terminalOf(WORKER)])
   await drawTwice(panel)
-  expect(panel.panel.pages.hasGroup).toBe(true)
-  expect([panel.panel.pages.list, keysHolder()]).toEqual([null, field])
+  expect(panel.panel.pages.under).not.toBeNull()
+  expect([panel.panel.page.ui.tab, keysHolder()]).toEqual(['needsYou', field])
   for (const key of LETTERS) panel.press(key)
   await panel.settle()
   expect(pressesSent()).toEqual([])
@@ -128,34 +129,21 @@ test('Help over All with an open reply closes onto All, though a session started
   expect(panel.panel.pages.top).toEqual({ is: 'all' })
 })
 
-test('a Group tab whose last session went under an open reply stays until the person leaves it', async () => {
-  const panel = await openedOn(LEAD)
-  openReply(panel, scopedRow(LEAD, 'd13'))
-  setExtraTerminals([terminalOf(LEAD)])
-  await drawTwice(panel)
-  panel.press('escape')
-  await drawTwice(panel)
-  expect([panel.panel.pages.hasGroup, panel.panel.pages.list === null]).toEqual([true, false])
-  panel.press('2')
-  await drawTwice(panel)
-  expect([panel.panel.pages.hasGroup, panel.panel.pages.list]).toEqual([false, null])
-})
-
-test('keys typed after the row of an open reply closed on a Group tab press nothing until escape', async () => {
+test('keys typed after the row of an open reply closed on its coordinator’s page press nothing until escape', async () => {
   const panel = await openedOn(LEAD)
   openReply(panel, scopedRow(WORKER, 'd13'))
   sessionFiles.set(pathOf(WORKER), fileWithNoAsks(WORKER))
   await reread(panel)
   await drawTwice(panel)
   expect([panel.panel.input, keysHolder(), isLossSaid(panel)]).toEqual([null, 'panel', true])
-  const selected = panel.panel.pages.list?.selectedKey
+  const selected = panel.panel.pages.under?.list.selectedKey
   for (const key of LETTERS) panel.press(key)
   await panel.settle()
-  expect([pressesSent(), panel.panel.pages.list?.selectedKey]).toEqual([[], selected])
+  expect([pressesSent(), panel.panel.pages.under?.list.selectedKey]).toEqual([[], selected])
   panel.press('escape')
   expect(isLossSaid(panel)).toBe(false)
   panel.press('j')
-  expect(panel.panel.pages.list?.selectedKey).not.toBe(selected)
+  expect(panel.panel.pages.under?.list.selectedKey).not.toBe(selected)
 })
 
 test('letters typed as a new session takes the followed terminal press nothing on its page until escape', async () => {
@@ -324,10 +312,10 @@ const COVERED: { by: string; at: Agent; cover: (panel: Panel) => void; go: (pane
     to: WORKER,
   },
   {
-    by: 'back from a session opened on the Group tab',
+    by: 'back from a session opened on Status',
     at: LEAD,
     cover: panel => {
-      panel.click(found(panel.paint(), 'tab group'))
+      toTab(panel, 'overview')
       openByName(panel, WORKER)
     },
     go: panel => panel.click(found(panel.paint(), 'back')),
@@ -359,21 +347,7 @@ for (const { by, at, cover, go, to } of COVERED) {
   })
 }
 
-test('a reply left on Asks for the Group tab does not take the keys once the last worker ends', async () => {
-  const panel = await openedOn(LEAD)
-  panel.click(found(panel.paint(), 'tab needsYou'))
-  openReply(panel, pageRow('d13'))
-  const { page } = panel.panel
-  panel.click(found(panel.paint(), 'tab group'))
-  await drawTwice(panel)
-  setExtraTerminals([terminalOf(LEAD)])
-  await reread(panel)
-  await drawTwice(panel)
-  expect([panel.panel.pages.list, panel.panel.input, page.ui.typing]).toEqual([null, null, null])
-  expect(page.ui.drafts.d13?.text).toBe('Ship')
-})
-
-test('Reply on an old draw of a Group tab opens no field once its supervisor shows again', async () => {
+test('Reply on an old draw of a coordinator’s page opens no field once its supervisor shows again', async () => {
   const panel = await openedOn(LEAD)
   const reply = buttonOf(panel, scopedRow(WORKER, 'd13'), 'Reply')
   await goTo(panel, WORKER)
@@ -383,7 +357,7 @@ test('Reply on an old draw of a Group tab opens no field once its supervisor sho
   expect(panel.panel.input).toBeNull()
 })
 
-test('the enter that sends a reply on a Group tab opens no session, and the next enter opens the selected one', async () => {
+test('the enter that sends a reply on a coordinator’s page opens no session, and the next enter opens the selected one', async () => {
   const panel = await openedOn(LEAD)
   const field = openReply(panel, scopedRow(WORKER, 'd13'))
   const keyDown = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown

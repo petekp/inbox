@@ -247,8 +247,8 @@ test('the Asks tab takes its new count in the draw that sets the rows moving, wi
   const needsYou = { ...screen.view.needsYou, questions, count: screen.view.needsYou.count - 1 }
   const fewer = { ...screen, view: { ...screen.view, needsYou } }
   const badge = (tabs: { id: string; badge: string | null }[]) => tabs.find(t => t.id === 'needsYou')?.badge
-  const before = tabCells(screen, 'needsYou')
-  const after = tabCells(fewer, 'needsYou')
+  const before = tabCells(screen.view, null, 'needsYou')
+  const after = tabCells(fewer.view, null, 'needsYou')
   const blocks = tabBlocks(fewer, uiOn('needsYou'))
   const starts = moveRows(
     blocks,
@@ -296,7 +296,7 @@ test('a tab that gains its first count shows none in the draw that sets the rows
   const blocks = tabBlocks(screen, uiOn('needsYou'))
   const fewer = blocks.filter(b => b.id !== 'd15')
   const starts = moveRows(fewer, moveRows(blocks, NO_TRACKS, NOW, true).tracks, NOW, false)
-  const after = tabCells(screen, 'needsYou')
+  const after = tabCells(screen.view, null, 'needsYou')
   const before = after.map(t => ({ ...t, badge: null }))
   expect(after.find(t => t.id === 'needsYou')?.badge).not.toBeNull()
   expect(heldTabs(after, before, starts.motion).find(t => t.id === 'needsYou')?.badge).toBeNull()

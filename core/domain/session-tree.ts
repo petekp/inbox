@@ -63,6 +63,8 @@ export type SummaryPr = {
   headSha: string | null
   /** The PR's own page, as its forge gave it. Absent from a summary written before the inbox sent it. */
   url?: string
+  /** Whether it waits on the person, by the rule the PRs tab counts by. Absent from an earlier build's summary. */
+  needsYou?: boolean
 }
 
 export type SummaryDelegate = {

@@ -13,6 +13,8 @@ import { HostTasks } from './host-tasks'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
 import { type NestedViewClass, StandInEntity } from './stand-in-entity'
+import { SIDES, type Side } from './stand-in-sides'
+import { askForPage } from './whole-work'
 
 export { StandInScroll } from './scroll-stand-in'
 
@@ -58,23 +60,6 @@ export type Painted = {
   easeIns: Set<string>
   onSize: ((size: { width: number; height: number }, cx: unknown) => void) | null
   scroll: StandInScroll | null
-}
-
-type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml' | 'mr'
-const SIDES: Record<string, Side[]> = {
-  pt: ['pt'],
-  pb: ['pb'],
-  py: ['pt', 'pb'],
-  pl: ['pl'],
-  pr: ['pr'],
-  px: ['pl', 'pr'],
-  p: ['pt', 'pb', 'pl', 'pr'],
-  mt: ['mt'],
-  mb: ['mb'],
-  my: ['mt', 'mb'],
-  ml: ['ml'],
-  mr: ['mr'],
-  mx: ['ml'],
 }
 
 let isRendering = false
@@ -159,6 +144,7 @@ const firstPanes = (): StandInPane[] => [
 export const copyPlace = {
   props: { pane: 'p-inbox' } as unknown,
   panes: firstPanes(),
+  agentLabels: {} as Record<string, string>,
   shellLabels: {} as Record<string, string>,
   shared: new Map<string, unknown>(),
   agentTitle: null as string | null,
@@ -395,7 +381,7 @@ export const appModules = {
       {
         address: 't1',
         title: copyPlace.agentTitle,
-        labels: { [SESSION_LABEL]: copyPlace.agentSession },
+        labels: { [SESSION_LABEL]: copyPlace.agentSession, ...copyPlace.agentLabels },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -454,6 +440,7 @@ export async function openPanel(built?: InboxClass) {
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
+    agentLabels: {},
     shellLabels: {},
     shared: new Map(),
     agentTitle: null,
@@ -481,7 +468,7 @@ export async function openPanel(built?: InboxClass) {
     return root
   }
   const paint = () => {
-    panel.steps?.sized(true)
+    if (panel.steps) askForPage(panel.steps)
     drawAsked()
     const root = drawAsked()
     motionIds = checkMotionIds(root, motionIds, Date.now())

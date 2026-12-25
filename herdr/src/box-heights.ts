@@ -3,6 +3,7 @@ import type { Block, RowBlock } from './blocks'
 import type { BlockSwapMotion } from './block-swap'
 import { addedRise, droppedDrop } from './body-lines'
 import { panelId, prHeadId, restId, titleId } from './heights'
+import type { Heights } from './heights'
 import { heldLineDrop, lineRise } from './held-line'
 import type { RowMotion } from './motion'
 import { padOf } from './paint-gaps'
@@ -109,3 +110,11 @@ export function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint)
 
   return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx }
 }
+
+/**
+ * Whether a page that moves its blocks by `motion` can take the sizes reported since: they are only of blocks at rest
+ * that no page worked out before it measured. A row whose panel just went counts that panel in its height until the next
+ * page is worked out.
+ */
+export const takesSizes = (motion: ReadonlyMap<string, RowMotion>, { isPageDue, newlySized }: Heights): boolean =>
+  !isPageDue && [...motion].every(([id, m]) => !m.isPanelLeftOut && !(m.box && newlySized.has(id)))

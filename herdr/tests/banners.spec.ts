@@ -7,17 +7,10 @@ import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { readSession } from '../../core/remote/herdr-read'
 import { DOT } from '../../core/view/rows'
-import { buildScopedView } from '../../core/view/scoped-view'
-import { sessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import { NO_HOLDS } from '../../core/view/timing'
 import type { LastAction, Session, Stop } from '../../types'
 import type { Block } from '../src/blocks'
-import { drawAllScreen } from '../src/draw-all'
 import { CommandCopies } from '../src/draw-press-reading'
-import { bannerBlocks } from '../src/draw-scoped-tree'
-import type { CachedSession } from '../src/cached-session'
-import { RowClock } from '../src/row-clock'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 
@@ -252,43 +245,4 @@ test('the look forgets its Copy command result when a read of the session says t
   expect(queue.copies.of('s1')?.state).toBe('done')
   await publish(demoSession(NOW, AGENT), { isNotTakingPresses: false })
   expect(queue.copies.of('s1')).toBeNull()
-})
-
-const MIN = 60_000
-
-function groupPageAt(now: number, change: Partial<Session>) {
-  const s = demoSession(NOW, AGENT)
-  const { overview } = s.ledger
-  if (!overview) throw new Error('the demo has no Status')
-  const quiet = { ...overview, changedAt: NOW - 12 * MIN, quietCalls: 5 }
-  const session = { ...s, ledger: { ...s.ledger, overview: quiet }, ...change }
-  const root = { view: sessionView(session, now, 0, NO_HOLDS), readable: null } as unknown as CachedSession
-  const view = buildScopedView({ summaries: [], scope: { kind: 'fleet', rootKey: 'root' }, degradedSources: [] })
-
-  return bannerBlocks(
-    drawAllScreen({ view, selectedKey: null, expandedFolds: new Set(), clock: new RowClock(now), lookup: () => root })
-      .banners,
-  )
-}
-
-test('the time in the stale Status banner on Group changes in place, and a new cause fades in', async () => {
-  const { framesOf } = await import('./frames')
-  const stale = groupPageAt(NOW, {})
-  const later = groupPageAt(NOW + MIN, {})
-  const failed = groupPageAt(NOW + MIN, { overviewFailure: { at: NOW } as Session['overviewFailure'] })
-  const shownAfter = (next: Block[]) =>
-    framesOf(
-      [
-        [0, stale],
-        [400, next],
-      ],
-      1800,
-    ).shown.filter(s => s.at >= 400)
-
-  const minute = shownAfter(later)
-  expect(minute.every(s => s.opacity === 1)).toBe(true)
-  expect(minute.at(0)?.text).toBe('Not updated in 13m')
-  const cause = shownAfter(failed)
-  expect(cause.some(s => s.opacity < 1)).toBe(true)
-  expect(cause.at(-1)?.text).not.toContain('Not updated in')
 })

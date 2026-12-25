@@ -16,7 +16,6 @@ import { chrome, tabBlocks, type LookUi } from '../src/draw'
 import { stopScreenOf } from '../src/draw-stop'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
-import { scopedViewOf, sessionsAt } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
 import { readView } from '../src/screen'
 import { REREAD_MS } from '../src/status-look'
@@ -313,7 +312,7 @@ test('the reread between draws only checks the file', () => {
       load: (_cx: unknown, isCheck?: boolean) => void loads.push(isCheck),
       viewCache: { prepare() {}, turnAges() {} },
     },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -341,11 +340,9 @@ const askingChild = (): Session => {
   return { ...base, ledger: { ...base.ledger, items: asked, findings: found } }
 }
 
-for (const { tab, areFindingsOpen } of [
-  { tab: 'a Group tab', areFindingsOpen: true },
-  { tab: 'a Group tab with its findings folded', areFindingsOpen: false },
-]) {
-  test(`the 10-second check draws ${tab} when an age on it reads differently, and at no other time`, async () => {
+test.each(['needsYou', 'findings'] as const)(
+  'the 10-second check draws the %s tab of a coordinator’s page when an age on it reads differently, and at no other time',
+  async tab => {
     const files = new Map([
       ['/app/inbox/sessions/s-root.json', demoEnvelopeText({ sessionId: 's-root', session: quietRoot() })],
       ['/app/inbox/sessions/s-child.json', demoEnvelopeText({ sessionId: 's-child', session: askingChild() })],
@@ -372,12 +369,7 @@ for (const { tab, areFindingsOpen } of [
     controller.syncTerminals(terminals, false, ownContext(cx), NOW)
     await controller.provider.refresh(NO_WAIT, false, NOW)
     const rootKey = 'herdr:local:s-root'
-    const { list, draw } = listOn(controller, groupScope(rootKey), rootKey)
-    if (areFindingsOpen) list.expandedFolds.add('all-finds')
-    const drawnAt = (now: number) => {
-      const { blocks, banners } = draw(now)
-      return JSON.stringify([blocks, banners])
-    }
+    const { draw } = listOn(controller, groupScope(rootKey), rootKey)
     const look = {
       page: {
         entry: { sessionId: 's-root', machine: null },
@@ -386,14 +378,16 @@ for (const { tab, areFindingsOpen } of [
       },
       isOnScreen: () => true,
       scopes: controller,
-      shownGroup: {
-        view: scopedViewOf(sessionsAt(controller.provider, rootKey, NOW), groupScope(rootKey)),
-        rootKey,
-        areFindingsOpen,
-      },
+      drawn: { runTimes: [] as readonly number[] },
       checkTab: () => {},
       checkLook: async () => {},
       scroll: null,
+    }
+    const drawnAt = (now: number) => {
+      const { under } = draw(now, tab)
+      if (!under) throw new Error('the coordinator’s page drew no rows of its sessions')
+      look.drawn.runTimes = under.times
+      return JSON.stringify({ ...under, times: null })
     }
     startBackground(
       look,
@@ -413,6 +407,6 @@ for (const { tab, areFindingsOpen } of [
     }
 
     expect(drew).toEqual(turned)
-    expect(turned.length).toBe(areFindingsOpen ? 21 : 11)
-  })
-}
+    expect(turned).toHaveLength(10)
+  },
+)

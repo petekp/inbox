@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { groupScopedAsks, groupScopedFindings, scopedSubLineage } from '../core/view/scoped-groups'
-import { buildScopedView, partitionStatusNodes, type ScopedAskRow } from '../core/view/scoped-view'
+import { buildScopedView, type ScopedAskRow } from '../core/view/scoped-view'
 
 function ask(overrides: Partial<SummaryAsk> = {}): SummaryAsk {
   return {
@@ -238,68 +238,6 @@ describe('scoped-view grouping & sub-lineage', () => {
     ).toEqual([
       ['Catalog', ['iss-new', 'iss-old', 'opp-old']],
       ['Preview', ['opp-new']],
-    ])
-  })
-
-  test('partitionStatusNodes unwraps the fleet root when it has children and keeps it in all scope or solo', () => {
-    const meta = makeSummary({ sessionId: 'meta', name: 'System Meta', role: 'coordinator', state: 'idle' })
-    const activeChild = makeSummary({
-      sessionId: 'child-a',
-      name: 'Local Setup',
-      role: 'coordinator',
-      state: 'running',
-      explicitParentKey: meta.sessionKey,
-    })
-    const grandChild = makeSummary({
-      sessionId: 'wrk-a',
-      name: 'watcher',
-      role: 'delegate',
-      state: 'running',
-      explicitParentKey: activeChild.sessionKey,
-    })
-    const quietChild = makeSummary({
-      sessionId: 'child-q',
-      name: 'Inbox',
-      role: 'coordinator',
-      state: 'idle',
-      explicitParentKey: meta.sessionKey,
-    })
-
-    const fleet = buildScopedView({
-      summaries: [meta, activeChild, grandChild, quietChild],
-      scope: { kind: 'fleet', rootKey: meta.sessionKey },
-    })
-    const reading = buildScopedView({
-      summaries: [meta, activeChild, grandChild, quietChild],
-      scope: fleet.scope,
-      unreadSessionKeys: [meta.sessionKey],
-    })
-    const pending = partitionStatusNodes(reading.status.nodes, reading.scope)
-    expect(pending.active[0]).toMatchObject({ sessionKey: meta.sessionKey, isUnread: true })
-    expect(reading.canSayNothingNeeded).toBe(false)
-
-    const partitioned = partitionStatusNodes(fleet.status.nodes, fleet.scope)
-    expect(partitioned.active.map(n => [n.sessionName, n.depth, n.children[0]?.depth])).toEqual([['Local Setup', 0, 1]])
-    expect(partitioned.quiet.map(n => [n.sessionName, n.depth])).toEqual([['Inbox', 0]])
-
-    const allView = buildScopedView({
-      summaries: [meta, activeChild, grandChild, quietChild],
-      scope: { kind: 'all' },
-    })
-    const allPart = partitionStatusNodes(allView.status.nodes, allView.scope)
-    expect(allPart.active.map(n => [n.sessionName, n.depth])).toEqual([['System Meta', 0]])
-    expect(allPart.quiet).toEqual([])
-
-    const soloFleet = buildScopedView({ summaries: [meta], scope: { kind: 'fleet', rootKey: meta.sessionKey } })
-    const soloPart = partitionStatusNodes(soloFleet.status.nodes, soloFleet.scope)
-    expect(soloPart.quiet.map(n => [n.sessionName, n.depth])).toEqual([['System Meta', 0]])
-
-    const delegateOnly = buildScopedView({
-      summaries: [meta, { ...grandChild, explicitParentKey: meta.sessionKey }],
-      scope: { kind: 'fleet', rootKey: meta.sessionKey },
-    })
-    expect(partitionStatusNodes(delegateOnly.status.nodes, delegateOnly.scope).active.map(n => n.sessionName)).toEqual([
-      'System Meta',
     ])
   })
 })

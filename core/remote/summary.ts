@@ -1,4 +1,4 @@
-import { readiness } from '../domain/prs'
+import { prNeedsYou, readiness } from '../domain/prs'
 import { MAX_OPTIONS } from '../domain/field-limits'
 import type {
   LocalPressOutcome,
@@ -122,7 +122,8 @@ function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryF
 }
 
 function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionView['prs']['drawn'][number]): SummaryPr {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent)
+  const isSent = threadSentIn(view.lastActions)
+  const status = readiness(d.pr, isSent, agent)
   const hasDanger = status.status === 'blocked'
   const tone: SummaryPr['tone'] = hasDanger ? 'error' : status.status === 'waiting' ? 'warning' : 'notice'
   return {
@@ -136,6 +137,7 @@ function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionVie
     actions: [],
     headSha: d.pr.headSha ?? null,
     ...(d.pr.url ? { url: d.pr.url } : {}),
+    needsYou: prNeedsYou(d.pr, isSent),
   }
 }
 

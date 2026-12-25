@@ -1,5 +1,6 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
@@ -12,15 +13,23 @@ type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly 
 
 /** What a list's rows read of a session. The provider changes a `CachedSession` in place, so a draw copies these. */
 export type RowSession = Readonly<
-  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary'>
+  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'>
 > & { readonly queue: RowQueue }
 
+/** Where a coordinator's page draws the rows of the sessions it runs. */
+export type TabRows = {
+  /** The tab it shows, which has only its own rows built. */
+  tab: ShownTab
+  /** Whether the coordinator has a row of its own there, which the cursor is on until the person moves it. */
+  hasOwnRow: boolean
+}
+
 /**
- * Everything the blocks of an All or Group list are built from, apart from the clock, which `RowClock` reads. What
+ * Everything the blocks of a `ScopedList` are built from, apart from the clock, which `RowClock` reads. What
  * painting them reads is read again in every draw, and is no part of a block: the width, theme, hover and focus, the
  * marks that run and the time left on a button.
  */
-export type RowInputs = {
+export type RowInputs = TabRows & {
   scope: Scope
   listed: Listed
   tree: SessionTree
@@ -49,6 +58,12 @@ type Rules<T> = { readonly [K in keyof T]-?: Rule<T[K]> }
 
 /** For a plain value, and for a record that is replaced whenever it changes and never changed in place. */
 const replaced = { isSame: (kept: unknown, now: unknown) => kept === now }
+
+/**
+ * For what the store keeps of a session. Another pane's read can change it at any time, and `summarized` changes once
+ * this pane has heard, outside a draw.
+ */
+const heard = { isSame: () => true }
 
 const byText = { isSame: (kept: unknown, now: unknown) => JSON.stringify(kept) === JSON.stringify(now) }
 
@@ -90,15 +105,18 @@ const SESSION: Rules<RowSession> = {
   terminal: replaced,
   machine: replaced,
   ended: replaced,
-  held: replaced,
-  readable: replaced,
-  view: replaced,
+  held: heard,
+  readable: heard,
+  view: heard,
   summary: replaced,
+  summarized: replaced,
   queue: fieldsOf<RowQueue>({ lines: replaced, outs: replaced }),
 }
 
 const INPUTS: Rules<RowInputs> = {
   scope: byText,
+  tab: replaced,
+  hasOwnRow: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
@@ -115,7 +133,7 @@ const INPUTS: Rules<RowInputs> = {
   drafts: mapOf<string>(replaced),
   /** A press of Resume all reads what its sends change in place, so its rows are built again until it has gone. */
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
-  /** Only a cursor on no row reads these, and `drawRows` keeps no such draw. */
+  /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
 }
 

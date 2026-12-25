@@ -25,7 +25,7 @@ beforeEach(startedAfresh)
 const MOST_STEPS = 2_350
 const SETTLED_LATER_MS = 5_000
 const MID_MOVE_MS = 30
-const TABS = ['tab needsYou', 'tab findings', 'tab prs', 'tab overview', 'tab group']
+const TABS = ['tab needsYou', 'tab findings', 'tab prs', 'tab overview']
 const PLAIN = 'Which checkout should **ship** first, and for `whom`? '
 const LONGEST = Object.fromEntries(
   Object.entries({

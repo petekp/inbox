@@ -467,43 +467,14 @@ export function isQuietStatusNode(node: ScopedStatusNode): boolean {
   return node.children.every(isQuietStatusNode)
 }
 
-function shiftStatusDepth(node: ScopedStatusNode, delta: number): ScopedStatusNode {
-  return {
-    ...node,
-    depth: Math.max(0, node.depth + delta),
-    children: node.children.map(child => shiftStatusDepth(child, delta)),
-  }
-}
-
-function unwrapFleetRoot(nodes: readonly ScopedStatusNode[], scope?: Scope): readonly ScopedStatusNode[] {
-  if (scope?.kind !== 'fleet' || nodes.length !== 1) return nodes
-  const root = nodes[0]
-  if (!root) return nodes
-  if (
-    root.sessionKey !== scope.rootKey ||
-    root.isUnread ||
-    root.children.length === 0 ||
-    root.state === 'unreachable' ||
-    root.state === 'stopped' ||
-    root.delegates.length > 0 ||
-    !root.children.some(child => child.role !== 'delegate')
-  ) {
-    return nodes
-  }
-  return root.children.map(child => shiftStatusDepth(child, -1))
-}
-
-/** Splits root status nodes into active nodes and quiet (foldable) nodes, unwrapping the root in `fleet` scope. */
-export function partitionStatusNodes(
-  nodes: readonly ScopedStatusNode[],
-  scope?: Scope,
-): {
+/** Splits root status nodes into active nodes and quiet (foldable) nodes. */
+export function partitionStatusNodes(nodes: readonly ScopedStatusNode[]): {
   active: ScopedStatusNode[]
   quiet: ScopedStatusNode[]
 } {
   const active: ScopedStatusNode[] = []
   const quiet: ScopedStatusNode[] = []
-  for (const node of unwrapFleetRoot(nodes, scope)) {
+  for (const node of nodes) {
     if (isQuietStatusNode(node)) quiet.push(node)
     else active.push(node)
   }

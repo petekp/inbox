@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import { OwnTab } from '../src/own-tab'
 import { copyPlace, focusTerminal, hostTasks, openPanel, setExtraTerminals } from './gpui-stand-in'
+import { askForPage } from './whole-work'
 
 test('a copy that starts in a hidden tab shows no session until Herdr draws it, then its own tab’s', async () => {
   const { panel, cx } = await openPanel()
@@ -27,7 +28,7 @@ test('a copy that starts in a hidden tab shows no session until Herdr draws it, 
   expect(reloaded.atTerminal).toMatchObject({ is: 'session', terminal: 't1' })
 
   focusTerminal('t2', 'tab2')
-  reloaded.steps.sized(true)
+  askForPage(reloaded.steps)
   hostTasks().runNext()
   expect(reloaded.atTerminal).toMatchObject({ is: 'session', terminal: 't1' })
 })

@@ -7,10 +7,10 @@ import {
   WORKER,
   type Panel,
   buttonOf,
+  changedWhileHidden,
   fileOf,
   found,
   keyOf,
-  later,
   now,
   openByName,
   openedOn,
@@ -20,7 +20,7 @@ import {
   toAll,
   writeAsks,
 } from './agents'
-import { allOf, copyPlace, sessionFiles } from './gpui-stand-in'
+import { allOf, sessionFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { emptySession } from '../../core/view/session-files'
 
@@ -64,22 +64,15 @@ test('All sorts as the person comes back from a session, with the row they opene
   expect(handle.scrolledTo).toHaveLength(2)
 })
 
-async function returnTo(panel: Panel, hasAsks: boolean, beforeReads: () => void = () => {}) {
-  const lookAtTab = () => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
-  copyPlace.isZoomed = true
-  lookAtTab()
-  later(1_000)
-  lookAtTab()
-  later(20_000)
-  const file = JSON.parse(fileOf(SAME_ID, now()))
-  sessionFiles.set(pathOf(SAME_ID), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
-  copyPlace.isZoomed = false
-  lookAtTab()
-  beforeReads()
-  panel.paint()
-  await panel.settle()
-  return panel.paint()
-}
+const returnTo = (panel: Panel, hasAsks: boolean, beforeReads?: () => void) =>
+  changedWhileHidden(
+    panel,
+    () => {
+      const file = JSON.parse(fileOf(SAME_ID, now()))
+      sessionFiles.set(pathOf(SAME_ID), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+    },
+    beforeReads,
+  )
 
 test('All sorts what the reads of a return find, at rest', async () => {
   const panel = await openedOn(LEAD)

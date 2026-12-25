@@ -90,7 +90,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
   ]
 }
 
-/** The banner Group and All draw while sessions they show are not reading presses, naming each one. */
+/** The banner All and a coordinator's page draw while sessions they show are not reading presses, naming each one. */
 export function notTakingPressesBanners(
   nodes: readonly ScopedStatusNode[],
   lookup: (key: SessionKey) => RowSession | undefined,
@@ -101,7 +101,7 @@ export function notTakingPressesBanners(
   })
 }
 
-/** Whether the session's last read says its host is not reading presses, which Group and All name in their banner. */
+/** Whether the session's last read says its host is not reading presses, which All and a coordinator's page name in their banner. */
 export function isHeldNotTakingPresses(entry: Pick<RowSession, 'held'>): boolean {
   const read = entry.held.read
   return read?.is === 'read' && read.isNotTakingPresses

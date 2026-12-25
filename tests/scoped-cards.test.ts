@@ -1,7 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { sessionKeyOf, type SessionSummary, type SummaryAsk, type SummaryDelegate } from '../core/domain/session-tree'
-import type { DegradedSource } from '../core/view/degraded'
+import type { SessionSummary, SummaryAsk } from '../core/domain/session-tree'
 import {
   sessionSentence,
   sessionsPage,
@@ -12,78 +11,7 @@ import {
   type ShownOrder,
 } from '../core/view/scoped-cards'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
-
-const keyOf = (id: string) => sessionKeyOf('local', 'host-a', id)
-
-const ask = (id: string, at: number, kind: SummaryAsk['kind'] = 'question'): SummaryAsk => ({
-  id,
-  kind,
-  title: id,
-  context: null,
-  options: [],
-  rec: null,
-  recReason: null,
-  isDesignChoice: false,
-  desktopOnly: false,
-  at,
-  holdsUp: [],
-  actions: [],
-})
-
-function session(id: string, parent: string | null, changes: Partial<SessionSummary> = {}): SessionSummary {
-  const asks = changes.asks ?? []
-
-  return {
-    format: 1,
-    sessionKey: keyOf(id),
-    sessionId: id,
-    provider: 'local',
-    client: 'claude-code',
-    host: 'host-a',
-    name: id,
-    project: null,
-    agent: 'Claude',
-    role: parent === null ? 'standalone' : 'delegate',
-    explicitParentKey: parent === null ? null : keyOf(parent),
-    nativeParentKey: null,
-    state: asks.length > 0 ? 'waiting' : 'running',
-    writtenAt: 1_000,
-    pid: 1,
-    goal: null,
-    head: null,
-    isTurnRunning: false,
-    isStopped: false,
-    stopReason: null,
-    counts: { needsYou: asks.length, findings: 0, prs: 0 },
-    asks,
-    findings: [],
-    prs: [],
-    delegates: [],
-    unreachableSince: null,
-    unreachableWhy: null,
-    capabilities: { canFocus: false, remoteActions: [] },
-    ...changes,
-  }
-}
-
-const helper = (name: string, status: SummaryDelegate['status']) => ({ name, status, summary: null, ref: name })
-
-const terminal = (ref: string, id: string | null, isBlocked: boolean): LiveTerminal => ({
-  address: `${ref} ${id}`,
-  host: 'host-a',
-  ref,
-  sessionKey: id === null ? null : keyOf(id),
-  isBlocked,
-})
-
-const damaged = (id: string): DegradedSource => ({
-  provider: 'local',
-  host: 'host-a',
-  cause: 'damaged',
-  why: '',
-  since: 1,
-  affectedSessionKeys: [keyOf(id)],
-})
+import { ask, damaged, helper, keyOf, session, terminal } from './scoped-sessions'
 
 type Reading = {
   unread?: string[]
@@ -296,7 +224,7 @@ describe('scoped-cards', () => {
     )
 
     expect(agents).toEqual([
-      ['Docks', 'Paint waits in its terminal', 'Docks · host-a', keyOf('Paint shed')],
+      ['Docks', 'Paint shed waits in its terminal', 'Docks · host-a', keyOf('Paint shed')],
       ['Oars', 'Oars waits in its terminal', 'Harbor · host-a', keyOf('Oars')],
       ['Lighthouse', 'Lighthouse waits in its terminal', undefined, keyOf('Lighthouse')],
       ['Sails', 'Thread waits in its terminal', 'Sails · host-a', keyOf('Sails')],
@@ -339,7 +267,7 @@ describe('scoped-cards', () => {
       { terminals: [terminal('Rope', 'Rope shed', true)] },
     )
 
-    expect([rowsIn(page, 'Docks'), rowsIn(page, 'Harbor')]).toEqual([[], ['Rope waits in its terminal']])
+    expect([rowsIn(page, 'Docks'), rowsIn(page, 'Harbor')]).toEqual([[], ['Rope shed waits in its terminal']])
   })
 
   test('notes an unreachable session, or one that cannot be read, on its own card only', () => {

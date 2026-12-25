@@ -180,8 +180,11 @@ function emptyBoxEl(s: Space, height: number, p: Paint, columns: Element[], stro
 /** How many heights one part of a page's step reads. All of a long list's take a quarter of the step. */
 const HEIGHTS_PER_PART = 40
 
-/** A list's rows, and what gives them again for where the list is scrolled by then, with nothing else worked out anew. */
-type SpacedRows = { rows: PageRow[]; pick: (unseen: UnseenSpace) => PageWork<PageRow[]> }
+/**
+ * A list's rows, and what gives them again for where the list is scrolled by then and the sizes its blocks reported,
+ * with nothing else worked out anew.
+ */
+type SpacedRows = { rows: PageRow[]; pickAgain: (unseen: UnseenSpace) => PageWork<PageRow[]> }
 
 /**
  * Each block in a box that never shrinks, with its space above it. Every distance that can change is the height of a
@@ -219,12 +222,12 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     heights.push(fitHeight(b, p.motion.get(b.id), p))
   }
   yield
-  const aims = drawn.map((b, i) => {
+  const aimAt = (b: Block, height: number | undefined) => {
     const m = p.motion.get(b.id)
-    const height = heights[i]
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
     return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p))
-  })
+  }
+  const aims = drawn.map((b, i) => aimAt(b, heights[i]))
   yield
   p.reflow.settle(
     drawn.map((b, i) => {
@@ -263,7 +266,14 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   )
   yield
   const feeds = feedsOf(drawn, moves)
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
+  const itemsBy = (isSettled: (id: string) => boolean) =>
+    spaces.map((s, i) => ({
+      ...s,
+      height: heights[i],
+      isSettled: isSettled(s.block.id),
+      isPanelLeftOut: p.motion.get(s.block.id)?.isPanelLeftOut ?? false,
+    }))
+  let items = itemsBy(id => p.heights.isSettled(id))
   const isSelectionTaken = drawn.some(b => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   /** What draws a part. The function this gives runs in the row's own draw, and the rest here, in the page's step. */
@@ -360,7 +370,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
   let last: ReadonlyMap<number, PageRow> = new Map()
-  const pick = function* (unseen: UnseenSpace): PageWork<PageRow[]> {
+  const pick = function* (unseen: UnseenSpace, isStale: (id: string) => boolean): PageWork<PageRow[]> {
     const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
     unseen.drew(items, parts)
     p.heights.leaveOut(parts.flatMap(leftOutBy))
@@ -368,12 +378,9 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const rows: PageRow[] = []
     for (const part of parts) {
       yield
-      const row = (part.is === 'block' && last.get(part.index)) || {
-        key: keyOf(part),
-        draw: drawOf(part),
-        blockId: blockOf(part)?.id,
-        endsAt: timeEndsAt(blockOf(part)),
-      }
+      const block = blockOf(part)
+      const kept = part.is === 'block' && block !== undefined && !isStale(block.id) ? last.get(part.index) : undefined
+      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) }
       if (part.is === 'block') blockRows.set(part.index, row)
       const item = part.is === 'block' ? items[part.index] : undefined
       if (item && item.block.id === p.selected) rows.push(rowMark(item, p.listRoom))
@@ -384,5 +391,19 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return rows
   }
 
-  return { rows: yield* pick(p.unseen), pick }
+  const pickAgain = function* (unseen: UnseenSpace): PageWork<PageRow[]> {
+    const { newlySized } = p.heights
+    drawn.forEach((b, i) => {
+      if (!newlySized.has(b.id)) return
+      heights[i] = fitHeight(b, p.motion.get(b.id), p)
+      aimAt(b, heights[i])
+    })
+    items = itemsBy(id => !newlySized.has(id))
+    const rows = yield* pick(unseen, id => newlySized.has(id))
+    p.heights.settle()
+
+    return rows
+  }
+
+  return { rows: yield* pick(p.unseen, () => false), pickAgain }
 }

@@ -14,7 +14,7 @@ import { placesOn } from '../src/place'
 import { GIVE_UP_MS, START_BY_MS } from '../src/out'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
-import { groupScope, listOn } from './list-on'
+import { listOn } from './list-on'
 import { ownContext } from './own-context'
 
 const now = 1_700_000_000_000
@@ -129,10 +129,6 @@ test('Resume all resumes every stopped session in the All scope and reports each
   list.handleButton(resumeAll, list.drawn, cx)
   expect(headingOf(draw(now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([['Resuming 2…', true]])
   await Promise.all(tasks)
-
-  const otherGroup = headingOf(listOn(controller, groupScope('herdr:local:s-old')).draw(now).blocks)
-  expect(otherGroup.result).toBeUndefined()
-  expect(otherGroup.buttons).toEqual([])
 
   const presses = writes.flatMap(w => {
     const parsed = pressFile(w.text)

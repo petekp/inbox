@@ -1,22 +1,13 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { SESSION_CARD_COPY, type BlockedAgent, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
+import { SESSION_CARD_COPY, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
+import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import { scopedRowSource } from '../../core/view/scoped-groups'
 import type { Block, RowBlock, TreeStroke } from './blocks'
 import { button, GO_TO_TERMINAL } from './blocks'
 import type { CardBlock } from './card-block'
-import { addReplyTarget, type ScopedActionTarget, type ScopedReplyTarget } from './draw-scoped'
-import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
-import type { RowClock } from './row-clock'
-import type { RowSession } from './row-inputs'
-
-/** What the page's rows draw with, and the maps that what they do is added to. */
-type PageRows = {
-  ui: ScopedRowUi
-  actions: Map<string, ScopedActionTarget>
-  replyTargets: Map<string, ScopedReplyTarget>
-  lookup: (key: SessionKey) => RowSession | undefined
-  clock: RowClock
-}
+import { addReplyTarget } from './draw-scoped'
+import { askRowBlock } from './draw-scoped-ask'
+import type { PageRows } from './draw-scoped-rows'
 
 /** Where a block hangs: its depth, its connectors, and the columns that run on past it to the blocks below. */
 type Place = { depth: number; tree: TreeStroke[]; past: TreeStroke[] }
@@ -32,23 +23,32 @@ export const cardStopIds = (cards: readonly SessionCard[]): string[] =>
 export const firstCardRowId = (cards: readonly SessionCard[]): string | null =>
   cards.flatMap(c => [c.rows[0]?.id ?? firstCardRowId(c.cards)]).find(id => id !== null) ?? null
 
-/** An agent that waits in its own terminal. Its row opens to why it waits and the way there. */
-function agentBlock(agent: BlockedAgent, card: SessionCard, { depth, tree }: Place, o: PageRows): RowBlock {
-  const { id, startedBy, opens } = agent
+/**
+ * An agent that waits in its own terminal, in the card or on the page of session `holderKey`. Its row opens to why it
+ * waits and the way there.
+ */
+export function blockedAgentBlock(
+  agent: PageBlockedAgent,
+  holderKey: SessionKey,
+  { depth, tree }: Pick<Place, 'depth' | 'tree'>,
+  o: PageRows,
+): RowBlock {
+  const { id, startedBy } = agent
+  const sessionKey = agent.opens ?? holderKey
   const isSelected = id === o.ui.selectedKey
   const isCollapsed = o.ui.collapsedRows.has(id)
   const isOpen = isSelected && !isCollapsed
-  const terminal = agent.terminal ?? o.lookup(opens)?.terminal
+  const terminal = agent.terminal ?? o.lookup(sessionKey)?.terminal
   const buttonId = `${id} session`
   if (isOpen && terminal)
     o.actions.set(buttonId, {
       id: buttonId,
-      sessionKey: opens,
+      sessionKey,
       label: GO_TO_TERMINAL,
       preconditions: [],
       focusTerminal: terminal,
     })
-  const source = startedBy === null || startedBy.sessionKey === card.sessionKey ? null : startedBy.name
+  const source = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy.name
 
   return {
     kind: 'row',
@@ -59,7 +59,7 @@ function agentBlock(agent: BlockedAgent, card: SessionCard, { depth, tree }: Pla
     title: agent.title,
     age: null,
     ...(source === null ? {} : { source, isSourceUnder: true as const }),
-    opens,
+    ...(agent.opens === null ? {} : { opens: agent.opens }),
     feedback: null,
     settled: null,
     isDim: false,
@@ -73,7 +73,7 @@ function agentBlock(agent: BlockedAgent, card: SessionCard, { depth, tree }: Pla
 }
 
 function rowBlock(r: CardRow, card: SessionCard, place: Place, o: PageRows): Block {
-  if (r.is === 'agent') return agentBlock(r.agent, card, place, o)
+  if (r.is === 'agent') return blockedAgentBlock(r.agent, card.sessionKey, place, o)
   const { row } = r
   const entry = o.lookup(row.sessionKey)
   const isOwn = row.sessionKey === card.sessionKey

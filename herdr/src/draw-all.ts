@@ -1,16 +1,12 @@
-import { statusSyncText } from '../../core/domain/status-freshness'
 import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { bannerOf } from '../../core/view/banners'
-import { HOOKS_TRUST_TEXT, isHooksTrust } from '../../core/view/hooks-trust'
 import { sessionsPage, type ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { scopedAskId } from '../../core/view/scoped-plan'
-import { partitionStatusNodes, type ScopedAskRow, type ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
-import { footerError } from '../../core/view/view'
 import type { Block } from './blocks'
 import { button } from './blocks'
 import { cardStopIds, firstCardRowId, sessionsPageBlocks } from './draw-cards'
@@ -55,7 +51,8 @@ function alwaysShownRows(
   return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...(typing === null ? [] : [typing])])
 }
 
-export function drawAllScreen(o: {
+/** What a list of several sessions' rows draws from. */
+export type ListScreen = {
   view: ScopedView
   selectedKey: string | null
   /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
@@ -66,13 +63,17 @@ export function drawAllScreen(o: {
   /** The order the last draw showed, which All's cards keep. */
   shownOrder?: ShownOrder
   isOpening?: boolean
+  /** Whether a coordinator's page has a row of its own on the tab, which the cursor is on until the person moves it. */
+  hasOwnRow?: boolean
   collapsedRows?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
   clock: RowClock
   lookup: (key: SessionKey) => RowSession | undefined
-}): ScopedDrawResult {
+}
+
+export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const { view, selectedKey, expandedFolds, clock, lookup } = o
   const followedKey = o.followedKey ?? null
   const collapsedRows = o.collapsedRows ?? new Set<string>()
@@ -82,61 +83,25 @@ export function drawAllScreen(o: {
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
   const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)]
-  const fleetRootKey = view.scope.kind === 'fleet' ? view.scope.rootKey : null
-  if (fleetRootKey) {
-    const rootEntry = lookup(fleetRootKey)
-    const rootRead = rootEntry?.readable ?? null
-    const sync = rootEntry?.view?.statusPage.sync
-    const page = sync ? { sync, syncText: clock.of(now => statusSyncText(sync, now)) } : null
-    const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, page) : null
-    if (ovFail) {
-      const isStaleTime = page?.sync.is === 'stale' && page.sync.why === 'quiet' && ovFail === page.syncText
-      const b = bannerOf('update-failed', ovFail)
-      if (!banners.some(x => x.kind === b.kind && x.body === b.body))
-        banners.push({ ...onlyOfItsKind(b), ...(isStaleTime && { cause: 'quiet' }) })
-    }
-    const trust = rootRead?.envelope.hooksTrust
-    if (isHooksTrust(trust)) {
-      const b = bannerOf('hooks-trust', HOOKS_TRUST_TEXT[trust])
-      if (!banners.some(x => x.kind === b.kind && x.body === b.body)) banners.push(onlyOfItsKind(b))
-    }
-  }
 
   const showPrs = expandedFolds.has('all-prs')
   const showFinds = expandedFolds.has('all-finds')
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
-  const page =
-    view.scope.kind === 'all'
-      ? sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening)
-      : null
-  const parted = partitionStatusNodes(view.status.nodes, view.scope)
-  const active = page ? [] : parted.active
-  const quiet = page ? page.quiet : parted.quiet
-  const hasSessions = active.length > 0 || (page !== null && page.cards.length > 0)
-  /** The asks above every session. On All, its cards list them. */
-  const topAsks = page ? [] : view.asks
-  const rootNode = fleetRootKey ? view.status.nodes.find(n => n.sessionKey === fleetRootKey) : undefined
-  const rootSummary = fleetRootKey ? lookup(fleetRootKey)?.summary : undefined
-  const goal = fleetRootKey
-    ? (rootNode?.goal ?? rootNode?.head?.title ?? rootSummary?.goal ?? rootSummary?.head?.title ?? null)
-    : null
+  const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening)
+  const { cards, quiet } = page
 
-  const askRowIds =
-    topAsks.length > 0 ? groupScopedAsks(topAsks, view.scope).flatMap(g => g.rows.map(r => `scoped:${r.key}`)) : []
   const findingRowIds =
     view.findings.length > 0
       ? groupScopedFindings(view.findings, view.scope).flatMap(g => g.rows.map(r => `scoped:${r.key}`))
       : []
-  const cardIds = page ? cardStopIds(page.cards) : []
   const shownFindingIds = showFinds ? findingRowIds : []
-  const isPageKept = page === null || page.order.length > 0
-  const firstRowId = askRowIds[0] ?? (page ? firstCardRowId(page.cards) : null) ?? shownFindingIds[0] ?? null
-  const isShown = selectedKey !== null && [...askRowIds, ...cardIds, ...shownFindingIds].includes(selectedKey)
-  const effectiveSelected = isShown ? selectedKey : isPageKept ? firstRowId : null
+  const firstRowId = firstCardRowId(cards) ?? shownFindingIds[0] ?? null
+  const isShown = selectedKey !== null && [...cardStopIds(cards), ...shownFindingIds].includes(selectedKey)
+  const effectiveSelected = isShown ? selectedKey : page.order.length > 0 ? firstRowId : null
 
   const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors }
-  const section = (tab: 'needsYou' | 'findings' | 'prs') =>
+  const section = (tab: 'findings' | 'prs') =>
     drawScopedScreen({
       ...ui,
       view,
@@ -144,52 +109,24 @@ export function drawAllScreen(o: {
       clock,
       lookup,
       section: { actions, replyTargets },
-      resumeAll: o.resumeAll,
       localResults: o.localResults,
     })
-  const tree = (nodes: typeof active) =>
+  const tree = (nodes: typeof quiet) =>
     drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
-  const resumeLine = page ? resumeLineOf(view, o.resumeAll, clock) : null
-  const showAsks = resumeLine !== null || topAsks.length > 0 || isResumeResultDue(o.resumeAll, clock)
-  const asks = showAsks && !page ? section('needsYou') : null
+  const resumeLine = resumeLineOf(view, o.resumeAll, clock)
+  const hasCards = resumeLine !== null || cards.length > 0
 
-  if (!showAsks && !hasSessions && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
+  if (!hasCards && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
 
-  const goalBlock: Block[] = goal
-    ? [
-        {
-          kind: 'note',
-          id: 'group-goal',
-          text: goal,
-          tone: 'muted',
-          isHead: false,
-          isAtEdge: true,
-          isStrong: false,
-          depth: 0,
-        },
-      ]
-    : []
-  const blocks: Block[] = [...goalBlock, ...(resumeLine ? [resumeLine.block] : (asks?.blocks ?? []))]
+  const blocks: Block[] = [
+    ...(resumeLine ? [resumeLine.block] : []),
+    ...sessionsPageBlocks(cards, { ui, actions, replyTargets, lookup, clock }),
+  ]
 
-  if (page) blocks.push(...sessionsPageBlocks(page.cards, { ui, actions, replyTargets, lookup, clock }))
-
-  if (active.length > 0) {
-    blocks.push({
-      kind: 'heading',
-      id: 'all-active',
-      text: 'Active',
-      count: active.length,
-      mark: null,
-      buttons: [],
-      isLabel: true,
-    })
-    blocks.push(...tree(active))
-  }
-
-  if (!showAsks && !hasSessions && view.canSayNothingNeeded) {
+  if (!hasCards && view.canSayNothingNeeded) {
     blocks.push({
       kind: 'note',
       id: 'all-clear',
@@ -268,7 +205,7 @@ export function drawAllScreen(o: {
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
-    resumeAll: resumeLine?.resumeAll ?? asks?.resumeAll,
-    ...(page ? { page } : {}),
+    resumeAll: resumeLine?.resumeAll,
+    page,
   }
 }

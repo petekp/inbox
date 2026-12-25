@@ -34,6 +34,7 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
+  toTab,
 } from './agents'
 import {
   allOf,
@@ -58,7 +59,7 @@ const press = (panel: Panel, id: string) => panel.click(found(panel.paint(), id)
 const leftOf = (panel: Panel) => panel.panel.pages.stack.leftKey
 
 for (const to of [SAME_ID, WORKER]) {
-  test(`a press on the page opened by the name of ${to.address} on its supervisor's Group tab reaches that session only`, async () => {
+  test(`a press on the page opened by the name of ${to.address} on its supervisor's page reaches that session only`, async () => {
     const panel = await openedOn(LEAD)
     openByName(panel, to)
     await panel.settle()
@@ -106,6 +107,8 @@ for (const [what, lose] of Object.entries(losses)) {
     panel.click(drawnBefore)
     await panel.settle()
     expect([pressesSent(), wokenTerminals]).toEqual([[], []])
+    panel.paint()
+    later(1_000)
     expect([isDrawn(panel, pageRow('d13')), titleOf(panel)]).toEqual([false, SAME_ID.address])
     press(panel, 'back')
     expect(titleOf(panel)).toBe(LEAD.address)
@@ -116,6 +119,7 @@ test('back goes from an opened session to its supervisor, then to All, and each 
   const panel = await openedOn(LEAD)
   panel.click(nameOn(panel.paint(), WORKER), {}, 2)
   expect(titleOf(panel)).toBe(LEAD.address)
+  toTab(panel, 'needsYou')
   const rowName = () => {
     const name = allOf(panel.paint()).find(n => n.id?.startsWith('source ') && n.click !== null)
     if (name === undefined) throw new Error('no row names a session as a press')
@@ -126,6 +130,7 @@ test('back goes from an opened session to its supervisor, then to All, and each 
   panel.click(rowName())
   expect(titleOf(panel)).not.toBe(LEAD.address)
   press(panel, 'back')
+  toTab(panel, 'overview')
   openByName(panel, WORKER)
   expect([titleOf(panel), backOf(panel)]).toEqual([WORKER.address, expect.stringContaining(`‹ ${LEAD.address}`)])
   press(panel, 'back')
@@ -141,7 +146,7 @@ test('the session the person came back from is highlighted until their next move
   press(panel, 'back')
   panel.paint()
   expect(leftOf(panel)).toBe(keyOf(WORKER))
-  panel.press('j')
+  panel.press('2')
   expect(leftOf(panel)).toBeNull()
 })
 
@@ -327,13 +332,15 @@ test('a change animates in an overlay drawn over a zoomed terminal beside a dock
   expect(found(root, 'drawing d99').style.opacity).toBe(0)
 })
 
-test('a change fades in on a Group tab once the session of a page just opened was read', async () => {
+test("a change to a session a coordinator runs fades in on its page once the page's own session was read", async () => {
   const panel = await openedOn(LEAD)
   toAll(panel)
   openByName(panel, LEAD)
   await panel.settle()
   panel.paint()
-  expect(panel.panel.pages.list).not.toBeNull()
+  expect(panel.panel.pages.under).not.toBeNull()
+  press(panel, 'tab needsYou')
+  panel.paint()
   later(300)
   await changeRows(panel, WORKER)
   const root = panel.paint()
@@ -341,8 +348,11 @@ test('a change fades in on a Group tab once the session of a page just opened wa
   expect(found(root, `drawing scoped:${keyOf(WORKER)}/d99`).style.opacity).toBe(0)
 })
 
-test("a change to another session of the group is drawn at rest on the way back to its supervisor's terminal", async () => {
-  const panel = await openedOn(WORKER)
+test("a change to a session a coordinator runs is drawn at rest on the way back to the coordinator's terminal", async () => {
+  const panel = await openedOn(LEAD)
+  press(panel, 'tab needsYou')
+  panel.paint()
+  await goTo(panel, WORKER)
   panel.paint()
   await outOfSight['another tab']?.leave(panel)
   later(20_000)

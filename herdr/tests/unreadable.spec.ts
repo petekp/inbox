@@ -9,7 +9,6 @@ import type { Followed } from '../src/follow'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { screenOf } from '../src/screen'
-import { found } from './agents'
 import { demoEnvelopeText, lookPresses, uiOn } from './fixtures'
 import { framesOf } from './frames'
 import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
@@ -195,7 +194,7 @@ test('a notice whose text grows by a line has no line cut while its box grows', 
   expect(cuts).toEqual([])
 })
 
-test('a notice about a session Group cannot read scrolls with the rows, so the footer keeps its place', async () => {
+test('a notice about an unreadable session on its coordinator’s page scrolls with the rows, so the footer keeps its place', async () => {
   const panel = await openPanel()
   setExtraTerminals([
     {
@@ -213,7 +212,6 @@ test('a notice about a session Group cannot read scrolls with the rows, so the f
   ])
   panel.paint()
   await panel.settle()
-  panel.click(found(panel.paint(), 'tab group'))
   const root = panel.paint()
   const list = allOf(root).find(n => n.scroll !== null)
   if (!list) throw new Error('Missing list')

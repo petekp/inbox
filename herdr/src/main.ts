@@ -42,18 +42,19 @@ import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
-import { paintEnvOf, workOutPage, type DrawnKeys, type DrawnOn } from './paint-scope'
+import { hasOwnRow, listOf, typingListOf, type DrawnOn } from './page-rows'
+import { paintEnvOf } from './paint-env'
+import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
 import { PaneSteps, type PageWork } from './paint-steps'
 import { ScopeController } from './scope-controller'
-import type { ScopedList } from './scoped-list'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
 import { LastSession } from './last-session'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
-import { checkingOf, startBackground, type ShownGroup } from './background'
+import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
 import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
@@ -111,7 +112,10 @@ export default class Inbox extends View implements PagePane {
   scroll: ListScroll | null = null
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
-    onMoved: isPress => this.moved(Date.now(), isPress),
+    onMoved: isPress => {
+      this.moved(Date.now(), isPress)
+      if (this.pages.dropOwnField()) this.syncInput(true)
+    },
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: cx => this.readHooks(cx),
     hasPage: homeKey => this.shownNext.kept.has(homeKey),
@@ -175,21 +179,15 @@ export default class Inbox extends View implements PagePane {
     return this.drawn.blocks
   }
 
-  /** The Group tab the last finished draw showed, or null. */
-  get shownGroup(): ShownGroup | null {
-    return this.drawn.shownGroup
-  }
-
   /** The view of `page` on screen, or null when the last finished draw showed another page. */
   viewDrawn(page: SessionPage): SessionView | null {
-    return this.page === page ? this.drawn.view : null
+    return this.page === page ? this.drawn.on.view : null
   }
 
   isCurrent(page: SessionPage): boolean {
     return page === this.page || page === this.coming?.page
   }
 
-  /** Whether the pane shows one of `page`'s own tabs. */
   private isDrawn(page: SessionPage): boolean {
     return page === this.page && this.pages.isInboxShown
   }
@@ -231,7 +229,7 @@ export default class Inbox extends View implements PagePane {
     this.checkField()
     const at = focusedTerminal()
     const isInTerminal = at !== null && at !== this.input?.terminal
-    if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner) this.releaseField()
+    if (this.isMoved && isInTerminal && this.input?.owner !== this.pages.fieldOwner) this.releaseField()
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown
     const hasPaneKeys = this.focus?.is_focused() === true
     const hadKeys = this.input?.hasKeys === true || (hasPaneKeys && this.isTypedOn)
@@ -292,6 +290,7 @@ export default class Inbox extends View implements PagePane {
   applied(page: SessionPage, isPress: boolean, now: number): void {
     if (!this.isCurrent(page)) return
     this.moved(now, isPress)
+    if (page === this.page && hasOwnRow(page)) this.pages.under?.list.yieldCursor()
     this.syncInput(true)
   }
 
@@ -327,7 +326,7 @@ export default class Inbox extends View implements PagePane {
    * whether the look takes the keys of a field that closes. Help covers a field, which then takes none.
    */
   syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
-    const { page, list, typing, isHelpShown } = this.pages
+    const { page, fieldList: list, typing, isHelpShown } = this.pages
     if (typing === null) this.replyDue = null
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
@@ -355,16 +354,11 @@ export default class Inbox extends View implements PagePane {
     if (hasKeys) this.input.state.focus()
   }
 
-  /** The page or list on screen, which owns its field. */
-  private get fieldOwner(): SessionPage | ScopedList {
-    return this.pages.list ?? this.page
-  }
-
   /** Whether the field is not this page's. */
   private isFieldStale(): boolean {
-    const { typing } = this.pages
+    const { typing, fieldOwner } = this.pages
     if (this.input === null) return typing !== null
-    return this.input.rowId !== typing || this.input.owner !== this.fieldOwner
+    return this.input.rowId !== typing || this.input.owner !== fieldOwner
   }
 
   private releaseField(): void {
@@ -439,16 +433,19 @@ export default class Inbox extends View implements PagePane {
   }
 
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: LookContext): void {
-    const { page, list, rows, view } = on
+    const { page, view } = on
+    const from = listOf(on, button.id)
     const { does } = button
     if (does.is === 'type') this.stay()
-    if (list) {
+    if (from) {
+      const { list, rows } = from
       list.handleButton(button, rows, cx, {
         focusTerminal: terminal => this.focusTerminal(terminal),
         hereIo,
         isAll: by.isAll,
       })
-      if (this.pages.list !== list) list.leave()
+      const { list: all, under } = this.pages
+      if (list !== all && list !== under?.list) list.leave()
       return
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
@@ -466,7 +463,7 @@ export default class Inbox extends View implements PagePane {
    * nothing until they press escape or click.
    */
   onKey(drawn: DrawnKeys, pressed: TypedKey, cx: PaneContext): void {
-    const { page, list } = drawn
+    const { page } = drawn
     const { keystroke: key } = pressed
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
     if (isFieldClosing) return cx.stop_propagation()
@@ -477,6 +474,7 @@ export default class Inbox extends View implements PagePane {
       this.pages.dropField(page)
       return cx.notify()
     }
+    const list = typingListOf(drawn)?.list ?? null
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
     const isReplyDue = typing !== null && typing === this.replyDue
     if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx)) return cx.stop_propagation()

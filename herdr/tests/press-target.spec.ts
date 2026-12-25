@@ -54,7 +54,7 @@ for (const to of [HERE, SAME_ID, WORKER]) {
 }
 
 for (const to of [SAME_ID, WORKER]) {
-  test(`a press on the row of the session on ${to.address} on its supervisor's Group page reaches that session only`, async () => {
+  test(`a press on the row of the session on ${to.address} on its supervisor's page reaches that session only`, async () => {
     const panel = await openedOn(LEAD)
     panel.click(buttonOf(panel, scopedRow(to, 'd13'), 'Explain'))
     await panel.settle()

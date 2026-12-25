@@ -47,7 +47,7 @@ describe('the agent label on pages of several sessions', () => {
     expect(labels(view).every(label => label === null)).toBe(true)
   })
 
-  test('a Group page counts the agents in its group, not in every session', () => {
+  test('a Fleet page counts the agents in its fleet, not in every session', () => {
     const coord = session('coord', 'Claude', { role: 'coordinator' })
     const child = session('child', 'Claude', { role: 'delegate', explicitParentKey: coord.sessionKey })
     const elsewhere = session('elsewhere', 'Codex')

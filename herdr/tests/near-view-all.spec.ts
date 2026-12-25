@@ -6,16 +6,21 @@ import {
   WORKER,
   type Panel,
   buttonOf,
+  fileOf,
   found,
   later,
+  now,
   openByName,
   openedOn,
+  pathOf,
+  reread,
   scopedRow,
   startedAfresh,
+  terminalOf,
   toAll,
   writeAsks,
 } from './agents'
-import { allOf, type Painted } from './gpui-stand-in'
+import { allOf, hostTasks, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
 import { STROKE } from './stroke-fades'
 
@@ -42,6 +47,24 @@ async function onAll(open?: () => Promise<Panel>) {
 }
 
 const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
+
+const looksOf = (nodes: Painted[]) =>
+  nodes.map(n => [n.id, n.text, n.style, [...n.springs], [...n.transitions], [...n.delays], [...n.easeIns]])
+
+function measuredByItself(panel: Panel) {
+  const pages = new Set<unknown>()
+  const rows = new Set<string>()
+  for (let frames = 0; frames < 60; frames += 1) {
+    later(20)
+    hostTasks().runWaiting(1_000)
+    for (const n of allOf(panel.drawAsked())) {
+      if (n.id?.startsWith('box ')) rows.add(n.id)
+      n.onSize?.({ width: 300, height: 40 }, panel.cx)
+    }
+    pages.add(panel.panel.drawn.heights)
+  }
+  return { pages: pages.size, rows: rows.size }
+}
 
 function measure(panel: Panel) {
   for (const node of allOf(panel.paint())) node.onSize?.({ width: 300, height: 40 }, panel.cx)
@@ -204,13 +227,14 @@ test('rows that open out of sight glide in boxes with only their connectors, and
   }
 })
 
-test('a Group tab opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
+test('a coordinator’s page opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
   const panel = await openedOn(LEAD)
   Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR })
   panel.panel.scroll?.read()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const goal = 'box group-goal'
+  const goal = allOf(panel.paint()).find(n => n.id?.startsWith('box '))?.id
+  if (goal === undefined || goal === null) throw new Error('the page draws no block')
   expect(isDrawn(panel, goal)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()
@@ -238,11 +262,33 @@ test('a drag past the blocks on screen asks for a draw again after Herdr stopped
   expect(drag()).toBe(0)
 })
 
+test('a list whose rows report their sizes a few at a time is worked out no more often for it, and shows what a new page does', async () => {
+  const panel = await openedOn(LEAD)
+  const agents = Array.from({ length: 24 }, (_, i) => ({ ...LEAD, address: `t${i + 20}`, id: `s-${i}` }))
+  for (const a of agents) sessionFiles.set(pathOf(a), fileOf(a, now()))
+  const terminals = agents.map(a => terminalOf(a))
+  for (const { labels } of terminals) delete labels['fleet.parent']
+  setExtraTerminals([terminalOf(LEAD), ...terminals])
+  await reread(panel)
+  toAll(panel)
+  Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
+  panel.panel.scroll?.read()
+  panel.paint()
+  const { rows, pages } = measuredByItself(panel)
+  expect(rows).toBeGreaterThan(50)
+  expect(pages).toBeLessThan(6)
+  const { heights } = panel.panel.drawn
+  panel.panel.steps.scrollContextOf(panel.cx as never).notify()
+  panel.drawAsked()
+  const shown = looksOf(allOf(panel.drawAsked()))
+  expect(panel.panel.drawn.heights).toBe(heights)
+  expect(shown).toEqual(looksOf(allOf(panel.paint())))
+  expect(panel.panel.drawn.heights).not.toBe(heights)
+})
+
 test('a list that only scrolled shows what a page worked out whole shows there', async () => {
   const panel = await onAll()
   const root = () => allOf(panel.drawAsked())
-  const looksOf = (nodes: Painted[]) =>
-    nodes.map(n => [n.id, n.text, n.style, [...n.springs], [...n.transitions], [...n.delays], [...n.easeIns]])
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
   measure(panel)

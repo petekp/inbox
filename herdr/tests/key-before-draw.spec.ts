@@ -5,7 +5,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import { isKeyStop, type Block, type RowBlock } from '../src/blocks'
 import { NOW } from './fixtures'
 import { focusTerminal, setExtraTerminals, writtenFiles } from './gpui-stand-in'
-import { PAGES, drawn, nodeIn, openOn, pressesSent, type Panel } from './stopped-draws'
+import { PAGES, drawn, nodeIn, openOn, pressesSent, type PageOn, type Panel } from './stopped-draws'
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -33,6 +33,13 @@ const drawnLater = (panel: Panel) => {
   later(1_000)
   drawn(panel)
 }
+const openAtFirstRow = async (on: PageOn) => {
+  const panel = await openOn(on)
+  if (selectedAt(panel) === -1) pressAll(panel, ['j'])
+  drawnLater(panel)
+  expect(rowsOn(panel)[0]?.isSelected).toBe(true)
+  return panel
+}
 const placeOf = (panel: Panel) => {
   const { pages } = panel.panel
   return { page: pages.top.is, tab: pages.list ? 'list' : pages.page.ui.tab, isHelpShown: pages.isHelpShown }
@@ -40,8 +47,8 @@ const placeOf = (panel: Panel) => {
 
 for (const { name, on, idOf } of PAGES) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
-    const panel = await openOn(on)
-    const next = { session: 'd12', all: 'd11', group: 'd13' }[on]
+    const panel = await openAtFirstRow(on)
+    const next = on === 'all' ? 'd11' : 'd12'
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])
@@ -54,7 +61,7 @@ for (const { name, on, idOf } of PAGES) {
   })
 
   test(`every j before a draw of ${name} moves to the next row or header`, async () => {
-    const panel = await openOn(on)
+    const panel = await openAtFirstRow(on)
     const { length } = stopsOn(panel)
     const first = selectedAt(panel)
     pressAll(panel, ['j', 'j'])

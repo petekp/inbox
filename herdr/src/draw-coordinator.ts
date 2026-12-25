@@ -1,0 +1,260 @@
+import type { SessionKey } from '../../core/domain/session-tree'
+import { coordinatorPage, prSessionNames, scopedFindingId, type RunSession } from '../../core/view/coordinator-page'
+import { prMarkId } from '../../core/view/pr-rows'
+import type { ShownOrder } from '../../core/view/scoped-cards'
+import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
+import { scopedAskId } from '../../core/view/scoped-plan'
+import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
+import type { ShownTab } from '../../core/view/tabs'
+import type { FoldKind } from '../../types'
+import type { Block } from './blocks'
+import type { Message } from './screen'
+import type { ListScreen } from './draw-all'
+import { blockedAgentBlock } from './draw-cards'
+import { notTakingPressesBanners } from './draw-press-reading'
+import { addReplyTarget, drawScopedScreen, type ScopedDrawResult } from './draw-scoped'
+import { askRowBlock } from './draw-scoped-ask'
+import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
+import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree'
+import { withRunSessions } from './draw-run-sessions'
+import { isResumeResultDue } from './resume-all'
+import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
+
+/** What the sessions under a coordinator add to each tab of its page, drawn. */
+export type CoordinatorRows = {
+  /** The sessions that can't be read or take no presses, which every tab says at its top. */
+  notices: Block[]
+  /** The row the cursor is on, or null. While it is on one, none of the coordinator's own rows is open. */
+  selectedKey: string | null
+  /** When each row of the tab arrived, which its age counts from. */
+  times: number[]
+  /** The rows of Asks, and those of Finds. */
+  rowIdsByTab: string[][]
+  /** Every block and button here, so a press on one goes to these rows' list and not to the coordinator's page. */
+  ids: ReadonlySet<string>
+  /** What leads Asks: the stopped turns, the open dialogs and the helpers that wait in their own terminal. */
+  top: Block[]
+  /** The rows of each group of Asks and Finds, on the tab that shows them. */
+  groups: Partial<Record<FoldKind, Block[]>>
+  /**
+   * Every PR of the group by its lowercase ref, with the sessions under the coordinator that have it. Only the PRs tab
+   * draws a `block`.
+   */
+  prs: { ref: string; names: string[]; needsYou: boolean; block: Block | null }[]
+  sessions: RunSession[]
+  counts: { needsYou: number; findings: number }
+  unreadSessions: number
+  /** Whether a session can't be read, so an empty tab can't say that nothing is needed. */
+  isMissingSome: boolean
+  /** The coordinator's machine and the terminals Herdr lists, which say which session a helper in its Status is. */
+  host: string
+  terminals: readonly LiveTerminal[]
+  order: ShownOrder
+}
+
+/** The ids a press on `block` can name: its own, and those of its buttons and its field's. */
+const idsIn = (block: Block): string[] => [
+  block.id,
+  ...('buttons' in block ? (block.buttons ?? []) : []).map(b => b.id),
+  ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),
+]
+
+/** The stopped turns and open dialogs in `blocks`, then `agents`, under one title that counts both. */
+function withBlockedAgents(blocks: Block[], agents: Block[]): Block[] {
+  if (agents.length === 0) return blocks
+  const title = `scoped-group-${NEEDS_YOU_NOW.id}`
+  if (blocks.some(b => b.id === title)) {
+    const counted = blocks.map(b =>
+      b.kind === 'heading' && b.id === title ? { ...b, count: (b.count ?? 0) + agents.length } : b,
+    )
+    return [...counted, ...agents]
+  }
+  const heading: Block = {
+    kind: 'heading',
+    id: title,
+    text: NEEDS_YOU_NOW.title,
+    count: agents.length,
+    mark: { text: '!', tone: 'needsYou', isRunning: false },
+    buttons: [],
+    isLabel: false,
+  }
+
+  return [...blocks, heading, ...agents]
+}
+
+/** The rows of the sessions coordinator `rootKey` runs, for `tab` of its page to draw among its own. */
+export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: ShownTab): ScopedDrawResult {
+  const { view, selectedKey, clock, lookup, localResults, resumeAll } = o
+  const page = coordinatorPage(view, rootKey, o.shownOrder ?? [], o.isOpening)
+  const actions: ScopedDrawResult['actions'] = new Map()
+  const replyTargets: ScopedDrawResult['replyTargets'] = new Map()
+  const rowIdsByTab = [
+    [
+      ...page.stops.map(scopedAskId),
+      ...page.blockedAgents.map(a => a.id),
+      ...[...page.questions, ...page.tasks].map(scopedAskId),
+    ],
+    [...page.issues, ...page.opportunities].map(scopedFindingId),
+  ]
+  const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey)
+  const firstId = (tab === 'needsYou' ? rowIdsByTab[0] : tab === 'findings' ? rowIdsByTab[1] : undefined)?.[0] ?? null
+  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId
+  const ui: PageRows['ui'] = {
+    selectedKey: selected,
+    followedKey: o.followedKey ?? null,
+    collapsedRows: o.collapsedRows ?? new Set(),
+    typing: o.typing ?? null,
+    drafts: o.drafts,
+    pressErrors: o.pressErrors ?? new Map(),
+  }
+  const rows: PageRows = { ui, actions, replyTargets, lookup, clock }
+  const here = { id: rootKey, title: '' }
+  const askBlock = (row: ScopedAskRow): Block => {
+    const entry = lookup(row.sessionKey)
+    addReplyTarget(replyTargets, row, entry)
+    const source = scopedRowSource(row, here)
+    return askRowBlock(row, {
+      ui,
+      isSelected: scopedAskId(row) === selected,
+      actions,
+      entry,
+      opens: row.sessionKey,
+      age: clock.ageOf(row.ask.at),
+      ...(source ? { source } : {}),
+      context: row.goal,
+    })
+  }
+  const findingBlock = (row: ScopedFindingRow): Block =>
+    findingRowBlock(row, rows, {
+      isSelected: scopedFindingId(row) === selected,
+      source: scopedRowSource(row, here),
+      opens: row.sessionKey,
+      isUnderKind: true,
+    })
+  const areStopsShown = page.stops.length > 0 || isResumeResultDue(resumeAll, clock)
+  const stops = areStopsShown
+    ? drawScopedScreen({
+        ...ui,
+        view: { ...view, asks: page.stops },
+        apiErrorStops: page.apiErrorStops,
+        tab: 'needsYou',
+        clock,
+        lookup,
+        section: { actions, replyTargets },
+        resumeAll,
+        localResults,
+      })
+    : null
+  const sources = view.degradedSources.filter(d => d.affectedSessionKeys.some(key => key !== rootKey))
+  const runNodes = view.status.nodes.flatMap(n => n.children)
+  const banners = [
+    ...degradedBanners({ ...view, degradedSources: sources }),
+    ...notTakingPressesBanners(runNodes, lookup).map(onlyOfItsKind),
+  ]
+  const top = withBlockedAgents(
+    stops?.blocks ?? [],
+    page.blockedAgents.map(a => blockedAgentBlock(a, rootKey, { depth: 0, tree: [] }, rows)),
+  )
+  const groups: CoordinatorRows['groups'] = {
+    ...(tab === 'needsYou' && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) }),
+    ...(tab === 'findings' && {
+      issue: page.issues.map(findingBlock),
+      opportunity: page.opportunities.map(findingBlock),
+    }),
+  }
+  const prs = page.prs.flatMap(row => {
+    const names = prSessionNames(row, rootKey)
+    if (names.length === 0) return []
+    const block = tab === 'prs' ? prRowBlock(row, rows, localResults, names) : null
+    return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }]
+  })
+  const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap(pr => pr.block ?? [])]
+  const under: CoordinatorRows = {
+    selectedKey: selected,
+    times: [
+      ...(tab === 'needsYou' ? [...page.stops, ...page.questions, ...page.tasks].map(r => r.ask.at) : []),
+      ...(tab === 'findings' ? [...page.issues, ...page.opportunities].map(r => r.finding.at) : []),
+    ],
+    rowIdsByTab,
+    ids: new Set(blocks.flatMap(idsIn)),
+    notices: bannerBlocks(banners),
+    top,
+    groups,
+    prs,
+    sessions: page.sessions,
+    counts: page.counts,
+    unreadSessions: page.unreadSessions,
+    isMissingSome: sources.length > 0,
+    host: view.status.nodes[0]?.host ?? '',
+    terminals: view.terminals,
+    order: page.order,
+  }
+
+  return {
+    tabs: [],
+    banners,
+    blocks,
+    actions,
+    replyTargets,
+    selectedKey: selected,
+    resumeAll: stops?.resumeAll,
+    under,
+  }
+}
+
+/** The PRs the page lists after the coordinator's own, which draw in full whichever other session has them too. */
+export function runPrs(under: CoordinatorRows | null, ownRefs: readonly string[]): CoordinatorRows['prs'] {
+  const own = new Set(ownRefs.map(ref => ref.toLowerCase()))
+
+  return under?.prs.filter(pr => !own.has(pr.ref)) ?? []
+}
+
+/** The coordinator's own PRs in `blocks`, each naming the sessions it runs that have the PR too. */
+export function withPrSessions(blocks: Block[], under: CoordinatorRows | null, ownRefs: readonly string[]): Block[] {
+  const named = new Map(
+    ownRefs.map(ref => [prMarkId(ref), under?.prs.find(pr => pr.ref === ref.toLowerCase())?.names ?? []]),
+  )
+
+  return blocks.map(b => {
+    const names = b.kind === 'pr' ? (named.get(b.id) ?? []) : []
+    return b.kind === 'pr' && names.length > 0 ? { ...b, unlisted: [...b.unlisted, `Also in ${names.join(', ')}`] } : b
+  })
+}
+
+const lineOf = (id: string, text: string, isStrong: boolean): Block => ({
+  kind: 'note',
+  id,
+  text,
+  tone: isStrong ? null : 'muted',
+  isHead: false,
+  isAtEdge: true,
+  isStrong,
+  depth: 0,
+})
+
+/**
+ * The page of a coordinator whose own inbox can't show, as while it is read or once its file is damaged: `message`,
+ * which says why, then what the sessions it runs have on `tab`.
+ */
+export function messagePageBlocks(message: Message, under: CoordinatorRows, tab: ShownTab): Block[] {
+  const said = [
+    lineOf('message title', message.title, true),
+    ...(message.hint === null ? [] : [lineOf('message hint', message.hint, false)]),
+    ...under.notices,
+  ]
+  if (tab === 'overview') return withRunSessions(said, null, [], under)
+  if (tab === 'prs')
+    return [
+      ...said,
+      ...under.prs.flatMap(({ ref, block }, n): Block[] => [
+        ...(n > 0 ? [{ kind: 'rule', id: `rule ${ref}`, text: null } as const] : []),
+        ...(block ? [block] : []),
+      ]),
+    ]
+  const groups = (tab === 'needsYou' ? ASK_GROUPS : FIND_GROUPS).flatMap(g => {
+    const rows = under.groups[g.kind] ?? []
+    return rows.length === 0 ? [] : [groupHeading(g, rows.length), ...rows]
+  })
+
+  return [...said, ...(tab === 'needsYou' ? under.top : []), ...groups]
+}

@@ -270,7 +270,7 @@ export type StatusLine = {
   isBold: boolean
   /**
    * The name's level: muted for a child, a plain line or a milestone that waits or was dropped, faint once its row is
-   * done (✓), supporting for a session All lists under its cards, else plain.
+   * done (✓), supporting for a session listed under Sessions on a coordinator’s Status, else plain.
    */
   nameLevel: NameLevel | 'supporting'
   /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of the ask's kind. */
@@ -282,11 +282,10 @@ export type StatusLine = {
    */
   does?: string
   /**
-   * A Help line's column: the ids of the Help lines that share its left column, this one's included, and whether the
-   * column fits its widest name in place of `HELP_COLUMN`, `fitsNames`. Each name then draws on one line. The lines of
-   * one column move their words under their keys together, so their words always start at one x.
+   * The ids of the Help lines that share this one's left column, its own included. They move their words under their
+   * keys together, so their words always start at one x.
    */
-  helpColumn?: { lines: string[]; fitsNames: boolean }
+  helpColumn?: string[]
   /**
    * A parent's fold: its chevron after its name and stall, and the count of rows it hides while folded, both at `level`,
    * and the press that folds its rows away or opens them, which the whole name line takes.

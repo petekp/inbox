@@ -14,13 +14,13 @@ import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import { withSessionsOf, type RowInputs, type RowSession } from './row-inputs'
+import { withSessionsOf, type RowInputs, type RowSession, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 
-/** What the All and Group lists share: the sessions, one count of press ids, and what the look does as a list changes. */
+/** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
   readonly provider: HerdrProvider
   readonly presses: { nextId: number }
@@ -33,7 +33,7 @@ export type ListHost = {
   onRefused(blockId: string, reason: string): void
 }
 
-/** One All or Group list: its selection, folds, open field and drafts, and the presses made on it. */
+/** All's list, or that of the sessions one coordinator runs: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
@@ -69,9 +69,17 @@ export class ScopedList {
     this.moves += 1
   }
 
+  /** Gives the cursor and the open field to the page the rows are drawn on, as the person moves there. */
+  yieldCursor(): void {
+    this.selectedKey = null
+    this.typing = null
+    this.typingHint = null
+    this.moves += 1
+  }
+
   /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
   rest(): void {
-    if (this.lastRows !== null) this.lastRows = { ...this.lastRows, read: null }
+    this.lastRows = null
   }
 
   private moved(isPress = false): void {
@@ -257,7 +265,6 @@ export class ScopedList {
       return
     }
     this.clearTyping()
-    this.moved()
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId)
       this.selectedKey = blockId
@@ -266,14 +273,15 @@ export class ScopedList {
     } else {
       this.selectedKey = blockId
     }
+    this.moved()
     cx.notify()
   }
 
   selectRow(blockId: string, cx: ScopeContext): void {
     if (this.typing !== blockId) this.clearTyping()
-    this.moved()
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
+    this.moved()
     cx.notify()
   }
 
@@ -393,8 +401,11 @@ export class ScopedList {
     }
   }
 
-  /** What the rows of `scope` are built from now. An open reply keeps the order, whatever `isSortedAfresh` says. */
-  inputsFor(sessions: Sessions, scope: Scope, isSortedAfresh = false): RowInputs {
+  /**
+   * What the rows of `scope` are built from now, on the tab of a coordinator's page. An open reply keeps the order,
+   * whatever `isSortedAfresh` says.
+   */
+  inputsFor(sessions: Sessions, scope: Scope, at: TabRows, isSortedAfresh = false): RowInputs {
     const { provider } = this.host
     const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
     const entries = new Map<SessionKey, RowSession>()
@@ -406,6 +417,7 @@ export class ScopedList {
     const { pressErrors, localResults, drafts } = this
     return {
       scope,
+      ...at,
       listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
@@ -428,10 +440,17 @@ export class ScopedList {
    * Works out the list's rows, with `isAfterCut` from the sessions the last try had, and with `isSortedAfresh` in the
    * order they have as the person comes to the list. Presses act on them once `drew` says they are in place.
    */
-  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean, isSortedAfresh = false): RowsDraw {
+  draw(
+    sessions: Sessions,
+    scope: Scope,
+    at: TabRows,
+    now: number,
+    isAfterCut: boolean,
+    isSortedAfresh = false,
+  ): RowsDraw {
     this.dropStrayDrafts()
-    const inputs = this.inputsFor(sessions, scope, isSortedAfresh)
-    const last = this.lastRows?.read?.inputs
+    const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh)
+    const last = this.lastRows?.read.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
 

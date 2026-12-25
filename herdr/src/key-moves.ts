@@ -1,11 +1,12 @@
-import type { UiEvent } from '../../core/view/ui-controller-types'
 import { shownTabs } from '../../core/view/tabs'
 import { isKeyStop, type Block, type Button } from './blocks'
+import type { DrawMemory } from './draw-memory'
 import { keyMove, rowStepOf, type KeyTab } from './keys'
 import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
+import { applyKeyEvent, type DrawnOn } from './page-rows'
 import type { ListScroll } from './paint-list'
-import type { DrawnKeys, DrawnOn } from './paint-scope'
+import type { DrawnKeys } from './paint-scope'
 import type { PaneSteps } from './paint-steps'
 import type { PanePages } from './pane-pages'
 
@@ -13,6 +14,7 @@ import type { PanePages } from './pane-pages'
 type KeysPane = {
   readonly steps: PaneSteps
   readonly pages: PanePages
+  readonly drawn: DrawMemory
   readonly blocks: Block[]
   readonly scroll: ListScroll | null
   /** The pages the person's moves lead to, drawn or not. */
@@ -24,16 +26,17 @@ type KeysPane = {
 
 function tabsOf(pages: PanePages): KeyTab[] {
   if (pages.top.is !== 'session') return []
-  const shown = pages.list ? 'group' : pages.page.ui.tab
-  const ids = [...shownTabs().map(t => t.id), ...(pages.hasGroup ? (['group'] as const) : [])]
 
-  return ids.map(id => ({ id, isSelected: id === shown }))
+  return shownTabs().map(({ id }) => ({ id, isSelected: id === pages.page.ui.tab }))
 }
 
-function apply(on: Pick<PanePages, 'page' | 'list'>, event: UiEvent, cx: LookContext): void {
-  if (on.list) on.list.apply(event, cx)
-  else on.page.apply([event], cx)
-}
+/** What a key that names no row acts on, on `pages` that no draw shows yet. */
+const aheadOn = ({ page, list }: PanePages): DrawnOn => ({
+  page,
+  view: null,
+  all: list && { list, rows: list.drawn },
+  runs: null,
+})
 
 /**
  * Runs the move each key makes. While the person's last move to a page or tab is not drawn yet, a key that moves counts
@@ -80,7 +83,7 @@ export class KeyMoves {
     else if (move.is === 'show-selected') showSelected()
     else if (move.is === 'press') pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
     else {
-      apply(typing === null && ahead ? ahead : drawn, move.event, cx)
+      applyKeyEvent(typing === null && ahead ? aheadOn(ahead) : drawn, move.event, cx)
       if (move.event.type === 'step') showSelected()
     }
 
@@ -92,12 +95,12 @@ export class KeyMoves {
     if (this.rowsAhead === 0 || this.pane.steps.isPageBehind) return
     this.pane.steps.moved()
     cx.timer.after(0, own => {
-      const { pages, blocks } = this.pane
+      const { pages, blocks, drawn } = this.pane
       const ids = blocks.filter(isKeyStop).map(b => b.id)
       const by = this.rowsAhead > 0 ? 1 : -1
       const isOnRows = pages.typing === null && !pages.isHelpShown && ids.length > 0
       for (let left = Math.abs(this.rowsAhead); isOnRows && left > 0; left -= 1)
-        apply(pages, { type: 'step', by, ids }, own)
+        applyKeyEvent(drawn.on, { type: 'step', by, ids }, own)
       if (isOnRows) this.pane.scroll?.showSelected()
       this.rowsAhead = 0
       own.notify()
