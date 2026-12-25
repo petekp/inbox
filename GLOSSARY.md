@@ -90,8 +90,9 @@ reads "Reply not confirmed" with the reply's words. After Discard, it folds at o
 A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
 `SETTLED_MS` after the close, then folds into the Closed fold or leaves the
-list. It offers Undo for that time, or Cancel where its press sends. It folds sooner when the person switches tab, closes the inbox, or sends a message they
-typed once that button has gone. A message a press sent does not fold it. It
+list. For that time it offers Undo, or Cancel where its press sends. It folds
+sooner when the person switches tab, closes the inbox, or sends a message they
+typed once it is gone. A message a press sent does not fold it. It
 stays past that time while its message is on its way to the agent, and while
 a press is under way on a row of its tab. It also waits while the person is
 using the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
@@ -102,7 +103,7 @@ done, or closed by the agent), at every step of its message's way. There is
 none once the row was dismissed or lapsed, and it is in the error tone once a message
 failed to send (`closedTitleTone`). It holds then fades back to the title's own
 color on the clock of a new row's tint, from when a look first draws the row
-closed (`closedTitleClock`). Its mark and label carry the state from then on. A
+closed (`closedTitleClock`). After that its muted mark and label carry the state. A
 settled PR takes no tint.
 
 **Mark**:

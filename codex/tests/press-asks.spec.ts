@@ -46,11 +46,10 @@ test('a run step hands the task to Codex: it folds until the turn it started is 
   const s = released(after(withItems(), p), 'i2')
   const folded = viewOf(s, 60)
   assert.deepEqual(folded.needsYou.tasks[0]?.state, { is: 'handedOff' })
-  assert.deepEqual(viewOf(s, 50 + QUEUED_AFTER_MS).needsYou.tasks[0]?.feedback, {
-    is: 'queued',
-    label: 'Queued: Run seed script',
-    at: 50,
-  })
+  const [queued] = viewOf(s, 50 + QUEUED_AFTER_MS).needsYou.tasks
+  if (!queued) throw new Error('the queued task is not listed')
+  assert.deepEqual(queued.feedback, { is: 'queued', label: 'Queued: Run seed script', at: 50 })
+  assert.deepEqual(rowResultMark(queued), { text: '○', isRunning: false })
   assert.deepEqual(rowResultMark(folded.needsYou.tasks[0]!), { text: '●', isRunning: true })
   assert.equal(folded.needsYou.count, 1)
 

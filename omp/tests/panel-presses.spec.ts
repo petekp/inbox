@@ -260,11 +260,11 @@ function handedOffScreen() {
   return { row, screen: { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } } }
 }
 
-test('an opened handed-off row whose reply is on its way starts the status under its buttons with the queued mark', () => {
+test('an opened handed-off row whose reply waits in the agent’s queue starts the status under its buttons with the still queued mark', () => {
   const { row, screen } = handedOffScreen()
   const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
-  expect(lines[status]).toMatch(/○ Queued reply: go with B/)
+  expect(lines[status]).toContain('○ Queued reply: go with B')
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
 })
 

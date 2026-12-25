@@ -1,6 +1,8 @@
 import './gpui-stand-in'
 import { afterEach, expect, test } from 'bun:test'
 
+import { finishedResult } from '../../core/runtime/press-effects'
+import { pendingResult } from '../../core/view/pressed'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { QueueIo } from '../src/queue-io'
 import { PressQueue } from '../src/press-queue'
@@ -187,7 +189,9 @@ test('a reply that Herdr stopped is named in the banner of the page the person w
 
 test('a line that says a press went well gives way to one that says a reply was not sent', () => {
   const unsent = neverStartedLine({ action: 'type', id: ROW, text: 'Ship it' })
-  const done = { text: '✓ Opened plan.md', tone: 'done', source: unsent.source } as const
+  const effect = { kind: 'open', target: 'plan.md', name: 'plan.md' } as const
+  const result = finishedResult(pendingResult([effect], 1000), [null], 2000)
+  const done = { text: '✓ Opened plan.md', tone: 'muted', source: { is: 'local', result } } as const
 
   expect(besideUnsent(done, unsent).text).toBe(UNSENT)
 })

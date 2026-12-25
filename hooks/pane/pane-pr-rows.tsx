@@ -133,7 +133,7 @@ export function panePrRows(
         </Box>
       )
     }
-    const text = threadRowText(pr, t, lastActions)
+    const text = threadRowText(pr, t, lastActions, now)
     const actions = splitFollowUps(threadActions(pr, t, presses).actions)
 
     return {

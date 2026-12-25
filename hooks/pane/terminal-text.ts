@@ -85,7 +85,6 @@ export type TerminalSpan = DrawnSpan & {
   isOnSelection?: true
   isNeedsYou?: true
   isTasks?: true
-  isDone?: true
   isUnbroken?: true
 }
 

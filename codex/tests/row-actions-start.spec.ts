@@ -234,9 +234,9 @@ test('the built tab keeps polling after a view it cannot draw, so a queued Expla
       if (isView && isNextViewUndrawable) {
         isNextViewUndrawable = false
         const undrawable = JSON.parse(JSON.stringify(answer)) as {
-          result: { structuredContent: { findings: { rows: { feedback: unknown }[] } } }
+          result: { structuredContent: { findings: { rows: { actions: unknown }[] } } }
         }
-        undrawable.result.structuredContent.findings.rows[0]!.feedback = { is: 'local', result: null }
+        undrawable.result.structuredContent.findings.rows[0]!.actions = null
         data = undrawable
       }
       queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))

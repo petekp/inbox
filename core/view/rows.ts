@@ -307,7 +307,7 @@ export function isHandedOffDone(row: Pick<RowView, 'state' | 'feedback'>): boole
  * in the row's mark column. `isRunning` says the look draws its running mark in place of `text`, as on the Status,
  * while what the row sent is on its way.
  */
-export type ResultMark = { text: string; isRunning: boolean; tone?: 'done' | 'needsYou' | 'tasks' }
+export type ResultMark = { text: string; isRunning: boolean; tone?: 'needsYou' | 'tasks' }
 
 const RUNNING_RESULT: ResultMark = { text: RUNNING_MARK, isRunning: true }
 const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: false }
@@ -326,9 +326,7 @@ export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultM
   if (row.state.is !== 'handedOff' || !f) return null
   if (f.is === 'sending') return RUNNING_RESULT
   if (f.is === 'queued') return QUEUED_RESULT
-  return isHandedOffDone(row)
-    ? { text: SUBJECT_MARKS.done.mark, isRunning: false, tone: 'done' }
-    : { text: '', isRunning: false }
+  return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : '', isRunning: false }
 }
 
 /** The mark an open row waits on the person with: ? on a question, □ on a task, ◆ on a dialog, none on a finding. */
@@ -430,16 +428,7 @@ export function canUndoRefused(delivery: ClosedDelivery): boolean {
 }
 
 /**
- * The tone of a settled row's label: done once nothing it sent is on its way and the row did not lapse, so a
- * "Not sent" or unconfirmed result never reads as success. A look that draws the label as muted text after the
- * title draws it muted either way.
- */
-export function settledTone(state: Pick<SettledState, 'delivery' | 'closedAs'>): 'done' | 'muted' {
-  return state.delivery === null && state.closedAs === 'handled' ? 'done' : 'muted'
-}
-
-/**
- * The tone of a settled row's title tint, from how the row closed: done once it was handled, from the press
+ * The tone of a settled row's tint, which its title, mark and label take, from how the row closed: done once it was handled, from the press
  * on, whatever step its message is at; error once a send failed; muted for a dismissed or lapsed row. A host that does
  * not hold a send until its run marks each send unconfirmed until it is accepted, so unconfirmed stays done.
  */

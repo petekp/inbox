@@ -1,4 +1,4 @@
-import type { Delivery, LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } from '../../types'
+import type { LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } from '../../types'
 import { forgeName, forgeOfRef } from '../domain/forge'
 import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
@@ -17,6 +17,7 @@ import {
 } from '../domain/prs'
 import type { IsThreadSent } from '../domain/prs'
 import { DOT } from './rows'
+import { pendingDeliveryAt } from './timing'
 import { PR_MARKS, RUNNING_MARK } from './help'
 import type { BannerKind } from './banners'
 import type { GhSync, PrSync, ViewSync } from './sync-state'
@@ -156,18 +157,18 @@ export function prBlockRows<R>(
 
 /**
  * The mark before a PR row's title, its tone, and whether it says the row's work is done. `isRunning` says the look
- * draws its running mark in place of `text`, while what the row sent is on its way.
+ * draws its running mark in place of `text`, while what the row sent is sending.
  */
 export type PrRowMark = {
   text: string
-  tone: 'done' | 'error' | 'needsYou' | null
+  tone: 'error' | 'needsYou' | null
   isDone: boolean
   isRunning: boolean
 }
 
 /** What a review thread's row says, for each look to draw in its own controls. */
 type ThreadRowText = {
-  /** ◆ while the thread waits on the person, running while its message is on its way, then ✓. Blank while unconfirmed. */
+  /** ◆ while the thread waits on the person, running while its message is sending, ○ while it is queued, then ✓. Blank while unconfirmed. */
   mark: PrRowMark
   /** Set when the row folds to one line: the agent has the thread, or its lines changed since the comment. */
   fold: { note?: string } | null
@@ -175,12 +176,17 @@ type ThreadRowText = {
   meta: string
 }
 
-export function threadRowText(pr: PrView, t: PrThread, lastActions: Record<string, LastAction>): ThreadRowText {
+export function threadRowText(
+  pr: PrView,
+  t: PrThread,
+  lastActions: Record<string, LastAction>,
+  now: number,
+): ThreadRowText {
   const isSent = threadSentIn(lastActions)(pr, t)
   const isChanged = !isSent && t.isLinesChanged
 
   return {
-    mark: threadMark(isSent ? lastActions[prThreadId(pr, t)]?.delivery : null),
+    mark: threadMark(isSent, lastActions[prThreadId(pr, t)], now),
     fold:
       isSent || isChanged
         ? t.isLinesChanged
@@ -198,12 +204,20 @@ export function threadRowText(pr: PrView, t: PrThread, lastActions: Record<strin
   }
 }
 
-/** A thread's mark from the delivery of its hand-off, or null while it waits on the person. */
-function threadMark(delivery: Delivery | null | undefined): PrRowMark {
-  if (delivery === null) return { ...PR_MARKS.waiting, isDone: false, isRunning: false }
-  if (delivery?.state === 'queued') return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true }
-  if (delivery?.state === 'unconfirmed') return { text: '', tone: null, isDone: false, isRunning: false }
-  return { ...PR_MARKS.sent, isDone: true, isRunning: false }
+/** A thread's mark: its own while it waits on the person, else the step its hand-off's message is at. */
+function threadMark(isSent: boolean, last: LastAction | undefined, now: number): PrRowMark {
+  if (!isSent) return { ...PR_MARKS.waiting, isDone: false, isRunning: false }
+  switch (pendingDeliveryAt(last, now)) {
+    case 'held':
+    case 'sending':
+      return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true }
+    case 'queued':
+      return { ...PR_MARKS.queued, isDone: false, isRunning: false }
+    case 'unconfirmed':
+      return { text: '', tone: null, isDone: false, isRunning: false }
+    case null:
+      return { ...PR_MARKS.sent, isDone: true, isRunning: false }
+  }
 }
 
 /**
@@ -261,8 +275,8 @@ export function threadSentIn(lastActions: Record<string, LastAction>): IsThreadS
 }
 
 /** Whether a PR block draws a running mark, so the terminal and omp keep their frame timer going. */
-export function isPrTabRunning(prs: PrView[], lastActions: Record<string, LastAction>): boolean {
-  return prs.some(pr => waitingThreads(pr).some(t => threadRowText(pr, t, lastActions).mark.isRunning))
+export function isPrTabRunning(prs: PrView[], lastActions: Record<string, LastAction>, now: number): boolean {
+  return prs.some(pr => waitingThreads(pr).some(t => threadRowText(pr, t, lastActions, now).mark.isRunning))
 }
 
 /**
