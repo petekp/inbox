@@ -20,8 +20,8 @@ import { hasHeldArrivals, newRowsOf } from './ui-controller-tabs'
 import { COLLAPSE_WAIT_MS, type UiCommand, type UiState, type UiStep, withCommands } from './ui-controller-types'
 
 /**
- * When a settled row's spent Undo stops keeping its place, if its message is still queued then. The host sends an
- * answer or Fix held for Undo once Undo ends, and a message still queued `QUEUED_AFTER_MS` after it left waits for the
+ * When a settled row's spent Undo stops keeping its place, if its message is still queued then. The host sends a
+ * message held for Cancel once Cancel ends, and one still queued `QUEUED_AFTER_MS` after it left waits for the
  * agent and reads Queued from then.
  */
 export const undoPlaceEndsAt = (state: SettledState): number =>

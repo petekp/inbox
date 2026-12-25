@@ -86,6 +86,7 @@ function SettledPr({ pr, state }: { pr: PrView; state: SettledState }) {
             ) : null}
           </div>
           <UndoPlace
+            label={state.undoLabel}
             start={start}
             isUndoing={isUndoing(id)}
             canUndo={state.canUndo}

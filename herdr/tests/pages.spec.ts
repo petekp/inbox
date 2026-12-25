@@ -2,6 +2,12 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
+import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { reopenedOnRefusal } from '../../core/runtime/remote-command-state'
+import { pressOn } from '../../core/runtime/session-presses'
+import { withLasts } from '../../core/view/pressed'
+import { SETTLED_MS } from '../../core/view/timing'
+import type { Session } from '../../types'
 import {
   AT_SHELL,
   HERE,
@@ -33,10 +39,12 @@ import {
   allOf,
   copyPlace,
   focusTerminal,
+  hostTasks,
   sessionFiles,
   setExtraTerminals,
   typeIn,
   wokenTerminals,
+  writtenFiles,
 } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
@@ -438,3 +446,84 @@ for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
     expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
   })
 }
+
+type Outcome = 'waiting' | 'sent' | 'refused'
+
+function hostWrites(session: Session, id: string, outcome: Outcome) {
+  const last = session.lastActions['d11']
+  if (last?.delivery?.state !== 'held') throw new Error('the answer is not held')
+  const { message } = last.delivery
+  const delivery = {
+    waiting: last.delivery,
+    sent: { state: 'queued' as const, message, id: 'm1', sentAt: last.at + SETTLED_MS },
+    refused: { state: 'failed' as const, reason: 'The session ended.' },
+  }[outcome]
+  const { ledger } = outcome === 'refused' ? reopenedOnRefusal(session, 'd11', last.at) : session
+  const file = JSON.parse(fileOf(HERE, now()))
+  const lastActions = { ...session.lastActions, d11: { ...last, delivery } }
+  const written = { ...file.session, ledger, lastActions }
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, session: written, lastPress: { id, outcome: 'applied' } }))
+}
+
+function painted(panel: Panel) {
+  for (const ms of [0, 300, 300]) {
+    later(ms)
+    panel.paint()
+  }
+  return panel.paint()
+}
+
+async function answerHeld(panel: Panel) {
+  panel.click(buttonOf(panel, pageRow('d11'), 'Flick'))
+  panel.paint()
+  await panel.settle()
+  const read = pressFile(writtenFiles.at(-1)?.text ?? '')
+  const session = panel.panel.page.readSession?.session
+  if (!read.ok || !isPressFile(read.file) || !session) throw new Error('the answer was not written')
+  const { id, press: answer, pressedAt, holds } = read.file
+  const compare = { comparePage: '', compareInBackground: false }
+  const applied = pressOn(session, answer, pressedAt, { settleWindowMs: SETTLED_MS, holds }, compare)
+  if ('stale' in applied) throw new Error('the answer is stale')
+  const lastActions = withLasts(session.lastActions, applied.lasts, applied.drop)
+  const held = { ...session, ledger: applied.ledger, lastActions }
+  hostWrites(held, id, 'waiting')
+  await reread(panel)
+  painted(panel)
+  return (outcome: Outcome) => hostWrites(held, id, outcome)
+}
+
+const heldRowOf = (root: Painted) => {
+  const row = allOf(root).find(n => n.id === pageRow('d11'))
+  const drawn = row ? allOf(row) : []
+  const isLive = drawn.some(n => n.label === 'Cancel' && n.click !== null)
+  return { isLive, texts: drawn.flatMap(n => n.text ?? []) }
+}
+
+const heldReturns: [Outcome, number, string][] = [
+  ['waiting', 500, 'Sending: Flick'],
+  ['sent', 7_000, 'Queued: Flick'],
+  ['refused', 7_000, 'Not sent: The session ended.'],
+]
+
+for (const [where, { leave, comeBack }] of Object.entries(outOfSight))
+  test.each(heldReturns)(
+    `an answer %s after %i ms behind ${where} shows so on the return, with a Cancel only while it works`,
+    async (outcome, awayMs, line) => {
+      const panel = await openedOn(HERE)
+      const write = await answerHeld(panel)
+      await leave(panel)
+      later(awayMs)
+      hostTasks().runWaiting(awayMs)
+      write(outcome)
+      await comeBack(panel)
+      const isFolded = where === "another terminal's page" && outcome !== 'refused'
+      const isCancelLeft = outcome === 'waiting' && !isFolded
+      expect(heldRowOf(panel.drawOnce()).isLive).toBe(isCancelLeft)
+      await panel.settle()
+      await reread(panel)
+      const { isLive, texts } = heldRowOf(painted(panel))
+      expect(isLive).toBe(isCancelLeft)
+      if (isFolded) expect(texts).toEqual([])
+      else expect(texts).toContain(line)
+    },
+  )

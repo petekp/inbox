@@ -139,7 +139,7 @@ export function actionsOf(
   }
   if (state.is === 'settled')
     return state.canUndo || (state.offersUndo && isUndoOut)
-      ? [action({ action: 'undo', id }, ROW_COPY.undo, 'view')]
+      ? [action({ action: 'undo', id }, state.undoLabel, 'view')]
       : []
   if (state.is === 'held')
     return [

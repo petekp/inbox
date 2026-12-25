@@ -1,9 +1,9 @@
 import type { LastAction, Ledger, LocalResult, Turns } from '../../types'
 import { isAwaitingReply } from '../domain/last-actions'
 import { pruneClosed } from '../domain/ledger-close'
-import { reopenOnFailure, withFailure, withUnconfirmed } from '../view/press-reducer'
+import { withFailure, withUnconfirmed } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
-import { withLasts } from '../view/pressed'
+import { isHeldSend, withLasts } from '../view/pressed'
 import type { Pressed } from './session-presses'
 import type { RanPart } from '../remote/herdr-press-file'
 
@@ -45,19 +45,26 @@ export function withRan(
   return { ...lasts, [rowId]: { ...last, result: { ...last.result, parts } } }
 }
 
-const isSent = (r: Pressed) => r.effects.some(e => e.kind === 'send')
+const isSent = (r: Pressed) => r.effects.some(e => e.kind === 'send') || Object.values(r.lasts).some(isHeldSend)
 
-/** What a demo press sent: the rows it recorded a press on, and the turn its message started. */
-export type DemoSent = { rows: string[]; turn: number }
+/** What a demo press sent or holds: the rows it recorded a press on, when, and the turn its message started. */
+export type DemoSent = { rows: string[]; at: number; turn: number }
 
 /** `after` is the demo's turns after the press. Null when the press sent nothing. */
 export function demoSent(r: Pressed, after: Turns): DemoSent | null {
-  return isSent(r) ? { rows: Object.keys(r.lasts), turn: after.turnsStarted } : null
+  if (!isSent(r)) return null
+
+  return {
+    rows: Object.keys(r.lasts),
+    at: Math.max(...Object.values(r.lasts).map(l => l.at)),
+    turn: after.turnsStarted,
+  }
 }
 
 /**
  * The demo's stand-in for the agent's reply to what a press sent. It applies the press's turn. Each other last action
- * that reply would answer moves to that turn, so a hand-off in the sample data keeps waiting.
+ * that reply would answer moves to that turn, so a hand-off in the sample data keeps waiting. A press still held
+ * reads as arrived.
  */
 export function demoReplied(
   s: { lastActions: Record<string, LastAction>; turns: Turns },
@@ -66,20 +73,24 @@ export function demoReplied(
   const turns = { ...s.turns, turnsApplied: Math.max(s.turns.turnsApplied, sent.turn) }
   const isAnsweredByReply = (id: string, last: LastAction) =>
     !sent.rows.includes(id) && isAwaitingReply(last, s.turns) && !isAwaitingReply(last, turns)
+  const isReleased = (id: string, last: LastAction) => sent.rows.includes(id) && last.at === sent.at && isHeldSend(last)
   const lastActions = Object.fromEntries(
-    Object.entries(s.lastActions).map(([id, last]) => [
-      id,
-      isAnsweredByReply(id, last) ? { ...last, turnsStarted: turns.turnsApplied } : last,
-    ]),
+    Object.entries(s.lastActions).map(([id, last]) => {
+      if (isReleased(id, last)) return [id, withoutDelivery(last)]
+
+      return [id, isAnsweredByReply(id, last) ? { ...last, turnsStarted: turns.turnsApplied } : last]
+    }),
   )
 
   return { lastActions, turns }
 }
 
+const withoutDelivery = ({ delivery: _unsent, ...last }: LastAction): LastAction => last
+
 /**
- * The demo's state after a press: the press's ledger without records no reply holds, its last actions without
- * delivery marks, and a turn started when it sends. The row shows what a real press shows, so its shape does not
- * change when the press's own text goes.
+ * The demo's state after a press: the press's ledger without records no reply holds, its last actions with no
+ * delivery but a held one, which `demoReplied` releases, and a turn started when it sends. The row shows what a real
+ * press shows, so its shape does not change when the press's own text goes.
  */
 export function demoAfterPress(
   before: { lastActions: Record<string, LastAction>; turns: Turns },
@@ -87,10 +98,11 @@ export function demoAfterPress(
   held: ReadonlySet<string>,
 ): { ledger: Ledger; lastActions: Record<string, LastAction>; turns: Turns } {
   const lasts = Object.fromEntries(
-    Object.entries(r.lasts).map(([id, { delivery: _unsent, ...l }]) => [
-      id,
-      l.result?.state === 'pending' ? { ...l, result: finishedResult(l.result, [], l.result.at) } : l,
-    ]),
+    Object.entries(r.lasts).map(([id, pressed]) => {
+      const l = isHeldSend(pressed) ? pressed : withoutDelivery(pressed)
+
+      return [id, l.result?.state === 'pending' ? { ...l, result: finishedResult(l.result, [], l.result.at) } : l]
+    }),
   )
 
   return {
@@ -110,7 +122,8 @@ export type EffectHost = {
   ): Promise<{ state: 'accepted' } | { state: 'rejected'; reason: string } | { state: 'unconfirmed'; reason: string }>
   deliveryId(): string
   saveLasts(change: (a: Record<string, LastAction>) => Record<string, LastAction>): Promise<Record<string, LastAction>>
-  saveLedger(change: (l: Ledger) => Ledger): Promise<void>
+  /** Opens row `id` again after the message of its press at `at` was refused, as `reopenedOnRefusal` says. */
+  reopenRefused(id: string, at: number): Promise<void>
 }
 
 /**
@@ -164,7 +177,7 @@ export async function runSends(
     const reason = outcome.reason
     const last = (await host.saveLasts(a => withFailure(a, rows, at, reason, deliveryId)))[rowId]
     const isRowFailed = last?.at === at && last.delivery?.state === 'failed' && last.delivery.id === deliveryId
-    if (isRowFailed && last.kind === 'mark') await host.saveLedger(l => reopenOnFailure(l, rowId, at))
+    if (isRowFailed) await host.reopenRefused(rowId, at)
 
     return { state: 'rejected', reason, isRowFailed }
   }

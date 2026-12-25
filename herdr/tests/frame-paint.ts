@@ -43,6 +43,7 @@ export function paintOf(
       return (size: { width: number; height: number }) => void heights.measure(key, size, 1, isWidthDrawn)
     },
     now,
+    drawnAt: () => now,
     newRows: new Map(),
     closedSeen,
     tab: 'needsYou',

@@ -226,7 +226,7 @@ test('a reply reads with the words the person typed at every step of its way, on
   expect(deliveryLabel('unconfirmed', 'Reply', words)).toBe(`Reply not confirmed: ${line}`)
   expect(deliveryLabel('arrived', 'Replied', words)).toBe(`Replied: ${line}`)
 
-  expect(deliveryLabel('sending', 'Yes')).toBe('Yes')
+  expect(deliveryLabel('sending', 'Yes')).toBe('Sending: Yes')
   expect(deliveryLabel('queued', 'Yes')).toBe('Queued: Yes')
   expect(deliveryLabel('unconfirmed', 'Yes')).toBe('Not confirmed: Yes')
   expect(deliveryLabel('arrived', 'Yes')).toBe('Yes')
@@ -239,7 +239,7 @@ test('a settled row reads its reply’s words with its message’s step, and a r
   expect(settledLabel('Replied', 'queued', 'Call it hello')).toBe('Queued reply: Call it hello')
   expect(settledLabel('Replied', 'sending', 'Call it hello')).toBe('Sending reply: Call it hello')
   expect(settledLabel('Replied', null, 'Call it hello')).toBe('Replied: Call it hello')
-  expect(settledLabel('Yes', 'held')).toBe('Yes')
+  expect(settledLabel('Yes', 'held')).toBe('Sending: Yes')
   expect(settledLabel('Yes', 'unconfirmed')).toBe('Not confirmed: Yes')
   expect(settledLabel('Yes', { error: 'a hook refused it', canUndo: true })).toBe('Yes · Not sent: a hook refused it')
 })

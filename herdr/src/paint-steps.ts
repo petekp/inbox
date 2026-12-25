@@ -7,8 +7,11 @@ import type { PaneSight } from './pane-sight'
 import { LOOK_TICK_MS } from './status-look'
 import { StepTries, waitAfter } from './step-tries'
 
-/** A row of a page: the key its view is kept by, what draws it, and the block whose content it shows, if any. */
-export type PageRow = { key: string; draw: () => Element; blockId?: string }
+/**
+ * A row of a page: the key its view is kept by, what draws it, the block whose content it shows, if any, and when the
+ * time of a button on it ends.
+ */
+export type PageRow = { key: string; draw: () => Element; blockId?: string; endsAt?: number }
 
 /** A page a step worked out, for draws to show. */
 export type Page = {
@@ -127,6 +130,8 @@ export class PaneSteps {
   private readonly stuck = new Set<string>()
   /** The views of rows that got a new one, which the pane may still show. */
   private replaced: Entity[] = []
+  /** When each row with a timed button is set to be drawn again. */
+  private readonly ends = new Map<string, number>()
   /** Whether an event on a row is running, whose tasks and text fields would end with the row. A draw clears a cut one's. */
   isInRow = false
 
@@ -442,6 +447,23 @@ export class PaneSteps {
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] }
     this.tries.finished(page.isShort)
     cx.notify()
+    if (!this.work.isChecking()) for (const row of page.rows) this.drawAtEnd(row, cx)
+  }
+
+  /** Has Herdr draw a row anew once a button's time on it ends. A hidden pane may get no page by then. */
+  private drawAtEnd({ key, endsAt }: PageRow, cx: Context): void {
+    if (endsAt === undefined || endsAt <= Date.now() || this.ends.get(key) === endsAt) return
+    const drawAnew = (own: Context) => {
+      if (this.ends.get(key) === endsAt) this.ends.delete(key)
+      const view = this.rows.get(key)
+      if (view) own.notify(view)
+    }
+    try {
+      cx.timer.after(endsAt - Date.now(), drawAnew)
+      this.ends.set(key, endsAt)
+    } catch {
+      // Herdr refuses a timer once too many calls wait. The next page sets it.
+    }
   }
 
   private isDrawnBy(key: string, draw: PageRow['draw']): boolean {

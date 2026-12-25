@@ -31,7 +31,7 @@ test('an answer on its way runs its mark each frame in the terminal and as an Sv
   await clock.settle()
   const markOf = async () =>
     [...((await pane.find({ key: 'settled-i1' }))?.text ?? '')].filter(c => RUNNING_FRAMES.some(f => f === c)).join('')
-  expect(await markOf()).toBe('')
+  expect(await markOf()).toBe(runningMark(clock.now()))
   expect((await pane.find({ key: 'settled-i1' }))?.text).not.toMatch(/✓/)
   await clock.advance(SETTLED_MS)
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })

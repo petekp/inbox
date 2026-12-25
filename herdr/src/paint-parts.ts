@@ -30,7 +30,7 @@ import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
-import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
+import { TIMED_H, TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -41,9 +41,10 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * quiet button that starts a line puts its label where the text above it starts. A timed pill has a fixed width. A
  * quiet timed button is as wide as its label and padding, which its fill spans. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
- * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. It carries its fade from its
+ * its press is out. A spent Undo keeps its place and its label's, drawn with no border, as quiet as a button whose press is out. It carries its fade from its
  * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
- * however late that draw came. A button of a block that is leaving draws but
+ * however late that draw came. A row can be drawn after its page was worked out, as when a hidden pane comes back, so
+ * a timed button whose time ended since draws spent. A button of a block that is leaving draws but
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
@@ -51,7 +52,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * label is hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
  */
 export function buttonEl(
-  b: Button,
+  planned: Button,
   p: Paint,
   isInert = false,
   canWrap = false,
@@ -59,15 +60,17 @@ export function buttonEl(
   room?: number,
 ): Element {
   const { t } = p
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt()
+  const b: Button = isTimeOver ? { ...planned, isSpent: true } : planned
   const label = shownLabel(b, p, room)
   const isPill = b.emphasis !== 'quiet'
   const runsOutAt = b.runsOutAt
-  const left = p.timeLeft.get(b.id)
+  const left = b.isSpent ? undefined : p.timeLeft.get(b.id)
   const isWrapping = canWrap && runsOutAt === undefined
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()
     .id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`)
-    .when(!isWrapping, e => e.flex_none().h(BUTTON_H))
+    .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
     .when(isPill, e => e.justify_center())
@@ -93,15 +96,15 @@ export function buttonEl(
           .px(BUTTON_PAD_X)
           .rounded(BUTTON_H / 2)
           .border_1()
-      : base.rounded(BUTTON_H / 2).border_1()
+      : base.rounded(TIMED_H / 2).when(!b.isSpent, e => e.border_1())
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true)
     if (b.leftAt === undefined) return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p)
     const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now))
     return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p)
   }
-  if (b.isOut && under) return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true)
-  if (b.isOut) return shaped.border_color(CLEAR).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
+  if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
+  if (b.isOut) return shaped.border_color(t.input).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
   const styled =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
@@ -180,8 +183,6 @@ const labelEl = (b: Button): Element | string =>
         .child(b.label)
         .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
     : b.label
-
-const CLEAR = '#00000000'
 
 /** How far a button whose press is out, or a spent Undo, fades back, so it is the quietest thing in its row. */
 const SPENT_OPACITY = 0.5

@@ -38,6 +38,7 @@ import {
   DOT,
   type ResultMark,
   rowTitle,
+  ROW_COPY,
   type RowView,
   settledLabel,
   settledMark,
@@ -215,7 +216,7 @@ export function paneRowParts(
   const lineAction = (d: ClosedLineView) => {
     const { action } = d
     if (!action) return null
-    if (d.isUndoOfRefusal) return undoButton(action.press, null)
+    if (d.isUndoOfRefusal) return undoButton(action.press, ROW_COPY.undo, null)
     return (
       <Box key={`reopen-${d.id}`} flexDirection="row">
         <Button
@@ -402,7 +403,7 @@ export function paneRowParts(
   const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   const settledContent = (
     what: string,
-    { label, at, delivery, reply }: SettledState,
+    { label, at, delivery, reply, undoLabel }: SettledState,
     undo: RowPress | PrPress | null,
     mark: ResultMark | null,
     textCells: number,
@@ -428,10 +429,15 @@ export function paneRowParts(
           `settled-${what}`,
           titleColor ?? pal.muted,
           <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
-            {terminalSettledLabel(settledLabel(label, delivery, reply), textCells, mark !== null, undo !== null)}
+            {terminalSettledLabel(
+              settledLabel(label, delivery, reply),
+              textCells,
+              mark !== null,
+              undo === null ? null : undoLabel,
+            )}
           </Text>,
         )}
-        {undo ? undoButton(undo, at) : null}
+        {undo ? undoButton(undo, undoLabel, at) : null}
       </Box>
     </Box>
   )
@@ -477,7 +483,7 @@ export function paneRowParts(
       key: `settled-frame-${r.id}`,
       markCells: DESKTOP_MARK_CELLS,
       mark: markGlyph(mark, `settled-${r.id}`, titleColor ?? pal.muted),
-      side: undoPlace(r.id, undo, state.at, state.offersUndo),
+      side: undoPlace(r.id, undo, state),
       padY: space.settledPad,
       isSideCentered: true,
       children: [
