@@ -14,6 +14,7 @@ import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
 import { type NestedViewClass, StandInEntity } from './stand-in-entity'
 import { SIDES, type Side } from './stand-in-sides'
+import { type Box, newBox, styleBox } from './stand-in-box'
 import { askForPage } from './whole-work'
 
 export { StandInScroll } from './scroll-stand-in'
@@ -54,6 +55,7 @@ export type Painted = {
     isCentered?: boolean
     isWrapping?: boolean
   }
+  box: Box
   springs: Map<string, SpringConfig>
   transitions: Map<string, number>
   delays: Map<string, number>
@@ -220,6 +222,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     flow,
     text: null,
     style: {},
+    box: newBox(),
     springs: new Map(),
     transitions: new Map(),
     delays: new Map(),
@@ -247,6 +250,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (node.parent !== null) throw new Error(SINGLE_USE)
           const [first, second] = args
           if (key === 'when') return first ? (second as (e: unknown) => unknown)(proxy) : proxy
+          styleBox(node.box, key, first)
           if (key === 'child') adopt(first)
           if (key === 'children')
             for (const kid of first as unknown[]) adopt(typeof kid === 'string' ? textEl(kid) : kid)
@@ -421,7 +425,10 @@ export const appModules = {
   },
 }
 
-export const standInWindow = { paint_path: () => element(), viewport_size: () => ({ width: 1600, height: 1000 }) }
+export const standInWindow = {
+  paint_path: () => (element() as { shape: () => unknown }).shape(),
+  viewport_size: () => ({ width: 1600, height: 1000 }),
+}
 
 Object.assign(globalThis, { window: standInWindow })
 for (const [name, exports] of Object.entries(appModules)) mock.module(name, () => exports)
