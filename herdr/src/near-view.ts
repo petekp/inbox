@@ -31,6 +31,8 @@ type ListView = {
   /** The space above the first block, and under the last one. */
   start: number
   end: number
+  /** The block this draw scrolls into view, or null. */
+  aim: string | null
   /** Names the width and zoom the blocks wrap at. A height measured at another one is an estimate. */
   wrapsAt: string
 }
@@ -64,7 +66,7 @@ export class NearView {
   private last: { place: ListPlace; wrapsAt: string; forms: ReadonlyMap<string, string> } | null = null
   /** Where the nearest blocks left out above and below the view end and start. */
   private drawn = { from: -Infinity, to: Infinity }
-  /** Where the list was at the last draw. */
+  /** Where the last draw took the list to be. */
   private view = { y: 0, height: 0 }
   /** When the look draws again to draw more blocks, or null. */
   nextAt: number | null = null
@@ -97,7 +99,6 @@ export class NearView {
     const { place, wrapsAt } = view
     const last = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last.forms : null
     const was = this.kept.get(place)
-    this.view = { y: view.y, height: view.height }
     const isOnlyView = isFirst || last === null
     const forms = new Map<string, string>()
     const kept = new Map<string, Kept>()
@@ -144,10 +145,15 @@ export class NearView {
     })
     this.kept.set(place, kept)
 
-    const topmostIn = (listEnd: number) => Math.min(view.y, Math.max(0, listEnd + view.end - view.height))
+    const aimed = placed.find(({ block }) => block.id === view.aim)
+    const shownY = aimed
+      ? Math.min(aimed.top - view.start, Math.max(view.y, aimed.bottom + view.end - view.height))
+      : view.y
+    this.view = { y: shownY, height: view.height }
+    const topmostIn = (listEnd: number) => Math.min(shownY, Math.max(0, listEnd + view.end - view.height))
     const from = topmostIn(y)
     const closedFrom = topmostIn(closedY)
-    const to = view.y + view.height
+    const to = shownY + view.height
     const reach = isOnlyView ? 0 : view.height
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false

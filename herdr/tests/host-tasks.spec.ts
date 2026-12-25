@@ -7,6 +7,7 @@ import type { PlaceRead } from '../src/place'
 import { READ_LEASE_MS } from '../src/reads'
 import { REREAD_MS } from '../src/status-look'
 import { NearView } from '../src/near-view'
+import { UnseenSpace } from '../src/unseen-space'
 import { ScopeController } from '../src/scope-controller'
 import { HerdrProvider } from '../src/herdr-provider'
 import { readSession, type ReadSession } from '../../core/remote/herdr-read'
@@ -205,7 +206,7 @@ test('a list edge read Herdr refuses to start or to wait for leaves the next one
   for (const leave of [0, 1]) {
     const tasks = new HostTasks()
     const { cx } = contextOn(tasks)
-    const scroll = new ListScroll(() => new NearView())
+    const scroll = new ListScroll(() => ({ near: new NearView(), unseen: new UnseenSpace() }))
     const free = fillPool(tasks, leave)
     scroll.watch(cx, 'all')
     free()
