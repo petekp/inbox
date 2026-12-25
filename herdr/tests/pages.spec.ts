@@ -516,8 +516,8 @@ for (const [where, { leave, comeBack }] of Object.entries(outOfSight))
       hostTasks().runWaiting(awayMs)
       write(outcome)
       await comeBack(panel)
-      const isFolded = where === "another terminal's page" && outcome !== 'refused'
-      const isCancelLeft = outcome === 'waiting' && !isFolded
+      const isFolded = where === "another terminal's page" && outcome === 'sent'
+      const isCancelLeft = outcome === 'waiting'
       expect(heldRowOf(panel.drawOnce()).isLive).toBe(isCancelLeft)
       await panel.settle()
       await reread(panel)
