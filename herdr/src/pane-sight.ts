@@ -26,6 +26,9 @@ const LONGEST_READ_MS = 3_000
 
 type AwaitedRead = SessionKey | 'every session'
 
+/** A read the pages wait for, and since when. */
+type Wait = { read: AwaitedRead; from: number }
+
 /** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
 const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
 
@@ -47,8 +50,8 @@ export class PaneSight {
   /** Whether a look since the last draw found another tab or a zoomed pane in front of the pane. */
   private isBehind = false
   private pageAt = -Infinity
-  /** The read the pages wait for, of one session or of every session, and since when, or null. */
-  private awaited: { read: AwaitedRead; from: number } | null = null
+  /** The reads the pages wait for: of every session, of the page the pane came to, or both. */
+  private awaited: Wait[] = []
   /** Counts the times the pane came back into sight or came to a page, and names the last one a page at rest showed. */
   private returns = { made: 0, shown: 0 }
   private drawnAt = 0
@@ -110,9 +113,10 @@ export class PaneSight {
 
   /**
    * Whether the hidden pane may work out a page now. The pane that waits longest goes first, or any pane once that one
-   * let its turn pass, as when it was closed.
+   * let its turn pass, as when it was closed. A page from a time still to come was before the clock was set back.
    */
   takesHiddenPage(now: number): boolean {
+    if (this.pageAt > now) this.pageAt = -Infinity
     if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now)) return false
     PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt)
     const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now)
@@ -124,11 +128,12 @@ export class PaneSight {
   }
 
   /**
-   * Has the pages stay at rest until `read`, just started, ends, for `LONGEST_READ_MS` at most. A wait for every
-   * session holds for a page the pane comes to meanwhile.
+   * Has the pages stay at rest until `read`, just started, ends, for `LONGEST_READ_MS` at most. It takes the place of
+   * an earlier wait of its kind, since the pane left that page or was hidden since.
    */
   readStarted(read: AwaitedRead, now: number): void {
-    if (this.awaited?.read !== 'every session') this.awaited = { read, from: now }
+    const isOfAll = (other: AwaitedRead) => other === 'every session'
+    this.awaited = [...this.awaited.filter(wait => isOfAll(wait.read) !== isOfAll(read)), { read, from: now }]
     if (this.isOut) return
     this.state = 'back'
     this.returns.made += 1
@@ -136,27 +141,27 @@ export class PaneSight {
 
   /** Ends the wait for `read`. One that began before the wait says nothing of what the person came to. */
   readEnded(read: AwaitedRead, begunAt: number): void {
-    const isAwaited = this.awaited?.read === read && begunAt >= this.awaited.from
-    if (isAwaited) this.stopWaiting()
+    this.stopWaiting(wait => wait.read === read && begunAt >= wait.from)
   }
 
-  private stopWaiting(): void {
-    this.awaited = null
+  private stopWaiting(isOver: (wait: Wait) => boolean): void {
+    const left = this.awaited.filter(wait => !isOver(wait))
+    if (left.length === this.awaited.length) return
+    this.awaited = left
     this.settle()
   }
 
   /** Lets pages move again once one at rest showed all that the reads found. */
   private settle(): void {
     const isShown = this.returns.shown === this.returns.made
-    if (this.state === 'back' && isShown && !this.isPageDue && this.awaited === null) this.state = 'in'
+    if (this.state === 'back' && isShown && !this.isPageDue && this.awaited.length === 0) this.state = 'in'
   }
 
   /** For a page whose work begins: whether it is drawn at rest, and what to run once it is on screen. */
   pageBegins(now: number): { isAtRest: boolean; shown: () => void } {
     const { made } = this.returns
-    const isReadLate = this.awaited !== null && isPast(this.awaited.from, LONGEST_READ_MS, now)
     this.isPageDue = false
-    if (isReadLate) this.stopWaiting()
+    this.stopWaiting(wait => isPast(wait.from, LONGEST_READ_MS, now))
     return {
       isAtRest: this.state !== 'in',
       shown: () => {
