@@ -11,7 +11,7 @@ import { Springs } from './test-springs'
 import { FRAME_MS } from './frame-grid'
 
 const { blockEl } = await import('../src/paint-blocks')
-const { moveRows } = await import('../src/motion')
+const { moveRows } = await import('./move-rows')
 const { NO_TRACKS } = await import('../src/tracks')
 const { Heights } = await import('../src/heights')
 const { HeldFades } = await import('../src/held-fades')

@@ -30,6 +30,7 @@ function paneOn(clock: HostTasks) {
     partMs: [] as number[],
     calls: [] as string[],
     isAtRest: false,
+    isChecking: false,
   }
   let isHidden = false
   let isDrawAsked = false
@@ -81,7 +82,7 @@ function paneOn(clock: HostTasks) {
     workOut,
     facts: () => pane.facts,
     focused: () => pane.focused,
-    isChecking: () => false,
+    isChecking: () => pane.isChecking,
   })
   const drawRow = (row: Entity) => {
     try {
@@ -341,6 +342,15 @@ test('the events of one draw share the step after them, which starts once each h
   expect(pane.pages).toHaveLength(1)
 })
 
+test('a first page that takes long is whole in one call while Herdr checks the mod', async () => {
+  const pane = paneOn(new HostTasks(false))
+  pane.isChecking = true
+  pane.partMs = [120, 120]
+  const opening = pane.open()
+  expect(pane.calls).toEqual(['page', 'part at 0', 'part at 120'])
+  await opening
+})
+
 test('a page that takes long lets a key in between its parts, and a quick one takes one call', async () => {
   const { clock, pane } = await opened()
   pane.calls.length = 0
@@ -388,6 +398,19 @@ test('changes that never stop drop two half-made pages at most before one shows'
   await clock.advance(3_000)
   const tillShown = pane.calls.slice(0, pane.calls.indexOf('shown'))
   expect(tillShown.filter(call => call === 'page')).toHaveLength(3)
+})
+
+test('a page Herdr stops in its one call is followed by one worked out in parts', async () => {
+  const { clock, pane } = await opened()
+  pane.partMs = [120, 120, 120]
+  pane.cutsLeft.page = 1
+  pane.keyAt(10, pane.ask)
+  pane.keyAt(130, pane.ask)
+  pane.keyAt(1_380, () => undefined)
+  pane.ask()
+  await clock.advance(5_000)
+  expect(startsOf(pane)).toEqual([0, 240, 360, 1_370])
+  expect(pane.calls.lastIndexOf('key')).toBeLessThan(pane.calls.indexOf('part at 1610'))
 })
 
 test('a page cut off in a later part is worked out anew', async () => {

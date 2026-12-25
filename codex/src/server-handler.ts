@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +10,7 @@ import { devBuild } from './data-dir'
 import TAB_HTML from './tab.html'
 import { run } from '../../node-host/run'
 import { readState, useQuestionHistory } from './state'
+import { cachedHtmlReader } from '../../node-host/mcp-tab'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { listHooksTrust } from './hook-trust'
 import { herdrOnWrite } from './host'
@@ -32,20 +32,7 @@ import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 
 function devPageIn(dir: string): () => Promise<string | null> {
-  let cached: { path: string; mtimeMs: number; html: string } | null = null
-  return async () => {
-    try {
-      const dev = await devBuild(dir)
-      if (!dev) return null
-      const { tab } = dev
-      const { mtimeMs } = await stat(tab)
-      if (cached?.path !== tab || cached.mtimeMs !== mtimeMs)
-        cached = { path: tab, mtimeMs, html: await readFile(tab, 'utf8') }
-      return cached.html
-    } catch {
-      return null
-    }
-  }
+  return cachedHtmlReader(async () => (await devBuild(dir))?.tab ?? null)
 }
 
 /**

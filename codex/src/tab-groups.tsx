@@ -1,19 +1,21 @@
 import { Icon, inputOf } from './row-actions'
-import { NEEDS_YOU_GROUPS, waitingCount, shortAgo } from '../../core/view/rows'
+import { deliveryLabel, DOT, NEEDS_YOU_GROUPS, resumeLabel, waitingCount, shortAgo } from '../../core/view/rows'
 import { foldLabel } from '../../core/view/closed-fold'
-import { groupEmptyText } from '../../core/view/banners'
+import { asksStop, groupEmptyText, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
+import { ago } from '../../core/domain/text'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
 import { entryId } from '../../core/view/action-plan'
 import { FINDING_GROUPS } from '../../core/view/help'
 import type { FoldKind } from '../../types'
 import type { TabView as View } from './core'
+import { TAB_CONFIG } from './tab-config'
 import { drawnRows, tabState } from './tab-state'
-import type { Entry, Lists } from './tab-state'
+import type { Entry, Key, Lists } from './tab-state'
 import { clickFold, toggleFold } from './tab-fold-all'
 import { outOn } from './tab-press'
 import { dispatch, pressRow } from './tab-ui'
-import { ResultMarkView, GroupTitle, EmptyState } from './tab-parts'
+import { Banner, ResultMarkView, GroupTitle, EmptyState } from './tab-parts'
 import { Entries } from './tab-list'
 import { lineMotion } from './tab-line-steps'
 import { prBlockMotion } from './tab-pr-steps'
@@ -166,7 +168,40 @@ function notHeardText(v: View): [string, string?] | null {
   if (v.heard === 'heard' || v.hooksTrust) return null
   if (v.heard === 'none') return ['The inbox starts with your next message.']
 
-  return ['Items from Codex’s replies are missing.', 'The inbox has not heard from this chat’s hooks.']
+  return [`Items from ${TAB_CONFIG.agent}’s replies are missing.`, 'The inbox has not heard from this chat’s hooks.']
+}
+
+function StopBannerSection({ v, now }: { v: View; now: number }) {
+  const stop = asksStop(v.source?.session.stop ?? null)
+  if (!stop) return null
+  const resume = resumeOf(stop, v.lastActions, v.turns.turnsStarted, v.source?.session.sent)
+  const canResume = v.supportsResume === true && isResumable(stop)
+  const keys: Key[] | undefined = canResume
+    ? [
+        {
+          label: resumeLabel(resume.isSent),
+          emphasis: 'primary',
+          isOut: resume.isSent,
+          run: by => pressRow({ action: 'resume', id: 'session' }, by),
+        },
+      ]
+    : undefined
+  const under = resume.failure ? (
+    <div class="outcome tone-error">Not sent: {resume.failure}</div>
+  ) : resume.isUnconfirmed ? (
+    <div class="outcome muted">{deliveryLabel('unconfirmed', resumeLabel(false))}</div>
+  ) : (
+    <div class="muted">
+      {DOT}
+      {ago(now - stop.at)}
+    </div>
+  )
+
+  return (
+    <section>
+      <Banner banner={stopBanner(stop, TAB_CONFIG.client, canResume)} keys={keys} under={under} />
+    </section>
+  )
 }
 
 type TabProps = { v: View; lists: Lists; folds: DrawnFolds; now: number }
@@ -176,17 +211,19 @@ const foldOf = (folds: DrawnFolds, kind: FoldKind): DrawnFold => folds[kind] ?? 
 export function NeedsYou({ v, lists, folds, now }: TabProps) {
   const closedCount = NEEDS_YOU_GROUPS.reduce((n, g) => n + foldOf(folds, g.kind).total, 0)
   const notHeard = notHeardText(v)
+  const hasStop = asksStop(v.source?.session.stop ?? null) !== null
   const empty = emptyTab(v, {
     tab: 'needsYou',
-    agent: 'Codex',
+    agent: TAB_CONFIG.agent,
     drawn: NEEDS_YOU_GROUPS.reduce((n, g) => n + lists[g.list].length, 0) + closedCount,
-    hasBlocker: false,
+    hasBlocker: hasStop,
     hostText: notHeard ? { title: notHeard[0], hint: notHeard[1] ?? null } : null,
   })
   if (empty) return <EmptyState empty={empty} />
 
   return (
     <main>
+      <StopBannerSection v={v} now={now} />
       {notHeard ? (
         <section>
           <div class="group-title unmarked">
@@ -206,7 +243,7 @@ export function Findings({ v, lists, folds, now }: TabProps) {
   const closedCount = (Object.keys(FINDING_GROUPS) as FoldKind[]).reduce((n, kind) => n + foldOf(folds, kind).total, 0)
   const empty = emptyTab(v, {
     tab: 'findings',
-    agent: 'Codex',
+    agent: TAB_CONFIG.agent,
     drawn: lists.findings.length + closedCount,
     hasBlocker: false,
   })

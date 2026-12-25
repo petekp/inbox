@@ -33,7 +33,7 @@ import type { Followed, PageFollowed } from './follow'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
-import { openField, type OpenField } from './paint-field'
+import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
@@ -43,6 +43,7 @@ import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
 import { paintEnvOf, workOutPage, type DrawnKeys, type DrawnOn } from './paint-scope'
+import type { TypedKey } from './paint-screen'
 import { PaneSteps, type PageWork } from './paint-steps'
 import { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
@@ -83,11 +84,16 @@ export default class Inbox extends View implements PagePane {
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
   private readonly lastSession = new LastSession()
+  /** The row the person pressed Reply on, until its field is made. */
+  private replyDue: string | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   notice = new RefusalNotice()
   readonly steps = new PaneSteps({
-    prepare: cx => (this.coming ?? this.pages).page.prepareForStep(cx),
+    prepare: cx =>
+      this.scopes.provider.summarizePressed() ||
+      (this.coming ?? this.pages).page.prepareForStep(cx) ||
+      this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
     facts: () => drawnFacts(herdr, !!this.focus?.is_focused()),
     focused: focusedTerminal,
@@ -191,6 +197,7 @@ export default class Inbox extends View implements PagePane {
     move(next)
     this.isPageChosen = true
     this.isTypedOn = false
+    this.replyDue = null
     this.isMoved = false
     this.movedAt = Date.now()
     this.steps.moved(true)
@@ -310,6 +317,7 @@ export default class Inbox extends View implements PagePane {
    */
   syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
     const { page, list, typing, isHelpShown } = this.pages
+    if (typing === null) this.replyDue = null
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
     this.releaseField()
@@ -319,12 +327,20 @@ export default class Inbox extends View implements PagePane {
       return void this.focus?.focus()
     }
     // Herdr drops what a field's letters run once the view whose event opened it goes, as a row can.
-    if (this.steps.isInRow) return this.steps.hand(() => this.syncInput(isMove, isByPerson, takesKeys))
+    if (this.steps.isInRow) {
+      this.focus?.focus()
+      if (isMove) this.replyDue = typing
+      return this.steps.hand(cx => {
+        this.syncInput(isMove, isByPerson, takesKeys)
+        cx.notify()
+      })
+    }
     const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true)
     const onEdit = () => void (this.isTypedOn = true)
     const hint = this.drawn.hints[typing]
     const { steps } = this
     this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
+    this.replyDue = null
     if (hasKeys) this.input.state.focus()
   }
 
@@ -432,7 +448,7 @@ export default class Inbox extends View implements PagePane {
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
     if (does.is === 'copy') return page.queue.copies.copy(does, cx)
-    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.viewAt(Date.now()), does.rowId) : []
+    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.view, does.rowId) : []
     page.apply([...reopened, ...buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)], cx, {
       button,
       view,
@@ -444,8 +460,9 @@ export default class Inbox extends View implements PagePane {
    * and the enter that sent a reply does nothing more. Once a draw leaves out the field the person types in, keys do
    * nothing until they press escape or click.
    */
-  onKey(drawn: DrawnKeys, key: string, cx: PaneContext): void {
+  onKey(drawn: DrawnKeys, pressed: TypedKey, cx: PaneContext): void {
     const { page, list } = drawn
+    const { keystroke: key } = pressed
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
     if (isFieldClosing) return cx.stop_propagation()
     if (this.isFieldLost) {
@@ -456,6 +473,8 @@ export default class Inbox extends View implements PagePane {
       return cx.notify()
     }
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
+    const isReplyDue = typing !== null && typing === this.replyDue
+    if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx)) return cx.stop_propagation()
     if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
   }
 

@@ -5,7 +5,7 @@ import type { HerdrCalls } from './io'
 import { REMOTE_APP_HOME, REMOTE_SUM } from './machine'
 import { isWindowsPath } from '../../core/domain/local-paths'
 import { CutTries, ownStep } from './own-step'
-import type { QueueIo } from './press-queue'
+import type { QueueIo } from './queue-io'
 import type { HeldRead } from './reads'
 
 /** A session on a Windows machine, which the look cannot read from another machine. */

@@ -50,9 +50,13 @@ The agy host publishes sessions to the Herdr pane. The source is on `next`.
 Its [release checks](plans/antigravity-host.md#before-the-host-ships) are still open.
 
 ```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm --prefix codex ci --ignore-scripts --no-audit --no-fund
 bun install --cwd antigravity --frozen-lockfile --ignore-scripts
 npm --prefix antigravity run build
 ```
+
+Root `npm ci` provides `esbuild`, and `npm --prefix codex ci` provides Preact for the shared MCP App tab.
 
 This builds a local plugin under `antigravity/plugin/`. Git ignores that folder.
 [antigravity/README.md](../antigravity/README.md) says how to install it.

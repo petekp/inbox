@@ -73,7 +73,7 @@ export async function hearStored(
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
     if (!isNewest()) return
   }
-  if (entry.summarized !== stored.revision || isSettling || isRetelling) {
+  if (entry.summarized !== stored.revision || entry.isPressedSince || isSettling || isRetelling) {
     const isSummarized = await inStep(() => {
       summarize(entry, Date.now())
       if (isSettling || isRetelling) hooks.settled?.(sessionKey)

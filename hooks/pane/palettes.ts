@@ -76,8 +76,13 @@ const THEME_KEY_BANNERS: Palette['banner'] = {
   notice: { line: 'remember' },
   ask: { line: 'remember' },
 }
-const DARK_SELECTION = '#3b4654'
-const LIGHT_SELECTION = '#b4d5ff'
+/**
+ * A selected row's fill, within `SELECTED_FILL_CONTRAST` on both backgrounds the pane has: the terminal's own when it is
+ * inline, and the gray Claude Code fills a docked pane with. They are neutral because a terminal with 256 colors draws the
+ * nearest color it has, which for a tint can be a much stronger one.
+ */
+const DARK_SELECTION = '#303030'
+const LIGHT_SELECTION = '#e6e6e6'
 const DARK_PALETTE: Palette = {
   under: THEME_BACKGROUND.dark,
   text: THEME_TEXT.dark,
@@ -91,7 +96,7 @@ const DARK_PALETTE: Palette = {
   age: '#a3a3a3',
   key: DARK_TONES.key,
   line: '#505050',
-  selectionLine: '#5a6f88',
+  selectionLine: '#5f5f5f',
   selectionFaint: faintOver(MUTED_TEXT.dark, DARK_SELECTION),
   divider: '#444444',
   tone: DARK_TONES,
@@ -111,7 +116,7 @@ const LIGHT_PALETTE: Palette = {
   age: '#666666',
   key: LIGHT_TONES.key,
   line: '#afafaf',
-  selectionLine: '#7490b8',
+  selectionLine: '#9c9c9c',
   selectionFaint: faintOver(MUTED_TEXT.light, LIGHT_SELECTION),
   divider: '#c8c8c8',
   tone: LIGHT_TONES,

@@ -10,7 +10,8 @@
   --sans: var(--font-sans, -apple-system, system-ui, sans-serif);
   --mono: var(--font-mono, ui-monospace, 'SF Mono', Menlo, monospace);
   --raised: color-mix(in srgb, var(--text) 9%, var(--bg));
-  --selected: color-mix(in srgb, var(--text) 6%, var(--bg));
+  /* The text's share is SELECTED_FILL_SHARE in core/view/tones.ts. */
+  --selected: color-mix(in srgb, var(--text) var(--selected-share), var(--bg));
   --age: color-mix(in srgb, var(--muted) 90%, var(--bg));
   /* The share of muted in faint text: 3:1 on Codex's light colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */
   --faint-share: 95%;
@@ -44,7 +45,6 @@
     --muted: var(--color-text-secondary, #a8a8a8);
     /*TONES:dark*/
     --raised: color-mix(in srgb, var(--text) 11%, var(--bg));
-    --selected: color-mix(in srgb, var(--text) 8%, var(--bg));
     --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
     /* 3:1 on Codex's dark colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */
     --faint-share: 51%;
@@ -56,7 +56,6 @@
   color-scheme: dark;
   /*TONES:dark*/
   --raised: color-mix(in srgb, var(--text) 11%, var(--bg));
-  --selected: color-mix(in srgb, var(--text) 8%, var(--bg));
   --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
   --faint-share: 51%;
   --soft-share: 12%;

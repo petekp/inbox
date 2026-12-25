@@ -22,8 +22,8 @@ import { CachedSession } from './cached-session'
 import { hearStored, isUnread, type ReadHooks } from './entry-reads'
 import { appHomeOf, hostOf, machineOf } from './machine'
 import { liveTerminalOf } from './terminal-records'
-import type { NoTarget, PressTarget, SendOptions, Sent } from './press-queue'
-import { readTarget } from './press-queue'
+import type { SendOptions, Sent } from './press-queue'
+import { readTarget, type NoTarget, type PressTarget } from './press-target'
 import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
 import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
 import { summarize } from './provider-summary'
@@ -368,28 +368,28 @@ export class HerdrProvider {
 
   /**
    * Sends `press` to the session of `entry` and no other, through its own queue and place. Refused when that session
-   * ended, left the list, is listed under another app home or can't be read now. The summary draws the press from when
-   * it is sent and once it is written.
+   * ended, left the list, is listed under another app home or can't be read now. `summarizePressed` puts the press in
+   * the summary later, so nothing here keeps the caller from starting the press's task.
    */
   send(entry: CachedSession, press: RowPress | PrPress, terms: PressTerms, options: SendOptions): Sent {
     const found = this.sessions.get(entry.sessionKey)
     const listed = found?.homeKey === entry.homeKey ? found : undefined
-    const { queue } = listed ?? entry
-    const sent = queue.send(targetOf(listed, terms), press, options)
-    if (sent.is === 'refused' || listed === undefined) return sent
-    summarize(listed, Date.now())
 
-    return {
-      is: 'sent',
-      finish: async (runHere, ran) => {
-        await sent.finish(runHere, ran)
-        summarize(listed, Date.now())
-      },
-      drop: why => {
-        sent.drop(why)
-        summarize(listed, Date.now())
-      },
-    }
+    return (listed ?? entry).queue.send(targetOf(listed, terms), press, options)
+  }
+
+  /**
+   * Builds the summary of one session whose presses drawn applied changed since its last. Gives whether there was one.
+   * After Herdr cuts one off, the next read that is due builds it.
+   */
+  summarizePressed(): boolean {
+    const entry = [...this.sessions.values()].find(e => e.isPressedSince && !e.tries.isCut)
+    if (entry === undefined) return false
+    entry.tries.cutOff(entry.stored.revision, Date.now())
+    summarize(entry, Date.now())
+    entry.tries.finished()
+
+    return true
   }
 
   /**
@@ -407,12 +407,17 @@ export class HerdrProvider {
       now: number
       /** Called once the press is out, so the scope draws it at once. */
       onSent?: () => void
+      /** Called as soon as the queue took the press or refused it, or the session is no longer open. */
+      onTaken?: () => void
       /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
       keepsOutcome?: boolean
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
-    if (!entry) return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    if (!entry) {
+      o.onTaken?.()
+      return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    }
     const { queue } = entry
     const { uiPressId } = o
     const isMark = press.action === 'answer' || press.action === 'done' || press.action === 'dismiss'
@@ -424,17 +429,18 @@ export class HerdrProvider {
       reply: press.action === 'type' ? press.text : undefined,
       sender: 'scoped',
       uiPressId,
+      onTaken: o.onTaken,
     })
     if (sent.is === 'refused') {
       queue.takeRefusalFor('scoped', uiPressId)
       return { is: 'not-taken', reason: queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
     }
-    o.onSent?.()
-
-    await sent.finish(
+    const finished = sent.finish(
       async (_effects, pending) => pending,
       () => undefined,
     )
+    o.onSent?.()
+    await finished
     const refusal = queue.takeRefusalFor('scoped', uiPressId)
     if (refusal !== null) return { is: 'not-taken', reason: refusal }
     if (!o.keepsOutcome) queue.forget('scoped', uiPressId)

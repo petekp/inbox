@@ -24,6 +24,10 @@ const ENTRY_POINTS = {
     names: ['DARK_TONES', 'LIGHT_TONES', 'SUPPORTING_TEXT_SHARE'],
     why: 'codex/build.mjs reads them for the tab colors.',
   },
+  'scripts/build-mcp-tab.mjs': {
+    names: ['toneVars', 'assembleTabHtml', 'buildTabScript', 'buildMcpTab'],
+    why: 'codex/build.mjs and antigravity/build.mjs import it to build the shared MCP tab HTML.',
+  },
   'omp/src/host.ts': { names: ['default'], why: 'omp loads the built bundle and calls its default export.' },
   'exact/app.ts': { names: ['answer', 'grants'], why: 'Exact loads the client data module.' },
   'exact/modules/web/index.js': { names: ['app', 'appEnded'], why: 'Exact Web loads the page module.' },
