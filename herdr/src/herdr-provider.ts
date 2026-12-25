@@ -104,6 +104,11 @@ export class HerdrProvider {
     this.homes = new SessionHomes(placeOn, hasPage)
   }
 
+  /** The sessions a refresh reads. */
+  get live(): CachedSession[] {
+    return [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+  }
+
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
   syncTerminals(
     rawTerminals: readonly HerdrTerminalRecord[],
@@ -259,7 +264,7 @@ export class HerdrProvider {
     }
     if (running !== null) this.pendingRefresh = null
     const work = async (): Promise<boolean> => {
-      const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+      const targets = this.live
       let hasChanged = false
       let index = 0
       const noted: ReadHooks = {
@@ -304,7 +309,18 @@ export class HerdrProvider {
   /** Drops what it read when the session left the list or moved meanwhile, or a newer read overtook it. */
   private async readUnder(lease: ReadLease, isCheck: boolean, clock: ReadClock, hooks: ReadHooks): Promise<void> {
     const entry = this.sessions.get(lease.key)
-    if (entry === undefined) return
+    const begunAt = Date.now()
+    if (entry !== undefined)
+      await this.readEntry(entry, lease, isCheck, clock, hooks).finally(() => hooks.ended?.(lease.key, begunAt))
+  }
+
+  private async readEntry(
+    entry: CachedSession,
+    lease: ReadLease,
+    isCheck: boolean,
+    clock: ReadClock,
+    hooks: ReadHooks,
+  ): Promise<void> {
     const { place, stored } = entry
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)

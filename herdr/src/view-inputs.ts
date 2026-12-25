@@ -1,6 +1,6 @@
 import { closedAt } from '../../core/domain/ledger-close'
 import { isHeldSend } from '../../core/view/pressed'
-import { earliestOf, type Holds } from '../../core/view/timing'
+import { earliestOf, isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -21,14 +21,19 @@ export const placingTimes = ({ ledger, lastActions }: Session): PlacingTime[] =>
 ]
 
 /**
- * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but two. Of
- * `shownSince`, a view reads only which of `times` came after it, and whether it is null while a message is held.
- * `listInput` keeps a row closed since then in place, so with no such time a view reads none of it.
+ * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
+ * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
+ * while a message is held. `listInput` keeps a row closed at a time they saw in place, so with none a view reads none of
+ * it.
  */
 export function viewInputsKey({ holds, notes }: ViewInputs, times: readonly PlacingTime[]): string {
-  const { shownSince, listInput, ...whole } = holds
-  const placedSince = shownSince === null ? null : earliestOf(times.map(t => t.at).filter(at => at >= shownSince))
+  const { shownSince, timesAway, listInput, ...whole } = holds
+  const isSeen = (at: number) => isSeenAt(at, { shownSince, timesAway })
+  const shown = times.map(t => t.at).filter(at => isShownSince(at, shownSince))
+  const placedSince = earliestOf(shown.filter(isSeen))
   const isCancelShown = shownSince !== null && times.some(t => t.isHeld)
+  if (placedSince === null) return JSON.stringify([whole, notes, isCancelShown])
+  const unseen = shown.filter(at => at > placedSince && !isSeen(at))
 
-  return JSON.stringify([whole, notes, isCancelShown, placedSince, placedSince === null ? null : listInput])
+  return JSON.stringify([whole, notes, isCancelShown, placedSince, unseen, listInput])
 }

@@ -244,6 +244,7 @@ for (const [holding, session] of [
           holds: { ...base.holds, shownSince, listInput },
         })),
       ),
+      ...edges.map(from => ({ ...base, holds: { ...base.holds, timesAway: [{ from, to: NOW }] } })),
       { ...base, holds: { ...base.holds, replies } },
       { ...base, holds: { ...base.holds, replies, drafted: ['d13'] } },
       { ...base, holds: { ...base.holds, replies, discarded: { d13: NOW } } },

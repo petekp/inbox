@@ -6,8 +6,8 @@ import { isRowTab } from './tabs'
 import {
   earliestOf,
   FOLD_QUIET_MS,
+  isSeenAt,
   isSendOnItsWay,
-  isShownSince,
   nextFoldAt,
   PRESS_GUARD_MS,
   QUEUED_AFTER_MS,
@@ -40,12 +40,12 @@ function settledStates(view: SessionView): { id: string; state: SettledState }[]
 
 /**
  * For the first-read Undo clock: when the look first read each settled row or PR it still draws, or when a row settled
- * that did so before the look showed its tab, since Cancel's time began at its press.
+ * that did so before the look showed its tab or out of the person's sight, since Cancel's time began at its press.
  */
 export function seenSettled(ui: UiState, view: SessionView, now: number): Record<string, number> {
   if (ui.config.undoClock !== 'first-read') return {}
 
-  const firstSeenAt = ({ at }: SettledState) => (isShownSince(at, ui.shownSince) ? now : at)
+  const firstSeenAt = ({ at }: SettledState) => (isSeenAt(at, ui) ? now : at)
 
   return Object.fromEntries(settledStates(view).map(({ id, state }) => [id, ui.undoSeen[id] ?? firstSeenAt(state)]))
 }

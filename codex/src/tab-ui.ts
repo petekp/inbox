@@ -36,6 +36,7 @@ import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
 import { revealRow } from './tab-wake'
 import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
+import { noteReadDrawn, noteSight } from './tab-sight'
 import { startOver } from './tab-places'
 import { withShownPresses } from './tab-shown-press'
 import { TAB_CONFIG } from './tab-config'
@@ -417,6 +418,7 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     tabState.isReadDraw = false
     tabState.answeredRows = new Set()
   }
+  noteReadDrawn(seq)
   drainPendingMessages(next.pendingMessages, onDeliveryReply, next.thread)
 }
 
@@ -521,6 +523,7 @@ document.addEventListener(
   'visibilitychange',
   () => {
     if (!tabState.isActive) return
+    noteSight()
     dispatch([{ type: 'visible', isVisible: document.visibilityState === 'visible' }], { isDrawn: false })
     if (document.visibilityState === 'visible') void read()
   },

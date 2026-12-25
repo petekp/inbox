@@ -47,6 +47,7 @@ export function shownSettled(v: View): Set<string> {
   const now = Date.now()
 
   return drawnSettled(v, ui.shownSince ?? now, undoingIds(), {
+    timesAway: ui.timesAway,
     seen: new Map(Object.entries(ui.undoSeen)),
     input: ui.listInput,
     now,
@@ -252,6 +253,7 @@ export function prPlan(v: View): { blocks: PrBlockPlan[]; rows: Row[] } {
   const shownSince = ui.shownSince ?? now
   const placing = {
     shownSince,
+    timesAway: ui.timesAway,
     seen: new Map(Object.entries(ui.undoSeen)),
     input: ui.listInput,
     now,

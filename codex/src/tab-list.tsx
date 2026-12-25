@@ -19,7 +19,7 @@ import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
-import { reducedMotion } from './tab-motion'
+import { drawsAtRest } from './tab-sight'
 import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from './tab-ui'
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
@@ -94,7 +94,7 @@ export function stepLists(v: View): {
           : id === openId
             ? 'open'
             : 'closed'
-      const moved = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
+      const moved = stepRow(before?.track, target, now, entering.has(id), drawsAtRest())
       const stepped = isPressedRow(id) ? enteredByPress(moved, now) : moved
       if (!stepped) continue
       const drawnRow = stepFormLeft(

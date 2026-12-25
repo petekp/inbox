@@ -10,6 +10,7 @@ import { drawnPreconditions } from '../core/view/press-preconditions'
 import { allRows } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { isDrawnInPlace, NO_HOLDS, SETTLED_MS } from '../core/view/timing'
+import type { Holds } from '../core/view/timing'
 import type { Closed, LastAction } from '../types'
 import { fakeHost } from './session-fake-host'
 import { finding, question, sessionWith, T0 } from './ui-controller-helpers'
@@ -91,12 +92,14 @@ test('Cancel puts back what the row said before the held press', async () => {
   expect((await host.read()).lastActions).toEqual({ i1: EXPLAINED })
 })
 
-test('a row whose answer, reply or Fix is held keeps its place and its Cancel on a tab shown after the press, until Cancel ends', async () => {
-  const shownSince = T0 + 1000
+test('a row whose answer, reply or Fix is held keeps its place and its Cancel on a tab the person saw only after the press, until Cancel ends', async () => {
+  type Sight = Pick<Holds, 'shownSince' | 'timesAway'>
+  const shownAfter: Sight = { shownSince: T0 + 1000 }
+  const awayAtPress: Sight = { shownSince: T0 - 9000, timesAway: [{ from: T0 - 500, to: T0 + 1000 }] }
   type Host = Awaited<ReturnType<typeof pressed>>['host']
-  const cancelsAt = async (host: Host, now: number, id: string, readAt = now) => {
-    const view = sessionView(await host.read(), readAt, SETTLED_MS, { ...NO_HOLDS, shownSince })
-    const row = allRows(view).find(r => r.id === id && isDrawnInPlace(r, shownSince, now))
+  const cancelsAt = async (host: Host, sight: Sight, now: number, id: string, readAt = now) => {
+    const view = sessionView(await host.read(), readAt, SETTLED_MS, { ...NO_HOLDS, ...sight })
+    const row = allRows(view).find(r => r.id === id && isDrawnInPlace(r, sight.shownSince, now, sight.timesAway))
     return row?.actions.map(a => a.label) ?? 'folded'
   }
   for (const p of [ANSWER, REPLY, FIX])
@@ -108,10 +111,12 @@ test('a row whose answer, reply or Fix is held keeps its place and its Cancel on
           ...s,
           ledger: closeFinding(closeItem(s.ledger, p.id, closing, T0 + 500), p.id, closing, T0 + 500),
         }))
-      expect(await cancelsAt(host, T0 + SETTLED_MS - 1, p.id)).toEqual(['Cancel'])
       const isClosed = p === ANSWER || isClosedByAgent
-      for (const readAt of isClosed ? [T0 + SETTLED_MS, T0 + 2000] : [])
-        expect(await cancelsAt(host, T0 + SETTLED_MS, p.id, readAt)).toBe('folded')
+      for (const sight of [shownAfter, awayAtPress]) {
+        expect(await cancelsAt(host, sight, T0 + SETTLED_MS - 1, p.id)).toEqual(['Cancel'])
+        for (const readAt of isClosed ? [T0 + SETTLED_MS, T0 + 2000] : [])
+          expect(await cancelsAt(host, sight, T0 + SETTLED_MS, p.id, readAt)).toBe('folded')
+      }
     }
 })
 
