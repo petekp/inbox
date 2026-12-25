@@ -2668,7 +2668,8 @@ var ANTIGRAVITY = {
     "remote-resume": { kind: "full" },
     "scoped-inbox": { kind: "full" },
     "resume-all": { kind: "full" },
-    "not-taking-presses": { kind: "full" }
+    "not-taking-presses": { kind: "full" },
+    "fault-report": { kind: "full" }
   }
 };
 
@@ -2819,7 +2820,8 @@ var CLAUDE_CODE = {
       kind: "unsupported",
       reason: "Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     },
-    "not-taking-presses": { kind: "full" }
+    "not-taking-presses": { kind: "full" },
+    "fault-report": { kind: "full" }
   }
 };
 
@@ -3015,7 +3017,8 @@ var CODEX = {
       kind: "unsupported",
       reason: "Draws a single Codex chat tab, and Codex records no stopped-turn state to resume."
     },
-    "not-taking-presses": { kind: "full" }
+    "not-taking-presses": { kind: "full" },
+    "fault-report": { kind: "full" }
   }
 };
 
@@ -3175,7 +3178,8 @@ var OMP = {
       kind: "unsupported",
       reason: "Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     },
-    "not-taking-presses": { kind: "full" }
+    "not-taking-presses": { kind: "full" },
+    "fault-report": { kind: "full" }
   }
 };
 

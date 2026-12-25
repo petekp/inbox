@@ -26,6 +26,7 @@ import { IsolationError } from './eval-errors'
 import { isAuthOrQuotaError } from './eval-isolation'
 import { agyCli, agyLogText, agyStartHere } from './agy-cli'
 import { programPath } from './agent-path'
+import { writeSkill } from './agent-skill'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
 import { isKeychainHost, keychainReach } from './agy-keychain'
 import type { AgyStart } from './agy-keychain'
@@ -112,6 +113,7 @@ export async function agyIn(
   const run = { ...s, serverArgs: [...s.serverArgs, '--listed', listed] }
   const texts = opts.hookTexts ?? agyHookTexts(c, opts.isGuided)
   writeAgyHome(run, opts.hook, texts, signIn.path)
+  if (c.skill) writeSkill('agy', join(agyHomeDirs(s.dir).plugin, 'skills', 'report'))
   const r = await execStart(runStart(s, [...agyFlags(opts.model), '-p', c.prompt]), s.work)
   const saved = transcripts(s.dir)
   const answer = printAnswer(r.stdout)
