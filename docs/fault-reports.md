@@ -2,11 +2,11 @@
 
 Inbox comes with a skill that tells your agent what to do when Inbox itself goes wrong, such as a `record` call that errors or a button that does nothing. The agent finishes your task first. Then it notes the fault on your computer, tells you in one line, and can draft a GitHub issue if you ask.
 
-You can start it yourself: tell your agent what Inbox did wrong, or type `/inbox:report` in Claude Code, `$inbox:report` in Codex or `/skill:inbox-report` in omp.
+You can start it yourself: tell your agent what Inbox did wrong, or type `/inbox:report` in Claude Code, `$inbox:report` in Codex, `/skill:inbox-report` in omp or `/inbox:report` in Antigravity. The agent then shows you a draft, and still posts nothing without your yes to its text.
 
 ## What stays on your computer
 
-The agent adds one line for each fault to `~/.local/state/inbox/faults.md`, or to `inbox/faults.md` under `XDG_STATE_HOME` when you set it. The line holds the date, the Inbox version, the app, what Inbox did and what it should have done. The skill tells the agent to leave out everything about your work: code, file paths, links, and the names of projects, branches and people. Nothing reads the file or sends it. You can delete it at any time.
+The agent adds one line for each new fault to `~/.local/state/inbox/faults.md`, or to `inbox/faults.md` under `XDG_STATE_HOME` when you set it. The line holds the date, the Inbox version, the app, what Inbox did and what it should have done. The skill tells the agent to leave out everything about your work: code, file paths, links, and the names of projects, branches and people. Nothing reads the file or sends it. You can delete it at any time.
 
 The agent tries that write once, as the last command of the task. What happens depends on your app's permission settings. With the defaults:
 
@@ -29,6 +29,6 @@ A fault that could let someone read your data or act as you does not belong in a
 
 ## Changing the skill
 
-The text is in `scripts/report-skill.md`. `node scripts/build-report-skill.mjs` writes each app's copy with that app's name and the version from `.claude-plugin/plugin.json`. `./scripts/check.sh` fails when a copy is out of date. omp shows its agent only the first 100 characters of a skill's description until it has made a shorter one of its own, so the description's first sentence says when to leave the skill alone.
+The text is in `scripts/report-skill.md`. `node scripts/build-report-skill.mjs` writes each app's copy with that app's name and the version from that app's manifest. `./scripts/check.sh` fails when a copy is out of date. omp shows its agent only the first 100 characters of a skill's description until it has made a shorter one of its own, so the description's first sentence says when to leave the skill alone.
 
 Two agent-suite cases in `evals/agent-cases/fault-report.json` cover it: a fault in Inbox, and a bug in the person's own app that reads like one.
