@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T15:55:33.958Z. 892287 characters follow.
+// Built at 2026-12-25T22:02:11.845Z. 943013 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1442,7 +1442,7 @@ function helpKeys(look) {
       return [
         { keys: "← →", does: "Switch tabs" },
         { keys: "j k", does: "Select the next or previous row" },
-        { keys: "↵", does: "Open the selected row's session, on All and Group" },
+        { keys: "↵", does: "Open the session the selected row names" },
         { keys: "⌫", does: "Go back to the page above" },
         collapseKey,
         foldAllKey,
@@ -1558,9 +1558,10 @@ var textLevelOf = (row) => isSettled(row) ? "faint" : "muted";
 var foldLevelOf = (row) => isSettled(row) ? "faint" : "muted";
 var WAS_LEVEL = "faint";
 var nameLevelOf = (row, otherwise) => isSettled(row) ? "faint" : otherwise;
+var isSameName = (a, b) => comparableName(a) === comparableName(b);
 var textBeyondName = (name, text) => text && comparableName(text) !== comparableName(name) ? text : null;
 function isNamedLikeSubject(x, under) {
-  return under.length === 1 && comparableName(under[0].name) === comparableName(x.name);
+  return under.length === 1 && isSameName(under[0].name, x.name);
 }
 function carriedByChild(c, isHeld) {
   if (c.delegateState === "blocked")
@@ -1643,14 +1644,17 @@ function partRows(shown, c, depth) {
     if (lone === null)
       rows.push(...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1)));
     const hidden = under.slice(CHILD_ROWS);
-    const isEveryHiddenRunning = hidden.every((ch) => ch.delegateState !== "finished");
+    const live = hidden.filter((ch) => ch.delegateState !== "finished");
+    const isEveryHiddenRunning = live.length === hidden.length;
     if (isMore)
       rows.push({
         kind: "more",
         id: `${x.id}-more`,
         depth: depth + 1,
         text: `+ ${hidden.length} more${isEveryHiddenRunning ? " running" : ""}`,
-        branch: "last"
+        branch: "last",
+        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? "last" : "mid", depth + 1)),
+        finishedCount: hidden.length - live.length
       });
   }
   return rows;
@@ -5986,6 +5990,8 @@ function follow(ui, view, added, now) {
   return to === null ? withCommands(cleared) : moveTo(cleared, to, now);
 }
 function readTabs(ui, view, added, now) {
+  if (ui.host.keepsTab)
+    return withCommands({ ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false, heldArrivals: {} });
   if (!ui.isOpening && !ui.opensOnAsks)
     return follow(ui, view, added, now);
   const opening = openingMove(ui, view, now);
@@ -6312,12 +6318,11 @@ function spansOf(text) {
   const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
   return isStyled ? { words: styledWordsOf(spans) } : {};
 }
-var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
 var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
 var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
+var isKeyStop = (b) => b.kind === "card" || isSelectableRow(b);
 var selectedIn = (blocks) => blocks.find((b) => ("isSelected" in b) && b.isSelected)?.id ?? null;
 var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
 function emptyBlock(tab, empty, parts = null) {
   return {
     kind: "empty",
@@ -6451,6 +6456,8 @@ function isButtonOut(outs, press) {
 }
 var withOutButtons = (buttons, outs) => buttons.map((b) => b.does.is === "press" && isButtonOut(outs, b.does.press) ? { ...b, isOut: true } : b);
 function drawOuts(blocks, outs, lines) {
+  if (outs.length === 0 && Object.keys(lines).length === 0)
+    return blocks;
   const byRow = new Map(outs.flatMap((o) => o.shown ? [] : [[o.rowId, o]]));
   const lineOf = (id) => {
     const out = byRow.get(id);
@@ -6493,9 +6500,6 @@ function hasLiveSession(node) {
   if (node.summary.state !== "ended")
     return true;
   return node.children.some(hasLiveSession);
-}
-function hasLiveNonDelegateChild(node) {
-  return node.children.some((child) => child.summary.state !== "ended" && child.summary.role !== "delegate" || hasLiveNonDelegateChild(child));
 }
 function liveAncestorsOf(tree, sessionKey) {
   if (!sessionKey)
@@ -7065,6 +7069,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     orphanedUnder: node.orphanedUnder,
     isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
+    hasCoordinatorLabel: node.summary.hasCoordinatorLabel,
     asks: node.summary.state === "ended" ? [] : node.summary.asks.map((ask) => toScopedAsk(node.summary, ask)),
     children: node.children.filter((c) => hasLiveSession(c) || c.summary.counts.needsYou > 0).map((child) => buildStatusNode(child, depth + 1))
   });
@@ -7155,6 +7160,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
     unreadSessions,
+    terminals: input.terminals ?? [],
     counts: {
       asks: asks.length,
       findings: findings.length,
@@ -7209,28 +7215,10 @@ function isQuietStatusNode(node) {
     return false;
   return node.children.every(isQuietStatusNode);
 }
-function shiftStatusDepth(node, delta) {
-  return {
-    ...node,
-    depth: Math.max(0, node.depth + delta),
-    children: node.children.map((child) => shiftStatusDepth(child, delta))
-  };
-}
-function unwrapFleetRoot(nodes, scope) {
-  if (scope?.kind !== "fleet" || nodes.length !== 1)
-    return nodes;
-  const root = nodes[0];
-  if (!root)
-    return nodes;
-  if (root.sessionKey !== scope.rootKey || root.isUnread || root.children.length === 0 || root.state === "unreachable" || root.state === "stopped" || root.delegates.length > 0 || !root.children.some((child) => child.role !== "delegate")) {
-    return nodes;
-  }
-  return root.children.map((child) => shiftStatusDepth(child, -1));
-}
-function partitionStatusNodes(nodes, scope) {
+function partitionStatusNodes(nodes) {
   const active = [];
   const quiet = [];
-  for (const node of unwrapFleetRoot(nodes, scope)) {
+  for (const node of nodes) {
     if (isQuietStatusNode(node))
       quiet.push(node);
     else
@@ -7922,6 +7910,2421 @@ function closedFoldBlocks(kind, closed, settled, ui, now) {
   ];
 }
 
+// ../core/view/scoped-resume.ts
+var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
+var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
+var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
+function resumeAllPress(rows, keys) {
+  const sessions = keys.flatMap((sessionKey) => {
+    const row = stopRowOf(rows, sessionKey);
+    if (!row)
+      return [];
+    return [
+      {
+        sessionKey,
+        stopAt: row.ask.at,
+        lastResumeAt: row.ask.lastResume?.at ?? null,
+        rowVersion: row.ask.rowVersion ?? null
+      }
+    ];
+  });
+  return { sessions, resultShownAt: null };
+}
+function outcomeOf(rows, s, look) {
+  const key = s.sessionKey;
+  const row = stopRowOf(rows, key);
+  if (!row)
+    return look.isLive(key) ? "resumed" : "unconfirmed";
+  if (row.ask.at !== s.stopAt)
+    return "resumed";
+  const last = row.ask.lastResume;
+  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
+  if (isRecordedSincePress && last.failure !== null)
+    return { failed: last.failure };
+  if (isRecordedSincePress && last.isUnconfirmed)
+    return "unconfirmed";
+  if (!isRecordedSincePress && look.isUnconfirmed(key))
+    return "unconfirmed";
+  const lookFailure = isRecordedSincePress ? null : look.failure(key);
+  if (lookFailure !== null)
+    return { failed: lookFailure };
+  if (!isRecordedSincePress && !look.isOut(key))
+    return { failed: null };
+  return look.isLive(key) ? "out" : "unconfirmed";
+}
+var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
+var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
+function resultOf(outcomes) {
+  const resumed = outcomes.filter((o) => o === "resumed").length;
+  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
+  const failed = outcomes.length - resumed - unconfirmed;
+  return [
+    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
+    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
+  ];
+}
+function resumeAllHeading(rows, press, look, now) {
+  if (press && press.sessions.length > 0) {
+    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
+    if (outcomes.includes("out"))
+      return {
+        button: {
+          label: `Resuming ${press.sessions.length}…`,
+          labels: labelsOf(press.sessions.length),
+          isOut: true,
+          sessionKeys: []
+        },
+        result: null,
+        isResultShown: false
+      };
+    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+      return { button: null, result: resultOf(outcomes), isResultShown: true };
+  }
+  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
+  return {
+    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
+    result: null,
+    isResultShown: false
+  };
+}
+function stopResumeLine(row) {
+  const last = row.ask.lastResume;
+  if (!last)
+    return null;
+  if (last.failure !== null)
+    return { text: `Not sent: ${last.failure}`, tone: "error" };
+  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
+}
+
+// ../core/view/scoped-groups.ts
+var NEEDS_YOU_NOW = { id: "urgent", title: "Needs you now" };
+function scopedSubLineage(row, group) {
+  if (group?.direct || group?.sessionKey === row.sessionKey)
+    return [];
+  const parent = group?.sessionKey;
+  const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
+  return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
+}
+function scopedRowSource(row, group, localHost) {
+  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent, localHost)].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+function scopedGroupKey(row, scope, directLabel) {
+  const fullNames = [...row.lineage, row.sessionName];
+  const fullKeys = row.lineageKeys && row.lineageKeys.length === row.lineage.length ? [...row.lineageKeys, row.sessionKey] : null;
+  if (scope?.kind === "fleet") {
+    const rootIdx = fullKeys ? fullKeys.indexOf(scope.rootKey) : row.sessionKey === scope.rootKey ? row.lineage.length : -1;
+    const relStart = rootIdx >= 0 ? rootIdx + 1 : 0;
+    const relNames = fullNames.slice(relStart);
+    if (relNames.length === 0)
+      return { id: "direct", label: directLabel, direct: true };
+    const label = sessionDisplayName(relNames[0] ?? row.sessionName);
+    const childKey = fullKeys?.[relStart];
+    const sessionKey = childKey ?? (relNames.length === 1 ? row.sessionKey : undefined);
+    return { id: childKey ? `child:${childKey}` : `child:${label.toLowerCase()}`, label, direct: false, sessionKey };
+  }
+  const label = sessionDisplayName(fullNames[0] ?? row.sessionName);
+  const rootKey = fullKeys?.[0];
+  const sessionKey = rootKey ?? (fullNames.length === 1 ? row.sessionKey : undefined);
+  return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey };
+}
+var askKindRank = (kind) => kind === "task" ? 1 : 0;
+function compareAskRecency(a, b) {
+  const aUnknown = a.ask.at <= 0;
+  const bUnknown = b.ask.at <= 0;
+  if (aUnknown !== bUnknown)
+    return aUnknown ? -1 : 1;
+  if (a.ask.at !== b.ask.at)
+    return b.ask.at - a.ask.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+}
+function compareGroupedAsks(a, b) {
+  const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind);
+  if (kindDiff !== 0)
+    return kindDiff;
+  if (a.tier !== b.tier)
+    return a.tier - b.tier;
+  return compareAskRecency(a, b);
+}
+function compareAsksOwnFirst(own) {
+  const otherRank = (row) => row.sessionKey === own ? 0 : 1;
+  return (a, b) => {
+    const placeDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind) || otherRank(a) - otherRank(b);
+    const areBothOwn = otherRank(a) === 0 && otherRank(b) === 0;
+    return placeDiff !== 0 || areBothOwn ? placeDiff : compareGroupedAsks(a, b);
+  };
+}
+function compareUrgentAsks(a, b) {
+  return compareAskRecency(a, b);
+}
+function compareGroupedFindings(a, b) {
+  const kindDiff = (a.finding.kind === "issue" ? 0 : 1) - (b.finding.kind === "issue" ? 0 : 1);
+  if (kindDiff !== 0)
+    return kindDiff;
+  if (a.finding.at !== b.finding.at)
+    return b.finding.at - a.finding.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.finding.id.localeCompare(b.finding.id);
+}
+function groupScopedAsks(asks, scope, showsResumeResult = false) {
+  const isMultiSession = scope !== undefined && scope.kind !== "session";
+  const apiErrorStops = [];
+  const urgent = [];
+  const byDomain = new Map;
+  for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row);
+      continue;
+    }
+    if (row.tier === 1) {
+      urgent.push(row);
+      continue;
+    }
+    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Asks");
+    let entry = byDomain.get(id);
+    if (!entry) {
+      entry = {
+        label,
+        direct,
+        sessionKey,
+        hasQuestion: false,
+        hasTier2: false,
+        latestQuestionAt: 0,
+        latestAt: 0,
+        rows: []
+      };
+      byDomain.set(id, entry);
+    }
+    if (row.ask.kind === "question") {
+      entry.hasQuestion = true;
+      if (row.ask.at > entry.latestQuestionAt)
+        entry.latestQuestionAt = row.ask.at;
+    }
+    if (row.tier === 2)
+      entry.hasTier2 = true;
+    if (row.ask.at > entry.latestAt)
+      entry.latestAt = row.ask.at;
+    entry.rows.push(row);
+  }
+  const groups = [];
+  if (apiErrorStops.length > 0 || isMultiSession && showsResumeResult)
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops });
+  if (urgent.length > 0) {
+    groups.push({ ...NEEDS_YOU_NOW, urgent: true, rows: [...urgent].sort(compareUrgentAsks) });
+  }
+  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.direct !== b.direct)
+      return a.direct ? -1 : 1;
+    if (a.hasQuestion !== b.hasQuestion)
+      return a.hasQuestion ? -1 : 1;
+    if (a.hasTier2 !== b.hasTier2)
+      return a.hasTier2 ? -1 : 1;
+    const recencyDiff = (b.hasQuestion ? b.latestQuestionAt : b.latestAt) - (a.hasQuestion ? a.latestQuestionAt : a.latestAt);
+    if (recencyDiff !== 0)
+      return recencyDiff;
+    return a.label.localeCompare(b.label);
+  });
+  const singleSession = scope?.kind === "session" && domainGroups.length === 1;
+  for (const [id, entry] of domainGroups) {
+    const direct = singleSession || entry.direct;
+    groups.push({
+      id,
+      title: singleSession ? "Asks" : entry.label,
+      urgent: false,
+      direct,
+      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
+      rows: [...entry.rows].sort(compareGroupedAsks)
+    });
+  }
+  return groups;
+}
+function groupScopedFindings(findings, scope) {
+  const byDomain = new Map;
+  for (const row of findings) {
+    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Findings");
+    let entry = byDomain.get(id);
+    if (!entry) {
+      entry = { label, direct, sessionKey, hasIssue: false, latestIssueAt: 0, latestAt: 0, rows: [] };
+      byDomain.set(id, entry);
+    }
+    if (row.finding.kind === "issue") {
+      entry.hasIssue = true;
+      if (row.finding.at > entry.latestIssueAt)
+        entry.latestIssueAt = row.finding.at;
+    }
+    if (row.finding.at > entry.latestAt)
+      entry.latestAt = row.finding.at;
+    entry.rows.push(row);
+  }
+  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.direct !== b.direct)
+      return a.direct ? -1 : 1;
+    if (a.hasIssue !== b.hasIssue)
+      return a.hasIssue ? -1 : 1;
+    const recencyDiff = (b.hasIssue ? b.latestIssueAt : b.latestAt) - (a.hasIssue ? a.latestIssueAt : a.latestAt);
+    if (recencyDiff !== 0)
+      return recencyDiff;
+    return a.label.localeCompare(b.label);
+  });
+  const singleSession = scope?.kind === "session" && sorted.length === 1;
+  return sorted.map(([id, entry]) => {
+    const direct = singleSession || entry.direct;
+    return {
+      id,
+      title: singleSession ? "Findings" : entry.label,
+      direct,
+      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
+      rows: [...entry.rows].sort(compareGroupedFindings)
+    };
+  });
+}
+
+// ../core/view/scoped-plan.ts
+var scopedAskId = (row) => `scoped:${row.key}`;
+var TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false
+};
+function scopedAskMark({ ask }) {
+  if (ask.kind === "stop")
+    return { text: "!", tone: "error", isRunning: false };
+  if (ask.kind === "permission" || ask.kind === "dialog")
+    return TERMINAL_WAIT_MARK;
+  if (ask.kind === "task")
+    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
+  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
+}
+function explainButtons(id, actions, feedback) {
+  if (!actions?.includes("explain"))
+    return [];
+  return [
+    {
+      is: "press",
+      press: { action: "explain", id },
+      label: feedback?.explained ? "Explain again" : "Explain",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.explain ?? null,
+      pending: feedback?.isExplaining ?? false
+    }
+  ];
+}
+function scopedAskButtons(row, canGoToSession) {
+  const { ask } = row;
+  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
+  if (ask.kind === "stop") {
+    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
+    return [...resume, ...goToSession];
+  }
+  const options = scopedAskOptions(row);
+  const answers = options.map((option, i) => {
+    const isRecommended = option === ask.rec;
+    return {
+      is: "press",
+      press: { action: "answer", id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? "primary" : "normal",
+      hotkey: CHOICE_KEYS[i] ?? null,
+      ...isRecommended ? { unmarkedLabel: option } : {}
+    };
+  });
+  if (ask.kind === "dialog" || ask.kind === "permission")
+    return canGoToSession ? goToSession : answers;
+  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: "press",
+      press: { action: "done", id: ask.id },
+      label: "Done",
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.done ?? null
+    });
+  const hasDirectAnswer = answers.length > 0;
+  return [
+    ...answers,
+    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
+    ...goToSession,
+    {
+      is: "press",
+      press: { action: "dismiss", id: ask.id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedAskOptions(row) {
+  const { options, rec } = row.ask;
+  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
+}
+var GO_TO_SESSION = {
+  is: "go-to-session",
+  label: "Go to session",
+  emphasis: "normal",
+  hotkey: null
+};
+function scopedFindingButtons(row, canGoToSession) {
+  const { id } = row.finding;
+  return [
+    {
+      is: "press",
+      press: { action: "address", id },
+      label: fixLabel(row.finding),
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.address ?? null
+    },
+    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(id, row.remoteActions, row.finding.feedback),
+    ...canGoToSession ? [GO_TO_SESSION] : [],
+    {
+      is: "press",
+      press: { action: "dismiss", id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedPrButtons(row, hasPage) {
+  const { ref } = row.pr;
+  return [
+    ...hasPage ? [
+      {
+        is: "press",
+        press: { action: "pr-open", ref },
+        label: openPrLabel(ref),
+        emphasis: "normal",
+        hotkey: null
+      }
+    ] : [],
+    ...row.pr.isBranchOwner ? [] : [
+      {
+        is: "press",
+        press: { action: "pr-dismiss", ref },
+        label: "Dismiss",
+        emphasis: "quiet",
+        hotkey: null
+      }
+    ]
+  ];
+}
+
+// ../core/view/scoped-cards.ts
+var CARD_ROWS_MAX = 3;
+var SESSION_CARD_COPY = {
+  open: "Open",
+  moreForYou: (count) => `${count} more for you`,
+  waitsInTerminal: (name) => `${name} waits in its terminal`,
+  isBlocked: (name) => `${name} is blocked`
+};
+var TOP_PLACE = { depth: 0, branch: null, ancestorHasMore: [] };
+var placeUnder = ({ depth, branch, ancestorHasMore }, hasMore) => ({
+  depth: depth + 1,
+  branch: hasMore ? "mid" : "last",
+  ancestorHasMore: branch === null ? [] : [...ancestorHasMore, branch === "mid"]
+});
+var everyUnder = (node) => [node, ...node.children.flatMap(everyUnder)];
+var runsOthers = (node) => node.children.some((child) => child.state !== "ended" || runsOthers(child));
+var isCoordinator = (node) => runsOthers(node) || node.hasCoordinatorLabel === true && node.state !== "ended";
+var heldBy = (node) => [
+  node,
+  ...node.children.filter((child) => !isCoordinator(child)).flatMap(heldBy)
+];
+var coordinatorsUnder = (node) => node.children.flatMap((child) => isCoordinator(child) ? [child] : coordinatorsUnder(child));
+var holdsUp = ({ ask }) => ask.kind !== "question" && ask.kind !== "task";
+function sessionSentence({ head, goal }) {
+  return head?.description || head?.title || goal || null;
+}
+function blockedAgentsOf(nodes, terminals, pageKey = null) {
+  const live = [...nodes.values()].filter((n) => n.state !== "ended");
+  const helperOf = (n, t) => n.delegates.find((d) => d.status !== "finished" && n.host === t.host && d.ref === t.ref);
+  const startedBy = (n) => n.sessionKey === pageKey ? null : {
+    sessionKey: n.sessionKey,
+    name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(" · ")
+  };
+  const mark = TERMINAL_WAIT_MARK;
+  const listed = terminals.flatMap((t) => {
+    const own = t.sessionKey === null ? undefined : nodes.get(t.sessionKey);
+    if (!t.isBlocked || own?.asks.some(holdsUp))
+      return [];
+    const starter = live.find((n) => n.children.some((c) => c === own)) ?? live.find((n) => helperOf(n, t));
+    if (!starter && !(own && isCoordinator(own)))
+      return [];
+    const helper = starter && helperOf(starter, t);
+    const name = own ? sessionDisplayName(own.sessionName) : helper?.name;
+    const opens = own ?? starter;
+    if (name === undefined || !opens)
+      return [];
+    return [
+      {
+        id: `scoped-blocked ${t.address}`,
+        title: SESSION_CARD_COPY.waitsInTerminal(name),
+        mark,
+        startedBy: starter ? startedBy(starter) : null,
+        summary: helper?.summary ?? null,
+        opens: opens.sessionKey,
+        terminal: t.address
+      }
+    ];
+  });
+  const unlisted = live.flatMap((n) => n.delegates.filter((d) => d.status === "blocked" && !terminals.some((t) => t.host === n.host && t.ref === d.ref)).map((d) => ({
+    id: `scoped-blocked ${n.sessionKey} ${d.ref ?? d.name}`,
+    title: SESSION_CARD_COPY.isBlocked(d.name),
+    mark,
+    startedBy: startedBy(n),
+    summary: d.summary,
+    opens: n.sessionKey,
+    terminal: null
+  })));
+  return [...listed, ...unlisted];
+}
+function originOf({ host, orphanedUnder }) {
+  const lostParent = orphanedUnder && `Parent ${sessionDisplayName(orphanedUnder.name)} (${orphanedUnder.reason})`;
+  return [scopedRowOrigin(host, null), lostParent].filter(Boolean).join(" · ") || null;
+}
+var byName = (a, b) => sessionDisplayName(a.sessionName).localeCompare(sessionDisplayName(b.sessionName)) || a.sessionKey.localeCompare(b.sessionKey);
+function unreadNoteOf(nodes, unreadable) {
+  if (nodes.some((n) => n.state === "unreachable"))
+    return "unreachable";
+  if (nodes.some((n) => unreadable.has(n.sessionKey)))
+    return "can't be read";
+  return nodes.some((n) => n.isUnread) ? "reading" : null;
+}
+var compareRows = (own) => {
+  const compareAsks = compareAsksOwnFirst(own);
+  const rankOf = (r) => r.is === "agent" ? 0 : holdsUp(r.row) ? 1 : 2;
+  return (a, b) => rankOf(a) - rankOf(b) || (a.is === "ask" && b.is === "ask" ? compareAsks(a.row, b.row) : 0);
+};
+var shownIn = (cards) => cards.flatMap((c) => [c.sessionKey, ...c.rows.map((r) => r.id), ...shownIn(c.cards)]);
+function withPlacesHeld(order, shown) {
+  const isShown = new Set(shown);
+  const held = [...shown];
+  order.forEach((id, n) => {
+    const before = order[n - 1];
+    if (!isShown.has(id))
+      held.splice(before === undefined ? 0 : held.indexOf(before) + 1, 0, id);
+  });
+  return held;
+}
+function keepsShownOrder(order, { unreadSessions }, isOpening = false) {
+  const kept = isOpening ? [] : order;
+  const places = new Map(kept.map((id, place) => [id, place]));
+  const inShownOrder = (items, idOf) => {
+    const placeOf = (item) => places.get(idOf(item)) ?? places.size;
+    return [...items].sort((a, b) => placeOf(a) - placeOf(b));
+  };
+  const isKept = unreadSessions === 0 || order.length > 0;
+  const orderWith = (shown) => isKept ? withPlacesHeld(kept, shown) : order;
+  return { orderWith, inShownOrder };
+}
+function sessionsPage(view, order, alwaysShown = new Set, isOpening = false) {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
+  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
+  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
+  const blockedAgents = blockedAgentsOf(nodes, view.terminals);
+  const holders = new Set(blockedAgents.map((a) => a.opens));
+  const isWaiting = (node) => everyUnder(node).some((n) => n.asks.length > 0 || holders.has(n.sessionKey));
+  const groups = new Map([...nodes.values()].map((n) => [n, (isWaiting(n) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]));
+  const groupOf = (n) => groups.get(n) ?? groups.size;
+  const byNeed = (a, b) => groupOf(a) - groupOf(b) || byName(a, b);
+  const cardsOf = (nodes) => inShownOrder([...nodes].sort(byNeed), (n) => n.sessionKey).map(cardOf);
+  const cardOf = (node) => {
+    const held = isCoordinator(node) ? heldBy(node) : everyUnder(node);
+    const heldKeys = new Set(held.map((n) => n.sessionKey));
+    const waiting = [
+      ...blockedAgents.filter((a) => heldKeys.has(a.opens)).map((agent) => ({ is: "agent", id: agent.id, agent })),
+      ...held.flatMap((n) => n.asks).map((row) => ({ is: "ask", id: scopedAskId(row), row }))
+    ];
+    const sorted = inShownOrder(waiting.sort(compareRows(node.sessionKey)), (r) => r.id);
+    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || alwaysShown.has(r.id));
+    return {
+      kind: isCoordinator(node) ? "coordinator" : "session",
+      sessionKey: node.sessionKey,
+      name: sessionDisplayName(node.sessionName),
+      origin: originOf(node),
+      sentence: sessionSentence(node),
+      unread: unreadNoteOf(held, unreadable),
+      rows,
+      moreCount: sorted.length - rows.length,
+      cards: cardsOf(coordinatorsUnder(node))
+    };
+  };
+  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter((n) => !isCoordinator(n) && !isWaiting(n)));
+  const shown = view.status.nodes.filter((n) => isCoordinator(n) || isWaiting(n));
+  const cards = cardsOf([...shown, ...active]);
+  return { cards, quiet, order: orderWith(shownIn(cards)) };
+}
+
+// ../core/view/coordinator-page.ts
+function hasCoordinatorPage(tree, key) {
+  const node = tree.byKey.get(key);
+  if (node === undefined)
+    return false;
+  const isLabelled = node.summary.hasCoordinatorLabel === true && node.summary.state !== "ended";
+  return isLabelled || node.children.some(hasLiveSession);
+}
+var RUN_SESSIONS_TITLE = "Sessions";
+function waitMarkOf(asks, isHelperBlocked) {
+  const leading = asks.find((row) => row.ask.kind === "stop") ?? asks.find(holdsUp);
+  if (leading)
+    return scopedAskMark(leading);
+  if (isHelperBlocked)
+    return TERMINAL_WAIT_MARK;
+  const listed = asks.find((row) => row.ask.kind === "question") ?? asks[0];
+  return listed ? scopedAskMark(listed) : null;
+}
+var everyRunSession = (s) => [s, ...s.under.flatMap(everyRunSession)];
+var scopedFindingId = (row) => `scoped:${row.key}`;
+var runBy = (node) => node.children.flatMap((child) => [child, ...child.state === "ended" ? runBy(child) : []]);
+var fromSession = (row) => ({
+  ...row,
+  shownAgent: null,
+  lineage: [],
+  lineageKeys: []
+});
+function coordinatorPage(view, rootKey, order, isOpening = false) {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
+  const roots = view.status.nodes;
+  const nodes = new Map(roots.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
+  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
+  const isUnder = (row) => row.sessionKey !== rootKey;
+  const asks = view.asks.filter(isUnder).map(fromSession);
+  const findings = view.findings.filter(isUnder).map(fromSession);
+  const blocked = blockedAgentsOf(nodes, view.terminals, rootKey);
+  const holders = new Set(blocked.map((a) => a.opens));
+  const listedAsks = inShownOrder(asks.filter((row) => !holdsUp(row)).sort(compareGroupedAsks), scopedAskId);
+  const listedFindings = inShownOrder(findings.sort(compareGroupedFindings), scopedFindingId);
+  const blockedAgents = inShownOrder(blocked, (a) => a.id).map((a) => ({
+    ...a,
+    opens: a.opens === rootKey ? null : a.opens
+  }));
+  const byNeed = (a, b) => Number(a.isEnded) - Number(b.isEnded) || Number(b.isWaiting) - Number(a.isWaiting) || a.name.localeCompare(b.name) || a.sessionKey.localeCompare(b.sessionKey);
+  const ordered = (lines) => inShownOrder(lines.sort(byNeed), (s) => s.sessionKey);
+  const lineOf = (node) => {
+    const held = everyUnder(node);
+    const isHelperBlocked = held.some((n) => holders.has(n.sessionKey));
+    const waitMark = waitMarkOf(held.flatMap((n) => n.asks), isHelperBlocked);
+    const isReached = node.state !== "unreachable";
+    const isEnded = node.state === "ended";
+    return {
+      sessionKey: node.sessionKey,
+      name: sessionDisplayName(node.sessionName),
+      mark: isReached && waitMark ? waitMark : sessionMark(node),
+      isWaiting: waitMark !== null,
+      isEnded,
+      unread: unreadNoteOf([node], unreadable),
+      under: isEnded ? [] : ordered(runBy(node).map(lineOf))
+    };
+  };
+  const sessions = ordered(roots.flatMap(runBy).map(lineOf));
+  const isRootUnread = roots.some((n) => n.sessionKey === rootKey && n.isUnread && n.state !== "ended");
+  return {
+    stops: asks.filter(holdsUp),
+    apiErrorStops: view.asks.filter(isApiErrorStop),
+    blockedAgents,
+    questions: listedAsks.filter((row) => row.ask.kind === "question"),
+    tasks: listedAsks.filter((row) => row.ask.kind === "task"),
+    issues: listedFindings.filter((row) => row.finding.kind === "issue"),
+    opportunities: listedFindings.filter((row) => row.finding.kind !== "issue"),
+    prs: view.prs,
+    sessions,
+    counts: { needsYou: listedAsks.length, findings: findings.length },
+    unreadSessions: view.unreadSessions - Number(isRootUnread),
+    order: orderWith([
+      ...blockedAgents.map((a) => a.id),
+      ...listedAsks.map(scopedAskId),
+      ...listedFindings.map(scopedFindingId),
+      ...sessions.flatMap(everyRunSession).map((s) => s.sessionKey)
+    ])
+  };
+}
+function prSessionNames(row, rootKey) {
+  const owner = row.owningSessionKey === rootKey ? [] : [row.owningSessionName];
+  const others = row.alsoMentionedNames.filter((_, i) => row.alsoMentionedIn[i] !== rootKey);
+  return [...owner, ...others].map((name) => sessionDisplayName(name));
+}
+function helperSessions(children, host, terminals) {
+  return new Map(children.flatMap((child) => {
+    const isHelper = child.kind === "delegate" && child.endedAt === null;
+    const key = isHelper && terminals.find((t) => t.host === host && t.ref === child.ref)?.sessionKey;
+    return key ? [[child.id, key]] : [];
+  }));
+}
+function helperNames(helpers, sessions) {
+  const nameOf = new Map(sessions.flatMap(everyRunSession).map((s) => [s.sessionKey, s.name]));
+  return new Map([...helpers].flatMap(([id, key]) => [nameOf.get(key)].flatMap((name) => name ? [[id, name]] : [])));
+}
+function withoutLooseHelpers(page, helperIds) {
+  const isLooseHelper = (row) => row.kind === "child" && row.branch === null && helperIds.has(row.id);
+  const kept = page.rows.filter((row) => !isLooseHelper(row));
+  if (kept.length === page.rows.length)
+    return page;
+  return {
+    ...page,
+    rows: kept.filter((row, n) => {
+      const next = kept[n + 1];
+      const hasRows = next !== undefined && next.kind !== "part";
+      const saysWhatItIsFor = page.goal === null && row.kind === "part" && row.description !== null;
+      return row.kind !== "part" || hasRows || saysWhatItIsFor;
+    })
+  };
+}
+
+// ../core/view/field-buttons.ts
+var FIELD_ORDER = ["leave", "submit"];
+var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
+var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
+
+// src/draw-scoped-buttons.ts
+function isPressOut2(rowId, press, entry) {
+  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
+}
+var HANDOFF_PRESSES = new Set(["resume", "address"]);
+function pressKindOf(press) {
+  if (press.action === "explain")
+    return "talk";
+  if (press.action === "pr-open")
+    return "local";
+  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
+}
+function plannedButtons(planned, o) {
+  const { rowKey, entry, actions } = o;
+  let answers = 0;
+  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
+  return planned.map((step) => {
+    const hotkey = step.hotkey ?? undefined;
+    if (step.is === "reply")
+      return {
+        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
+      };
+    if (step.is === "go-to-session") {
+      const id = `${rowKey} session`;
+      actions.set(id, {
+        id,
+        sessionKey: o.sessionKey,
+        label: GO_TO_TERMINAL,
+        preconditions: [],
+        focusTerminal: entry?.terminal
+      });
+      return button(id, GO_TO_TERMINAL, step.emphasis, { is: "focusTerminal" }, hotkey);
+    }
+    const { press, label, emphasis } = step;
+    const id = idOf(press);
+    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
+    actions.set(id, {
+      id,
+      sessionKey: o.sessionKey,
+      press,
+      label,
+      preconditions: o.preconditions,
+      ...opens.length > 0 ? { opens } : {}
+    });
+    return {
+      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
+      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
+      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
+    };
+  });
+}
+function rowPreconditions(rowId, rowVersion, entry) {
+  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
+  return version ? [{ kind: "row-version", row: rowId, version }] : [];
+}
+
+// src/draw-scoped-ask.ts
+function scopedFieldOf(rowId, isDiscard) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
+function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
+  const reason = pressErrors.get(blockId);
+  const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
+  if (local && failed === null)
+    return resultLine(local, entry?.machine ?? null);
+  const line = entry?.queue.lines[rowId];
+  if (failed && line?.unsent)
+    return besideUnsent(failed, { ...line, text: line.unsent });
+  if (failed)
+    return failed;
+  if (line)
+    return line;
+  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
+  if (activeOut?.pending) {
+    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
+  }
+  if (feedback?.text) {
+    const tone = feedback.tone === "error" || feedback.tone === "done" ? feedback.tone : "muted";
+    return { text: feedback.text, tone, source: null };
+  }
+  return null;
+}
+function stopLineOf(row) {
+  const line = stopResumeLine(row);
+  return line ? { ...line, source: null } : null;
+}
+function askRowBlock(row, o) {
+  const { ui, isSelected, entry } = o;
+  const blockId = scopedAskId(row);
+  const isCollapsed = ui.collapsedRows.has(blockId);
+  const isOpen = isSelected && !isCollapsed;
+  const isTyping = isOpen && ui.typing === blockId;
+  const needsTerminal = row.ask.kind === "dialog" || row.ask.kind === "permission" || row.ask.kind === "stop";
+  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || row.sessionKey !== ui.followedKey);
+  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const body = isOpen ? [
+    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
+    ...row.ask.context ? [{ part: "context", text: row.ask.context, tone: "muted" }] : [],
+    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
+  ] : [];
+  return {
+    kind: "row",
+    id: blockId,
+    depth: o.depth ?? 0,
+    ...o.tree ? { tree: o.tree } : {},
+    mark: scopedAskMark(row),
+    title: row.ask.title,
+    age: o.age,
+    ...o.source ? { source: o.source } : {},
+    ...o.opens ? { opens: o.opens } : {},
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body,
+    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, canGoToSession), {
+      rowKey: row.key,
+      blockId,
+      rowId: row.ask.id,
+      sessionKey: row.sessionKey,
+      sessionName: row.sessionName,
+      entry,
+      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
+      actions: o.actions
+    }) : [],
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
+  };
+}
+
+// src/draw-scoped-rows.ts
+function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, from) {
+  const { drafts, typing } = ui;
+  const blockId = `scoped:${row.key}`;
+  const isCollapsed = ui.collapsedRows.has(blockId);
+  const entry = lookup(row.sessionKey);
+  const preconditions = rowPreconditions(row.finding.id, row.finding.rowVersion, entry);
+  replyTargets.set(blockId, {
+    blockId,
+    sessionKey: row.sessionKey,
+    rowId: row.finding.id,
+    preconditions,
+    label: ROW_COPY.send
+  });
+  const isOpen = from.isSelected && !isCollapsed;
+  const isTyping = isOpen && typing === blockId;
+  const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const canGoToTerminal = Boolean(entry?.terminal) && row.sessionKey !== ui.followedKey;
+  const buttons = isOpen && !isTyping ? plannedButtons(scopedFindingButtons(row, canGoToTerminal), {
+    rowKey: row.key,
+    blockId,
+    rowId: row.finding.id,
+    sessionKey: row.sessionKey,
+    sessionName: row.sessionName,
+    entry,
+    preconditions,
+    actions
+  }) : [];
+  const isIssue = row.finding.kind === "issue";
+  return {
+    kind: "row",
+    id: blockId,
+    depth: 0,
+    mark: from.isUnderKind ? null : { text: isIssue ? "!" : "✦", tone: isIssue ? "issue" : "opportunity", isRunning: false },
+    title: row.finding.title,
+    age: clock.ageOf(row.finding.at),
+    ...from.source ? { source: from.source } : {},
+    ...from.opens === null ? {} : { opens: from.opens },
+    feedback: rowFeedbackOf(blockId, row.finding.id, entry, ui.pressErrors, undefined, row.finding.feedback),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected: from.isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body: isOpen && row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : [],
+    buttons,
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
+  };
+}
+function prRowBlock(row, { ui, actions, lookup }, localResults, unlisted) {
+  const blockId = `scoped:${row.key}`;
+  const rowId = `pr:${row.pr.ref}`;
+  const entry = lookup(row.owningSessionKey);
+  const url = prPageOf(row.pr.url, row.pr.ref);
+  return {
+    kind: "pr",
+    id: blockId,
+    number: prNumberText(row.pr.ref, row.pr.number),
+    title: row.pr.title,
+    status: { text: row.pr.status, tone: row.pr.tone },
+    unlisted,
+    error: null,
+    warning: null,
+    buttons: plannedButtons(scopedPrButtons(row, Boolean(url)), {
+      rowKey: row.key,
+      blockId,
+      rowId,
+      sessionKey: row.owningSessionKey,
+      sessionName: row.owningSessionName,
+      entry,
+      preconditions: [],
+      actions,
+      ...url ? { openUrl: url } : {},
+      prNumber: row.pr.number
+    }),
+    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, localResults?.get(blockId))
+  };
+}
+
+// ../core/domain/status-upgrade-goal.ts
+var REFUSAL_LINES = ["goal", "retire"];
+var REFUSAL_WHYS = [
+  "typed",
+  "met",
+  "work-open",
+  "moved",
+  "no-work",
+  "restates",
+  "few-milestones"
+];
+function goalRefusedOf(saved) {
+  const r = saved;
+  const line = REFUSAL_LINES.find((x) => x === r?.line);
+  const why = REFUSAL_WHYS.find((x) => x === r?.why);
+  const unplaced = Array.isArray(r?.unplaced) ? r.unplaced.filter((id) => typeof id === "string") : [];
+  return line && why ? { line, why, ...unplaced.length > 0 ? { unplaced } : {} } : null;
+}
+function time(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+function goalOf(saved) {
+  const g = saved;
+  const text = nonEmpty(g?.text);
+  const setAt = time(g?.setAt);
+  if (typeof saved !== "object" || text === null || setAt === null)
+    return null;
+  const isAwaitingMilestones = g?.isAwaitingMilestones === true;
+  const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
+  return {
+    text,
+    setAt,
+    metAt: time(g?.metAt),
+    was: nonEmpty(g?.was),
+    isAwaitingMilestones,
+    source: isTyped ? "typed" : "inferred"
+  };
+}
+function milestoneOf(saved) {
+  const m = saved;
+  const status = STATUSES.find((x) => x === m?.status);
+  const changedAt = time(m?.changedAt);
+  if (!m || typeof m.id !== "string" || typeof m.name !== "string" || !status || changedAt === null)
+    return null;
+  const madeNextAt = time(m.madeNextAt);
+  const keptOpenAt = time(m.keptOpenAt);
+  return {
+    id: m.id,
+    name: m.name,
+    status,
+    text: typeof m.text === "string" ? m.text : "",
+    was: nonEmpty(m.was),
+    changedAt,
+    closedAt: time(m.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    ...madeNextAt === null ? {} : { madeNextAt },
+    ...keptOpenAt === null ? {} : { keptOpenAt }
+  };
+}
+function milestonesOf(saved) {
+  return (Array.isArray(saved) ? saved : []).map(milestoneOf).filter((m) => m !== null);
+}
+var isStringRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function goalRemovedOf(saved) {
+  const r = saved;
+  const goal = goalOf(r?.goal);
+  if (goal === null || !isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects))
+    return null;
+  const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
+  const asks = Object.entries(r.askSubjects).filter((e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string"));
+  return {
+    goal,
+    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
+    milestones: milestonesOf(r.milestones),
+    serves: Object.fromEntries(serves),
+    askSubjects: Object.fromEntries(asks),
+    prSubjects: savedWorkLinks(r.prSubjects)
+  };
+}
+function droppedMilestoneIds(milestones) {
+  return new Set(milestones.filter((m) => m.status === "dropped").map((m) => m.id));
+}
+function goalFields(o, subjects) {
+  const milestones = milestonesOf(o.milestones);
+  const dropped = droppedMilestoneIds(milestones);
+  const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
+  const names = new Map(subjects.map((s) => [s.id, s.name]));
+  const savedServes = typeof o.serves === "object" && o.serves !== null ? Object.entries(o.serves) : [];
+  const serves = Object.fromEntries(savedServes.filter((e) => names.has(e[0]) && typeof e[1] === "string" && (e[1] === "none" || live.has(e[1]))).map(([id, to]) => {
+    const milestone = live.get(to);
+    return [id, milestone && namesOtherVersion(names.get(id), milestone.name) ? "none" : to];
+  }));
+  const saved = [
+    ...Array.isArray(o.declinedGoals) ? o.declinedGoals : [],
+    ...Array.isArray(o.removedGoals) ? o.removedGoals : []
+  ];
+  const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
+  const removed = [...new Set(keys)].filter((key) => key !== "");
+  return {
+    goal: goalOf(o.goal),
+    removedGoals: removed.slice(-REMOVED_KEPT),
+    goalRemoved: goalRemovedOf(o.goalRemoved),
+    milestones,
+    nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
+    serves,
+    goalRefused: goalRefusedOf(o.goalRefused),
+    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
+  };
+}
+
+// ../core/domain/status-upgrade.ts
+var CHILD_KINDS = ["subagent", "workflow", "delegate"];
+var DELEGATE_STATES = ["working", "blocked", "finished"];
+function text(value) {
+  return typeof value === "string" ? value : "";
+}
+function time2(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+var DROPPED_STATUSES = { "waits-on-you": "queued", problem: "queued" };
+var OLD_MERGE = /^(.+?) folded in(?:; was: (.*))?$/s;
+function wasAndMerged(was, merged) {
+  const old = typeof was === "string" && typeof merged !== "string" ? OLD_MERGE.exec(was) : null;
+  if (old)
+    return { was: old[2] ?? null, merged: old[1] };
+  return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
+}
+function createdBeforeClosing(closedAt) {
+  return closedAt - 1;
+}
+function subjectOf(saved) {
+  const s = saved;
+  const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
+  const changedAt = time2(s?.changedAt);
+  const keptAt = time2(s?.keptAt);
+  const openedAt = time2(s?.openedAt);
+  if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null)
+    return null;
+  const closedAt = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
+  return {
+    id: s.id,
+    name: s.name,
+    status,
+    text: text(s.text),
+    ...wasAndMerged(s.was, s.merged),
+    createdAt: time2(s.createdAt) ?? (closedAt === null ? changedAt : createdBeforeClosing(closedAt)),
+    changedAt,
+    closedAt,
+    ...openedAt === null ? {} : { openedAt },
+    ...keptAt === null ? {} : { keptAt },
+    into: typeof s.into === "string" ? s.into : null
+  };
+}
+function childOf(saved) {
+  const c = saved;
+  const kind = CHILD_KINDS.find((k) => k === c?.kind);
+  const startedAt = time2(c?.startedAt);
+  if (!c || typeof c.id !== "string" || typeof c.ref !== "string" || !kind || startedAt === null)
+    return null;
+  return {
+    id: c.id,
+    ref: c.ref,
+    kind,
+    name: text(c.name),
+    subjectId: typeof c.subjectId === "string" ? c.subjectId : null,
+    startedAt,
+    endedAt: time2(c.endedAt),
+    lastActivityAt: time2(c.lastActivityAt),
+    delegateState: DELEGATE_STATES.find((state) => state === c.delegateState) ?? null,
+    ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {}
+  };
+}
+var OLD_STATUS = {
+  working: "working",
+  queued: "queued",
+  "waits-on-you": "queued",
+  "waits-on-other": "waits-on-other",
+  problem: "queued",
+  unknown: "queued",
+  done: null,
+  "ruled-out": null
+};
+function headOfGoal(goal) {
+  const title = clipWords(text(goal), DESCRIPTION_KEPT);
+  return title === "" ? null : { title, description: "" };
+}
+function headOf(saved) {
+  const h = saved;
+  const title = text(h?.title);
+  const description = text(h?.description);
+  const describedAt = time2(h?.describedAt);
+  if (title === "")
+    return null;
+  return description !== "" && describedAt !== null ? { title, description, describedAt } : { title, description };
+}
+function fromLists(o) {
+  const lastLookAt = time2(o.lastLookAt);
+  const items = lastLookAt === null ? [] : ["workstreams", "queue", "open"].flatMap((k) => Array.isArray(o[k]) ? o[k] : []);
+  const subjects = items.flatMap((raw) => {
+    const item = raw;
+    const status = OLD_STATUS[String(item?.status)] ?? null;
+    if (!status || typeof item?.text !== "string")
+      return [];
+    return [
+      { status, name: clipWords(item.text, NAME_KEPT), text: typeof item.detail === "string" ? item.detail : "" }
+    ];
+  }).filter((s, n, all) => all.findIndex((t) => nameKey(t.name) === nameKey(s.name)) === n).slice(0, OPEN_SUBJECTS).map((s, n) => ({
+    id: `s${n + 1}`,
+    ...s,
+    text: clipWords(s.text, TEXT_KEPT),
+    was: null,
+    merged: null,
+    createdAt: lastLookAt,
+    changedAt: lastLookAt,
+    closedAt: null,
+    into: null
+  }));
+  return {
+    ...EMPTY_SESSION_STATUS,
+    head: headOfGoal(o.headline),
+    subjects,
+    nextId: subjects.length + 1,
+    lastLookAt
+  };
+}
+function missedOf(saved, ids) {
+  const entries = typeof saved === "object" && saved !== null ? Object.entries(saved) : [];
+  return Object.fromEntries(entries.filter(([id, at]) => ids.has(id) && (at === null || time2(at) !== null)));
+}
+function newestEnd(children) {
+  const ends = children.flatMap((c) => c.endedAt === null ? [] : [c.endedAt]);
+  return ends.length === 0 ? null : Math.max(...ends);
+}
+function upgradeStatus(saved) {
+  const o = saved;
+  if (typeof o !== "object" || o === null)
+    return null;
+  if (typeof o.headline === "string")
+    return fromLists(o);
+  if (!Array.isArray(o.subjects))
+    return null;
+  const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
+  const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
+  const goal = goalFields(o, subjects);
+  const dropped = droppedMilestoneIds(goal.milestones);
+  const look = o.look;
+  const lookAt = time2(look?.startedAt);
+  return {
+    head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
+    subjects,
+    children,
+    askSubjects: savedWorkLinks(o.askSubjects, dropped),
+    prSubjects: savedWorkLinks(o.prSubjects, dropped),
+    nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
+    nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
+    lastLookAt: time2(o.lastLookAt),
+    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
+    look: lookAt === null ? null : { startedAt: lookAt },
+    lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
+    changedAt: time2(o.changedAt),
+    quietCalls: time2(o.quietCalls) ?? 0,
+    ...goal
+  };
+}
+
+// ../core/domain/ledger.ts
+var EMPTY = {
+  overview: null,
+  items: [],
+  closed: [],
+  findings: [],
+  closedFindings: [],
+  prs: [],
+  prOrder: null,
+  nextId: 1,
+  turn: 0,
+  personTurns: [],
+  batchTurn: 0,
+  updates: 0
+};
+function upgradeLedger(ledger) {
+  const {
+    notes,
+    decided,
+    milestones: _milestones,
+    card,
+    ...rest
+  } = ledger;
+  const updates = typeof rest.updates === "number" ? rest.updates : card ? 1 : 0;
+  return {
+    ...rest,
+    prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
+    updates,
+    personTurns: rest.personTurns ?? [],
+    overview: upgradeStatus(rest.overview),
+    findings: [...rest.findings ?? [], ...notes ?? []],
+    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
+    items: rest.items.map(upgradeItem),
+    closed: (rest.closed ?? decided ?? []).map((d) => ({
+      ...d,
+      kind: readKind(d.kind),
+      how: d.how ?? howFromOutcome(d.outcome),
+      ...d.item ? { item: upgradeItem(d.item) } : {}
+    }))
+  };
+}
+function upgradePrOrder(order, prs) {
+  return {
+    ...order,
+    why: order.why ?? null,
+    statuses: order.statuses ?? null,
+    dismissed: order.dismissed ?? order.refs.filter((ref) => !prs.includes(ref))
+  };
+}
+var ASKED_AS = /^asked as (i\d+)$/;
+function upgradeClosedFinding(f) {
+  const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : undefined;
+  return asker && f.askedAs === undefined ? { ...f, askedAs: asker } : f;
+}
+function upgradeItem(item) {
+  return {
+    ...item,
+    kind: readKind(item.kind),
+    at: item.at ?? null,
+    rec: recommendedOption(item.options, item.rec),
+    from: item.from ?? "update",
+    helps: item.helps.map(commandStepForm)
+  };
+}
+function howFromOutcome(outcome) {
+  if (outcome === "dismissed")
+    return "dismissed";
+  if (outcome === EXPIRED)
+    return "expired";
+  if (outcome === "done" || outcome === "you ran it")
+    return "done";
+  if (outcome.startsWith(CLOSED_BY_CLAUDE))
+    return "claude";
+  return "update";
+}
+var CLOSED_BY_CLAUDE = "closed by Claude";
+
+// ../core/domain/host-tasks.ts
+var STATUSES2 = {
+  pending: "pending",
+  in_progress: "in-progress",
+  "in-progress": "in-progress",
+  completed: "done",
+  done: "done",
+  abandoned: "dropped",
+  blocked: "blocked"
+};
+var recordOf = (raw) => typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+function upgradeHostTasks(saved) {
+  if (!Array.isArray(saved))
+    return [];
+  return saved.flatMap((raw) => {
+    const t = recordOf(raw);
+    const status = STATUSES2[String(t.status)];
+    return typeof t.id === "string" && typeof t.text === "string" && t.text !== "" && status ? [{ id: t.id, text: t.text, status }] : [];
+  });
+}
+
+// ../core/view/saved-check-keys.ts
+function savedCheckKey(checks, name) {
+  if (checks.some((c) => checkKey(c) === name))
+    return name;
+  const named = checks.filter((c) => c.name === name);
+  return named.length === 1 ? checkKey(named[0]) : name;
+}
+var CHECK_ROW_ID = /^(\S+) check (.+)$/;
+function savedRowId(id, views) {
+  const m = CHECK_ROW_ID.exec(id);
+  return m ? checkRowId(m[1], savedCheckKey(views[m[1]]?.checks ?? [], m[2])) : id;
+}
+function withCheckKeys(s, views) {
+  const order = s.ledger.prOrder;
+  const statuses = order?.statuses;
+  const upgradedStatuses = statuses && Object.fromEntries(Object.entries(statuses).map(([ref, status]) => [
+    ref,
+    { ...status, failing: status.failing.map((name) => savedCheckKey(views[ref]?.checks ?? [], name)) }
+  ]));
+  return {
+    ...s,
+    ledger: order ? { ...s.ledger, prOrder: { ...order, statuses: upgradedStatuses } } : s.ledger,
+    sent: s.sent.map((x) => x.row === null ? x : { ...x, row: savedRowId(x.row, views) }),
+    lastActions: Object.fromEntries(Object.entries(s.lastActions).map(([id, last]) => {
+      const upgraded = savedRowId(id, views);
+      return [upgraded in s.lastActions ? id : upgraded, last];
+    }))
+  };
+}
+
+// ../core/domain/stops.ts
+function apiErrorOf(detail) {
+  if (detail === "rate_limit")
+    return { cause: "rate-limit", text: null };
+  if (detail === "overloaded")
+    return { cause: "overloaded", text: null };
+  return { cause: "other", text: detail || null };
+}
+function withApiError(stop) {
+  const apiError = stop.apiError === undefined ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
+  return { ...stop, apiError };
+}
+
+// ../core/view/session-files.ts
+var NO_PRS2 = { views: {}, branchRef: null, isFetching: false };
+var NO_FAILURE = { lastFailure: null, recoveredAt: null };
+var NO_CALL_FAILURES = { ledger: NO_FAILURE, status: NO_FAILURE };
+var NO_ANSWERS = { ledger: null, status: null };
+var NO_TURN = { person: null, trigger: null, activity: [], press: null };
+function emptySession() {
+  return {
+    ledger: EMPTY,
+    turn: NO_TURN,
+    told: TOLD_NOTHING,
+    presence: {
+      turnsStarted: 0,
+      turnsApplied: 0,
+      ledgerState: "current",
+      hasDroppedReply: false,
+      failedAttempts: 0,
+      isConversationUnreadable: false,
+      isUpdating: false,
+      isTurnRunning: false,
+      turnStartedAt: null,
+      lastReplyAt: null,
+      lastTypedMessageAt: null
+    },
+    place: null,
+    pending: [],
+    sent: [],
+    lastActions: {},
+    remoteCommandFloor: 0,
+    commandWrite: null,
+    heldRows: [],
+    collapsed: {},
+    shownSince: null,
+    prViews: NO_PRS2,
+    stop: null,
+    overviewFailure: null,
+    callFailures: NO_CALL_FAILURES,
+    lastAnswers: NO_ANSWERS,
+    lastOverviewCallAt: null,
+    overviewTurn: 0,
+    hostTasks: [],
+    dialogQuestions: [],
+    toolFields: null
+  };
+}
+var SESSION_ID = /^[\w-]{1,100}$/;
+var SESSION_FILE = /^[\w-]{1,100}\.json$/;
+function sessionFile(sessionId) {
+  if (!SESSION_ID.test(sessionId))
+    throw new Error(`Not a session id: ${sessionId}`);
+  return `${sessionId}.json`;
+}
+var isSessionFile = (name) => SESSION_FILE.test(name);
+function savedToolFields(saved) {
+  const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
+  const fields = saved;
+  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
+}
+function withoutStatedStep(presence) {
+  const { statedStep: _statedStep, ...rest } = presence ?? {};
+  return rest;
+}
+function upgradeSession(saved) {
+  const views = saved.prViews?.views ?? {};
+  return withCheckKeys(sessionFields(saved, views), views);
+}
+function asSaved(saved, upgraded) {
+  const base = emptySession();
+  return {
+    ...upgraded,
+    ledger: { ...base.ledger, ...saved.ledger, items: saved.ledger?.items ?? [] },
+    stop: saved.stop ?? null,
+    presence: { ...base.presence, ...saved.presence },
+    lastActions: saved.lastActions ?? {},
+    prViews: { ...NO_PRS2, ...saved.prViews }
+  };
+}
+function sessionFields(saved, views) {
+  const base = emptySession();
+  return {
+    ledger: saved.ledger ? { ...base.ledger, ...upgradeLedger({ ...saved.ledger, items: saved.ledger.items ?? [] }) } : base.ledger,
+    turn: { ...base.turn, ...saved.turn },
+    told: { ...base.told, ...saved.told },
+    presence: { ...base.presence, ...withoutStatedStep(saved.presence) },
+    place: saved.place ?? null,
+    pending: (saved.pending ?? []).map((p) => ({ ...p, ex: { ...p.ex, tasks: p.ex.tasks ?? [] } })),
+    sent: (saved.sent ?? []).map((x) => ({
+      ...x,
+      row: x.row ?? null,
+      queuedId: x.queuedId ?? null,
+      pressedAt: x.pressedAt ?? null,
+      deliveryId: x.deliveryId ?? null,
+      phase: x.phase ?? "accepted"
+    })),
+    lastActions: upgradeLastActions(saved.lastActions ?? {}),
+    ...saved.remoteCommands && { remoteCommands: saved.remoteCommands },
+    remoteCommandFloor: saved.remoteCommandFloor ?? 0,
+    commandWrite: saved.commandWrite ?? null,
+    ...saved.lastHerdrPress && { lastHerdrPress: saved.lastHerdrPress },
+    heldRows: saved.heldRows ?? [],
+    collapsed: saved.collapsed ?? {},
+    shownSince: saved.shownSince ?? null,
+    prViews: {
+      ...NO_PRS2,
+      ...saved.prViews,
+      views: Object.fromEntries(Object.entries(views).map(([ref, pr]) => [
+        ref,
+        {
+          ...pr,
+          isYours: pr.isYours ?? null,
+          wasSeenOpen: pr.wasSeenOpen ?? pr.state === "OPEN",
+          threads: pr.threads.map((t) => ({
+            ...t,
+            isLinesChanged: t.isLinesChanged ?? false,
+            at: t.at ?? null,
+            reply: t.reply && { ...t.reply, at: t.reply.at ?? null }
+          }))
+        }
+      ])),
+      isFetching: false
+    },
+    stop: saved.stop ? withApiError(saved.stop) : null,
+    overviewFailure: saved.overviewFailure ?? null,
+    callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
+    lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
+    overviewTurn: saved.overviewTurn ?? 0,
+    hostTasks: upgradeHostTasks(saved.hostTasks),
+    dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
+    toolFields: savedToolFields(saved.toolFields)
+  };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
+}
+
+// src/draw-scoped-tree.ts
+var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
+var treeStrokes = ({ depth, branch, ancestorHasMore }, hasUnder) => [
+  ...pastStrokes(ancestorHasMore),
+  ...branch === null ? [] : [{ depth: depth - 1, is: branch }],
+  ...hasUnder ? [{ depth, is: "down" }] : []
+];
+var bannerBlocks = (banners) => banners.map((banner) => ({
+  kind: "banner",
+  id: `page-banner-${banner.id}`,
+  banner,
+  ...banner.cause !== undefined && { cause: banner.cause },
+  buttons: [],
+  feedback: null
+}));
+function degradedBanners(view) {
+  return degradedNotices(view.degradedSources).map((notice) => ({ kind: "update-failed", tone: "warning", ...notice }));
+}
+var onlyOfItsKind = (banner) => ({ ...banner, id: banner.kind });
+function emptyScopedSessionView(view, now) {
+  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
+  return {
+    ...base,
+    sync: {
+      ...base.sync,
+      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
+    },
+    statusPage: {
+      ...base.statusPage,
+      isEmpty: view.status.nodes.length === 0
+    }
+  };
+}
+function emptyTabBlock(view, tab, now) {
+  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
+    tab: "prs",
+    place: "scope",
+    drawn: view.prs.length,
+    isFetchingPrs: false,
+    unreadSessions: view.unreadSessions
+  } : {
+    tab,
+    agent: null,
+    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
+    hasBlocker: false,
+    unreadSessions: view.unreadSessions
+  };
+  const empty = emptyTab(emptyScopedSessionView(view, now), look);
+  if (!empty)
+    return null;
+  return emptyBlock(tab, empty);
+}
+function drawScopedStatus(view, showQuietStatus, asks) {
+  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
+  return rows.map((row) => {
+    if (row.kind === "quiet") {
+      return {
+        kind: "heading",
+        id: SCOPED_QUIET_FOLD_ID,
+        text: "Quiet",
+        count: row.count,
+        mark: null,
+        buttons: [
+          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
+            is: "view",
+            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
+          })
+        ],
+        isLabel: true
+      };
+    }
+    const { depth, branch, ancestorHasMore } = row;
+    const tree = pastStrokes(ancestorHasMore);
+    if (branch !== null)
+      tree.push({ depth: depth - 1, is: branch });
+    if (row.kind === "ask") {
+      const { askRow } = row;
+      return askRowBlock(askRow, {
+        ui: asks.ui,
+        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
+        actions: asks.actions,
+        entry: asks.lookup(askRow.sessionKey),
+        age: asks.clock.ageOf(askRow.ask.at),
+        context: null,
+        depth,
+        tree
+      });
+    }
+    if (row.kind === "delegate") {
+      const { delegate } = row;
+      return {
+        kind: "status",
+        id: row.id,
+        depth,
+        mark: row.mark,
+        name: delegate.name,
+        isBold: false,
+        nameLevel: "muted",
+        stall: null,
+        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
+        buttons: [],
+        tree
+      };
+    }
+    const { node } = row;
+    if (row.childCount > 0)
+      tree.push({ depth, is: "down" });
+    const under = [];
+    if (node.orphanedUnder) {
+      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
+    }
+    if (node.goal)
+      under.push({ text: node.goal, level: "muted" });
+    else if (node.head?.title)
+      under.push({ text: node.head.title, level: "muted" });
+    return {
+      kind: "status",
+      id: row.id,
+      depth: node.depth,
+      mark: row.mark,
+      name: scopedNodeTitle(node, view.scope),
+      isBold: row.bold,
+      nameLevel: node.state === "ended" ? "faint" : "plain",
+      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
+      under,
+      buttons: [],
+      ...asks.section ? { opens: node.sessionKey } : {},
+      ...tree.length > 0 ? { tree } : {}
+    };
+  });
+}
+
+// src/press-start.ts
+class PressStart {
+  isTaken = false;
+  isEnded = false;
+  constructor(sent, cx, checked) {
+    const { queue, ...of } = sent;
+    const newestBefore = queue?.newestLike(of.press);
+    const check = (later) => {
+      this.isEnded = !this.isTaken;
+      const { isTaken } = this;
+      const endHere = isTaken ? "went-out" : "not-sent";
+      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere);
+    };
+    try {
+      cx.timer.after(START_BY_MS, check);
+    } catch {}
+  }
+  taken = () => {
+    this.isTaken = true;
+  };
+  get isOver() {
+    return this.isEnded;
+  }
+}
+
+// src/resume-all.ts
+var RESUME_ALL_ID = "scoped-resume-all";
+var RESUME = { action: "resume", id: "session" };
+var errorKeyOf = (key) => `scoped:${key}/session`;
+var isResumeResultDue = (resumeAll, clock) => resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now());
+var resumeHeadingOf = (rows, { press, look }, clock) => resumeAllHeading(rows, press, look, press === null ? 0 : clock.now());
+var NO_RESUME = { offered: null, press: null };
+function resumeAfter(press, offered, isResultShown, clock) {
+  if (press !== null && isResultShown) {
+    const resultShownAt = press.resultShownAt ?? clock.now();
+    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS };
+  }
+  return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null };
+}
+
+class ResumeAll {
+  drawn = NO_RESUME;
+  workedOutWith = null;
+  sending = new Set;
+  unconfirmed = new Set;
+  lineAtSend = new Map;
+  drawInput(lookup, errors) {
+    const look = {
+      isOut: (key) => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
+      failure: (key) => {
+        if (this.sending.has(key))
+          return null;
+        const line = lookup(key)?.queue.lines.session;
+        return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      },
+      isUnconfirmed: (key) => {
+        const line = lookup(key)?.queue.lines.session;
+        const isGivenUpSinceSent = line?.source.is === "unconfirmed" && line !== this.lineAtSend.get(key);
+        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent);
+      },
+      isLive: (key) => {
+        const entry = lookup(key);
+        return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
+      }
+    };
+    const { press } = this.drawn;
+    this.workedOutWith = press;
+    return { press, look, isIdle: press === null && this.sending.size === 0 };
+  }
+  drew(drawn) {
+    if (this.drawn.press === this.workedOutWith)
+      this.drawn = drawn;
+  }
+  send(press, provider, errors, nextPressId, afterSend, cx) {
+    if (!press || press.sessions.length === 0 || this.drawn.offered === null)
+      return;
+    const keys = press.sessions.map((s) => s.sessionKey);
+    const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
+    const starts = keys.map((key) => {
+      const uiPressId = nextPressId();
+      const queue = provider.entryOf(key)?.queue;
+      const checked = (later, end) => {
+        this.sending.delete(key);
+        if (end !== "went-out")
+          queue?.forget("scoped", uiPressId);
+        if (end === "not-sent")
+          errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text);
+        later.notify();
+      };
+      const sent = { queue, sender: "scoped", uiPressId, press: RESUME };
+      return { key, uiPressId, start: new PressStart(sent, cx, checked) };
+    });
+    for (const key of keys) {
+      errors.delete(errorKeyOf(key));
+      this.unconfirmed.delete(key);
+      this.sending.add(key);
+    }
+    this.drawn = { press, offered: null };
+    this.lineAtSend.clear();
+    for (const key of keys)
+      this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session);
+    const sendOne = async ({ key, uiPressId, start }) => {
+      if (start.isOver)
+        return;
+      const outcome = await provider.apply(key, RESUME, {
+        preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
+        label: "Resume",
+        uiPressId,
+        now: Date.now(),
+        onTaken: start.taken
+      }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
+      if (outcome.is === "not-taken" || outcome.is === "unknown")
+        errors.set(errorKeyOf(key), outcome.reason);
+      if (outcome.is === "unknown")
+        this.unconfirmed.add(key);
+      this.sending.delete(key);
+    };
+    const sendAll = async (runCx) => {
+      await Promise.all(starts.map(sendOne));
+      await afterSend(runCx);
+    };
+    cx.startTask(sendAll, (reason, later) => {
+      for (const { key, start } of starts) {
+        start.taken();
+        errors.set(errorKeyOf(key), notAppliedText(reason).text);
+        this.sending.delete(key);
+      }
+      later?.notify();
+    });
+    cx.notify();
+  }
+}
+
+// src/draw-scoped.ts
+function addReplyTarget(targets, row, entry) {
+  if (row.ask.kind !== "question" && row.ask.kind !== "task")
+    return;
+  const blockId = scopedAskId(row);
+  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
+  const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
+  targets.set(blockId, {
+    blockId,
+    sessionKey: row.sessionKey,
+    rowId: row.ask.id,
+    preconditions,
+    label: ROW_COPY.send
+  });
+}
+function askGroupHeading(group, draw, clock, stops = group.rows) {
+  const heading = group.id === API_ERROR_STOPS.id && draw ? resumeHeadingOf(stops, draw, clock) : null;
+  const resume = heading?.button;
+  const offered = resume && !resume.isOut ? resumeAllPress(stops, resume.sessionKeys) : null;
+  return {
+    block: {
+      kind: "heading",
+      id: `scoped-group-${group.id}`,
+      text: group.title,
+      count: group.rows.length > 0 ? group.rows.length : null,
+      mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
+      buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
+      ...heading?.result ? { result: heading.result } : {},
+      isLabel: !group.urgent,
+      isNameCut: true
+    },
+    resumeAll: heading ? { offered, isResultShown: heading.isResultShown } : undefined
+  };
+}
+function drawScopedScreen(o) {
+  const { view, tab, selectedKey, clock, lookup } = o;
+  const collapsedRows = o.collapsedRows ?? new Set;
+  const showQuietStatus = o.showQuietStatus ?? false;
+  const pressErrors = o.pressErrors ?? new Map;
+  const typing = o.typing ?? null;
+  const drafts = o.drafts;
+  const followedKey = o.followedKey ?? null;
+  const rowUi = { selectedKey, followedKey, collapsedRows, typing, drafts, pressErrors };
+  const actions = o.section?.actions ?? new Map;
+  const replyTargets = o.section?.replyTargets ?? new Map;
+  const rows = { ui: rowUi, actions, replyTargets, lookup, clock };
+  const registerAskReply = (row) => addReplyTarget(replyTargets, row, lookup(row.sessionKey));
+  const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs };
+  const tabs = shownTabs().map((t) => ({
+    id: t.id,
+    label: t.label,
+    symbol: t.symbol,
+    badge: tabBadge(t.id, counts),
+    isSelected: t.id === tab
+  }));
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
+  if (tab === "overview") {
+    for (const row of view.asks)
+      registerAskReply(row);
+    if (view.status.nodes.length === 0) {
+      const block = emptyTabBlock(view, tab, clock.now());
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+    }
+    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, clock });
+    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
+  }
+  if (tab === "needsYou") {
+    const isResultDue = isResumeResultDue(o.resumeAll, clock);
+    if (view.asks.length === 0 && !isResultDue) {
+      const block = emptyTabBlock(view, tab, clock.now());
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+    }
+    const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
+    const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
+    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
+    const blocks = [];
+    let resumeAll;
+    for (const group of groups) {
+      const heading = askGroupHeading(group, o.resumeAll, clock, o.apiErrorStops);
+      resumeAll ??= heading.resumeAll;
+      blocks.push({ ...heading.block, ...group.sessionKey ? { opens: group.sessionKey } : {} });
+      for (const row of group.rows) {
+        registerAskReply(row);
+        const source = scopedRowSource(row, group);
+        blocks.push(askRowBlock(row, {
+          ui: rowUi,
+          isSelected: scopedAskId(row) === effectiveSelected,
+          actions,
+          entry: lookup(row.sessionKey),
+          opens: row.sessionKey,
+          age: clock.ageOf(row.ask.at),
+          ...source ? { source } : {},
+          context: row.goal
+        }));
+      }
+    }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll };
+  }
+  if (tab === "findings") {
+    if (view.findings.length === 0) {
+      const block = emptyTabBlock(view, tab, clock.now());
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+    }
+    const groups = groupScopedFindings(view.findings, view.scope);
+    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
+    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
+    const blocks = [];
+    for (const group of groups) {
+      blocks.push({
+        kind: "heading",
+        id: `scoped-finding-group-${group.id}`,
+        text: group.title,
+        count: group.rows.length,
+        mark: null,
+        buttons: [],
+        ...group.sessionKey ? { opens: group.sessionKey } : {},
+        isLabel: true,
+        isNameCut: true
+      });
+      for (const row of group.rows) {
+        blocks.push(findingRowBlock(row, rows, {
+          isSelected: `scoped:${row.key}` === effectiveSelected,
+          source: scopedRowSource(row, group),
+          opens: row.sessionKey,
+          isUnderKind: false
+        }));
+      }
+    }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
+  }
+  if (view.prs.length === 0) {
+    const block = emptyTabBlock(view, tab, clock.now());
+    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+  }
+  const blocks = view.prs.map((row) => prRowBlock(row, rows, o.localResults, [
+    sessionDisplayName(row.owningSessionName),
+    ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
+  ]));
+  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
+}
+
+// src/draw-cards.ts
+var headerIdOf = ({ kind, sessionKey }) => `${kind === "coordinator" ? "card" : "scoped-node"} ${sessionKey}`;
+var cardStopIds = (cards) => cards.flatMap((c) => [headerIdOf(c), ...c.rows.map((r) => r.id), ...cardStopIds(c.cards)]);
+var firstCardRowId = (cards) => cards.flatMap((c) => [c.rows[0]?.id ?? firstCardRowId(c.cards)]).find((id) => id !== null) ?? null;
+function blockedAgentBlock(agent, holderKey, { depth, tree }, o) {
+  const { id, startedBy } = agent;
+  const sessionKey = agent.opens ?? holderKey;
+  const isSelected = id === o.ui.selectedKey;
+  const isCollapsed = o.ui.collapsedRows.has(id);
+  const isOpen = isSelected && !isCollapsed;
+  const terminal = agent.terminal ?? o.lookup(sessionKey)?.terminal;
+  const buttonId = `${id} session`;
+  if (isOpen && terminal)
+    o.actions.set(buttonId, {
+      id: buttonId,
+      sessionKey,
+      label: GO_TO_TERMINAL,
+      preconditions: [],
+      focusTerminal: terminal
+    });
+  const source = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy.name;
+  return {
+    kind: "row",
+    id,
+    depth,
+    tree,
+    mark: agent.mark,
+    title: agent.title,
+    age: null,
+    ...source === null ? {} : { source, isSourceUnder: true },
+    ...agent.opens === null ? {} : { opens: agent.opens },
+    feedback: null,
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body: isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
+    buttons: isOpen && terminal ? [button(buttonId, GO_TO_TERMINAL, "normal", { is: "focusTerminal" })] : [],
+    field: null
+  };
+}
+function rowBlock(r, card, place, o) {
+  if (r.is === "agent")
+    return blockedAgentBlock(r.agent, card.sessionKey, place, o);
+  const { row } = r;
+  const entry = o.lookup(row.sessionKey);
+  const isOwn = row.sessionKey === card.sessionKey;
+  const source = scopedRowSource({ ...row, shownAgent: null }, { id: card.sessionKey, title: card.name, sessionKey: card.sessionKey });
+  addReplyTarget(o.replyTargets, row, entry);
+  return {
+    ...askRowBlock(row, {
+      ui: o.ui,
+      isSelected: r.id === o.ui.selectedKey,
+      actions: o.actions,
+      entry,
+      opens: row.sessionKey,
+      age: o.clock.ageOf(row.ask.at),
+      ...source ? { source } : {},
+      context: isOwn ? null : row.goal,
+      depth: place.depth,
+      tree: place.tree
+    }),
+    ...source ? { isSourceUnder: true } : {}
+  };
+}
+function cardBlocks(card, { depth, tree, past }, o) {
+  const id = headerIdOf(card);
+  const items = [
+    ...card.rows.map((r) => (place) => [rowBlock(r, card, place, o)]),
+    ...card.moreCount > 0 ? [
+      (place) => [
+        {
+          kind: "cardMore",
+          id: `more ${id}`,
+          opens: card.sessionKey,
+          header: id,
+          depth: place.depth,
+          tree: place.tree,
+          text: SESSION_CARD_COPY.moreForYou(card.moreCount)
+        }
+      ]
+    ] : [],
+    ...card.cards.map((c) => (place) => cardBlocks(c, place, o))
+  ];
+  const header = {
+    kind: "card",
+    id,
+    opens: card.sessionKey,
+    depth,
+    tree,
+    name: card.name,
+    origin: card.origin,
+    sentence: card.sentence,
+    note: card.unread,
+    isSelected: id === o.ui.selectedKey
+  };
+  return [
+    header,
+    ...items.flatMap((blocksAt, i) => {
+      const isLast = i === items.length - 1;
+      return blocksAt({
+        depth: depth + 1,
+        tree: [...past, { depth, is: isLast ? "last" : "mid" }],
+        past: isLast ? past : [...past, { depth, is: "past" }]
+      });
+    })
+  ];
+}
+function sessionsPageBlocks(cards, o) {
+  return cards.flatMap((card) => {
+    const id = headerIdOf(card);
+    const isFramed = card.kind === "coordinator";
+    const end = isFramed ? [{ kind: "cardEnd", id: `end ${id}` }] : [];
+    return [...cardBlocks(card, { depth: 0, tree: [], past: [] }, o), ...end].map((b) => ({
+      ...b,
+      card: { id, isFramed }
+    }));
+  });
+}
+
+// ../core/view/coordinator-status.ts
+var onTreeLine = (rows) => rows.map((r, n) => {
+  const hasBranch = (r.kind === "child" || r.kind === "ask" || r.kind === "link") && r.branch !== null;
+  return hasBranch ? { ...r, branch: n === rows.length - 1 ? "last" : "mid" } : r;
+});
+var withLiveChildren = (rows, { names }) => rows.flatMap((r) => {
+  if (r.kind !== "more")
+    return [r];
+  const finished = { ...r, text: `+ ${r.finishedCount} more`, live: [] };
+  const live = r.live.map((c) => r.branch === null ? { ...c, branch: null } : c);
+  return [...live, ...r.finishedCount > 0 ? [finished] : []];
+}).map((r) => r.kind === "child" ? { ...r, name: names.get(r.id) ?? r.name } : r);
+function namedSubject(x, shownName, under, helpers, branch) {
+  const rows = withLiveChildren(under, helpers);
+  const childOf = (id) => helpers.children.find((c) => c.id === id);
+  const carriedChild = childOf(x.standsFor);
+  const carriedName = x.standsFor === null ? undefined : helpers.names.get(x.standsFor);
+  if (carriedChild && carriedName !== undefined && !isSameName(carriedName, shownName)) {
+    const own = childRow({ ...carriedChild, name: carriedName }, branch, x.depth + 1);
+    return { row: { ...x, standsFor: null, hasChildren: true, foldCount: 1 }, under: onTreeLine([...rows, own]) };
+  }
+  const only = x.foldCount === 1 ? rows.find((r) => r.kind === "child") : undefined;
+  const onlyChild = only && helpers.names.has(only.id) ? childOf(only.id) : undefined;
+  const isDone = x.mark === SUBJECT_MARKS.done.mark;
+  if (only?.kind !== "child" || !onlyChild || isDone || !isSameName(only.name, shownName))
+    return { row: x, under: onTreeLine(rows) };
+  const rest = rows.filter((r) => r !== only);
+  const carried = carriedByChild(onlyChild, x.ask !== null);
+  const row = {
+    ...x,
+    ...carried,
+    stall: carried ? null : x.stall,
+    standsFor: only.id,
+    hasChildren: rest.some((r) => r.kind === "link"),
+    foldCount: 0
+  };
+  return { row, under: onTreeLine(rest) };
+}
+function namedRows(rows, helpers) {
+  const named = [];
+  for (let n = 0;n < rows.length; ) {
+    const row = rows[n];
+    if (row === undefined)
+      break;
+    const next = rows.findIndex((r, k) => k > n && r.depth <= row.depth);
+    const end = row.kind !== "subject" ? n + 1 : next === -1 ? rows.length : next;
+    if (row.kind === "subject") {
+      const subject = namedSubject(row, row.name, rows.slice(n + 1, end), helpers, "last");
+      named.push(subject.row, ...subject.under);
+    } else if (row.kind === "counts")
+      named.push({ ...row, rows: namedRows(row.rows, helpers) });
+    else
+      named.push(...withLiveChildren([row], helpers));
+    n = end;
+  }
+  return named;
+}
+function namedMilestone(m, helpers) {
+  const x = m.subject;
+  if (!x)
+    return { ...m, rows: namedRows(m.rows, helpers) };
+  const ownIds = new Set(helpers.children.filter((c) => c.subjectId === x.id).map((c) => c.id));
+  const isOwn = (r) => r.kind === "ask" || r.kind === "link" || r.kind === "more" || ownIds.has(r.id);
+  const restStart = m.rows.findIndex((r) => !isOwn(r));
+  const ownEnd = restStart === -1 ? m.rows.length : restStart;
+  const { row, under } = namedSubject(x, m.name, m.rows.slice(0, ownEnd), helpers, null);
+  const rows = [...under, ...namedRows(m.rows.slice(ownEnd), helpers)];
+  return { ...m, subject: row, rows, foldCount: rows.length === 0 ? 0 : m.foldCount - x.foldCount + row.foldCount };
+}
+function withHelperNames(page, children, names) {
+  const helpers = { children, names };
+  const goal = page.goal && { ...page.goal, milestones: page.goal.milestones.map((m) => namedMilestone(m, helpers)) };
+  return { ...page, goal, rows: namedRows(page.rows, helpers) };
+}
+
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var LIST_MARGIN_PT = SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var MARK_PT = 6 * SPACE_UNIT;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var STATUS_DEEPEST_DEPTH = 2;
+var STATUS_INDENT_PT = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH
+};
+function indentStep(width, s, inset = 0) {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
+  return Math.min(s.mark, Math.max(s.minStep, room));
+}
+var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
+function pointNesting(width, s, isGoalMet) {
+  const metInset = statusRowsInsetPt(isGoalMet);
+  const step = indentStep(width, s, metInset);
+  if (step > s.minStep)
+    return { step, inset: metInset };
+  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText;
+  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 };
+}
+function actionsOutdent(step, s) {
+  return s.mark * (s.mark - step) / (s.mark - s.minStep);
+}
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var CARD_BORDER_PT = 1;
+var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
+var CARD_PAD_X_PT = 3 * SPACE_UNIT;
+var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
+var AGE_END_BEARING_PT = 1.5;
+var CARD_GAP_PT = 2 * SPACE_UNIT;
+var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
+var BANNER_GAP_PT = CONTROL_GAP_PT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
+// src/draw-run-sessions.ts
+var noteOf = ({ isEnded, unread }) => unread ?? (isEnded ? "ended" : null);
+function sessionLines(s, place) {
+  const note = noteOf(s);
+  const tree = treeStrokes(place, s.under.length > 0);
+  const line = {
+    kind: "status",
+    id: `run ${s.sessionKey}`,
+    depth: place.depth,
+    mark: s.mark,
+    name: s.name,
+    isBold: false,
+    nameLevel: s.isEnded ? "muted" : "supporting",
+    stall: note === null ? null : { text: note, tone: "muted" },
+    under: [],
+    buttons: [],
+    opens: s.sessionKey,
+    ...tree.length > 0 ? { tree } : {}
+  };
+  return [line, ...linesUnder(s.under, place)];
+}
+var linesUnder = (sessions, parent) => sessions.flatMap((s, n) => sessionLines(s, placeUnder(parent, n < sessions.length - 1)));
+function coordinatorStatus(view, children, { sessions, host, terminals }) {
+  const run = new Set(sessions.flatMap(everyRunSession).map((s) => s.sessionKey));
+  const helpers = helperSessions(children, host, terminals);
+  const listed = new Set([...helpers].flatMap(([id, key]) => run.has(key) ? [id] : []));
+  const page = withHelperNames(view.statusPage, children, helperNames(helpers, sessions));
+  return { ...view, statusPage: withoutLooseHelpers(page, listed) };
+}
+function sessionsInStatus(blocks, view, children, { sessions, host, terminals }) {
+  const drawn = new Map(blocks.map((b) => [b.id, b]));
+  const every = new Map(sessions.flatMap(everyRunSession).map((s) => [s.sessionKey, s]));
+  const placeOf = new Map((view.statusPage.goal?.milestones ?? []).flatMap((m) => m.subject ? [[m.subject.id, m.id]] : []));
+  const helpers = helperSessions(children, host, terminals);
+  return new Map(children.flatMap((child) => {
+    const key = helpers.get(child.id);
+    const session = key === undefined ? undefined : every.get(key);
+    if (session === undefined)
+      return [];
+    if (drawn.has(child.id))
+      return [[child.id, session]];
+    const subject = child.subjectId === null ? undefined : drawn.get(placeOf.get(child.subjectId) ?? child.subjectId);
+    const isAlone = children.filter((c) => c.subjectId === child.subjectId).length === 1;
+    const isSubjectItsRow = isAlone && subject?.kind === "status" && subject.fold === undefined;
+    return isSubjectItsRow ? [[subject.id, session]] : [];
+  }));
+}
+var withoutShown = (sessions, shown) => sessions.filter((s) => !shown.has(s.sessionKey)).map((s) => ({ ...s, under: withoutShown(s.under, shown) }));
+function placeIn({ depth, tree = [] }) {
+  if (depth === 0)
+    return TOP_PLACE;
+  const goesOn = (at) => tree.some((s) => s.depth === at && (s.is === "mid" || s.is === "past"));
+  return {
+    depth,
+    branch: goesOn(depth - 1) ? "mid" : "last",
+    ancestorHasMore: Array.from({ length: depth - 1 }, (_, at) => goesOn(at))
+  };
+}
+var besidePath = (tree) => tree.flatMap((s) => s.depth > 0 ? [s] : s.is === "past" ? [] : [{ depth: 0, is: "arm" }]);
+function withLinesUnder(blocks, id, sessions) {
+  const at = blocks.findIndex((b) => b.id === id);
+  const parent = blocks[at];
+  if (parent?.kind !== "status" || sessions.length === 0)
+    return blocks;
+  const { depth, path } = parent;
+  const isUnder = (b) => (b.kind === "status" || b.kind === "note") && b.depth > depth;
+  const next = blocks.findIndex((b, n) => n > at && !isUnder(b));
+  const end = next === -1 ? blocks.length : next;
+  const pathLine = path === undefined ? null : path.is === "work" ? path.line : path.below;
+  const isOnPath = depth === 0 && pathLine !== null;
+  const lines = linesUnder(sessions, placeIn(parent)).map((line) => ({
+    ...line,
+    gapAbove: LIST_GAP_PT,
+    ...pathLine === null ? {} : { path: { is: "work", line: pathLine } },
+    ...parent.isAtText ? { isAtText: true } : {},
+    ...isOnPath ? { tree: besidePath(line.tree ?? []) } : {}
+  }));
+  const isDownDrawn = isOnPath || parent.tree?.some((s) => s.depth === depth && s.is === "down") === true;
+  const above = isDownDrawn ? parent : { ...parent, tree: [...parent.tree ?? [], { depth, is: "down" }] };
+  const between = blocks.slice(at + 1, end).map((b) => {
+    if (b.kind !== "status" && b.kind !== "note" || b.tree === undefined)
+      return b;
+    return { ...b, tree: b.tree.map((s) => s.depth === depth && s.is === "last" ? { depth, is: "mid" } : s) };
+  });
+  return [...blocks.slice(0, at), above, ...between, ...lines, ...blocks.slice(end)];
+}
+function withRunSessions(blocks, view, children, under) {
+  const listed = view === null ? new Map : sessionsInStatus(blocks, view, children, under);
+  const shown = new Set([...listed.values()].map((s) => s.sessionKey));
+  const linked = blocks.map((b) => {
+    const session = listed.get(b.id);
+    if (session === undefined || b.kind !== "status")
+      return b;
+    const note = noteOf(session);
+    const isMarkedWaiting = b.mark?.tone === "needsYou";
+    return {
+      ...b,
+      opens: session.sessionKey,
+      mark: session.isWaiting && !isMarkedWaiting ? session.mark : b.mark,
+      stall: b.stall ?? (note === null ? null : { text: note, tone: "muted" })
+    };
+  });
+  const drawn = [...listed].reduce((bs, [id, s]) => withLinesUnder(bs, id, withoutShown(s.under, shown)), linked);
+  const others = withoutShown(under.sessions, shown);
+  if (others.length === 0)
+    return drawn;
+  return [
+    ...drawn,
+    { kind: "gap", id: "gap run sessions" },
+    { kind: "rule", id: "run sessions", text: RUN_SESSIONS_TITLE },
+    ...others.flatMap((s) => sessionLines(s, TOP_PLACE))
+  ];
+}
+
+// src/row-groups.ts
+var ASK_GROUPS = NEEDS_YOU_GROUPS.map(({ kind, list, title, mark }) => ({
+  kind,
+  list,
+  title,
+  mark: { text: mark.mark, tone: mark.tone, isRunning: false }
+}));
+var FIND_GROUPS = Object.keys(FINDING_GROUPS).map((kind) => ({
+  kind,
+  title: FINDING_GROUPS[kind].title,
+  mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false }
+}));
+var groupHeading = ({ kind, title, mark }, count) => ({
+  kind: "heading",
+  id: `group ${kind}`,
+  text: title,
+  count: count > 0 ? count : null,
+  mark,
+  buttons: [],
+  isLabel: false
+});
+
+// src/draw-coordinator.ts
+var idsIn = (block) => [
+  block.id,
+  ...("buttons" in block ? block.buttons ?? [] : []).map((b) => b.id),
+  ...(block.kind === "row" ? block.field?.buttons ?? [] : []).map((b) => b.id)
+];
+function withBlockedAgents(blocks, agents) {
+  if (agents.length === 0)
+    return blocks;
+  const title = `scoped-group-${NEEDS_YOU_NOW.id}`;
+  if (blocks.some((b) => b.id === title)) {
+    const counted = blocks.map((b) => b.kind === "heading" && b.id === title ? { ...b, count: (b.count ?? 0) + agents.length } : b);
+    return [...counted, ...agents];
+  }
+  const heading = {
+    kind: "heading",
+    id: title,
+    text: NEEDS_YOU_NOW.title,
+    count: agents.length,
+    mark: { text: "!", tone: "needsYou", isRunning: false },
+    buttons: [],
+    isLabel: false
+  };
+  return [...blocks, heading, ...agents];
+}
+function drawCoordinatorRows(o, rootKey, tab) {
+  const { view, selectedKey, clock, lookup, localResults, resumeAll } = o;
+  const page = coordinatorPage(view, rootKey, o.shownOrder ?? [], o.isOpening);
+  const actions = new Map;
+  const replyTargets = new Map;
+  const rowIdsByTab = [
+    [
+      ...page.stops.map(scopedAskId),
+      ...page.blockedAgents.map((a) => a.id),
+      ...[...page.questions, ...page.tasks].map(scopedAskId)
+    ],
+    [...page.issues, ...page.opportunities].map(scopedFindingId)
+  ];
+  const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey);
+  const firstId = (tab === "needsYou" ? rowIdsByTab[0] : tab === "findings" ? rowIdsByTab[1] : undefined)?.[0] ?? null;
+  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId;
+  const ui = {
+    selectedKey: selected,
+    followedKey: o.followedKey ?? null,
+    collapsedRows: o.collapsedRows ?? new Set,
+    typing: o.typing ?? null,
+    drafts: o.drafts,
+    pressErrors: o.pressErrors ?? new Map
+  };
+  const rows = { ui, actions, replyTargets, lookup, clock };
+  const here = { id: rootKey, title: "" };
+  const askBlock = (row) => {
+    const entry = lookup(row.sessionKey);
+    addReplyTarget(replyTargets, row, entry);
+    const source = scopedRowSource(row, here);
+    return askRowBlock(row, {
+      ui,
+      isSelected: scopedAskId(row) === selected,
+      actions,
+      entry,
+      opens: row.sessionKey,
+      age: clock.ageOf(row.ask.at),
+      ...source ? { source } : {},
+      context: row.goal
+    });
+  };
+  const findingBlock = (row) => findingRowBlock(row, rows, {
+    isSelected: scopedFindingId(row) === selected,
+    source: scopedRowSource(row, here),
+    opens: row.sessionKey,
+    isUnderKind: true
+  });
+  const areStopsShown = page.stops.length > 0 || isResumeResultDue(resumeAll, clock);
+  const stops = areStopsShown ? drawScopedScreen({
+    ...ui,
+    view: { ...view, asks: page.stops },
+    apiErrorStops: page.apiErrorStops,
+    tab: "needsYou",
+    clock,
+    lookup,
+    section: { actions, replyTargets },
+    resumeAll,
+    localResults
+  }) : null;
+  const sources = view.degradedSources.filter((d) => d.affectedSessionKeys.some((key) => key !== rootKey));
+  const runNodes = view.status.nodes.flatMap((n) => n.children);
+  const banners = [
+    ...degradedBanners({ ...view, degradedSources: sources }),
+    ...notTakingPressesBanners(runNodes, lookup).map(onlyOfItsKind)
+  ];
+  const top = withBlockedAgents(stops?.blocks ?? [], page.blockedAgents.map((a) => blockedAgentBlock(a, rootKey, { depth: 0, tree: [] }, rows)));
+  const groups = {
+    ...tab === "needsYou" && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) },
+    ...tab === "findings" && {
+      issue: page.issues.map(findingBlock),
+      opportunity: page.opportunities.map(findingBlock)
+    }
+  };
+  const prs = page.prs.flatMap((row) => {
+    const names = prSessionNames(row, rootKey);
+    if (names.length === 0)
+      return [];
+    const block = tab === "prs" ? prRowBlock(row, rows, localResults, names) : null;
+    return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }];
+  });
+  const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap((pr) => pr.block ?? [])];
+  const under = {
+    selectedKey: selected,
+    times: [
+      ...tab === "needsYou" ? [...page.stops, ...page.questions, ...page.tasks].map((r) => r.ask.at) : [],
+      ...tab === "findings" ? [...page.issues, ...page.opportunities].map((r) => r.finding.at) : []
+    ],
+    rowIdsByTab,
+    ids: new Set(blocks.flatMap(idsIn)),
+    notices: bannerBlocks(banners),
+    top,
+    groups,
+    prs,
+    sessions: page.sessions,
+    counts: page.counts,
+    unreadSessions: page.unreadSessions,
+    isMissingSome: sources.length > 0,
+    host: view.status.nodes[0]?.host ?? "",
+    terminals: view.terminals,
+    order: page.order
+  };
+  return {
+    tabs: [],
+    banners,
+    blocks,
+    actions,
+    replyTargets,
+    selectedKey: selected,
+    resumeAll: stops?.resumeAll,
+    under
+  };
+}
+function runPrs(under, ownRefs) {
+  const own = new Set(ownRefs.map((ref) => ref.toLowerCase()));
+  return under?.prs.filter((pr) => !own.has(pr.ref)) ?? [];
+}
+function withPrSessions(blocks, under, ownRefs) {
+  const named = new Map(ownRefs.map((ref) => [prMarkId(ref), under?.prs.find((pr) => pr.ref === ref.toLowerCase())?.names ?? []]));
+  return blocks.map((b) => {
+    const names = b.kind === "pr" ? named.get(b.id) ?? [] : [];
+    return b.kind === "pr" && names.length > 0 ? { ...b, unlisted: [...b.unlisted, `Also in ${names.join(", ")}`] } : b;
+  });
+}
+var lineOf = (id, text, isStrong) => ({
+  kind: "note",
+  id,
+  text,
+  tone: isStrong ? null : "muted",
+  isHead: false,
+  isAtEdge: true,
+  isStrong,
+  depth: 0
+});
+function messagePageBlocks(message, under, tab) {
+  const said = [
+    lineOf("message title", message.title, true),
+    ...message.hint === null ? [] : [lineOf("message hint", message.hint, false)],
+    ...under.notices
+  ];
+  if (tab === "overview")
+    return withRunSessions(said, null, [], under);
+  if (tab === "prs")
+    return [
+      ...said,
+      ...under.prs.flatMap(({ ref, block }, n) => [
+        ...n > 0 ? [{ kind: "rule", id: `rule ${ref}`, text: null }] : [],
+        ...block ? [block] : []
+      ])
+    ];
+  const groups = (tab === "needsYou" ? ASK_GROUPS : FIND_GROUPS).flatMap((g) => {
+    const rows = under.groups[g.kind] ?? [];
+    return rows.length === 0 ? [] : [groupHeading(g, rows.length), ...rows];
+  });
+  return [...said, ...tab === "needsYou" ? under.top : [], ...groups];
+}
+
+// src/press-line.ts
+var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+
 // src/draw-prs.ts
 var LOOK = "herdr";
 var PLACE = "session";
@@ -8109,6 +10512,33 @@ function prBlocks(screen, d, presses, selected) {
     ...rowsOf(PR_GROUP_TITLES.cancelled, groups.cancelled, "cancelled")
   ];
 }
+var prInputs = ({ view, agent, isSendHeld }, selected) => [
+  view.lastActions,
+  view.turns,
+  view.sync,
+  view.prs.branchRef,
+  agent,
+  isSendHeld,
+  selected,
+  ...view.collapsed
+];
+var built = new WeakMap;
+function drawnPrBlocks(screen, drawn, presses, selected) {
+  const inputs = prInputs(screen, selected);
+  const last = built.get(drawn);
+  const isSame = last?.inputs.length === inputs.length && last.inputs.every((input, i) => input === inputs[i]);
+  if (last && isSame)
+    return last.blocks;
+  const othersStart = otherPrsStart(drawn);
+  const caption = { kind: "caption", id: "other prs", text: OTHER_PRS_TEXT };
+  const blocks = drawn.flatMap((d, n) => [
+    ...n > 0 ? [ruleBetween(d.pr.ref)] : [],
+    ...d === othersStart ? [caption] : [],
+    ...prBlocks(screen, d, presses, selected)
+  ]);
+  built.set(drawn, { inputs, blocks });
+  return blocks;
+}
 var note = (id, text, tone) => ({
   kind: "note",
   id,
@@ -8169,11 +10599,16 @@ function prTabBlocks(screen, ui) {
   const { selected } = ui;
   const prs = view.prs;
   const drawnIds = drawnPrIds(prs.drawn);
+  const { under } = screen;
+  const ownRefs = prs.drawn.map((d) => d.pr.ref);
+  const runs = runPrs(under, ownRefs);
+  const shownCount = prs.drawn.length + runs.length;
   const empty = emptyTab(view, {
     tab: "prs",
     place: PLACE,
-    drawn: prs.drawn.length + closedTotal(prs.closed, drawnIds),
-    isFetchingPrs: screen.isFetchingPrs
+    drawn: shownCount + closedTotal(prs.closed, drawnIds),
+    isFetchingPrs: screen.isFetchingPrs,
+    unreadSessions: under?.unreadSessions ?? 0
   });
   if (empty) {
     const refresh = empty.under?.is === "pr-refresh" ? refreshParts(screen, empty.under.refresh) : null;
@@ -8181,77 +10616,20 @@ function prTabBlocks(screen, ui) {
   }
   const presses = { lastActions: view.lastActions, turns: view.turns, now: screen.now };
   const notice = ghNoticeOf(prs.gh);
-  const othersStart = otherPrsStart(prs.drawn);
-  const caption = { kind: "caption", id: "other prs", text: OTHER_PRS_TEXT };
-  const above = (d, n) => [
-    ...n > 0 ? [ruleBetween(d.pr.ref)] : [],
-    ...d === othersStart ? [caption] : []
-  ];
   return [
     ...noticeBlocks(screen, notice),
     ...clearLine(screen),
     ...orderLines(screen, presses),
-    ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-    ...prs.olderText ? [...prs.drawn.length > 0 ? [ruleBetween("older prs")] : [], note("older prs", prs.olderText, "muted")] : [],
-    ...prs.drawn.length === 0 ? [note("no open prs", noOpenPrsText(screen.isFetchingPrs), "muted")] : [],
+    ...withPrSessions(drawnPrBlocks(screen, prs.drawn, presses, selected), under, ownRefs),
+    ...runs.flatMap(({ ref, block }, n) => [
+      ...prs.drawn.length + n > 0 ? [ruleBetween(ref)] : [],
+      ...block ? [block] : []
+    ]),
+    ...prs.olderText ? [...shownCount > 0 ? [ruleBetween("older prs")] : [], note("older prs", prs.olderText, "muted")] : [],
+    ...shownCount === 0 ? [note("no open prs", noOpenPrsText(screen.isFetchingPrs), "muted")] : [],
     ...closedFoldBlocks("pr", prs.closed.map((d) => closedLineView(d)), drawnIds, ui, screen.now)
   ];
 }
-
-// ../core/view/layout.ts
-var SPACE_UNIT = 4;
-var LINE_PT = 5 * SPACE_UNIT;
-var INSIDE_GAP_PT = 0;
-var LIST_GAP_PT = SPACE_UNIT;
-var ITEM_GAP_PT = 3 * SPACE_UNIT;
-var CHILD_GAP_PT = 2 * SPACE_UNIT;
-var HEAD_GAP_PT = 2 * SPACE_UNIT;
-var LIST_MARGIN_PT = SPACE_UNIT;
-var CONTROL_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
-var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
-var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
-var BUTTON_BORDER_PT = 1;
-var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
-var FILL_INSET_PT = 2 * SPACE_UNIT;
-var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
-var SECTION_GAP_PT = 6 * SPACE_UNIT;
-var EDGE_PT = 4 * SPACE_UNIT;
-var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
-var MARK_PT = 6 * SPACE_UNIT;
-var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
-var MIN_STEP_PT = 3 * SPACE_UNIT;
-var STATUS_DEEPEST_DEPTH = 2;
-var STATUS_INDENT_PT = {
-  edge: EDGE_PT,
-  mark: MARK_PT,
-  minStep: MIN_STEP_PT,
-  minText: MIN_TEXT_COLUMN_PT,
-  deepest: STATUS_DEEPEST_DEPTH
-};
-function indentStep(width, s, inset = 0) {
-  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
-  return Math.min(s.mark, Math.max(s.minStep, room));
-}
-var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
-function pointNesting(width, s, isGoalMet) {
-  const metInset = statusRowsInsetPt(isGoalMet);
-  const step = indentStep(width, s, metInset);
-  if (step > s.minStep)
-    return { step, inset: metInset };
-  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText;
-  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 };
-}
-function actionsOutdent(step, s) {
-  return s.mark * (s.mark - step) / (s.mark - s.minStep);
-}
-var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
-var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
-var BANNER_GAP_PT = CONTROL_GAP_PT;
-var REPLY_FIELD_LINES = 6;
-var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/status-gaps.ts
 function isOneLineStatusRow(r) {
@@ -8445,7 +10823,7 @@ function jointStroke({ arm, beside }) {
     return { depth: 0, is: arm === "tee" ? "mid" : "past" };
   return arm === null ? null : { depth: 0, is: "arm" };
 }
-function besidePath(b, line, joint) {
+function besidePath2(b, line, joint) {
   if (b.kind !== "status" && b.kind !== "note")
     return b;
   const stroke = joint ? jointStroke(joint) : null;
@@ -8506,7 +10884,7 @@ function goalBlocks(page, ui) {
       ...isSpacedAbove(shown, n, isCollapsed) ? [{ kind: "gap", id: `gap ${m.id}`, ...n > 0 ? { isMilestoneStep: true } : {} }] : [],
       ...m.startsLater ? [{ kind: "rule", id: "goal later", text: LATER_TEXT }] : [],
       milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isCollapsed),
-      ...listBlocks(rows, isUnfolded, isCollapsed).map((bs, k) => bs.map((b) => besidePath(b, m.line, joints[k]))).flat()
+      ...listBlocks(rows, isUnfolded, isCollapsed).map((bs, k) => bs.map((b) => besidePath2(b, m.line, joints[k]))).flat()
     ];
   });
   const milestones = g.mark ? path.map((b) => ({ ...b, isAtText: true })) : path;
@@ -8516,7 +10894,7 @@ function statusBlocks(view, ui) {
   const page = view.statusPage;
   const { isUnfolded, isCollapsed } = ui;
   const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: ui.goalField !== null });
-  if (empty) {
+  if (empty && !ui.hasMoreUnder) {
     const setGoal = empty.under?.is === "set-goal" ? empty.under : null;
     const parts = setGoal && {
       id: GOAL_KEYS_ID,
@@ -8532,11 +10910,6 @@ function statusBlocks(view, ui) {
   const isGapNeeded = rows.length > 0 && page.rows[0]?.kind !== "part";
   return isGapNeeded ? [...top, { kind: "gap", id: "gap rows" }, ...rows] : [...top, ...rows];
 }
-
-// ../core/view/field-buttons.ts
-var FIELD_ORDER = ["leave", "submit"];
-var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
-var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
 
 // src/draw.ts
 var LOOK2 = "herdr";
@@ -8648,7 +11021,7 @@ function rowAge(row, now) {
   const at = rowAgeAt(row.feedback, row.at);
   return at === null ? null : shortAgo(now - at);
 }
-function rowBlock(row, ui, selected, screen) {
+function rowBlock2(row, ui, selected, screen) {
   const { state, feedback: f } = row;
   const isSettled = state.is === "settled";
   const isAllShown = ui.optionsShown.includes(row.id);
@@ -8684,24 +11057,18 @@ function rowBlock(row, ui, selected, screen) {
 }
 function groupBlocks(g, ui, selected, screen) {
   const settled = new Set(g.rows.filter((r) => r.state.is === "settled").map((r) => r.id));
-  const count = waitingCount(g.rows);
+  const runRows = screen.under?.groups[g.kind] ?? [];
+  const unread = screen.under?.unreadSessions ?? 0;
   const out = [
-    {
-      kind: "heading",
-      id: `group ${g.kind}`,
-      text: g.title,
-      count: count > 0 ? count : null,
-      mark: g.mark,
-      buttons: [],
-      isLabel: false
-    },
-    ...g.rows.map((r) => rowBlock(r, ui, selected, screen))
+    groupHeading(g, waitingCount(g.rows) + runRows.length),
+    ...g.rows.map((r) => rowBlock2(r, ui, selected, screen)),
+    ...runRows
   ];
-  if (g.rows.length === 0)
+  if (g.rows.length + runRows.length === 0)
     out.push({
       kind: "note",
       id: `empty ${g.kind}`,
-      text: groupEmptyText(g.title),
+      text: unread > 0 ? readingSessionsText(unread) : groupEmptyText(g.title),
       tone: "muted",
       isHead: false,
       isAtEdge: false,
@@ -8712,19 +11079,15 @@ function groupBlocks(g, ui, selected, screen) {
 }
 function groupsOf(view, tab, shownSince, outside, now) {
   if (tab === "needsYou")
-    return NEEDS_YOU_GROUPS.map((g) => ({
-      kind: g.kind,
-      title: g.title,
-      mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
+    return ASK_GROUPS.map((g) => ({
+      ...g,
       rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince, now)),
       closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, outside))
     }));
-  return Object.keys(FINDING_GROUPS).map((kind) => ({
-    kind,
-    title: FINDING_GROUPS[kind].title,
-    mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
-    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince, now)),
-    closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f, outside))
+  return FIND_GROUPS.map((g) => ({
+    ...g,
+    rows: view.findings.rows.filter((r) => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince, now)),
+    closed: view.findings.closed.filter((f) => f.kind === g.kind).map((f) => closedLineView(f, outside))
   }));
 }
 var waitsOf = (groups, collapsed) => groups.flatMap((g) => g.rows).map((r) => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }));
@@ -8736,24 +11099,35 @@ function rowWaits(screen, tab) {
 }
 function rowTabBlocks(screen, ui, tab) {
   const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now);
-  const stop = tab === "needsYou" ? stopBlocks(screen.stop, screen.now) : [];
-  const drawn = groups.filter((g) => g.rows.length > 0 || g.closed.length > 0).length;
-  const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 });
+  const { under } = screen;
+  const top = tab === "needsYou" ? [...stopBlocks(screen.stop, screen.now), ...under?.top ?? []] : [];
+  const drawn = groups.filter((g) => g.rows.length + g.closed.length > 0 || (under?.groups[g.kind] ?? []).length > 0).length;
+  const empty = emptyTab(screen.view, {
+    tab,
+    agent: screen.agent,
+    drawn,
+    hasBlocker: top.length > 0 || under?.isMissingSome === true,
+    unreadSessions: under?.unreadSessions ?? 0
+  });
   if (empty)
     return [emptyBlock(tab, empty)];
   if (drawn === 0)
-    return stop;
+    return top;
   return [
-    ...stop,
+    ...top,
     ...groups.flatMap((g, n) => [
       ...n > 0 ? [{ kind: "rule", id: `rule ${g.kind}`, text: null }] : [],
       ...groupBlocks(g, ui, ui.selected, screen)
     ])
   ];
 }
-function tabCells(screen, tab) {
-  const { view } = screen;
-  const counts = { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count };
+function tabCells(view, under, tab) {
+  const ownRefs = view?.prs.drawn.map((d) => d.pr.ref) ?? [];
+  const counts = {
+    needsYou: (view?.needsYou.count ?? 0) + (under?.counts.needsYou ?? 0),
+    findings: (view?.findings.count ?? 0) + (under?.counts.findings ?? 0),
+    prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).filter((pr) => pr.needsYou).length
+  };
   return shownTabs().map((t) => ({
     id: t.id,
     label: t.label,
@@ -8768,16 +11142,20 @@ function chrome(screen, tab) {
   return { banners: tabBarBanners(screen.signIn, host, error, screen.pressNote) };
 }
 function tabBlocks(screen, ui) {
-  return [...pressReadingBlocks(screen.pressReading), ...tabListBlocks(screen, ui)];
+  return [...pressReadingBlocks(screen.pressReading), ...screen.under?.notices ?? [], ...tabListBlocks(screen, ui)];
 }
 function tabListBlocks(screen, ui) {
   if (ui.tab === "overview") {
     const goalField = ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null;
-    return statusBlocks(screen.view, {
+    const { under } = screen;
+    const view = under === null ? screen.view : coordinatorStatus(screen.view, screen.helpers, under);
+    const own = statusBlocks(view, {
       isUnfolded: (id) => ui.statusUnfolded.includes(id),
       isCollapsed: (id) => screen.view.collapsed.includes(id),
-      goalField
+      goalField,
+      hasMoreUnder: (under?.sessions.length ?? 0) > 0
     });
+    return under === null ? own : withRunSessions(own, view, screen.helpers, under);
   }
   if (ui.tab === "prs")
     return prTabBlocks(screen, ui);
@@ -8878,6 +11256,7 @@ function screenOf(followed, read, ui, o) {
   if (shown !== null || read?.is !== "read" || raw === null)
     return shown ?? message(READING_TEXT, null);
   const view = o.collapsed ? { ...raw, collapsed: o.collapsed(raw) } : raw;
+  const under = o.under ?? null;
   const screen = {
     view,
     agent: read.envelope.agent,
@@ -8890,13 +11269,15 @@ function screenOf(followed, read, ui, o) {
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
-    pressReading: pressReadingOf(read, o.queue.copies)
+    pressReading: pressReadingOf(read, o.queue.copies),
+    helpers: read.session.ledger.overview?.children ?? [],
+    under
   };
   const parts = chrome(screen, ui.tab);
   return {
     is: "inbox",
     view,
-    tabs: tabCells(screen, ui.tab),
+    tabs: tabCells(view, under, ui.tab),
     ...parts,
     banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
     trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
@@ -9115,6 +11496,7 @@ var BUTTON_PAD_X = BUTTON_PAD_X_PT;
 var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
 var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
 var FILL_INSET = FILL_INSET_PT;
+var CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT;
 var FILL_RADIUS = FILL_RADIUS_PT;
 var END_SPACE = 2 * EDGE;
 var MARK_W = MARK_PT;
@@ -9129,20 +11511,19 @@ var BOX_RADIUS = 10;
 var HELP_INDENT = MARK_W;
 var HELP_KEY_W = 32;
 var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
-var helpNameKey = (id) => `help name ${id}`;
 var helpWordKey = (id) => `help word ${id}`;
-var helpColumnOf = (widths) => Math.max(HELP_KEY_W, ...widths.map((w) => w ?? 0)) + CONTROL_GAP;
 var HELP_ICON = 14;
 var HELP_ICON_TEXT = 10;
 var SEP = " · ";
 var scopedId = (id, p) => p.idScope === "" ? id : `${p.idScope} ${id}`;
-var paneFit = (reported, zoom, isGoalMet) => {
+var paneFit = (reported, zoom, isGoalMet, edge = EDGE) => {
   const width = reported.paneWidth / zoom;
   const nesting = statusNesting(width, isGoalMet);
   return {
     isNarrow: width < NARROW_PANE,
     listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
+    edge,
     step: nesting.step,
     statusInset: nesting.inset,
     tabRowRoom: Math.max(0, width - 2 * EDGE)
@@ -9193,10 +11574,13 @@ function screenAt(look, read, ui, sessionView, now) {
     collapsed,
     queue: look.page.queue,
     pressNote: noticeOf(ui, now),
-    unreachable: look.page.unreachable
+    unreachable: look.page.unreachable,
+    under: look.under
   };
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
-  return screenOf(look.followed, read, lookUi, presses);
+  const isCursorElsewhere = look.under != null && look.under.selectedKey !== null;
+  const shownUi = isCursorElsewhere ? { ...lookUi, selected: null } : lookUi;
+  return screenOf(look.followed, read, shownUi, presses);
 }
 function fittedScreen(look, ui, view, now, zoom) {
   const fit = paneFit(look, zoom, showsMetGoal(view && { is: "inbox", view }, ui));
@@ -9740,6 +12124,8 @@ class Heights {
   leftOut = new Set;
   changed = new Set;
   unsettled = new Set;
+  sizedBefore = new Set;
+  isPageDue = false;
   worked = new Map;
   drawn(key) {
     if (this.drawnKeys.has(key))
@@ -9751,16 +12137,24 @@ class Heights {
     this.leftOut = new Set(ids);
   }
   startDraw() {
-    this.unsettled = this.changed;
-    this.changed = new Set;
+    this.settle();
+    this.isPageDue = false;
     for (const [key, { blockId }] of this.sizes) {
       const isLeftOut = blockId !== undefined && this.leftOut.has(blockId);
       if (!isLeftOut && !this.drawnKeys.has(key))
         this.sizes.delete(key);
     }
+    this.sizedBefore = new Set([...this.sizes.values()].flatMap(({ blockId }) => blockId ?? []));
     this.drawnKeys = new Set;
     this.leftOut = new Set;
     this.worked = new Map;
+  }
+  get newlySized() {
+    return this.changed;
+  }
+  settle() {
+    this.unsettled = this.changed;
+    this.changed = new Set;
   }
   isSettled(id) {
     return !this.unsettled.has(id);
@@ -9793,6 +12187,9 @@ class Heights {
     const isDrawDue = was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
     if (isDrawDue && blockId !== undefined)
       this.changed.add(blockId);
+    const isOfNewBlock = blockId !== undefined && !this.sizedBefore.has(blockId);
+    if (isDrawDue && (!isOfNewBlock || isRewrapped || isZoomChanged))
+      this.isPageDue = true;
     return isDrawDue;
   }
   takeResized() {
@@ -9946,7 +12343,7 @@ var NO_LINES_ABOVE = {
 var HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS;
 var heldKey = (r) => r.settled ? `settled ${r.id}` : r.id;
 var isStatusUnder = (r) => r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)));
-var lineOf = (f, cameAt, isAgain, isSwapped = false) => ({
+var lineOf2 = (f, cameAt, isAgain, isSwapped = false) => ({
   text: f.text,
   tone: f.tone,
   source: f.source,
@@ -10012,7 +12409,7 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     const prior = last.comes.get(key);
     const isNewKind = !isAtOnce && was !== undefined && isOtherLine(was, own);
     const come = letGo ? { at: now, isAgain: true, isSwapped: true } : isNewKind ? { at: now, isAgain: true, isSwapped: false } : prior !== undefined && now < prior.at + LINE_COMES_MS ? prior : !isAtOnce && last.bare.has(key) ? { at: now, isAgain: false, isSwapped: false } : undefined;
-    afterTitle.set(key, lineOf(own, come?.at, come?.isAgain === true));
+    afterTitle.set(key, lineOf2(own, come?.at, come?.isAgain === true));
     if (come === undefined)
       return b;
     comes.set(key, come);
@@ -10064,7 +12461,7 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     const cameAt = isNewLine || isComeAgain ? now : isDrawn ? kept.line.cameAt : undefined;
     const isAgain = isComeAgain || isKeptComing && kept.line.isAgain === true;
     const isSwapped = isAfterLeave || isKeptComing && kept.line.isSwapped === true;
-    const own = ownStatus !== null ? lineOf(ownStatus, cameAt, isAgain, isSwapped) : null;
+    const own = ownStatus !== null ? lineOf2(ownStatus, cameAt, isAgain, isSwapped) : null;
     const isOwnFailure = f !== null && isFailure(f.source);
     const step = stepHeldLine(kept, { own, isOwnFailure, isUnder: f !== null && isUnder, isPressUnderWay: isUnderWay }, now, HELD_LEAVE_MS);
     if (step.kept)
@@ -10143,18 +12540,19 @@ class InsetWraps {
 var keptAt = (line, now) => now < line.until ? line.kept : line.inset;
 
 // src/paint-message.ts
-import { div as div11 } from "gpui-kit";
+import { div as div12 } from "gpui-kit";
 import { v_flex as v_flex5 } from "gpui-base";
 
 // src/block-swap.ts
-var isParted = (b) => b.kind === "status" || b.kind === "heading" && b.isLabel;
+var isParted = (b) => b.kind === "status" || b.kind === "card" || b.kind === "heading" && b.isLabel;
 var PART_KEYS = {
-  mark: (s) => s.mark ? `${s.mark.text} ${s.mark.tone}` : "",
-  name: (s) => s.kind === "heading" ? s.text : `${s.name} ${s.nameTone ?? ""}`,
-  under: (s) => s.kind === "heading" ? "" : s.under.map((l) => l.text).join(`
+  mark: (s) => s.kind !== "card" && s.mark ? `${s.mark.text} ${s.mark.tone}` : "",
+  name: (s) => s.kind === "heading" ? s.text : s.kind === "card" ? s.name : `${s.name} ${s.nameTone ?? ""}`,
+  under: (s) => s.kind === "heading" ? "" : s.kind === "card" ? `${s.origin ?? ""}
+${s.sentence ?? ""}` : s.under.map((l) => l.text).join(`
 `),
-  was: (s) => s.kind === "heading" ? "" : s.was ?? "",
-  buttons: (s) => s.buttons.map((b) => b.label).join(`
+  was: (s) => s.kind === "status" ? s.was ?? "" : "",
+  buttons: (s) => s.kind === "card" ? "" : s.buttons.map((b) => b.label).join(`
 `)
 };
 var STATUS_PARTS = Object.keys(PART_KEYS);
@@ -10211,6 +12609,16 @@ function stepBlockSwap(last, was, b, now, isStartable, isInput, height) {
 var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0;
 function withPartsOf(b, from, parts) {
   const held = (part) => parts.includes(part);
+  if (b.kind === "card" || from.kind === "card") {
+    if (b.kind !== "card" || from.kind !== "card")
+      return from;
+    return {
+      ...b,
+      name: held("name") ? from.name : b.name,
+      origin: held("under") ? from.origin : b.origin,
+      sentence: held("under") ? from.sentence : b.sentence
+    };
+  }
   if (b.kind === "heading" || from.kind === "heading") {
     if (b.kind !== "heading" || from.kind !== "heading")
       return from;
@@ -10312,21 +12720,58 @@ function messageNextAt(state, now) {
 }
 
 // src/paint-chrome.ts
-import { Background, PathBuilder as PathBuilder2, div as div6 } from "gpui-kit";
+import { Background, PathBuilder as PathBuilder2, div as div7 } from "gpui-kit";
 import { h_flex as h_flex4, v_flex as v_flex3 } from "gpui-base";
 
+// src/paint-frame.ts
+import { div } from "gpui-kit";
+var FILL_SHARE = 0.03;
+var surfaceOf = (t) => mixInto(t.foreground, t.background, FILL_SHARE);
+var isCardStart = (b) => b.card !== undefined && b.card.id === b.id;
+var isOnCards = (p) => p.edge === CARD_EDGE;
+function fillOf(b, p) {
+  if (!isOnCards(p))
+    return { left: FILL_INSET, right: FILL_INSET, top: 0, radius: FILL_RADIUS };
+  const inset = FILL_INSET + CARD_BORDER_PT;
+  return {
+    left: inset,
+    right: inset,
+    top: isCardStart(b) ? CARD_BORDER_PT : 0,
+    radius: b.card?.isFramed ? 0 : CARD_RADIUS_PT - CARD_BORDER_PT
+  };
+}
+function frameEls(b, part, key, p) {
+  if (!b.card?.isFramed || part === "space" && isCardStart(b))
+    return [];
+  return [
+    div().id(`frame ${part} ${key}`).absolute().left(FILL_INSET).right(FILL_INSET).top(0).bottom(0).bg(surfaceOf(p.t)).border_l_1().border_r_1().border_color(flatten(p.t.border, surfaceOf(p.t)))
+  ];
+}
+var CLIPPED = 2 * CARD_RADIUS_PT;
+function frameEndEls(b, key, p) {
+  const isTop = isCardStart(b);
+  if (!b.card?.isFramed || !(isTop || b.kind === "cardEnd"))
+    return [];
+  const { t } = p;
+  const end = (reach) => div().absolute().left(FILL_INSET - reach).right(FILL_INSET - reach).top(isTop ? -reach : -CLIPPED).bottom(isTop ? -CLIPPED : -reach).rounded(CARD_RADIUS_PT + reach);
+  const box = div().id(`frame end ${key}`).absolute().left(0).right(0).h(CARD_RADIUS_PT).overflow_hidden();
+  return [
+    (isTop ? box.top(0) : box.bottom(0)).child(end(FILL_INSET).border(FILL_INSET).border_color(t.background)).child(end(0).border(CARD_BORDER_PT).border_color(flatten(t.border, surfaceOf(t))))
+  ];
+}
+
 // src/paint-parts.ts
-import { div as div4 } from "gpui-kit";
+import { div as div5 } from "gpui-kit";
 import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
 
 // src/paint-checkbox.ts
-import { PathBuilder, div } from "gpui-kit";
+import { PathBuilder, div as div2 } from "gpui-kit";
 var CHECKBOX_PX = 11;
 var CHECK_PATH = PathBuilder.stroke(1.5).move_to("27%", "53%").line_to("43%", "69%").line_to("74%", "31%").build();
-var checkboxEl = (color, isChecked = true) => div().relative().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3).when(isChecked, (e) => e.child(window.paint_path(CHECK_PATH, color).absolute().top(0).left(0).size(`${CHECKBOX_PX - 2}px`)));
+var checkboxEl = (color, isChecked = true) => div2().relative().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3).when(isChecked, (e) => e.child(window.paint_path(CHECK_PATH, color).absolute().top(0).left(0).size(`${CHECKBOX_PX - 2}px`)));
 
 // src/paint-guard.ts
-import { div as div2 } from "gpui-kit";
+import { div as div3 } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
   cx.stop_propagation();
@@ -10343,13 +12788,13 @@ var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT) =
   return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert);
 };
 var answerGuardEl = (el, b, p, isInert, isWrapping) => buttonGuardEl(el, b, p, isInert, isWrapping, ANSWER_REACH_PT);
-var edgeGuardEls = (buttons, p, isInert) => {
+var edgeGuardEls = (buttons, p, isInert, at = { left: 0, top: 0 }) => {
   const [first] = buttons;
   if (first === undefined)
     return [];
   const { left, right } = sideReach(first, buttons.at(-1));
-  const strip = () => guardEl(div2().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
-  return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
+  const strip = () => guardEl(div3().absolute().left(at.left - left).right(-right).h(CONTROL_REACH_PT), p, isInert);
+  return [strip().top(at.top - CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
 };
 var fieldGuardEl = (el, p, isInert) => {
   const reach = CONTROL_REACH_PT;
@@ -10357,7 +12802,7 @@ var fieldGuardEl = (el, p, isInert) => {
 };
 
 // src/paint-timer.ts
-import { div as div3 } from "gpui-kit";
+import { div as div4 } from "gpui-kit";
 
 // src/time-left.ts
 function timeLeftShare(runsOutAt, now) {
@@ -10404,12 +12849,12 @@ function withShare(fill, widthOf, left, runsOutAt, now) {
   return fill.w(widthOf(timeLeftShare(runsOutAt, now + step))).transition("width", { duration: step, easing: "linear" });
 }
 function timeLeftEl(id, left, runsOutAt, now, t) {
-  const cut = div3().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div3().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
+  const cut = div4().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div4().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
   return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
 }
 var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
 function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div3().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
+  const fill = div4().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
   return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
 }
 
@@ -10429,7 +12874,7 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
       return e;
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
-  }).child(isWrapping ? div4().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
+  }).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(TIMED_H / 2).when(!b.isSpent, (e) => e.border_1());
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
@@ -10463,9 +12908,9 @@ function shownLabel(b, p, room) {
   const width = p.heights.widthOf(markedKey(b));
   return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
 }
-var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div4().invisible().h(0).child(l))) : b.label;
+var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div5().invisible().h(0).child(l))) : b.label;
 var SPENT_OPACITY = 0.5;
-var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width) => {
+var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width, endGap) => {
   const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0;
   const followUps = buttons.filter((b) => b.isFollowUp);
@@ -10474,18 +12919,29 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
   const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent));
   const otherEl = (b) => {
     const el = buttonEl(b, p, inertOf(b), true, undefined, room);
-    return shown(b, buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined));
+    const canWrap = b.runsOutAt === undefined;
+    if (endGap === undefined)
+      return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap));
+    const roomUnder = b.emphasis === "quiet" ? 0 : CONTROL_GAP;
+    return shown(b, buttonGuardEl(el, b, p, inertOf(b), canWrap, 0).pb(roomUnder));
   };
   const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0));
-  return h_flex2().flex_wrap().items_center().gap(CONTROL_GAP).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map(otherEl)).when(followUps.length > 0, (e) => e.child(h_flex2().relative().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)))));
+  return h_flex2().flex_wrap().when(endGap === undefined, (e) => e.items_center().gap(CONTROL_GAP)).when(endGap !== undefined, (e) => e.items_start().gap_x(CONTROL_GAP).mb((endGap ?? 0) - CONTROL_GAP).relative().children(edgeGuardEls(others, p, others.every(inertOf), { left: indent - outdent, top: above }))).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map(otherEl)).when(followUps.length > 0, (e) => e.child(h_flex2().relative().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)))));
 };
-var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex2().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div4().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
-var lineEl = (text, color, indent = MARK_W) => div4().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
+var isCheckbox = (m) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark;
+function markGlyphEl(m, t, tint = null) {
+  const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone));
+  if (isCheckbox(m))
+    return checkboxEl(color, m?.text === NEEDS_YOU_MARKS.task.mark);
+  return div5().flex_none().text_color(color).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
+}
+var markEl = (m, t, tint = null) => isCheckbox(m) ? h_flex2().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(markGlyphEl(m, t, tint)) : markGlyphEl(m, t, tint).w(MARK_W);
+var lineEl = (text, color, indent = MARK_W) => div5().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 function nestedEl(el, id, depth, p, inset = 0) {
   const at = depth * p.step + inset;
-  return el.id(scopedId(id, p)).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
+  return el.id(scopedId(id, p)).relative().left(at).spring("left", HEIGHT_SPRING).pr(p.edge + p.insets.wrapOf(id, at, p.now));
 }
-var slidEl = (el, id, x, p) => div4().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
+var slidEl = (el, id, x, p) => div5().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
 var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
 function handedEl(el, handed) {
   if (handed.ms > 0)
@@ -10517,7 +12973,7 @@ function fadedLabel(el, name, motion, p) {
 }
 
 // src/paint-tab-count.ts
-import { div as div5 } from "gpui-kit";
+import { div as div6 } from "gpui-kit";
 import { h_flex as h_flex3 } from "gpui-base";
 function countEl(tab, tone, p) {
   const key = `count ${tab.id}`;
@@ -10526,8 +12982,8 @@ function countEl(tab, tone, p) {
   const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
   const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
   const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
-  const text = div5().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
-  return h_flex3().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div5().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
+  const text = div6().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
+  return h_flex3().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div6().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
 }
 
 // src/paint-chrome.ts
@@ -10542,23 +12998,24 @@ function tabsEl(tabs, p) {
     return h_flex4().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
   })).child(tabWordsEl(tabs, p));
 }
-var tabToneOf = (tab) => tab === "overview" ? null : tab === "group" ? "needsYou" : tab;
+var tabToneOf = (tab) => tab === "overview" ? null : tab;
 var TAB_WORDS = "tab words";
 function tabWordsEl(tabs, p) {
-  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div6().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
+  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div7().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
 }
 var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
 var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
 var toneOf2 = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
 var bannerFillOf = (b, t) => tint(toneOf2(b, t), 0.09);
-function bannerEl(b, t, buttons = [], under = null, after, areButtonsUnder = false) {
+function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = false) {
+  const { t } = p;
   const tone = toneOf2(b, t);
-  const lead = div6().font_semibold().text_color(tone).child(b.lead);
-  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex4().child(lead).child(div6().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div6().child(withWholeCommand(b.body ?? ""))));
+  const lead = div7().font_semibold().text_color(tone).child(b.lead);
+  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex4().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div7().child(withWholeCommand(b.body ?? ""))));
   const row = (areButtonsUnder ? v_flex3().items_start() : h_flex4().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex4().flex_none().gap(CONTROL_GAP).children(buttons)));
-  return v_flex3().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
+  return v_flex3().mx(isOnCards(p) ? FILL_INSET : EDGE).px(isOnCards(p) ? CARD_PAD_X_PT - CARD_BORDER_PT : INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
-var sessionNoteEl = (text, t) => div6().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
+var sessionNoteEl = (text, p) => div7().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text);
 var FILL = PathBuilder2.fill().add_polygon([
   [0, 0],
   ["100%", 0],
@@ -10576,7 +13033,7 @@ function scrollFadeEl(p, edge, isShown) {
 }
 
 // src/paint-space.ts
-import { div as div10 } from "gpui-kit";
+import { div as div11 } from "gpui-kit";
 import { v_flex as v_flex4 } from "gpui-base";
 
 // src/paint-gaps.ts
@@ -10590,8 +13047,12 @@ function padOf(b) {
     return 0;
   if (b.kind === "heading" && b.opens !== undefined)
     return LINK_PAD;
-  return b.kind === "row" || b.kind === "fold" || b.kind === "more" ? ROW_PAD_PT : 0;
+  if (b.kind === "card")
+    return CARD_PAD_TOP_PT - CARD_BORDER_PT;
+  return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0;
 }
+var PADDED_KINDS = new Set(["row", "fold", "more", "cardMore"]);
+var firstLineAt = (b) => padOf(b) + (isCardStart(b) ? CARD_BORDER_PT : 0);
 var LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT;
 var isTitle = (b) => b.kind === "heading" && !b.isLabel || b.kind === "caption";
 var isOneLineRow = (r) => !r.isSelected && r.body.length === 0 && r.settled === null && r.feedback === null && r.heldLine === undefined;
@@ -10633,8 +13094,12 @@ function gapBetween(prev, b) {
 function aboveOf(prev, b, section) {
   if (prev === null)
     return 0;
+  if (b.card !== undefined && prev.card?.id === b.card.id)
+    return b.kind === "card" ? LIST_GAP : 0;
+  if (b.card !== undefined && prev.card !== undefined)
+    return CARD_GAP_PT;
   const gap = section ?? gapBetween(prev, b);
-  return Math.max(0, gap - padOf(prev) - padOf(b));
+  return Math.max(0, gap - padOf(prev) - (b.card?.isFramed ? 0 : firstLineAt(b)));
 }
 function spacesOf(blocks, isShut, formOf = (b) => b) {
   const out = [];
@@ -10660,7 +13125,7 @@ function spacesOf(blocks, isShut, formOf = (b) => b) {
 }
 
 // src/paint-row-mark.ts
-import { div as div7 } from "gpui-kit";
+import { div as div8 } from "gpui-kit";
 var MARK = "selected row mark";
 var ROUNDING = 1;
 function rowMark2({ above, height = 0, isSettled }, room) {
@@ -10670,7 +13135,7 @@ function rowMark2({ above, height = 0, isSettled }, room) {
   return {
     key: MARK,
     isMeasured: isSettled && height > 0,
-    draw: () => div7().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
+    draw: () => div8().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
   };
 }
 var isMark = (row) => row.key === MARK;
@@ -10684,13 +13149,13 @@ var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(sp
 // src/under-line.ts
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
 var restsAfter = (u) => u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS;
-var lineOf2 = (b) => {
+var lineOf3 = (b) => {
   if (b.kind === "row")
     return isStatusUnder(b) ? b.feedback : null;
   const feedback = b.kind === "empty" ? b.under?.feedback ?? null : null;
   return feedback && { ...feedback, source: feedback.source ?? null };
 };
-var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf2(b), b.kind === "empty" || b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
+var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf3(b), b.kind === "empty" || b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
 function stepRowLabel(last, was, b, now) {
   if (was?.kind !== "row" || b.kind !== "row")
     return null;
@@ -10797,7 +13262,7 @@ var underTimes = (u) => !u ? [] : u.isLeaving ? [u.since + NEXT_FRAME_MS, u.sinc
 var underId = (id) => `status ${id}`;
 
 // src/pr-status.ts
-var lineOf3 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
+var lineOf4 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
 function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine, isAnswer = false) {
   if (isFirst)
     return line && { line, since: -Infinity, isLeaving: false, isInput: false };
@@ -10820,7 +13285,7 @@ function stepAdded2(last, buttons, now) {
   const came = has.filter((does) => !had.includes(does));
   return [...still, ...came.map((line) => ({ line, since: now, isLeaving: false, isInput: false }))];
 }
-var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf3(b), b, now, isFirst, false, isSameStatus);
+var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf4(b), b, now, isFirst, false, isSameStatus);
 function stepPrTail(last, b, now, isFirst, isInput, isAnswer = false) {
   const pr = b.kind === "pr" ? b : null;
   const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null;
@@ -11029,6 +13494,7 @@ function kindSizeOf(b, m, s, p) {
   const slackPx = b.kind === "banner" ? BANNER_SLACK_PX : undefined;
   return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx };
 }
+var takesSizes = (motion, { isPageDue, newlySized }) => !isPageDue && [...motion].every(([id, m]) => !m.isPanelLeftOut && !(m.box && newlySized.has(id)));
 
 // src/stroke-columns.ts
 var pathColumn = (line) => line === null ? [] : [{ depth: 0, isDashed: line === "to-next" }];
@@ -11285,13 +13751,14 @@ function feedsOf(blocks, moves) {
 }
 
 // src/paint-strokes.ts
-import { div as div8 } from "gpui-kit";
+import { div as div9 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
 var insetOf = (b, p) => b.isAtText ? p.statusInset : 0;
+var strokeInsetOf = (b, p) => insetOf(b, p) + p.edge - EDGE;
 function lineEl2(id, c, top, height, p, fade, inset) {
-  const el = div8().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
+  const el = div9().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t, p.under));
   const sized = height === null ? el.bottom(0) : el.h(height);
   return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
@@ -11328,14 +13795,16 @@ function joinedStarts(blocks, passing, starts, hasLeft) {
 var spaceColumnEl = (key, b, c, f, p) => {
   const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
-  return lineEl2(id, c, 0, null, p, f.above(c.depth), insetOf(b, p));
+  return lineEl2(id, c, 0, null, p, f.above(c.depth), strokeInsetOf(b, p));
 };
-function contentStrokeEls(key, b, top, p, f, passes, feeds) {
+function contentStrokeEls(key, b, top, paint, f, passes, feeds) {
   const path = "path" in b ? b.path : undefined;
   const tree = "tree" in b ? b.tree ?? [] : [];
   const armAt = Math.round(top + LINE_HEIGHT / 2);
   const downFrom = path?.is === "milestone" ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT;
-  const inset = insetOf(b, p);
+  const isOnFill = isOnCards(paint) && "isSelected" in b && b.isSelected;
+  const p = isOnFill ? { ...paint, under: paint.t.selected } : paint;
+  const inset = strokeInsetOf(b, p);
   const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
   const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, p, f.above(c.depth), inset);
   const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, p, f.below(c.depth), inset);
@@ -11382,7 +13851,7 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div8().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
+    const arm = div9().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t, p.under));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -11503,21 +13972,23 @@ function kindFadeEl(el, key, s, size, boxFadesAt, p) {
 }
 
 // src/paint-highlight.ts
-import { div as div9 } from "gpui-kit";
+import { div as div10 } from "gpui-kit";
 var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
 function highlightOf(b, m, p, name, fade, isSelectionTaken) {
-  const isSelected = b.kind === "row" && b.isSelected;
+  const isHighlightable = b.kind === "row" || b.kind === "card";
+  const isSelected = isHighlightable && b.isSelected;
   const isHeld = isSelected && m?.state !== "leaving";
   const isGliding = m?.box != null;
   const fadeName = `highlight ${b.id}`;
   const id = `highlight ${name}`;
   const isLayerHidden = p.fades.elementShownOf(id, p.now) === 0;
   const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0;
-  if (b.kind === "row")
+  if (isHighlightable)
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
-  const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
+  const isGoing = isHighlightable && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
   const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
-  const layer = () => div9().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
+  const fill = fillOf(b, p);
+  const layer = () => div10().id(id).absolute().top(fill.top).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius);
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
   return { box: (e) => e, layers };
@@ -11527,7 +13998,7 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
 var springHeight = (el, isAtOnce) => el.spring("height", isAtOnce ? AT_ONCE_SPRING : HEIGHT_SPRING);
 var shutsAtOnce = (id, p) => p.motion.get(id)?.box === "shut" && p.unseen.isAtOnce(id);
 var springBox = (id, height, isAtOnce = false) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)), isAtOnce);
-var sizeEl = (key, p, el, name = key) => div10().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
+var sizeEl = (key, p, el, name = key) => div11().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
 function fitEl(key, p, el, isPaneSized = false) {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
   return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
@@ -11539,30 +14010,30 @@ function titleEl(r, p, el) {
   const height = isTakenAtOnce ? undefined : titleHeightOf(r, p);
   return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
 }
-function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy) {
+function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy, frame) {
   const id = b.id;
   const isRow = b.kind === "row";
   const formKey = m?.blockSwap?.formKey ?? null;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p))).when(frame.length + strokes.length + highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(frame).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
 }
 var OUT_OF_SIGHT = -1e5;
 function reflowCopyEl(b, drawing, el, p) {
   const copy = p.reflow.copyOf(b);
   if (copy === null)
     return null;
-  return div10().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex4().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
+  return div11().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex4().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
-  const box = springHeight(div10().id(id).flex_none(), shutsAtOnce(s.block.id, p)).when(columns.length > 0, (e) => e.relative()).children(columns);
+  const box = springHeight(div11().id(id).flex_none(), shutsAtOnce(s.block.id, p)).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
-function emptyBoxEl(s, height, p) {
+function emptyBoxEl(s, height, p, columns, strokes) {
   const b = s.block;
   const m = p.motion.get(b.id);
-  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height, shutsAtOnce(b.id, p)));
+  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, columns)).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height, shutsAtOnce(b.id, p)).when(strokes.length > 0, (e) => e.relative()).children(strokes));
 }
 var HEIGHTS_PER_PART = 40;
 function* spacedRows(shown, paint, el) {
@@ -11588,12 +14059,12 @@ function* spacedRows(shown, paint, el) {
     heights.push(fitHeight(b, p.motion.get(b.id), p));
   }
   yield;
-  const aims = drawn.map((b, i) => {
+  const aimAt = (b, height) => {
     const m = p.motion.get(b.id);
-    const height = heights[i];
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
     return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p));
-  });
+  };
+  const aims = drawn.map((b, i) => aimAt(b, heights[i]));
   yield;
   p.reflow.settle(drawn.map((b, i) => {
     const m = p.motion.get(b.id);
@@ -11617,11 +14088,17 @@ function* spacedRows(shown, paint, el) {
   const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise, isFollowing) => goingEl(e, id, p, (x) => otherwise(x, id), isFollowing));
   yield;
   const feeds = feedsOf(drawn, moves);
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }));
-  const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
+  const itemsBy = (isSettled) => spaces.map((s, i) => ({
+    ...s,
+    height: heights[i],
+    isSettled: isSettled(s.block.id),
+    isPanelLeftOut: p.motion.get(s.block.id)?.isPanelLeftOut ?? false
+  }));
+  let items = itemsBy((id) => p.heights.isSettled(id));
+  const isSelectionTaken = drawn.some((b) => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
   const drawOf = (part) => {
     if (part.is === "space")
-      return () => div10().id(`left out ${part.ids[0]}`).flex_none().h(part.height);
+      return () => div11().id(`left out ${part.ids[0]}`).flex_none().h(part.height);
     const i = part.index;
     const s = spaces[i];
     const look = looks[i];
@@ -11629,10 +14106,7 @@ function* spacedRows(shown, paint, el) {
     if (!s || !look || !fades)
       throw new Error(`no look for block ${i}`);
     const b = s.block;
-    if (part.is === "box") {
-      return () => emptyBoxEl(s, heights[i] ?? part.height, p);
-    }
-    if (b.kind === "row")
+    if (b.kind === "row" && part.is === "block")
       workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights);
     const passes = passing[i] ?? [];
     const fed = feeds[i] ?? [];
@@ -11640,6 +14114,26 @@ function* spacedRows(shown, paint, el) {
     const comesIn = runsIn(b);
     const { wasLeftOut } = p;
     const intoSpace = [...comesIn, ...passes.filter((c) => !comesIn.some((o) => o.depth === c.depth))];
+    const spaceColumns = (key) => intoSpace.map((c) => spaceColumnEl(key, b, c, f, p));
+    const lineAt = Math.round(firstLineAt(b));
+    const cardLook = b.card ? looks[drawn.findIndex((x) => x.id === b.card?.id)] : undefined;
+    const { fade: frameFade } = cardLook ?? look;
+    const frame = b.card?.isFramed ? (part, key) => frameEls(b, part, key, p).map((e) => frameFade(e, `frame ${part} ${key}`)) : () => [];
+    const frameEnd = (key) => frameEndEls(b, key, p).map((e) => frameFade(e, `frame end ${key}`));
+    const isStart = isCardStart(b);
+    const isEnd = b.kind === "cardEnd";
+    const over = (key) => [
+      ...contentStrokeEls(key, b, lineAt, p, f, passes, fed),
+      ...isStart ? frameEnd(key) : []
+    ];
+    if (part.is === "box") {
+      const key = look.m?.springId ?? b.id;
+      const columns = () => [...frame("space", key), ...spaceColumns(key)];
+      return () => {
+        const box = emptyBoxEl(s, heights[i] ?? part.height, p, columns(), [...frame("content", key), ...over(key)]);
+        return isEnd ? box.relative().children(frameEnd(key)) : box;
+      };
+    }
     return () => {
       const own = {
         ...p,
@@ -11654,7 +14148,8 @@ function* spacedRows(shown, paint, el) {
       const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
       const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-      return v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, own, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, fed), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
+      const box = v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, [...frame("space", key), ...spaceColumns(key)])).child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p), frame("content", key)));
+      return isEnd ? box.relative().children(frameEnd(key)) : box;
     };
   };
   const keyOf = (part) => {
@@ -11666,7 +14161,7 @@ function* spacedRows(shown, paint, el) {
   const blockOf = (part) => part.is === "block" ? drawn[part.index] : undefined;
   const leftOutBy = (part) => part.is === "space" ? part.ids : part.is === "box" ? [drawn[part.index]?.id ?? ""] : [];
   let last = new Map;
-  const pick = function* (unseen) {
+  const pick = function* (unseen, isStale) {
     const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
     unseen.drew(items, parts);
     p.heights.leaveOut(parts.flatMap(leftOutBy));
@@ -11674,12 +14169,9 @@ function* spacedRows(shown, paint, el) {
     const rows = [];
     for (const part of parts) {
       yield;
-      const row = part.is === "block" && last.get(part.index) || {
-        key: keyOf(part),
-        draw: drawOf(part),
-        blockId: blockOf(part)?.id,
-        endsAt: timeEndsAt(blockOf(part))
-      };
+      const block = blockOf(part);
+      const kept = part.is === "block" && block !== undefined && !isStale(block.id) ? last.get(part.index) : undefined;
+      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) };
       if (part.is === "block")
         blockRows.set(part.index, row);
       const item = part.is === "block" ? items[part.index] : undefined;
@@ -11690,7 +14182,20 @@ function* spacedRows(shown, paint, el) {
     last = blockRows;
     return rows;
   };
-  return { rows: yield* pick(p.unseen), pick };
+  const pickAgain = function* (unseen) {
+    const { newlySized } = p.heights;
+    drawn.forEach((b, i) => {
+      if (!newlySized.has(b.id))
+        return;
+      heights[i] = fitHeight(b, p.motion.get(b.id), p);
+      aimAt(b, heights[i]);
+    });
+    items = itemsBy((id) => !newlySized.has(id));
+    const rows = yield* pick(unseen, (id) => newlySized.has(id));
+    p.heights.settle();
+    return rows;
+  };
+  return { rows: yield* pick(p.unseen, () => false), pickAgain };
 }
 
 // src/paint-message.ts
@@ -11698,7 +14203,7 @@ var BOX = "fit message";
 function messageEl(d, p) {
   const { t } = p;
   const m = d.message;
-  const text = v_flex5().w_full().items_center().gap(INSIDE_GAP).child(div11().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div11().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
+  const text = v_flex5().w_full().items_center().gap(INSIDE_GAP).child(div12().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div12().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
   const faded = fadeEl(v_flex5().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
   return v_flex5().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
 }
@@ -12283,7 +14788,7 @@ class NearView {
     let closedY = view.start;
     const startedWith = new Map;
     let isSettling = false;
-    const placed = items.map(({ block, above, height, isSettled }) => {
+    const placed = items.map(({ block, above, height, isSettled: isSizeSettled, isPanelLeftOut }) => {
       const form = formOf2(block);
       const old = was?.get(block.id);
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt;
@@ -12293,11 +14798,12 @@ class NearView {
       const isMoving = !isStill(tracked, now);
       const slide = isMoving && tracked ? slideOf(block.id, tracked) : null;
       const isMovingWhole = isMoving && slide === null;
-      if (isMovingWhole)
+      if (isMovingWhole || isPanelLeftOut)
         movingWhole.add(block.id);
+      const isSettled = isSizeSettled && !isPanelLeftOut;
       const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true;
       const isMeasured = isFromLastDraw && isSettled && !hasJustStopped;
-      isSettling ||= isFromLastDraw && (!isSettled || hasJustStopped);
+      isSettling ||= isFromLastDraw && (!isSizeSettled || hasJustStopped);
       const isRestingForm = isMeasured && (!isMoving || slide !== null);
       const estimate = isRewrapped ? { form, wrapsAt: "" } : { form: "", wrapsAt };
       const known = isFromLastDraw ? { ...isRestingForm ? { form, wrapsAt } : estimate, height } : old;
@@ -12528,8 +15034,9 @@ class SpentLeaves {
 }
 
 // src/reshape-hold.ts
-var isTreeKind = (b) => b.kind === "status" || b.kind === "note";
-var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify([was.tree, was.path]) !== JSON.stringify([b.tree, b.path]));
+var isTreeKind = (b) => b.kind === "status" || b.kind === "note" || b.kind === "card";
+var strokesOf = (b) => ["tree" in b ? b.tree : undefined, "path" in b ? b.path : undefined];
+var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify(strokesOf(was)) !== JSON.stringify(strokesOf(b)));
 var holdsShape = (was, b, isHolding) => isHolding && isReshaped(was, b);
 
 // src/held-form.ts
@@ -12603,9 +15110,9 @@ var NO_TRACKS = { rows: new Map, order: [], drawnAt: 0, resting: new Map };
 var firstMemory = (pages) => ({
   pages,
   typing: null,
-  view: null,
+  on: { page: pages.page, view: null, all: null, runs: null },
   terminal: null,
-  shownGroup: null,
+  runTimes: [],
   blocks: [],
   hints: {},
   lastDraw: NO_DRAW,
@@ -12659,553 +15166,6 @@ function drawnFacts(herdr, isFocused) {
   return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), width, isFocused]);
 }
 
-// ../core/domain/status-upgrade-goal.ts
-var REFUSAL_LINES = ["goal", "retire"];
-var REFUSAL_WHYS = [
-  "typed",
-  "met",
-  "work-open",
-  "moved",
-  "no-work",
-  "restates",
-  "few-milestones"
-];
-function goalRefusedOf(saved) {
-  const r = saved;
-  const line = REFUSAL_LINES.find((x) => x === r?.line);
-  const why = REFUSAL_WHYS.find((x) => x === r?.why);
-  const unplaced = Array.isArray(r?.unplaced) ? r.unplaced.filter((id) => typeof id === "string") : [];
-  return line && why ? { line, why, ...unplaced.length > 0 ? { unplaced } : {} } : null;
-}
-function time(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-function nonEmpty(value) {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-function goalOf(saved) {
-  const g = saved;
-  const text = nonEmpty(g?.text);
-  const setAt = time(g?.setAt);
-  if (typeof saved !== "object" || text === null || setAt === null)
-    return null;
-  const isAwaitingMilestones = g?.isAwaitingMilestones === true;
-  const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
-  return {
-    text,
-    setAt,
-    metAt: time(g?.metAt),
-    was: nonEmpty(g?.was),
-    isAwaitingMilestones,
-    source: isTyped ? "typed" : "inferred"
-  };
-}
-function milestoneOf(saved) {
-  const m = saved;
-  const status = STATUSES.find((x) => x === m?.status);
-  const changedAt = time(m?.changedAt);
-  if (!m || typeof m.id !== "string" || typeof m.name !== "string" || !status || changedAt === null)
-    return null;
-  const madeNextAt = time(m.madeNextAt);
-  const keptOpenAt = time(m.keptOpenAt);
-  return {
-    id: m.id,
-    name: m.name,
-    status,
-    text: typeof m.text === "string" ? m.text : "",
-    was: nonEmpty(m.was),
-    changedAt,
-    closedAt: time(m.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
-    ...madeNextAt === null ? {} : { madeNextAt },
-    ...keptOpenAt === null ? {} : { keptOpenAt }
-  };
-}
-function milestonesOf(saved) {
-  return (Array.isArray(saved) ? saved : []).map(milestoneOf).filter((m) => m !== null);
-}
-var isStringRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function goalRemovedOf(saved) {
-  const r = saved;
-  const goal = goalOf(r?.goal);
-  if (goal === null || !isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects))
-    return null;
-  const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
-  const asks = Object.entries(r.askSubjects).filter((e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string"));
-  return {
-    goal,
-    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
-    milestones: milestonesOf(r.milestones),
-    serves: Object.fromEntries(serves),
-    askSubjects: Object.fromEntries(asks),
-    prSubjects: savedWorkLinks(r.prSubjects)
-  };
-}
-function droppedMilestoneIds(milestones) {
-  return new Set(milestones.filter((m) => m.status === "dropped").map((m) => m.id));
-}
-function goalFields(o, subjects) {
-  const milestones = milestonesOf(o.milestones);
-  const dropped = droppedMilestoneIds(milestones);
-  const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
-  const names = new Map(subjects.map((s) => [s.id, s.name]));
-  const savedServes = typeof o.serves === "object" && o.serves !== null ? Object.entries(o.serves) : [];
-  const serves = Object.fromEntries(savedServes.filter((e) => names.has(e[0]) && typeof e[1] === "string" && (e[1] === "none" || live.has(e[1]))).map(([id, to]) => {
-    const milestone = live.get(to);
-    return [id, milestone && namesOtherVersion(names.get(id), milestone.name) ? "none" : to];
-  }));
-  const saved = [
-    ...Array.isArray(o.declinedGoals) ? o.declinedGoals : [],
-    ...Array.isArray(o.removedGoals) ? o.removedGoals : []
-  ];
-  const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
-  const removed = [...new Set(keys)].filter((key) => key !== "");
-  return {
-    goal: goalOf(o.goal),
-    removedGoals: removed.slice(-REMOVED_KEPT),
-    goalRemoved: goalRemovedOf(o.goalRemoved),
-    milestones,
-    nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
-    serves,
-    goalRefused: goalRefusedOf(o.goalRefused),
-    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
-  };
-}
-
-// ../core/domain/status-upgrade.ts
-var CHILD_KINDS = ["subagent", "workflow", "delegate"];
-var DELEGATE_STATES = ["working", "blocked", "finished"];
-function text(value) {
-  return typeof value === "string" ? value : "";
-}
-function time2(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-var DROPPED_STATUSES = { "waits-on-you": "queued", problem: "queued" };
-var OLD_MERGE = /^(.+?) folded in(?:; was: (.*))?$/s;
-function wasAndMerged(was, merged) {
-  const old = typeof was === "string" && typeof merged !== "string" ? OLD_MERGE.exec(was) : null;
-  if (old)
-    return { was: old[2] ?? null, merged: old[1] };
-  return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
-}
-function createdBeforeClosing(closedAt) {
-  return closedAt - 1;
-}
-function subjectOf(saved) {
-  const s = saved;
-  const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
-  const changedAt = time2(s?.changedAt);
-  const keptAt = time2(s?.keptAt);
-  const openedAt = time2(s?.openedAt);
-  if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null)
-    return null;
-  const closedAt = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
-  return {
-    id: s.id,
-    name: s.name,
-    status,
-    text: text(s.text),
-    ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? (closedAt === null ? changedAt : createdBeforeClosing(closedAt)),
-    changedAt,
-    closedAt,
-    ...openedAt === null ? {} : { openedAt },
-    ...keptAt === null ? {} : { keptAt },
-    into: typeof s.into === "string" ? s.into : null
-  };
-}
-function childOf(saved) {
-  const c = saved;
-  const kind = CHILD_KINDS.find((k) => k === c?.kind);
-  const startedAt = time2(c?.startedAt);
-  if (!c || typeof c.id !== "string" || typeof c.ref !== "string" || !kind || startedAt === null)
-    return null;
-  return {
-    id: c.id,
-    ref: c.ref,
-    kind,
-    name: text(c.name),
-    subjectId: typeof c.subjectId === "string" ? c.subjectId : null,
-    startedAt,
-    endedAt: time2(c.endedAt),
-    lastActivityAt: time2(c.lastActivityAt),
-    delegateState: DELEGATE_STATES.find((state) => state === c.delegateState) ?? null,
-    ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {}
-  };
-}
-var OLD_STATUS = {
-  working: "working",
-  queued: "queued",
-  "waits-on-you": "queued",
-  "waits-on-other": "waits-on-other",
-  problem: "queued",
-  unknown: "queued",
-  done: null,
-  "ruled-out": null
-};
-function headOfGoal(goal) {
-  const title = clipWords(text(goal), DESCRIPTION_KEPT);
-  return title === "" ? null : { title, description: "" };
-}
-function headOf(saved) {
-  const h = saved;
-  const title = text(h?.title);
-  const description = text(h?.description);
-  const describedAt = time2(h?.describedAt);
-  if (title === "")
-    return null;
-  return description !== "" && describedAt !== null ? { title, description, describedAt } : { title, description };
-}
-function fromLists(o) {
-  const lastLookAt = time2(o.lastLookAt);
-  const items = lastLookAt === null ? [] : ["workstreams", "queue", "open"].flatMap((k) => Array.isArray(o[k]) ? o[k] : []);
-  const subjects = items.flatMap((raw) => {
-    const item = raw;
-    const status = OLD_STATUS[String(item?.status)] ?? null;
-    if (!status || typeof item?.text !== "string")
-      return [];
-    return [
-      { status, name: clipWords(item.text, NAME_KEPT), text: typeof item.detail === "string" ? item.detail : "" }
-    ];
-  }).filter((s, n, all) => all.findIndex((t) => nameKey(t.name) === nameKey(s.name)) === n).slice(0, OPEN_SUBJECTS).map((s, n) => ({
-    id: `s${n + 1}`,
-    ...s,
-    text: clipWords(s.text, TEXT_KEPT),
-    was: null,
-    merged: null,
-    createdAt: lastLookAt,
-    changedAt: lastLookAt,
-    closedAt: null,
-    into: null
-  }));
-  return {
-    ...EMPTY_SESSION_STATUS,
-    head: headOfGoal(o.headline),
-    subjects,
-    nextId: subjects.length + 1,
-    lastLookAt
-  };
-}
-function missedOf(saved, ids) {
-  const entries = typeof saved === "object" && saved !== null ? Object.entries(saved) : [];
-  return Object.fromEntries(entries.filter(([id, at]) => ids.has(id) && (at === null || time2(at) !== null)));
-}
-function newestEnd(children) {
-  const ends = children.flatMap((c) => c.endedAt === null ? [] : [c.endedAt]);
-  return ends.length === 0 ? null : Math.max(...ends);
-}
-function upgradeStatus(saved) {
-  const o = saved;
-  if (typeof o !== "object" || o === null)
-    return null;
-  if (typeof o.headline === "string")
-    return fromLists(o);
-  if (!Array.isArray(o.subjects))
-    return null;
-  const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
-  const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
-  const goal = goalFields(o, subjects);
-  const dropped = droppedMilestoneIds(goal.milestones);
-  const look = o.look;
-  const lookAt = time2(look?.startedAt);
-  return {
-    head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
-    subjects,
-    children,
-    askSubjects: savedWorkLinks(o.askSubjects, dropped),
-    prSubjects: savedWorkLinks(o.prSubjects, dropped),
-    nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
-    nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
-    lastLookAt: time2(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
-    look: lookAt === null ? null : { startedAt: lookAt },
-    lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
-    changedAt: time2(o.changedAt),
-    quietCalls: time2(o.quietCalls) ?? 0,
-    ...goal
-  };
-}
-
-// ../core/domain/ledger.ts
-var EMPTY = {
-  overview: null,
-  items: [],
-  closed: [],
-  findings: [],
-  closedFindings: [],
-  prs: [],
-  prOrder: null,
-  nextId: 1,
-  turn: 0,
-  personTurns: [],
-  batchTurn: 0,
-  updates: 0
-};
-function upgradeLedger(ledger) {
-  const {
-    notes,
-    decided,
-    milestones: _milestones,
-    card,
-    ...rest
-  } = ledger;
-  const updates = typeof rest.updates === "number" ? rest.updates : card ? 1 : 0;
-  return {
-    ...rest,
-    prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
-    updates,
-    personTurns: rest.personTurns ?? [],
-    overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []],
-    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
-    items: rest.items.map(upgradeItem),
-    closed: (rest.closed ?? decided ?? []).map((d) => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...d.item ? { item: upgradeItem(d.item) } : {}
-    }))
-  };
-}
-function upgradePrOrder(order, prs) {
-  return {
-    ...order,
-    why: order.why ?? null,
-    statuses: order.statuses ?? null,
-    dismissed: order.dismissed ?? order.refs.filter((ref) => !prs.includes(ref))
-  };
-}
-var ASKED_AS = /^asked as (i\d+)$/;
-function upgradeClosedFinding(f) {
-  const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : undefined;
-  return asker && f.askedAs === undefined ? { ...f, askedAs: asker } : f;
-}
-function upgradeItem(item) {
-  return {
-    ...item,
-    kind: readKind(item.kind),
-    at: item.at ?? null,
-    rec: recommendedOption(item.options, item.rec),
-    from: item.from ?? "update",
-    helps: item.helps.map(commandStepForm)
-  };
-}
-function howFromOutcome(outcome) {
-  if (outcome === "dismissed")
-    return "dismissed";
-  if (outcome === EXPIRED)
-    return "expired";
-  if (outcome === "done" || outcome === "you ran it")
-    return "done";
-  if (outcome.startsWith(CLOSED_BY_CLAUDE))
-    return "claude";
-  return "update";
-}
-var CLOSED_BY_CLAUDE = "closed by Claude";
-
-// ../core/domain/host-tasks.ts
-var STATUSES2 = {
-  pending: "pending",
-  in_progress: "in-progress",
-  "in-progress": "in-progress",
-  completed: "done",
-  done: "done",
-  abandoned: "dropped",
-  blocked: "blocked"
-};
-var recordOf = (raw) => typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
-function upgradeHostTasks(saved) {
-  if (!Array.isArray(saved))
-    return [];
-  return saved.flatMap((raw) => {
-    const t = recordOf(raw);
-    const status = STATUSES2[String(t.status)];
-    return typeof t.id === "string" && typeof t.text === "string" && t.text !== "" && status ? [{ id: t.id, text: t.text, status }] : [];
-  });
-}
-
-// ../core/view/saved-check-keys.ts
-function savedCheckKey(checks, name) {
-  if (checks.some((c) => checkKey(c) === name))
-    return name;
-  const named = checks.filter((c) => c.name === name);
-  return named.length === 1 ? checkKey(named[0]) : name;
-}
-var CHECK_ROW_ID = /^(\S+) check (.+)$/;
-function savedRowId(id, views) {
-  const m = CHECK_ROW_ID.exec(id);
-  return m ? checkRowId(m[1], savedCheckKey(views[m[1]]?.checks ?? [], m[2])) : id;
-}
-function withCheckKeys(s, views) {
-  const order = s.ledger.prOrder;
-  const statuses = order?.statuses;
-  const upgradedStatuses = statuses && Object.fromEntries(Object.entries(statuses).map(([ref, status]) => [
-    ref,
-    { ...status, failing: status.failing.map((name) => savedCheckKey(views[ref]?.checks ?? [], name)) }
-  ]));
-  return {
-    ...s,
-    ledger: order ? { ...s.ledger, prOrder: { ...order, statuses: upgradedStatuses } } : s.ledger,
-    sent: s.sent.map((x) => x.row === null ? x : { ...x, row: savedRowId(x.row, views) }),
-    lastActions: Object.fromEntries(Object.entries(s.lastActions).map(([id, last]) => {
-      const upgraded = savedRowId(id, views);
-      return [upgraded in s.lastActions ? id : upgraded, last];
-    }))
-  };
-}
-
-// ../core/domain/stops.ts
-function apiErrorOf(detail) {
-  if (detail === "rate_limit")
-    return { cause: "rate-limit", text: null };
-  if (detail === "overloaded")
-    return { cause: "overloaded", text: null };
-  return { cause: "other", text: detail || null };
-}
-function withApiError(stop) {
-  const apiError = stop.apiError === undefined ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
-  return { ...stop, apiError };
-}
-
-// ../core/view/session-files.ts
-var NO_PRS2 = { views: {}, branchRef: null, isFetching: false };
-var NO_FAILURE = { lastFailure: null, recoveredAt: null };
-var NO_CALL_FAILURES = { ledger: NO_FAILURE, status: NO_FAILURE };
-var NO_ANSWERS = { ledger: null, status: null };
-var NO_TURN = { person: null, trigger: null, activity: [], press: null };
-function emptySession() {
-  return {
-    ledger: EMPTY,
-    turn: NO_TURN,
-    told: TOLD_NOTHING,
-    presence: {
-      turnsStarted: 0,
-      turnsApplied: 0,
-      ledgerState: "current",
-      hasDroppedReply: false,
-      failedAttempts: 0,
-      isConversationUnreadable: false,
-      isUpdating: false,
-      isTurnRunning: false,
-      turnStartedAt: null,
-      lastReplyAt: null,
-      lastTypedMessageAt: null
-    },
-    place: null,
-    pending: [],
-    sent: [],
-    lastActions: {},
-    remoteCommandFloor: 0,
-    commandWrite: null,
-    heldRows: [],
-    collapsed: {},
-    shownSince: null,
-    prViews: NO_PRS2,
-    stop: null,
-    overviewFailure: null,
-    callFailures: NO_CALL_FAILURES,
-    lastAnswers: NO_ANSWERS,
-    lastOverviewCallAt: null,
-    overviewTurn: 0,
-    hostTasks: [],
-    dialogQuestions: [],
-    toolFields: null
-  };
-}
-var SESSION_ID = /^[\w-]{1,100}$/;
-var SESSION_FILE = /^[\w-]{1,100}\.json$/;
-function sessionFile(sessionId) {
-  if (!SESSION_ID.test(sessionId))
-    throw new Error(`Not a session id: ${sessionId}`);
-  return `${sessionId}.json`;
-}
-var isSessionFile = (name) => SESSION_FILE.test(name);
-function savedToolFields(saved) {
-  const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
-  const fields = saved;
-  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
-}
-function withoutStatedStep(presence) {
-  const { statedStep: _statedStep, ...rest } = presence ?? {};
-  return rest;
-}
-function upgradeSession(saved) {
-  const views = saved.prViews?.views ?? {};
-  return withCheckKeys(sessionFields(saved, views), views);
-}
-function asSaved(saved, upgraded) {
-  const base = emptySession();
-  return {
-    ...upgraded,
-    ledger: { ...base.ledger, ...saved.ledger, items: saved.ledger?.items ?? [] },
-    stop: saved.stop ?? null,
-    presence: { ...base.presence, ...saved.presence },
-    lastActions: saved.lastActions ?? {},
-    prViews: { ...NO_PRS2, ...saved.prViews }
-  };
-}
-function sessionFields(saved, views) {
-  const base = emptySession();
-  return {
-    ledger: saved.ledger ? { ...base.ledger, ...upgradeLedger({ ...saved.ledger, items: saved.ledger.items ?? [] }) } : base.ledger,
-    turn: { ...base.turn, ...saved.turn },
-    told: { ...base.told, ...saved.told },
-    presence: { ...base.presence, ...withoutStatedStep(saved.presence) },
-    place: saved.place ?? null,
-    pending: (saved.pending ?? []).map((p) => ({ ...p, ex: { ...p.ex, tasks: p.ex.tasks ?? [] } })),
-    sent: (saved.sent ?? []).map((x) => ({
-      ...x,
-      row: x.row ?? null,
-      queuedId: x.queuedId ?? null,
-      pressedAt: x.pressedAt ?? null,
-      deliveryId: x.deliveryId ?? null,
-      phase: x.phase ?? "accepted"
-    })),
-    lastActions: upgradeLastActions(saved.lastActions ?? {}),
-    ...saved.remoteCommands && { remoteCommands: saved.remoteCommands },
-    remoteCommandFloor: saved.remoteCommandFloor ?? 0,
-    commandWrite: saved.commandWrite ?? null,
-    ...saved.lastHerdrPress && { lastHerdrPress: saved.lastHerdrPress },
-    heldRows: saved.heldRows ?? [],
-    collapsed: saved.collapsed ?? {},
-    shownSince: saved.shownSince ?? null,
-    prViews: {
-      ...NO_PRS2,
-      ...saved.prViews,
-      views: Object.fromEntries(Object.entries(views).map(([ref, pr]) => [
-        ref,
-        {
-          ...pr,
-          isYours: pr.isYours ?? null,
-          wasSeenOpen: pr.wasSeenOpen ?? pr.state === "OPEN",
-          threads: pr.threads.map((t) => ({
-            ...t,
-            isLinesChanged: t.isLinesChanged ?? false,
-            at: t.at ?? null,
-            reply: t.reply && { ...t.reply, at: t.reply.at ?? null }
-          }))
-        }
-      ])),
-      isFetching: false
-    },
-    stop: saved.stop ? withApiError(saved.stop) : null,
-    overviewFailure: saved.overviewFailure ?? null,
-    callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: {
-      ledger: savedAnswer(saved.lastAnswers?.ledger),
-      status: savedAnswer(saved.lastAnswers?.status)
-    },
-    lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
-    overviewTurn: saved.overviewTurn ?? 0,
-    hostTasks: upgradeHostTasks(saved.hostTasks),
-    dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
-    toolFields: savedToolFields(saved.toolFields)
-  };
-}
-function savedAnswer(saved) {
-  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
-}
-
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
 function agentsPerTab(terminals, runsAgent) {
@@ -13244,6 +15204,7 @@ function parentClaims(t) {
 function isAgentRunning(t) {
   return t.state === "live" && reportedApp(t) !== null;
 }
+var isBlockedState = (state) => state === "blocked" || state === "error";
 function reportedApp(t) {
   const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
   return typeof report?.app === "string" ? report.app : null;
@@ -13616,10 +15577,7 @@ class CodexDaemonAnswers {
 }
 
 // src/keys.ts
-var TAB_KEYS = new Map([
-  ...shownTabs().map((t) => [t.hotkey, t.id]),
-  [String(shownTabs().length + 1), "group"]
-]);
+var TAB_KEYS = new Map(shownTabs().map((t) => [t.hotkey, t.id]));
 var rowStepOf = (key) => key === "j" ? 1 : key === "k" ? -1 : null;
 function stepTab(tabs, by) {
   const at = tabs.findIndex((t) => t.isSelected);
@@ -13646,7 +15604,7 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
     return { is: "tab", tab: numbered.id };
   const rowStep = rowStepOf(key);
   if (rowStep !== null) {
-    const ids = blocks.filter(isSelectableRow).map((r) => r.id);
+    const ids = blocks.filter(isKeyStop).map((r) => r.id);
     return ids.length > 0 ? event({ type: "step", by: rowStep, ids }) : null;
   }
   if (key === FOLD_ALL_KEY)
@@ -13654,39 +15612,81 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
   if (key === UNDO_KEY)
     return isBehind() ? null : event({ type: "undo-key" });
   const selected = blocks.find((b) => b.kind === "row" && b.isSelected);
-  const onSelected = (move) => {
-    if (!selected || isBehind(selected.id))
+  const onShown = (stop, move) => {
+    if (isBehind(stop.id))
       return null;
-    return isOutOfView(selected.id) ? { is: "show-selected" } : move;
+    return isOutOfView(stop.id) ? { is: "show-selected" } : move;
   };
-  if (key === "enter")
-    return selected?.opens ? onSelected({ is: "open", key: selected.opens }) : null;
+  if (key === "enter") {
+    const stop = blocks.find((b) => isKeyStop(b) && b.isSelected);
+    return stop && "opens" in stop && stop.opens ? onShown(stop, { is: "open", key: stop.opens }) : null;
+  }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
-    return onSelected(event({ type: "collapse", id: selected.id, isCollapsed: !selected.isCollapsed }));
+    return onShown(selected, event({ type: "collapse", id: selected.id, isCollapsed: !selected.isCollapsed }));
   const lineButtons = (b) => b.kind === "line" || b.kind === "banner" ? b.buttons : b.kind === "empty" ? b.under?.buttons ?? [] : [];
   const pressedOf = (buttons) => buttons.find((b) => b.hotkey === key && !b.isOut);
   const pressed = pressedOf(selected?.buttons ?? []);
-  if (pressed)
-    return onSelected({ is: "press", button: pressed });
+  if (selected && pressed)
+    return onShown(selected, { is: "press", button: pressed });
   const line = blocks.find((b) => pressedOf(lineButtons(b)));
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined;
   return linePressed ? { is: "press", button: linePressed } : null;
+}
+
+// src/page-rows.ts
+var hasOwnRow = ({ ui, view }) => ui.typing !== null || view !== null && selectedOf(ui, view, ui.tab) !== null;
+var listOf = ({ all, runs }, id) => all ?? (runs?.ids.has(id) ? runs : null);
+function clickOwnTitle({ page, runs }, { id, isCollapsed, isAll }, cx) {
+  const isCursorElsewhere = runs !== null && runs.list.selectedKey !== null;
+  const view = page.view;
+  const isHeldOpen = view !== null && openRowOf(page.ui, view, page.ui.tab) === id;
+  if (isCursorElsewhere && isHeldOpen && !isAll) {
+    runs.list.yieldCursor();
+    return cx.notify();
+  }
+  page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll), cx);
+}
+var typingListOf = ({ all, runs }) => all ?? (runs !== null && runs.list.typing !== null ? runs : null);
+function applyKeyEvent(on, event, cx) {
+  if (event.type === "step")
+    return stepRows(on, event, cx);
+  const from = event.type === "collapse" ? listOf(on, event.id) : event.type === "close-field" ? typingListOf(on) : on.all;
+  if (from)
+    from.list.apply(event, cx);
+  else
+    on.page.apply([event], cx);
+}
+function stepRows({ page, all, runs }, event, cx) {
+  if (all)
+    return all.list.apply(event, cx);
+  if (runs === null)
+    return page.apply([event], cx);
+  const { ids, by } = event;
+  const view = page.view;
+  const from = runs.list.selectedKey ?? (view && selectedOf(page.ui, view, page.ui.tab));
+  const at = from === null ? -1 : ids.indexOf(from);
+  const to = ids[steppedIndex(at, by, ids.length)];
+  if (to === undefined)
+    return;
+  if (runs.ids.has(to))
+    return runs.list.stepRow([to], by, cx);
+  const isFromOwn = from !== null && at >= 0 && !runs.ids.has(from);
+  const own = ids.filter((id) => !runs.ids.has(id));
+  page.apply([isFromOwn ? { ...event, ids: own } : { type: "select", tab: page.ui.tab, id: to, by: "key" }], cx);
 }
 
 // src/key-moves.ts
 function tabsOf(pages) {
   if (pages.top.is !== "session")
     return [];
-  const shown = pages.list ? "group" : pages.page.ui.tab;
-  const ids = [...shownTabs().map((t) => t.id), ...pages.hasGroup ? ["group"] : []];
-  return ids.map((id) => ({ id, isSelected: id === shown }));
+  return shownTabs().map(({ id }) => ({ id, isSelected: id === pages.page.ui.tab }));
 }
-function apply(on, event, cx) {
-  if (on.list)
-    on.list.apply(event, cx);
-  else
-    on.page.apply([event], cx);
-}
+var aheadOn = ({ page, list }) => ({
+  page,
+  view: null,
+  all: list && { list, rows: list.drawn },
+  runs: null
+});
 
 class KeyMoves {
   pane;
@@ -13735,7 +15735,7 @@ class KeyMoves {
     else if (move.is === "press")
       pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx);
     else {
-      apply(typing === null && ahead ? ahead : drawn, move.event, cx);
+      applyKeyEvent(typing === null && ahead ? aheadOn(ahead) : drawn, move.event, cx);
       if (move.event.type === "step")
         showSelected();
     }
@@ -13746,12 +15746,12 @@ class KeyMoves {
       return;
     this.pane.steps.moved();
     cx.timer.after(0, (own) => {
-      const { pages, blocks } = this.pane;
-      const ids = blocks.filter(isSelectableRow).map((b) => b.id);
+      const { pages, blocks, drawn } = this.pane;
+      const ids = blocks.filter(isKeyStop).map((b) => b.id);
       const by = this.rowsAhead > 0 ? 1 : -1;
       const isOnRows = pages.typing === null && !pages.isHelpShown && ids.length > 0;
       for (let left = Math.abs(this.rowsAhead);isOnRows && left > 0; left -= 1)
-        apply(pages, { type: "step", by, ids }, own);
+        applyKeyEvent(drawn.on, { type: "step", by, ids }, own);
       if (isOnRows)
         this.pane.scroll?.showSelected();
       this.rowsAhead = 0;
@@ -13762,9 +15762,9 @@ class KeyMoves {
 
 // ../core/domain/children.ts
 var ENDED = new Set(["completed", "failed", "killed", "stopped"]);
+var delegateRef = (name) => `herdr:${name}`;
 
 // ../core/remote/hc-terminals.ts
-var HC_BLOCKED = new Set(["blocked", "error"]);
 var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 
 // ../core/remote/herdr.ts
@@ -13830,7 +15830,7 @@ async function writeCollapse(io, to, read, row, c) {
 }
 
 // src/paint-field.ts
-import { div as div12 } from "gpui-kit";
+import { div as div13 } from "gpui-kit";
 import { Textarea, TextareaState, v_flex as v_flex6 } from "gpui-base";
 
 // src/enter-edit.ts
@@ -13924,21 +15924,57 @@ function controlsOpening(key, opening, p, isInert = false, hasStatus = true) {
     return null;
   return { isOpen: opening?.isOpen ?? true, startsAt: Math.max(opening?.startsAt ?? 0, startsAt) };
 }
-function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
+function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId, radius = BOX_RADIUS) {
   const { t } = p;
   const state = p.input(f.rowId);
   const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false };
   const fieldKey = `text field ${place}`;
   const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
-  const box = state ? faded(div12()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full()) : null;
+  const box = state ? faded(div13()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(radius).border_1().border_color(t.input).child(Textarea.new(state).w_full()) : null;
   const input = box ? [fieldGuardEl(box, p, isInert)] : [];
   const key = `buttons ${place}`;
   const label = p.motion.get(place)?.label;
   const exit = f.buttons.find((b) => b.does.is === "leave");
   const isLeaving = label != null && exit != null && label.line !== exit.label;
   const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
-  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div12().child(el), `exit label ${place}`, label, p) : el);
+  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div13().child(el), `exit label ${place}`, label, p) : el);
   return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
+}
+
+// src/list-places.ts
+var SCROLLED_SESSIONS = 8;
+var TABS = shownTabs().map((t) => t.id);
+var placeIn2 = (slot, tab) => `${slot} ${tab}`;
+var LIST_PLACES = [
+  "all",
+  "help",
+  ...Array.from({ length: SCROLLED_SESSIONS }, (_, slot) => TABS.map((tab) => placeIn2(slot, tab))).flat()
+];
+
+class SessionPlaces {
+  homes = Array.from({ length: SCROLLED_SESSIONS }, () => null);
+  slots = this.homes.map((_, slot) => slot);
+  of(homeKey, tab) {
+    const own = this.homes.indexOf(homeKey);
+    const slot = own >= 0 ? own : this.slots.at(-1) ?? 0;
+    this.homes[slot] = homeKey;
+    this.slots = [slot, ...this.slots.filter((s) => s !== slot)];
+    return { place: placeIn2(slot, tab), taken: own >= 0 ? [] : this.placesIn(slot) };
+  }
+  allOf(homeKey) {
+    return TABS.map((tab) => this.of(homeKey, tab).place);
+  }
+  placesIn(slot) {
+    return TABS.map((tab) => placeIn2(slot, tab));
+  }
+}
+
+// src/kept-pages.ts
+function keptPages(pages, recent, isListed) {
+  const worthKeeping = keptUiStates(Object.fromEntries(pages), null);
+  const lastShown = [...pages.values()].filter(isListed).sort((a, b) => b.shownAt - a.shownAt).slice(0, SCROLLED_SESSIONS);
+  const awaitsPress = (p) => isListed(p) ? p.queue.holdsPresses("session") : p.queue.holdsLivePress();
+  return new Map([...pages].filter(([key, p]) => recent.includes(p) || lastShown.includes(p) || (key in worthKeeping) || awaitsPress(p)));
 }
 
 // src/nav-stack.ts
@@ -13994,10 +16030,6 @@ function followTerminal(stack, live) {
   const isAllChosen = stack.base === "all" && sessionsOf(stack, live).length === 0;
   return isAllChosen ? stack : HOME;
 }
-function isSupervisor(tree, key) {
-  const node = tree.byKey.get(key);
-  return node !== undefined && hasLiveNonDelegateChild(node);
-}
 
 // src/scope.ts
 function sessionsAt(provider, followedKey, now) {
@@ -14013,43 +16045,13 @@ var scopedViewOf = (sessions, scope) => buildScopedView({
   scope,
   degradedSources: sessions.degraded,
   unreadSessionKeys: sessions.unread,
+  terminals: sessions.terminals,
   mode: "desktop",
   focusedSessionKey: sessions.followedKey
 }, sessions.tree);
-var asksAt = ({ summary }) => summary.state === "ended" ? 0 : summary.asks.length;
-var subtreeAsks = (node) => asksAt(node) + node.children.reduce((sum, child) => sum + subtreeAsks(child), 0);
-function groupAsks(tree, key) {
-  const node = tree.byKey.get(key);
-  return node === undefined ? 0 : subtreeAsks(node);
-}
 function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? null : sessionDisplayName(node.summary.name);
-}
-
-// src/press-start.ts
-class PressStart {
-  isTaken = false;
-  isEnded = false;
-  constructor(sent, cx, checked) {
-    const { queue, ...of } = sent;
-    const newestBefore = queue?.newestLike(of.press);
-    const check = (later) => {
-      this.isEnded = !this.isTaken;
-      const { isTaken } = this;
-      const endHere = isTaken ? "went-out" : "not-sent";
-      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere);
-    };
-    try {
-      cx.timer.after(START_BY_MS, check);
-    } catch {}
-  }
-  taken = () => {
-    this.isTaken = true;
-  };
-  get isOver() {
-    return this.isEnded;
-  }
 }
 
 // src/run-here.ts
@@ -14214,7 +16216,8 @@ function toSummaryFinding(row, view, s) {
   };
 }
 function toSummaryPr(s, view, agent, d) {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const isSent = threadSentIn(view.lastActions);
+  const status = readiness(d.pr, isSent, agent);
   const hasDanger = status.status === "blocked";
   const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
   return {
@@ -14227,7 +16230,8 @@ function toSummaryPr(s, view, agent, d) {
     updatedAt: d.pr.fetchedAt ?? 0,
     actions: [],
     headSha: d.pr.headSha ?? null,
-    ...d.pr.url ? { url: d.pr.url } : {}
+    ...d.pr.url ? { url: d.pr.url } : {},
+    needsYou: prNeedsYou(d.pr, isSent)
   };
 }
 function latestOutcomes(outcomes, max = 16) {
@@ -14240,13 +16244,22 @@ function latestOutcomes(outcomes, max = 16) {
     return Object.fromEntries(entries);
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
 }
+var MAX_SUMMARY_DELEGATES = 12;
 function toSummaryDelegates(s) {
-  const children = s.ledger.overview?.children ?? [];
-  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+  const all = (s.ledger.overview?.children ?? []).filter((c) => c.kind === "delegate").map((c) => ({
     name: c.name,
-    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
-    summary: c.summary ? cutSummaryText(c.summary, 100) : null
+    status: c.endedAt !== null ? "finished" : c.delegateState ?? "working",
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null,
+    ref: c.ref
   }));
+  const inStatus = (is) => all.filter((d) => is(d.status));
+  const byNeed = [
+    ...inStatus((s) => s === "blocked"),
+    ...inStatus((s) => s !== "blocked" && s !== "finished"),
+    ...inStatus((s) => s === "finished")
+  ];
+  const kept = new Set(byNeed.slice(0, MAX_SUMMARY_DELEGATES));
+  return all.filter((d) => kept.has(d));
 }
 function withOpenDialog(view, openDialog, agent) {
   const hasDialogRow = view.needsYou.questions.some((r) => r.type === "dialog");
@@ -14324,6 +16337,7 @@ function sessionSummaryOf(input) {
     findings,
     prs,
     delegates,
+    ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
     unreachableSince: input.unreachableSince ?? null,
     unreachableWhy: input.unreachableWhy ?? null,
     capabilities: {
@@ -14362,6 +16376,7 @@ function emptySummary(entry) {
     findings: [],
     prs: [],
     delegates: [],
+    ...entry.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
     unreachableSince: entry.unreachable?.since ?? null,
     unreachableWhy: entry.unreachable?.why ?? null,
     capabilities: { canFocus: true, remoteActions: [] }
@@ -14463,14 +16478,7 @@ function agesOf({ ledger, stop }, view, unfolded) {
   ];
 }
 var hasAgeTurned = (s, view, unfolded, since, now) => agesOf(s, view, unfolded).some(([read, times]) => times.some((at) => at != null && read(now - at) !== read(since - at)));
-function hasPageAgeTurned({ view, areFindingsOpen, rootSync }, since, now) {
-  const times = [
-    ...view.asks.map((row) => row.ask.at),
-    ...areFindingsOpen ? view.findings.map((row) => row.finding.at) : []
-  ];
-  const hasRowTurned = times.some((at) => ago(now - at) !== ago(since - at));
-  return hasRowTurned || rootSync !== null && statusSyncText(rootSync, now) !== statusSyncText(rootSync, since);
-}
+var hasRowAgeTurned = (times, since, now) => times.some((at) => ago(now - at) !== ago(since - at));
 
 // src/own-step.ts
 async function ownStep(work, clock) {
@@ -14662,34 +16670,6 @@ function start(s, now) {
   return { ...s, now, undrawable, times, inputsKey: viewInputsKey(inputs, times) };
 }
 
-// src/list-places.ts
-var SCROLLED_SESSIONS = 8;
-var TABS = ["group", ...shownTabs().map((t) => t.id)];
-var placeIn = (slot, tab) => `${slot} ${tab}`;
-var LIST_PLACES = [
-  "all",
-  "help",
-  ...Array.from({ length: SCROLLED_SESSIONS }, (_, slot) => TABS.map((tab) => placeIn(slot, tab))).flat()
-];
-
-class SessionPlaces {
-  homes = Array.from({ length: SCROLLED_SESSIONS }, () => null);
-  slots = this.homes.map((_, slot) => slot);
-  of(homeKey, tab) {
-    const own = this.homes.indexOf(homeKey);
-    const slot = own >= 0 ? own : this.slots.at(-1) ?? 0;
-    this.homes[slot] = homeKey;
-    this.slots = [slot, ...this.slots.filter((s) => s !== slot)];
-    return { place: placeIn(slot, tab), taken: own >= 0 ? [] : this.placesIn(slot) };
-  }
-  allOf(homeKey) {
-    return TABS.map((tab) => this.of(homeKey, tab).place);
-  }
-  placesIn(slot) {
-    return TABS.map((tab) => placeIn(slot, tab));
-  }
-}
-
 // src/wake.ts
 function nextDrawAt(now, moved, heldAt) {
   const isStarting = [...moved.motion.values()].some((m) => m.isStart);
@@ -14731,7 +16711,8 @@ class SessionPage {
   viewed = null;
   waitingSteps = [];
   shownRead = [];
-  isGroupPicked = null;
+  runsOthers = false;
+  isTabSettled = false;
   isOpened = false;
   isReturn = false;
   outTimer = null;
@@ -14770,14 +16751,17 @@ class SessionPage {
   get view() {
     return this.viewed !== null && this.viewed.read === this.read ? this.viewed.view : null;
   }
-  settleGroup(hasGroup, isEveryRead) {
-    const isTyping = this.ui.typing !== null;
-    if (this.isGroupPicked === null && (isTyping || isEveryRead && !hasGroup))
-      this.isGroupPicked = false;
-    else if (this.isGroupPicked === null)
-      this.isGroupPicked = hasGroup || null;
-    else if (!hasGroup)
-      this.isGroupPicked = false;
+  settleTab(runsOthers, isEveryRead) {
+    const { ui } = this;
+    if (runsOthers !== this.runsOthers) {
+      this.runsOthers = runsOthers;
+      this.ui = { ...ui, host: { ...ui.host, keepsTab: runsOthers } };
+    }
+    if (this.isTabSettled)
+      return;
+    if (runsOthers && ui.typing === null)
+      this.ui = { ...this.ui, tab: "overview", isOpening: false, opensOnAsks: false };
+    this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null;
   }
   isCurrent() {
     return this.pane.isCurrent(this);
@@ -14812,7 +16796,7 @@ class SessionPage {
   }
   openedUi() {
     const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen };
-    return this.isReturn ? { ...ui, isOpening: false, opensOnAsks: false } : ui;
+    return this.isReturn || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui;
   }
   leave(now) {
     this.ui = { ...closed(this.ui), isVisible: true };
@@ -14847,6 +16831,9 @@ class SessionPage {
       this.pane.tookRead(this, Date.now());
     }
     cx.notify();
+  }
+  hostFacts(read) {
+    return { ...hostFactsOf(read), keepsTab: this.runsOthers };
   }
   take(read, view, cx) {
     this.hear(read, cx, view);
@@ -14914,12 +16901,12 @@ class SessionPage {
   }
   hear(read, cx, view) {
     if (!this.isOpened)
-      this.ui = recordTabs(this.ui, view, hostFactsOf(read), Date.now()).ui;
+      this.ui = recordTabs(this.ui, view, this.hostFacts(read), Date.now()).ui;
     this.isOpened = true;
     this.read = read;
     this.viewed = { read, view };
     this.pane.tookRead(this, Date.now());
-    this.advance([{ type: "read", host: hostFactsOf(read) }], cx);
+    this.advance([{ type: "read", host: this.hostFacts(read) }], cx);
   }
   settled(cx) {
     if (this.comingRead === null)
@@ -14960,8 +16947,10 @@ class SessionPage {
     const isMove = events.some(isLookMove);
     if (events.some((e) => e.type === "read"))
       this.shownRead = this.queue.shown;
-    if (isMove)
+    if (isMove) {
+      this.isTabSettled = true;
       this.pane.moving(this, now);
+    }
     const applied = applyEvents(this.ui, view, events, now);
     this.ui = { ...this.ui, nextPressId: applied.ui.nextPressId };
     const sends = applied.commands.map((c) => {
@@ -14990,7 +16979,7 @@ class SessionPage {
     const read = this.readSession;
     if (read === null || !this.isShownNew)
       return false;
-    this.advance([{ type: "read", host: hostFactsOf(read) }], cx);
+    this.advance([{ type: "read", host: this.hostFacts(read) }], cx);
     return true;
   }
   hearEnds(cx) {
@@ -15025,12 +17014,6 @@ class SessionPage {
     this.pane.collapses.save({ io: place.io, sessionKey, to, read, row, collapse: { isCollapsed, at: Date.now() } }, cx);
   }
 }
-function keptPages(pages, recent, isListed) {
-  const worthKeeping = keptUiStates(Object.fromEntries(pages), null);
-  const lastShown = [...pages.values()].filter(isListed).sort((a, b) => b.shownAt - a.shownAt).slice(0, SCROLLED_SESSIONS);
-  const awaitsPress = (p) => isListed(p) ? p.queue.holdsPresses("session") : p.queue.holdsLivePress();
-  return new Map([...pages].filter(([key, p]) => recent.includes(p) || lastShown.includes(p) || (key in worthKeeping) || awaitsPress(p)));
-}
 
 // src/pane-pages.ts
 var EVERY_SESSION = { kind: "all" };
@@ -15044,9 +17027,9 @@ class PanePages {
   path = [{ is: "none" }];
   leftPage;
   entering = null;
+  pressedHeader = null;
   shown = null;
-  hasGroup = false;
-  heldGroup = null;
+  under = null;
   constructor(pane) {
     this.pane = pane;
     this.page = new SessionPage(null, pane);
@@ -15062,9 +17045,6 @@ class PanePages {
   get isInboxShown() {
     return !this.isHelpShown && this.shown === null;
   }
-  get groupAsks() {
-    return this.page.key === null ? 0 : groupAsks(this.sessions.tree, this.page.key);
-  }
   get list() {
     return this.shown?.list ?? null;
   }
@@ -15079,7 +17059,14 @@ class PanePages {
     this.kept = keptPages(this.kept, [this.page, this.pane.page, this.leftPage], (page) => this.listedOf(page) !== undefined);
   }
   get typing() {
-    return this.list ? this.list.typing : this.typingOn(this.page);
+    return this.fieldList ? this.fieldList.typing : this.typingOn(this.page);
+  }
+  get fieldList() {
+    const { list, under } = this;
+    return list ?? (under !== null && under.list.typing !== null ? under.list : null);
+  }
+  get fieldOwner() {
+    return this.fieldList ?? this.page;
   }
   get isReplyOpen() {
     return this.typing !== null;
@@ -15092,9 +17079,16 @@ class PanePages {
     if (this.typingOn(page) === null)
       page.ui = { ...page.ui, typing: null };
   }
+  dropOwnField() {
+    const { page, under } = this;
+    if (page.ui.typing === null || under === null || under.list.selectedKey === null)
+      return false;
+    page.ui = { ...page.ui, typing: null };
+    return true;
+  }
   closeField() {
-    if (this.list)
-      this.list.leave();
+    if (this.fieldList)
+      this.fieldList.leave();
     else
       this.page.ui = { ...this.page.ui, typing: null };
   }
@@ -15109,13 +17103,15 @@ class PanePages {
     this.stack = HOME;
     this.settle("follow", cx);
   }
-  open(key, cx) {
+  open(key, cx, header = null) {
     if (this.pane.scopes.provider.entryOf(key) === undefined)
       return;
+    this.pressedHeader = header;
     this.stack = openSession(this.stack, key, this.sessions);
     this.settle("open", cx);
   }
   back(cx) {
+    this.pressedHeader = null;
     this.stack = goBack(this.stack, this.sessions);
     this.settle("back", cx);
   }
@@ -15128,15 +17124,20 @@ class PanePages {
   moved() {
     this.stack = moved(this.stack);
   }
+  cameFrom(blocks) {
+    const { leftKey } = this.stack;
+    if (leftKey === null || this.top.is !== "all" || !this.list?.isOpening)
+      return null;
+    const above = liveAncestorsOf(this.sessions.tree, leftKey).map((node) => node.summary.sessionKey);
+    const shown = [...above, leftKey].map((key) => blocks.find((b) => ("opens" in b) && b.opens === key));
+    return shown.findLast((b) => b !== undefined)?.id ?? null;
+  }
   pick(tab, cx) {
     const { page } = this;
     this.moved();
-    page.isGroupPicked = tab === "group";
-    if (tab !== "group")
-      this.heldGroup = null;
+    page.isTabSettled = true;
+    this.under?.list.yieldCursor();
     this.settle("back", cx);
-    if (tab === "group")
-      return;
     if (page.view === null)
       page.ui = { ...page.ui, tab };
     else
@@ -15155,16 +17156,12 @@ class PanePages {
     this.show(this.top.is === "session" ? this.top.key : null, move, now);
     const { page, top } = this;
     const { key } = page;
-    const isReplying = key !== null && page.isGroupPicked === true && pane.scopes.groupOf(key).typing !== null;
-    const isRunningOthers = key !== null && isSupervisor(sessions.tree, key);
-    if (isRunningOthers || this.heldGroup !== page)
-      this.heldGroup = null;
-    if (isReplying && !isRunningOthers)
-      this.heldGroup = page;
-    this.hasGroup = isRunningOthers || this.heldGroup !== null;
-    page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0);
-    const shown = top.is === "all" ? { list: pane.scopes.all, scope: EVERY_SESSION } : key !== null && page.isGroupPicked === true ? { list: pane.scopes.groupOf(key), scope: { kind: "fleet", rootKey: key } } : null;
-    this.shown = shown;
+    const runs = key === null ? null : pane.scopes.runBy(key);
+    const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key);
+    const isReplying = runs !== null && runs.typing !== null;
+    this.under = key !== null && runs !== null && (runsOthers || isReplying) ? { list: runs, scope: { kind: "fleet", rootKey: key } } : null;
+    page.settleTab(runsOthers, sessions.unread.length === 0);
+    this.shown = top.is === "all" ? { list: pane.scopes.all, scope: EVERY_SESSION } : null;
     const isCovered = stack.isHelpShown || this.shown !== null;
     if (page.ui.isHelpShown !== isCovered)
       page.ui = helpShown(page.ui, isCovered, now);
@@ -15175,10 +17172,19 @@ class PanePages {
   }
   turned(from) {
     const isListLeft = from.list !== this.list;
-    if (isListLeft)
-      from.list?.leave();
+    if (isListLeft && from.list !== null) {
+      from.list.leave();
+      from.list.isOpening = true;
+      if (this.pressedHeader !== null)
+        from.list.selectedKey = this.pressedHeader;
+    }
+    this.pressedHeader = null;
     if (isListLeft && this.list !== null)
       this.page.ui = { ...this.page.ui, typing: null };
+    if (from.under !== null && from.under.list !== this.under?.list) {
+      from.under.list.leave();
+      from.under.list.isOpening = true;
+    }
     if (from.page === this.page)
       return;
     from.page.leave(Date.now());
@@ -15189,8 +17195,6 @@ class PanePages {
     const now = Date.now();
     if (coming.page !== page)
       coming.page.leave(now);
-    if (coming.list !== this.list)
-      page.isGroupPicked = this.list !== null;
     if (this.isInboxShown && page.ui.tab !== tab)
       page.ui = shownTab(page.ui, tab, now);
   }
@@ -15210,6 +17214,8 @@ class PanePages {
     const ui = move === "open" ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab);
     const page = known ?? new SessionPage(entry ?? null, pane, ui);
     page.shownAt = now;
+    if (move === "open")
+      page.isTabSettled = false;
     const { homeKey } = page;
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page);
@@ -15278,6 +17284,7 @@ class PaneSight {
   cameAt = 0;
   drawnAt = 0;
   isAway = false;
+  isInUse = false;
   get isOut() {
     return this.state === "out";
   }
@@ -15285,7 +17292,16 @@ class PaneSight {
     this.drawDueSince ??= now;
     this.isPageDue = true;
   }
+  acted() {
+    const wasSortedAfresh = this.isSortedAfresh;
+    this.isInUse = true;
+    return wasSortedAfresh;
+  }
+  get isSortedAfresh() {
+    return this.state !== "in" && !this.isInUse;
+  }
   used(now) {
+    this.acted();
     this.missedLooks = 0;
     if (!this.isOut)
       this.drawnAt = now;
@@ -15296,8 +17312,10 @@ class PaneSight {
     this.isBehind ||= !isInFront;
     const isDrawDue = this.drawDueSince !== null;
     this.missedLooks = isDrawDue ? this.missedLooks + 1 : 0;
-    if (this.missedLooks >= (isInFront ? HIDDEN_LOOKS : 1))
+    if (this.missedLooks >= (isInFront ? HIDDEN_LOOKS : 1) && !this.isOut) {
       this.state = "out";
+      this.isInUse = false;
+    }
     return !isDrawDue && (isLeft || this.isOut && isInFront);
   }
   wentAway(tab, focusedTab) {
@@ -15312,6 +17330,8 @@ class PaneSight {
     this.drawDueSince = null;
     this.missedLooks = 0;
     if (isBack) {
+      if (!this.isOut)
+        this.isInUse = false;
       this.isPageDue = true;
       this.came(now);
     } else
@@ -15377,6 +17397,8 @@ class PaneSight {
       this.returns.made += 1;
     return {
       isAtRest: this.state !== "in",
+      isSortedAfresh: this.isSortedAfresh,
+      isNextAtRest,
       shown: () => {
         this.returns.shown = Math.max(this.returns.shown, made);
         this.settle();
@@ -15845,7 +17867,7 @@ class PaneWidth {
 }
 
 // src/paint-list.ts
-import { div as div13 } from "gpui-kit";
+import { div as div14 } from "gpui-kit";
 import { ScrollHandle, Scrollbar, v_flex as v_flex7 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var BAR_LANE = 16;
@@ -15875,6 +17897,7 @@ function lastUnder(blocks, at) {
 
 class ListScroll {
   memory;
+  scrolled;
   handles;
   edges = new Map;
   lastReads = new Map;
@@ -15886,8 +17909,9 @@ class ListScroll {
   rowSteps = 0;
   shownSteps = 0;
   followed = null;
-  constructor(memory) {
+  constructor(memory, scrolled) {
     this.memory = memory;
+    this.scrolled = scrolled;
     this.handles = new Map(LIST_PLACES.map((place) => [place, ScrollHandle.new()]));
   }
   of(place) {
@@ -15916,6 +17940,7 @@ class ListScroll {
   stopFollowing() {
     this.shownSteps = this.rowSteps;
     this.followed = null;
+    this.scrolled();
   }
   aimIn(place, selected, rowSteps) {
     const isAsked = place === this.shown && rowSteps > this.shownSteps;
@@ -16032,13 +18057,13 @@ function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onCli
     moved(cx, true);
     onUse(own(cx));
   };
-  return div13().flex_1().min_h(0).relative().child(v_flex7().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change((size, cx) => onHeight(size, cx)).on_scroll_wheel((_e, cx) => {
+  return div14().flex_1().min_h(0).relative().child(v_flex7().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change((size, cx) => onHeight(size, cx)).on_scroll_wheel((_e, cx) => {
     scroll?.stopFollowing();
     used(cx);
   }).on_mouse_move((_e, cx) => used(cx)).on_click((_e, cx) => onClick(own(cx))).on_window_mouse_move((e, cx) => {
     if (e.pressed_button === "left")
       moved(cx, false);
-  }).child(div13().flex_none().h(EDGE)).children([...rows, div13().flex_none().h(END_SPACE)])).child(scrollFadeEl(edgePaint, "top", edges.isAbove)).child(scrollFadeEl(edgePaint, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0()).child(div13().absolute().top(0).right(0).size(0).on_mouse_down_out(({ local_position: at }) => {
+  }).child(div14().flex_none().h(EDGE)).children([...rows, div14().flex_none().h(END_SPACE)])).child(scrollFadeEl(edgePaint, "top", edges.isAbove)).child(scrollFadeEl(edgePaint, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0()).child(div14().absolute().top(0).right(0).size(0).on_mouse_down_out(({ local_position: at }) => {
     const height = handle?.viewport_size().height ?? 0;
     const isOnBar = at !== undefined && at.x >= -BAR_LANE && at.x <= 0 && at.y >= 0 && at.y <= height;
     if (isOnBar)
@@ -16046,8 +18071,14 @@ function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onCli
   }));
 }
 
+// src/paint-env.ts
+function paintEnvOf(theme, settings) {
+  const mono = theme.typography?.mono ?? "Menlo";
+  return { t: theme, mono, zoom: zoomOf(settings) };
+}
+
 // src/draw-help.ts
-function helpBlocks(version, hasGroup) {
+function helpBlocks(version) {
   const keys = helpKeys("herdr");
   const heading = (id, text, aside) => ({
     kind: "heading",
@@ -16061,9 +18092,8 @@ function helpBlocks(version, hasGroup) {
   });
   const keyIdOf = (k) => `key ${k.keys}`;
   const markIdOf = (m) => `mark ${m.mark}`;
-  const keysColumn = { lines: [...keys.map(keyIdOf), ...MARK_LEGEND.map(markIdOf)], fitsNames: false };
-  const tabsColumn = { lines: ["help tab Group"], fitsNames: true };
-  const line = (id, name, does, helpColumn) => ({
+  const helpColumn = [...keys.map(keyIdOf), ...MARK_LEGEND.map(markIdOf)];
+  const line = (id, name, does) => ({
     kind: "status",
     id,
     depth: 0,
@@ -16079,11 +18109,7 @@ function helpBlocks(version, hasGroup) {
   });
   return [
     heading("help keys", HELP_COPY.keys, version ?? undefined),
-    ...keys.map((k) => line(keyIdOf(k), k.keys, k.does, keysColumn)),
-    ...hasGroup ? [
-      heading("help tabs", "Tabs"),
-      line("help tab Group", "Group", "The sessions this one runs, with what waits in each", tabsColumn)
-    ] : [],
+    ...keys.map((k) => line(keyIdOf(k), k.keys, k.does)),
     heading("help indicators", HELP_COPY.indicators),
     ...MARK_LEGEND.map((m) => ({
       kind: "status",
@@ -16097,488 +18123,9 @@ function helpBlocks(version, hasGroup) {
       does: m.words,
       under: [],
       buttons: [],
-      helpColumn: keysColumn
+      helpColumn
     }))
   ];
-}
-
-// ../core/view/scoped-plan.ts
-var scopedAskId = (row) => `scoped:${row.key}`;
-function scopedAskMark({ ask }) {
-  if (ask.kind === "stop")
-    return { text: "!", tone: "error", isRunning: false };
-  if (ask.kind === "permission" || ask.kind === "dialog")
-    return { text: WAITS_ON_YOU_MARK.mark, tone: WAITS_ON_YOU_MARK.tone, isRunning: false };
-  if (ask.kind === "task")
-    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
-  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
-}
-function explainButtons(id, actions, feedback) {
-  if (!actions?.includes("explain"))
-    return [];
-  return [
-    {
-      is: "press",
-      press: { action: "explain", id },
-      label: feedback?.explained ? "Explain again" : "Explain",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.explain ?? null,
-      pending: feedback?.isExplaining ?? false
-    }
-  ];
-}
-function scopedAskButtons(row, canGoToSession) {
-  const { ask } = row;
-  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
-  if (ask.kind === "stop") {
-    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
-    return [...resume, ...goToSession];
-  }
-  const options = scopedAskOptions(row);
-  const answers = options.map((option, i) => {
-    const isRecommended = option === ask.rec;
-    return {
-      is: "press",
-      press: { action: "answer", id: ask.id, option },
-      label: actionLabel({ label: option, isPrimary: isRecommended }),
-      emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[i] ?? null,
-      ...isRecommended ? { unmarkedLabel: option } : {}
-    };
-  });
-  if (ask.kind === "dialog" || ask.kind === "permission")
-    return canGoToSession ? goToSession : answers;
-  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
-  if (isTaskWithoutOptions)
-    answers.push({
-      is: "press",
-      press: { action: "done", id: ask.id },
-      label: "Done",
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.done ?? null
-    });
-  const hasDirectAnswer = answers.length > 0;
-  return [
-    ...answers,
-    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
-    ...goToSession,
-    {
-      is: "press",
-      press: { action: "dismiss", id: ask.id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedAskOptions(row) {
-  const { options, rec } = row.ask;
-  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
-}
-var GO_TO_SESSION = {
-  is: "go-to-session",
-  label: "Go to session",
-  emphasis: "normal",
-  hotkey: null
-};
-function scopedFindingButtons(row, canGoToSession) {
-  const { id } = row.finding;
-  return [
-    {
-      is: "press",
-      press: { action: "address", id },
-      label: fixLabel(row.finding),
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.address ?? null
-    },
-    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(id, row.remoteActions, row.finding.feedback),
-    ...canGoToSession ? [GO_TO_SESSION] : [],
-    {
-      is: "press",
-      press: { action: "dismiss", id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedPrButtons(row, hasPage) {
-  const { ref } = row.pr;
-  return [
-    ...hasPage ? [
-      {
-        is: "press",
-        press: { action: "pr-open", ref },
-        label: openPrLabel(ref),
-        emphasis: "normal",
-        hotkey: null
-      }
-    ] : [],
-    ...row.pr.isBranchOwner ? [] : [
-      {
-        is: "press",
-        press: { action: "pr-dismiss", ref },
-        label: "Dismiss",
-        emphasis: "quiet",
-        hotkey: null
-      }
-    ]
-  ];
-}
-
-// ../core/view/scoped-resume.ts
-var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
-var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
-var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
-function resumeAllPress(rows, keys) {
-  const sessions = keys.flatMap((sessionKey) => {
-    const row = stopRowOf(rows, sessionKey);
-    if (!row)
-      return [];
-    return [
-      {
-        sessionKey,
-        stopAt: row.ask.at,
-        lastResumeAt: row.ask.lastResume?.at ?? null,
-        rowVersion: row.ask.rowVersion ?? null
-      }
-    ];
-  });
-  return { sessions, resultShownAt: null };
-}
-function outcomeOf(rows, s, look) {
-  const key = s.sessionKey;
-  const row = stopRowOf(rows, key);
-  if (!row)
-    return look.isLive(key) ? "resumed" : "unconfirmed";
-  if (row.ask.at !== s.stopAt)
-    return "resumed";
-  const last = row.ask.lastResume;
-  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
-  if (isRecordedSincePress && last.failure !== null)
-    return { failed: last.failure };
-  if (isRecordedSincePress && last.isUnconfirmed)
-    return "unconfirmed";
-  if (!isRecordedSincePress && look.isUnconfirmed(key))
-    return "unconfirmed";
-  const lookFailure = isRecordedSincePress ? null : look.failure(key);
-  if (lookFailure !== null)
-    return { failed: lookFailure };
-  if (!isRecordedSincePress && !look.isOut(key))
-    return { failed: null };
-  return look.isLive(key) ? "out" : "unconfirmed";
-}
-var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
-var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
-function resultOf(outcomes) {
-  const resumed = outcomes.filter((o) => o === "resumed").length;
-  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
-  const failed = outcomes.length - resumed - unconfirmed;
-  return [
-    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
-    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
-    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
-  ];
-}
-function resumeAllHeading(rows, press, look, now) {
-  if (press && press.sessions.length > 0) {
-    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
-    if (outcomes.includes("out"))
-      return {
-        button: {
-          label: `Resuming ${press.sessions.length}…`,
-          labels: labelsOf(press.sessions.length),
-          isOut: true,
-          sessionKeys: []
-        },
-        result: null,
-        isResultShown: false
-      };
-    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
-      return { button: null, result: resultOf(outcomes), isResultShown: true };
-  }
-  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
-  return {
-    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
-    result: null,
-    isResultShown: false
-  };
-}
-function stopResumeLine(row) {
-  const last = row.ask.lastResume;
-  if (!last)
-    return null;
-  if (last.failure !== null)
-    return { text: `Not sent: ${last.failure}`, tone: "error" };
-  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
-}
-
-// src/draw-scoped-buttons.ts
-function isPressOut2(rowId, press, entry) {
-  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
-}
-var HANDOFF_PRESSES = new Set(["resume", "address"]);
-function pressKindOf(press) {
-  if (press.action === "explain")
-    return "talk";
-  if (press.action === "pr-open")
-    return "local";
-  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
-}
-function plannedButtons(planned, o) {
-  const { rowKey, entry, actions } = o;
-  let answers = 0;
-  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
-  return planned.map((step) => {
-    const hotkey = step.hotkey ?? undefined;
-    if (step.is === "reply")
-      return {
-        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
-      };
-    if (step.is === "go-to-session") {
-      const id = `${rowKey} session`;
-      actions.set(id, {
-        id,
-        sessionKey: o.sessionKey,
-        label: GO_TO_TERMINAL,
-        preconditions: [],
-        focusTerminal: entry?.terminal
-      });
-      return button(id, GO_TO_TERMINAL, step.emphasis, { is: "focusTerminal" }, hotkey);
-    }
-    const { press, label, emphasis } = step;
-    const id = idOf(press);
-    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
-    actions.set(id, {
-      id,
-      sessionKey: o.sessionKey,
-      press,
-      label,
-      preconditions: o.preconditions,
-      ...opens.length > 0 ? { opens } : {}
-    });
-    return {
-      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
-      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
-      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
-    };
-  });
-}
-function rowPreconditions(rowId, rowVersion, entry) {
-  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
-  return version ? [{ kind: "row-version", row: rowId, version }] : [];
-}
-
-// src/draw-scoped-ask.ts
-function scopedFieldOf(rowId, isDiscard) {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
-    })
-  };
-}
-function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
-  const reason = pressErrors.get(blockId);
-  const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
-  if (local && failed === null)
-    return resultLine(local, entry?.machine ?? null);
-  const line = entry?.queue.lines[rowId];
-  if (failed && line?.unsent)
-    return besideUnsent(failed, { ...line, text: line.unsent });
-  if (failed)
-    return failed;
-  if (line)
-    return line;
-  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
-  }
-  if (feedback?.text) {
-    const tone = feedback.tone === "error" || feedback.tone === "done" ? feedback.tone : "muted";
-    return { text: feedback.text, tone, source: null };
-  }
-  return null;
-}
-function stopLineOf(row) {
-  const line = stopResumeLine(row);
-  return line ? { ...line, source: null } : null;
-}
-function askRowBlock(row, o) {
-  const { ui, isSelected, entry } = o;
-  const blockId = scopedAskId(row);
-  const isCollapsed = ui.collapsedRows.has(blockId);
-  const isOpen = isSelected && !isCollapsed;
-  const isTyping = isOpen && ui.typing === blockId;
-  const needsTerminal = row.ask.kind === "dialog" || row.ask.kind === "permission" || row.ask.kind === "stop";
-  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || row.sessionKey !== ui.followedKey);
-  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
-  const body = isOpen ? [
-    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
-    ...row.ask.context ? [{ part: "context", text: row.ask.context, tone: "muted" }] : [],
-    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
-  ] : [];
-  return {
-    kind: "row",
-    id: blockId,
-    depth: o.depth ?? 0,
-    ...o.tree ? { tree: o.tree } : {},
-    mark: scopedAskMark(row),
-    title: row.ask.title,
-    age: o.age,
-    ...o.source ? { source: o.source } : {},
-    ...o.opens ? { opens: o.opens } : {},
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
-    settled: null,
-    isDim: false,
-    isSelectable: true,
-    isSelected,
-    ...isCollapsed ? { isCollapsed: true } : {},
-    body,
-    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, canGoToSession), {
-      rowKey: row.key,
-      blockId,
-      rowId: row.ask.id,
-      sessionKey: row.sessionKey,
-      sessionName: row.sessionName,
-      entry,
-      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
-      actions: o.actions
-    }) : [],
-    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-  };
-}
-
-// src/draw-scoped-tree.ts
-var isRootOf = (scope, key) => scope.kind === "fleet" && scope.rootKey === key;
-var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-var bannerBlocks = (banners) => banners.map((banner) => ({
-  kind: "banner",
-  id: `page-banner-${banner.id}`,
-  banner,
-  ...banner.cause !== undefined && { cause: banner.cause },
-  buttons: [],
-  feedback: null
-}));
-function degradedBanners(view) {
-  return degradedNotices(view.degradedSources).map((notice) => ({ kind: "update-failed", tone: "warning", ...notice }));
-}
-var onlyOfItsKind = (banner) => ({ ...banner, id: banner.kind });
-function emptyScopedSessionView(view, now) {
-  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
-  return {
-    ...base,
-    sync: {
-      ...base.sync,
-      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
-    },
-    statusPage: {
-      ...base.statusPage,
-      isEmpty: view.status.nodes.length === 0
-    }
-  };
-}
-function emptyTabBlock(view, tab, now) {
-  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
-    tab: "prs",
-    place: "scope",
-    drawn: view.prs.length,
-    isFetchingPrs: false,
-    unreadSessions: view.unreadSessions
-  } : {
-    tab,
-    agent: null,
-    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
-    hasBlocker: false,
-    unreadSessions: view.unreadSessions
-  };
-  const empty = emptyTab(emptyScopedSessionView(view, now), look);
-  if (!empty)
-    return null;
-  return emptyBlock(tab, empty);
-}
-function drawScopedStatus(view, showQuietStatus, asks) {
-  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
-  return rows.map((row) => {
-    if (row.kind === "quiet") {
-      return {
-        kind: "heading",
-        id: SCOPED_QUIET_FOLD_ID,
-        text: "Quiet",
-        count: row.count,
-        mark: null,
-        buttons: [
-          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
-            is: "view",
-            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
-          })
-        ],
-        isLabel: true
-      };
-    }
-    const { depth, branch, ancestorHasMore } = row;
-    const tree = pastStrokes(ancestorHasMore);
-    if (branch !== null)
-      tree.push({ depth: depth - 1, is: branch });
-    if (row.kind === "ask") {
-      const { askRow } = row;
-      return askRowBlock(askRow, {
-        ui: asks.ui,
-        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
-        actions: asks.actions,
-        entry: asks.lookup(askRow.sessionKey),
-        age: asks.clock.ageOf(askRow.ask.at),
-        context: null,
-        depth,
-        tree
-      });
-    }
-    if (row.kind === "delegate") {
-      const { delegate } = row;
-      return {
-        kind: "status",
-        id: row.id,
-        depth,
-        mark: row.mark,
-        name: delegate.name,
-        isBold: false,
-        nameLevel: "muted",
-        stall: null,
-        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
-        buttons: [],
-        tree
-      };
-    }
-    const { node } = row;
-    if (row.childCount > 0)
-      tree.push({ depth, is: "down" });
-    const under = [];
-    if (node.orphanedUnder) {
-      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
-    }
-    if (node.goal)
-      under.push({ text: node.goal, level: "muted" });
-    else if (node.head?.title)
-      under.push({ text: node.head.title, level: "muted" });
-    return {
-      kind: "status",
-      id: row.id,
-      depth: node.depth,
-      mark: row.mark,
-      name: scopedNodeTitle(node, view.scope),
-      isBold: row.bold,
-      nameLevel: node.state === "ended" ? "faint" : "plain",
-      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
-      under,
-      buttons: [],
-      ...asks.section && !isRootOf(view.scope, node.sessionKey) ? { opens: node.sessionKey } : {},
-      ...tree.length > 0 ? { tree } : {}
-    };
-  });
 }
 
 // src/held-drawn.ts
@@ -17078,40 +18625,30 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
 }
 
 // src/page-tabs.ts
-var ownTabCells = (view, ui) => view === null ? shownTabs().map(({ id, label, symbol }) => ({ id, label, symbol, badge: null, isSelected: id === ui.tab })) : tabCells({ view: withUnshownReplies(view, ui.pressesOut) }, ui.tab);
-var withGroupTab = (own, asks, isGroupShown) => [
-  {
-    id: "group",
-    label: "Group",
-    symbol: "\uD83D\uDC65",
-    badge: asks > 0 ? String(asks) : null,
-    isSelected: isGroupShown
-  },
-  ...own.map((cell) => isGroupShown ? { ...cell, isSelected: false } : cell)
-];
+var ownTabCells = (view, under, ui) => tabCells(view && withUnshownReplies(view, ui.pressesOut), under, ui.tab);
 
 // src/paint-bar.ts
-import { div as div14 } from "gpui-kit";
+import { div as div15 } from "gpui-kit";
 import { h_flex as h_flex5 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
 function backEl(back, onBack, p) {
   const { t } = p;
-  return h_flex5().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div14().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
+  return h_flex5().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
 }
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div14().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div15().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
-  return h_flex5().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div14().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
+  return h_flex5().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div15().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
 }
 
 // src/paint-screen.ts
-import { div as div15 } from "gpui-kit";
+import { div as div16 } from "gpui-kit";
 import { Textarea as Textarea2, v_flex as v_flex8 } from "gpui-base";
 function rootScreenEl(t, onWidth) {
   return v_flex8().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
@@ -17119,10 +18656,10 @@ function rootScreenEl(t, onWidth) {
 var topEls = ({ bar, tabs, otherTerminal, banners, note }, p) => [
   bar,
   ...tabs.length > 0 ? [fitEl("tabs", p, tabsEl(tabs, p))] : [],
-  fitEl("chrome", p, v_flex8().children(otherTerminal ? [otherTerminal] : []).children(banners.map((b) => bannerEl(b, p.t).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p.t))))
+  fitEl("chrome", p, v_flex8().children(otherTerminal ? [otherTerminal] : []).children(banners.map((b) => bannerEl(b, p).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p))))
 ];
 var screenEl = ({ root, focus, top, paint, own, onKey }, body) => root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => onKey(event, own(cx))).children(topEls(top, paint)).children(body);
-var heldFieldEl = (field) => div15().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
+var heldFieldEl = (field) => div16().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
 var messageScreenEl = (args) => screenEl(args, [args.message]);
 function listScreenEl(args) {
   const { paint, scroll, listPlace, rows, heldField } = args;
@@ -17141,11 +18678,11 @@ function listScreenEl(args) {
 }
 
 // src/paint-blocks.ts
-import { div as div31 } from "gpui-kit";
-import { h_flex as h_flex18, v_flex as v_flex14 } from "gpui-base";
+import { div as div33 } from "gpui-kit";
+import { h_flex as h_flex19, v_flex as v_flex15 } from "gpui-base";
 
 // src/paint-empty.ts
-import { div as div16 } from "gpui-kit";
+import { div as div17 } from "gpui-kit";
 import { h_flex as h_flex6, v_flex as v_flex9 } from "gpui-base";
 
 // src/paint-title-tint.ts
@@ -17192,18 +18729,18 @@ function controlsEl(b, p, isInert, hasFeedback) {
     isOpen: height > 0 || p.isAtOnce(contentKey(b)),
     startsAt: boxOpensAt(p, key, height, enterDelayMs(height))
   };
-  const fieldBox = field ? div16().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div16();
+  const fieldBox = field ? div17().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div17();
   return v_flex9().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex6().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
 function titleWithMarkEl(title, isRunning, p) {
   const mark = { text: isRunning ? RUNNING_MARK : "", tone: null, isRunning };
-  return h_flex6().w_full().child(div16().flex_1().min_w(0)).child(div16().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div16().flex_1().min_w(CONTROL_GAP + MARK_W).child(div16().pl(CONTROL_GAP).child(markEl(mark, p.t))));
+  return h_flex6().w_full().child(div17().flex_1().min_w(0)).child(div17().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div17().flex_1().min_w(CONTROL_GAP + MARK_W).child(div17().pl(CONTROL_GAP).child(markEl(mark, p.t))));
 }
 function emptyContentEl(b, p, isInert) {
   const { t } = p;
   const { empty, under } = b;
   const feedback = feedbackEls(b, p);
-  const centred = (text, color = t.foreground) => div16().text_center().whitespace_normal().text_color(color).child(text);
+  const centred = (text, color = t.foreground) => div17().text_center().whitespace_normal().text_color(color).child(text);
   return v_flex9().items_center().max_w(EMPTY_STATE_MAX_WIDTH_PT).gap(INSIDE_GAP).child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold()).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).when((under?.buttons.length ?? 0) > 0 || under?.field != null, (e) => e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert, true)) : controlsEl(b, p, isInert, false))).children(feedback);
 }
 function feedbackEls(b, p) {
@@ -17217,12 +18754,16 @@ function feedbackEls(b, p) {
   const height = p.heights.get(key);
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
   return [
-    div16().id(key).text_center().whitespace_normal().text_color(resultTintOf(b.under?.id ?? b.id, u.line, p) ?? colorOf(p.t, u.line.tone)).pt(CONTROL_GAP).on_size_change(p.sizeReport(key)).child(u.line.text).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
+    div17().id(key).text_center().whitespace_normal().text_color(resultTintOf(b.under?.id ?? b.id, u.line, p) ?? colorOf(p.t, u.line.tone)).pt(CONTROL_GAP).on_size_change(p.sizeReport(key)).child(u.line.text).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
   ];
 }
 
+// src/paint-card.ts
+import { div as div24 } from "gpui-kit";
+import { h_flex as h_flex11, v_flex as v_flex12 } from "gpui-base";
+
 // src/paint-chevron.ts
-import { PathBuilder as PathBuilder3, div as div17 } from "gpui-kit";
+import { PathBuilder as PathBuilder3, div as div18 } from "gpui-kit";
 import { h_flex as h_flex7 } from "gpui-base";
 var SIZE_PX = 12;
 var STROKE_PX = 1;
@@ -17249,25 +18790,29 @@ var OPEN_PATH = pathOf2(true);
 function chevronEl(isOpen, t, isLive, color) {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH;
   const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
-  return div17().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div17().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
+  return div18().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div18().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
 }
 function foldChevronEl(t, fold) {
   const color = fold.level === "faint" ? faintOf(t) : t.muted;
   return h_flex7().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
-    fold.count.fade(div17().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
+    fold.count.fade(div18().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
   ]);
 }
+var PAGE_ARROW_W = SPACE_UNIT;
+var PAGE_ARROW_H = 3 * SPACE_UNIT;
+var PAGE_ARROW_PATH = PathBuilder3.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
+var pageArrowEl = (color) => h_flex7().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
 
 // src/paint-status-line.ts
-import { div as div22 } from "gpui-kit";
+import { div as div23 } from "gpui-kit";
 import { h_flex as h_flex10, v_flex as v_flex11 } from "gpui-base";
 
 // src/paint-notes.ts
-import { div as div19 } from "gpui-kit";
+import { div as div20 } from "gpui-kit";
 import { h_flex as h_flex8 } from "gpui-base";
 
 // src/paint-goal-bar.ts
-import { div as div18 } from "gpui-kit";
+import { div as div19 } from "gpui-kit";
 var SEGMENT_H = SMALL_GAP;
 var SEGMENT_GAP = SMALL_GAP;
 var startOf = (n, bar, room) => Math.round(n * (room + SEGMENT_GAP) / bar.slots);
@@ -17281,61 +18826,58 @@ function slotEl(s, n, bar, room, p) {
     const name = `goal segment ${n} ${part}`;
     return fadeEl(el.id(scopedId(name, p)), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
   };
-  const layer = () => div18().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
-  const toCome = div18().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
-  const fill = div18().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
-  return div18().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
+  const layer = () => div19().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
+  const toCome = div19().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
+  const fill = div19().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
+  return div19().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
 }
 function goalBarEl(bar, isAtEdge, p) {
   const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom;
-  return div18().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
+  return div19().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
 }
 
 // src/paint-notes.ts
-var ruleLine = (t) => div19().flex_1().border_t(1).border_color(t.border);
-function ruleEl(b, t) {
+var ruleLine = (t) => div20().flex_1().border_t(1).border_color(t.border);
+function ruleEl(b, p) {
+  const { t } = p;
   if (b.text === null)
-    return h_flex8().pl(EDGE).pr(EDGE).child(ruleLine(t));
-  return h_flex8().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(div19().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
+    return h_flex8().pl(p.edge).pr(p.edge).child(ruleLine(t));
+  return h_flex8().pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(div20().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
 }
 var lineInsetOf = (isAtEdge) => isAtEdge ? 0 : TEXT_X - EDGE;
 function noteEl(b, p, buttons = []) {
   const { t } = p;
-  const line = nestedEl(h_flex8(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE);
+  const line = nestedEl(h_flex8(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(p.edge);
   if (b.bar)
     return line.child(goalBarEl(b.bar, b.isAtEdge, p));
-  const text = div19().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
+  const text = div20().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
   return line.flex_wrap().gap_x(CONTROL_GAP).items_baseline().whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex8().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
 }
 
 // src/paint-help-line.ts
-import { div as div21 } from "gpui-kit";
+import { div as div22 } from "gpui-kit";
 import { h_flex as h_flex9, v_flex as v_flex10 } from "gpui-base";
 
 // src/paint-width-copy.ts
-import { div as div20 } from "gpui-kit";
-var widthCopyEl = (id, key, text, p) => div20().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change(p.sizeReport(key, true)).child(text);
+import { div as div21 } from "gpui-kit";
+var widthCopyEl = (id, key, text, p) => div21().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change(p.sizeReport(key, true)).child(text);
 
 // src/paint-help-line.ts
 function wordsFitOf(column, p) {
-  const names = column.fitsNames ? column.lines.map((id) => p.heights.widthOf(helpNameKey(id))) : [];
-  const words = column.lines.map((id) => p.heights.widthOf(helpWordKey(id)));
-  const keyWidth = column.fitsNames ? helpColumnOf(names) : HELP_COLUMN;
-  const isMeasured = [...names, ...words].every((w) => w !== undefined);
+  const words = column.map((id) => p.heights.widthOf(helpWordKey(id)));
+  const isMeasured = words.every((w) => w !== undefined);
   const widestWord = Math.max(0, ...words.map((w) => w ?? 0));
-  const fit = !isMeasured ? "measuring" : widestWord > p.rowTextRoom - keyWidth + 0.5 ? "under" : "beside";
-  return { keyWidth, fit };
+  if (!isMeasured)
+    return "measuring";
+  return widestWord > p.rowTextRoom - HELP_COLUMN + 0.5 ? "under" : "beside";
 }
 function helpLineEl(s, does, p) {
   const { t } = p;
-  const column = s.helpColumn ?? { lines: [s.id], fitsNames: false };
-  const { keyWidth, fit } = wordsFitOf(column, p);
+  const fit = wordsFitOf(s.helpColumn ?? [s.id], p);
   const isUnder = fit === "under";
   const isMeasuring = fit === "measuring";
-  const key = helpNameKey(s.id);
-  const name = column.fitsNames ? div21().id(key).flex_none().whitespace_nowrap().font_semibold().on_size_change(p.sizeReport(key, true)).child(s.name) : div21().font_semibold().child(s.name);
-  const words = div21().when(!isUnder, (e) => e.flex_1()).min_w(0).whitespace_normal().text_color(t.muted).when(isMeasuring, (e) => e.opacity(0)).child(does);
-  return (isUnder ? v_flex10() : h_flex9().items_start()).relative().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex9().flex_none().when(!isUnder, (e) => e.w(keyWidth)).when(isMeasuring, (e) => e.opacity(0)).child(s.mark ? markEl(s.mark, t) : name)).child(words).child(widthCopyEl(`help word ${s.id}`, helpWordKey(s.id), does.split(/\s+/).join(`
+  const words = div22().when(!isUnder, (e) => e.flex_1()).min_w(0).whitespace_normal().text_color(t.muted).when(isMeasuring, (e) => e.opacity(0)).child(does);
+  return (isUnder ? v_flex10() : h_flex9().items_start()).relative().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex9().flex_none().when(!isUnder, (e) => e.w(HELP_COLUMN)).when(isMeasuring, (e) => e.opacity(0)).child(s.mark ? markEl(s.mark, t) : div22().font_semibold().child(s.name))).child(words).child(widthCopyEl(`help word ${s.id}`, helpWordKey(s.id), does.split(/\s+/).join(`
 `), p));
 }
 
@@ -17343,9 +18885,10 @@ function helpLineEl(s, does, p) {
 var sessionLinkEl = (el, key, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.open(key, cx)));
 
 // src/paint-status-line.ts
-var statusPartEl = (text) => div22().min_w(0).max_w_full().whitespace_normal().child(text);
+var statusPartEl = (text) => div23().min_w(0).max_w_full().whitespace_normal().child(text);
 var lastWordEl = (word, after) => h_flex10().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
 var fillReachEl = (el) => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X);
+var nameColorOf = (level, t) => level === "faint" ? faintOf(t) : level === "supporting" ? supportingOf(t) : t.muted;
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf3(prefix, id, mark, p) {
   const m = p.motion.get(id);
@@ -17368,13 +18911,15 @@ function labelEl2(b, p, isInert) {
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`;
   const isNameCut = p.isNarrow && b.isNameCut === true;
-  const name = isNameCut ? div22().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
-  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
+  const isEndQuiet = isOnCards(p) && b.buttons.at(-1)?.emphasis === "quiet";
+  const name = isNameCut ? div23().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
+  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons.when(isEndQuiet, (e) => e.mr(-2 * TEXT_PILL_PAD_X))));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
-  const line = h_flex10().id(`open ${b.id}`).flex_1().min_w(0).px(EDGE - FILL_INSET).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(h_flex10().min_w(0).child(div22().min_w(0).truncate().child(b.text)).children(b.count === null ? [] : [div22().flex_none().child(`${SEP}${b.count}`)])).child(ruleLine(t).min_w(0)).child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }));
-  return h_flex10().mx(FILL_INSET).items_center().child(sessionLinkEl(line, opens, p, isInert)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
+  const fill = fillOf(b, p);
+  const line = h_flex10().id(`open ${b.id}`).flex_1().min_w(0).px(p.edge - fill.left).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(h_flex10().min_w(0).child(div23().min_w(0).truncate().child(b.text)).children(b.count === null ? [] : [div23().flex_none().child(`${SEP}${b.count}`)])).child(ruleLine(t).min_w(0)).child(pageArrowEl(t.muted));
+  return h_flex10().mx(fill.left).items_center().child(sessionLinkEl(line, opens, p, isInert).rounded(fill.radius)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
 }
 function foldLeftEls(id, left, p) {
   if (left?.fold == null)
@@ -17399,7 +18944,7 @@ function statusEl(s, p, isInert) {
     return helpLineEl(s, s.does, p);
   const { partEl, areButtonsLeaving } = partsOf3("status", s.id, s.mark, p);
   const words = nameWords(s.name).map((word) => word.replaceAll(" ", NO_BREAK_SPACE));
-  const nameWordEl = (text) => statusPartEl(text).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
+  const nameWordEl = (text) => statusPartEl(text).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(nameColorOf(s.nameLevel, t))).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : [];
   const toggle = s.fold?.toggle;
   const left = p.motion.get(s.id)?.countLeft ?? null;
@@ -17421,50 +18966,91 @@ function statusEl(s, p, isInert) {
   const headEls = s.opens === undefined ? [fillReachEl(nameEl), ...textEls] : [
     sessionLinkEl(fillReachEl(v_flex11().id(scopedId(`open ${s.id}`, p))).child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }))).children(textEls), s.opens, p, isInert)
   ];
-  return nestedEl(v_flex11(), `indent ${s.id}`, s.depth, p).pl(EDGE).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div22().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+  return nestedEl(v_flex11(), `indent ${s.id}`, s.depth, p).pl(p.edge).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div23().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+}
+
+// src/paint-card.ts
+var SESSION_NAME_TEXT = 14;
+function pressLayers({ b, label, opens, header, isSelected }, bright, p, isInert) {
+  const { t } = p;
+  const fill = fillOf(b, p);
+  const layer = () => div24().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right);
+  const under = layer().id(scopedId(`press ${b.id}`, p)).rounded(fill.radius).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+    const isSecondClick = e.click_count > 1;
+    if (isSecondClick)
+      return;
+    p.open(opens, cx, header);
+  }));
+  const over = layer().id(scopedId(`bright ${b.id}`, p)).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).child(bright.absolute().top(firstLineAt(b) - fill.top));
+  return { under, over };
+}
+function cardEl(b, p, isInert) {
+  const { t } = p;
+  const { partEl } = partsOf3("card", b.id, null, p);
+  const press = {
+    b,
+    label: `${SESSION_CARD_COPY.open}: ${b.name}`,
+    opens: b.opens,
+    header: b.id,
+    isSelected: b.isSelected
+  };
+  const brightArrow = pageArrowEl(t.foreground).right(p.edge - fillOf(b, p).right);
+  const { under: fill, over } = pressLayers(press, brightArrow, p, isInert);
+  const isCoordinator = b.card?.isFramed === true;
+  const name = partEl("name", div24().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(isCoordinator ? HEAD_TEXT : SESSION_NAME_TEXT).child(b.name));
+  const under = partEl("under", v_flex12().text_color(t.muted).children([b.origin, b.sentence].filter((text) => text !== null).map((text) => div24().whitespace_normal().child(text))));
+  return div24().relative().line_height(`${LINE_HEIGHT}px`).child(fill).child(nestedEl(v_flex12(), `indent ${b.id}`, b.depth, p).pl(p.edge).pt(firstLineAt(b)).pb(padOf(b)).child(h_flex11().items_start().child(name).when(b.note !== null, (e) => e.child(div24().flex_none().ml(INSET).text_color(t.muted).child(b.note ?? ""))).child(div24().flex_1().min_w(INSET)).child(pageArrowEl(faintOf(t)))).child(div24().pr(PAGE_ARROW_W + INSET).child(under))).child(over);
+}
+function cardMoreEl(b, p, isInert) {
+  const { t } = p;
+  const words = (color) => h_flex11().gap(SMALL_GAP).text_color(color).child(b.text).child(pageArrowEl(color));
+  const press = { b, label: b.text, opens: b.opens, header: b.header, isSelected: false };
+  const brightWords = words(t.foreground).left(p.edge + b.depth * p.step - fillOf(b, p).left);
+  const { under: fill, over } = pressLayers(press, brightWords, p, isInert);
+  return div24().relative().child(fill).child(nestedEl(h_flex11(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).child(words(t.muted))).child(over);
 }
 
 // src/paint-row.ts
-import { div as div30 } from "gpui-kit";
-import { h_flex as h_flex17, v_flex as v_flex13 } from "gpui-base";
+import { div as div32 } from "gpui-kit";
+import { h_flex as h_flex18, v_flex as v_flex14 } from "gpui-base";
 
 // src/paint-title-text.ts
-import { div as div23 } from "gpui-kit";
+import { div as div25 } from "gpui-kit";
 function titleTextEl(r, p, color) {
   const m = p.motion.get(r.id);
   const g = m?.title ?? null;
   const short = shortTitleOf(r, m?.swap?.from ?? null, p.heights);
-  const text = div23().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
-  const whole = div23().child(wrappedTitleOf(r, p.heights));
+  const text = div25().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
+  const whole = div25().child(wrappedTitleOf(r, p.heights));
   if (g === null)
     return text.child(isOpenRow(r) ? whole : shortTitleEl(short));
-  const form = (id, isShown, fade) => fadeEl(div23().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
+  const form = (id, isShown, fade) => fadeEl(div25().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
   const isCutTall = g.tallForm === "cut";
   const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights)) : whole;
   const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short);
-  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div23().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
+  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div25().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
 }
-var copyEl = (key, text, p) => div23().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+var copyEl = (key, text, p) => div25().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
 function shortTitleEl(s) {
   if (s.isOneLine)
-    return div23().truncate().child(s.text);
+    return div25().truncate().child(s.text);
   if (s.secondLine !== undefined)
-    return div23().child(div23().child(s.text)).child(div23().truncate().child(s.secondLine));
-  return div23().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
+    return div25().child(div25().child(s.text)).child(div25().truncate().child(s.secondLine));
+  return div25().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
 }
 
 // src/paint-row-lines.ts
-import { div as div25 } from "gpui-kit";
-import { h_flex as h_flex12, v_flex as v_flex12 } from "gpui-base";
+import { div as div27 } from "gpui-kit";
+import { h_flex as h_flex13, v_flex as v_flex13 } from "gpui-base";
 
 // src/paint-tree.ts
-import { div as div24 } from "gpui-kit";
-import { h_flex as h_flex11 } from "gpui-base";
+import { div as div26 } from "gpui-kit";
+import { h_flex as h_flex12 } from "gpui-base";
 var trunkEl = (top, height, t, isSelected) => {
-  const el = div24().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
+  const el = div26().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
   return height === null ? el.bottom(0) : el.h(height);
 };
-var armEl = (from, to, top, color) => div24().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
+var armEl = (from, to, top, color) => div26().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
 var ARM_END = MARK_W - SMALL_GAP;
 var answerKey = (buttonId) => `answer ${buttonId}`;
 function isSideBySide(r, p) {
@@ -17484,7 +19070,7 @@ var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
     const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(p.sizeReport(answerKey(b.id), true));
     return answerGuardEl(button, b, p, isInert, isAlone);
   });
-  return h_flex11().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex11().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
+  return h_flex12().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex12().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
 };
 
 // src/paint-row-lines.ts
@@ -17516,17 +19102,17 @@ function settledLineEl(el, r, above, p, isInert) {
   const buttons = r.buttons.filter(isOnSettledLine);
   const hasRoomBeside = p.rowTextRoom >= MIN_TEXT_COLUMN_PT + INSET + TIMED_W;
   if (buttons.length > 0 && !hasRoomBeside)
-    return v_flex12().child(el).child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0));
-  const line = h_flex12().items_start().child(div25().flex_shrink_1().min_w(0).child(el));
+    return v_flex13().child(el).child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0));
+  const line = h_flex13().items_start().child(div27().flex_shrink_1().min_w(0).child(el));
   if (buttons.length === 0)
     return line;
-  return line.child(div25().flex_none().ml(INSET).child(buttonsEl(buttons, p, 0, isInert, false, above)));
+  return line.child(div27().flex_none().ml(INSET).child(buttonsEl(buttons, p, 0, isInert, false, above)));
 }
-var withTrunk = (el, trunk) => trunk ? v_flex12().relative().child(el).child(trunk) : el;
+var withTrunk = (el, trunk) => trunk ? v_flex13().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null;
-    const fade = label ? (el) => fadedLabel(div25().child(el), `settled label ${r.id}`, label, p) : undefined;
+    const fade = label ? (el) => fadedLabel(div27().child(el), `settled label ${r.id}`, label, p) : undefined;
     const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n));
     return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped);
   };
@@ -17565,7 +19151,7 @@ function addedLineEl(r, m, el, n, p, trunk) {
   const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p);
   return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk);
 }
-var overEl = (els) => div25().relative().child(div25().absolute().top(0).left(0).w_full().child(v_flex12().children(els)));
+var overEl = (els) => div27().relative().child(div27().absolute().top(0).left(0).w_full().child(v_flex13().children(els)));
 function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
@@ -17609,7 +19195,7 @@ function droppedEls(r, lines, els, p, isLeft) {
   const name = droppedId(r.id);
   const isHolding = isLeft || p.now < d.leftAt + HOLD_MS;
   const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft };
-  const faded = fadeEl(v_flex12().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
+  const faded = fadeEl(v_flex13().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
   const isOnTrunk = d.lines.some((l) => l.tree === "tee" || l.tree === "trunk") && !d.lines.some((l) => l.tree === "last");
   const shown = withTrunk(faded, isOnTrunk ? trunkEl(0, null, p.t, r.isSelected) : null);
   const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0);
@@ -17635,7 +19221,7 @@ function addedLinesEls(r, lines, els, p, isLeft) {
   const boxTo = isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height;
   const opensAt = isStart ? p.now : boxOpensAt(p, `fit ${name}`, boxTo, enterDelayMs(height ?? 0));
   const fade = { duration: ENTER_FADE_MS, startsAt: opensAt, isStopped: isLeft };
-  const shown = fadeEl(v_flex12().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
+  const shown = fadeEl(v_flex13().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
   const box = springBox(`fit ${name}`, boxTo);
   return [
     ...els.slice(0, from).flat(),
@@ -17645,27 +19231,27 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 }
 
 // src/paint-body-line.ts
-import { h_flex as h_flex15 } from "gpui-base";
+import { h_flex as h_flex16 } from "gpui-base";
 
 // src/paint-text.ts
-import { div as div27 } from "gpui-kit";
-import { h_flex as h_flex14 } from "gpui-base";
+import { div as div29 } from "gpui-kit";
+import { h_flex as h_flex15 } from "gpui-base";
 
 // src/paint-parted.ts
-import { div as div26 } from "gpui-kit";
-import { h_flex as h_flex13 } from "gpui-base";
+import { div as div28 } from "gpui-kit";
+import { h_flex as h_flex14 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex13().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex13().items_start().min_w(0).max_w_full().child(slot(n)).child(div26().min_w(0).child(part)));
-  return div26().overflow_hidden().min_w(0).child(h_flex13().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex14().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex14().items_start().min_w(0).max_w_full().child(slot(n)).child(div28().min_w(0).child(part)));
+  return div28().overflow_hidden().min_w(0).child(h_flex14().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
 var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE}`).text_color(color));
 var CODE_FILL_SHARE = 0.12;
 function pieceEl(s, style) {
-  let piece = div27().min_w(0).max_w_full().child(s.text);
+  let piece = div29().min_w(0).max_w_full().child(s.text);
   if (s.isLinkAddress)
     piece = piece.text_color(style.mutedColor);
   if (s.bold)
@@ -17685,13 +19271,13 @@ function pieceEl(s, style) {
 function styledWordEl(parts, style) {
   const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
   const [only] = els;
-  return only && els.length === 1 ? only : h_flex14().min_w(0).max_w_full().items_baseline().children(els);
+  return only && els.length === 1 ? only : h_flex15().min_w(0).max_w_full().items_baseline().children(els);
 }
 function styledTextEl(words, color, mono, t) {
   const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
-  return h_flex14().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
+  return h_flex15().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
 }
-var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div27().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
+var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div29().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function feedbackEl(id, f, p) {
   const { t } = p;
   const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone);
@@ -17699,7 +19285,7 @@ function feedbackEl(id, f, p) {
   const cut = f.aged?.lead.length ?? f.text.length;
   if (isUnderWay || cut >= f.text.length)
     return partedTextEl(f.text, color, 0, t).pt(CONTROL_GAP);
-  return h_flex14().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  return h_flex15().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))]);
 }
 
 // src/paint-body-line.ts
@@ -17709,12 +19295,12 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
   const textColor = l.color ?? bodyTextColor(t, l, under);
   if (answers.length > 0 && p) {
     const trunk = l.tree === "tee" ? [trunkEl(0, null, t, isSelected)] : l.tree === "last" ? [trunkEl(0, above, t, isSelected)] : [];
-    return h_flex15().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
+    return h_flex16().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
   }
   const armAt = above + LINE_HEIGHT / 2;
   const arm = armEl(PATH_X - EDGE + 1, ARM_END, armAt, color);
   const strokes = l.tree === "trunk" ? [trunkEl(0, null, t, isSelected)] : l.tree === "tee" ? [trunkEl(0, null, t, isSelected), arm] : l.tree === "last" ? [trunkEl(0, armAt + 1, t, isSelected), arm] : [];
-  const line = l.words ? styledTextEl(l.words, textColor, p?.mono ?? null, t).pl(MARK_W).pt(above) : l.lead ? h_flex15().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
+  const line = l.words ? styledTextEl(l.words, textColor, p?.mono ?? null, t).pl(MARK_W).pt(above) : l.lead ? h_flex16().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
   return line.relative().children(strokes);
 };
 
@@ -17734,15 +19320,15 @@ function panelFadeEl(r, m, p, el) {
 }
 
 // src/paint-warning.ts
-import { div as div29 } from "gpui-kit";
+import { div as div31 } from "gpui-kit";
 
 // src/paint-pr-status.ts
-import { div as div28 } from "gpui-kit";
-import { h_flex as h_flex16 } from "gpui-base";
+import { div as div30 } from "gpui-kit";
+import { h_flex as h_flex17 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
-  const drawn = (line === null ? null : lineEl(line)) ?? div28();
+  const drawn = (line === null ? null : lineEl(line)) ?? div30();
   const faded = s === null || s.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, s.opacity, { duration: s.fadeMs, startsAt: startsAtOf(s) }, p);
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
@@ -17777,7 +19363,7 @@ function addedEl(b, el, added, name, height, p) {
     return el;
   const id = `status added ${name} ${b.id}`;
   const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
-  const box = b.runsOutAt === undefined ? h_flex16().flex_shrink_1().min_w(0) : h_flex16().flex_none();
+  const box = b.runsOutAt === undefined ? h_flex17().flex_shrink_1().min_w(0) : h_flex17().flex_none();
   return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p);
 }
 
@@ -17792,12 +19378,12 @@ function heldBoxEl(id, name, line, p, lineEl) {
   const key = warningId(id);
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
-  const drawn = (line === null ? div29() : lineEl(line)).id(name);
+  const drawn = (line === null ? div31() : lineEl(line)).id(name);
   const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p);
-  return div29().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
+  return div31().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
-var rowWarningEl = (box, gap, trunk) => div29().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+var rowWarningEl = (box, gap, trunk) => div31().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
 
 // src/paint-row.ts
 function rowEl(r, p) {
@@ -17812,14 +19398,18 @@ function rowEl(r, p) {
   const isPanelFadingOut = swap?.panel === 0;
   const isTrunkFadingWithForm = swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
-  const faint = faintOf(t, r.isSelected ? t.selected : t.background);
   const trunkFadeEl = (el) => isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
   const ageFit = ageFitOf(r, shown, p);
-  const isSourceUnder = p.isNarrow && shown.source !== undefined || ageFit === "under";
+  const isSourceUnder = shown.isSourceUnder === true && shown.source !== undefined;
+  const isAgeUnder = ageFit === "under" || p.isNarrow && shown.source !== undefined && !isSourceUnder;
+  const under = { source: isSourceUnder || isAgeUnder, age: isAgeUnder };
+  const beside = { source: !under.source, age: !under.age };
+  const hasLineUnder = under.source || under.age;
+  const fill = fillOf(r, p);
   const isMeasuring = ageFit === "measuring";
-  const line = h_flex17().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
-  const sourceLine = isSourceUnder ? h_flex17().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
+  const line = h_flex18().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).children(sourceAgeEls(r, shown, swap, p, false, beside).map((a) => unseenWhile(isMeasuring, a)));
+  const sourceLine = hasLineUnder ? h_flex18().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, true, under)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n, fade = (el) => el) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
     const above = partPt(n === 0 ? "title" : "titleStatus", "titleStatus");
@@ -17829,16 +19419,16 @@ function rowEl(r, p) {
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex13().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * rowStep(r, p)).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex14().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
     if (e.click_count > 1)
       return;
     if (isOpen || r.isCollapsed)
       p.collapse(r.id, isOpen, cx, e.modifiers.alt);
     else
       p.select(r.id, cx);
-  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex13().children(sourceLine ? [sourceLine] : []).child(v_flex13().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
+  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex14().children(sourceLine ? [sourceLine] : []).child(v_flex14().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
 }
-var titleBoxEl = (r, text) => h_flex17().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
+var titleBoxEl = (r, text) => h_flex18().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var WIDEST_AGES = ["now", "00m"];
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
@@ -17846,7 +19436,8 @@ var widestAgeEl = (r, p) => widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id)
 `), p);
 var unseenWhile = (isUnseen, el) => isUnseen ? el.opacity(0) : el;
 function ageFitOf(r, shown, p) {
-  if (shown.source !== undefined || shown.age === null)
+  const hasSourceBeside = shown.source !== undefined && !shown.isSourceUnder;
+  if (hasSourceBeside || shown.age === null)
     return null;
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null;
   if (!isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine)
@@ -17858,19 +19449,20 @@ function ageFitOf(r, shown, p) {
   const titleRoom = contentWidth(r, p) - (r.isAtEdge ? 0 : MARK_W);
   return word > titleRoom - INSET - age + 0.5 ? "under" : "beside";
 }
-function sourceAgeEls(r, shown, swap, p, faint, isUnderTitle) {
+function sourceAgeEls(r, shown, swap, p, isUnderTitle, parts) {
+  const hasSource = shown.source !== undefined && parts.source;
   const swapped = (el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el;
   const { opens } = shown;
-  const source = shown.source === undefined ? [] : [
-    div30().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(faint).when(opens !== undefined, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
+  const source = !hasSource ? [] : [
+    div32().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(p.t.muted).when(opens !== undefined, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
       cx.stop_propagation();
       const isSecondClick = e.click_count > 1;
       if (!isSecondClick && opens !== undefined)
         p.open(opens, cx);
-    })).child(shown.source)
+    })).child(shown.source ?? "")
   ];
-  const age = shown.age === null ? [] : [
-    div30().id(`age ${r.id}`).flex_none().when(shown.source === undefined && !isUnderTitle, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
+  const age = shown.age === null || !parts.age ? [] : [
+    div32().id(`age ${r.id}`).flex_none().when(!hasSource && !isUnderTitle, (a) => a.ml(INSET)).when(isOnCards(p), (a) => a.mr(-AGE_END_BEARING_PT)).text_color(p.t.muted).child(!hasSource ? shown.age : `${DOT}${shown.age}`)
   ];
   return [...source, ...age].map(swapped);
 }
@@ -17934,23 +19526,31 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const firstControl = actions.length ? "buttons" : "field";
   const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
   const controlsX = from.isAtEdge ? 0 : MARK_W;
+  const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS;
+  const endGap = isOnCards(p) && under.length === 0 ? CONTROLS_END_GAP : undefined;
+  const actionsEndGap = from.field ? undefined : endGap;
   const controls = [
-    ...actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap("buttons"), undefined, contentWidth(r, p))] : [],
-    ...from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap("field"))] : []
+    ...actions.length > 0 ? [
+      buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
+    ] : [],
+    ...from.field ? [
+      fieldEl(from.field, p, controlsX, isInert, opening, r.id, fieldRadius).pt(innerGap("field")).mb(endGap ?? 0)
+    ] : []
   ];
   const parts = [
     ...body.els,
     ...warning ? [warning] : [],
     ...under.length && controls.length ? [
-      div30().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex13().children(controls)))
+      div32().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex14().children(controls)))
     ] : controls,
     ...under
   ];
   if (parts.length === 0)
     return [];
   const key = panelId(r.id);
-  return [panelFadeEl(r, m, p, v_flex13().id(key).on_size_change(p.sizeReport(key)).children(parts))];
+  return [panelFadeEl(r, m, p, v_flex14().id(key).on_size_change(p.sizeReport(key)).children(parts))];
 }
+var CONTROLS_END_GAP = CARD_PAD_X_PT - CARD_BORDER_PT - ROW_PAD_PT;
 var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
 var rowStep = (r, p) => r.tree ? p.step : MARK_W;
 function underEls(r, from, m, p, above) {
@@ -17973,9 +19573,9 @@ function underEls(r, from, m, p, above) {
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex18().items_start().child(div31().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div31().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex19().items_start().child(div33().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div33().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
-    ...p.isNarrow ? [div31().flex_none().text_color(t.muted).child(b.number)] : [],
+    ...p.isNarrow ? [div33().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
     ...l.unlisted.map((u) => statusPartEl(u).text_color(t.muted))
   ];
@@ -17985,40 +19585,40 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex14().pl(EDGE).pr(EDGE).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div31().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex15().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div33().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex14().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex18().gap(CONTROL_GAP).items_center().child(div31().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex18().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex15().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex19().gap(CONTROL_GAP).items_center().child(div33().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex19().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
   if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const el = div31().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
+  const el = div33().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
   return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
     return labelEl2(b, p, isInert);
   const { t } = p;
-  const buttons = h_flex18().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
-  return h_flex18().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div31().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div31().flex_1()).when(b.aside !== undefined, (e) => e.child(div31().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div31().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div31().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  const buttons = h_flex19().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
+  return h_flex19().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div33().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div33().flex_1()).when(b.aside !== undefined, (e) => e.child(div33().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div33().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div33().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, chevron, t) => {
-  const items = counts.items.map((c, n) => h_flex18().flex_none().children([
-    div31().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
+  const items = counts.items.map((c, n) => h_flex19().flex_none().children([
+    div33().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
     statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
     ...n === counts.items.length - 1 ? [chevron] : []
   ]));
   const [first, ...rest] = items;
-  const head = h_flex18().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
+  const head = h_flex19().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
   return partedEl([head, ...rest], t.muted);
 };
 function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex18().flex_wrap().min_w(0).children([
+  return h_flex19().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), t.muted),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(t.muted), [chevron])
   ]);
@@ -18035,9 +19635,9 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: "muted" });
-  const text = fold === null ? div31().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
-  const line = h_flex18().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
-  return nestedEl(h_flex18(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
+  const text = fold === null ? div33().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
+  const line = h_flex19().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  return nestedEl(h_flex19(), `fold ${b.id}`, b.depth, p).pl(p.edge + (fold?.isAtEdge === true ? 0 : MARK_W)).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -18048,6 +19648,12 @@ function blockEl(b, p) {
     return rowEl(b, p);
   if (b.kind === "status")
     return statusEl(b, p, isLeaving);
+  if (b.kind === "card")
+    return cardEl(b, p, isInert);
+  if (b.kind === "cardMore")
+    return cardMoreEl(b, p, isInert);
+  if (b.kind === "cardEnd")
+    return div33().h(CARD_BORDER_PT);
   if (b.kind === "pr")
     return prEl(b, p, isInert);
   if (b.kind === "line")
@@ -18059,22 +19665,22 @@ function blockEl(b, p) {
   if (b.kind === "fold" || b.kind === "more")
     return foldEl(b, p, isInert);
   if (b.kind === "rule")
-    return ruleEl(b, t);
+    return ruleEl(b, p);
   if (b.kind === "field") {
     const isShownAsOpening = m?.state === "entering" && m.box !== null && m.fadeMs === 0;
     const keepsButtonsFade = isLeaving ? { isOpen: true, startsAt: p.now } : null;
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return nestedEl(div31(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div33(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
     return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)));
   if (b.kind === "caption")
-    return div31().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text);
+    return div33().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
-    return bannerEl(b.banner, t, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
-  return div31();
+    return bannerEl(b.banner, p, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
+  return div33();
 }
 
 // src/status-look.ts
@@ -18202,10 +19808,6 @@ var bannersOf = (own, refusal) => refusal === null ? own : [bannerOf("press-fail
 var leftOutOf = ({ lastDrawn }) => {
   return (id) => lastDrawn !== null && !lastDrawn.has(id);
 };
-function paintEnvOf(theme, settings) {
-  const mono = theme.typography?.mono ?? "Menlo";
-  return { t: theme, mono, zoom: zoomOf(settings) };
-}
 function* workOutPage(host, env, cx, isShort) {
   const { t, mono, zoom } = env;
   const { steps } = host;
@@ -18216,44 +19818,57 @@ function* workOutPage(host, env, cx, isShort) {
   const pages = host.nextPages();
   const { page, isHelpShown, isInboxShown } = pages;
   const { ui } = page;
+  const { under } = pages;
   const shownList = isHelpShown ? null : pages.shown;
   const list = shownList?.list ?? null;
-  const sight = isInboxShown ? host.sight.pageBegins(now, page.key, page.comingRead !== null) : host.sight.pageBegins(now, list ? "list" : null);
+  const sight = isInboxShown ? host.sight.pageBegins(now, under ? "list" : page.key, page.comingRead !== null || under !== null && isShort) : host.sight.pageBegins(now, list ? "list" : null, isShort);
   const last = host.drawn;
   const next = nextMemory(last);
   const status = copied(host.look.status);
   next.heights.startDraw();
   const view = page.viewCache.drawn(now, cx);
-  const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight };
-  const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
-  const fit = fitted?.fit ?? paneFit(host, zoom, false);
-  const screen = fitted?.screen ?? null;
-  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now, isShort) : null;
+  const at = { tab: ui.tab, hasOwnRow: hasOwnRow({ ui, view }) };
+  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null;
+  const runBlocks = runRows?.under ?? null;
   yield;
-  const scopedView = scoped?.view ?? null;
+  const look = {
+    page,
+    followed: pages.followed,
+    under: runBlocks,
+    paneWidth: host.paneWidth,
+    listHeight: host.listHeight
+  };
+  const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
+  const fit = fitted?.fit ?? paneFit(host, zoom, false, list && pages.top.is === "all" ? CARD_EDGE : EDGE);
+  const screen = fitted?.screen ?? null;
+  const inbox = screen?.is === "inbox" ? screen : null;
+  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isSortedAfresh) : null;
+  yield;
   const rows = scoped?.drawn ?? null;
   next.pages = pages;
   next.typing = pages.typing;
-  next.view = isInboxShown ? view : null;
+  next.on = {
+    page,
+    view: isInboxShown ? view : null,
+    all: list && rows ? { list, rows } : null,
+    runs: under && runRows && runBlocks ? { list: under.list, rows: runRows.drawn, ids: runBlocks.ids } : null
+  };
   next.terminal = host.atTerminal.is === "no-terminal" ? null : host.atTerminal.terminal;
-  next.shownGroup = scopedView && list && scopedView.scope.kind === "fleet" ? {
-    view: scopedView,
-    rootKey: scopedView.scope.rootKey,
-    areFindingsOpen: list.expandedFolds.has("all-finds")
-  } : null;
+  next.runTimes = runBlocks?.times ?? [];
   const activeTab = isInboxShown ? ui.tab : "overview";
   const pageName = page.homeKey ?? pages.top.is;
   const shownName = isHelpShown ? "help" : list ? "list" : ui.tab;
   const tracksOf = `${pageName} ${shownName}`;
+  const drawnList = list ?? (runRows ? under?.list : null);
   const isNewPage = tracksOf !== last.tracksOf || isShort;
-  const isFirst = isNewPage || sight.isAtRest;
+  const isFirst = isNewPage || sight.isAtRest || drawnList?.isOpening === true;
   const resized = next.heights.takeResized();
   let isForming = false;
   const { place } = pages;
-  const drawnOn = { page, view: next.view, ...list && rows ? { list, rows } : { list: null, rows: null } };
-  const typing = isHelpShown ? null : rows ? rows.typing : pages.typingOn(page);
+  const drawnOn = next.on;
+  const typing = isHelpShown ? null : rows ? rows.typing : runRows?.drawn.typing ?? pages.typingOn(page);
   const drawnKeys = { ...drawnOn, isHelpShown, place, typing };
-  const listScroll = list ? host.scroll : null;
+  const listScroll = list || runBlocks ? host.scroll : null;
   const takeKeys = (keysCx) => {
     const field = isHelpShown ? null : host.input;
     if (field)
@@ -18264,10 +19879,22 @@ function* workOutPage(host, env, cx, isShort) {
   const eventsBy = (by) => ({
     takeKeys: (on) => by(on, takeKeys),
     press: (b, on, isAll) => by(on, (c) => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
-    collapse: (id, isCollapsed, on, isAll) => by(on, (c) => list ? list.toggleCollapse(id, c) : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), c)),
-    select: (id, on) => by(on, (c) => list ? list.selectRow(id, c) : page.apply(titleClickEvents(page.ui, id, false, false), c)),
+    collapse: (id, isCollapsed, on, isAll) => by(on, (c) => {
+      const from = listOf(drawnOn, id);
+      if (from)
+        from.list.toggleCollapse(id, c);
+      else
+        clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, c);
+    }),
+    select: (id, on) => by(on, (c) => {
+      const from = listOf(drawnOn, id);
+      if (from)
+        from.list.selectRow(id, c);
+      else
+        clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c);
+    }),
     pick: (tab, on) => by(on, (c) => host.movePage(place, (to) => to.pick(tab, c), c)),
-    open: (key, on) => by(on, (c) => host.movePage(place, (to) => to.open(key, c), c))
+    open: (key, on, header) => by(on, (c) => host.movePage(place, (to) => to.open(key, c, header), c))
   });
   const paint = {
     t,
@@ -18317,10 +19944,9 @@ function* workOutPage(host, env, cx, isShort) {
     takeWidth(size, paneCx(sizeCx));
   });
   const topPaint = () => ({ ...paint, ...eventsBy((on, run) => run(inputCx(on))) });
-  const { bar, otherTerminal, hasGroup } = pages;
-  const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === "inbox");
-  const own = hasTabs ? ownTabCells(view, ui) : [];
-  const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own;
+  const { bar, otherTerminal } = pages;
+  const hasTabs = !isHelpShown && page.key !== null && (runBlocks !== null || inbox !== null);
+  const cells = hasTabs ? ownTabCells(view, runBlocks, ui) : [];
   const topOf = (tabs, refusal) => () => ({
     bar: barEl({
       bar,
@@ -18330,17 +19956,19 @@ function* workOutPage(host, env, cx, isShort) {
     }, topPaint()),
     tabs,
     otherTerminal: otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
-    banners: bannersOf(screen?.is === "inbox" ? screen.banners : [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : screen?.is === "inbox" ? screen.trimmedNote : null
+    banners: bannersOf(inbox?.banners ?? [], refusal),
+    note: host.isFieldLost ? FIELD_LOST : inbox?.trimmedNote ?? null
   });
   const showed = (shownCx) => {
     host.look.status = status;
     if (scoped)
       list?.drew(scoped);
+    if (runRows)
+      under?.list.drew(runRows);
     host.turned(shownCx);
     sight.shown();
   };
-  if (screen?.is === "message") {
+  if (screen?.is === "message" && runBlocks === null) {
     next.timeLeft = new Map;
     next.tracksOf = "";
     next.blocks = [];
@@ -18353,7 +19981,8 @@ function* workOutPage(host, env, cx, isShort) {
       rows: [{ key: "message", draw: message.draw }],
       memory: next,
       isShort: false,
-      scrolled: () => null,
+      pickedAgain: () => null,
+      picksAgainAt: () => null,
       shown: (shownCx) => showed(paneCx(shownCx)),
       screen: ([messageView]) => {
         if (!messageView)
@@ -18377,15 +20006,15 @@ function* workOutPage(host, env, cx, isShort) {
     };
   }
   next.message.forget();
-  const sourceBlocks = isHelpShown ? helpBlocks(helpVersionOf(page.readSession), hasGroup) : scoped ? [
+  const sourceBlocks = isHelpShown ? helpBlocks(helpVersionOf(page.readSession)) : scoped ? [
     ...pages.top.is === "all" ? terminalNotes(host.atTerminal) : [],
     ...bannerBlocks(scoped.banners),
     ...scoped.blocks
-  ] : screen?.blocks ?? [];
+  ] : screen?.is === "message" && runBlocks !== null ? messagePageBlocks(screen.message, runBlocks, ui.tab) : inbox?.blocks ?? [];
   const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst);
   next.blocks = shown;
   next.hints = fieldHints(shown);
-  const thisDraw = drawOf(activeTab, screen?.waits ?? [], isInboxShown ? page.queue.outs : [], isInboxShown ? page.read : null);
+  const thisDraw = drawOf(activeTab, inbox?.waits ?? [], isInboxShown ? page.queue.outs : [], isInboxShown ? page.read : null);
   const isAnswer = isInboxShown && isAnswerDraw(last.lastDraw, thisDraw, page.entry?.view ?? null);
   next.lastDraw = thisDraw;
   const isOwnMove = host.movedAt > last.tracks.drawnAt;
@@ -18407,11 +20036,10 @@ function* workOutPage(host, env, cx, isShort) {
   const top = topOf(next.tabCounts.draw(cells, moved.motion, now, isFirst), refusal?.text ?? null);
   const read = ui.tab === "overview" ? page.readSession : null;
   const room = moved.nextAt === null ? paint.listRoom : null;
-  status.drew(screen ? statusDrawn(page.entry, read, screen.view, moved.blocks, next.heights, room) : null, now);
+  status.drew(inbox ? statusDrawn(page.entry, read, inbox.view, moved.blocks, next.heights, room) : null, now);
   next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now);
   paint.timeLeft = next.timeLeft;
-  const tabShown = list ? "group" : ui.tab;
-  const pagePlace = page.homeKey === null ? "all" : host.scroll?.placeOf(page.homeKey, tabShown) ?? "all";
+  const pagePlace = page.homeKey === null ? "all" : host.scroll?.placeOf(page.homeKey, ui.tab) ?? "all";
   paint.selected = selectedIn(shown);
   next.unseen.look(isHelpShown ? null : host.scroll?.readAt(pagePlace) ?? null);
   let { near } = next;
@@ -18430,8 +20058,11 @@ function* workOutPage(host, env, cx, isShort) {
   } else
     next.near.forget();
   const listInput = (listCx) => {
+    steps.acted();
     if (list)
       return list.sentReplies.useList();
+    if (runRows)
+      under?.list.sentReplies.useList();
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS;
     if (isNew && isInboxShown)
       page.apply([{ type: "list-input" }], listCx);
@@ -18446,27 +20077,30 @@ function* workOutPage(host, env, cx, isShort) {
     const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt];
     return !isShort && nextDrawAt(now, moved, ownWakes) === null && next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES));
   };
+  const canTakeSizes = () => !isForming && !next.heights.wasForming && takesSizes(moved.motion, next.heights);
   const heldField = () => {
     const { input } = host;
-    const isForPage = input !== null && !isHelpShown && input.owner === (list ?? page);
+    const isForPage = input !== null && !isHelpShown && input.owner === pages.fieldOwner;
     return isForPage && !hasField(moved.blocks, input.rowId) ? input.state : null;
   };
   const pageOf = (rows, nearRows, unseen) => ({
     rows,
     memory: nearRows === next.near ? next : { ...next, near: nearRows, unseen },
-    isShort: leavesOutRows,
-    scrolled: () => listScroll && isAtRest() ? pickAgain(nearRows) : null,
+    isShort: leavesOutRows || isShort && sight.isNextAtRest,
+    pickedAgain: () => listScroll && isAtRest() && canTakeSizes() ? pickAgain(nearRows) : null,
+    picksAgainAt: () => leavesOutRows ? null : nearRows.nextAt,
     shown: (shownCx) => {
       const isPickedAgain = nearRows !== next.near;
       const { selected } = paint;
-      const isRevealed = isInboxShown && revealed?.tab === ui.tab && !isPickedAgain;
+      const isRevealed = isInboxShown && revealed?.tab === ui.tab;
+      const comesInto = isRevealed ? revealed.id : pages.cameFrom(moved.blocks);
       host.scroll?.drew(steps.scrollContextOf(shownCx), listPlace, {
         blocks: moved.blocks,
         rows,
         selected,
         rowSteps,
         isMoving: !isAtRest()
-      }, isRevealed ? revealed.id : null, isPickedAgain ? [] : startsOver);
+      }, isPickedAgain ? null : comesInto, isPickedAgain ? [] : startsOver);
       if (isPickedAgain)
         return;
       page.drew(isInboxShown ? revealed : null, paneCx(shownCx));
@@ -18497,8 +20131,8 @@ function* workOutPage(host, env, cx, isShort) {
         next.tabCounts.nextAt,
         next.insets.nextAt,
         next.reflow.nextAt,
-        leavesOutRows ? null : nearRows.nextAt,
         scoped?.wakeAt ?? null,
+        runRows?.wakeAt ?? null,
         refusal?.endsAt ?? null
       ]);
     }
@@ -18508,13 +20142,13 @@ function* workOutPage(host, env, cx, isShort) {
     paint.wasLeftOut = leftOutOf(near);
     const picked = near;
     const unseen = copied(next.unseen);
-    return pageOf(yield* spaced.pick(unseen), picked, unseen);
+    return pageOf(yield* spaced.pickAgain(unseen), picked, unseen);
   };
   return pageOf(spaced.rows, near, next.unseen);
 }
 
 // src/paint-steps.ts
-import { div as div32 } from "gpui-kit";
+import { div as div34 } from "gpui-kit";
 
 // src/paint-context.ts
 function paneContext(cx, ask, askLater = ask) {
@@ -18583,6 +20217,26 @@ function rowContext(cx, ask, hand) {
       }
     }
   });
+}
+
+// src/paint-row-ends.ts
+class RowEnds {
+  ends = new Map;
+  set({ key, endsAt }, view, cx) {
+    if (endsAt === undefined || endsAt <= Date.now() || this.ends.get(key) === endsAt)
+      return;
+    const drawAnew = (own) => {
+      if (this.ends.get(key) === endsAt)
+        this.ends.delete(key);
+      const shown = view();
+      if (shown)
+        own.notify(shown);
+    };
+    try {
+      cx.timer.after(endsAt - Date.now(), drawAnew);
+      this.ends.set(key, endsAt);
+    } catch {}
+  }
 }
 
 // src/paint-row-view.ts
@@ -18711,6 +20365,7 @@ class PaneSteps {
   dropped = 0;
   isAsked = true;
   isAnew = true;
+  isTimerForRows = false;
   nextStep = null;
   factsOfStep = "";
   moves = { made: 0, toPage: 0, inStep: 0, onScreen: 0 };
@@ -18722,7 +20377,7 @@ class PaneSteps {
   isDrawAgainSet = false;
   stuck = new Set;
   replaced = [];
-  ends = new Map;
+  ends = new RowEnds;
   isInRow = false;
   constructor(work) {
     this.work = work;
@@ -18776,8 +20431,14 @@ class PaneSteps {
       this.wakePane();
     };
     this.isInRow = true;
+    this.acted();
     run(rowContext(cx, ask, (task, isAgain) => this.hand(task, isAgain)));
     this.isInRow = false;
+  }
+  acted() {
+    const couldSort = this.work.sight.acted();
+    if (couldSort && this.half !== null)
+      this.askAnew();
   }
   scrollContextOf(cx) {
     return paneContext(cx, () => {
@@ -18786,10 +20447,12 @@ class PaneSteps {
     });
   }
   sized(isDrawDue) {
-    if (!isDrawDue && this.half === null)
+    if (this.half !== null)
+      this.askAnew();
+    else if (isDrawDue)
+      this.isAsked = true;
+    else
       return;
-    this.dropHalf();
-    this.askWhole();
     this.wakePane();
   }
   dropHalf() {
@@ -18829,7 +20492,7 @@ class PaneSteps {
     if (!this.work.isChecking())
       this.setCalls(cx);
     if (latest === null)
-      return div32();
+      return div34();
     const { page, undrawn } = latest;
     const screen = page.screen(page.rows.map((row) => this.viewOf(row.key)));
     if (undrawn.has(PANE)) {
@@ -18883,7 +20546,7 @@ class PaneSteps {
   }
   drawRow(key) {
     const draw = this.latest?.draws.get(key);
-    const el = draw?.() ?? div32();
+    const el = draw?.() ?? div34();
     if (draw)
       this.shows.set(key, draw);
     this.latest?.undrawn.delete(key);
@@ -18905,8 +20568,12 @@ class PaneSteps {
     return row !== undefined && this.shows.get(row.key) !== row.draw;
   }
   setStep(cx) {
-    if (this.tries.isWoken())
-      this.askWhole();
+    if (this.tries.isWoken()) {
+      if (this.isTimerForRows)
+        this.isAsked = true;
+      else
+        this.askWhole();
+    }
     if (this.isAsked)
       this.stepIn(this.tries.msUntilNext(), cx);
   }
@@ -18929,10 +20596,10 @@ class PaneSteps {
       return;
     if (this.tries.msUntilNext() > 0)
       return this.setStep(cx);
-    const scrolled = this.scrolledPage();
-    if (scrolled !== null) {
+    const pickedAgain = this.pickedAgain();
+    if (pickedAgain !== null) {
       this.isAsked = false;
-      return this.goOn(scrolled, cx, startedAt);
+      return this.goOn(pickedAgain, cx, startedAt);
     }
     this.tries.starts("prepare", cx);
     if (!this.work.prepare(this.contextOf(cx)))
@@ -18940,9 +20607,9 @@ class PaneSteps {
     this.tries.ends();
     this.stepIn(0, cx);
   }
-  scrolledPage() {
+  pickedAgain() {
     const isWhole = this.isAnew || this.tries.isShort() || this.facts() !== this.factsOfStep;
-    return isWhole ? null : this.page?.scrolled() ?? null;
+    return isWhole ? null : this.page?.pickedAgain() ?? null;
   }
   step(cx, startedAt) {
     this.isAsked = false;
@@ -18990,22 +20657,7 @@ class PaneSteps {
     cx.notify();
     if (!this.work.isChecking())
       for (const row of page.rows)
-        this.drawAtEnd(row, cx);
-  }
-  drawAtEnd({ key, endsAt }, cx) {
-    if (endsAt === undefined || endsAt <= Date.now() || this.ends.get(key) === endsAt)
-      return;
-    const drawAnew = (own) => {
-      if (this.ends.get(key) === endsAt)
-        this.ends.delete(key);
-      const view = this.rows.get(key);
-      if (view)
-        own.notify(view);
-    };
-    try {
-      cx.timer.after(endsAt - Date.now(), drawAnew);
-      this.ends.set(key, endsAt);
-    } catch {}
+        this.ends.set(row, () => this.rows.get(row.key), cx);
   }
   isDrawnBy(key, draw) {
     const { latest } = this;
@@ -19023,6 +20675,7 @@ class PaneSteps {
       this.stuck.add(key);
     this.cutDraws = undrawn.size === 0 ? 0 : this.cutDraws + 1;
     const tryAt = undrawn.size === 0 ? null : Date.now() + waitAfter2(this.cutDraws);
+    this.isTimerForRows = false;
     if (undrawn.has(PANE)) {
       latest.isDrawn = true;
       this.tries.wakeAt(tryAt, false, cx);
@@ -19042,10 +20695,12 @@ class PaneSteps {
       this.going.delete(held);
       held.release();
     }
-    const wakeAt = latest.page.drew(this.contextOf(cx));
+    const wakeAt = Math.min(latest.page.drew(this.contextOf(cx)) ?? Infinity, tryAt ?? Infinity);
+    const rowsAt = latest.page.picksAgainAt() ?? Infinity;
     latest.isDrawn = true;
     this.tries.ends();
-    this.tries.wakeAt(tryAt === null ? wakeAt : Math.min(wakeAt ?? Infinity, tryAt), latest.page.isShort, cx);
+    this.isTimerForRows = rowsAt < wakeAt;
+    this.tries.wakeAt(Math.min(wakeAt, rowsAt), latest.page.isShort, cx);
     if (this.facts() !== this.factsOfStep)
       this.askAnew();
     this.setStep(cx);
@@ -19160,6 +20815,44 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
   entry.heard = { ...entry.heard, marks };
   if (isChanged)
     hooks.changed?.();
+}
+
+// src/terminal-records.ts
+function terminalRecordsOf(listed, inSpaces) {
+  const tabById = new Map;
+  for (const space of inSpaces) {
+    for (const tab of space.tabs)
+      tabById.set(tab.id, tab);
+  }
+  return listed.map(({ address, parent, title, name, labels, program, foreground, state, status, report }) => {
+    const tabId = labels?.["herdr.tab"];
+    const tab = tabId ? tabById.get(tabId) : undefined;
+    return {
+      address,
+      parent: typeof parent === "string" ? parent : null,
+      tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
+      title: typeof title === "string" ? title : null,
+      name: typeof name === "string" ? name : null,
+      labels,
+      program,
+      foreground,
+      state,
+      status,
+      report
+    };
+  });
+}
+function liveTerminalOf(t) {
+  const machine = machineOf(t.address);
+  const sessionId = t.labels?.[SESSION_LABEL];
+  const hasEnded = t.state !== "live" || t.program?.shell === true;
+  return {
+    address: t.address,
+    host: machine ?? "local",
+    ref: delegateRef(t.name || t.address.slice(t.address.indexOf("/") + 1)),
+    sessionKey: sessionId === undefined ? null : sessionKeyOf2("herdr", hostOf(machine), sessionId),
+    isBlocked: !hasEnded && isBlockedState(t.status)
+  };
 }
 
 // src/press-target.ts
@@ -19622,6 +21315,7 @@ function targetOf2(entry, terms) {
 class HerdrProvider {
   store;
   sessions = new Map;
+  terminals = [];
   homes;
   reads = new ReadGate;
   refreshing = null;
@@ -19634,6 +21328,7 @@ class HerdrProvider {
     return [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
   }
   syncTerminals(rawTerminals, now, followed = null) {
+    this.terminals = rawTerminals.map(liveTerminalOf);
     const labeled = oneTerminalPerSession(rawTerminals.filter((t) => {
       const sid = t.labels?.[SESSION_LABEL];
       return sid !== undefined && isSessionFile(`${sid}.json`);
@@ -19832,7 +21527,7 @@ class HerdrProvider {
       else if (unreadable !== null && !entry.ended)
         addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey);
     }
-    return { summaries, degraded: [...degradedBySource.values()], unread };
+    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals };
   }
   entryOf(key) {
     return this.sessions.get(key);
@@ -19904,116 +21599,9 @@ class HerdrProvider {
   }
 }
 
-// src/resume-all.ts
-var RESUME_ALL_ID = "scoped-resume-all";
-var RESUME = { action: "resume", id: "session" };
-var errorKeyOf = (key) => `scoped:${key}/session`;
-var isResumeResultDue = (resumeAll, clock) => resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now());
-var resumeHeadingOf = (rows, { press, look }, clock) => resumeAllHeading(rows, press, look, press === null ? 0 : clock.now());
-var NO_RESUME = { offered: null, press: null };
-function resumeAfter(press, offered, isResultShown, clock) {
-  if (press !== null && isResultShown) {
-    const resultShownAt = press.resultShownAt ?? clock.now();
-    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS };
-  }
-  return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null };
-}
-
-class ResumeAll {
-  drawn = NO_RESUME;
-  workedOutWith = null;
-  sending = new Set;
-  unconfirmed = new Set;
-  lineAtSend = new Map;
-  drawInput(lookup, errors) {
-    const look = {
-      isOut: (key) => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
-      failure: (key) => {
-        if (this.sending.has(key))
-          return null;
-        const line = lookup(key)?.queue.lines.session;
-        return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
-      },
-      isUnconfirmed: (key) => {
-        const line = lookup(key)?.queue.lines.session;
-        const isGivenUpSinceSent = line?.source.is === "unconfirmed" && line !== this.lineAtSend.get(key);
-        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent);
-      },
-      isLive: (key) => {
-        const entry = lookup(key);
-        return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
-      }
-    };
-    const { press } = this.drawn;
-    this.workedOutWith = press;
-    return { press, look, isIdle: press === null && this.sending.size === 0 };
-  }
-  drew(drawn) {
-    if (this.drawn.press === this.workedOutWith)
-      this.drawn = drawn;
-  }
-  send(press, provider, errors, nextPressId, afterSend, cx) {
-    if (!press || press.sessions.length === 0 || this.drawn.offered === null)
-      return;
-    const keys = press.sessions.map((s) => s.sessionKey);
-    const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
-    const starts = keys.map((key) => {
-      const uiPressId = nextPressId();
-      const queue = provider.entryOf(key)?.queue;
-      const checked = (later, end) => {
-        this.sending.delete(key);
-        if (end !== "went-out")
-          queue?.forget("scoped", uiPressId);
-        if (end === "not-sent")
-          errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text);
-        later.notify();
-      };
-      const sent = { queue, sender: "scoped", uiPressId, press: RESUME };
-      return { key, uiPressId, start: new PressStart(sent, cx, checked) };
-    });
-    for (const key of keys) {
-      errors.delete(errorKeyOf(key));
-      this.unconfirmed.delete(key);
-      this.sending.add(key);
-    }
-    this.drawn = { press, offered: null };
-    this.lineAtSend.clear();
-    for (const key of keys)
-      this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session);
-    const sendOne = async ({ key, uiPressId, start }) => {
-      if (start.isOver)
-        return;
-      const outcome = await provider.apply(key, RESUME, {
-        preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
-        label: "Resume",
-        uiPressId,
-        now: Date.now(),
-        onTaken: start.taken
-      }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
-      if (outcome.is === "not-taken" || outcome.is === "unknown")
-        errors.set(errorKeyOf(key), outcome.reason);
-      if (outcome.is === "unknown")
-        this.unconfirmed.add(key);
-      this.sending.delete(key);
-    };
-    const sendAll = async (runCx) => {
-      await Promise.all(starts.map(sendOne));
-      await afterSend(runCx);
-    };
-    cx.startTask(sendAll, (reason, later) => {
-      for (const { key, start } of starts) {
-        start.taken();
-        errors.set(errorKeyOf(key), notAppliedText(reason).text);
-        this.sending.delete(key);
-      }
-      later?.notify();
-    });
-    cx.notify();
-  }
-}
-
 // src/row-inputs.ts
 var replaced2 = { isSame: (kept, now) => kept === now };
+var heard = { isSame: () => true };
 var byText = { isSame: (kept, now) => JSON.stringify(kept) === JSON.stringify(now) };
 var items = {
   isSame: (kept, now) => kept.length === now.length && kept.every((item, i) => item === now[i])
@@ -20046,15 +21634,18 @@ var SESSION = {
   terminal: replaced2,
   machine: replaced2,
   ended: replaced2,
-  held: replaced2,
-  readable: replaced2,
-  view: replaced2,
+  held: heard,
+  readable: heard,
+  view: heard,
   summary: replaced2,
+  summarized: replaced2,
   queue: fieldsOf({ lines: replaced2, outs: replaced2 })
 };
 var INPUTS = {
   scope: byText,
-  listed: fieldsOf({ summaries: items, degraded: byText, unread: items }),
+  tab: replaced2,
+  hasOwnRow: replaced2,
+  listed: fieldsOf({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   tree: { isSame: () => true },
   sessions: mapOf(fieldsOf(SESSION)),
   followedKey: replaced2,
@@ -20062,6 +21653,8 @@ var INPUTS = {
   typing: replaced2,
   collapsedRows: setOf,
   expandedFolds: setOf,
+  shownOrder: items,
+  isOpening: replaced2,
   pressErrors: mapOf(replaced2),
   localResults: mapOf(replaced2),
   drafts: mapOf(replaced2),
@@ -20077,396 +21670,20 @@ function withSessionsOf(was, now) {
 }
 var ROW_INPUTS = fieldsOf(INPUTS);
 
-// ../core/view/scoped-groups.ts
-function scopedSubLineage(row, group) {
-  if (group?.direct || group?.sessionKey === row.sessionKey)
-    return [];
-  const parent = group?.sessionKey;
-  const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
-  return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
-}
-function scopedRowSource(row, group, localHost) {
-  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent, localHost)].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-function scopedGroupKey(row, scope, directLabel) {
-  const fullNames = [...row.lineage, row.sessionName];
-  const fullKeys = row.lineageKeys && row.lineageKeys.length === row.lineage.length ? [...row.lineageKeys, row.sessionKey] : null;
-  if (scope?.kind === "fleet") {
-    const rootIdx = fullKeys ? fullKeys.indexOf(scope.rootKey) : row.sessionKey === scope.rootKey ? row.lineage.length : -1;
-    const relStart = rootIdx >= 0 ? rootIdx + 1 : 0;
-    const relNames = fullNames.slice(relStart);
-    if (relNames.length === 0)
-      return { id: "direct", label: directLabel, direct: true };
-    const label = sessionDisplayName(relNames[0] ?? row.sessionName);
-    const childKey = fullKeys?.[relStart];
-    const sessionKey = childKey ?? (relNames.length === 1 ? row.sessionKey : undefined);
-    return { id: childKey ? `child:${childKey}` : `child:${label.toLowerCase()}`, label, direct: false, sessionKey };
-  }
-  const label = sessionDisplayName(fullNames[0] ?? row.sessionName);
-  const rootKey = fullKeys?.[0];
-  const sessionKey = rootKey ?? (fullNames.length === 1 ? row.sessionKey : undefined);
-  return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey };
-}
-var askKindRank = (kind) => kind === "task" ? 1 : 0;
-function compareAskRecency(a, b) {
-  const aUnknown = a.ask.at <= 0;
-  const bUnknown = b.ask.at <= 0;
-  if (aUnknown !== bUnknown)
-    return aUnknown ? -1 : 1;
-  if (a.ask.at !== b.ask.at)
-    return b.ask.at - a.ask.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
-}
-function compareGroupedAsks(a, b) {
-  const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind);
-  if (kindDiff !== 0)
-    return kindDiff;
-  if (a.tier !== b.tier)
-    return a.tier - b.tier;
-  return compareAskRecency(a, b);
-}
-function compareUrgentAsks(a, b) {
-  return compareAskRecency(a, b);
-}
-function compareGroupedFindings(a, b) {
-  const kindDiff = (a.finding.kind === "issue" ? 0 : 1) - (b.finding.kind === "issue" ? 0 : 1);
-  if (kindDiff !== 0)
-    return kindDiff;
-  if (a.finding.at !== b.finding.at)
-    return b.finding.at - a.finding.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.finding.id.localeCompare(b.finding.id);
-}
-function groupScopedAsks(asks, scope, showsResumeResult = false) {
-  const isMultiSession = scope !== undefined && scope.kind !== "session";
-  const apiErrorStops = [];
-  const urgent = [];
-  const byDomain = new Map;
-  for (const row of asks) {
-    if (isMultiSession && isApiErrorStop(row)) {
-      apiErrorStops.push(row);
-      continue;
-    }
-    if (row.tier === 1) {
-      urgent.push(row);
-      continue;
-    }
-    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Asks");
-    let entry = byDomain.get(id);
-    if (!entry) {
-      entry = {
-        label,
-        direct,
-        sessionKey,
-        hasQuestion: false,
-        hasTier2: false,
-        latestQuestionAt: 0,
-        latestAt: 0,
-        rows: []
-      };
-      byDomain.set(id, entry);
-    }
-    if (row.ask.kind === "question") {
-      entry.hasQuestion = true;
-      if (row.ask.at > entry.latestQuestionAt)
-        entry.latestQuestionAt = row.ask.at;
-    }
-    if (row.tier === 2)
-      entry.hasTier2 = true;
-    if (row.ask.at > entry.latestAt)
-      entry.latestAt = row.ask.at;
-    entry.rows.push(row);
-  }
-  const groups = [];
-  if (apiErrorStops.length > 0 || isMultiSession && showsResumeResult)
-    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops });
-  if (urgent.length > 0) {
-    groups.push({ id: "urgent", title: "Needs you now", urgent: true, rows: [...urgent].sort(compareUrgentAsks) });
-  }
-  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.direct !== b.direct)
-      return a.direct ? -1 : 1;
-    if (a.hasQuestion !== b.hasQuestion)
-      return a.hasQuestion ? -1 : 1;
-    if (a.hasTier2 !== b.hasTier2)
-      return a.hasTier2 ? -1 : 1;
-    const recencyDiff = (b.hasQuestion ? b.latestQuestionAt : b.latestAt) - (a.hasQuestion ? a.latestQuestionAt : a.latestAt);
-    if (recencyDiff !== 0)
-      return recencyDiff;
-    return a.label.localeCompare(b.label);
-  });
-  const singleSession = scope?.kind === "session" && domainGroups.length === 1;
-  for (const [id, entry] of domainGroups) {
-    const direct = singleSession || entry.direct;
-    groups.push({
-      id,
-      title: singleSession ? "Asks" : entry.label,
-      urgent: false,
-      direct,
-      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
-      rows: [...entry.rows].sort(compareGroupedAsks)
-    });
-  }
-  return groups;
-}
-function groupScopedFindings(findings, scope) {
-  const byDomain = new Map;
-  for (const row of findings) {
-    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Findings");
-    let entry = byDomain.get(id);
-    if (!entry) {
-      entry = { label, direct, sessionKey, hasIssue: false, latestIssueAt: 0, latestAt: 0, rows: [] };
-      byDomain.set(id, entry);
-    }
-    if (row.finding.kind === "issue") {
-      entry.hasIssue = true;
-      if (row.finding.at > entry.latestIssueAt)
-        entry.latestIssueAt = row.finding.at;
-    }
-    if (row.finding.at > entry.latestAt)
-      entry.latestAt = row.finding.at;
-    entry.rows.push(row);
-  }
-  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.direct !== b.direct)
-      return a.direct ? -1 : 1;
-    if (a.hasIssue !== b.hasIssue)
-      return a.hasIssue ? -1 : 1;
-    const recencyDiff = (b.hasIssue ? b.latestIssueAt : b.latestAt) - (a.hasIssue ? a.latestIssueAt : a.latestAt);
-    if (recencyDiff !== 0)
-      return recencyDiff;
-    return a.label.localeCompare(b.label);
-  });
-  const singleSession = scope?.kind === "session" && sorted.length === 1;
-  return sorted.map(([id, entry]) => {
-    const direct = singleSession || entry.direct;
-    return {
-      id,
-      title: singleSession ? "Findings" : entry.label,
-      direct,
-      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
-      rows: [...entry.rows].sort(compareGroupedFindings)
-    };
-  });
-}
-
-// src/draw-scoped.ts
-function drawScopedScreen(o) {
-  const { view, tab, selectedKey, clock, lookup } = o;
-  const collapsedRows = o.collapsedRows ?? new Set;
-  const showQuietStatus = o.showQuietStatus ?? false;
-  const pressErrors = o.pressErrors ?? new Map;
-  const typing = o.typing ?? null;
-  const drafts = o.drafts;
-  const followedKey = o.followedKey ?? null;
-  const rowUi = { selectedKey, followedKey, collapsedRows, typing, drafts, pressErrors };
-  const opensOf = (key) => isRootOf(view.scope, key) ? {} : { opens: key };
-  const actions = o.section?.actions ?? new Map;
-  const replyTargets = o.section?.replyTargets ?? new Map;
-  const registerAskReply = (row) => {
-    if (row.ask.kind !== "question" && row.ask.kind !== "task")
-      return;
-    const blockId = scopedAskId(row);
-    const entry = lookup(row.sessionKey);
-    const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
-    const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
-    replyTargets.set(blockId, {
-      blockId,
-      sessionKey: row.sessionKey,
-      rowId: row.ask.id,
-      preconditions,
-      label: ROW_COPY.send
-    });
-  };
-  const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs };
-  const tabs = shownTabs().map((t) => ({
-    id: t.id,
-    label: t.label,
-    symbol: t.symbol,
-    badge: tabBadge(t.id, counts),
-    isSelected: t.id === tab
-  }));
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
-  if (tab === "overview") {
-    for (const row of view.asks)
-      registerAskReply(row);
-    if (view.status.nodes.length === 0) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, clock });
-    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
-  }
-  if (tab === "needsYou") {
-    const isResultDue = isResumeResultDue(o.resumeAll, clock);
-    if (view.asks.length === 0 && !isResultDue) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
-    const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
-    const blocks = [];
-    let resumeAll;
-    for (const group of groups) {
-      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(group.rows, o.resumeAll, clock) : null;
-      const resume = heading?.button;
-      if (heading) {
-        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null;
-        resumeAll = { offered, isResultShown: heading.isResultShown };
-      }
-      blocks.push({
-        kind: "heading",
-        id: `scoped-group-${group.id}`,
-        text: group.title,
-        count: group.rows.length > 0 ? group.rows.length : null,
-        mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
-        buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
-        ...group.sessionKey ? opensOf(group.sessionKey) : {},
-        ...heading?.result ? { result: heading.result } : {},
-        isLabel: !group.urgent,
-        isNameCut: true
-      });
-      for (const row of group.rows) {
-        registerAskReply(row);
-        const source = scopedRowSource(row, group);
-        blocks.push(askRowBlock(row, {
-          ui: rowUi,
-          isSelected: scopedAskId(row) === effectiveSelected,
-          actions,
-          entry: lookup(row.sessionKey),
-          ...opensOf(row.sessionKey),
-          age: clock.ageOf(row.ask.at),
-          ...source ? { source } : {},
-          context: row.goal
-        }));
-      }
-    }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll };
-  }
-  if (tab === "findings") {
-    if (view.findings.length === 0) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const groups = groupScopedFindings(view.findings, view.scope);
-    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
-    const blocks = [];
-    for (const group of groups) {
-      blocks.push({
-        kind: "heading",
-        id: `scoped-finding-group-${group.id}`,
-        text: group.title,
-        count: group.rows.length,
-        mark: null,
-        buttons: [],
-        ...group.sessionKey ? opensOf(group.sessionKey) : {},
-        isLabel: true,
-        isNameCut: true
-      });
-      for (const row of group.rows) {
-        const blockId = `scoped:${row.key}`;
-        const isSelected = blockId === effectiveSelected;
-        const isCollapsed = collapsedRows.has(blockId);
-        const entry = lookup(row.sessionKey);
-        const preconditions = rowPreconditions(row.finding.id, row.finding.rowVersion, entry);
-        replyTargets.set(blockId, {
-          blockId,
-          sessionKey: row.sessionKey,
-          rowId: row.finding.id,
-          preconditions,
-          label: ROW_COPY.send
-        });
-        const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors, undefined, row.finding.feedback);
-        const isOpen = isSelected && !isCollapsed;
-        const isTyping = isOpen && typing === blockId;
-        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-        const canGoToTerminal = Boolean(entry?.terminal) && row.sessionKey !== followedKey;
-        const findingButtons = isOpen && !isTyping ? plannedButtons(scopedFindingButtons(row, canGoToTerminal), {
-          rowKey: row.key,
-          blockId,
-          rowId: row.finding.id,
-          sessionKey: row.sessionKey,
-          sessionName: row.sessionName,
-          entry,
-          preconditions,
-          actions
-        }) : [];
-        const source = scopedRowSource(row, group);
-        const findingBody = isOpen && row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : [];
-        blocks.push({
-          kind: "row",
-          id: blockId,
-          depth: 0,
-          mark: {
-            text: row.finding.kind === "issue" ? "!" : "✦",
-            tone: row.finding.kind === "issue" ? "issue" : "opportunity",
-            isRunning: false
-          },
-          title: row.finding.title,
-          age: clock.ageOf(row.finding.at),
-          ...source ? { source } : {},
-          ...opensOf(row.sessionKey),
-          feedback,
-          settled: null,
-          isDim: false,
-          isSelectable: true,
-          isSelected,
-          ...isCollapsed ? { isCollapsed: true } : {},
-          body: findingBody,
-          buttons: findingButtons,
-          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-        });
-      }
-    }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
-  }
-  if (view.prs.length === 0) {
-    const block = emptyTabBlock(view, tab, clock.now());
-    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-  }
-  const blocks = view.prs.map((row) => {
-    const blockId = `scoped:${row.key}`;
-    const rowId = `pr:${row.pr.ref}`;
-    const entry = lookup(row.owningSessionKey);
-    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors, o.localResults?.get(blockId));
-    const url = prPageOf(row.pr.url, row.pr.ref);
-    const prButtons = plannedButtons(scopedPrButtons(row, Boolean(url)), {
-      rowKey: row.key,
-      blockId,
-      rowId,
-      sessionKey: row.owningSessionKey,
-      sessionName: row.owningSessionName,
-      entry,
-      preconditions: [],
-      actions,
-      ...url ? { openUrl: url } : {},
-      prNumber: row.pr.number
-    });
-    const owner = sessionDisplayName(row.owningSessionName);
-    const unlisted = [
-      ...view.scope.kind === "all" ? [owner] : [],
-      ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
-    ];
-    return {
-      kind: "pr",
-      id: blockId,
-      number: prNumberText(row.pr.ref, row.pr.number),
-      title: row.pr.title,
-      status: { text: row.pr.status, tone: row.pr.tone },
-      unlisted,
-      error: null,
-      warning: null,
-      buttons: prButtons,
-      feedback
-    };
-  });
-  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
-}
-
 // src/draw-all.ts
+function resumeLineOf(view, draw, clock) {
+  const isResultDue = isResumeResultDue(draw, clock);
+  const group = groupScopedAsks(view.asks, view.scope, isResultDue).find((g) => g.id === API_ERROR_STOPS.id);
+  if (!group)
+    return null;
+  const heading = askGroupHeading(group, draw, clock);
+  const isPressOut = heading.block.buttons.some((b) => b.isOut);
+  return group.rows.length > 1 || isPressOut || isResultDue ? heading : null;
+}
+function alwaysShownRows(view, typing, pressErrors, lookup) {
+  const isFailed = (row) => rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback)?.tone === "error";
+  return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...typing === null ? [] : [typing]]);
+}
 function drawAllScreen(o) {
   const { view, selectedKey, expandedFolds, clock, lookup } = o;
   const followedKey = o.followedKey ?? null;
@@ -20477,37 +21694,16 @@ function drawAllScreen(o) {
   const actions = new Map;
   const replyTargets = new Map;
   const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
-  const fleetRootKey = view.scope.kind === "fleet" ? view.scope.rootKey : null;
-  if (fleetRootKey) {
-    const rootEntry = lookup(fleetRootKey);
-    const rootRead = rootEntry?.readable ?? null;
-    const sync = rootEntry?.view?.statusPage.sync;
-    const page = sync ? { sync, syncText: clock.of((now) => statusSyncText(sync, now)) } : null;
-    const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, page) : null;
-    if (ovFail) {
-      const isStaleTime = page?.sync.is === "stale" && page.sync.why === "quiet" && ovFail === page.syncText;
-      const b = bannerOf("update-failed", ovFail);
-      if (!banners.some((x) => x.kind === b.kind && x.body === b.body))
-        banners.push({ ...onlyOfItsKind(b), ...isStaleTime && { cause: "quiet" } });
-    }
-    const trust = rootRead?.envelope.hooksTrust;
-    if (isHooksTrust(trust)) {
-      const b = bannerOf("hooks-trust", HOOKS_TRUST_TEXT[trust]);
-      if (!banners.some((x) => x.kind === b.kind && x.body === b.body))
-        banners.push(onlyOfItsKind(b));
-    }
-  }
   const showPrs = expandedFolds.has("all-prs");
   const showFinds = expandedFolds.has("all-finds");
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID);
-  const { active, quiet } = partitionStatusNodes(view.status.nodes, view.scope);
-  const rootNode = fleetRootKey ? view.status.nodes.find((n) => n.sessionKey === fleetRootKey) : undefined;
-  const rootSummary = fleetRootKey ? lookup(fleetRootKey)?.summary : undefined;
-  const goal = fleetRootKey ? rootNode?.goal ?? rootNode?.head?.title ?? rootSummary?.goal ?? rootSummary?.head?.title ?? null : null;
-  const askRowIds = view.asks.length > 0 ? groupScopedAsks(view.asks, view.scope).flatMap((g) => g.rows.map((r) => `scoped:${r.key}`)) : [];
+  const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening);
+  const { cards, quiet } = page;
   const findingRowIds = view.findings.length > 0 ? groupScopedFindings(view.findings, view.scope).flatMap((g) => g.rows.map((r) => `scoped:${r.key}`)) : [];
-  const selectableIds = showFinds ? [...askRowIds, ...findingRowIds] : askRowIds;
-  const effectiveSelected = selectedKey && selectableIds.includes(selectedKey) ? selectedKey : selectableIds[0] ?? null;
+  const shownFindingIds = showFinds ? findingRowIds : [];
+  const firstRowId = firstCardRowId(cards) ?? shownFindingIds[0] ?? null;
+  const isShown = selectedKey !== null && [...cardStopIds(cards), ...shownFindingIds].includes(selectedKey);
+  const effectiveSelected = isShown ? selectedKey : page.order.length > 0 ? firstRowId : null;
   const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors };
   const section = (tab) => drawScopedScreen({
     ...ui,
@@ -20516,43 +21712,20 @@ function drawAllScreen(o) {
     clock,
     lookup,
     section: { actions, replyTargets },
-    resumeAll: o.resumeAll,
     localResults: o.localResults
   });
   const tree = (nodes) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes });
-  const showAsks = view.asks.length > 0 || isResumeResultDue(o.resumeAll, clock);
-  const asks = showAsks ? section("needsYou") : null;
-  const askBlocks = asks?.blocks ?? [];
-  if (!showAsks && active.length === 0 && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
+  const resumeLine = resumeLineOf(view, o.resumeAll, clock);
+  const hasCards = resumeLine !== null || cards.length > 0;
+  if (!hasCards && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, "needsYou", clock.now());
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] };
   }
-  const goalBlock = goal ? [
-    {
-      kind: "note",
-      id: "group-goal",
-      text: goal,
-      tone: "muted",
-      isHead: false,
-      isAtEdge: true,
-      isStrong: false,
-      depth: 0
-    }
-  ] : [];
-  const blocks = [...goalBlock, ...askBlocks];
-  if (active.length > 0) {
-    blocks.push({
-      kind: "heading",
-      id: "all-active",
-      text: "Active",
-      count: active.length,
-      mark: null,
-      buttons: [],
-      isLabel: true
-    });
-    blocks.push(...tree(active));
-  }
-  if (!showAsks && active.length === 0 && view.canSayNothingNeeded) {
+  const blocks = [
+    ...resumeLine ? [resumeLine.block] : [],
+    ...sessionsPageBlocks(cards, { ui, actions, replyTargets, lookup, clock })
+  ];
+  if (!hasCards && view.canSayNothingNeeded) {
     blocks.push({
       kind: "note",
       id: "all-clear",
@@ -20626,7 +21799,8 @@ function drawAllScreen(o) {
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
-    resumeAll: asks?.resumeAll
+    resumeAll: resumeLine?.resumeAll,
+    page
   };
 }
 
@@ -20661,57 +21835,77 @@ var NO_ROWS = {
   typing: null,
   rowIds: [],
   foldIds: [],
+  shownOrder: [],
   actions: new Map,
   replyTargets: new Map,
   resume: NO_RESUME
 };
 function rowsFor(last, inputs, now) {
-  const read = last?.read;
-  const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now);
-  return last !== null && isSame ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now));
+  return last !== null && isBuiltFrom(last.read, inputs) && last.read.clock.readsSameAt(now) ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now));
+}
+function isBuiltFrom({ inputs: was, next, isCursorOnRow }, inputs) {
+  const isSortedAgain = was.isOpening && inputs.isOpening;
+  if (ROW_INPUTS.isSame({ ...next, isOpening: isSortedAgain }, inputs))
+    return true;
+  return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds);
 }
 function drawRows(inputs, clock) {
-  const { listed, tree, scope, sessions, followedKey, resumeAll, lastRowIds } = inputs;
+  const { listed, tree, scope, tab, hasOwnRow, sessions, followedKey, resumeAll, lastRowIds } = inputs;
   const view = scopedViewOf({ ...listed, tree, followedKey }, scope);
   const lookup = (key) => sessions.get(key);
   const isShown = (r) => r.state !== "done" || clock.of((now) => now - r.at < SETTLED_MS);
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)));
   const render = (selectedKey) => {
-    const { collapsedRows, expandedFolds, pressErrors, typing, drafts } = inputs;
-    return drawAllScreen({
+    const { collapsedRows, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs;
+    const screen = {
       view,
       followedKey,
       resumeAll,
       selectedKey,
       collapsedRows,
       expandedFolds,
+      shownOrder,
+      isOpening,
+      hasOwnRow,
       pressErrors,
       localResults,
       typing,
       drafts,
       clock,
       lookup
-    });
+    };
+    return scope.kind === "fleet" ? drawCoordinatorRows(screen, scope.rootKey, tab) : drawAllScreen(screen);
   };
-  const rowIdsOf = (result) => result.blocks.filter(isSelectableRow).map((b) => b.id);
-  const first = render(inputs.selectedKey);
+  const rowIdsOf = (result) => result.under?.rowIdsByTab.flat() ?? result.blocks.filter(isKeyStop).map((b) => b.id);
+  const nearRowIds = (result) => {
+    const isWithCursor = (tab) => result.selectedKey !== null && tab.includes(result.selectedKey);
+    return result.under?.rowIdsByTab.find(isWithCursor) ?? rowIdsOf(result);
+  };
+  const { selectedKey } = inputs;
+  const first = render(selectedKey);
   const rowIds = rowIdsOf(first);
-  const goneKey = inputs.selectedKey !== null && !rowIds.includes(inputs.selectedKey) && lastRowIds.includes(inputs.selectedKey) ? inputs.selectedKey : null;
-  const nextKey = goneKey === null ? inputs.selectedKey : rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) })), goneKey);
+  const headerIds = new Set(first.blocks.filter((b) => b.kind === "card").map((b) => b.id));
+  const isDrawn = selectedKey !== null && rowIds.includes(selectedKey);
+  const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null;
+  const keyAfter = (gone) => rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) && !headerIds.has(id) })), gone);
+  const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey);
   const result = goneKey === null ? first : render(nextKey);
   const { offered = null, isResultShown = false } = result.resumeAll ?? {};
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock);
   const drawn = {
-    selectedKey: result.selectedKey ?? nextKey,
+    selectedKey: result.selectedKey ?? (result.under ? null : nextKey),
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
-    rowIds: goneKey === null ? rowIds : rowIdsOf(result),
+    rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
+    shownOrder: (result.page ?? result.under)?.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume
   };
-  const isCursorOnRow = inputs.selectedKey === null || rowIds.includes(inputs.selectedKey);
-  return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? { inputs, clock } : null };
+  const isCursorOnRow = selectedKey === null || isDrawn;
+  const { shownOrder, typing } = drawn;
+  const next = { ...inputs, selectedKey: drawn.selectedKey, typing, shownOrder, isOpening: false };
+  return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } };
 }
 
 // src/scoped-open-here.ts
@@ -20816,6 +22010,8 @@ class ScopedList {
   host;
   selectedKey = null;
   expandedFolds = new Set;
+  shownOrder = [];
+  isOpening = true;
   collapsedRows = new Set;
   typing = null;
   typingHint = null;
@@ -20838,9 +22034,14 @@ class ScopedList {
     this.typingHint = null;
     this.moves += 1;
   }
+  yieldCursor() {
+    this.selectedKey = null;
+    this.typing = null;
+    this.typingHint = null;
+    this.moves += 1;
+  }
   rest() {
-    if (this.lastRows !== null)
-      this.lastRows = { ...this.lastRows, read: null };
+    this.lastRows = null;
   }
   moved(isPress = false) {
     this.moves += 1;
@@ -21008,7 +22209,6 @@ class ScopedList {
       return;
     }
     this.clearTyping();
-    this.moved();
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId);
       this.selectedKey = blockId;
@@ -21017,14 +22217,15 @@ class ScopedList {
     } else {
       this.selectedKey = blockId;
     }
+    this.moved();
     cx.notify();
   }
   selectRow(blockId, cx) {
     if (this.typing !== blockId)
       this.clearTyping();
-    this.moved();
     this.collapsedRows.delete(blockId);
     this.selectedKey = blockId;
+    this.moved();
     cx.notify();
   }
   stepRow(ids, by, cx) {
@@ -21142,19 +22343,21 @@ class ScopedList {
       this.draftOwners.delete(blockId);
     }
   }
-  inputsFor(sessions, scope) {
+  inputsFor(sessions, scope, at, isSortedAfresh = false) {
     const { provider } = this.host;
-    const { summaries, degraded, unread, tree, followedKey } = sessions;
+    const { summaries, degraded, unread, terminals, tree, followedKey } = sessions;
     const entries = new Map;
     for (const { sessionKey } of summaries) {
       const entry = provider.entryOf(sessionKey);
       if (entry)
         entries.set(sessionKey, entry);
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this;
+    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder } = this;
+    const { pressErrors, localResults, drafts } = this;
     return {
       scope,
-      listed: { summaries, degraded, unread },
+      ...at,
+      listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
       followedKey,
@@ -21162,6 +22365,8 @@ class ScopedList {
       typing,
       collapsedRows,
       expandedFolds,
+      shownOrder,
+      isOpening: this.isOpening || isSortedAfresh && typing === null,
       pressErrors,
       localResults,
       drafts,
@@ -21169,10 +22374,10 @@ class ScopedList {
       lastRowIds: this.drawn.rowIds
     };
   }
-  draw(sessions, scope, now, isAfterCut) {
+  draw(sessions, scope, at, now, isAfterCut, isSortedAfresh = false) {
     this.dropStrayDrafts();
-    const inputs = this.inputsFor(sessions, scope);
-    const last = this.lastRows?.read?.inputs;
+    const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh);
+    const last = this.lastRows?.read.inputs;
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing };
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now);
     return this.lastRows;
@@ -21187,6 +22392,9 @@ class ScopedList {
       this.typing = drawn.typing;
     if (this.typing === null)
       this.typingHint = null;
+    this.shownOrder = drawn.shownOrder;
+    if (rows === this.lastRows)
+      this.isOpening = false;
     this.resumeAll.drew(drawn.resume);
   }
 }
@@ -21200,7 +22408,7 @@ class ScopeController {
   provider;
   presses = { nextId: 1 };
   all = new ScopedList(this);
-  groups = new Map;
+  runs = new Map;
   pollStarted = false;
   refreshes = new ReadGate;
   constructor(placeOn, hooks = {}) {
@@ -21219,9 +22427,9 @@ class ScopeController {
           list.rest();
     });
   }
-  groupOf(rootKey) {
-    const list = this.groups.get(rootKey) ?? new ScopedList(this);
-    this.groups.set(rootKey, list);
+  runBy(rootKey) {
+    const list = this.runs.get(rootKey) ?? new ScopedList(this);
+    this.runs.set(rootKey, list);
     return list;
   }
   onField(isMove) {
@@ -21254,7 +22462,7 @@ class ScopeController {
     cx.notify();
   }
   get lists() {
-    return [this.all, ...this.groups.values()];
+    return [this.all, ...this.runs.values()];
   }
   settleReplies() {
     const changes = this.lists.map((list) => list.settleReplies());
@@ -21415,7 +22623,7 @@ function startBackground(look, app, cx) {
     look.collapses?.retry(cx);
     const since = agesAt;
     agesAt = Date.now();
-    if (isGroupAgeTurned(look, since, agesAt))
+    if (hasRowAgeTurned(look.drawn.runTimes, since, agesAt))
       cx.notify();
     const { page } = look;
     if (page.entry === null)
@@ -21446,13 +22654,6 @@ function startBackground(look, app, cx) {
       lookChecks.release(lease);
     }
   });
-}
-function isGroupAgeTurned({ shownGroup, scopes }, since, now) {
-  if (shownGroup === null)
-    return false;
-  const { view, rootKey, areFindingsOpen } = shownGroup;
-  const rootSync = scopes.provider.entryOf(rootKey)?.view?.statusPage.sync ?? null;
-  return hasPageAgeTurned({ view, areFindingsOpen, rootSync }, since, now);
 }
 function startWatch(app) {
   const call = app.watchFolder(publishedSessionsFolder(app.appHome()));
@@ -21695,31 +22896,6 @@ class OwnTab {
   }
 }
 
-// src/terminal-records.ts
-function terminalRecordsOf(listed, inSpaces) {
-  const tabById = new Map;
-  for (const space of inSpaces) {
-    for (const tab of space.tabs)
-      tabById.set(tab.id, tab);
-  }
-  return listed.map(({ address, parent, title, name, labels, program, foreground, state, report }) => {
-    const tabId = labels?.["herdr.tab"];
-    const tab = tabId ? tabById.get(tabId) : undefined;
-    return {
-      address,
-      parent: typeof parent === "string" ? parent : null,
-      tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
-      title: typeof title === "string" ? title : null,
-      name: typeof name === "string" ? name : null,
-      labels,
-      program,
-      foreground,
-      state,
-      report
-    };
-  });
-}
-
 // src/main.ts
 var { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome });
 var isChecking = checkingOf(herdr);
@@ -21763,7 +22939,11 @@ class Inbox extends View2 {
   scroll = null;
   scopes = new ScopeController(placeOn, {
     onField: (isMove) => this.syncInput(isMove, true),
-    onMoved: (isPress) => this.moved(Date.now(), isPress),
+    onMoved: (isPress) => {
+      this.moved(Date.now(), isPress);
+      if (this.pages.dropOwnField())
+        this.syncInput(true);
+    },
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx) => this.readHooks(cx),
     hasPage: (homeKey) => this.shownNext.kept.has(homeKey),
@@ -21798,7 +22978,7 @@ class Inbox extends View2 {
   init(_props, initCx) {
     const cx = this.steps.contextOf(initCx);
     this.focus = cx.focus_handle();
-    this.scroll = new ListScroll(() => this.drawn);
+    this.scroll = new ListScroll(() => this.drawn, () => this.steps.acted());
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx);
     startBackground(this, { isChecking, appHome, watchFolder }, cx);
     startPanelRequests(herdr, isChecking, cx);
@@ -21807,11 +22987,8 @@ class Inbox extends View2 {
   get blocks() {
     return this.drawn.blocks;
   }
-  get shownGroup() {
-    return this.drawn.shownGroup;
-  }
   viewDrawn(page) {
-    return this.page === page ? this.drawn.view : null;
+    return this.page === page ? this.drawn.on.view : null;
   }
   isCurrent(page) {
     return page === this.page || page === this.coming?.page;
@@ -21852,7 +23029,7 @@ class Inbox extends View2 {
     this.checkField();
     const at = focusedTerminal();
     const isInTerminal = at !== null && at !== this.input?.terminal;
-    if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner)
+    if (this.isMoved && isInTerminal && this.input?.owner !== this.pages.fieldOwner)
       this.releaseField();
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown;
     const hasPaneKeys = this.focus?.is_focused() === true;
@@ -21911,6 +23088,8 @@ class Inbox extends View2 {
     if (!this.isCurrent(page))
       return;
     this.moved(now, isPress);
+    if (page === this.page && hasOwnRow(page))
+      this.pages.under?.list.yieldCursor();
     this.syncInput(true);
   }
   startOver({ homeKey }, tab) {
@@ -21933,7 +23112,7 @@ class Inbox extends View2 {
     readAtRest(this, page, cx);
   }
   syncInput(isMove, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true) {
-    const { page, list, typing, isHelpShown } = this.pages;
+    const { page, fieldList: list, typing, isHelpShown } = this.pages;
     if (typing === null)
       this.replyDue = null;
     if (!this.isFieldStale())
@@ -21964,14 +23143,11 @@ class Inbox extends View2 {
     if (hasKeys)
       this.input.state.focus();
   }
-  get fieldOwner() {
-    return this.pages.list ?? this.page;
-  }
   isFieldStale() {
-    const { typing } = this.pages;
+    const { typing, fieldOwner } = this.pages;
     if (this.input === null)
       return typing !== null;
-    return this.input.rowId !== typing || this.input.owner !== this.fieldOwner;
+    return this.input.rowId !== typing || this.input.owner !== fieldOwner;
   }
   releaseField() {
     if (this.input)
@@ -22036,17 +23212,20 @@ class Inbox extends View2 {
     this.focus?.focus();
   }
   pressButton(on, button, by, cx) {
-    const { page, list, rows, view } = on;
+    const { page, view } = on;
+    const from = listOf(on, button.id);
     const { does } = button;
     if (does.is === "type")
       this.stay();
-    if (list) {
+    if (from) {
+      const { list, rows } = from;
       list.handleButton(button, rows, cx, {
         focusTerminal: (terminal) => this.focusTerminal(terminal),
         hereIo,
         isAll: by.isAll
       });
-      if (this.pages.list !== list)
+      const { list: all, under } = this.pages;
+      if (list !== all && list !== under?.list)
         list.leave();
       return;
     }
@@ -22061,7 +23240,7 @@ class Inbox extends View2 {
     });
   }
   onKey(drawn, pressed, cx) {
-    const { page, list } = drawn;
+    const { page } = drawn;
     const { keystroke: key } = pressed;
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale();
     if (isFieldClosing)
@@ -22074,6 +23253,7 @@ class Inbox extends View2 {
       this.pages.dropField(page);
       return cx.notify();
     }
+    const list = typingListOf(drawn)?.list ?? null;
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing;
     const isReplyDue = typing !== null && typing === this.replyDue;
     if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx))
