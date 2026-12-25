@@ -53,7 +53,7 @@ import { herdrIo } from './io'
 import { LastSession } from './last-session'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
-import { isPaneShown, ownPaneId } from './status-look'
+import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
 import { checkingOf, startBackground, type ShownGroup } from './background'
 import { startPanelRequests } from './panel-requests'
 import { labelOwnPanel } from './own-panel-label'
@@ -369,6 +369,10 @@ export default class Inbox extends View implements PagePane {
   isOnScreen(): boolean {
     const win = herdrWindow()
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
+  }
+
+  isTabInFront(): boolean {
+    return isTabInFront(this.pane, panes(), spaces(), this.tab)
   }
 
   /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */

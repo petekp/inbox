@@ -8,7 +8,7 @@ import type { SessionPage } from './session-page'
 
 /**
  * How many looks in a row find a draw asked for and not made before the pane counts as hidden. One can fall in a stall.
- * One is enough once Herdr no longer names the pane's tab as the one in front.
+ * One is enough once Herdr names another tab as the one in front.
  */
 const HIDDEN_LOOKS = 2
 
@@ -38,9 +38,10 @@ export class PaneSight {
   private isPageDue = false
   private missedLooks = 0
   private wasInFront = false
-  /** Whether a look since the last draw found the pane's tab behind another, or its window without focus. */
+  /** Whether a look since the last draw found another tab in front of the pane's. */
   private isBehind = false
   private pageAt = -Infinity
+  private readsFrom = -Infinity
   private readsUntil = -Infinity
   /** Counts the times the pane came back into sight or came to a page, and names the last one a page at rest showed. */
   private returns = { made: 0, shown: 0 }
@@ -64,9 +65,9 @@ export class PaneSight {
   }
 
   /**
-   * Takes a look at whether Herdr shows the pane. `isInFront` is false for a pane in view in a window without focus, and
-   * for one drawn over a zoomed terminal, so only a draw that does not come says that the pane is hidden. Gives whether
-   * to ask for one.
+   * Takes a look at whether Herdr shows the pane, whose tab `isInFront` or not. Only a draw that does not come says that
+   * the pane is hidden: the app can be hidden with that tab in front. Gives whether to
+   * ask for one.
    */
   looked(isInFront: boolean): boolean {
     const isLeft = this.wasInFront && !isInFront
@@ -112,13 +113,16 @@ export class PaneSight {
 
   /** Has the pages stay at rest until the reads just started end, for `LONGEST_READ_MS` at most. */
   readsStarted(now: number): void {
+    this.readsFrom = now
     this.readsUntil = now + LONGEST_READ_MS
     if (this.isOut) return
     this.state = 'back'
     this.returns.made += 1
   }
 
-  readsEnded(): void {
+  /** A read that began before the ones waited for says nothing of them. */
+  readsEnded(begunAt: number): void {
+    if (begunAt < this.readsFrom) return
     this.readsUntil = -Infinity
     this.settle()
   }
@@ -133,8 +137,8 @@ export class PaneSight {
   pageBegins(now: number): { isAtRest: boolean; shown: () => void } {
     const { made } = this.returns
     const isReadLate = this.readsUntil !== -Infinity && now >= this.readsUntil
-    if (isReadLate) this.readsEnded()
     this.isPageDue = false
+    if (isReadLate) this.readsEnded(now)
     return {
       isAtRest: this.state !== 'in',
       shown: () => {
@@ -164,8 +168,8 @@ type Look = {
   /** The pages the next draw shows. */
   readonly shownNext: PanePages
   nextPages(): PanePages
-  isOnScreen(): boolean
-  scopes: { refresh(cx: LookContext, ended: () => void): void }
+  isTabInFront(): boolean
+  scopes: { refresh(cx: LookContext, ended: (begunAt: number) => void): void }
 }
 
 /** Has the hidden pane's page hold nothing for the person to see. */
@@ -176,7 +180,7 @@ export function hide({ sight, shownNext: { page } }: Pick<Look, 'sight' | 'shown
 /** Takes a look at whether the person sees the pane, whose tab shows its own terminal's session again once they go to another. */
 export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContext): void {
   const { sight, tab } = look
-  if (sight.looked(look.isOnScreen())) cx.notify()
+  if (sight.looked(look.isTabInFront())) cx.notify()
   if (sight.isOut && look.shownNext.page.ui.isVisible) hide(look)
   if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab)) return
   look.nextPages().leaveTab(cx)
@@ -198,7 +202,7 @@ export function cameBack(look: Look, cx: LookContext): void {
   page.ui = { ...visible(sight.hiddenUi(page.ui), true, now), opensOnAsks }
   if (list === null) return void cx.timer.after(0, own => readAtRest(look, page, own))
   sight.readsStarted(now)
-  cx.timer.after(0, own => scopes.refresh(own, () => sight.readsEnded()))
+  cx.timer.after(0, own => scopes.refresh(own, begunAt => sight.readsEnded(begunAt)))
 }
 
 /** Tells the session pages of the pane, and its sight, of each read of their sessions. */
@@ -209,9 +213,9 @@ export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext'>, cx
     held: key => shownOf(key)?.took(cx),
     settled: key => shownOf(key)?.settled(cx),
     changed: () => cx.notify(),
-    ended: key => {
+    ended: (key, begunAt) => {
       const { list, page } = look.shownNext
-      if (list === null && page.key === key) look.sight.readsEnded()
+      if (list === null && page.key === key) look.sight.readsEnded(begunAt)
     },
   }
 }
