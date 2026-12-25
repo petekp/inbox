@@ -36,6 +36,8 @@ type PaneWork = {
   workOut(cx: PaneContext, isShort: boolean): PageWork
   /** What Herdr tells the pane only by drawing it. */
   facts(): string
+  /** Whether the pane knows the tab it is in. A page worked out before could show another session's inbox. */
+  isPlaced(): boolean
   /** The terminal the person is in, as Herdr tells it. */
   focused(): string | null
   /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
@@ -132,9 +134,10 @@ export class PaneSteps {
     return this.latest !== null && !this.latest.isDrawn
   }
 
-  /** Lets rows wake the pane, and works out the first page. */
+  /** Lets rows wake the pane, and works out the first page, or leaves it to the first draw. */
   init(cx: Context): void {
     if (!this.work.isChecking()) this.wakeOnAsk(cx)
+    if (!this.work.isPlaced()) return
     this.tries.starts('prepare', cx)
     this.step(cx, Date.now())
   }
@@ -347,7 +350,7 @@ export class PaneSteps {
     this.tries.sawOutside(cx)
     const { half } = this
     if (half !== null) return this.goOn(half, cx, startedAt)
-    if (!this.isAsked || this.isUndrawn) return
+    if (!this.isAsked || this.isUndrawn || !this.work.isPlaced()) return
     if (this.tries.msUntilNext() > 0) return this.setStep(cx)
     const scrolled = this.scrolledPage()
     if (scrolled !== null) {

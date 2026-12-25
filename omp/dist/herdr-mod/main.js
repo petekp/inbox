@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T01:19:49.140Z. 867201 characters follow.
+// Built at 2026-12-25T03:29:28.411Z. 866349 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -10,7 +10,6 @@ import {
   hc,
   home,
   panes,
-  props,
   readTextFile,
   run,
   settings,
@@ -12405,6 +12404,13 @@ function copied(from) {
   return Object.assign(Object.create(Object.getPrototypeOf(from)), Object.fromEntries(own));
 }
 
+// src/drawn-facts.ts
+var FACTS = ["props", "focused", "panes", "terminals", "spaces", "settings", "theme"];
+function drawnFacts(herdr, isFocused) {
+  const { width } = window.viewport_size();
+  return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), width, isFocused]);
+}
+
 // ../core/domain/status-upgrade-goal.ts
 var REFUSAL_LINES = ["goal", "retire"];
 var REFUSAL_WHYS = [
@@ -13064,42 +13070,16 @@ function shownOf(where, address, isOnSharedDaemon) {
   const appHome = appHomeOf(t?.labels?.[HOME_LABEL]);
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine, appHome, agent: agentNameOfApp(reportedApp(t ?? {})) };
 }
-var BESIDE_PANES_KEY = "inbox.beside-panes";
-function besidePanesOf(stored, panes, ownPane) {
-  const given = Array.isArray(stored) ? stored : [];
-  const open = given.filter((p) => typeof p === "string" && panes.some((x) => x.pane === p && x.mod === "inbox"));
-  const listed = ownPane === undefined || open.includes(ownPane) ? open : [...open, ownPane];
-  return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) };
-}
-function keptBesidePanes({ shared, setShared }, panes, ownPane, cx) {
-  const { listed, isChanged } = besidePanesOf(shared?.(BESIDE_PANES_KEY), panes, ownPane);
-  if (isChanged && setShared)
-    cx.spawn(async () => setShared(BESIDE_PANES_KEY, listed));
-  return listed;
-}
 function splitPaneOf(beside, panes, terminals) {
   const labelled = terminals.find((t) => t.address === beside)?.labels?.[PANEL_LABEL];
   const pane = beside && labelled ? addressOn(machineOf(beside), labelled) : undefined;
   return panes.some((p) => p.pane === pane && p.mod === "inbox") ? pane : undefined;
 }
-function tabOf(placement, panes, terminals, besidePanes, focusedTab, current) {
-  const ownPane = placement.pane ?? splitPaneOf(placement.beside, panes, terminals);
-  const own = panes.find((p) => p.pane === ownPane);
-  if (own)
-    return own.tab;
-  const besideTab = placement.beside === undefined ? undefined : panes.find((p) => p.terminal === placement.beside)?.tab;
-  if (besideTab)
-    return besideTab;
-  if (placement.isOverlay)
-    return focusedTab ?? current;
-  const hasNoProps = placement.beside === undefined;
-  const isPossiblyOwn = (p) => p.mod === "inbox" && !(hasNoProps && besidePanes.includes(p.pane));
-  const panelTabs = new Set(panes.flatMap((p) => isPossiblyOwn(p) ? [p.tab] : []));
-  const isInPanelTab = current !== null && panelTabs.has(current);
-  if (isInPanelTab)
-    return current;
-  const onlyPanelTab = panelTabs.size === 1 ? [...panelTabs][0] : undefined;
-  return onlyPanelTab ?? focusedTab ?? current;
+function tabOf(placement, panes, focusedTab, drawnTab) {
+  const headed = panes.find((p) => p.pane === placement.pane);
+  if (headed)
+    return headed.tab;
+  return (placement.isOverlay ? focusedTab : null) ?? drawnTab;
 }
 function placementOf(given) {
   const fields = given !== null && typeof given === "object" ? given : {};
@@ -13113,13 +13093,6 @@ function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   const isLabeled = (address) => Boolean(where.terminals.find((x) => x.address === address)?.labels?.[SESSION_LABEL]);
   const address = [focused, last].find((a) => a !== null && inTab.includes(a)) ?? inTab.find(isLabeled) ?? inTab[0] ?? null;
   return address === null ? { is: "no-terminal" } : shownOf(where, address, isOnSharedDaemon);
-}
-
-// src/drawn-facts.ts
-var FACTS = ["props", "focused", "panes", "terminals", "spaces", "settings", "theme"];
-function drawnFacts(herdr, isFocused) {
-  const { width } = window.viewport_size();
-  return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), herdr.shared?.(BESIDE_PANES_KEY), width, isFocused]);
 }
 
 // ../core/remote/ps-etime.ts
@@ -14859,10 +14832,9 @@ class PanePages {
   leaveTab(cx) {
     if (this.isReplyOpen)
       return;
-    const next = followTerminal(this.stack, this.sessions);
-    if (JSON.stringify(next) === JSON.stringify(this.stack))
+    if (JSON.stringify(this.stack) === JSON.stringify(HOME))
       return;
-    this.stack = next;
+    this.stack = HOME;
     this.settle("follow", cx);
   }
   open(key, cx) {
@@ -18195,6 +18167,8 @@ class PaneSteps {
   init(cx) {
     if (!this.work.isChecking())
       this.wakeOnAsk(cx);
+    if (!this.work.isPlaced())
+      return;
     this.tries.starts("prepare", cx);
     this.step(cx, Date.now());
   }
@@ -18363,7 +18337,7 @@ class PaneSteps {
     const { half } = this;
     if (half !== null)
       return this.goOn(half, cx, startedAt);
-    if (!this.isAsked || this.isUndrawn)
+    if (!this.isAsked || this.isUndrawn || !this.work.isPlaced())
       return;
     if (this.tries.msUntilNext() > 0)
       return this.setStep(cx);
@@ -21076,6 +21050,29 @@ function labelOwnPanel(calls, cx, ...args) {
     cx.spawn(() => calls.hc(["label", label.terminal, label.pair]).catch(() => null));
 }
 
+// src/own-tab.ts
+class OwnTab {
+  herdr;
+  drawnIn = null;
+  constructor(herdr) {
+    this.herdr = herdr;
+  }
+  drew() {
+    this.drawnIn = this.herdr.focused()?.tab ?? this.drawnIn;
+  }
+  at(panes) {
+    return tabOf(placementOf(this.herdr.props()), panes, this.herdr.focused()?.tab, this.drawnIn);
+  }
+  placeIn(panes, terminals) {
+    const placement = placementOf(this.herdr.props());
+    const tab = this.at(panes);
+    const named = placement.pane ?? splitPaneOf(placement.beside, panes, terminals);
+    const isNamedElsewhere = panes.some((p) => p.pane === named && p.tab !== tab);
+    const isBeside = placement.beside !== undefined && !isNamedElsewhere;
+    return { tab, placement, isBeside, ownPane: isNamedElsewhere ? undefined : named };
+  }
+}
+
 // src/terminal-records.ts
 function terminalRecordsOf(listed, inSpaces) {
   const tabById = new Map;
@@ -21109,6 +21106,7 @@ var focusedTerminal = () => focused()?.terminal ?? null;
 class Inbox extends View2 {
   static store = new SessionStore;
   tab = null;
+  ownTab = new OwnTab(herdr);
   last = null;
   pane = undefined;
   atTerminal = { is: "no-terminal" };
@@ -21128,7 +21126,8 @@ class Inbox extends View2 {
   steps = new PaneSteps({
     prepare: (cx) => this.scopes.provider.summarizePressed() || (this.coming ?? this.pages).page.prepareForStep(cx) || this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
-    facts: () => drawnFacts(herdr, !!this.focus?.is_focused()),
+    facts: () => `${this.ownTab.at(panes())} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
+    isPlaced: () => isChecking() || this.ownTab.at(panes()) !== null,
     focused: focusedTerminal,
     isChecking
   });
@@ -21382,14 +21381,10 @@ class Inbox extends View2 {
   track(cx) {
     if (!this.focus?.is_focused())
       this.isFieldLost = false;
-    const placement = placementOf(props());
     const paneList = panes();
     const terminalRecords = terminalRecordsOf(terminals(), spaces());
-    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords);
-    const isBeside = placement.beside !== undefined;
-    const besidePane = isBeside ? ownPane : undefined;
-    const besidePanes = keptBesidePanes(herdr, paneList, besidePane, cx);
-    this.tab = tabOf(placement, paneList, terminalRecords, besidePanes, focused()?.tab, this.tab);
+    const { tab, placement, ownPane, isBeside } = this.ownTab.placeIn(paneList, terminalRecords);
+    this.tab = tab;
     if (this.tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
       return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx);
@@ -21476,6 +21471,7 @@ class Inbox extends View2 {
     return yield* workOutPage(this, paintEnvOf(theme(), settings()), cx, isShort);
   }
   render(cx) {
+    this.ownTab.drew();
     return this.steps.render(cx);
   }
 }

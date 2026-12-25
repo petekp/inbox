@@ -7,6 +7,7 @@ The pane shows one page of a stack at a time: All sessions, then a session, then
 | File | Role |
 | --- | --- |
 | `herdr/src/fold-all.ts` | Herdr adapter. `isScopedFold` and `scopedFoldsIn` name the sections Group or All folds behind a heading, and `scopedFoldAll` applies a fold-all, by key or by an Option-click on a section, to the ones the page draws. `foldClickOpens` says whether an Option-click on a fold opens every fold or folds them all. |
+| `herdr/src/own-tab.ts` | Herdr adapter. `OwnTab`: which tab a pane is in, from the last draw of it, and which pane in that tab is its own. A pane learns its tab from no prop, except a pane header, and shows nothing before its first draw. |
 | `herdr/src/nav-stack.ts` | Herdr adapter. The stack of pages: which sessions the person opened, whether Help shows, and which session they came back from. `pathOf` works the pages out from that and the live sessions. It makes no Herdr call. |
 | `herdr/src/terminal-records.ts` | Herdr adapter. `terminalRecordsOf`: what the look reads of each terminal Herdr lists, with the name the person gave its tab. `liveTerminalOf` says whether a terminal's agent is blocked now. A terminal that ended or is back at its shell is not. |
 | `herdr/src/pane-pages.ts` | Herdr adapter. `PanePages` holds the stack and the `SessionPage` of each session it shows, and gives the page on top, its list, its tabs and the bar's name and way back. A move or a draw changes a copy, which the look takes as a draw of it finishes, since Herdr can stop a draw. |
