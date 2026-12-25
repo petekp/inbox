@@ -1,14 +1,7 @@
-import { appliedCommands, confirmRemoteDelivery, hasCommandRows } from './remote-command-state'
+import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { recordPress } from '../view/pressed'
-import {
-  doneWake,
-  markSentToAgent,
-  refuseDoneNotification,
-  reopenOnFailure,
-  withFailure,
-  withUnconfirmed,
-} from '../view/press-reducer'
+import { doneWake, markSentToAgent, refuseDoneNotification, withFailure, withUnconfirmed } from '../view/press-reducer'
 import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
@@ -167,14 +160,14 @@ export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>,
   await (isQuick ? ended : Promise.race([other.delivered, ended]))
 }
 
-/** Marks a held row Not sent with `reason`, and opens it again as `reopenOnFailure` says. */
+/** Marks a held row Not sent with `reason`, and opens it again as `reopenedOnRefusal` says. */
 function refusedHeld<S extends Session>(s: S, id: string, reason: string): S {
   const last = s.lastActions[id]
   if (last?.delivery?.state !== 'held') return s
+
   return {
-    ...s,
+    ...reopenedOnRefusal(s, id, last.at),
     lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: 'failed', reason } } },
-    ledger: reopenOnFailure(s.ledger, id, last.at),
   }
 }
 
@@ -375,7 +368,8 @@ async function sendDeferred<S extends Session>(
       const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId)
       const last = lastActions[id]
       const isRefusedHere = last?.delivery?.state === 'failed' && last.delivery.id === deliveryId
-      return { ...failed, lastActions, ledger: isRefusedHere ? reopenOnFailure(failed.ledger, id, at) : failed.ledger }
+
+      return { ...(isRefusedHere ? reopenedOnRefusal(failed, id, at) : failed), lastActions }
     }, after)
   })
 }

@@ -4,6 +4,8 @@ import { test } from './test-with-timeout'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { closeFinding, closeItem } from '../core/domain/ledger-close'
 import type { RowPress } from '../core/domain/presses'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { promptNotes } from '../core/domain/inbox-text'
 import { drawnPreconditions } from '../core/view/press-preconditions'
 import { allRows } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
@@ -26,6 +28,7 @@ const EXPLAINED: LastAction = {
 const FIX: RowPress = { action: 'address', id: 'f1' }
 
 const REFUSED = 'Codex is not running'
+const PROMPT = { text: 'Go on', isPress: false, isOpen: false }
 
 async function pressed(p: RowPress, before: Record<string, LastAction> = {}, isRefused = false) {
   const clock = { now: T0 }
@@ -101,16 +104,19 @@ test('a refused message opens the row again only when the agent closed it while 
     const closing = { how, outcome: 'superseded' }
     await host.update(s => ({
       ...s,
+      told: promptNotes(CLAUDE_CODE, s.ledger, PROMPT, s.told).told,
       ledger: closeFinding(closeItem(s.ledger, p.id, closing, closedAt), p.id, closing, closedAt),
     }))
     clock.now += SETTLED_MS + 1
     await wakeAfterSettle(host)
-    const row = allRows(sessionView(await host.read(), clock.now, SETTLED_MS, NO_HOLDS)).find(r => r.id === p.id)
+    const s = await host.read()
+    const row = allRows(sessionView(s, clock.now, SETTLED_MS, NO_HOLDS)).find(r => r.id === p.id)
+    const listed = promptNotes(CLAUDE_CODE, s.ledger, PROMPT, s.told).notes.join('\n')
 
-    return row?.state.is === 'open' ? row.feedback : 'closed'
+    return row?.state.is === 'open' ? { ...row.feedback, isListed: listed.includes(`(close id: ${p.id})`) } : 'closed'
   }
   for (const p of [REPLY, FIX]) {
-    expect(await drawnAfter(p, 'claude', T0 + 1000)).toMatchObject({ is: 'notSent', reason: REFUSED })
+    expect(await drawnAfter(p, 'claude', T0 + 1000)).toMatchObject({ is: 'notSent', reason: REFUSED, isListed: true })
     for (const how of ['dismissed', 'answered', 'done'] as const)
       expect(await drawnAfter(p, how, T0 + 1000)).toBe('closed')
   }
