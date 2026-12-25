@@ -462,7 +462,7 @@ export class PaneSteps {
       cx.timer.after(endsAt - Date.now(), drawAnew)
       this.ends.set(key, endsAt)
     } catch {
-      // Herdr refuses a timer once too many calls wait. The next page sets it.
+      // Herdr refuses a timer once too many calls wait. The next page sets it, or draws the row anew.
     }
   }
 
