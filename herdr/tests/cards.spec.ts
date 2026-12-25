@@ -12,11 +12,14 @@ import {
   type Agent,
   type Panel,
   buttonOf,
+  fileOf,
   found,
   keyOf,
   later,
+  now,
   openByName,
   openedOn,
+  pathOf,
   reread,
   scopedRow,
   startedAfresh,
@@ -24,9 +27,10 @@ import {
   toAll,
   writeAsks,
 } from './agents'
-import { allOf, setExtraTerminals } from './gpui-stand-in'
+import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
 const { framesOf } = await import('./frames')
+const { spacesOf } = await import('../src/paint-gaps')
 
 beforeEach(startedAfresh)
 
@@ -167,23 +171,73 @@ async function headerBlocks(panel: Panel) {
   return panel.panel.blocks.map(b => (b.kind === 'card' ? { ...b, sentence: DOES } : b))
 }
 
-test('a coordinator in a card with nothing for the person says all it does in its label, on one line', async () => {
+async function writeQuiet(panel: Panel, a: Agent) {
+  const file = JSON.parse(fileOf(a, now()))
+  const { ledger } = file.session
+  const overview = { ...ledger.overview, children: [] }
+  const session = { ...file.session, stop: null, ledger: { ...ledger, items: [], overview } }
+  sessionFiles.set(pathOf(a), JSON.stringify({ ...file, session }))
+  await reread(panel)
+}
+
+const oneLineIds = (panel: Panel) => {
+  settledIds(panel)
+  return panel.panel.blocks.flatMap(b => (b.kind === 'card' && b.isOneLine ? [b.id] : []))
+}
+
+test('a coordinator inside a card takes one line once nothing in it needs the person, nor in the coordinators it runs', async () => {
   const panel = await onAll(LEAD)
-  await writeAsks(panel, WORKER, false)
+  const { labels, ...terminal } = terminalOf(HERE)
+  const underWorker = { ...terminal, labels: { ...labels, 'fleet.parent': keyOf(WORKER) } }
+  setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), terminalOf(WORKER), underWorker])
+  await writeQuiet(panel, WORKER)
+  expect(oneLineIds(panel)).toEqual([])
+  await writeQuiet(panel, HERE)
+  expect(oneLineIds(panel)).toEqual([headerId(WORKER), headerId(HERE)])
+  await writeQuiet(panel, SAME_ID)
+  await writeQuiet(panel, LEAD)
+  expect(oneLineIds(panel).toSorted()).toEqual([headerId(SAME_ID), headerId(WORKER), headerId(HERE)].toSorted())
+})
+
+test('the label of a one-line coordinator says what it does, since a narrow pane cuts the line', async () => {
+  const panel = await onAll(LEAD)
+  await writeQuiet(panel, SAME_ID)
   settledIds(panel)
-  const headers = panel.panel.blocks.flatMap(b => (b.kind === 'card' ? [b] : []))
-  expect(headers.map(b => [b.opens, b.isOneLine])).toEqual([
-    [keyOf(LEAD), false],
-    [keyOf(SAME_ID), false],
-    [keyOf(WORKER), true],
-    [keyOf(HERE), false],
-  ])
-  await writeAsks(panel, LEAD, false)
-  await writeAsks(panel, SAME_ID, false)
+  const sentence = panel.panel.blocks.flatMap(b =>
+    b.id === headerId(SAME_ID) && b.kind === 'card' ? [b.sentence] : [],
+  )
+  expect(sentence[0]).toBeTruthy()
+  expect(found(panel.paint(), `press ${headerId(SAME_ID)}`).label).toBe(`Open: box-2/t1, box-2, ${sentence[0]}`)
+})
+
+test('one-line coordinators stand together, apart from the row above them', async () => {
+  const panel = await onAll(LEAD)
+  await writeQuiet(panel, SAME_ID)
+  await writeQuiet(panel, WORKER)
   settledIds(panel)
-  expect(panel.panel.blocks.find(b => b.id === headerId(LEAD))).toMatchObject({ isOneLine: false })
-  const quiet = allOf(panel.paint()).find(n => n.id === `press ${headerId(SAME_ID)}`)
-  expect(quiet?.label).toBe('Open: box-2/t1, box-2')
+  const spaces = new Map(spacesOf(panel.panel.blocks, () => false).map(s => [s.block.id, s.above]))
+  const [first, second] = oneLineIds(panel)
+  expect(spaces.get(first ?? '')).toBeGreaterThan(0)
+  expect(spaces.get(second ?? '')).toBe(0)
+})
+
+test('the name of a coordinator that leaves another card for its own fades to its size there', async () => {
+  const panel = await onAll(LEAD)
+  const inside = await headerBlocks(panel)
+  const top = inside.map(b =>
+    b.id === headerId(WORKER) && b.kind === 'card' ? { ...b, depth: 0, tree: [], isInside: false } : b,
+  )
+  const { shown } = framesOf(
+    [
+      [0, inside],
+      [400, top],
+    ],
+    3_000,
+    16,
+  )
+  const names = shown.filter(s => s.block === headerId(WORKER) && s.place.startsWith('card name'))
+  expect(names.some(s => s.opacity < 0.1)).toBe(true)
+  expect(names.at(-1)?.opacity).toBe(1)
 })
 
 test('a coordinator grows to two lines and back with its name still and no word cut', async () => {

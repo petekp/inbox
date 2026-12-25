@@ -71,7 +71,7 @@ const pressLabelOf = (b: CardBlock): string =>
   `${SESSION_CARD_COPY.open}: ${[b.name, ...(b.isOneLine ? [b.note, b.origin, b.sentence] : [])].filter(text => text !== null).join(', ')}`
 
 const nameSizeOf = (b: CardBlock & Block): number =>
-  b.depth > 0 ? TEXT : b.card?.isFramed ? HEAD_TEXT : SESSION_NAME_TEXT
+  b.isInside ? TEXT : b.card?.isFramed ? HEAD_TEXT : SESSION_NAME_TEXT
 
 const noteEls = (b: CardBlock, t: Theme): Element[] =>
   b.note === null ? [] : [div().flex_none().ml(INSET).text_color(t.muted).child(b.note)]
@@ -146,11 +146,16 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
   const fill = fillOf(b, p)
   const press = { b, label: pressLabelOf(b), opens: b.opens, header: b.id, isSelected: b.isSelected }
   const brightArrow = pageArrowEl(t.foreground).right(p.edge - fill.right)
-  const brightName = h_flex()
-    .left(p.edge + b.depth * p.step - fill.left)
-    .right(p.edge - fill.right + PAGE_ARROW_W + INSET)
-    .child(oneLineName(b, t.foreground))
-    .children(noteEls(b, t).map(note => note.opacity(0)))
+  const brightEdge = { ...p, edge: p.edge - fill.right + PAGE_ARROW_W + INSET }
+  const brightName = div()
+    .left(0)
+    .right(0)
+    .child(
+      nestedEl(h_flex(), `bright indent ${b.id}`, b.depth, brightEdge)
+        .pl(p.edge - fill.left)
+        .child(partsOf('bright', b.id, null, p).partEl('name', oneLineName(b, t.foreground)))
+        .children(noteEls(b, t).map(note => note.opacity(0))),
+    )
   const layers = pressLayers(press, b.isOneLine ? [brightName, brightArrow] : [brightArrow], p, isInert)
 
   return div()

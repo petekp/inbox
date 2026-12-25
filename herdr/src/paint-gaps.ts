@@ -36,13 +36,13 @@ const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milest
  * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone pads nothing.
  * A session's label pads `LINK_PAD`, the edge its fill keeps around its text. A header on All pads the same above and
  * below, inside the line of its card's frame. One inside another's card pads as a row does, on one line or two, so its
- * name holds still when it changes between them.
+ * name keeps its place in its box when it changes between them.
  */
 export function padOf(b: Block): number {
   if (isClosedFold(b)) return LIST_MARGIN
   if (isSettledPr(b) || isMilestone(b)) return 0
   if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
-  if (b.kind === 'card') return b.depth > 0 ? ROW_PAD_PT : CARD_PAD_TOP_PT - CARD_BORDER_PT
+  if (b.kind === 'card') return b.isInside ? ROW_PAD_PT : CARD_PAD_TOP_PT - CARD_BORDER_PT
 
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }

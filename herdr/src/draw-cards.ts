@@ -133,6 +133,7 @@ function cardBlocks(card: SessionCard, { depth, tree, past }: Place, o: PageRows
     sentence: card.sentence,
     note: card.unread,
     isSelected: id === o.ui.selectedKey,
+    isInside: depth > 0,
     isOneLine: depth > 0 && !needsPerson(card),
   }
 

@@ -22,7 +22,12 @@ const isParted = (b: Block): b is Parted =>
 
 const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
   mark: s => (s.kind !== 'card' && s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
-  name: s => (s.kind === 'heading' ? s.text : s.kind === 'card' ? s.name : `${s.name} ${s.nameTone ?? ''}`),
+  name: s =>
+    s.kind === 'heading'
+      ? s.text
+      : s.kind === 'card'
+        ? `${s.name} ${s.isInside ? 'inside' : ''}`
+        : `${s.name} ${s.nameTone ?? ''}`,
   under: s =>
     s.kind === 'heading'
       ? ''
@@ -204,6 +209,7 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
     return {
       ...b,
       name: held('name') ? from.name : b.name,
+      isInside: held('name') ? from.isInside : b.isInside,
       origin: held('under') ? from.origin : b.origin,
       sentence: held('under') ? from.sentence : b.sentence,
       isOneLine: held('under') ? from.isOneLine : b.isOneLine,
