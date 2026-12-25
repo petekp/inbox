@@ -283,10 +283,14 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const { wasLeftOut } = p
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
     const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
-    const strokes = (key: string) => contentStrokeEls(key, b, Math.round(firstLineAt(b)), p, f, passes, fed)
+    const lineAt = Math.round(firstLineAt(b))
+    const strokes = (key: string) => contentStrokeEls(key, b, lineAt, p, f, passes, fed)
     const cardLook = b.card ? looks[drawn.findIndex(x => x.id === b.card?.id)] : undefined
-    const frame = (part: 'space' | 'content', key: string) =>
-      frameEls(b, part, key, p).map(e => (cardLook ?? look).fade(e, `frame ${part} ${key}`))
+    const { fade: frameFade } = cardLook ?? look
+    const frame = b.card?.isFramed
+      ? (part: 'space' | 'content', key: string) =>
+          frameEls(b, part, key, p).map(e => frameFade(e, `frame ${part} ${key}`))
+      : () => []
     if (part.is === 'box') {
       const key = look.m?.springId ?? b.id
       const columns = () => [...frame('space', key), ...spaceColumns(key)]
