@@ -117,7 +117,7 @@ const openIn = (page: SessionsPage) =>
 describe('scoped-cards', () => {
   test('gives every coordinator a card after the one that runs it, and each ask to its nearest coordinator only', () => {
     const page = pageOf([
-      session('Harbor', null, { asks: [ask('own', 10)] }),
+      session('Harbor', null, { asks: [ask('own', 10), ask('asked in the same reply', 12)] }),
       session('Sails', 'Harbor'),
       session('Sail cloth', 'Sails', { asks: [ask('cloth', 20), ask('thread', 30, 'task')] }),
       session('Docks', 'Harbor'),
@@ -137,7 +137,12 @@ describe('scoped-cards', () => {
       ['Docks', 1, 'last', false],
       ['Atlas', 0, null, false],
     ])
-    expect(cardsIn(page).map(c => c.asks.map(r => r.ask.id))).toEqual([['own', 'tide'], ['cloth', 'thread'], [], []])
+    expect(cardsIn(page).map(c => c.asks.map(r => r.ask.id))).toEqual([
+      ['own', 'asked in the same reply', 'tide'],
+      ['cloth', 'thread'],
+      [],
+      [],
+    ])
     expect(cardIn(page, 'Sails').counts).toEqual({ questions: 1, tasks: 1 })
     expect(
       cardsIn(page)
