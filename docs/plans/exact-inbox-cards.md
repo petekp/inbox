@@ -12,7 +12,7 @@ All's Status tab draws `sessionsPage` from `core/view/scoped-cards.ts`, as Herdr
 4. The other sessions, with no border. Those with something waiting come above the coordinators with nothing waiting.
 5. The Quiet fold.
 
-A card's header has the name, the machine's name when it is another machine, a parent it cannot reach, one sentence, and a ›. A press anywhere on it opens the coordinator's page. Under it come up to three rows that wait on the person, then how many more there are, which opens the page too. Blocked helpers and coordinators, stopped turns and open dialogs come before questions and tasks. A row from a session the coordinator runs names that session. Nothing folds. Rows open in place on Status, as asks do there today.
+A card's header has the name, the machine's name when it is another machine, a parent it cannot reach, one sentence, and a ›. A press anywhere on it opens the coordinator's page. Under it come up to three rows that wait on the person, then how many more there are, which opens the page too. Blocked helpers and coordinators, stopped turns and open dialogs come before questions and tasks. A row from a session the coordinator runs names that session. A coordinator inside a card with nothing for the person, by `needsPerson` in `core/view/scoped-cards.ts`, takes one line: its name, then its sentence, cut to fit. Nothing folds. Rows open in place on Status, as asks do there today.
 
 PRs and Finds keep their tabs, so Status does not list them. Herdr has no tabs on All and folds them at the end of the page.
 

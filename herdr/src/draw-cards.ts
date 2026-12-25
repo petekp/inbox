@@ -1,5 +1,5 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { SESSION_CARD_COPY, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
+import { SESSION_CARD_COPY, needsPerson, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
 import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import { scopedRowSource } from '../../core/view/scoped-groups'
 import type { Block, RowBlock, TreeStroke } from './blocks'
@@ -133,6 +133,7 @@ function cardBlocks(card: SessionCard, { depth, tree, past }: Place, o: PageRows
     sentence: card.sentence,
     note: card.unread,
     isSelected: id === o.ui.selectedKey,
+    isOneLine: depth > 0 && !needsPerson(card),
   }
 
   return [

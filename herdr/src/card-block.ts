@@ -15,6 +15,8 @@ export type CardBlock = {
   /** Why the card may miss something, as "reading", or null. */
   note: string | null
   isSelected: boolean
+  /** Whether it is inside another coordinator's card with nothing for the person, so it takes one line. */
+  isOneLine: boolean
 }
 
 /** The line that ends a card's rows, as "2 more for you", which opens the session's page, where the rest are. */

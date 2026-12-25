@@ -27,7 +27,7 @@ const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
     s.kind === 'heading'
       ? ''
       : s.kind === 'card'
-        ? `${s.origin ?? ''}\n${s.sentence ?? ''}`
+        ? `${s.origin ?? ''}\n${s.sentence ?? ''}\n${s.isOneLine ? 'one line' : ''}`
         : s.under.map(l => l.text).join('\n'),
   was: s => (s.kind === 'status' ? (s.was ?? '') : ''),
   buttons: s => (s.kind === 'card' ? '' : s.buttons.map(b => b.label).join('\n')),
@@ -206,6 +206,7 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
       name: held('name') ? from.name : b.name,
       origin: held('under') ? from.origin : b.origin,
       sentence: held('under') ? from.sentence : b.sentence,
+      isOneLine: held('under') ? from.isOneLine : b.isOneLine,
     }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {

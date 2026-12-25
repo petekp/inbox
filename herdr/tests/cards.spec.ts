@@ -26,6 +26,8 @@ import {
 } from './agents'
 import { allOf, setExtraTerminals } from './gpui-stand-in'
 
+const { framesOf } = await import('./frames')
+
 beforeEach(startedAfresh)
 
 const headerId = (a: Agent) => `card ${keyOf(a)}`
@@ -152,4 +154,63 @@ test('a session has a row in its card while its terminal is blocked, with no fil
   expect(idsWhile('blocked', undefined, 'exited')).not.toContain(row)
   idsWhile('blocked')
   expect(buttonOf(panel, row, 'Go to terminal')).toBeDefined()
+})
+
+const DOES = 'Checks the anchors'
+
+async function headerBlocks(panel: Panel) {
+  for (let draws = 0; draws < 4; draws += 1) {
+    panel.paint()
+    later(3_000)
+  }
+  panel.paint()
+  return panel.panel.blocks.map(b => (b.kind === 'card' ? { ...b, sentence: DOES } : b))
+}
+
+test('a coordinator in a card with nothing for the person says all it does in its label, on one line', async () => {
+  const panel = await onAll(LEAD)
+  await writeAsks(panel, WORKER, false)
+  settledIds(panel)
+  const headers = panel.panel.blocks.flatMap(b => (b.kind === 'card' ? [b] : []))
+  expect(headers.map(b => [b.opens, b.isOneLine])).toEqual([
+    [keyOf(LEAD), false],
+    [keyOf(SAME_ID), false],
+    [keyOf(WORKER), true],
+    [keyOf(HERE), false],
+  ])
+  await writeAsks(panel, LEAD, false)
+  await writeAsks(panel, SAME_ID, false)
+  settledIds(panel)
+  expect(panel.panel.blocks.find(b => b.id === headerId(LEAD))).toMatchObject({ isOneLine: false })
+  const quiet = allOf(panel.paint()).find(n => n.id === `press ${headerId(SAME_ID)}`)
+  expect(quiet?.label).toBe('Open: box-2/t1, box-2')
+})
+
+test('a coordinator grows to two lines and back with its name still and no word cut', async () => {
+  const panel = await onAll(LEAD)
+  await writeAsks(panel, WORKER, false)
+  const quiet = await headerBlocks(panel)
+  await writeAsks(panel, WORKER, true)
+  const busy = await headerBlocks(panel)
+  for (const [from, to] of [
+    [quiet, busy],
+    [busy, quiet],
+  ] as const) {
+    const { jumps, cuts, gaps, shown } = framesOf(
+      [
+        [0, from],
+        [400, to],
+      ],
+      3_000,
+      16,
+    )
+    const inHeader = shown.filter(s => s.block === headerId(WORKER))
+    const names = inHeader.filter(
+      s => s.text === terminalOf(WORKER).labels['inbox.title'] && s.place.startsWith('card name'),
+    )
+    expect({ jumps, cuts, gaps }).toEqual({ jumps: [], cuts: [], gaps: [] })
+    expect(names.length).toBeGreaterThan(0)
+    expect(names.every(s => s.opacity === 1)).toBe(true)
+    expect(inHeader.some(s => s.text === DOES && s.opacity < 0.1)).toBe(true)
+  }
 })

@@ -62,6 +62,10 @@ export type SessionCard = {
   cards: SessionCard[]
 }
 
+/** Whether a card, or one inside it, has something for the person. */
+export const needsPerson = (card: SessionCard): boolean =>
+  card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson)
+
 /** Where a session's line sits among those of the coordinators above it, for the connectors a look draws beside it. */
 export type TreePlace = {
   /** How many coordinators run this one, one above the other. */

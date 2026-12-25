@@ -112,7 +112,10 @@ export const MARK_PT = 6 * SPACE_UNIT
  */
 export const CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2
 
-/** The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. */
+/**
+ * The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. A one-line
+ * coordinator on All shows what it does only in at least this much space.
+ */
 export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
 
 /** The smallest indent step, which still sets a child's mark to the right of its parent's. */
@@ -241,6 +244,15 @@ export const AGE_END_BEARING_PT = 1.5
 
 /** The space between two cards. */
 export const CARD_GAP_PT = 2 * SPACE_UNIT
+
+/** Above a coordinator inside another one's card when something in it needs the person. */
+export const CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT
+
+/** Above the first of the coordinators with nothing for the person, after a row. They take one line each, with no space between. */
+export const QUIET_COORDINATORS_GAP_PT = 2 * SPACE_UNIT
+
+/** Between the name of a coordinator that takes one line and what it does now. */
+export const NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT
 
 /** The padding above and below a banner's text. */
 export const BANNER_PAD_Y_PT = CONTROL_GAP_PT
