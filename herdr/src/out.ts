@@ -71,11 +71,21 @@ export type Out = {
 /** What a list's row reads of a press that is out: the fields that never change once it is sent. */
 export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
 
-/** A line the look draws on a row in place of the one the publish gave, and the press result it reads. */
-export type RowLine = { text: string; tone: FeedbackTone; source: Feedback }
+/**
+ * A line the look draws on a row in place of the one the publish gave, and the press result it reads. `unsent` is the
+ * part of its text that says a reply or a Merge was not sent, which stays as other presses on the row end.
+ */
+export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; unsent?: string }
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)
+
+/** Whether no other press on its row can stand in for `p`: none sends the words of a reply, or merges a PR. */
+const needsSamePress = (p: RowPress | PrPress): boolean => p.action === 'type' || p.action === 'pr-merge'
+
+/** Names the presses that make press `p` again: those on its row, or as `needsSamePress` says only the same. */
+export const againKeyOf = (p: RowPress | PrPress): string =>
+  needsSamePress(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p)
 
 /** What the host's publishes can change for a press on a row: its last press, its state, and the goal's text. */
 export function rowSignature(view: SessionView, rowId: string): string {
@@ -119,6 +129,21 @@ export const notAppliedLine = (out: Out, agent: string): RowLine =>
 
 /** Why a press that Herdr stopped before any of it ran was not sent. */
 export const NEVER_STARTED = 'Herdr was too busy to send this.'
+
+/** The line of press `p`, which Herdr stopped before any of it ran. A reply or a Merge is named in it. */
+export function neverStartedLine(p: RowPress | PrPress): RowLine {
+  const line = notSentLine(NEVER_STARTED)
+  if (!needsSamePress(p)) return line
+  const text = `${p.action === 'type' ? 'Reply' : 'Merge'} not sent: ${NEVER_STARTED}`
+
+  return { ...line, text, unsent: text }
+}
+
+/** The line of a row whose reply or Merge was not sent, with `line` in front unless it says that a press went well. */
+export function besideUnsent(line: RowLine | null, unsent: RowLine): RowLine {
+  const isTold = line !== null && line.unsent === undefined && line.tone !== 'done'
+  return isTold ? { ...unsent, text: `${line.text} · ${unsent.unsent}` } : unsent
+}
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
 const refusedLine = (why: string): RowLine => ({

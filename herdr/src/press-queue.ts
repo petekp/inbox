@@ -9,9 +9,12 @@ import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
+  againKeyOf,
+  besideUnsent,
   GIVE_UP_MS,
   isButtonOut,
   NEVER_STARTED,
+  neverStartedLine,
   nextOutCheckAt,
   notAppliedLine,
   notAppliedText,
@@ -24,7 +27,9 @@ import {
 import type { Ended, Out, PressSender, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import type { ReadClock } from './place'
+import type { LatePress, UnstartedEnd } from './press-start'
 import type { QueueIo } from './queue-io'
+import { RowLines } from './row-lines'
 import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
@@ -59,18 +64,6 @@ export type SendOptions = {
   onTaken?: () => void
 }
 
-/** A press that may not have started: whether its `send` finished, and the last press taken on its row before it. */
-type LatePress = {
-  sender: PressSender
-  uiPressId: number
-  rowId: string
-  isTaken: boolean
-  newestBefore: string | undefined
-}
-
-/** How a press ended that had `START_BY_MS` to start. `made-again` had a later press on its row, which shows its own end. */
-export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
-
 const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
   error,
   note: null,
@@ -82,24 +75,24 @@ const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressI
 
 /**
  * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
- * leave on their rows. `lines` is a new record each time one changes. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds the presses
- * out that the look draws applied, oldest first, and is a new list each time they change.
+ * leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
+ * the presses out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
   outs: readonly Out[] = []
   shown: readonly ShownPress[] = []
-  lines: Readonly<Record<string, RowLine>> = {}
+  private readonly rowLines = new RowLines()
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
+  /** How many presses reads have answered. */
+  answered = 0
   /** When the last press sent stops being good. */
   private lastExpiresAt = 0
   /** The presses still out whose ends no one will take, so they are not kept. */
   private readonly unread = new Set<string>()
-  /** When each line of opens the look ran with no host to tell leaves its row. */
-  private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
-  /** The last press taken on each row, as `endKey` names it. */
+  /** The last press taken under each `againKeyOf`, as `endKey` names it. */
   private readonly newest = new Map<string, string>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
@@ -124,10 +117,8 @@ export class PressQueue {
     if (!isSame) this.shown = shown
   }
 
-  private setLine(rowId: string, line: RowLine | null): void {
-    const { [rowId]: was, ...others } = this.lines
-    if (line !== null) this.lines = { ...others, [rowId]: line }
-    else if (was !== undefined) this.lines = others
+  get lines(): Readonly<Record<string, RowLine>> {
+    return this.rowLines.all
   }
 
   /**
@@ -184,9 +175,9 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
-    this.newest.set(rowId, endKey(sender, uiPressId))
+    for (const key of [rowId, againKeyOf(press)]) this.newest.set(key, endKey(sender, uiPressId))
     o.onTaken?.()
-    this.setLine(rowId, null)
+    this.rowLines.clear(rowId)
 
     return {
       is: 'sent',
@@ -221,7 +212,7 @@ export class PressQueue {
           : notSentLine(notTakingPressesReason(target.agent))
         const isEnded = this.end(out, line)
         if (isEnded && out.result && firstError(out.result) === null)
-          this.fadesAtOf.set(line, this.io.now() + SETTLED_MS)
+          this.rowLines.fadeAt(line, this.io.now() + SETTLED_MS)
         return
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
@@ -241,29 +232,31 @@ export class PressQueue {
     await this.io.wake(target.terminal, out.pressId)
   }
 
-  /** Names the last press taken on row `rowId`. */
-  newestOn(rowId: string): string | undefined {
-    return this.newest.get(rowId)
+  /** Names the last press taken that was `press` or made it again. */
+  newestLike(press: RowPress | PrPress): string | undefined {
+    return this.newest.get(againKeyOf(press))
   }
 
   /**
-   * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. A press the person made
-   * again leaves the row to the later one.
+   * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. One the person made again
+   * leaves the row to the later one.
    */
-  endUnstarted({ sender, uiPressId, rowId, isTaken, newestBefore }: LatePress): UnstartedEnd {
+  endUnstarted({ sender, uiPressId, press, isTaken, newestBefore }: LatePress): UnstartedEnd {
     const out = this.outOf(sender, uiPressId)
     if (out ? out.isStarted : isTaken) return 'went-out'
-    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestOn(rowId))
+    const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestLike(press))
     const { lines } = this
+    const rowId = pressRowId(press)
     if (out) this.end(out, notSentLine(NEVER_STARTED), isMadeAgain)
     else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain)
-    if (!isMadeAgain) return 'not-sent'
-    this.lines = lines
-    return 'made-again'
+    const line = neverStartedLine(press)
+    if (isMadeAgain) this.rowLines.all = lines
+    else if (line.unsent) this.rowLines.all = { ...lines, [rowId]: besideUnsent(lines[rowId] ?? null, line) }
+    return isMadeAgain ? 'made-again' : 'not-sent'
   }
 
   private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string, isMadeAgain = false): void {
-    this.setLine(rowId, notSentLine(error))
+    this.rowLines.set(rowId, notSentLine(error))
     this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
   }
 
@@ -273,15 +266,18 @@ export class PressQueue {
   }
 
   /**
-   * Ends `out`, which no host applied, with `line` on its row unless a newer press on that row is still out, and gives
-   * whether it ended. A press ends once: one no longer out, as one a read already ended, ends nothing more. A line
-   * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
-   * error of an open that failed, and with none when they all ran.
+   * Ends `out`, which no host applied, with `line` on its row, and gives whether it ended. The row keeps what it shows
+   * while another of its presses is out, unless that one is older and never went out, as when Herdr stopped it. A press
+   * ends once: one no longer out, as one a read already ended, ends nothing more. A line that says the press was not
+   * sent ends it refused. One that says how the look's own opens went ends it with the error of an open that failed,
+   * and with none when they all ran.
    */
   private end(out: Out, line: RowLine, isMadeAgain = false): boolean {
     if (!this.outs.includes(out)) return false
+    const older = new Set(this.outs.slice(0, this.outs.indexOf(out)))
     this.keep(this.outs.filter(o => o !== out))
-    if (!this.outs.some(o => o.rowId === out.rowId)) this.setLine(out.rowId, line)
+    const isRowBusy = this.outs.some(o => o.rowId === out.rowId && (o.isStarted || !older.has(o)))
+    if (!isRowBusy) this.rowLines.set(out.rowId, line)
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
@@ -292,17 +288,12 @@ export class PressQueue {
 
   /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
   fadesAt(): number | null {
-    const times = [...this.fadesAtOf].flatMap(([line, at]) => (Object.values(this.lines).includes(line) ? [at] : []))
-    return times.length ? Math.min(...times) : null
+    return this.rowLines.nextFadeAt()
   }
 
   /** Takes away each line of opens that ran with no host to tell once its time on its row ended. */
   fade(): void {
-    const now = this.io.now()
-    for (const [rowId, line] of Object.entries(this.lines))
-      if ((this.fadesAtOf.get(line) ?? Infinity) <= now) this.setLine(rowId, null)
-    const shown = new Set(Object.values(this.lines))
-    for (const line of this.fadesAtOf.keys()) if (!shown.has(line)) this.fadesAtOf.delete(line)
+    this.rowLines.fade(this.io.now())
   }
 
   /** Whether a read can still end a press. */
@@ -347,7 +338,7 @@ export class PressQueue {
     return error
   }
 
-  /** Keeps no end of the press `uiPressId` of `sender`: drops it if the press ended, and else once it does. */
+  /** Drops how the press `uiPressId` of `sender` ended, now or once it ends. */
   forget(sender: PressSender, uiPressId: number): void {
     const isOut = this.outOf(sender, uiPressId) !== undefined
     if (this.takeEndedFor(sender, uiPressId) === undefined && isOut) this.unread.add(endKey(sender, uiPressId))
@@ -362,7 +353,7 @@ export class PressQueue {
     for (const e of ended) if (!this.unread.delete(endKey(e.sender, e.uiPressId))) this.ended.push(e)
   }
 
-  /** Takes how the press `uiPressId` of `sender` ended, and leaves how every other press did. */
+  /** Takes how the press `uiPressId` of `sender` ended, and leaves the other ends. */
   takeEndedFor(sender: PressSender, uiPressId: number): Ended | undefined {
     const idx = this.ended.findIndex(e => e.sender === sender && e.uiPressId === uiPressId)
     if (idx === -1) return undefined
@@ -409,7 +400,7 @@ export class PressQueue {
       const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
       const remaining = this.outs.filter(o => !checked.has(o) || keptIds.has(o.pressId))
       const remainingRows = new Set(remaining.map(o => o.rowId))
-      for (const out of checked) if (!remainingRows.has(out.rowId)) this.setLine(out.rowId, null)
+      for (const { rowId } of checked) if (!remainingRows.has(rowId)) this.rowLines.set(rowId, null)
       const remainingIds = new Set(remaining.map(o => o.pressId))
       for (const out of remaining) {
         if (out.behind === null || remainingIds.has(out.behind)) continue
@@ -418,8 +409,9 @@ export class PressQueue {
       }
       for (const out of settled.toClaim) this.claimingSince.set(out, this.io.now())
       this.keep(remaining)
-      this.lines = { ...this.lines, ...settled.lines }
+      for (const [rowId, line] of Object.entries(settled.lines)) this.rowLines.set(rowId, line)
       this.pushEnded(settled.ended)
+      this.answered += settled.ended.length
       for (const out of settled.toClaim) {
         try {
           const isClaimed = await this.io.claim(out.path)

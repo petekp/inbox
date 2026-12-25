@@ -253,7 +253,8 @@ async function twoReads() {
   }
   drew(from)
   later(16)
-  return { fetched, drew, to, note: () => fetched.note(panel, to, panel.page.ui, clock) }
+  const noteOf = (read: typeof from) => () => fetched.note(panel, read, panel.page.ui, clock)
+  return { fetched, drew, to, note: noteOf(to), noteKey: noteOf(from) }
 }
 
 test('a file that lands with a move is compared with the last one in calls of its own', async () => {
@@ -321,6 +322,16 @@ test('a page waits a second at most for a comparison, though a new read lands be
   } finally {
     builds.mockRestore()
   }
+})
+
+test('a page waits a second at most from the key that came before the file', async () => {
+  const { fetched, note, noteKey } = await twoReads()
+  noteKey()
+  later(700)
+  note()
+  expect(fetched.preparePart(clock)).toBe(true)
+  later(400)
+  expect(fetched.preparePart(clock)).toBe(false)
 })
 
 const READ_CUTS = ['parsing its file', 'building its view', 'taking the terminal controls out of its view'] as const

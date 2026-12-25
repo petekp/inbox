@@ -1,7 +1,20 @@
+import type { RowPress } from '../../core/domain/presses'
+import type { PrPress } from '../../core/view/pr-press'
 import { START_BY_MS, type PressSender } from './out'
-import type { PressQueue, UnstartedEnd } from './press-queue'
+import type { PressQueue } from './press-queue'
 
-type SentPress = { queue: PressQueue | undefined; sender: PressSender; uiPressId: number; rowId: string }
+/** How a press ended that had `START_BY_MS` to start. The later press of one `made-again` shows its own end. */
+export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
+
+type SentPress = {
+  queue: PressQueue | undefined
+  sender: PressSender
+  uiPressId: number
+  press: RowPress | PrPress
+}
+
+/** A press that may not have started: whether its `send` finished, and what the queue's `newestLike` gave before it. */
+export type LatePress = Omit<SentPress, 'queue'> & { isTaken: boolean; newestBefore: string | undefined }
 
 type Timed<C> = { timer: { after(ms: number, fn: (cx: C) => void): unknown } }
 
@@ -14,14 +27,14 @@ export class PressStart<C> {
   private isTaken = false
   private isEnded = false
 
-  constructor(press: SentPress, cx: Timed<C>, checked: (cx: C, end: UnstartedEnd) => void) {
-    const { queue, sender, uiPressId, rowId } = press
-    const newestBefore = queue?.newestOn(rowId)
+  constructor(sent: SentPress, cx: Timed<C>, checked: (cx: C, end: UnstartedEnd) => void) {
+    const { queue, ...of } = sent
+    const newestBefore = queue?.newestLike(of.press)
     const check = (later: C) => {
       this.isEnded = !this.isTaken
       const { isTaken } = this
       const endHere = isTaken ? 'went-out' : 'not-sent'
-      checked(later, queue ? queue.endUnstarted({ sender, uiPressId, rowId, isTaken, newestBefore }) : endHere)
+      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere)
     }
     try {
       cx.timer.after(START_BY_MS, check)
