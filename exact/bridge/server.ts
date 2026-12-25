@@ -64,6 +64,8 @@ const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
   maxRequestBodySize: VIEW_REQUEST_BYTES + 1024,
+  // In seconds. The session list has taken 17 on a Mac whose cores were all busy.
+  idleTimeout: 120,
   async fetch(request) {
     if (!authorize(request)) return json({ error: 'This device cannot access this Inbox.' }, 403)
     const url = new URL(request.url)
