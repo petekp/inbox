@@ -2531,6 +2531,10 @@ var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null }
 function isShownSince(at, shownSince) {
   return shownSince !== null && at >= shownSince;
 }
+function isTabShownFor({ at, canUndo, delivery }, shownSince, now) {
+  const isCancelLeft = delivery === "held" && canUndo && isUndoLeft(at, now, SETTLED_MS);
+  return isShownSince(at, shownSince) || isCancelLeft && shownSince !== null;
+}
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
   const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
@@ -2550,7 +2554,7 @@ function isSettledInPlace(state, { shownSince, lastTypedMessageAt, listInput, no
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== void 0 && (undoShown ?? []).includes(id);
   const isWaiting = now < dueAt || isUndoShown || isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
-  return isShownSince(state.at, shownSince) && isWaiting;
+  return isTabShownFor(state, shownSince, now) && isWaiting;
 }
 function isUndoLeft(at, now, settleWindowMs) {
   return now - at < settleWindowMs;

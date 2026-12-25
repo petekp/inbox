@@ -4908,6 +4908,10 @@ var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null }
 function isShownSince(at, shownSince) {
   return shownSince !== null && at >= shownSince;
 }
+function isTabShownFor({ at, canUndo, delivery }, shownSince, now) {
+  const isCancelLeft = delivery === "held" && canUndo && isUndoLeft(at, now, SETTLED_MS);
+  return isShownSince(at, shownSince) || isCancelLeft && shownSince !== null;
+}
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
   const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
@@ -4927,7 +4931,7 @@ function isSettledInPlace(state, { shownSince, lastTypedMessageAt, listInput, no
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id);
   const isWaiting = now < dueAt || isUndoShown || isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
-  return isShownSince(state.at, shownSince) && isWaiting;
+  return isTabShownFor(state, shownSince, now) && isWaiting;
 }
 function nextFoldAt(settled, {
   lastTypedMessageAt,
@@ -4945,8 +4949,8 @@ function nextFoldAt(settled, {
   });
   return times.length > 0 ? Math.min(...times) : null;
 }
-function isDrawnInPlace(row, shownSince) {
-  const isLeftBehind = row.state.is === "settled" && !row.state.isStillOpen && !isShownSince(row.state.at, shownSince);
+function isDrawnInPlace({ state }, shownSince, now) {
+  const isLeftBehind = state.is === "settled" && !state.isStillOpen && !isTabShownFor(state, shownSince, now);
   return !isLeftBehind;
 }
 function keptDiscards(discarded, shownSince) {
@@ -13988,7 +13992,8 @@ function settledStates(view) {
 function seenSettled(ui, view, now) {
   if (ui.config.undoClock !== "first-read")
     return {};
-  return Object.fromEntries(settledStates(view).map(({ id }) => [id, ui.undoSeen[id] ?? now]));
+  const firstSeenAt = ({ at }) => isShownSince(at, ui.shownSince) ? now : at;
+  return Object.fromEntries(settledStates(view).map(({ id, state }) => [id, ui.undoSeen[id] ?? firstSeenAt(state)]));
 }
 var nextBoundary = (now, step) => (Math.floor(now / step) + 1) * step;
 function tintWakeAt(ui, view, now) {
@@ -15730,14 +15735,14 @@ function rowEntries(screen, ui, tab, now) {
     title: g.title,
     mark: { text: g.mark.mark, tone: g.mark.tone },
     isRowLed: true,
-    rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, ui.shownSince)),
+    rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, ui.shownSince, now)),
     closed: view.needsYou.closed[g.list].map((d) => closedLineView(d))
   })) : Object.keys(FINDING_GROUPS).map((kind) => ({
     kind,
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone },
     isRowLed: false,
-    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince)),
+    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince, now)),
     closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f))
   }));
   const stops = tab === "needsYou" ? stopEntries(screen, ui) : [];
@@ -15791,7 +15796,7 @@ function prEntries(screen, ui, now) {
     });
   if (prs.order)
     out.push(...orderEntries(screen, prs.order, now));
-  const shown = prs.drawn.filter((d) => isDrawnInPlace(d, ui.shownSince));
+  const shown = prs.drawn.filter((d) => isDrawnInPlace(d, ui.shownSince, now));
   const othersStart = otherPrsStart(shown);
   for (const d of shown) {
     const { pr, state } = d;

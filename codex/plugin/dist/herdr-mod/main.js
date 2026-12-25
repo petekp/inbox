@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T12:17:32.107Z. 881401 characters follow.
+// Built at 2026-12-25T14:00:16.119Z. 881952 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2064,6 +2064,10 @@ var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null }
 function isShownSince(at, shownSince) {
   return shownSince !== null && at >= shownSince;
 }
+function isTabShownFor({ at, canUndo, delivery }, shownSince, now) {
+  const isCancelLeft = delivery === "held" && canUndo && isUndoLeft(at, now, SETTLED_MS);
+  return isShownSince(at, shownSince) || isCancelLeft && shownSince !== null;
+}
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
   const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
@@ -2083,7 +2087,7 @@ function isSettledInPlace(state, { shownSince, lastTypedMessageAt, listInput, no
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id);
   const isWaiting = now < dueAt || isUndoShown || isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
-  return isShownSince(state.at, shownSince) && isWaiting;
+  return isTabShownFor(state, shownSince, now) && isWaiting;
 }
 function nextFoldAt(settled, {
   lastTypedMessageAt,
@@ -2101,8 +2105,8 @@ function nextFoldAt(settled, {
   });
   return times.length > 0 ? Math.min(...times) : null;
 }
-function isDrawnInPlace(row, shownSince) {
-  const isLeftBehind = row.state.is === "settled" && !row.state.isStillOpen && !isShownSince(row.state.at, shownSince);
+function isDrawnInPlace({ state }, shownSince, now) {
+  const isLeftBehind = state.is === "settled" && !state.isStillOpen && !isTabShownFor(state, shownSince, now);
   return !isLeftBehind;
 }
 function keptDiscards(discarded, shownSince) {
@@ -5956,7 +5960,8 @@ function settledStates(view) {
 function seenSettled(ui, view, now) {
   if (ui.config.undoClock !== "first-read")
     return {};
-  return Object.fromEntries(settledStates(view).map(({ id }) => [id, ui.undoSeen[id] ?? now]));
+  const firstSeenAt = ({ at }) => isShownSince(at, ui.shownSince) ? now : at;
+  return Object.fromEntries(settledStates(view).map(({ id, state }) => [id, ui.undoSeen[id] ?? firstSeenAt(state)]));
 }
 var nextBoundary = (now, step) => (Math.floor(now / step) + 1) * step;
 function tintWakeAt(ui, view, now) {
@@ -8662,20 +8667,20 @@ function groupBlocks(g, ui, selected, screen) {
     });
   return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)];
 }
-function groupsOf(view, tab, shownSince, outside) {
+function groupsOf(view, tab, shownSince, outside, now) {
   if (tab === "needsYou")
     return NEEDS_YOU_GROUPS.map((g) => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
-      rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince)),
+      rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince, now)),
       closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, outside))
     }));
   return Object.keys(FINDING_GROUPS).map((kind) => ({
     kind,
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
-    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
+    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince, now)),
     closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f, outside))
   }));
 }
@@ -8684,10 +8689,10 @@ function rowWaits(screen, tab) {
   const { view, shownSince } = screen;
   if (tab === "prs")
     return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed);
-  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed);
+  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen), screen.now), view.collapsed);
 }
 function rowTabBlocks(screen, ui, tab) {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen));
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now);
   const stop = tab === "needsYou" ? stopBlocks(screen.stop, screen.now) : [];
   const drawn = groups.filter((g) => g.rows.length > 0 || g.closed.length > 0).length;
   const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 });
@@ -14470,14 +14475,14 @@ class CutTries {
 // src/view-inputs.ts
 var viewInputsOf = (ui, now) => ({ holds: holdsOf(ui, now), notes: notesOf(ui) });
 var placingTimes = ({ ledger, lastActions }) => [
-  ...ledger.closed.map(closedAt),
-  ...ledger.closedFindings.map(closedAt),
-  ...Object.values(lastActions).map((last) => last.at)
+  ...[...ledger.closed, ...ledger.closedFindings].map((c) => ({ at: closedAt(c), isHeld: false })),
+  ...Object.values(lastActions).map((last) => ({ at: last.at, isHeld: isHeldSend(last) }))
 ];
 function viewInputsKey({ holds, notes }, times) {
   const { shownSince, listInput, ...whole } = holds;
-  const placedSince = shownSince === null ? null : earliestOf(times.filter((at) => at >= shownSince));
-  return JSON.stringify([whole, notes, placedSince, placedSince === null ? null : listInput]);
+  const placedSince = shownSince === null ? null : earliestOf(times.map((t) => t.at).filter((at) => at >= shownSince));
+  const isCancelShown = shownSince !== null && times.some((t) => t.isHeld);
+  return JSON.stringify([whole, notes, isCancelShown, placedSince, placedSince === null ? null : listInput]);
 }
 
 // src/view-cache.ts
