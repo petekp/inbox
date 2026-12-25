@@ -449,6 +449,7 @@ function SettledView({
             ) : null}
           </div>
           <UndoPlace
+            label={state.undoLabel}
             start={start}
             isUndoing={isUndoing(r.id)}
             canUndo={state.canUndo}

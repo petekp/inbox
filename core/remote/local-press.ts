@@ -1,10 +1,13 @@
 import type { ClientId } from '../domain/client-features'
-import { refusal, withRemoteExpiry } from '../domain/preconditions'
+import { withRemoteExpiry } from '../domain/preconditions'
 import type { Precondition } from '../domain/preconditions'
 import type { LocalPressOutcome } from '../domain/session-tree'
 import { startPress } from '../runtime/host-press'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import type { Session } from '../../types'
+import type { PrPress } from '../view/pr-press'
+import type { RowPress } from '../domain/presses'
+import { pressRefusal } from '../view/press-preconditions'
 import { pressDrainer } from './herdr-app'
 import type { ApplyPress, PressFiles, PressFound } from './herdr-app'
 import { isPressFile } from './herdr-press-file'
@@ -27,9 +30,14 @@ export async function isSummaryHere(
   return kept?.client === client && kept.pid === pid
 }
 
-/** How the first of `when` that no longer holds on `s` at `now` ends a press, or null when all hold. */
-function failedCheck(s: Session, when: readonly Precondition[], now: number): LocalPressOutcome | null {
-  const reason = refusal(s, when, now)
+/** How the first of `when` that no longer holds on `s` at `now` ends press `p`, or null when it may run. */
+function failedCheck(
+  s: Session,
+  p: RowPress | PrPress,
+  when: readonly Precondition[],
+  now: number,
+): LocalPressOutcome | null {
+  const reason = pressRefusal(s, p, when, now)
   if (reason === null) return null
   const isExpired = when.some(c => c.kind === 'expires-at' && now >= c.at)
 
@@ -41,6 +49,7 @@ async function ranOutcome<S extends Session>(
   host: PressHost<S>,
   outcome: PressOutcome,
   isApplied: boolean,
+  p: RowPress | PrPress,
   when: readonly Precondition[],
 ): Promise<LocalPressOutcome | null> {
   const at = await host.now()
@@ -49,7 +58,11 @@ async function ranOutcome<S extends Session>(
   if (!outcome.error) return { outcome: 'applied', at }
 
   return (
-    (isApplied ? null : failedCheck(await host.read(), when, at)) ?? { outcome: 'refused', at, reason: outcome.error }
+    (isApplied ? null : failedCheck(await host.read(), p, when, at)) ?? {
+      outcome: 'refused',
+      at,
+      reason: outcome.error,
+    }
   )
 }
 
@@ -85,6 +98,7 @@ export async function startLocalPress<S extends Session>(
   const [s, now] = await Promise.all([host.read(), host.now()])
   const expired = failedCheck(
     s,
+    file.press,
     when.filter(c => c.kind === 'expires-at'),
     now,
   )
@@ -94,7 +108,7 @@ export async function startLocalPress<S extends Session>(
   }
   const problem = remotePressProblem(s, file.press, now, host)
   if (problem) return refuse(problem)
-  const failed = failedCheck(s, when, now)
+  const failed = failedCheck(s, file.press, when, now)
   if (failed) {
     record(file.id, failed)
     return done({ ...refusedOutcome(failed.reason ?? ''), note: 'stale' })
@@ -106,7 +120,7 @@ export async function startLocalPress<S extends Session>(
     return { is: 'waiting', finish: () => started.finish() }
   }
   const outcome = await started.finish()
-  const ran = await ranOutcome(host, outcome, started.effects !== null, when)
+  const ran = await ranOutcome(host, outcome, started.effects !== null, file.press, when)
   if (ran) record(file.id, ran)
 
   return done(outcome)

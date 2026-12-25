@@ -248,7 +248,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   const settledContent = (
     what: string,
-    { label, at, delivery, reply }: SettledState,
+    { label, at, delivery, reply, undoLabel }: SettledState,
     undo: RowPress | PrPress | null,
     mark: ResultMark | null,
     textCells: number,
@@ -274,10 +274,15 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
           `settled-${what}`,
           titleColor ?? pal.muted,
           <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
-            {terminalSettledLabel(settledLabel(label, delivery, reply), textCells, mark !== null, undo !== null)}
+            {terminalSettledLabel(
+              settledLabel(label, delivery, reply),
+              textCells,
+              mark !== null,
+              undo === null ? null : undoLabel,
+            )}
           </Text>,
         )}
-        {undo ? undoButton(undo, at) : null}
+        {undo ? undoButton(undo, undoLabel, at) : null}
       </Box>
     </Box>
   )
@@ -323,7 +328,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       key: `settled-frame-${r.id}`,
       markCells: DESKTOP_MARK_CELLS,
       mark: markGlyph(mark, `settled-${r.id}`, titleColor ?? pal.muted),
-      side: undoPlace(r.id, undo, state.at, state.offersUndo),
+      side: undoPlace(r.id, undo, state),
       padY: space.settledPad,
       isSideCentered: true,
       children: [

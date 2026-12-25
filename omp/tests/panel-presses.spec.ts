@@ -293,11 +293,11 @@ async function afterReply() {
   return { row, screen: await demo.screen() }
 }
 
-test('a reply folds its row to one line with its mark and label, and the selection moves to the next row that waits', async () => {
+test('a reply folds its row to one line with its mark, label and Cancel, and the selection moves to the next row that waits', async () => {
   const { row, screen } = await afterReply()
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
-  expect(lines[at]).toMatch(/❯[├└]─ .*✓ Replied: go with B/)
+  expect(lines[at]).toMatch(/[├└]─ .*[●◉◎] Sending reply: go with B\s+u Cancel/)
   expect(lines[at + 1]).not.toContain('↵')
 
   const read = {
@@ -310,8 +310,8 @@ test('a reply folds its row to one line with its mark and label, and the selecti
   expect(waiting(screen, cursorOf(moved)!).state.is).toBe('open')
 })
 
-test('Enter opens a folded row again, and moving off it folds it', async () => {
-  const { row, screen } = await afterReply()
+test('Enter opens a folded row again, and moving off it folds it', () => {
+  const { row, screen } = handedOffScreen()
   expect(keyed(screen, onRow(row), 'b', NOW).press).toBeUndefined()
   const opened = keys(screen, onRow(row), 'enter')
   expect(text(screen, opened)).toContain('t Reply')

@@ -386,13 +386,14 @@ export type LastAction = {
 }
 
 /**
- * A sent message's way to the agent: held while Undo can still take the press back, so nothing has left yet,
+ * A sent message's way to the agent: held while Cancel can still take the press back, so nothing has left yet,
  * queued after sending, unconfirmed when an identical arrival cannot identify its press, arrived when identified,
- * or failed when it will not enter. `sentAt` is when the host sent a message that waited for Undo; missing, the press
- * sent it, so the press's time is the send's.
+ * or failed when it will not enter. `sentAt` is when the host sent a message that waited for Cancel; missing, the press
+ * sent it, so the press's time is the send's. `previous` is the row's press before this one, which Cancel puts back;
+ * missing when there was none, or when its message had not arrived.
  */
 export type Delivery =
-  | { state: 'held'; message: string; until: number; by: Press | null }
+  | { state: 'held'; message: string; until: number; by: Press | null; previous?: LastAction }
   | { state: 'queued'; message: string; id?: string; sentAt?: number }
   | { state: 'unconfirmed'; message: string; id?: string; sentAt?: number }
   | { state: 'arrived' }
@@ -1065,7 +1066,7 @@ export type UiState = {
   waitingSeen: Partial<Record<Tab, string[]>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
-  restoring: { id: string; at: number; by: InputKind } | null
+  restoring: { id: string; at: number; by: InputKind; reply?: string } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open

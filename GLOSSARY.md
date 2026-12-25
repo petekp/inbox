@@ -89,9 +89,10 @@ reads "Reply not confirmed" with the reply's words. After Discard, it folds at o
 **Settled row**:
 A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
-`SETTLED_MS` after the close, then leaves the list. Where its press allows
-Undo, it offers Undo for that time. It leaves sooner when the person switches tab, closes the inbox, or sends a message they
-typed once its Undo has ended. A message a press sent does not take it off.
+`SETTLED_MS` after the close, then leaves the list. For that time it offers
+Undo where its press allows it, or Cancel where its press sends. It leaves sooner
+when the person switches tab, closes the inbox, or sends a message they typed
+once that button is gone. A message a press sent does not take it off.
 While its message is on its way to the agent it stays, whichever tab shows. It
 stays past that time while a press is under way on a row of its tab. It also waits while the person is
 using the list, until `FOLD_QUIET_MS` after their last press, key, scroll or

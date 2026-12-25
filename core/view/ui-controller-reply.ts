@@ -6,6 +6,7 @@ import { actionId } from '../domain/press-labels'
 import { isPressConfirmed, noteText } from './press-reducer'
 import { drawnPreconditions } from './press-preconditions'
 import type { RowPress } from '../domain/presses'
+import { isHeldHandoff } from './pressed'
 import type { LastAction, SentReply } from '../../types'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
@@ -73,6 +74,29 @@ export function closeField(ui: UiState, view: SessionView, id: string, isDiscard
   return withCommands({ ...ui, typing, drafts, sentReplies, discarded })
 }
 
+/** The words of row `id`'s typed reply while it is held, which its Cancel puts back in the field. */
+function heldReplyOf(view: SessionView, id: string): { reply?: string } {
+  const last = view.lastActions[id]
+
+  return last?.reply !== undefined && isHeldHandoff(last) ? { reply: last.reply } : {}
+}
+
+/**
+ * `ui` once the Undo on row `id` ended. A confirmed one took back the row's sent reply, so its words stay as a draft.
+ * A refused one closes the field it opened at the press, unless the person changed the words since.
+ */
+function undoEnded(ui: UiState, id: string, isConfirmed: boolean, now: number): UiState {
+  const isRestoring = ui.restoring?.id === id
+  if (isConfirmed) {
+    const { [id]: _sent, ...sentReplies } = ui.sentReplies
+    return { ...ui, sentReplies, restoring: ui.restoring && isRestoring ? { ...ui.restoring, at: now } : ui.restoring }
+  }
+  const isSentDraft = ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text
+  const typing = ui.typing === id && isSentDraft ? null : ui.typing
+
+  return { ...ui, typing, restoring: isRestoring ? null : ui.restoring }
+}
+
 const isUndoPress = (p: RowPress | PrPress) => p.action === 'undo' || p.action === 'pr-undo'
 
 /**
@@ -102,7 +126,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
     pressesOut: { ...ui.pressesOut, [pressId]: out },
     errors,
     notes,
-    ...(p.action === 'undo' ? { restoring: { id: rowId, at: now, by } } : {}),
+    ...(p.action === 'undo' ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}),
   }
   if (isReply) {
     const text = p.text.trim()
@@ -210,8 +234,7 @@ export function pressSettled(
     const { [row]: _sent, ...rest } = next.sentReplies
     next = { ...next, sentReplies: isRefused ? rest : { ...rest, [row]: { ...sent, isConfirmed } } }
   }
-  if (out.action === 'undo' && next.restoring?.id === row)
-    next = { ...next, restoring: isConfirmed ? { ...next.restoring, at: now } : null }
+  if (out.action === 'undo') next = undoEnded(next, row, isConfirmed, now)
   const restored = selectRestored(next, view, now)
   next = restored.ui
   if (outcome.isDemoSent)
@@ -271,10 +294,15 @@ export function replyFate(sent: SentReply, last: LastAction | undefined, isOut: 
   return state === 'failed' || state === 'unconfirmed' ? 'keep' : 'release'
 }
 
-/** Deletes each sent reply's draft once the view shows it arrived, unedited, with its field closed. */
+/**
+ * Deletes each sent reply's draft once the view shows it arrived, unedited, with its field closed. A reply whose Cancel
+ * is out keeps its draft, since the view can show the press gone before the Cancel's answer comes.
+ */
 export function releasedDrafts(ui: UiState, view: SessionView): UiState {
   let next = ui
   for (const row of Object.keys(ui.sentReplies)) {
+    const isTakingBack = Object.values(ui.pressesOut).some(o => o.rowId === row && o.action === 'undo')
+    if (isTakingBack || ui.restoring?.id === row) continue
     const fate = sentFate(next, view, row)
     if (fate === 'wait' || (fate === 'release' && next.typing === row)) continue
     const isSentDraft = fate === 'release' && next.drafts[row]?.text.trim() === next.sentReplies[row]?.text

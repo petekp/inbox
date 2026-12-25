@@ -215,7 +215,7 @@ Questions the agent asked you, and tasks only you can do.
 The agent can record a question as it works. After a reply, the inbox also
 looks for unanswered questions. The recommended answer comes first.
 Press an answer and it goes to the agent as your message, a few seconds later,
-so Undo can take back a wrong press. You can also type
+so Cancel can take back a wrong press. You can also type
 your own reply, or press Explain to have the agent say more before you decide.
 
 When a question is a design choice, such as two layouts or two ways to build a

@@ -35,7 +35,7 @@ export function timedChangeAt(lastActions: Record<string, LastAction>, now: numb
   return ends.length > 0 ? Math.min(...ends) : null
 }
 
-/** When a queued message left: the host's send for one held for Undo, else the press that sent it. */
+/** When a queued message left: the host's send for one held for Cancel, else the press that sent it. */
 export function queuedSentAt(last: LastAction): number {
   return last.delivery?.state === 'queued' ? (last.delivery.sentAt ?? last.at) : last.at
 }
@@ -45,7 +45,7 @@ function isQueuedAt(last: LastAction | undefined, now: number): boolean {
 }
 
 /**
- * A send still on its way, or held for Undo before it leaves. For its first QUEUED_AFTER_MS after it was sent, a queued
+ * A send still on its way, or held for Cancel before it leaves. For its first QUEUED_AFTER_MS after it was sent, a queued
  * send reads as sending, so a send that the agent takes at once never reads Queued. None reads as delivered, so none
  * draws a ✓.
  */
@@ -143,9 +143,9 @@ export type Placing = Pick<
 > & { pressOutSince: number | null }
 
 /**
- * Whether a row's message is still on its way to the agent: held for Undo, or sent and not yet taken. Every look and
+ * Whether a row's message is still on its way to the agent: held for Cancel, or sent and not yet taken. Every look and
  * the view read this one test. A held message counts from its press until its host records the send, so the row keeps
- * its place through the moment Undo ends, when a redraw can come before the release. A message that was refused or
+ * its place through the moment Cancel ends, when a redraw can come before the release. A message that was refused or
  * could not be confirmed is not on its way.
  */
 export function isSendOnItsWay(delivery: ClosedDelivery): boolean {

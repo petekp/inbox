@@ -1,6 +1,6 @@
-import { saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
+import { reopenedOnRefusal, saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
-import { reopenOnFailure, reopenRefusedDone, withFailure } from '../../core/view/press-reducer'
+import { reopenRefusedDone, withFailure } from '../../core/view/press-reducer'
 import type { LastAction, Session } from '../../types'
 import type { Holding } from './deliver'
 
@@ -32,7 +32,7 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
   const isUnread =
     s.held.some(h => refused.has(h.deliveryId)) || s.sent.some(x => x.deliveryId !== null && refused.has(x.deliveryId))
   if (!isUnread) return s
-  let { lastActions, ledger } = s
+  let { lastActions, ledger, told } = s
   for (const deliveryId of refused) {
     const sentRows = s.sent.flatMap(x => (x.deliveryId === deliveryId && x.row !== null ? [x.row] : []))
     const pendingRows = Object.keys(lastActions).filter(id => pendingDeliveryId(lastActions[id]) === deliveryId)
@@ -43,7 +43,7 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
       lastActions = withFailure(lastActions, [id], last.at, reason, deliveryId)
       const now = lastActions[id]
       const isRowFailed = now?.delivery?.state === 'failed' && now.delivery.id === deliveryId
-      if (isRowFailed && last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
+      if (isRowFailed) ({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at))
     }
     const woken = ledger.closed.filter(c => c.doneNotification?.id === deliveryId && !rows.includes(c.id))
     lastActions = woken.reduce((actions, c) => {
@@ -57,6 +57,7 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
     ...s,
     lastActions,
     ledger,
+    told,
     sent: s.sent.filter(x => x.deliveryId === null || !refused.has(x.deliveryId)),
     held: s.held.filter(h => !refused.has(h.deliveryId)),
   }

@@ -134,8 +134,8 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
 
 function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
   const id = prCheckId(pr, c)
-  const text = checkRowText(pr, c)
   const plan = checkActions(pr, c, presses, outsideOf(screen))
+  const text = checkRowText(pr, c, plan.actions)
   const feedback = prFeedback(screen, id)
 
   return {
@@ -145,7 +145,7 @@ function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressStat
     mark: markOf(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: feedback ?? (text.fold ? { text: text.fold.note, tone: 'muted', source: null } : null),
+    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,

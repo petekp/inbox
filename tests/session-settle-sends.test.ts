@@ -249,7 +249,7 @@ test('an answer held for Undo whose session cannot be read at its send reads Not
 })
 
 test('a typed reply to a question while its answer is held for Undo sends the answer first, then the reply', async () => {
-  const clock = 1_000_000
+  let clock = 1_000_000
   const sent: string[] = []
   const scripted = fakeHost(async () => null).host
   const host = {
@@ -266,6 +266,8 @@ test('a typed reply to a question while its answer is held for Undo sends the an
   await press(host, { action: 'answer', id, option: 'Redis' }, false, NO_HOLDS)
   expect(sent).toEqual([])
   await press(host, { action: 'type', id, text: 'and keep it warm' }, false, NO_HOLDS)
+  clock += host.settleWindowMs
+  await wakeAfterSettle(host)
 
   expect(sent).toHaveLength(2)
   expect(sent[0]).toContain('Redis')
@@ -273,7 +275,7 @@ test('a typed reply to a question while its answer is held for Undo sends the an
 })
 
 test('a typed question back goes to the agent as a question about the ask, and the question stays open', async () => {
-  const clock = 1_000_000
+  let clock = 1_000_000
   const sent: string[] = []
   const scripted = fakeHost(async () => null).host
   const host = {
@@ -295,11 +297,13 @@ test('a typed question back goes to the agent as a question about the ask, and t
   const taskId = (await host.read()).ledger.items.find(i => i.kind === 'task')?.id ?? ''
   await press(host, { action: 'type', id: taskId, text: 'Where do I sign in?' }, false, NO_HOLDS)
   await press(host, { action: 'type', id: taskId, text: 'Signed in now' }, false, NO_HOLDS)
+  clock += host.settleWindowMs
+  await wakeAfterSettle(host)
 
   expect(sent).toEqual([
     'About this question you asked me:\n"Which cache should the API use?"\nOptions: Redis / In-memory\n\nMy question about it: Why not Redis?',
-    'Re "Which cache should the API use?": Redis?',
     'About this task you left for me:\n"Sign in to staging"\n\nMy question about it: Where do I sign in?',
+    'Re "Which cache should the API use?": Redis?',
     'Re the task you left for me, "Sign in to staging": Signed in now',
   ])
   expect((await host.read()).ledger.items.map(i => i.id)).toEqual([id, taskId])

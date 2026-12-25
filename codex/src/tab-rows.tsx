@@ -221,7 +221,8 @@ function prThreadRow(v: View, pr: PrView, t: PrThread): Row {
 
 function prCheckRow(v: View, pr: PrView, c: PrCheck): Row {
   const id = prCheckId(pr, c)
-  const text = checkRowText(pr, c)
+  const { actions } = checkActions(pr, c, pressesOf(v))
+  const text = checkRowText(pr, c, actions)
   const ran = text.meta
 
   return {
@@ -236,7 +237,7 @@ function prCheckRow(v: View, pr: PrView, c: PrCheck): Row {
     age: c.finishedAt === undefined ? undefined : shortAgo(v.at - c.finishedAt),
     body: () => <div class="muted">{ran}</div>,
     options: [],
-    keys: checkActions(pr, c, pressesOf(v)).actions.map(a => prKey(id, pr, a)),
+    keys: actions.map(a => prKey(id, pr, a)),
     more: [],
     feedback: feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at),
   }

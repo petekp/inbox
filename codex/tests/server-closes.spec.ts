@@ -16,7 +16,8 @@ import { tempDir } from './helpers'
 import { setup } from './server-fixtures'
 
 test('a row the tab holds keeps its closed record through more closes than the ledger keeps, from the agent’s tools and the per-reply update, and its reply still sends', async () => {
-  const { dir, calls, call } = await setup(0)
+  let at = 100
+  const { dir, calls, call } = await setup(0, () => at)
   const others = Array.from({ length: 13 }, (_, n) => `i${n + 2}`)
   await updateState(dir, 's1', s => ({
     ...s,
@@ -49,6 +50,8 @@ test('a row the tab holds keeps its closed record through more closes than the l
     { thread_id: 's1' },
   )
   assert.equal(r.result.structuredContent.note, null)
+  at += SETTLE_WINDOW_MS
+  await call('inbox_view', holds, { thread_id: 's1' })
   assert.deepEqual(
     calls.filter(c => c[1] === 'queue'),
     [['/apps/codex', 'queue', '--thread', 's1', '--message', 'Re "Ship it?": Ship it anyway']],

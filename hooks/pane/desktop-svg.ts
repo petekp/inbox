@@ -8,7 +8,7 @@ import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, DESKTOP_TREE_AT, UNDO_CELLS, UNDO_HEI
  * The app draws an Svg as an image, which runs SMIL animation, so the fill moves
  * without the pane redrawing. An image cannot read the app's theme, so it follows the color scheme instead.
  */
-export function undoSvg(fraction: number, leftMs: number): string {
+export function undoSvg(label: string, fraction: number, leftMs: number): string {
   const width = UNDO_CELLS * DESKTOP_CELL_PT
   const height = UNDO_HEIGHT_PT
   const left = (width * fraction).toFixed(1)
@@ -23,7 +23,7 @@ export function undoSvg(fraction: number, leftMs: number): string {
     `<animate attributeName="width" from="${left}" to="0" dur="${leftMs}ms" fill="freeze"/></rect></g>` +
     `<rect class="edge" x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="5.5"/>` +
     `<text x="${width / 2}" y="${height / 2}" dominant-baseline="central" text-anchor="middle" ` +
-    `font-family="-apple-system, system-ui, sans-serif" font-size="14">↺ Undo</text></svg>`
+    `font-family="-apple-system, system-ui, sans-serif" font-size="14">${label}</text></svg>`
   )
 }
 /**

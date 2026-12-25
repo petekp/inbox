@@ -108,7 +108,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
   await clock.settle()
   expect(w.sent).toHaveLength(sentBefore)
   expect(await pane.find({ key: 'settled-f1' })).toBeDefined()
-  expect(await pane.find({ text: /^Fix$/ })).toBeDefined()
+  expect(await pane.find({ text: /^Sending: Fix$/ })).toBeDefined()
   expect(await pane.find({ key: 'undo-f1' })).toBeDefined()
   expect(await band.find({ text: /Finds 1/ })).toBeUndefined()
   await clock.advance(9000)

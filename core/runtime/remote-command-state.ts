@@ -279,6 +279,19 @@ function unsentMessage(s: Session, delivery: Delivery | undefined): { id: string
 }
 
 /**
+ * `s` with row `id` open again as `reopenOnFailure` says, after the message of its press at `at` was not sent. The agent
+ * takes a row it closed itself as closed, so its next prompt then lists the open rows again.
+ */
+export function reopenedOnRefusal<S extends Pick<Session, 'ledger' | 'told'>>(s: S, id: string, at: number): S {
+  const ledger = reopenOnFailure(s.ledger, id, at)
+  if (ledger === s.ledger) return s
+  const last = s.ledger.closed.findLast(c => c.id === id) ?? s.ledger.closedFindings.findLast(f => f.id === id)
+  const inbox = last?.how === 'claude' ? null : s.told.inbox
+
+  return { ...s, ledger, told: { inbox, closed: s.told.closed.filter(c => c !== id) } }
+}
+
+/**
  * Marks Not sent with `reason` what command `id` left to send for `row`: its held message, its own message that no
  * running send will deliver, and the Done it closed a task with while that Done's message is still due, which opens the
  * task again. Only call it when nothing still
@@ -292,15 +305,15 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
   const unsentDone = s.ledger.closed.filter(c => c.commandId === id && c.item && isDoneNoticeDue(c, s.ledger.turn))
   if (!isRowBlocked && unsentDone.length === 0) return s
   const failed: Delivery = { state: 'failed', reason }
-  const reopened = isRowBlocked && last?.kind === 'mark' ? reopenOnFailure(s.ledger, row, last.at) : s.ledger
-  const ledger = unsent?.id ? reopenRefusedDone(reopened, unsent.id) : reopened
+  const reopened = isRowBlocked && last ? reopenedOnRefusal(s, row, last.at) : s
+  const ledger = unsent?.id ? reopenRefusedDone(reopened.ledger, unsent.id) : reopened.ledger
   const doneActions = unsentDone.map((c): [string, LastAction] => [
     c.id,
     { kind: 'mark', action: 'done', text: 'Done', at: c.at, commandId: id, delivery: failed },
   ])
 
   return {
-    ...s,
+    ...reopened,
     lastActions: {
       ...s.lastActions,
       ...Object.fromEntries(doneActions),

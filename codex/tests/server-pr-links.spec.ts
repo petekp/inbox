@@ -47,6 +47,7 @@ test('dismissing a linked PR unlinks it and settles its block as a dismissed row
     at: 100,
     canUndo: true,
     offersUndo: true,
+    undoLabel: 'Undo',
     closedAs: 'dismissed',
     delivery: null,
   })

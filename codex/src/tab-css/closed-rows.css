@@ -101,7 +101,8 @@
   position: relative;
   isolation: isolate;
   overflow: clip;
-  margin: calc(-1 * var(--unit)) 0 calc(-1 * var(--unit)) var(--item-gap);
+  margin: calc(-1 * (var(--unit) + var(--button-border))) 0 calc(-1 * (var(--unit) + var(--button-border)))
+    var(--item-gap);
   background: color-mix(in oklab, var(--soft) 45%, transparent);
 }
 .key.undo.undoing {

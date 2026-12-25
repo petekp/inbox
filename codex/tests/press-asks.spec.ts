@@ -12,7 +12,7 @@ import type { Item, LocalResult } from '../../types'
 import { notePrompt, viewOf } from '../src/core'
 import { emptyState } from '../src/state'
 import type { SessionState } from '../src/state'
-import { after, pressed, withItems } from './press-fixtures'
+import { after, pressed, released, withItems } from './press-fixtures'
 
 test('an answer names its option by text: it closes the question and holds the answer for the Undo window', () => {
   const r = pressed(withItems(), { action: 'answer', id: 'i1', option: 'Fix add.js' })
@@ -40,14 +40,10 @@ test('a run step hands the task to Codex: it folds until the turn it started is 
   const p: RowPress = { action: 'step', id: 'i2', step: 0, label: 'Run seed script' }
   const r = pressed(withItems(), p)
   assert.ok(!('stale' in r))
-  assert.deepEqual(r.effects, [
-    {
-      kind: 'send',
-      text: 'For "Sign in to npm", run this:\n```\nnpm run seed\n```',
-      by: { id: 'i2', action: 'run' },
-    },
-  ])
-  const s = after(withItems(), p)
+  assert.deepEqual(r.effects, [])
+  const message = 'For "Sign in to npm", run this:\n```\nnpm run seed\n```'
+  assert.deepEqual(r.last?.delivery, { state: 'held', message, until: 1050, by: { id: 'i2', action: 'run' } })
+  const s = released(after(withItems(), p), 'i2')
   const folded = viewOf(s, 60)
   assert.deepEqual(folded.needsYou.tasks[0]?.state, { is: 'handedOff' })
   const [queued] = viewOf(s, 50 + QUEUED_AFTER_MS).needsYou.tasks
@@ -57,15 +53,13 @@ test('a run step hands the task to Codex: it folds until the turn it started is 
   assert.deepEqual(rowResultMark(folded.needsYou.tasks[0]!), { text: '●', isRunning: true })
   assert.equal(folded.needsYou.count, 1)
 
-  const message = r.effects[0]
-  assert.equal(message?.kind, 'send')
   const unconfirmed: SessionState = {
     ...s,
     lastActions: {
       ...s.lastActions,
       i2: {
         ...s.lastActions.i2!,
-        delivery: { state: 'unconfirmed', message: message?.kind === 'send' ? message.text : '' },
+        delivery: { state: 'unconfirmed', message },
       },
     },
   }
@@ -100,10 +94,8 @@ test('a run step on a question sends its command and folds the question, which s
   }
   const run = pressed(s, { action: 'step', id: 'i1', step: 0, label: 'Run tests' })
   assert.ok(!('stale' in run))
-  assert.deepEqual(
-    run.effects.map(e => e.kind),
-    ['send'],
-  )
+  assert.deepEqual(run.effects, [])
+  assert.equal(run.last?.delivery?.state, 'held')
   assert.equal(run.last?.kind, 'handoff')
   assert.deepEqual(
     run.ledger.items.map(i => i.id),
@@ -153,7 +145,7 @@ test('an open or copy on a handed-off task keeps it folded and out of the count,
       items: [{ ...task, helps: [...task.helps, { kind: 'terminal', command: 'npm login', name: null }] }],
     },
   }
-  const handedOff = after(s, { action: 'step', id: 'i2', step: 0, label: 'Run seed script' })
+  const handedOff = released(after(s, { action: 'step', id: 'i2', step: 0, label: 'Run seed script' }), 'i2')
   const copied = after(handedOff, { action: 'step', id: 'i2', step: 1, label: 'Copy npm login' })
   assert.deepEqual({ ...copied.lastActions.i2, result: undefined }, { ...handedOff.lastActions.i2, result: undefined })
   const row = viewOf(copied, 60).needsYou.tasks[0]

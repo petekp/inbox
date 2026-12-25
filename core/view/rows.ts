@@ -51,6 +51,8 @@ export type RowState =
       canUndo: boolean
       /** Whether this kind of close offers Undo while Undo lasts. `canUndo` is whether Undo is on offer now. */
       offersUndo: boolean
+      /** What the button that takes the press back reads: Cancel for a message still held, else Undo. */
+      undoLabel: UndoLabel
       delivery: ClosedDelivery
       /** When the close's message left, once the host has recorded it. It reads Queued `QUEUED_AFTER_MS` after that. */
       sentAt?: number
@@ -60,6 +62,7 @@ export type RowState =
     }
 
 export type SettledState = Extract<RowState, { is: 'settled' }>
+export type UndoLabel = typeof ROW_COPY.undo | typeof ROW_COPY.cancel
 
 /**
  * The state of a row closed at `at`, drawn in place with its outcome. Its close sets whether it offers Undo. An
@@ -81,6 +84,7 @@ export function closedRowState(
     at,
     canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
     offersUndo: isPressedAnswer || offersUndo(closed),
+    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery,
   }
@@ -309,9 +313,10 @@ const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: 
 
 /**
  * A row's result mark: a settled row's, or a handed-off row's, which runs while its message is sending, is the still
- * queued mark while the message waits for the agent, and is ✓ once its press is done. It is blank otherwise, as while the message is unconfirmed, and keeps its place, so the
- * result does not move when its mark arrives. An open row's runs while the agent works on its Talk press, as beside
- * "Explaining…", so a long reply never looks like a stuck press. Null on any other open row.
+ * queued mark while the message waits for the agent, and is ✓ once its press is done. It is blank otherwise, as while
+ * the message is unconfirmed, and keeps its place, so the result does not move when its mark arrives. An open row's
+ * runs while the agent works on its Talk press, as beside "Explaining…", so a long reply never looks like a stuck
+ * press. Null on any other open row.
  */
 export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultMark | null {
   if (row.state.is === 'settled') return settledMark(row.state)
@@ -349,11 +354,16 @@ export function shortAgo(ms: number): string {
   return age === 'just now' ? 'now' : age.replace(/ ago$/, '')
 }
 
-/** A sent message's step on its way to the agent, as its row reads it. `arrived` covers a message with no delivery record. */
+/**
+ * A message's step on its way to the agent, as its row reads it. A held one is sending. `arrived` covers a message with
+ * no delivery record.
+ */
 type SendStep = 'sending' | 'queued' | 'unconfirmed' | 'arrived'
 
 function sendStepOf(delivery: ClosedDelivery): SendStep {
-  return delivery === 'queued' || delivery === 'unconfirmed' ? delivery : delivery === 'sending' ? 'sending' : 'arrived'
+  if (delivery === 'held') return 'sending'
+
+  return delivery === 'queued' || delivery === 'unconfirmed' || delivery === 'sending' ? delivery : 'arrived'
 }
 
 /** A reply's words on one line: its line breaks and runs of spaces become one space. */
@@ -381,6 +391,8 @@ export function deliveryLabel(step: SendStep, label: string, reply?: string): st
     }
   }
   switch (step) {
+    case 'sending':
+      return `Sending: ${label}`
     case 'queued':
       return `Queued: ${label}`
     case 'unconfirmed':
@@ -391,11 +403,11 @@ export function deliveryLabel(step: SendStep, label: string, reply?: string): st
 }
 
 /**
- * A settled row's mark, as `CLOSED_MARKS` gives it: running while what it sent is sending, the still queued mark while
- * the message waits for the agent's turn to end, so a settled row never reads as active, else blank until it arrives.
+ * A settled row's mark, as `CLOSED_MARKS` gives it: running while its label reads "Sending", held or not, the still
+ * queued mark while the message waits for the agent, and blank while its message is unconfirmed.
  */
 export function settledMark({ closedAs, delivery }: Pick<SettledState, 'delivery' | 'closedAs'>): ResultMark {
-  if (delivery === 'sending') return RUNNING_RESULT
+  if (sendStepOf(delivery) === 'sending') return RUNNING_RESULT
   if (delivery === 'queued') return QUEUED_RESULT
   return { text: delivery === null ? CLOSED_MARKS[closedAs] : '', isRunning: false }
 }
