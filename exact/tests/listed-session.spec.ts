@@ -155,8 +155,9 @@ test('the next list shows a session whose file is gone, then the file that came 
   const before = await keptList()
   await rm(file)
   expect(await listed()).toMatchObject({ state: 'unavailable', fresh: false })
-  await publish(JSON.stringify(waiting()))
-  expect(await listed()).toEqual(before)
+  const returned = waiting()
+  await publish(JSON.stringify({ ...returned, session: { ...returned.session, stop } }))
+  expect(await listed()).toMatchObject({ state: 'active', asks: before.asks + 1 })
 }, 15000)
 
 test('an unchanged session is worked out once, until the list no longer names it', async () => {
