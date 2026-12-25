@@ -15,7 +15,7 @@ type ReadInbox = Extract<ReadSession, { is: 'read' }>
  * With `NO_HOLDS` a settled row or PR is left out as soon as it settles, and the rest are counted by their presses' turns
  * and outcomes and by what the PRs last read as, never by how long ago that was.
  */
-export type ListedSession = {
+type ListedSession = {
   envelope: Pick<ReadInbox['envelope'], 'sessionId' | 'terminal' | 'host' | 'agent' | 'remoteProtocol'>
   projectFolder: string | null
   isTurnRunning: boolean
