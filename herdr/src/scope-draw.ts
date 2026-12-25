@@ -49,8 +49,10 @@ export type RowsDraw = ScopedDrawResult & {
   read: { inputs: RowInputs; kept: Pick<RowInputs, 'shownOrder' | 'isOpening'>; clock: RowClock } | null
 }
 
+/** Whether rows built from `inputs` are those of `now`. Rows sorted afresh are the same when sorted afresh again. */
 const isBuiltFrom = ({ inputs, kept }: NonNullable<RowsDraw['read']>, now: RowInputs): boolean =>
-  ROW_INPUTS.isSame(inputs, now) || ROW_INPUTS.isSame({ ...inputs, ...kept }, now)
+  ROW_INPUTS.isSame(inputs, now) ||
+  ROW_INPUTS.isSame({ ...inputs, ...kept, isOpening: inputs.isOpening && now.isOpening }, now)
 
 /** The rows for `inputs` at `now`: those last worked out while all they were built from reads the same. */
 export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): RowsDraw {

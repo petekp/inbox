@@ -153,7 +153,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
-  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now, isShort) : null
+  const scoped = shownList
+    ? shownList.list.draw(pages.sessions, shownList.scope, now, isShort, sight.isSortedAfresh)
+    : null
   yield
   const scopedView = scoped?.view ?? null
   const rows = scoped?.drawn ?? null
@@ -387,6 +389,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {
+    host.sight.acted()
     if (list) return list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)

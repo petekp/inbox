@@ -397,8 +397,8 @@ export class ScopedList {
     }
   }
 
-  /** What the rows of `scope` are built from now. */
-  inputsFor(sessions: Sessions, scope: Scope): RowInputs {
+  /** What the rows of `scope` are built from now. An open reply keeps the order, whatever `isSortedAfresh` says. */
+  inputsFor(sessions: Sessions, scope: Scope, isSortedAfresh = false): RowInputs {
     const { provider } = this.host
     const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
     const entries = new Map<SessionKey, RowSession>()
@@ -406,7 +406,7 @@ export class ScopedList {
       const entry = provider.entryOf(sessionKey)
       if (entry) entries.set(sessionKey, entry)
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder, isOpening } = this
+    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
     return {
       scope,
@@ -419,7 +419,7 @@ export class ScopedList {
       collapsedRows,
       expandedFolds,
       shownOrder,
-      isOpening,
+      isOpening: this.isOpening || (isSortedAfresh && typing === null),
       pressErrors,
       localResults,
       drafts,
@@ -429,12 +429,12 @@ export class ScopedList {
   }
 
   /**
-   * Works out the list's rows, with `isAfterCut` from the sessions the last try had. Presses act on them once `drew` says
-   * they are in place.
+   * Works out the list's rows, with `isAfterCut` from the sessions the last try had, and with `isSortedAfresh` in the
+   * order they have as the person comes to the list. Presses act on them once `drew` says they are in place.
    */
-  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean): RowsDraw {
+  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean, isSortedAfresh = false): RowsDraw {
     this.dropStrayDrafts()
-    const inputs = this.inputsFor(sessions, scope)
+    const inputs = this.inputsFor(sessions, scope, isSortedAfresh)
     const last = this.lastRows?.read?.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
