@@ -52,6 +52,13 @@ async function setupCancelWorld() {
       }
     ).structuredContent
 
+  const stopped: string[] = []
+  const stop = async (id: string, atMs: number) => {
+    stopped.push(stopLine(id, atMs))
+    await mkdir(dirname(appLogPath(s.dir)), { recursive: true })
+    await writeFile(appLogPath(s.dir), `${stopped.join('\n')}\n`)
+  }
+
   await fire({ hookEventName: 'SessionStart' })
   await writeSteps(
     [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' }],
@@ -69,7 +76,7 @@ async function setupCancelWorld() {
     { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
   )
   const qid = (await poll()).needsYou.questions[0]?.id ?? ''
-  return { s, writeSteps, fire, poll, qid, updates }
+  return { s, deps, writeSteps, fire, poll, stop, qid, updates }
 }
 
 const REQUEST = { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' }
@@ -90,14 +97,8 @@ for (const [when, steps] of [
   ['while a command runs', [REQUEST, RUNNING_COMMAND]],
 ] as const)
   test(`a turn stopped ${when} ends once the app's log has named its stop for 5 s, and an answer then goes out once`, async () => {
-    const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+    const { s, writeSteps, fire, poll, stop, qid } = await setupCancelWorld()
     const isRunning = async () => (await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning
-    const stopped: string[] = []
-    const stop = async (id: string) => {
-      stopped.push(stopLine(id, s.clock()))
-      await mkdir(dirname(appLogPath(s.dir)), { recursive: true })
-      await writeFile(appLogPath(s.dir), `${stopped.join('\n')}\n`)
-    }
     await writeSteps([...steps], s.clock())
     await s.tool(
       'inbox_press',
@@ -106,12 +107,12 @@ for (const [when, steps] of [
     )
 
     s.advance(8_000)
-    await stop(CONV_B)
+    await stop(CONV_B, s.clock())
     s.advance(6_000)
     expect((await poll()).pendingMessages).toEqual([])
     expect(await isRunning()).toBe(true)
 
-    await stop(CONV_A)
+    await stop(CONV_A, s.clock())
     s.advance(3_000)
     expect((await poll()).pendingMessages).toEqual([])
     expect(await isRunning()).toBe(true)
@@ -126,6 +127,21 @@ for (const [when, steps] of [
     expect(await isRunning()).toBe(true)
     await s.server.end()
   })
+
+test('a turn stopped while its first hook still runs ends too', async () => {
+  const { s, deps, fire, poll, stop } = await setupCancelWorld()
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+  s.advance(10_000)
+  deps.processStartedAt = s.clock() - 300
+  await stop(CONV_A, s.clock() - 150)
+  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3, lastUserInput: 'wait, no' })
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  s.advance(6_000)
+  await poll()
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+  await s.server.end()
+})
 
 test('a cancelled /inbox leaves nothing behind, and a request cancelled before it stays out of the next prompt', async () => {
   const { s, fire } = await setupCancelWorld()

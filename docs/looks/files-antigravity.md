@@ -19,6 +19,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/fork.ts` | Antigravity host. Finds the session a forked conversation came from, `appForkParent` by the copied transcript and `cliForkParent` by agy's log. `withParent` takes that session's ledger. |
 | `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, whether agy started the turn itself, tool and dialog activity, and the conversation the catch-up reads. |
 | `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
+| `antigravity/src/file-tail.ts` | Antigravity host. `readTail`: the end of a file, at most a given size, and whether it was cut. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |
 | `antigravity/src/unread.ts` | Antigravity host. `refusedUnread` refuses messages agy will not read, as a refused send does. |
 | `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close`, `order_prs` and `open_inbox`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
@@ -36,6 +37,8 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/run-node.sh` | Antigravity host. `run-node.sh`, which runs each hook and the MCP server with the Node in `dist/node-path`. It checks that Node's version again once the file at that path changed. When a Node version manager removed that Node, or it is older than 22, it takes the real path of a Node 22 or later on PATH and saves it there. Otherwise it says why on stderr and in `herdr.log`, and a hook prints `{}`. |
 | `antigravity/src/desktop-delivery.ts` | Antigravity desktop host. `desktopDelivery`: per-conversation FIFO queue holding outbound press messages during running turns and dispatching them via `pendingMessages` for iframe `ui/message` delivery. |
 | `antigravity/src/desktop-host.ts` | Antigravity desktop host. `createDesktopHandlers`: serves `inbox_view`, `inbox_press`, `inbox_delivery` and demo requests without deadlocking send presses. |
+| `antigravity/src/desktop-turn.ts` | Antigravity desktop host. `endUnreportedTurn`: ends a turn whose `Stop` hook never comes, from an earlier process, a stop in the app's log or the transcript's last step. |
+| `antigravity/src/app-log.ts` | Antigravity desktop host. `lastStopAt`: when the person last stopped a turn of a conversation, from the app's log. |
 | `antigravity/src/desktop-view.ts` | Antigravity desktop host. Builds `McpTabView` from `AgyState`, blank new-chat views, and per-conversation demo sessions. |
 | `antigravity/src/server-tools.ts` | Antigravity host. `HERDR_TOOLS`, `DESKTOP_TOOLS` (with `aux_pane` entrypoint and `hideFloatingComposer: true`), and `agentSessionOf` / `paneSessionOf` for `_meta` routing. |
 | `antigravity/src/tab-page.ts` | Antigravity desktop host. `TAB_HTML`: placeholder replaced at build time by `antigravity/build.mjs` with the bundled MCP App tab HTML. |

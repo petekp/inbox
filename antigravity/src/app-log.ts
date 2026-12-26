@@ -2,7 +2,7 @@ import { join } from 'node:path'
 
 import { readTail } from './file-tail'
 
-const LOG_TAIL_BYTES = 256 * 1024
+const LOG_TAIL_BYTES = 4 * 1024 * 1024
 const DAY_MS = 24 * 60 * 60_000
 const STOP_LINE = /\b[IWEF](\d{2})(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})\d*\s.*\] Cancel requested for cascade (\S+)/
 
