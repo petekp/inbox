@@ -1,7 +1,8 @@
 import { PR_READ_FIRST_LABELS, readFirstEffect } from '../view/pr-press'
-import type { PrReadFirstPress, PrStaleReadPress } from '../view/pr-press'
+import type { PrPress, PrReadFirstPress, PrStaleReadPress } from '../view/pr-press'
+import type { RowPress } from '../domain/presses'
 import { partsText } from '../view/feedback'
-import { finishedResult, withResult } from './press-effects'
+import { finishedResult, isRunByLook, NOT_RUN_BY_LOOK, withResult } from './press-effects'
 import { localLast, pendingResult } from '../view/pressed'
 import { pressOn, withHolds } from './session-presses'
 import type { Holds } from '../view/timing'
@@ -24,6 +25,18 @@ type PrCheckHost<S extends Session> = Pick<
   SessionHost<S>,
   'now' | 'update' | 'refreshPrs' | 'settleWindowMs' | 'supportsResume' | 'comparePage' | 'compareInBackground'
 >
+
+/** Why press `p`, which its look says it ran, must not run on the saved session, or null when it may. */
+export async function ranByLookRefusal<S extends Session>(
+  host: Pick<SessionHost<S>, 'now' | 'read'> & PrCheckHost<S>,
+  p: RowPress | PrPress,
+  holds: Holds,
+): Promise<string | null> {
+  const s = withHolds(await host.read(), holds)
+  const planned = pressOn(s, p, await host.now(), { settleWindowMs: host.settleWindowMs, holds }, host)
+
+  return 'stale' in planned || isRunByLook(planned, s) ? null : NOT_RUN_BY_LOOK
+}
 
 /**
  * Reads the PR from GitHub before a read-first press applies, while the row reads "Refreshing PR #12…". `stale` when the saved

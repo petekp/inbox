@@ -22,7 +22,7 @@ import { agySessions } from './server-host'
 import type { AgySessions, HostDeps } from './server-host'
 import { followTerminal } from './server-terminal'
 import type { EventStream } from './server-terminal'
-import { agentSessionOf, conversationOf, HERDR_TOOLS, paneSessionOf } from './server-tools'
+import { agentSessionOf, conversationOf, HERDR_TOOLS, isModelMeta, paneSessionOf } from './server-tools'
 import { sidePane } from './side-pane'
 import { callDesktopTool } from './desktop-host'
 import { applyTurnEvent, withClock, withTerminalStatus } from './session'
@@ -309,7 +309,7 @@ export function makeServer(given: ServerDeps): Server {
   async function callTool(r: Running, name: string, args: Record<string, unknown>, params: unknown) {
     if (r.mode === 'desktop') {
       if (name === OPEN_TOOL) return openPane(params)
-      if (name === 'inbox_view') pane.shown(paneSessionOf(params) ?? '')
+      if (name === 'inbox_view' && !isModelMeta(params)) pane.shown(paneSessionOf(params) ?? '')
       const reply = await callDesktopTool(name, args, params, {
         currentPage,
         prepare: id => prepare(r, id),

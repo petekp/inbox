@@ -167,6 +167,29 @@ test('a press that sends the agent a message is refused when its file says it al
   }
 })
 
+test('a press that its file says already ran neither takes back a held message nor sends it early', async () => {
+  const presses = (id: string): RowPress[] => [
+    { action: 'undo', id },
+    { action: 'type', id, text: 'Use Redis' },
+    { action: 'explain', id },
+  ]
+  for (const index of presses('').keys()) {
+    const { host, delivered, id, version } = await askedHost()
+    const held: Case = { press: { action: 'type', id, text: 'Use Postgres' }, when: [version] }
+    await startHerdrFile(host, fileOf(held, await host.now()), 's1')
+    const before = await host.read()
+    const press = presses(id)[index]
+    if (!press) throw new Error('no press')
+    const claimed: Case = { press, when: [version], result: { error: null } }
+    await startHerdrFile(host, { ...fileOf(claimed, await host.now()), id: 'p2' }, 's1')
+    const after = await host.read()
+
+    expect(before.lastActions[id]?.delivery?.state).toBe('held')
+    expect([press.action, after.lastHerdrPress?.outcome, delivered]).toEqual([press.action, 'refused', []])
+    expect([after.ledger, after.lastActions]).toEqual([before.ledger, before.lastActions])
+  }
+})
+
 test('a merge whose PR could not be read is refused in both press folders, and says that nothing was sent', async () => {
   const { host, delivered } = await askedHost()
   const unread = { ...host, refreshPrs: async () => undefined }

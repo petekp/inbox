@@ -39,7 +39,7 @@ import { lateCancel, pressRefusal } from '../view/press-preconditions'
 import type { RowNote, Session } from '../../types'
 import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
-import { checkPrFirst, withoutCheck } from './host-press-checks'
+import { checkPrFirst, ranByLookRefusal, withoutCheck } from './host-press-checks'
 
 /**
  * Runs what waited for the settle window to pass: the messages held for Cancel, then the Done message.
@@ -143,6 +143,8 @@ export async function startPress<S extends Session>(
 ): Promise<StartedPress> {
   const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now())
   if (early) return refusedPress(early)
+  const notRunByLook = isStale || !ran ? null : await ranByLookRefusal(host, p, holds)
+  if (notRunByLook) return refusedPress(notRunByLook)
   const rowId = pressRowId(p)
   const rowLast = (await host.read()).lastActions[rowId]
   const isSecondPressOnHeld = !isPrPress(p) && p.action !== 'undo' && (isHeldSend(rowLast) || isReleasing(rowLast))

@@ -37,12 +37,20 @@ export const NOT_RUN_BY_LOOK =
 
 /**
  * Whether a look could have run all that a press on `s` did: it only opens and copies, or it did nothing, as a repeat
- * of a press still out.
+ * of a press still out. A press that holds a message for Cancel, or takes one back, did more.
  */
-export const isRunByLook = (pressed: Pick<Pressed, 'effects' | 'ledger' | 'lasts'>, s: { ledger: Ledger }): boolean =>
-  pressed.effects.length > 0
-    ? pressed.effects.every(e => e.kind === 'open' || e.kind === 'copy')
-    : pressed.ledger === s.ledger && Object.keys(pressed.lasts).length === 0
+export function isRunByLook(
+  { effects, ledger, lasts, drop }: Pressed,
+  s: { ledger: Ledger; lastActions: Record<string, LastAction> },
+): boolean {
+  const holdsMessage = Object.entries(lasts).some(
+    ([id, last]) => isHeldSend(last) && last.delivery !== s.lastActions[id]?.delivery,
+  )
+  if (holdsMessage) return false
+  if (effects.length > 0) return effects.every(e => e.kind === 'open' || e.kind === 'copy')
+
+  return ledger === s.ledger && Object.keys(lasts).length === 0 && drop.length === 0
+}
 
 /** `lasts` with the row's pending result naming `ran`, the opens and copies a look ran for the press, when it names any. */
 export function withRan(

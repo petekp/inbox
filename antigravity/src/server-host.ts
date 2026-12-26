@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 
 import { delegatesSettled } from '../../core/domain/children'
 import { ghFinder, ghIn } from '../../core/domain/gh'
@@ -297,7 +298,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    * session is heard too, and writes nothing.
    */
   const heard = coalesced(async id => {
-    const isDeleted = (await files.stat(statePath(dir, id))) === null
+    const isDeleted = (await stat(statePath(dir, id)).catch(() => null)) === null
     if (isDeleted) return
     const s = await agyStore.readState(dir, id)
     if (isDesktop) {
