@@ -1,14 +1,17 @@
 // Bundles the agy host's four programs, with the shared modules they import, into plugin/dist:
 // hook.mjs (every hook but the permission hook), approve.mjs (the permission hook), server.mjs (the MCP server) and
 // update.mjs (the inbox model's calls), and install.mjs, which copies them into an agy home. run-node.sh starts each
-// program agy runs with a Node of NODE_MAJOR or later.
+// program agy runs with a Node of NODE_MAJOR or later. plugin/dist is committed, since an install runs no build.
 //
-//   node build.mjs
+//   node build.mjs          writes plugin/dist, and removes a file there that the build no longer makes
+//   node build.mjs --check  exits 1 when plugin/dist does not match the sources
 //   node plugin/dist/install.mjs --home <agy home>
+//
+// The build copies the Herdr mod from herdr/mods/inbox, so build herdr/ first after a change to it.
 
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import * as esbuild from 'esbuild'
@@ -17,6 +20,8 @@ import { buildMcpTab } from '../scripts/build-mcp-tab.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = dirname(here)
+const dist = join(here, 'plugin', 'dist')
+const isCheck = process.argv[2] === '--check'
 const { version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'))
 /** The oldest Node.js release the programs run on. */
 const NODE_MAJOR = 22
@@ -75,7 +80,7 @@ const tabHtml = await buildMcpTab({
   isDemoRecording,
 })
 
-await esbuild.build({
+const programs = await esbuild.build({
   absWorkingDir: here,
   // The root tsconfig extends a file Claude Code writes, which a fresh clone lacks.
   tsconfig: 'tsconfig.json',
@@ -100,20 +105,56 @@ await esbuild.build({
   ],
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
   logLevel: 'warning',
+  write: false,
 })
-copyFileSync(join(here, '..', 'hooks', 'compare-page.html'), join(here, 'plugin', 'dist', 'compare-page.html'))
+
+/** The path under `folder` of each file in it. */
+const filesIn = folder =>
+  existsSync(folder)
+    ? readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter(entry => entry.isFile())
+        .map(entry => relative(folder, join(entry.parentPath, entry.name)))
+    : []
+
+/** Each built file's bytes, by its path under plugin/dist. */
+const built = new Map(programs.outputFiles.map(file => [relative(dist, file.path), Buffer.from(file.contents)]))
+const addFolder = (folder, name) => {
+  for (const file of filesIn(folder)) built.set(join(name, file), readFileSync(join(folder, file)))
+}
+built.set('compare-page.html', readFileSync(join(root, 'hooks', 'compare-page.html')))
 const runNode = readFileSync(join(here, 'src', 'run-node.sh'), 'utf8').replaceAll('@NODE_MAJOR@', String(NODE_MAJOR))
-writeFileSync(join(here, 'plugin', 'dist', 'run-node.sh'), runNode)
+built.set('run-node.sh', Buffer.from(runNode))
 // install.mjs installs the Herdr mod from this copy, since agy shows the inbox only in it. It also copies it into the
 // plugin, where the server keeps the mod current from it, as the other hosts do from theirs.
-cpSync(join(here, '..', 'herdr', 'mods', 'inbox'), join(here, 'plugin', 'dist', 'herdr-mod'), { recursive: true })
+// It names the files, since the Herdr app writes its own type files beside the mod.
+for (const file of ['main.js', 'mod.json'])
+  built.set(join('herdr-mod', file), readFileSync(join(root, 'herdr', 'mods', 'inbox', file)))
 // install.mjs copies the skills to the plugin's root, where agy's `/` menu lists each as `/inbox:<skill>`.
-cpSync(join(here, 'skills'), join(here, 'plugin', 'dist', 'skills'), { recursive: true })
+addFolder(join(here, 'skills'), 'skills')
 // install.mjs copies assets/logo.svg to the plugin's root for plugin.json's "logo" field.
-cpSync(join(here, 'assets'), join(here, 'plugin', 'dist', 'assets'), { recursive: true })
-// A checkout that follows next holds .next-build in its root; the build carries it, and install.mjs copies it.
-const checkoutMark = join(here, '..', '.next-build')
-const builtMark = join(here, 'plugin', '.next-build')
-if (existsSync(checkoutMark)) copyFileSync(checkoutMark, builtMark)
-else rmSync(builtMark, { force: true })
-console.log(`Built antigravity/plugin/dist for inbox ${version}.`)
+addFolder(join(here, 'assets'), 'assets')
+
+const removed = filesIn(dist).filter(name => !built.has(name))
+if (isCheck) {
+  const isStale = ([name, bytes]) => !existsSync(join(dist, name)) || !readFileSync(join(dist, name)).equals(bytes)
+  const stale = [...[...built].filter(isStale).map(([name]) => name), ...removed]
+  if (stale.length > 0) {
+    console.error(
+      `Out of date in antigravity/plugin/dist: ${stale.join(', ')}. Run: npm --prefix antigravity run build`,
+    )
+    process.exit(1)
+  }
+} else {
+  for (const name of removed) rmSync(join(dist, name))
+  for (const [name, bytes] of built) {
+    mkdirSync(dirname(join(dist, name)), { recursive: true })
+    writeFileSync(join(dist, name), bytes)
+  }
+  // A checkout that follows next holds .next-build in its root, which Git ignores. The build carries it, and
+  // install.mjs copies it.
+  const checkoutMark = join(root, '.next-build')
+  const builtMark = join(here, 'plugin', '.next-build')
+  if (existsSync(checkoutMark)) copyFileSync(checkoutMark, builtMark)
+  else rmSync(builtMark, { force: true })
+  console.log(`Built antigravity/plugin/dist for inbox ${version}.`)
+}

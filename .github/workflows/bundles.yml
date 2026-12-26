@@ -50,6 +50,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: install tools
         run: |
+          npm ci --ignore-scripts --no-audit --no-fund
           npm --prefix codex ci --ignore-scripts --no-audit --no-fund
           bun install --cwd omp --frozen-lockfile --ignore-scripts
           bun install --cwd herdr --frozen-lockfile --ignore-scripts

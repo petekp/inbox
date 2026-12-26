@@ -173,10 +173,16 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-herdr-${{ hashFiles('herdr/bun.lock') }}
+      # The Antigravity plugin's build takes esbuild and Preact from the root package.json.
       - name: install tools
-        run: bun install --cwd herdr --frozen-lockfile --ignore-scripts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          bun install --cwd herdr --frozen-lockfile --ignore-scripts
       - name: herdr mod
         run: npm --prefix herdr run --silent "$BUNDLE_SCRIPT"
+      # It holds a copy of the Herdr mod, so it runs after that build.
+      - name: antigravity plugin
+        run: npm --prefix antigravity run --silent "$BUNDLE_SCRIPT"
       - name: herdr tests
         run: bun test --cwd herdr tests
 
