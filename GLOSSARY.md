@@ -97,13 +97,10 @@ While its message is on its way to the agent it stays, whichever tab shows. It
 stays past that time while a press is under way on a row of its tab. It waits while the person uses
 the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
 pointer move. An unconfirmed message does not hold it. When its message is
-refused, the row opens again and says why. Its title and mark take a tint that shows how it closed, from
-the press on. The tint is in the done tone once the row was handled (answered,
-done, or closed by the agent), at every step of its message's way. There is
-none once the row was dismissed or lapsed (`closedTitleTone`). It holds then fades back to the title's own
-color on the clock of a new row's tint, from when a look first draws the row
-closed (`closedTitleClock`). After that its muted mark and label carry the state. A
-settled PR takes no tint.
+refused, the row opens again and says why. Its title keeps the color it had while
+open, and its result stays muted. Its ✓ takes the done tone once the row was
+handled (`closedMarkTone`), then fades to muted on the clock of a new row's tint,
+from when a look first draws the row closed (`closedMarkClock`).
 
 **Mark**:
 The glyph before a row that says where its work stands or what kind it is, such
