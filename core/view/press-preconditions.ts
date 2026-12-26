@@ -1,5 +1,5 @@
 import type { PrView, Session } from '../../types'
-import { refusal, rowVersion, type Precondition } from '../domain/preconditions'
+import { refusal, rowVersions, type Precondition } from '../domain/preconditions'
 import type { RowPress } from '../domain/presses'
 import { isPrPress, type PrPress } from './pr-press'
 import { isHeldSend } from './pressed'
@@ -9,12 +9,12 @@ export type DrawnVersions = { rows: Record<string, string>; prHeads: Record<stri
 
 /** The versions of rows `rowIds` in session `s`, and the head commits of `prs` that have one. */
 export function drawnVersions(
-  s: Parameters<typeof rowVersion>[0],
+  s: Parameters<typeof rowVersions>[0],
   rowIds: readonly string[],
   prs: readonly PrView[],
 ): DrawnVersions {
   return {
-    rows: Object.fromEntries(rowIds.map(id => [id, rowVersion(s, id)])),
+    rows: rowVersions(s, rowIds),
     prHeads: Object.fromEntries(prs.flatMap(pr => (pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]]))),
   }
 }
