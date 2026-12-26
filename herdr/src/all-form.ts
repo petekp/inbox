@@ -5,7 +5,7 @@ import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { ScopedStatusNode } from '../../core/view/scoped-view'
 
 /** What All draws above its PRs, Finds and Quiet. */
-export type AllForm = {
+type AllForm = {
   /** What the cursor stops on, in the order drawn. */
   stopIds: string[]
   /** The row that opens before the person moves the cursor. */
