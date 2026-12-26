@@ -6526,9 +6526,8 @@ function rowResultMark(row) {
   return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : "", isRunning: false };
 }
 function openMark(row) {
-  if (row.type === "finding")
-    return null;
-  const m = row.type === "task" ? TASK_MARK : row.type === "dialog" ? WAITS_ON_YOU_MARK : QUESTION_MARK;
+  const waitsMark = row.type === "task" ? TASK_MARK : row.type === "dialog" ? WAITS_ON_YOU_MARK : QUESTION_MARK;
+  const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark;
   return { text: m.mark, isRunning: false, tone: m.tone };
 }
 function allRows(v) {
@@ -14853,10 +14852,10 @@ function lineOfRow(row, isAllShown) {
   const f = row.feedback;
   const state = row.state;
   const undo = row.actions.find((a) => a.press.action === "undo");
-  const waitsMark = state.is === "open" ? openMark(row) : null;
+  const icon = state.is === "open" ? openMark(row) : null;
   return {
     ...blankLine(row.id),
-    lead: row.type === "finding" ? null : { text: waitsMark?.text ?? "", tone: waitsMark?.tone ?? null },
+    lead: { text: icon?.text ?? "", tone: icon?.tone ?? null },
     mark: rowResultMark(row),
     title: rowTitle(row, AGENT),
     isDim: state.is === "settled",
@@ -14886,7 +14885,7 @@ function groupEntries(g, { optionsShown }) {
   const out = [{ kind: "heading", text: g.title, count: waitingCount(g.rows) }];
   out.push(...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) }))));
   if (g.rows.length === 0)
-    out.push({ kind: "note", text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) });
+    out.push({ kind: "note", text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + LEAD_CELLS });
   return out;
 }
 function pressFeedback(screen, id, now, isMarkDone = false) {
@@ -15599,11 +15598,9 @@ function rowEntries(screen, ui, tab, now) {
   const { view } = screen;
   const groups = tab === "needsYou" ? NEEDS_YOU_GROUPS.map((g) => ({
     title: g.title,
-    isRowLed: true,
     rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, ui.shownSince))
   })) : Object.keys(FINDING_GROUPS).map((kind) => ({
     title: FINDING_GROUPS[kind].title,
-    isRowLed: false,
     rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince))
   }));
   const stops = tab === "needsYou" ? stopEntries(screen, ui) : [];
