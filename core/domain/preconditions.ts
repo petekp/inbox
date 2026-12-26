@@ -112,12 +112,17 @@ function fieldsOf(s: RowSource, id: string, rows?: ReturnType<typeof indexedRows
 
 const versionOf = (fields: unknown[]) => hash(canonical(fields))
 
+export function rowFieldReader(s: RowSource, ids: ReadonlySet<string>) {
+  const ordinary = ids.size - Number(ids.has('session')) - Number(ids.has('goal'))
+  const rows = ordinary > 1 ? indexedRows(s.ledger) : undefined
+  return (id: string) => fieldsOf(s, id, rows)
+}
+
 /** The versions of every row in one draw, using the same first open and last closed records as a single press. */
 export function rowVersions(s: RowSource, ids: readonly string[]): Record<string, string> {
   const unique = new Set(ids)
-  const ordinary = unique.size - Number(unique.has('session')) - Number(unique.has('goal'))
-  const rows = ordinary > 1 ? indexedRows(s.ledger) : undefined
-  return Object.fromEntries(Array.from(unique, id => [id, versionOf(fieldsOf(s, id, rows))]))
+  const read = rowFieldReader(s, unique)
+  return Object.fromEntries(Array.from(unique, id => [id, versionOf(read(id))]))
 }
 
 /** A short hash of row `id`'s `rowFields`, which a look's press carries. */

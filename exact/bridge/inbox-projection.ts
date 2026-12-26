@@ -5,7 +5,7 @@ import { collapseProjection } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { projectPrs } from './pr-view'
 import { tabBadge } from '../../core/view/tabs'
-import { remoteRowDigest } from '../../core/remote/remote-commands'
+import { remoteRowDigest, remoteRowDigests } from '../../core/remote/remote-commands'
 import { emptyTab } from '../../core/view/empty-tab'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
 import type { OtherMachine } from '../../core/domain/other-machine'
@@ -83,14 +83,13 @@ export async function projectInbox(
     source.agent,
   )
   const allowed = new Map<string, AllowedAction>()
-  const versions = new Map(
-    await Promise.all(
-      [...state.ledger.items, ...state.ledger.findings, ...state.ledger.closed, ...state.ledger.closedFindings].map(
-        async row => [row.id, await remoteRowDigest(source.published, row.id)] as const,
-      ),
-    ),
-  )
-  versions.set('goal', await remoteRowDigest(source.published, 'goal'))
+  const { items, findings, closed, closedFindings } = state.ledger
+  const rowIds = new Set<string>()
+  for (const list of [items, findings, closed, closedFindings]) {
+    for (const row of list) rowIds.add(row.id)
+  }
+  rowIds.add('goal')
+  const versions = await remoteRowDigests(source.published, rowIds)
   const prVersion = await remoteRowDigest(source.published, 'pr:remote')
   const remoteActions = source.actions
   const foldPlans = projectFolds(view, collapsedView.offer)
