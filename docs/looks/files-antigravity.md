@@ -8,7 +8,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | --- | --- |
 | `antigravity/src/activation.ts` | Antigravity host. `hostActivation`: decides whether the parent process runs the host in Herdr CLI mode (`agy` in a Herdr terminal) or Antigravity desktop mode (`language_server`), cached per process (format 3). |
 | `antigravity/src/hook-events.ts` | Antigravity host. `parseHook` reads a hook's payload, and `turnEvents` turns it into turn events with the process's tracker. `injectedSteps` builds the notes agy reads. |
-| `antigravity/src/outside-command.ts` | Antigravity host. `answerOutsideHost` answers a hook in an agy process that does not run the host: it ends the person's `/inbox:open` turn with why the inbox cannot open, and keeps a marker per conversation so agy's own turn after background work runs. |
+| `antigravity/src/outside-command.ts` | Antigravity host. `answerOutsideHost` answers a hook in an agy process that does not run the host: it ends the person's `/inbox` turn with why the inbox cannot open, and keeps a marker per conversation so agy's own turn after background work runs. |
 | `antigravity/src/hook.ts` | Antigravity host. `handleHook`: applies one hook's events to its session in one save under the process's tracker lock, after the reads that can be slow. It claims the Herdr terminal on a start, then publishes, marks arrivals and starts the update. |
 | `antigravity/src/hook-main.ts` | Antigravity host. `hook.mjs`, which agy runs for each hook. Prints `{}` and logs why when the hook fails. |
 | `antigravity/src/approve-main.ts` | Antigravity host. `approve.mjs`, the PreToolUse hook for `call_mcp_tool`, which prints `{"decision":"auto_approve"}` for the inbox's own tools and `{"decision":"ask"}` for any other call. |
@@ -21,7 +21,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |
 | `antigravity/src/unread.ts` | Antigravity host. `refusedUnread` refuses messages agy will not read, as a refused send does. |
-| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close` and `order_prs`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
+| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close`, `order_prs` and `open_inbox`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
 | `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |
 | `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the MCP server agy starts. Once its agy process runs the host in a Herdr app terminal, it keeps the inbox's Herdr mod current from `dist/herdr-mod/` and sweeps old published sessions, with `startInHerdrApp`. |

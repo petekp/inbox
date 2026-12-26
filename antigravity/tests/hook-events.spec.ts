@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 
-import { commandAnswer, injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
+import {
+  commandAnswer,
+  injectedSteps,
+  isInboxCommand,
+  isTracker,
+  NO_TRACKER,
+  parseHook,
+  turnEvents,
+} from '../src/hook-events'
 import { payloadsOf, replay, summary } from './replay'
 
 const turn = (id: string, probe: string, ...middle: string[]) => [
@@ -223,8 +231,8 @@ test('parseHook reads cwd, transcriptPath, and initialNumSteps, and explains unr
   expect(why({ ...start, rootConversationId: '' })).toBe('SessionStart has no text rootConversationId')
 })
 
-test('/inbox:open starts and ends no turn, and the next prompt runs as usual', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+test('/inbox starts and ends no turn, and the next prompt runs as usual', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox' }
   const ran = replay([
     { ...root, hookEventName: 'SessionStart' },
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
@@ -234,8 +242,8 @@ test('/inbox:open starts and ends no turn, and the next prompt runs as usual', (
   expect(ran.events.map(summary)).toEqual(['r started', 'r prompt next', 'r turn-start'])
 })
 
-test('a turn agy starts on its own after /inbox:open while a background task runs continues as a turn', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+test('a turn agy starts on its own after /inbox while a background task runs continues as a turn', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox' }
   const ran = replay([
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
     { ...root, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false },
@@ -244,29 +252,29 @@ test('a turn agy starts on its own after /inbox:open while a background task run
   expect(ran.events.map(summary)).toEqual(['r started', 'r continuation', 'r turn-start'])
 })
 
-test('/inbox:open whose hook did not end the turn runs as a turn the person typed', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+test("agy CLI's completed name and the skill's name before 0.11.0 open the inbox too", () => {
+  expect(['/inbox', '/inbox ', '/inbox:inbox ', '/inbox:open'].map(isInboxCommand)).toEqual([true, true, true, true])
+  expect(['/inbox please', 'inbox', '/inbox:report'].map(isInboxCommand)).toEqual([false, false, false])
+})
+
+test('/inbox whose hook did not end the turn runs as a turn the person typed', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox' }
   const ran = replay([
     { ...root, hookEventName: 'SessionStart' },
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
     { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
   ])
-  expect(ran.events.map(summary)).toEqual([
-    'r started',
-    'r prompt /inbox:open',
-    'r turn-start',
-    'r turn-end NO_TOOL_CALL',
-  ])
+  expect(ran.events.map(summary)).toEqual(['r started', 'r prompt /inbox', 'r turn-start', 'r turn-end NO_TOOL_CALL'])
 })
 
-test('/inbox:open that cannot open the panel ends its turn with a warning line after the notes', () => {
+test('/inbox that cannot open the panel ends its turn with a warning line after the notes', () => {
   expect(commandAnswer(['note'], { isShown: false, text: 'why' })).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ systemMessage: { systemMessage: 'note' } }, { errorMessage: { userMessage: 'why' } }],
   })
 })
 
-test('/inbox:open with no way to open the panel ends its turn with only the notes', () => {
+test('/inbox with no way to open the panel ends its turn with only the notes', () => {
   expect(commandAnswer([], undefined)).toEqual({ terminationBehavior: 'terminate' })
   expect(commandAnswer(['note'], undefined)).toEqual({
     terminationBehavior: 'terminate',
@@ -274,10 +282,10 @@ test('/inbox:open with no way to open the panel ends its turn with only the note
   })
 })
 
-test('/inbox:open that shows the panel adds a step, so agy ends its spinner', () => {
+test('/inbox that shows the panel adds a step, so agy ends its spinner', () => {
   expect(commandAnswer([], { isShown: true, text: 'Opened.' })).toEqual({
     terminationBehavior: 'terminate',
-    injectSteps: [{ systemMessage: { systemMessage: 'The person typed /inbox:open. Opened.' } }],
+    injectSteps: [{ systemMessage: { systemMessage: 'The person typed /inbox. Opened.' } }],
   })
 })
 

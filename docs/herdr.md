@@ -2,7 +2,8 @@
 
 ## Opening the pane
 
-In Claude Code and omp, type `/inbox`. In agy, type `/inbox:open`. In the
+In Claude Code and omp, type `/inbox`. In agy, type `/inbox` and
+press Enter twice, since agy first completes it to `/inbox:inbox`. In the
 Codex CLI, send `$inbox:open` alone. Each opens the pane to the right of its
 terminal, or focuses the pane it opened before. agy and the Codex CLI make
 no model call for it. A Codex CLI must run with `codex --no-daemon`, since

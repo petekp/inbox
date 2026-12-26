@@ -312,7 +312,7 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
-In agy, type `/inbox:open`, and in the Codex CLI send `$inbox:open`.
+In agy, type `/inbox` and press Enter twice, and in the Codex CLI send `$inbox:open`.
 [docs/herdr.md](docs/herdr.md) also says how to show what waits on you in
 Herdr's sidebar.
 

@@ -18,8 +18,8 @@ Facts about the MCP servers a plugin brings, part of [the agy reference](antigra
 
 ## The side pane in Antigravity.app
 
-- A tool names its side pane in `_meta`, as `com.google.antigravity/ui.entrypoints` with `type` `aux_pane` and `ui.resourceUri`. The app lists the pane under `+`, then Plugins [live 2.43.1].
+- A tool names its side pane in `_meta`, as `com.google.antigravity/ui.entrypoints` with `type` `aux_pane` and `ui.resourceUri`. The app lists the pane under `+`, then Plugins, once for each tool that names one, also when they name the same page [live 2.43.1].
 - When the agent calls such a tool, the app opens the pane as the answer arrives, and the prompt keeps the keys. It opens again at each call, also after the person closed it [live 2.43.1].
-- The app reads `tools/list` again within 50 ms of `notifications/tools/list_changed`, also while a tool call runs [live 2.43.1].
+- The app reads `tools/list` again within 50 ms of `notifications/tools/list_changed`, also while a tool call runs [live 2.43.1]. It does not use the new list at once: an answer 1 ms after the read opened no pane, 3 of 3 times, and one 300 ms after it did [live 2.43.1].
 - The app decides after the answer. A tool that named the pane only during the call opened nothing, and one that still named it 3 seconds after the answer opened it [live 2.43.1].
 - `tools/list` names no conversation, and one server serves every conversation in the app [live 2.43.1].

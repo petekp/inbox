@@ -71,6 +71,25 @@ async function setupCancelWorld() {
   return { s, writeSteps, fire, poll, qid, updates }
 }
 
+test('a cancelled /inbox leaves nothing behind, and a request cancelled before it stays out of the next prompt', async () => {
+  const { s, fire } = await setupCancelWorld()
+  const prompt = (lastUserInput: string, initialNumSteps: number) =>
+    fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps, lastUserInput })
+  const read = () => agyStore.readState(s.dir, CONV_A)
+
+  await prompt('/inbox ', 3)
+  await prompt('fix the typo', 5)
+  expect((await read()).turn.person).toBe('fix the typo')
+  expect((await read()).presence.ledgerState).toBe('behind')
+
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+  await agyStore.updateState(s.dir, CONV_A, x => ({ ...x, presence: { ...x.presence, ledgerState: 'current' } }))
+  await prompt('/inbox ', 7)
+  await prompt('add a test', 9)
+  expect((await read()).presence.ledgerState).toBe('current')
+  await s.server.end()
+})
+
 test('desktop ends a turn after a tool CANCELED step settles, waits while the transcript still grows, and records turn cut off', async () => {
   const { s, writeSteps, poll, qid, updates } = await setupCancelWorld()
   await s.tool('inbox_press', { press: { action: 'explain', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })

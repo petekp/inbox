@@ -5,6 +5,9 @@ import type { AgentTool } from '../../core/runtime/tools'
 /** The name agy gives the inbox's MCP server, `<plugin>_<server>`, as permission rules and `call_mcp_tool` name it. */
 export const INBOX_SERVER = 'inbox_inbox'
 
+/** The tool that opens Inbox in Antigravity.app's side pane, for the person's `/inbox`. */
+export const OPEN_TOOL = 'open_inbox'
+
 /** How the guidance names an inbox tool. agy lists the inbox's tools by name only, and the model calls each through `call_mcp_tool`. */
 const inboxToolCall = (tool: AgentTool) => `call_mcp_tool (ServerName ${INBOX_SERVER}, ToolName ${tool})`
 
