@@ -27,11 +27,6 @@
 .outcome.tone-error {
   color: var(--error);
 }
-.settled-head {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
 /* While a row settles, or Undo brings it back, the form it leaves is drawn over the form it takes, without a fill, as
    its lines fade out. */
 .entry.swaps-form {
@@ -56,16 +51,40 @@
   }
 }
 .settled-line {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: break-word;
+  /* The button is taller than the line, so the clip that hides a line's first separator leaves it room. */
+  --pill-reach: calc(-2 * var(--unit));
+  clip-path: inset(var(--pill-reach) var(--pill-reach) var(--pill-reach) calc(var(--sep-w) - var(--pill-pad-x)));
 }
 /* A settled row's title and its result each take one line, cut with an ellipsis, in every look. */
 .settled-line .what,
-.settled-line .settled-result {
+.settled-line .outcome-label {
+  min-width: 0;
   white-space: nowrap;
   overflow: clip;
   text-overflow: ellipsis;
+}
+/* The result and its button move to a line of their own together, so the button always ends the result's line. */
+.settled-line > .settled-result {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  column-gap: var(--item-gap);
+  text-indent: 0;
+}
+.settled-line > .settled-result.own-line,
+.settled-line > .tone-error {
+  flex-basis: 100%;
+}
+.settled-result > .sep {
+  flex: none;
+  margin: 0 calc(-1 * var(--item-gap)) 0 calc(-1 * var(--sep-w));
+}
+.settled-result.button-under {
+  flex-wrap: wrap;
+}
+.settled-result.button-under > .outcome-label {
+  flex: 1 0 100%;
 }
 .settled .outcome-label {
   color: var(--muted);
@@ -78,15 +97,21 @@
   position: relative;
   isolation: isolate;
   overflow: clip;
-  margin: calc(-1 * (var(--unit) + var(--button-border))) 0 calc(-1 * (var(--unit) + var(--button-border)))
-    var(--item-gap);
+  margin: calc(-1 * (var(--unit) + var(--button-border))) 0 calc(-1 * (var(--unit) + var(--button-border))) auto;
   background: color-mix(in oklab, var(--soft) 45%, transparent);
 }
 .key.undo.undoing {
   color: var(--muted);
 }
 .key.undo.spent {
+  opacity: 0;
   visibility: hidden;
+  transition:
+    opacity var(--leave-fade),
+    visibility var(--leave-fade);
+}
+.settled-result.button-under > .key.undo {
+  margin: var(--unit) 0 0;
 }
 .key.undo.undoing .icon {
   animation: undo-turn 900ms linear infinite;

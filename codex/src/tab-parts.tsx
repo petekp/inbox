@@ -13,7 +13,6 @@ import type { ResultMark, RowView, UndoLabel } from '../../core/view/rows'
 import { parseInline } from '../../core/view/inline'
 import { noteText } from '../../core/view/press-reducer'
 import type { InputKind } from '../../core/view/ui-controller-types'
-import { isUndoLeft } from './settle'
 import { tabState } from './tab-state'
 import { errorOf } from './tab-ui'
 import type { Key, Row } from './tab-state'
@@ -175,57 +174,52 @@ export function inlineHtml(text: string) {
   })
 }
 
+/** How a settled row's Undo or Cancel looks: `live` while it works, `undoing` while its press is out, else `spent`. */
+export type UndoLook = 'live' | 'undoing' | 'spent'
+
 /**
- * The button that takes a press back on a settled row or PR, Undo or Cancel as `label` says, for `SETTLED_MS` from
- * `start` while `canUndo`, or while its press is out. Once it ends, a row that offered it keeps its width, unseen, so
- * its title keeps its wrap.
+ * The button that takes a press back on a settled row or PR, Undo or Cancel as `undoLabel` says. Its time runs from
+ * `start`. Once it is spent, it fades out and a row that offered it keeps its
+ * width empty, so the result beside it keeps its cut.
  */
 export function UndoPlace({
-  label,
+  undoLabel,
   start,
-  isUndoing,
-  canUndo,
+  look,
   offersUndo,
   onUndo,
 }: {
-  label: UndoLabel
+  undoLabel: UndoLabel
   start: number
-  isUndoing: boolean
-  canUndo: boolean
+  look: UndoLook
   offersUndo: boolean
   onUndo: (by: InputKind) => void
 }) {
-  const isShown = isUndoing || (canUndo && isUndoLeft(start, Date.now()))
-  const text = (
-    <>
-      {label === ROW_COPY.undo ? <Icon name="undo" /> : null}
-      {label}
-    </>
-  )
-  if (!isShown)
-    return offersUndo ? (
-      <button type="button" class="key undo spent" disabled tabIndex={-1} aria-hidden="true">
-        {text}
-      </button>
-    ) : null
+  const isUndoing = look === 'undoing'
+  const isShown = look !== 'spent'
+  if (!isShown && !offersUndo) return null
 
   return (
     <button
       type="button"
-      class={isUndoing ? 'key undo undoing' : 'key undo'}
+      class={isUndoing ? 'key undo undoing' : isShown ? 'key undo' : 'key undo spent'}
       disabled={isUndoing}
+      inert={!isShown}
       onClick={e => onUndo(inputOf(e))}
     >
       {/* The delay is set once, when it is drawn: the animation keeps its own time after that. */}
-      <span
-        key={start}
-        class={isUndoing ? 'time-left paused' : 'time-left'}
-        style={{ animationDuration: `${SETTLED_MS}ms` }}
-        ref={el => {
-          if (el && !el.style.animationDelay) el.style.animationDelay = `-${Math.max(0, Date.now() - start)}ms`
-        }}
-      />
-      {text}
+      {isShown ? (
+        <span
+          key={start}
+          class={isUndoing ? 'time-left paused' : 'time-left'}
+          style={{ animationDuration: `${SETTLED_MS}ms` }}
+          ref={el => {
+            if (el && !el.style.animationDelay) el.style.animationDelay = `-${Math.max(0, Date.now() - start)}ms`
+          }}
+        />
+      ) : null}
+      {undoLabel === ROW_COPY.undo ? <Icon name="undo" /> : null}
+      {undoLabel}
     </button>
   )
 }

@@ -1,11 +1,11 @@
 import type { BannerTone } from '../../core/view/tones'
-import { ago, cellWidth } from '../../core/domain/text'
+import { ago, cellWidth, cutLine } from '../../core/domain/text'
 import { actionLabel, fieldExit, replyHint, ROW_COPY } from '../../core/view/rows'
 import { actionLines } from '../../core/view/action-plan'
 import { isStatusUnderActions } from '../../core/view/feedback'
 import { SENDING } from '../../core/view/unshown-press'
 import { resultGlyph, runningMark } from '../../core/view/timing'
-import { closedTitleClock, newRowIn, resultClock, steppedTitleTint, type NewRow } from '../../core/view/arrivals'
+import { closedMarkClock, newRowIn, resultClock, steppedTitleTint, type NewRow } from '../../core/view/arrivals'
 import { UNDO_KEY } from '../../core/view/help'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
@@ -13,12 +13,11 @@ import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import type { BannerView } from '../../core/view/banners'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import type { ResultMark } from '../../core/view/rows'
+import { settledLine } from '../../core/view/settled-line'
 import { askTreeLines } from './panel-ask-tree'
 import { AGENT, LEAD_AT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
 import {
-  cutSettledLabel,
-  cutSettledTitle,
   cutTitle,
   fieldKeysLine,
   fieldTextLines,
@@ -32,7 +31,7 @@ import {
 } from './panel-text'
 import type { PanelScreen, PanelUi, Style, Tone } from './panel'
 
-/** The tint a row's title, lead, mark and result take, at its strength now. */
+/** The tint a new row's title and lead, a settled row's mark, or a press result takes, at its strength now. */
 type Tint = { tone: 'key' | 'done' | 'muted' | 'error'; share: number }
 
 function tintOf(tone: Tint['tone'] | null, clock: NewRow | undefined, now: number): Tint | undefined {
@@ -222,6 +221,40 @@ function wholeStatus(
   )
 }
 
+/** The cells a settled row keeps for its Undo or Cancel, so the one that gives way to the other keeps its place. */
+const SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1
+/** The columns between a settled row's result and its button. */
+const SETTLED_LINE_GAP = 2
+/** The narrowest result a settled row draws beside its button. */
+const SETTLED_RESULT_MIN_CELLS = 16
+
+/**
+ * The lines under a settled row's title, at its column `indent`: its result, with its button at the right edge of the
+ * ages column, or under it as `settledLine` places it. The button's cells stay empty once it ends.
+ */
+function settledResultLines(
+  settled: NonNullable<Line['settled']>,
+  { mark, indent, room, s }: { mark: string; indent: number; room: number; s: Style },
+): string[] {
+  const at = indent + visibleLength(mark)
+  const lineRoom = room - at - 1
+  const { isButtonUnder, resultRoom } = settled.offersUndo
+    ? settledLine(lineRoom, {
+        button: SETTLED_BUTTON_CELLS,
+        gap: SETTLED_LINE_GAP,
+        minResult: SETTLED_RESULT_MIN_CELLS,
+      })
+    : { isButtonUnder: false, resultRoom: lineRoom }
+  const mostLines = isButtonUnder ? 2 : 1
+  const cut = cutLine(settled.label, text => wrapText(text, resultRoom).length <= mostLines)
+  const [first = '', ...rest] = wrapText(cut, resultRoom)
+  const result = `${' '.repeat(indent)}${mark}${s.dim(first)}`
+  const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : ''
+  if (!isButtonUnder) return [button ? spread(result, `${button} `, room) : result]
+
+  return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(at)}${button}`]
+}
+
 export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const { ui, width, now, style: s } = d
   const seen = new Map(Object.entries(ui.closedSeen))
@@ -259,11 +292,11 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ? line.feedback
       : null
   const clock = line.settled
-    ? closedTitleClock(seen, line.id, line.settled.at, now)
+    ? closedMarkClock(seen, line.id, line.settled.at, now)
     : line.isPrHead
       ? undefined
       : newRowIn(newRowsOf(ui), line.id, ui.tab)
-  const tint = tintOf(line.settled ? line.settled.tint : 'key', clock, now)
+  const tint = tintOf(line.settled ? line.settled.markTint : 'key', clock, now)
   const mark = markText(line.mark, now, s, line.settled ? tint : resultTint)
   // omp marks a selected item with ❯, its `nav.cursor` symbol, and draws a fold's chevron as › and v.
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
@@ -279,21 +312,10 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ? s.dim(ago(now - line.age))
       : ''
   const besideAge = age ? width - visibleLength(`  ${age} `) : width
-  const undoText = line.settled?.undo ? `${UNDO_KEY} ${line.settled.undoLabel}` : null
-  const settledLabel = line.settled
-    ? cutSettledLabel(
-        line.settled.label,
-        besideAge - visibleLength(head) - visibleLength(`  ${mark}`) - (undoText ? visibleLength(`  ${undoText}`) : 0),
-      )
-    : ''
-  const after = line.settled
-    ? `  ${mark}${resultPaint(null, s, tint)(settledLabel)}${undoText ? `  ${s.dim(undoText)}` : ''}`
-    : line.feedback && !statusUnder
-      ? `  ${mark}${paintFeedback(line.feedback.text)}`
-      : ''
+  const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : ''
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
-    return tint ? s.tint(tint.tone, tint.share, own) : own
+    return tint && !line.settled ? s.tint(tint.tone, tint.share, own) : own
   }
   // The lines under a row on the tree draw in the room right of its trunk, or of the space left of a last row's arm.
   const gutter = line.tree === 'mid' ? ` ${s.dim('│')} ` : line.tree === 'last' ? '   ' : ''
@@ -301,14 +323,24 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const leadAt = (isOnTree ? 4 : LEAD_AT + pad) - visibleLength(gutter)
   const indent = leadAt + (line.lead === null ? 0 : LEAD_CELLS)
   const titleRoom = besideAge - visibleLength(head)
-  const isRowLine = line.row !== null && line.settled === null && status === ''
+  const isRowLine = line.row !== null && status === ''
+  if (line.settled) {
+    const title = cutLine(line.title, text => cellWidth(text) <= width - visibleLength(head) - 1)
+    const under = settledResultLines(line.settled, {
+      mark,
+      indent: visibleLength(head) - visibleLength(gutter),
+      room,
+      s,
+    })
+
+    return [`${head}${paintTitle(title)}`, ...under.map(l => gutter + l)]
+  }
   const wrapped =
     isRowLine && cellWidth(line.title) + visibleLength(after) > titleRoom
       ? titleLines(line.title, titleRoom, room - indent - 1, isOpen ? Infinity : COLLAPSED_TITLE_LINES)
       : null
-  const cutMarked = line.settled ? cutSettledTitle : cutTitle
   const shownTitle = line.mark
-    ? cutMarked(line.title, titleRoom - visibleLength(status) - visibleLength(after))
+    ? cutTitle(line.title, titleRoom - visibleLength(status) - visibleLength(after))
     : line.title
   const first = wrapped
     ? spread(`${head}${paintTitle(wrapped[0]!)}`, `${age} `, width)
@@ -320,7 +352,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ]
     : []
   const lines = (rest: string[]) => [first, ...[...underTitle, ...rest].map(l => gutter + l)]
-  if (line.settled || isShut(line, ui)) return lines([])
+  if (isShut(line, ui)) return lines([])
   const out: string[] = []
   const holdsUp = line.row?.holdsUpLine
   const focused = ui.typing === line.id ? -1 : focusOf(line, ui)

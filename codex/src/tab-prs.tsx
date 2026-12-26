@@ -1,7 +1,7 @@
 import { prNumberText } from '../../core/domain/forge'
-import { settledMark, settledLabel } from '../../core/view/rows'
+import { settledMark } from '../../core/view/rows'
 import { Sep } from './tab-parted'
-import { SettledResultPart } from './tab-title-cut'
+import { SettledLine, undoLook } from './tab-settled-line'
 import { bannerOf } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SettledState } from '../../core/view/rows'
@@ -27,10 +27,10 @@ import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
 import { tabState, drawnRows } from './tab-state'
 import { errorOf, pressRow } from './tab-ui'
-import { isUndoing, outOn } from './tab-press'
+import { outOn } from './tab-press'
 import type { Key, Row } from './tab-state'
 import { pendingLocal, pressesOf, prKey, pressTitle } from './tab-rows'
-import { KeyButton, ResultMarkView, GroupTitle, UndoPlace, Banner, EmptyState } from './tab-parts'
+import { KeyButton, ResultMarkView, GroupTitle, Banner, EmptyState } from './tab-parts'
 import { prPressEffect } from '../../core/view/pr-press'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { ListRow } from './tab-list'
@@ -61,7 +61,7 @@ function tabKey(rowId: string, a: PrAction): Key {
   }
 }
 
-function SettledPr({ pr, state }: { pr: PrView; state: SettledState }) {
+function SettledPr({ pr, state, isGoing }: { pr: PrView; state: SettledState; isGoing: boolean }) {
   const id = prMarkId(pr.ref)
   const start = tabState.ui.undoSeen[id] ?? Date.now()
   const error = errorOf(id)
@@ -70,28 +70,20 @@ function SettledPr({ pr, state }: { pr: PrView; state: SettledState }) {
     <div class="row settled">
       <ResultMarkView mark={settledMark(state)} />
       <div class="content">
-        <div class="settled-head">
-          <div class="settled-line parted">
+        <SettledLine
+          title={
             <span class="part what">
               <span class="tone-prs">{prNumberText(pr.ref, pr.number)}</span> {pr.title}
             </span>
-            <SettledResultPart text={settledLabel(state.label, state.delivery, state.reply)} />
-            {error ? (
-              <span class="part tone-error">
-                <Sep />
-                {error}
-              </span>
-            ) : null}
-          </div>
-          <UndoPlace
-            label={state.undoLabel}
-            start={start}
-            isUndoing={isUndoing(id)}
-            canUndo={state.canUndo}
-            offersUndo={state.offersUndo}
-            onUndo={by => pressRow({ action: 'pr-undo', ref: pr.ref }, by)}
-          />
-        </div>
+          }
+          state={state}
+          button={{
+            start,
+            look: undoLook(id, state, start, isGoing),
+            onUndo: by => pressRow({ action: 'pr-undo', ref: pr.ref }, by),
+          }}
+          error={error}
+        />
       </div>
     </div>
   )
@@ -167,7 +159,8 @@ function PrRefreshLine({ v, refresh }: { v: View; refresh: PrRefreshView }) {
 
 /**
  * A PR block in the form its track draws. A settling block draws its settled line over the body it last drew open,
- * inert, while its height shrinks over it. A block leaving after the view dropped it draws its last form. The body
+ * inert, while its height shrinks over it. A block Undo brings back draws the settled line it leaves over its open form
+ * while that line fades out. A block leaving after the view dropped it draws its last form. The body
  * stays the same element from open to settling, so the rows still moving in it finish their own moves.
  */
 function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; now: number }) {
@@ -179,15 +172,24 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
   const bodyClass = !was ? 'pr-body' : settled ? 'pr-body pr-was-open closing' : 'pr-body closing'
 
   return (
-    <section class="pr-entry" data-id={id} data-motion={prBlockMotion(id)}>
+    <section class={b.leftSettled ? 'pr-entry swaps-form' : 'pr-entry'} data-id={id} data-motion={prBlockMotion(id)}>
       <div class="pr-entry-content">
-        {settled ? <SettledPr key="settled" pr={b.pr} state={settled} /> : <PrHead key="head" v={v} {...shown} />}
+        {settled ? (
+          <SettledPr key="settled" pr={b.pr} state={settled} isGoing={b.isLeaving} />
+        ) : (
+          <PrHead key="head" v={v} {...shown} />
+        )}
         {hasBody ? (
           <div key="body" class={bodyClass} inert={was !== null}>
             <PrBody {...shown} v={v} prs={prs} now={now} tracks={was?.tracks} />
           </div>
         ) : null}
       </div>
+      {b.leftSettled ? (
+        <div class="pr-form-left" inert>
+          <SettledPr pr={b.pr} state={b.leftSettled} isGoing />
+        </div>
+      ) : null}
     </section>
   )
 }

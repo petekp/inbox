@@ -30,12 +30,12 @@ function undoTarget(
 export function scopedSettledBlock(
   { key, sessionKey, sessionName }: { key: string; sessionKey: SessionKey; sessionName: string },
   settled: SettledRow,
-  { ui, actions, lookup, clock }: PageRows,
+  { ui, actions, lookup }: PageRows,
   place: Pick<RowBlock, 'source' | 'tree'> & { depth?: number } = {},
 ): RowBlock {
   const id = `scoped:${key}`
   const undoId = `${key} undo`
-  const block = settledRowBlock(settled.row, settled.state, { id, undoId, isReached: at => clock.of(now => now >= at) })
+  const block = settledRowBlock(settled.row, settled.state, { id, undoId })
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors)
   if (block.buttons.some(b => !b.isSpent && !b.isOut))
     actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName }))

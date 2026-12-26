@@ -23,10 +23,11 @@ import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
 import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
 import { MIN_TEXT_COLUMN_PT } from '../../core/view/layout'
+import { settledLine } from '../../core/view/settled-line'
 import { TIMED_W } from './paint-timer'
-import { INSET, MARK_W } from './paint-theme'
+import { INSET, MARK_W, TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { resultTintOf, settledLabelTintOf } from './paint-title-tint'
+import { resultTintOf } from './paint-title-tint'
 import { trunkEl } from './paint-tree'
 
 /**
@@ -45,12 +46,26 @@ type TitleLine = {
   isStatus?: true
   /** The settled form whose label this is. Its Undo or Cancel ends the line. */
   settled?: RowBlock
+  /** The text takes one line, cut with an ellipsis. */
+  isOneLine?: boolean
 }
+
+/** Where a settled row's Undo or Cancel goes, by the rule every look shares. */
+const settledLineOf = (p: Paint) =>
+  settledLine(p.rowTextRoom, { button: TIMED_W, gap: INSET, minResult: MIN_TEXT_COLUMN_PT })
 
 /** The lines a row's form draws between its title and its panel: its settled label, a status after the title, its held line. */
 const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
   ...(r.settled
-    ? [{ text: r.settled.label, tone: 'muted' as const, color: settledLabelTintOf(r, p), settled: r }]
+    ? [
+        {
+          text: r.settled.label,
+          tone: 'muted' as const,
+          color: null,
+          settled: r,
+          isOneLine: !settledLineOf(p).isButtonUnder,
+        },
+      ]
     : []),
   ...(r.feedback && !isStatusUnder(r) && !r.isLineWaiting
     ? [
@@ -82,24 +97,24 @@ const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
 export const isOnSettledLine = (b: Button): boolean => b.runsOutAt !== undefined
 
 /**
- * A settled label's line, `el`, with its row's Undo or Cancel after it. The button is as tall as a line, so a row whose
- * label fits beside it is as tall with it as without it. A panel too narrow to leave the label room for a long word
- * draws the button under it. The label keeps the same box around it once the button leaves.
+ * A settled label's line, `el`, with its row's Undo or Cancel at the line's end, where the ages end, or under the label
+ * where `settledLine` puts it. The button is as tall as a line, so it adds no height beside the label. A quiet button's
+ * label ends where a pill would, with its padding past it.
  */
 export function settledLineEl(el: Element, r: RowBlock, above: number, p: Paint, isInert: boolean): Element {
   const buttons = r.buttons.filter(isOnSettledLine)
-  const hasRoomBeside = p.rowTextRoom >= MIN_TEXT_COLUMN_PT + INSET + TIMED_W
-  if (buttons.length > 0 && !hasRoomBeside)
+  if (buttons.length > 0 && settledLineOf(p).isButtonUnder)
     return v_flex()
       .child(el)
       .child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0))
-  const line = h_flex().items_start().child(div().flex_shrink_1().min_w(0).child(el))
+  const line = h_flex().items_start().child(div().flex_1().min_w(0).child(el))
   if (buttons.length === 0) return line
 
   return line.child(
     div()
       .flex_none()
       .ml(INSET)
+      .when(buttons.at(-1)?.emphasis === 'quiet', e => e.mr(-2 * TEXT_PILL_PAD_X))
       .child(buttonsEl(buttons, p, 0, isInert, false, above)),
   )
 }

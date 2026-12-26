@@ -11,7 +11,7 @@ const FADE_PREFIXES = [
   'trunk ',
   'mark ',
   'age ',
-  'spent ',
+  'button ',
   'warning ',
   'added ',
   'dropped ',

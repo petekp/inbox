@@ -1,6 +1,5 @@
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Block, Button } from './blocks'
-import { HOLD_MS } from './block-glide'
 
 /** The share of a button's time left at `now`: 1 as its time starts, 0 once it has run out. */
 export function timeLeftShare(runsOutAt: number, now: number): number {
@@ -48,18 +47,13 @@ export function timeLeftDraws(
 }
 
 /**
- * When the look draws next for its timed buttons: a step on while a fill empties, when a button's time runs out, and
- * as a spent button fades and leaves, so a spent button does not stay drawn until something else redraws. Null when no
- * button's time runs.
+ * When the look draws next for its timed buttons: a step on while a fill empties, and when a button's time runs out,
+ * so the button fades out then. Null when no button's time runs.
  */
 export function timeLeftNextAt(blocks: Block[], now: number): number | null {
   const timed = timedButtons(blocks)
-  const leaves = timed.flatMap(b => (b.leftAt === undefined ? [] : [b.leftAt + HOLD_MS]))
   const running = timed.filter(b => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now)
-  const ends = [
-    ...running.map(b => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS)),
-    ...leaves.filter(at => at > now),
-  ]
+  const ends = running.map(b => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS))
 
   return ends.length > 0 ? Math.min(...ends) : null
 }

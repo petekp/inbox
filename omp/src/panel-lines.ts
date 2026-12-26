@@ -2,7 +2,7 @@ import type { GoalPart } from './panel-goal'
 import type { PressKind } from '../../types'
 import type { PrAction } from '../../core/view/pr-press'
 import {
-  closedTitleTone,
+  closedMarkTone,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -85,11 +85,14 @@ export type Line = {
   detail: string | null
   file: string | null
   feedback: { text: string; tone: Tone | null; source: Feedback | null } | null
-  /** Set once the row has closed and its label shows until it leaves. */
-  /** `tint` is the tone the row's title, mark and label take while it fades, or null for a PR, which takes none. */
+  /**
+   * Set once the row has closed and its result shows until it leaves. `markTint` is the tone its mark takes while the tint
+   * lasts, or null for none. `offersUndo` keeps the button's place on the result line after `undo` has ended.
+   */
   settled: {
     label: string
-    tint: 'done' | 'muted' | 'error' | null
+    markTint: 'done' | null
+    offersUndo: boolean
     undo: PanelPress | null
     undoLabel: UndoLabel
     at: number
@@ -245,7 +248,6 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
     lead: { text: icon?.text ?? '', tone: icon?.tone ?? null },
     mark: rowResultMark(row),
     title: rowTitle(row, AGENT),
-    isDim: state.is === 'settled',
     age: rowAgeAt(f, row.at),
     detail: row.detail,
     file: row.fileName,
@@ -254,7 +256,8 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
       state.is === 'settled'
         ? {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
+            markTint: closedMarkTone(state) === 'done' ? 'done' : null,
+            offersUndo: state.offersUndo,
             undo: undo ? undo.press : null,
             undoLabel: state.undoLabel,
             at: state.at,

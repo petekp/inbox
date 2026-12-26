@@ -99,3 +99,20 @@ section.other-prs + section::before {
 .pr-was-open {
   animation: fade-out var(--fade) forwards;
 }
+/* The settled line an Undo leaves fades out over the block it opens, whose title is drawn already. */
+section.pr-entry.swaps-form {
+  position: relative;
+}
+.pr-form-left {
+  position: absolute;
+  top: calc(var(--item-gap) / 2);
+  left: 0;
+  right: 0;
+  animation: fade-out var(--leave-fade) forwards;
+}
+.pr-form-left .row {
+  background-color: transparent;
+}
+.pr-form-left .what {
+  visibility: hidden;
+}

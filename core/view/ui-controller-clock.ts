@@ -7,7 +7,6 @@ import {
   earliestOf,
   FOLD_QUIET_MS,
   isSeenAt,
-  isSendOnItsWay,
   nextFoldAt,
   PRESS_GUARD_MS,
   QUEUED_AFTER_MS,
@@ -19,14 +18,6 @@ import {
 import { pressEndsAt } from './ui-controller-reply'
 import { hasHeldArrivals, newRowsOf } from './ui-controller-tabs'
 import { COLLAPSE_WAIT_MS, type UiCommand, type UiState, type UiStep, withCommands } from './ui-controller-types'
-
-/**
- * When a settled row's spent Undo stops keeping its place, if its message is still queued then. The host sends a
- * message held for Cancel once Cancel ends, and one still queued `QUEUED_AFTER_MS` after it left waits for the
- * agent and reads Queued from then.
- */
-export const undoPlaceEndsAt = (state: SettledState): number =>
-  Math.max(state.at + SETTLED_MS, state.sentAt ?? 0) + QUEUED_AFTER_MS
 
 /** Each settled row and PR the view still draws, by the id its Undo clock is kept under. */
 function settledStates(view: SessionView): { id: string; state: SettledState }[] {
@@ -91,9 +82,6 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) =>
       state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : [],
-    ),
-    ...settled.flatMap(({ state }) =>
-      state.offersUndo && isSendOnItsWay(state.delivery) ? [undoPlaceEndsAt(state)] : [],
     ),
     nextFoldAt(folding, {
       lastTypedMessageAt: ui.host.lastTypedMessageAt,

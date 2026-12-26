@@ -6,6 +6,7 @@ const { FRAME_MS } = await import('../../core/view/springs')
 const { FAINT_OPACITY, LEAVE_FADE_MS } = await import('../../core/view/row-motion')
 const { FIRST_FRAME_AT } = await import('./frame-grid')
 type Step = import('./frames').Step
+type Block = import('../src/blocks').Block
 const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, outOn, uiOn, withDismissedAsk, withQuestion } = await import('./fixtures')
 
@@ -61,11 +62,14 @@ test.each(undoTimings)(
 function tallerSettledForm() {
   const session = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })
   const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: 'd13' }))
-  const label = `Replied: ${'only while walking indoors '.repeat(12)}`
-  const dismissed = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' })).map(b =>
-    b.kind === 'row' && b.id === 'd13' && b.settled ? { ...b, settled: { ...b.settled, label } } : b,
-  )
-  const undone = outOn(dismissed, 'd13', 'undo', 'Undo', 'view')
+  const text = `Not applied: ${'only while walking indoors '.repeat(12)}`
+  const withLongStatus = (blocks: Block[]) =>
+    blocks.map(b =>
+      b.kind === 'row' && b.id === 'd13' ? { ...b, feedback: { text, tone: 'error' as const, source: null } } : b,
+    )
+  const settled = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' }))
+  const dismissed = withLongStatus(settled)
+  const undone = withLongStatus(outOn(settled, 'd13', 'undo', 'Undo', 'view'))
 
   return { open, dismissed, undone }
 }
@@ -237,4 +241,40 @@ test('a row Undo turns back while its lines fade out eases the trunk beside its 
 
   expect(easingBack.length).toBeGreaterThan(0)
   expect(easingBack.filter(d => JSON.stringify(d.trunk) !== JSON.stringify(d.form))).toEqual([])
+})
+
+const RUNS_OUT_AT = 400
+const askWithUndo = tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' })).map(b =>
+  b.kind === 'row' && b.id === 'd13'
+    ? { ...b, buttons: b.buttons.map(x => ({ ...x, runsOutAt: NOW + RUNS_OUT_AT })) }
+    : b,
+)
+const askWithSpentUndo = askWithUndo.map(b =>
+  b.kind === 'row' && b.id === 'd13' ? { ...b, buttons: b.buttons.map(x => ({ ...x, isSpent: true as const })) } : b,
+)
+const shownAsItEnds = (last: Step) => {
+  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
+  const { shown } = framesOf([[0, open], [0, askWithUndo, 'input'], last], RUNS_OUT_AT + 300, 0, undefined, NOW)
+  const opacitiesOf = (text: string) =>
+    shown.filter(s => s.block === 'd13' && s.at >= RUNS_OUT_AT && s.text.endsWith(text)).map(s => s.opacity)
+
+  return { undo: opacitiesOf('Undo'), result: opacitiesOf('Dismissed') }
+}
+
+test('Undo fades out over a leave’s fade once its time ends, while the result beside it stays', () => {
+  const { undo, result } = shownAsItEnds([RUNS_OUT_AT, askWithSpentUndo])
+  const partway = undo.filter(o => o > 0.01 && o < 0.99)
+  expect(partway.length).toBeGreaterThanOrEqual(Math.floor(LEAVE_FADE_MS / FRAME_MS) - 1)
+  expect(partway).toEqual([...partway].sort((a, b) => b - a))
+  expect(undo.at(-1)).toBeCloseTo(0)
+  expect(new Set(result)).toEqual(new Set([1]))
+})
+
+test.each<[string, Step]>([
+  ['its row leaves', [RUNS_OUT_AT, askWithUndo.filter(b => b.id !== 'd13')]],
+  ['Undo opens its row', [RUNS_OUT_AT, tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' })), 'input']],
+])('Undo fades with the result beside it when %s as its time ends', (_, last) => {
+  const { undo, result } = shownAsItEnds(last)
+  expect(undo.some(o => o > 0.01 && o < 0.99)).toBe(true)
+  expect(undo).toEqual(result)
 })
