@@ -354,14 +354,6 @@ var MARK_LEGEND = [
   }
 ];
 
-// ../core/view/status-page-parts.ts
-var CHILD_MARK = SUBJECT_MARKS.working;
-var STALL_GAP = " \xB7 ";
-var DAY_MS = 24 * 60 * 6e4;
-
-// ../core/view/status-folds.ts
-var COUNTS_GAP = STALL_GAP.replace(" ", "\xA0");
-
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
 function listInputOf(raw) {
