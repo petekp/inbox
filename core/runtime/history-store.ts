@@ -22,12 +22,12 @@ import type { HistoryFile } from '../domain/question-history'
 
 /**
  * The file calls the question history makes, which each host supplies: the mod through `$.fs`, Codex and omp through
- * `node:fs`. `list` answers [] for a missing folder, `read` rejects for a missing file, and `write` makes the folders
+ * `node:fs`. `list` answers [] for a missing folder, `read` returns null for a missing file, and `write` makes the folders
  * it needs and replaces the whole file.
  */
 export type HistoryFs = {
   list: (folder: string) => Promise<{ name: string; mtimeMs: number }[]>
-  read: (path: string) => Promise<string>
+  read: (path: string) => Promise<string | null>
   write: (path: string, text: string) => Promise<void>
 }
 
@@ -171,14 +171,7 @@ async function findRepo(fs: Pick<HistoryFs, 'read'>, folder: string): Promise<st
 async function writeHistory(place: HistoryPlace, id: string, s: Session, now: number, isSeed = false): Promise<void> {
   const name = historyFileName(place.host, id)
   const path = `${place.folder}/${name}`
-  const text = await place.fs.read(path).catch((error: unknown) => {
-    if (
-      (error as { code?: string } | null)?.code === 'ENOENT' ||
-      (error instanceof Error && /^ENOENT\b/.test(error.message))
-    )
-      return null
-    throw error
-  })
+  const text = await place.fs.read(path)
   const previous = text === null ? null : parsed(text)
   if (text !== null && (isSeed || !previous || previous.session !== id || previous.host !== place.host)) return
   const isNothingToWrite = !previous && !s.ledger.closed.some(c => c.item?.kind === 'question')

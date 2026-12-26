@@ -187,10 +187,7 @@ function memoryPlace(files: Record<string, string>): HistoryPlace & { writes: st
         Object.keys(files)
           .filter(p => p.startsWith(`${folder}/`))
           .map(p => ({ name: p.slice(folder.length + 1), mtimeMs: files[p]!.length })),
-      read: async path => {
-        if (!(path in files)) throw new Error('ENOENT')
-        return files[path]!
-      },
+      read: async path => files[path] ?? null,
       write: async (path, text) => {
         writes.push(path)
         files[path] = text
@@ -282,6 +279,7 @@ describe('the date of an answer the agent reused', () => {
   })
   const savedIn = async (place: HistoryPlace) => {
     const text = await place.fs.read(`${place.folder}/${historyFileName('codex', 's1')}`)
+    if (text === null) throw new Error('No question history was saved')
     const { questions }: HistoryFile = JSON.parse(text)
     return questions.map(q => [q.answer, q.answeredAt])
   }

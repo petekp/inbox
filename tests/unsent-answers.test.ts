@@ -117,11 +117,7 @@ function memoryPlace(): HistoryPlace & { files: Record<string, string> } {
         Object.keys(files)
           .filter(p => p.startsWith(`${folder}/`))
           .map(p => ({ name: p.slice(folder.length + 1), mtimeMs: (files[p] ?? '').length })),
-      read: async path => {
-        const text = files[path]
-        if (text === undefined) throw new Error('ENOENT')
-        return text
-      },
+      read: async path => files[path] ?? null,
       write: async (path, text) => {
         files[path] = text
       },

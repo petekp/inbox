@@ -18,7 +18,7 @@ const nodeFs: HistoryFs = {
     })
     return listed.filter(x => x !== null)
   },
-  read: path => readFile(path, 'utf8'),
+  read: path => readFile(path, 'utf8').catch(missingAsNull),
   write: atomicWritePrivateFile,
 }
 

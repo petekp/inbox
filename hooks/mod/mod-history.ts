@@ -15,6 +15,7 @@ export type HistoryEngine = Pick<SaveEngine, 'store' | 'now'> & {
   stateEnv: () => Promise<{ XDG_STATE_HOME: string | undefined; HOME: string | undefined }>
   fs: {
     list: (folder: string) => Promise<readonly { name: string; kind: string; mtimeMs: number }[]>
+    exists: (path: string) => Promise<boolean>
     read: (path: string) => Promise<string>
     write: (path: string, text: string) => Promise<void>
   }
@@ -34,7 +35,7 @@ function historyPlace(e: HistoryEngine): Promise<HistoryPlace | null> {
           (await e.fs.list(dir).catch(() => []))
             .filter(e => e.kind === 'file')
             .map(e => ({ name: e.name, mtimeMs: e.mtimeMs })),
-        read: path => e.fs.read(path),
+        read: async path => ((await e.fs.exists(path)) ? e.fs.read(path) : null),
         write: (path, text) => e.fs.write(path, text),
       },
       keptSessions: async () => {
