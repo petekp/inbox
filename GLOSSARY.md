@@ -240,8 +240,8 @@ The last time the person left the Status after it showed for at least five
 seconds. A shorter pass through the tab counts nothing. A row counts as seen
 when the last look that showed it came after its last change. A seen row leaves
 out its merged and Prev lines. A seen done or dropped row leaves the page, and so does
-any seen finished delegate. A seen open row may fold into "○ N more". While a goal is open, its finished work folds into one line, as "3 done", and open
-work outside it into "27 more open". The code keeps its
+any seen finished delegate. A seen open row may fold into "○ N more". While a goal is open, open work outside it folds into one line, as "27 more open", and
+its finished work into "3 done". The code keeps its
 time in `lastLookAt`, and the rows it did not show in `missedInLastLook`.
 _Avoid_: Seen line, look line
 

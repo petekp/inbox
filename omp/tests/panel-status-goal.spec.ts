@@ -178,29 +178,29 @@ const unneededScreen = () => {
   })
 }
 
-test('with a goal set, work outside it that waits on the person keeps its row, and one line counts the finished work and one the other open work after it, each opening in place', () => {
+test('with a goal set, work outside it that waits on the person keeps its row, and one line counts the other open work and one the finished work after it, each opening in place', () => {
   const screen = unneededScreen()
   const shut = text(screen, onPage, 60).split('\n')
   const doneAt = lineAt(shut, '3 done ›')
   const open = keys(screen, withCursorOn({ ...onPage }, 'finished-work'), 'enter')
   const opened = text(screen, open, 60).split('\n')
 
-  expect(shut.slice(doneAt - 1, doneAt + 2)).toEqual([
+  expect(shut.slice(doneAt - 2, doneAt + 1)).toEqual([
     ' └─ ◆ Tune how hard a pinch must be',
-    '   3 done ›',
     '   3 more open ›',
+    '   3 done ›',
   ])
   expect(lineAt(shut, 'Fade-out')).toBe(-1)
   expect(opened[doneAt]).toBe('   3 done v')
   expect(lineAt(opened, ' ✓ Fade-out')).toBeGreaterThan(doneAt)
-  expect(lineAt(opened, ' ✓ Fade-out')).toBeLessThan(lineAt(opened, '3 more open ›'))
+  expect(lineAt(opened, ' ✓ Fade-out')).toBeGreaterThan(lineAt(opened, '3 more open ›'))
 })
 
 test('in a narrow panel, the lines that fold work and their chevrons end a cell short of the edge, wrap at whole words and keep the chevron on the last', () => {
   const screen = unneededScreen()
   const foldLinesAt = (width: number) => {
     const lines = text(screen, onPage, width).split('\n')
-    const from = lineAt(lines, '3 done')
+    const from = lineAt(lines, '3 more')
 
     return lines.slice(
       from,
@@ -211,8 +211,8 @@ test('in a narrow panel, the lines that fold work and their chevrons end a cell 
 
   expect(widths.flatMap(w => foldLinesAt(w).filter(l => l.length >= w))).toEqual([])
   for (const width of [14, 15, 16])
-    expect(foldLinesAt(width).map(l => l.trim())).toEqual(['3 done ›', '3 more', 'open ›'])
-  expect(foldLinesAt(20).map(l => l.trim())).toEqual(['3 done ›', '3 more open ›'])
+    expect(foldLinesAt(width).map(l => l.trim())).toEqual(['3 more', 'open ›', '3 done ›'])
+  expect(foldLinesAt(20).map(l => l.trim())).toEqual(['3 more open ›', '3 done ›'])
 })
 
 test('in a short panel, after Remove its Set a goal shows, even from a page scrolled past it', () => {

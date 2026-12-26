@@ -140,7 +140,7 @@ test('a milestone dropped since the last look stays in the shut fold of finished
   const unopened = lookedAt(o, {})
   const opened = lookedAt(unopened, { m1: NOW + MIN, m2: NOW + MIN, m4: NOW + MIN }, NOW + MIN)
 
-  expect(namesOf(o)).toEqual(['2 done, 1 dropped', 'Import'])
-  expect(namesOf(unopened, NOW + MIN)).toEqual(['2 done, 1 dropped', 'Import'])
-  expect(namesOf(opened, NOW + 2 * MIN)).toEqual(['2 done', 'Import'])
+  expect(namesOf(o)).toEqual(['Import', '2 done, 1 dropped'])
+  expect(namesOf(unopened, NOW + MIN)).toEqual(['Import', '2 done, 1 dropped'])
+  expect(namesOf(opened, NOW + 2 * MIN)).toEqual(['Import', '2 done'])
 })

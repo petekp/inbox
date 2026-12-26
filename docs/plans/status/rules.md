@@ -54,4 +54,4 @@ The goal adds these:
 - A milestone draws its mark in a held color exactly while it is open and an open ask holds it up, itself or through a subject that serves it: the needs-you color while an open question does, else the tasks color.
 - A milestone an open ask holds up, itself or through a subject that serves it, is not done.
 - No row that waits on the person sits behind the line that counts the open work outside the goal.
-- While a goal is open, no finished milestone and no finished work draws above or between open work. It sits behind one line after the open milestones.
+- While a goal is open, no finished milestone and no finished work draws above or between open work. It sits behind one line after all the open work, the line that counts the open work outside the goal included.

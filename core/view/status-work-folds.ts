@@ -7,7 +7,7 @@ import { childRow, finishedLine, partRows } from './status-page-parts'
 import type { ClosedWork, ListContext } from './status-page-parts'
 import { subjectInPlaceOf, widerName } from './status-repeats'
 
-const FINISHED_ID = 'finished-work'
+export const FINISHED_ID = 'finished-work'
 export const MORE_OPEN_ID = 'more-open-work'
 export type WorkFoldId = typeof FINISHED_ID | typeof MORE_OPEN_ID
 

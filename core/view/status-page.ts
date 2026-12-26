@@ -112,7 +112,7 @@ export type StatusRow = {
    */
   | { kind: 'part'; id: string; text: string | null; description: string | null }
   /**
-   * Work under a goal that the person opens and shuts in place: "3 done", or "27 more open". While it is open, a look
+   * Work under a goal that the person opens and shuts in place: "27 more open", or "3 done". While it is open, a look
    * draws its `rows` after it at its own depth, as `unfoldedRows` gives them. Each look draws the chevron after `text`.
    */
   | { kind: 'work-fold'; id: WorkFoldId; text: string; rows: StatusRow[] }
@@ -132,7 +132,7 @@ export type StatusPage = GoalParts & {
   /**
    * The list after the goal and its open milestones, whose rows are their `rows`. While a goal is open, it starts with
    * the open work the goal needs that sits under no milestone, then work outside the goal that waits on the person, then
-   * the fold of finished work, then the fold of the other open work. Once a goal is met, the fold of what it finished
+   * the fold of the other open work, then the fold of finished work. Once a goal is met, the fold of what it finished
    * comes first, then the head and the rest of the work, as with no goal.
    */
   rows: StatusRow[]
@@ -307,7 +307,6 @@ export function statusPage(
     ...partRows(listed.open, goalCtx, 0),
     ...looseRows(looseOutside.filter(isBlocked), 0),
     ...partRows(outside.filter(waitsOnPerson), goalCtx, 0),
-    ...finishedRows,
     ...workFold(MORE_OPEN_ID, [
       ...looseRows(
         looseOutside.filter(c => !isBlocked(c)),
@@ -315,6 +314,7 @@ export function statusPage(
       ),
       ...partRows([...listed.foldedOpen, ...outside.filter(x => !waitsOnPerson(x))].sort(pageOrder), goalCtx, 0),
     ]),
+    ...finishedRows,
   ]
   const head = o?.head ? { title: o.head.title, description: textBeyondName(o.head.title, o.head.description) } : null
   const headedRows = (): StatusRow[] => {

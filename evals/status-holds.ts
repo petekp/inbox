@@ -4,7 +4,7 @@ import { isNumberOnly, isOpen } from '../core/domain/status-limits'
 import type { Op } from '../core/domain/status'
 import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
-import { MORE_OPEN_ID } from '../core/view/status-work-folds'
+import { FINISHED_ID, MORE_OPEN_ID } from '../core/view/status-work-folds'
 import type { SessionStatus } from '../types'
 import { renderedPageFailures } from './status-page-hold'
 import { isMetByAnswer } from './status-rule-helpers'
@@ -179,17 +179,22 @@ export const HOLD_RULES: Rule[] = [
   hold({
     id: 'finished-work-folded',
     property: 16,
-    text: 'While a goal is open, finished work sits after all the open milestones and in one line, unless it is a single row.',
+    text: 'While a goal is open, finished work sits after all open work and in one line, unless it is a single row.',
     failures: ({ result }) => {
       const g = result.page.goal
       if (!g || g.isMet) return []
       const isFinished = (r: StatusRow) =>
         (r.kind === 'subject' || r.kind === 'child') && FINISHED_MARKS.includes(r.mark)
       const onPath = g.milestones.flatMap(m => m.rows).filter(isFinished)
-      const loose = result.page.rows.filter(r => r.depth === 0 && isFinished(r))
+      const listed = result.page.rows.filter(r => r.depth === 0)
+      const loose = listed.filter(isFinished)
+      const isFinishedPart = (r: StatusRow) => isFinished(r) || (r.kind === 'work-fold' && r.id === FINISHED_ID)
+      const openAfter = listed.slice(listed.findIndex(isFinishedPart)).filter(r => !isFinishedPart(r))
+      const hasOpenAfter = listed.some(isFinishedPart) && openAfter.length > 0
       return [
         ...(onPath.length > 0 ? [`${onPath.length} finished rows sit under an open milestone`] : []),
         ...(loose.length > 1 ? [`${loose.length} finished rows sit outside the line that folds them`] : []),
+        ...(hasOpenAfter ? [`${openAfter.length} open rows sit after finished work`] : []),
       ]
     },
   }),

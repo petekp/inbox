@@ -44,7 +44,7 @@ test('a goal shows its open milestones as a path with its finished one after the
   expect(p.goal?.now).toBe('Now: Lining up the Friday demo')
   expect(p.head).not.toBeNull()
   expect(p.goal?.milestones.map(m => `${m.mark} ${m.name}`)).toEqual(['◐ Errors explained', '○ Demo script'])
-  expect(shape(p.rows)).toEqual(['✓ Parsing works', '2 more open ›'])
+  expect(shape(p.rows)).toEqual(['2 more open ›', '✓ Parsing works'])
   expect(statusKeyRows(p).map(t => [t.id, t.keys.map(k => k.label)])).toEqual([
     ['goal', ['Edit', 'Remove']],
     ['m2', ['Fold']],
@@ -63,17 +63,17 @@ test('work that serves a milestone draws under it one step in, and open work the
     ['○ Error copy: not started', '└ ? Ask i1?', '◐ CSV import: bad rows skipped'],
     [],
   ])
-  expect(shape(p.rows)).toEqual(['✓ Parsing works', '2 more open ›'])
+  expect(shape(p.rows)).toEqual(['2 more open ›', '✓ Parsing works'])
   expect(shape(unfoldedRows(page(changed, 60, {}, [askItem('i1')]).rows, isOpen))).toEqual([
-    '✓ Parsing works',
     '2 more open ›',
     '◐ Logo refresh: new logo drawn',
     '◐ Dark mode: toggle drawn',
+    '✓ Parsing works',
   ])
   expect(unfoldedRows(p.rows, isOpen).map(r => r.depth)).toEqual([0, 0, 0, 0])
 })
 
-test('while milestones are open, finished milestones and unseen finished work sit behind one line after them, which counts what was dropped apart', () => {
+test('while milestones are open, finished milestones and unseen finished work sit behind one line after all open work, which counts what was dropped apart', () => {
   const seen = { ...linked(), lastLookAt: 35 }
   const finished = after(seen, 'DONE: s1 | import ships', 50, new Set(['i1']))
   const more = after(
@@ -95,16 +95,16 @@ test('while milestones are open, finished milestones and unseen finished work si
     ['○ Error copy: not started', '└ ? Ask i1?'],
     [],
   ])
-  expect(openRows(finished)).toEqual(['2 done ›', '✓ Parsing works', '✓ CSV import: import ships', '2 more open ›'])
-  expect(shape(pageOf({ ...finished, lastLookAt: 70 }).rows)).toEqual(['✓ Parsing works', '2 more open ›'])
+  expect(openRows(finished)).toEqual(['2 more open ›', '2 done ›', '✓ Parsing works', '✓ CSV import: import ships'])
+  expect(shape(pageOf({ ...finished, lastLookAt: 70 }).rows)).toEqual(['2 more open ›', '✓ Parsing works'])
   expect(openRows(closed)).toEqual([
+    '○ Logo refresh: not started',
     '4 done, 1 dropped ›',
     '✓ Parsing works',
     '✓ Dark mode: toggle ships',
     '✓ Parser: parses',
     '✓ CSV import: import ships',
     '✗ Icons: not needed',
-    '○ Logo refresh: not started',
   ])
 })
 
@@ -114,7 +114,7 @@ test('open work the goal does not need shows as rows while the goal has no miles
   const noGoal = { ...after(null, START, 10), serves: { s3: 'none' }, lastLookAt: 25 }
 
   expect(shape(page(unlinked, 40).goal?.milestones[0]?.rows ?? [])).toEqual(['◐ CSV import: bad rows skipped'])
-  expect(shape(page(unlinked, 40).rows)).toEqual(['✓ Parsing works', '3 more open ›'])
+  expect(shape(page(unlinked, 40).rows)).toEqual(['3 more open ›', '✓ Parsing works'])
   expect(shape(page(typed, 20).rows)).toEqual([
     '◐ CSV import: bad rows skipped',
     '○ Error copy: not started',
@@ -147,10 +147,10 @@ test('work outside the goal that waits on the person stays a row above the folds
     '└ ? Ask i2?',
     '○ Logo refresh: not started',
     '└ ? Ask i1?',
-    '✓ Parsing works',
     '2 more open ›',
+    '✓ Parsing works',
   ])
-  expect(shape(page(looked, 45).rows)).toEqual(['✓ Parsing works', '4 more open ›'])
+  expect(shape(page(looked, 45).rows)).toEqual(['4 more open ›', '✓ Parsing works'])
 })
 
 test('running work draws with the open milestone its subject serves, also when the subject is done, and running work linked to no subject sits behind the line that counts open work', () => {

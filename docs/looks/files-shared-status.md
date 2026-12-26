@@ -6,7 +6,7 @@ Part of [the look map](../looks.md#files).
 | --- | --- |
 | `core/view/status-page.ts` | Shared module. `statusPage` builds the Status page's rows in order. |
 | `core/view/status-page-build.ts` | Shared module. Builds each part's rows of open and unseen closed work, and the open milestones' rows, for `statusPage`. |
-| `core/view/status-work-folds.ts` | Shared module. Builds the folds of work under a goal: the line that counts what it finished, and the line that counts the open work outside it. |
+| `core/view/status-work-folds.ts` | Shared module. Builds the folds of work under a goal: the line that counts the open work outside it, and the line that counts what it finished. |
 | `core/view/status-repeats.ts` | Shared module. When the Status page draws one piece of work once: the goal's Now line that repeats a working subject, the subject drawn in its milestone's place, an open milestone's done subjects named alike, and the head's title that repeats a subject while no goal is set. |
 | `core/view/status-page-parts.ts` | Shared module. The parts of the Status's list that `statusPage` builds: subject and child rows in order, closed work newest first, the lines that name closed work, and the counts by mark. Also the merged line and the gap before a stall word. |
 | `core/view/status-links.ts` | Shared module. The PRs a subject or milestone waits on, the PRs and findings its words name, and the rows that hang them under it with a View button. |

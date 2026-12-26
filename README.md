@@ -199,8 +199,8 @@ of yours says so, and View opens it. Once you've seen finished work,
 it leaves the page.
 
 You can set a goal with a finish line, such as "2.5 in the store". The page
-then groups the work under the goal's milestones. Finished work and work
-outside the goal fold to one line each. The inbox keeps the goal and its
+then groups the work under the goal's milestones. Work outside the
+goal and finished work fold to one line each. The inbox keeps the goal and its
 milestones current. You can edit or remove it any time. One you typed stays
 until it is met. One the inbox inferred moves on when the work does.
 

@@ -250,14 +250,16 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
   'finished-work-folded': {
     good: s => {
       withGoal(s)
+      s.after.serves.s2 = 'none'
       s.after.subjects.push(subject('s3', 'done', 'Login timeout', 'fixed', 8))
       s.after.subjects.push(subject('s4', 'done', 'Crash on launch', 'fixed', 9))
     },
     bad: s => {
       withGoal(s)
+      s.after.serves.s2 = 'none'
       s.after.subjects.push(subject('s3', 'done', 'Login timeout', 'fixed', 8))
       s.after.subjects.push(subject('s4', 'done', 'Crash on launch', 'fixed', 9))
-      s.page = p => (p.rows = p.rows.flatMap(r => (r.kind === 'work-fold' ? r.rows : [r])))
+      s.page = p => (p.rows = [...p.rows].reverse())
     },
   },
   'finished-named': {
