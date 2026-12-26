@@ -45,26 +45,6 @@ export function endsWithin(work: Promise<unknown>, ms: number, timer: ReadClock[
   })
 }
 
-/**
- * Waits for `work` for at most `ms`, and gives its result, or null when it did not end in that time or failed. Work in
- * a task Herdr stopped never ends, so a wait on another task's work needs this bound.
- */
-export async function resultWithin<T>(
-  work: Promise<T>,
-  ms: number,
-  timer: ReadClock['timer'],
-): Promise<{ value: T } | null> {
-  let result: { value: T } | null = null
-  const hasEnded = await endsWithin(
-    work.then(value => {
-      result = { value }
-    }),
-    ms,
-    timer,
-  )
-  return hasEnded ? result : null
-}
-
 /** What a read starts its task with. */
 export type ReadContext<C> = { spawn(body: (cx: C) => Promise<void>): unknown }
 
