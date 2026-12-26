@@ -13,10 +13,17 @@ export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): b
   return isReplySaved(sent, last) && (state === 'held' || state === 'queued')
 }
 
+export function replyDeliveryId(sent: SentReply, last: LastAction | undefined): string | undefined {
+  if (sent.deliveryId || !isReplySaved(sent, last)) return sent.deliveryId
+  return last?.delivery?.state === 'unconfirmed' ? last.delivery.id : undefined
+}
+
 export function opensWithoutSentText(sent: SentReply, last: LastAction | undefined, isOut: boolean): boolean {
   if (sent.isDraftCleared) return false
   if (!isReplySaved(sent, last)) return isOut
-  return isReplyWaiting(sent, last) || (isOut && last?.delivery?.state === 'unconfirmed')
+  const awaitingQueue =
+    sent.isDraftCleared === undefined && (isOut || sent.isConfirmed) && last?.delivery?.state === 'unconfirmed'
+  return isReplyWaiting(sent, last) || awaitingQueue
 }
 
 /**
@@ -24,7 +31,9 @@ export function opensWithoutSentText(sent: SentReply, last: LastAction | undefin
  * row then took another press may have reached it.
  */
 export const isReplyUnsent = (sent: SentReply, last: LastAction | undefined): boolean =>
-  isReplySaved(sent, last) || !sent.isConfirmed
+  isReplySaved(sent, last) ||
+  !sent.isConfirmed ||
+  (sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived)
 
 /**
  * Whether the host took the reply sent on row `r`, though its press is still out: the row reads that reply as queued or

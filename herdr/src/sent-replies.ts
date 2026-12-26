@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
-import { isReplyUnsent, opensWithoutSentText } from '../../core/view/ui-controller-sent-reply'
+import { isReplyUnsent, opensWithoutSentText, replyDeliveryId } from '../../core/view/ui-controller-sent-reply'
 import type { Ended } from './out'
 import type { PressQueue } from './press-queue'
 
@@ -25,7 +25,8 @@ type SentReply = {
   isSending: boolean
   refusal: string | null
   isConfirmed: boolean
-  isDraftCleared: boolean
+  deliveryId?: string
+  isDraftCleared?: boolean
 }
 
 /** What the look holds when it settles its sent replies: drafts, press errors, the open field, moves and next press id. */
@@ -98,7 +99,6 @@ export class SentReplies {
       isSending: true,
       refusal: null,
       isConfirmed: false,
-      isDraftCleared: false,
     })
   }
 
@@ -155,6 +155,7 @@ export class SentReplies {
       }
       if (!session?.view || session.queue.outOf('scoped', uiPressId) !== undefined) continue
       const last = session.view.lastActions[reply.rowId]
+      reply.deliveryId = replyDeliveryId({ ...reply, pressId: uiPressId }, last)
       const sent = { ...reply, pressId: uiPressId }
       const fate = replyFate(sent, last, false)
       if (fate === 'wait' || (fate === 'release' && now.typing === reply.blockId)) continue

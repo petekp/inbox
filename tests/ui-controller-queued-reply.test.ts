@@ -1,6 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { withArrival } from '../core/view/press-reducer'
+import { recordPress } from '../core/view/pressed'
 import { allRows } from '../core/view/rows'
 import type { SettledOutcome } from '../core/view/ui-controller-types'
 import type { LastAction, Session } from '../types'
@@ -117,5 +119,27 @@ test('opening Reply while its press is out starts empty, and a refusal restores 
       const closed = send(failed, refused, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 70).ui
       expect(closed.drafts.i1?.text).toBe(text || 'Use Node')
     }
+  }
+})
+
+test('an Explain after a reply keeps its draft until the matching delivery arrives', () => {
+  const sending = withReply({ state: 'unconfirmed', message: 'Use Node', id: 'delivery-1' })
+  const saved = read(sent().ui, sending, T0 + 40).ui
+  const settled = send(saved, sending, { type: 'press-settled', pressId: 1, outcome: OK }, T0 + 45).ui
+  const reopened = send(settled, sending, { type: 'open-field', id: 'i1' }, T0 + 47).ui
+  expect(reopened.drafts.i1?.text).toBe('')
+  const explained = recordPress('talk', 'explain', 'Explain', { now: T0 + 50, turnsStarted: 1 }, sending.lastActions.i1)
+  const replacement = withLastAction(S, 'i1', explained)
+  const left = send(reopened, replacement, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 58).ui
+  expect(left.drafts.i1?.text).toBe('Use Node')
+  const kept = read(settled, replacement, T0 + 60).ui
+  expect(kept.drafts.i1?.text).toBe('Use Node')
+  for (const id of ['different', 'delivery-1']) {
+    const arrived = { ...replacement, lastActions: withArrival(replacement.lastActions, 'Use Node', T0 + 35, id) }
+    const closed = closedByAgent(arrived, 'i1', T0 + 65)
+    const shown = read(kept, closed, T0 + 70).ui
+    const row = allRows(viewOf(closed, shown, T0 + 70)).find(row => row.id === 'i1')
+    expect(shown.drafts.i1?.text).toBe(id === 'different' ? 'Use Node' : undefined)
+    expect(row?.state.is === 'held').toBe(id === 'different')
   }
 })
