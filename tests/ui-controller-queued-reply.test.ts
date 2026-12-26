@@ -101,3 +101,21 @@ test('Discard on the empty field of a queued reply that did not arrive puts the 
   expect(left.drafts.i1?.text).toBe('Use Node')
   expect(allRows(viewOf(closed, left, T0 + 60)).find(r => r.id === 'i1')?.state?.is).toBe('held')
 })
+
+test('opening Reply while its press is out starts empty, and a refusal restores only an unedited draft', () => {
+  const queued = withReply({ state: 'queued', message: 'Use Node' })
+  const sending = withReply({ state: 'unconfirmed', message: 'Use Node' })
+  for (const current of [S, sending]) {
+    const opened = send(sent().ui, current, { type: 'open-field', id: 'i1' }, T0 + 40).ui
+    expect(opened.drafts.i1?.text).toBe('')
+    const published = read(opened, queued, T0 + 45).ui
+    expect(published.drafts.i1?.text).toBe('')
+    const refused = withReply({ state: 'failed', reason: 'Not available' })
+    for (const text of ['', 'Keep this']) {
+      const edited = send(published, queued, { type: 'edit-draft', id: 'i1', text }, T0 + 50).ui
+      const failed = read(edited, refused, T0 + 60).ui
+      const closed = send(failed, refused, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 70).ui
+      expect(closed.drafts.i1?.text).toBe(text || 'Use Node')
+    }
+  }
+})

@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
-import { isReplyUnsent, isReplyWaiting } from '../../core/view/ui-controller-sent-reply'
+import { isReplyUnsent, opensWithoutSentText } from '../../core/view/ui-controller-sent-reply'
 import type { Ended } from './out'
 import type { PressQueue } from './press-queue'
 
@@ -71,9 +71,10 @@ export class SentReplies {
   clearWaiting(blockId: string, drafts: Map<string, string>, sessionOf: SessionOf): void {
     const draft = drafts.get(blockId)?.trim()
     for (const [pressId, r] of this.sent) {
-      const last = sessionOf(r.sessionKey)?.view?.lastActions[r.rowId]
-      const isDraftWaiting = r.blockId === blockId && r.text === draft && isReplyWaiting({ ...r, pressId }, last)
-      if (!isDraftWaiting) continue
+      if (r.blockId !== blockId || r.text !== draft) continue
+      const session = sessionOf(r.sessionKey)
+      const out = r.isSending || session?.queue.outOf('scoped', pressId) !== undefined
+      if (!opensWithoutSentText({ ...r, pressId }, session?.view?.lastActions[r.rowId], out)) continue
       r.isDraftCleared = true
       drafts.delete(blockId)
     }
@@ -166,7 +167,13 @@ export class SentReplies {
       }
       this.sent.delete(uiPressId)
       if (fate === 'release' && this.returning.get(reply.blockId) === reply.text) this.returning.delete(reply.blockId)
-      if (fate !== 'release' || !isNewest || now.drafts.get(reply.blockId)?.trim() !== reply.text) continue
+      if (
+        fate !== 'release' ||
+        reply.isDraftCleared ||
+        !isNewest ||
+        now.drafts.get(reply.blockId)?.trim() !== reply.text
+      )
+        continue
       now.drafts.delete(reply.blockId)
       settled.isChanged = true
     }

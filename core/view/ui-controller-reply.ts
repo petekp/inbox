@@ -14,7 +14,7 @@ import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
 import { draftedRows, hasWords, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
 import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
-import { isReplySaved, isReplyUnsent, isReplyWaiting } from './ui-controller-sent-reply'
+import { isReplySaved, isReplyUnsent, isReplyWaiting, opensWithoutSentText } from './ui-controller-sent-reply'
 import {
   DEMO_REPLY_MS,
   type InputKind,
@@ -60,7 +60,14 @@ const isSentDraft = (ui: UiState, id: string) =>
  */
 export function openField(ui: UiState, view: SessionView, id: string, seed: string | undefined, now: number): UiStep {
   const sent = ui.sentReplies[id]
-  const isWaitingReply = sent !== undefined && isSentDraft(ui, id) && isReplyWaiting(sent, view.lastActions[id])
+  const isWaitingReply =
+    sent !== undefined &&
+    isSentDraft(ui, id) &&
+    opensWithoutSentText(
+      sent,
+      view.lastActions[id],
+      sent.isDraftCleared === undefined && ui.pressesOut[sent.pressId]?.rowId === id,
+    )
   const kept = isWaitingReply ? undefined : ui.drafts[id]
   const draft = seed !== undefined ? { text: seed, since: now } : (kept ?? { text: '', since: now })
   const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies
@@ -80,8 +87,10 @@ export function closeField(ui: UiState, view: SessionView, id: string, isDiscard
   const typing = ui.typing === id ? null : ui.typing
   if (!isDiscard) return withCommands(releasedDrafts({ ...ui, typing }, view, now))
   const { [id]: _draft, ...drafts } = ui.drafts
-  const { [id]: _sent, ...others } = ui.sentReplies
-  const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies
+  const { [id]: sent, ...others } = ui.sentReplies
+  const isUnpublished =
+    sent?.isDraftCleared && ui.pressesOut[sent.pressId]?.rowId === id && !isReplySaved(sent, view.lastActions[id])
+  const sentReplies = isSentDraft(ui, id) || isUnpublished ? others : ui.sentReplies
   const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now)
   const isReplyBack = next.drafts[id] !== undefined
 
@@ -296,7 +305,7 @@ type SentFate = 'wait' | 'release' | 'keep' | 'unconfirmed'
 function sentFate(ui: UiState, view: SessionView, row: string): SentFate {
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
-  const isOut = Object.values(ui.pressesOut).some(o => o.pressId === sent.pressId)
+  const isOut = ui.pressesOut[sent.pressId]?.rowId === row
 
   return replyFate(sent, view.lastActions[row], isOut)
 }
@@ -348,9 +357,10 @@ export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiS
     const last = view.lastActions[row]
     const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === 'queued'
     if (!(fate === 'release' || isQueued) || next.typing === row) continue
+    const isCleared = !sent?.isDraftCleared && isSentDraft(next, row)
+    if (isQueued && !isCleared) continue
     const { [row]: _sent, ...others } = next.sentReplies
     const { [row]: _draft, ...without } = next.drafts
-    const isCleared = isSentDraft(next, row)
     const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies
     next = { ...next, drafts: isCleared ? without : next.drafts, sentReplies: isQueued ? queued : others }
   }

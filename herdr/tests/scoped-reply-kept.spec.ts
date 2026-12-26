@@ -250,3 +250,17 @@ test('a Group reply that arrives while its row’s field is open does not come b
   list.closeField(false, cx)
   expect(list.drafts.has(BLOCK_ID)).toBe(false)
 })
+
+test('a Group reply reopened before its press file arrives leaves room for a new message', async () => {
+  const { list, cx, pressIds, send, publish, take } = await groupReply()
+  await send()
+  const [pressId] = pressIds()
+  if (pressId === undefined) throw new Error('no press file written')
+  list.openField(BLOCK_ID, 'Reply…', cx)
+  expect(list.drafts.has(BLOCK_ID)).toBe(false)
+  list.editDraft(BLOCK_ID, 'Keep this', cx)
+  take(pressId)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'failed', reason: 'closed' } })
+  list.closeField(false, cx)
+  expect(list.drafts.get(BLOCK_ID)).toBe('Keep this')
+})

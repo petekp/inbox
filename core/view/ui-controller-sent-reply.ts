@@ -13,6 +13,12 @@ export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): b
   return isReplySaved(sent, last) && (state === 'held' || state === 'queued')
 }
 
+export function opensWithoutSentText(sent: SentReply, last: LastAction | undefined, isOut: boolean): boolean {
+  if (sent.isDraftCleared) return false
+  if (!isReplySaved(sent, last)) return isOut
+  return isReplyWaiting(sent, last) || (isOut && last?.delivery?.state === 'unconfirmed')
+}
+
 /**
  * Whether `sent`, which `last` does not show arriving, is known not to have reached the agent. A confirmed reply whose
  * row then took another press may have reached it.
