@@ -86,10 +86,15 @@ export type InboxView = {
 const HOLDS_UP_TEXT = 'Holds up'
 
 function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
-  const newestReplyFirst = (kind: Item['kind']) =>
-    ledger.items.filter(i => i.kind === kind).sort((a, b) => b.turn - a.turn)
+  const questions: Item[] = []
+  const tasks: Item[] = []
+  for (const item of ledger.items) {
+    if (item.kind === 'question') questions.push(item)
+    else if (item.kind === 'task') tasks.push(item)
+  }
+  const newestReplyFirst = (a: Item, b: Item) => b.turn - a.turn
 
-  return { questions: newestReplyFirst('question'), tasks: newestReplyFirst('task') }
+  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) }
 }
 
 /** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
@@ -122,25 +127,30 @@ export function inboxView({
   canScrollConversation = false,
   otherMachine = null,
 }: ViewInput): InboxView {
+  const actions = Object.entries(lastActions)
+  const hasClosed = ledger.closed.length > 0 || ledger.closedFindings.length > 0
   const openIds = new Set<string>()
   const items = new Map<string, Item | undefined>()
   const findingIds = new Set<string>()
-  for (const item of ledger.items) {
-    openIds.add(item.id)
-    if (!items.has(item.id)) items.set(item.id, item)
+  if (hasClosed || actions.length > 0) {
+    for (const item of ledger.items) {
+      if (hasClosed) openIds.add(item.id)
+      if (actions.length && !items.has(item.id)) items.set(item.id, item)
+    }
+    if (actions.length)
+      for (const { id, item } of ledger.closed) {
+        if (!items.has(id)) items.set(id, item)
+      }
+    for (const { id } of ledger.findings) {
+      if (hasClosed) openIds.add(id)
+      findingIds.add(id)
+    }
+    for (const { id } of ledger.closedFindings) findingIds.add(id)
   }
-  for (const { id, item } of ledger.closed) {
-    if (!items.has(id)) items.set(id, item)
-  }
-  for (const { id } of ledger.findings) {
-    openIds.add(id)
-    findingIds.add(id)
-  }
-  for (const { id } of ledger.closedFindings) findingIds.add(id)
 
   const itemPresses: (number | null)[] = []
   const findingPresses: (number | null)[] = []
-  for (const [id, last] of Object.entries(lastActions)) {
+  for (const [id, last] of actions) {
     const isItem = items.has(id)
     const isFinding = findingIds.has(id)
     if (!isItem && !isFinding) continue
