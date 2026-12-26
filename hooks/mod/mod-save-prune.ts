@@ -1,4 +1,5 @@
 import { KEPT_SESSIONS } from '../../core/domain/ledger'
+import { mapFiles } from '../../core/runtime/file-batches'
 import type { SaveEngine } from './mod-saves'
 import type { SavedRecord } from './mod-sessions'
 import { whileLockHeld } from './mod-store'
@@ -7,18 +8,25 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 
 /** Deletes the saved sessions at `keys`, and the command logs of their conversations. */
 async function deleteSaves(e: SaveEngine, keys: string[]) {
-  await Promise.all(keys.map(key => whileLockHeld(e, () => e.store.delete(key))))
-  const ids = keys.filter(key => key.startsWith('s:')).map(key => key.slice('s:'.length))
-  await Promise.all(
-    ids.map(id =>
-      e
+  const errors = await mapFiles(keys, async key => {
+    try {
+      await whileLockHeld(e, () => e.store.delete(key))
+    } catch (error) {
+      return { error }
+    }
+    if (key.startsWith('s:')) {
+      const id = key.slice('s:'.length)
+      await e
         .commands?.(id)
         .remove()
         .catch((error: unknown) =>
           e.log(`inbox: deleting the command log of session ${id} failed: ${errorText(error)}`),
-        ),
-    ),
-  )
+        )
+    }
+    return null
+  })
+  const failed = errors.find(result => result !== null)
+  if (failed) throw failed.error
 }
 
 /** A saved session's key, save time and size. Null when its save time cannot be read. */
@@ -33,13 +41,9 @@ async function savedAge(e: SaveEngine, key: string): Promise<{ key: string; save
   }
 }
 
-/**
- * The saved sessions besides `keep` whose conversations are not running, and their count. With `running` null, only
- * `keep`'s conversation counts as running. `saves` are those whose save time can be read, oldest first.
- */
-async function endedSaves(e: SaveEngine, keys: string[], keep: string, running: ReadonlySet<string> | null) {
-  const ended = keys.filter(k => k.startsWith('s:') && k !== keep && !running?.has(k.slice('s:'.length)))
-  const ages = await Promise.all(ended.map(k => savedAge(e, k)))
+async function endedSaves(e: SaveEngine, keys: string[], keep: string, running: ReadonlySet<string>) {
+  const ended = keys.filter(k => k.startsWith('s:') && k !== keep && !running.has(k.slice('s:'.length)))
+  const ages = await mapFiles(ended, k => savedAge(e, k))
   const saves = ages.filter(age => age !== null).sort((a, b) => a.savedAt - b.savedAt || a.key.localeCompare(b.key))
 
   return { count: ended.length, saves }
@@ -54,8 +58,9 @@ export async function dropEndedSaves(e: SaveEngine, keep: string, size: number):
   if (!running) return false
   const { saves } = await endedSaves(e, await e.store.keys(), keep, running)
   const dropped: string[] = []
-  for (let freed = 0; freed < size && dropped.length < saves.length;) {
-    const next = saves[dropped.length]!
+  let freed = 0
+  for (const next of saves) {
+    if (freed >= size) break
     dropped.push(next.key)
     freed += next.size
   }
@@ -77,7 +82,10 @@ export async function pruneSaves(e: SaveEngine, keep: string) {
   if (otherSessions.length <= KEPT_SESSIONS) return deleteSaves(e, legacy)
 
   const running = await e.runningSessions()
-  if (!running) e.log('inbox: which sessions run could not be told, so the prune counts every other one as ended')
+  if (!running) {
+    e.log('inbox: skipped session cleanup because the running conversations could not be identified')
+    return deleteSaves(e, legacy)
+  }
   const { count, saves } = await endedSaves(e, keys, keep, running)
   const stale = saves.slice(0, Math.max(0, count - KEPT_SESSIONS)).map(age => age.key)
   await deleteSaves(e, [...stale, ...legacy])

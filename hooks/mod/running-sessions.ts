@@ -1,3 +1,5 @@
+import { mapFiles } from '../../core/runtime/file-batches'
+
 /** The engine calls that tell which Claude Code conversations run. */
 type SessionsFolder = {
   /** Claude Code's configuration folder, or null when it is not known. */
@@ -17,7 +19,8 @@ const PS_TIMEOUT_MS = 5_000
 function sessionFileOf(text: string): SessionFile | null {
   try {
     const { pid, sessionId } = (JSON.parse(text) ?? {}) as Partial<SessionFile>
-    return Number.isInteger(pid) && typeof sessionId === 'string' ? { pid: pid!, sessionId } : null
+    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid < 1) return null
+    return typeof sessionId === 'string' && sessionId.trim() !== '' ? { pid, sessionId } : null
   } catch {
     return null
   }
@@ -30,8 +33,10 @@ function sessionFileOf(text: string): SessionFile | null {
  * When no file names this process's conversation, the folder is not what this reads, so the answer is null.
  */
 export async function runningSessions(f: SessionsFolder): Promise<ReadonlySet<string> | null> {
-  const files = await sessionFiles(f)
-  if (!files) return null
+  const read = await sessionFiles(f)
+  if (!read) return null
+  const files = read.filter(file => file !== null)
+  if (files.length !== read.length) return null
   const ownId = await f.sessionId()
   const own = files.find(file => file.sessionId === ownId)
   if (!own) return null
@@ -40,20 +45,23 @@ export async function runningSessions(f: SessionsFolder): Promise<ReadonlySet<st
     files.map(file => file.pid),
   )
   // `ps` lists this process whenever its answer can be trusted.
-  const isLiveKnown = live?.has(own.pid) ?? false
+  const running = live?.has(own.pid) ? files.filter(file => live.has(file.pid)) : files
 
-  return new Set(files.filter(file => !isLiveKnown || live!.has(file.pid)).map(file => file.sessionId))
+  return new Set(running.map(file => file.sessionId))
 }
 
 /** The session files in Claude Code's configuration folder, or null when the folder is not known. */
-async function sessionFiles(f: Pick<SessionsFolder, 'configFolder' | 'list' | 'read'>): Promise<SessionFile[] | null> {
+async function sessionFiles(
+  f: Pick<SessionsFolder, 'configFolder' | 'list' | 'read'>,
+): Promise<(SessionFile | null)[] | null> {
   const config = await f.configFolder()
   if (!config) return null
   const folder = `${config}/sessions`
   const names = (await f.list(folder)).filter(entry => entry.kind === 'file' && PID_FILE.test(entry.name))
-  const read = await Promise.all(names.map(entry => f.read(`${folder}/${entry.name}`).then(sessionFileOf, () => null)))
-
-  return read.filter((file): file is SessionFile => file !== null)
+  return mapFiles(names, async entry => {
+    const file = await f.read(`${folder}/${entry.name}`).then(sessionFileOf, () => null)
+    return file && `${file.pid}.json` === entry.name ? file : null
+  })
 }
 
 /**
@@ -64,7 +72,7 @@ export async function sessionPid(
   f: Pick<SessionsFolder, 'configFolder' | 'list' | 'read' | 'run'>,
   sessionId: string,
 ): Promise<number | null> {
-  const pids = ((await sessionFiles(f)) ?? []).filter(file => file.sessionId === sessionId).map(file => file.pid)
+  const pids = ((await sessionFiles(f)) ?? []).flatMap(file => (file?.sessionId === sessionId ? [file.pid] : []))
   if (pids.length === 0) return null
   const live = await livePids(f, pids)
   const running = live ? pids.filter(pid => live.has(pid)) : pids
