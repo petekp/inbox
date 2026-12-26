@@ -17,6 +17,7 @@ import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
+import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import { actionId } from '../domain/press-labels'
 import {
   applyPress,
@@ -308,7 +309,13 @@ export function recorded<S extends Session>(
 
 /** `s` with the rows a look holds in place and the start of its showing, which `pruned` keeps the records of. */
 export function withHolds<S extends Session>(s: S, holds: Holds): S {
-  return { ...s, heldRows: Object.keys(holds.replies), shownSince: holds.shownSince }
+  const heldRows = Object.keys(holds.replies)
+  const unchanged =
+    s.shownSince === holds.shownSince &&
+    heldRows.length === s.heldRows.length &&
+    heldRows.every((id, i) => id === s.heldRows[i])
+
+  return unchanged ? s : { ...s, heldRows, shownSince: holds.shownSince }
 }
 
 /**
@@ -320,15 +327,17 @@ export function rowsInPlace(
   now = Date.now(),
   viewers: Parameters<typeof remoteHeldRows>[0] = {},
 ): Set<string> {
-  const sending = Object.entries(s.lastActions).flatMap(([id, a]) =>
-    isSendOnItsWay(pendingDeliveryAt(a, now)) ? [id] : [],
-  )
-  const since = [
-    ...Object.entries(s.lastActions).map(([id, a]) => ({ id, at: a.at })),
-    ...[...s.ledger.closed, ...s.ledger.closedFindings].map(c => ({ id: c.id, at: closedAt(c) })),
-  ].flatMap(x => (isShownSince(x.at, s.shownSince) ? [x.id] : []))
+  const rows = new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s)])
+  for (const [id, last] of Object.entries(s.lastActions)) {
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent)
+    if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id)
+  }
+  if (s.shownSince !== null) {
+    for (const records of [s.ledger.closed, s.ledger.closedFindings])
+      for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id)
+  }
 
-  return new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s), ...sending, ...since])
+  return rows
 }
 
 /**

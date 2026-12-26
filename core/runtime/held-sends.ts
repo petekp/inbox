@@ -43,7 +43,8 @@ function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string
   )
   const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
-  const others = held.filter(row => !answers.includes(row) && isDue(row[1])).map(([id]) => [id])
+  const joined = new Set(answers)
+  const others = held.filter(row => !joined.has(row) && isDue(row[1])).map(([id]) => [id])
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a))
 
   return areAnswersDue ? [...others, answers.map(([id]) => id)] : others
@@ -284,8 +285,9 @@ async function wakeTracked<S extends Session>(host: WakeHost<S>, track: Track, d
     track(deliveryId)
     const lastActions = { ...s.lastActions }
     const sentAt = await host.now()
+    const woken = new Set(wake.ids)
     for (const closed of s.ledger.closed) {
-      if (!wake.ids.includes(closed.id)) continue
+      if (!woken.has(closed.id)) continue
       const previous = lastActions[closed.id]
       const last =
         previous?.kind === 'mark' && previous.action === 'done' && previous.at === closed.at
@@ -337,18 +339,19 @@ async function sendDeferred<S extends Session>(
 ): Promise<void> {
   if (!send) return
   const { deliveryId, text } = send
-  await confirmRemoteDelivery(host, started, deliveryId)
   const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
-  const outcome: SendOutcome = await host.read().then(
-    s => {
-      const sending = host
-        .deliver(s, text, deliveryId)
-        .catch((err: unknown): SendOutcome => ({ state: 'unconfirmed', reason: reasonOf(err) }))
-      delivering()
-      return sending
-    },
-    (err: unknown): SendOutcome => ({ state: 'rejected', reason: reasonOf(err) }),
-  )
+  const outcome: SendOutcome = await confirmRemoteDelivery(host, started, deliveryId)
+    .then(() => host.read())
+    .then(
+      s => {
+        const sending = host
+          .deliver(s, text, deliveryId)
+          .catch((err: unknown): SendOutcome => ({ state: 'unconfirmed', reason: reasonOf(err) }))
+        delivering()
+        return sending
+      },
+      (err: unknown): SendOutcome => ({ state: 'rejected', reason: reasonOf(err) }),
+    )
   await recordDelivery(host, deliveryId, outcome, after => {
     if (outcome.state === 'accepted') return after
     if (outcome.state === 'unconfirmed') {
