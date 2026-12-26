@@ -13,6 +13,9 @@ import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import { recorded } from '../core/runtime/session-presses'
 import type { PrPress } from '../core/view/pr-press'
+import { allRows } from '../core/view/rows'
+import { sessionView } from '../core/view/session-view'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { memoryCommandStore } from './memory-command-store'
 import type { Help, PrThread, PrView } from '../types'
 import { fakeHost } from './session-fake-host'
@@ -218,6 +221,39 @@ test('a press that does nothing leaves its row’s held message waiting with Can
     expect([before.lastActions[id]?.delivery?.state, index, delivered]).toEqual(['held', index, []])
     expect(after.lastActions).toEqual(before.lastActions)
   }
+})
+
+test('an open or copy leaves its row’s held message waiting with Cancel, whether or not its look ran it', async () => {
+  const link: Help = { kind: 'link', url: 'https://example.com/spec', name: 'spec' }
+  const copy: Help = { kind: 'copy', text: 'maxmemory 2gb', name: 'setting' }
+  for (const help of [link, copy])
+    for (const result of [undefined, { error: null }]) {
+      const { host, delivered, id } = await askedHost()
+      await host.update(s => ({
+        ...s,
+        ledger: { ...s.ledger, items: s.ledger.items.map(i => ({ ...i, helps: [help] })) },
+      }))
+      const drawn = await host.read()
+      const item = drawn.ledger.items[0]
+      const step = item && stepsOf(item, NO_SESSION_PRS)[0]
+      if (!step) throw new Error('no step')
+      const when: Precondition[] = [{ kind: 'row-version', row: id, version: rowVersion(drawn, id) }]
+      await startHerdrFile(
+        host,
+        fileOf({ press: { action: 'type', id, text: 'Use Postgres' }, when }, await host.now()),
+        's1',
+      )
+      const press: RowPress = { action: 'step', id, step: 0, label: step.label }
+      const opened: Case = { press, when, ...(result ? { result } : {}) }
+      await startHerdrFile(host, { ...fileOf(opened, await host.now()), id: 'p2' }, 's1')
+      const after = await host.read()
+      const last = after.lastActions[id]
+      const row = allRows(sessionView(after, await host.now(), SETTLED_MS, NO_HOLDS)).find(r => r.id === id)
+
+      expect([after.lastHerdrPress?.outcome, delivered]).toEqual(['applied', []])
+      expect([last?.delivery?.state, last?.result?.action, last?.result?.state]).toEqual(['held', 'step-0', 'done'])
+      expect(row?.actions.map(a => a.label)).toEqual(['Cancel'])
+    }
 })
 
 test('a reply is refused when its question changes while the row’s held message goes out', async () => {

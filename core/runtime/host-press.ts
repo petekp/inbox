@@ -148,7 +148,7 @@ export async function startPress<S extends Session>(
   const isSecondPressOnHeld = !isPrPress(p) && p.action !== 'undo' && (isHeldSend(rowLast) || isReleasing(rowLast))
   const planned = !isStale && (ran || isSecondPressOnHeld) ? await plannedPress(host, p, holds) : null
   if (ran && planned?.isRunByLook === false) return refusedPress(NOT_RUN_BY_LOOK)
-  const leavesHeld = isHeldSend(rowLast) && planned?.isIdle === true
+  const leavesHeld = isHeldSend(rowLast) && (planned?.isIdle === true || planned?.isRunByLook === true)
   if (isSecondPressOnHeld && !isStale && !leavesHeld) await releaseHeldSendEarly(host, rowId)
   const localPressId = commandId ?? host.newId()
   let isUnconfirmed = false
