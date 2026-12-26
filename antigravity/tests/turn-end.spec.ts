@@ -11,6 +11,7 @@ import { payloadsOf } from './replay'
 const AGY_PID = 19310
 const [, preInvocation, stop] = payloadsOf('hooks-spike.json')
 const prompt = (text: string) => ({ ...preInvocation, invocationNum: 0, lastUserInput: text })
+const ownTurn = (text: string) => ({ hook: prompt(text), isStartedByAgy: true })
 const stopped = (fullyIdle: boolean, error = '') => ({ ...stop, fullyIdle, error })
 const command = {
   ...preInvocation,
@@ -23,6 +24,7 @@ const command = {
 type Step = {
   at: number
   hook?: Record<string, unknown>
+  isStartedByAgy?: boolean
   status?: Record<string, unknown> | string
   changedAt?: number
   foregroundPid?: number | null
@@ -38,7 +40,10 @@ function play(steps: Step[]) {
     if (step.hook) {
       const parsed = parseHook(JSON.stringify(step.hook))
       if (parsed.kind === 'unreadable') throw new Error(parsed.why)
-      const r = turnEvents(tracker, parsed, s.presence.isTurnRunning)
+      const r = turnEvents(tracker, parsed, {
+        isTurnRunning: s.presence.isTurnRunning,
+        isStartedByAgy: step.isStartedByAgy === true,
+      })
       tracker = r.tracker
       for (const e of r.events) {
         events.push(e.kind)
@@ -172,22 +177,6 @@ test('when hc get omits the foreground pid, the last known agy pid stands, and H
   expect(r.at(1060)).toEqual({ at: 1060, isRunning: false, exchanges: 0, isCutOff: true })
 })
 
-test('a paused turn cut off on the server continues without re-typing or duplicating the prompt when PreInvocation repeats it', () => {
-  const r = play([
-    { at: 1000, hook: prompt('Retry me') },
-    { at: 1100, status: 'working' },
-    { at: 2000, hook: stopped(false) },
-    { at: 3000, status: 'idle' },
-    { at: 4000, hook: prompt('Retry me') },
-    { at: 5000, hook: stopped(true) },
-  ])
-  expect(r.at(3000)?.isRunning).toBe(false)
-  expect(r.at(4000)?.isRunning).toBe(true)
-  expect(r.s.presence.lastTypedMessageAt).toBe(1000)
-  expect(r.s.pending[0]?.ex.person).toBe('Retry me')
-  expect(r.at(5000)).toEqual({ at: 5000, isRunning: false, exchanges: 1, isCutOff: false })
-})
-
 test('permission dialogs drop leading Approve so dialogTitle renders Allow once, and sign-in settles and clears without touching model sign-in stops', () => {
   const perm = play([
     { at: 1000, status: { state: 'blocked', kind: 'permission', msg: 'Approve McpTool: inbox_inbox/record' } },
@@ -231,22 +220,30 @@ test('permission dialogs drop leading Approve so dialogTitle renders Allow once,
   expect(stillModelAuth.stop?.kind).toBe('sign-in')
 })
 
-test('a background command: Stop with a subagent running, its tool call after, then the continuation and the last Stop', () => {
-  const steps: Step[] = [
+test('a reply ends the turn while a background command runs, and the turn agy starts when it finishes is an exchange of its own', () => {
+  const r = play([
     { at: 1000, hook: prompt('Run the slow build') },
     { at: 1100, status: 'working' },
     { at: 3000, hook: stopped(false) },
     { at: 25_000, hook: command, tick: true },
-    { at: 25_100, hook: prompt('Run the slow build') },
+    { at: 25_100, ...ownTurn('Run the slow build') },
     { at: 26_000, status: 'done' },
     { at: 26_500, hook: stopped(true) },
-  ]
-  const r = play(steps)
-  const upToCommand = play(steps.slice(0, 4))
-  expect(r.events).toEqual(['started', 'prompt', 'turn-start', 'turn-paused', 'tool', 'turn-end'])
-  expect(r.at(25_000)?.isRunning).toBe(true)
-  expect(upToCommand.s.turn.activity).toContain('ran: sleep 20')
-  expect(r.after.at(-1)).toEqual({ at: 26_500, isRunning: false, exchanges: 1, isCutOff: false })
+  ])
+  expect(r.events).toEqual([
+    'started',
+    'prompt',
+    'turn-start',
+    'turn-end',
+    'tool',
+    'continuation',
+    'turn-start',
+    'turn-end',
+  ])
+  expect(r.at(3000)).toEqual({ at: 3000, isRunning: false, exchanges: 1, isCutOff: false })
+  expect(r.at(25_100)?.isRunning).toBe(true)
+  expect(r.after.at(-1)).toEqual({ at: 26_500, isRunning: false, exchanges: 2, isCutOff: false })
+  expect(r.s.presence.lastTypedMessageAt).toBe(1000)
 })
 
 test('idle after a shown reply, as /clear gives, marks the conversation unknown until a hook, unlike Esc on a new turn or a stale idle', () => {

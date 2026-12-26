@@ -31,7 +31,7 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
-import { compactionOf, lastReply } from './transcript'
+import { compactionOf, isTurnStartedByAgy, lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
@@ -108,12 +108,15 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const folder = isRootHook ? e.cwd : null
   const mayStartTurn = e.kind === 'SessionStart' || (e.kind === 'PreInvocation' && e.invocationNum === 0)
   const isEnd = e.kind === 'Stop'
+  const stepsBeforeTurn = isRootHook && e.kind === 'PreInvocation' && e.invocationNum === 0 ? e.initialNumSteps : null
   const toldInbox = e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
-  // A subagent's hook names the subagent's transcript, so a turn its Stop ends reads the session's own.
+  // A subagent's hook names the subagent's transcript, not the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
   const [git, steps, delegates, viewers, delegate] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
-    isEnd || toldInbox !== null ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log) : null,
+    isEnd || stepsBeforeTurn !== null || toldInbox !== null
+      ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log)
+      : null,
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
@@ -125,7 +128,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
   const isOpen = tab !== null || desktopOpen
   const effectiveTab = tab !== null ? screenTabOf(tab as ShownTab) : desktopOpen ? screenTabOf(saved.shownTab) : null
-  const reply = isEnd && steps ? lastReply(steps) : ''
+  const isStartedByAgy = isTurnStartedByAgy(steps ?? [], stepsBeforeTurn, saved.turnStartStep)
+  const reply = isEnd && steps ? lastReply(steps, saved.turnStartStep) : ''
   const compaction = toldInbox !== null && steps ? compactionOf(steps, toldInbox) : null
   const host = isDesktop ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
   const options = {
@@ -149,7 +153,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     const known = await readTracker(trackerPath)
     if (known === null && deps.isRunning) await pruneTrackers(trackerDir, deps.isRunning)
     const tracker = known ?? NO_TRACKER
-    const preview = turnEvents(tracker, e, saved.presence.isTurnRunning).events
+    const preview = turnEvents(tracker, e, { isTurnRunning: saved.presence.isTurnRunning, isStartedByAgy }).events
     if (!isDesktop) {
       for (const event of preview) {
         if (event.kind !== 'left') continue
@@ -168,7 +172,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     await agyStore
       .sessionStore(dir, root, now, async () => undefined)
       .update(s => {
-        const r = turnEvents(tracker, e, s.presence.isTurnRunning)
+        const r = turnEvents(tracker, e, { isTurnRunning: s.presence.isTurnRunning, isStartedByAgy })
         next = r.tracker
         isCommand = e.kind === 'PreInvocation' && e.invocationNum === 0 && r.tracker.running?.isCommand === true
         const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
@@ -186,6 +190,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
         const turnProcess = x.presence.isTurnRunning ? activation.process : undefined
         if (x.turnProcess !== turnProcess) x = { ...x, turnProcess }
+        if (isCommand && stepsBeforeTurn !== null) x = { ...x, turnStartStep: stepsBeforeTurn }
         // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
         if (!isDesktop && isCommand && !x.herdrPanelOpened) {
           x = { ...x, herdrPanelOpened: true }

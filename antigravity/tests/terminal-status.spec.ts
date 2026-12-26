@@ -153,6 +153,41 @@ test("agy's own screens at 40 columns read as empty, draft, command menu and unr
   expect(readPrompt(screen(box('>', ['? for shortcuts\t\t\t auto · Gemini 4 Neon · high'])))).toEqual({ is: 'empty' })
 })
 
+const commands = (width: number) => {
+  const task = (id: number) =>
+    `  ● [00:05:12] sleep ${id} && echo "a rather long message"`.slice(0, width - 11) + '... running'
+  return [task(67), task(66), '  ● Agent(self: S...', '  ↓ 4 more', '─'.repeat(width)]
+}
+
+test('the box of background commands under the prompt leaves it empty or a draft', () => {
+  for (const width of [40, 86]) {
+    const under = (text: string, footer: string) => ['  Started.', '', ...box(text, [...commands(width), footer])]
+    expect(readPrompt(screen(under('>', '? for shortcuts  auto · high · 7 task(s) · /tasks')))).toEqual({ is: 'empty' })
+    expect(readPrompt(screen(under('> hello', '   auto · high · 7 task(s) · /tasks')))).toEqual({ is: 'draft' })
+    expect(readPrompt(screen(under('>', 'esc to cancel   auto · high · 7 task(s)')))).toEqual({ is: 'wait' })
+  }
+})
+
+test('while agy reports working, only its screen says whether the prompt takes a message', async () => {
+  const reading = (footer: string, state = 'working') =>
+    readAgyPrompt(
+      async args => ({
+        code: 0,
+        stderr: '',
+        stdout:
+          args[1] === 'get'
+            ? JSON.stringify({ foreground: { pid: 7 }, status: { state, app: 'antigravity' } })
+            : screen(box('>', [...commands(40), footer])),
+      }),
+      'hc',
+      't1',
+      7,
+    )
+  expect(await reading('? for shortcuts')).toEqual({ is: 'empty' })
+  expect(await reading('esc to cancel')).toEqual({ is: 'wait' })
+  expect(await reading('select a model')).toMatchObject({ is: 'unrecognized' })
+})
+
 test('a blank prompt in a different foreground process is not read', async () => {
   const read = async (args: readonly string[]) => ({
     code: 0,

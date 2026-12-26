@@ -35,8 +35,8 @@ const DIALOG_KINDS = ['permission', 'question', 'auth'] as const
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
- * Reads the status Herdr keeps from agy's OSC 7501 reports. `working` runs a turn, and its `msg` is only a title.
- * `done` follows a finished turn and stays until the next input. `idle` follows Esc, a denied permission, launch and
+ * Reads the status Herdr keeps from agy's OSC 7501 reports. `working` runs a turn or, after a reply, a
+ * background command, and its `msg` is only a title. `done` follows a finished turn and stays until the next input. `idle` follows Esc, a denied permission, launch and
  * /clear. `error` follows a failed turn and keeps its message for the stop.
  */
 export function readTerminalStatus(status: unknown): TerminalReading {
@@ -125,9 +125,12 @@ export type PromptReading = { is: 'empty' } | { is: 'draft' } | { is: 'wait' } |
 
 const unrecognized = (why: string): PromptReading => ({ is: 'unrecognized', why })
 
+/** A line of the box agy draws under its prompt while commands or subagents run in the background. */
+const BACKGROUND_LINE = /^ {2}(?:● |↓ \d+ more$)/
+
 /**
- * Reads agy's prompt from `hc read --lines 0 --json`: the last box of two rules. Text in the box is a draft, as is a
- * command menu below it. An empty box counts only with agy's "? for shortcuts" footer alone below it, which agy shows
+ * Reads agy's prompt from `hc read --lines 0 --json`: the last box of two rules, above the box of background
+ * work when agy shows one. Text in the box is a draft, as is a command menu below it. An empty box counts only with agy's "? for shortcuts" footer alone below it, which agy shows
  * at every width. Reads only the visible screen, never scrolls the terminal or saves its text.
  */
 export function readPrompt(stdout: string): PromptReading {
@@ -139,8 +142,13 @@ export function readPrompt(stdout: string): PromptReading {
   }
   if (!isRecord(result) || result.how !== 'screen' || result.complete !== true || typeof result.text !== 'string')
     return unrecognized('hc read did not return the whole screen')
-  const lines = result.text.trimEnd().split(/\r?\n/)
+  const screen = result.text.trimEnd().split(/\r?\n/)
   const isRule = (line: string) => /^─+$/.test(line)
+  const last = screen.findLastIndex(isRule)
+  const aboveLast = last > 0 ? screen.slice(0, last).findLastIndex(isRule) : -1
+  const lastBox = screen.slice(aboveLast + 1, last)
+  const hasBackgroundBox = aboveLast >= 0 && lastBox.length > 0 && lastBox.every(line => BACKGROUND_LINE.test(line))
+  const lines = hasBackgroundBox ? [...screen.slice(0, aboveLast + 1), ...screen.slice(last + 1)] : screen
   const bottom = lines.findLastIndex(isRule)
   const top = bottom > 0 ? lines.slice(0, bottom).findLastIndex(isRule) : -1
   if (top < 0) return unrecognized("the inbox could not find agy's prompt on screen")
@@ -148,12 +156,18 @@ export function readPrompt(stdout: string): PromptReading {
   if (box.length !== 1 || box[0] !== '>')
     return box[0]?.startsWith('>') ? { is: 'draft' } : unrecognized("the inbox could not read agy's prompt on screen")
   const below = lines.slice(bottom + 1).filter(line => line.trim() !== '')
-  const isFooter = below.length === 1 && /^\? for shortcuts(?:\s|$)/.test(below[0] ?? '')
+  const footer = below.length === 1 ? (below[0] ?? '') : ''
+  if (/^esc to canc/.test(footer)) return { is: 'wait' }
 
-  return isFooter ? { is: 'empty' } : unrecognized("the inbox could not find agy's prompt footer on screen")
+  return /^\? for shortcuts(?:\s|$)/.test(footer)
+    ? { is: 'empty' }
+    : unrecognized("the inbox could not find agy's prompt footer on screen")
 }
 
-/** agy's prompt in `terminal`, read once `hc get` shows agy in front and at rest. */
+/**
+ * agy's prompt in `terminal`, read once `hc get` shows agy in front with no dialog open. agy reports `working` after a
+ * reply for as long as a background command runs, so only the screen then says whether its prompt takes a message.
+ */
 export async function readAgyPrompt(run: Run, hc: string, terminal: string, agyPid: number): Promise<PromptReading> {
   const options = { cwd: '/', timeoutMs: 5000 }
   const got = await run([hc, 'get', terminal, '--json'], options)
@@ -161,7 +175,7 @@ export async function readAgyPrompt(run: Run, hc: string, terminal: string, agyP
   const { foregroundPid, status } = readHcGet(got.stdout)
   if (foregroundPid !== agyPid) return { is: 'wait' }
   const state = status.reading.state
-  if (state !== 'done' && state !== 'idle' && state !== 'error') return { is: 'wait' }
+  if (state === 'blocked' || state === 'other-program' || state === 'unreadable') return { is: 'wait' }
   const screen = await run([hc, 'read', terminal, '--lines', '0', '--json'], options)
 
   return screen.code === 0 ? readPrompt(screen.stdout) : unrecognized(`hc read exited ${screen.code}`)

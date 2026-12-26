@@ -167,50 +167,33 @@ export function commandAnswer(notes: readonly string[], opened: Pick<HerdrOpened
   return { terminationBehavior: 'terminate', ...(steps.length > 0 && { injectSteps: steps }) }
 }
 
-type PausedTurn = { prompt: string; terminationReason?: string; error?: string }
-
 /** The `terminationReason` of agy's Stop for a turn a hook ended with `terminationBehavior: 'terminate'`. */
 const HOOK_ENDED_TURN = 'TERMINAL_CUSTOM_HOOK'
 
 /**
- * Where one agy process stands, saved between hooks in `<data>/processes/`. `paused` keeps the Stop's reason and error
- * in case the subagent's Stop lands after the root's and ends the turn. `afterPause` remembers the paused prompt after
- * the turn ends so a later system continuation repeating it reads unknown. `isCommand` marks the person's `/inbox:open`,
- * whose turn the hook ends before the model call, so it starts and ends no turn of the session.
+ * Where one agy process stands, saved between hooks in `<data>/processes/`. `isCommand` marks the person's
+ * `/inbox:open`, whose turn the hook ends before the model call, so it starts and ends no turn of the session.
  */
 export type Tracker = {
   root: string | null
-  running: { prompt: string; wasPaused?: boolean; isCommand?: boolean } | null
-  paused: PausedTurn | null
-  afterPause?: string | null
+  running: { prompt: string; isCommand?: boolean } | null
 }
-
-const isTextOrNull = (x: unknown) => x === null || typeof x === 'string'
-const isOptional = (x: unknown, type: 'string' | 'boolean') => x === undefined || typeof x === type
 
 /** Whether a saved tracker has the shape `Tracker` gives, so a damaged file reads as no tracker. */
 export function isTracker(x: unknown): x is Tracker {
   if (!isRecord(x)) return false
-  const { root, running, paused, afterPause } = x
+  const { root, running } = x
   const isRunning =
     running === null ||
     (isRecord(running) &&
       typeof running.prompt === 'string' &&
-      isOptional(running.wasPaused, 'boolean') &&
-      isOptional(running.isCommand, 'boolean'))
-  const isPaused =
-    paused === null ||
-    (isRecord(paused) &&
-      typeof paused.prompt === 'string' &&
-      isOptional(paused.terminationReason, 'string') &&
-      isOptional(paused.error, 'string'))
-
+      (running.isCommand === undefined || typeof running.isCommand === 'boolean'))
   const isRoot = root === null || (typeof root === 'string' && isSessionFile(`${root}.json`))
 
-  return isRoot && isRunning && isPaused && (afterPause === undefined || isTextOrNull(afterPause))
+  return isRoot && isRunning
 }
 
-export const NO_TRACKER: Tracker = { root: null, running: null, paused: null }
+export const NO_TRACKER: Tracker = { root: null, running: null }
 
 /** One step of the agent's own task list, which agy's `update_steps` tool sends whole at each call. */
 type Step = { title: string; status: 'pending' | 'in-progress' | 'done' }
@@ -262,17 +245,18 @@ export type TurnEvent =
     }
   | { kind: 'child-activity'; session: string; child: string; hook: HookEventName; fullyIdle?: boolean }
   | { kind: 'task-list'; session: string; steps: Step[]; stepIdx?: number | null }
-  | { kind: 'turn-paused'; session: string }
   | { kind: 'turn-end'; session: string; terminationReason: string; error: string }
 
 /**
- * Pure. The turn events one hook gives, and the tracker after it. `isTurnRunning` is the session's own reading, so a
- * crashed turn cuts off on resume and a server-ended paused turn resumes safely without duplicating the prompt.
+ * Pure. The turn events one hook gives, and the tracker after it. Every Stop of the root ends its turn, also while a
+ * background command or a subagent runs on: agy takes a message then, and starts a turn of its own when that work ends.
+ * `isTurnRunning` is the session's own reading, so a crashed turn cuts off on resume. `isStartedByAgy` says that
+ * nobody typed this turn's prompt, which agy's hook repeats from the last message.
  */
 export function turnEvents(
   t: Tracker,
   e: HookEvent,
-  isTurnRunning: boolean,
+  { isTurnRunning, isStartedByAgy }: { isTurnRunning: boolean; isStartedByAgy: boolean },
 ): { tracker: Tracker; events: TurnEvent[] } {
   const session = e.rootConversationId
   if (e.conversationId !== session) {
@@ -282,16 +266,6 @@ export function turnEvents(
       child: e.conversationId,
       hook: e.kind,
       ...(e.kind === 'Stop' ? { fullyIdle: e.fullyIdle } : {}),
-    }
-    if (e.kind === 'Stop' && e.fullyIdle && t.root === session && t.running === null && t.paused !== null) {
-      const rootEnd: TurnEvent = {
-        kind: 'turn-end',
-        session,
-        terminationReason: t.paused.terminationReason ?? 'NO_TOOL_CALL',
-        error: t.paused.error ?? '',
-      }
-
-      return { tracker: { ...t, paused: null, afterPause: t.paused.prompt }, events: [childEvent, rootEnd] }
     }
 
     return { tracker: t, events: [childEvent] }
@@ -311,44 +285,19 @@ export function turnEvents(
         : e.initialNumSteps !== null && e.initialNumSteps > 1
           ? [{ kind: 'resumed', session, ...meta, initialNumSteps: e.initialNumSteps }]
           : [{ kind: 'started', session, ...meta }]
-      const repeatsPausedPrompt = current.paused !== null && current.paused.prompt === e.lastUserInput
-      if (repeatsPausedPrompt && isTurnRunning)
-        return result(
-          { ...current, running: { prompt: e.lastUserInput, wasPaused: true }, paused: null, afterPause: null },
-          [],
-        )
-      // If the server cut off a paused turn, repeating the paused prompt still continues it rather than re-typing it.
-      const isServerCutOffContinuation = repeatsPausedPrompt && !isTurnRunning
-      const isAfterIdleContinuation =
-        typeof current.afterPause === 'string' && !isTurnRunning && current.afterPause === e.lastUserInput
-      if (isServerCutOffContinuation || isAfterIdleContinuation)
-        return result(
-          {
-            ...current,
-            running: { prompt: e.lastUserInput, ...(isServerCutOffContinuation ? { wasPaused: true } : {}) },
-            paused: null,
-            afterPause: null,
-          },
-          [
-            ...entry,
-            { kind: 'continuation', session, ...meta, initialNumSteps: e.initialNumSteps },
-            { kind: 'turn-start', session },
-          ],
-        )
       const cutOff: TurnEvent[] = isTurnRunning ? [{ kind: 'turn-cut-off', session }] : []
-      // The command leaves a paused turn running. Its prompt becomes the command's, which agy's own next turn repeats.
+      const running = { prompt: e.lastUserInput }
+      if (isStartedByAgy)
+        return result({ ...current, running }, [
+          ...entry,
+          ...cutOff,
+          { kind: 'continuation', session, ...meta, initialNumSteps: e.initialNumSteps },
+          { kind: 'turn-start', session },
+        ])
       if (isInboxCommand(e.lastUserInput))
-        return result(
-          {
-            ...current,
-            running: { prompt: e.lastUserInput, isCommand: true },
-            paused: current.paused === null ? null : { ...current.paused, prompt: e.lastUserInput },
-            afterPause: null,
-          },
-          current.paused === null ? [...entry, ...cutOff] : entry,
-        )
+        return result({ ...current, running: { ...running, isCommand: true } }, [...entry, ...cutOff])
 
-      return result({ ...current, running: { prompt: e.lastUserInput }, paused: null, afterPause: null }, [
+      return result({ ...current, running }, [
         ...entry,
         ...cutOff,
         { kind: 'prompt', session, text: e.lastUserInput, ...meta, initialNumSteps: e.initialNumSteps },
@@ -378,46 +327,20 @@ export function turnEvents(
     }
     case 'Stop': {
       const command = current.running?.isCommand ? current.running : null
-      // A turn agy starts on its own while a background task runs repeats `/inbox:open`, and continues as any turn.
-      if (command && e.terminationReason === HOOK_ENDED_TURN) {
-        const { paused } = current
-        if (paused === null)
-          return result({ ...current, running: null, afterPause: e.fullyIdle ? null : command.prompt }, [])
-        if (!e.fullyIdle) return result({ ...current, running: null }, [])
-        const pausedEnd: TurnEvent = {
-          kind: 'turn-end',
-          session,
-          terminationReason: paused.terminationReason ?? 'NO_TOOL_CALL',
-          error: paused.error ?? '',
-        }
-
-        return result({ ...current, running: null, paused: null, afterPause: paused.prompt }, [pausedEnd])
-      }
+      const stopped = { ...current, running: null }
+      if (command && e.terminationReason === HOOK_ENDED_TURN) return result(stopped, [])
       // A hook that did not end the command's turn, such as one past its time limit, let the model run it.
-      if (command) {
-        const ran = turnEvents({ ...current, running: { prompt: command.prompt }, paused: null }, e, isTurnRunning)
-        const cutOff: TurnEvent[] = current.paused === null ? [] : [{ kind: 'turn-cut-off', session }]
-        const started: TurnEvent[] = [
-          { kind: 'prompt', session, text: command.prompt, ...meta, initialNumSteps: null },
-          { kind: 'turn-start', session },
-        ]
+      const started: TurnEvent[] = command
+        ? [
+            { kind: 'prompt', session, text: command.prompt, ...meta, initialNumSteps: null },
+            { kind: 'turn-start', session },
+          ]
+        : []
 
-        return result(ran.tracker, [...cutOff, ...started, ...ran.events])
-      }
-      if (e.fullyIdle) {
-        const afterPause = current.paused?.prompt ?? (current.running?.wasPaused ? current.running.prompt : null)
-
-        return result({ ...current, running: null, paused: null, afterPause }, [
-          { kind: 'turn-end', session, terminationReason: e.terminationReason, error: e.error },
-        ])
-      }
-      const paused: PausedTurn = {
-        prompt: current.running?.prompt ?? current.paused?.prompt ?? e.lastUserInput,
-        terminationReason: e.terminationReason,
-        error: e.error,
-      }
-
-      return result({ ...current, running: null, paused, afterPause: null }, [{ kind: 'turn-paused', session }])
+      return result(stopped, [
+        ...started,
+        { kind: 'turn-end', session, terminationReason: e.terminationReason, error: e.error },
+      ])
     }
   }
 }

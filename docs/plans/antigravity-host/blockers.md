@@ -104,7 +104,7 @@ Route: the hooks start and end turns, and Herdr's terminal status covers what th
 | What happens in agy | Hooks | Terminal status |
 | --- | --- | --- |
 | A turn starts | PreInvocation with `invocationNum` 0 | `working`, with the conversation title |
-| The turn ends | Stop with `fullyIdle` true | `done`, with the reply's first line |
+| The turn ends with nothing left running | Stop with `fullyIdle` true | `done`, with the reply's first line |
 | A subagent still runs | Stop with `fullyIdle` false, then PreInvocation 0 again with the same `lastUserInput` | `working` |
 | A background command still runs | Stop with `fullyIdle` false. The command's PostToolUse comes after that Stop, then PreInvocation 0 with the same `lastUserInput`, then the final Stop | `working` until the command ends |
 | The person presses Esc | none | `idle` |
@@ -121,11 +121,11 @@ All rows are live on 1.5.28. Herdr passed each state, kind and decoded message t
 Rules:
 
 - Only root payloads, whose `conversationId` equals `rootConversationId`, start or end turns. A child's payloads count as the child's activity.
-- A turn ends at Stop with `fullyIdle` true. A PreInvocation 0 with the same `lastUserInput` after a `fullyIdle` false Stop continues the turn.
+- Every root Stop ends its turn, also with `fullyIdle` false: agy takes a message then. A PreInvocation 0 whose transcript shows a reply after the last message starts a turn nobody typed.
 - `idle` while a turn runs ends it at once. That covers Esc and a denied permission.
 - `done` and `error` never end a turn on their own, since the Stop hook can land after them. The host waits 15 seconds for Stop, then ends the turn through the shared path for a turn that lost its end.
 - Only a status newer than the turn's start counts. A Stop after the host ended the turn changes nothing.
-- A PostToolUse after a Stop with `fullyIdle` false belongs to the paused turn.
+- A PostToolUse after a Stop with `fullyIdle` false belongs to the next exchange.
 - The host acts on a status only while the terminal's foreground process is its own agy. A second agy started after Ctrl+Z reports to the same terminal.
 - A status or payload the host cannot read goes to the Herdr log with the agy version. It never counts as nothing happening.
 - `blocked` opens a dialog row with its kind and text. A `blocked` auth status opens a row only after it lasts 3 seconds, so the sign-in at start shows none.

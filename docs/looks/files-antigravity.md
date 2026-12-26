@@ -14,9 +14,9 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/approve-main.ts` | Antigravity host. `approve.mjs`, the PreToolUse hook for `call_mcp_tool`, which prints `{"decision":"auto_approve"}` for the inbox's own tools and `{"decision":"ask"}` for any other call. |
 | `antigravity/src/hooks-registration.ts` | Antigravity host. `hooksJson`: the plugin's `hooks.json`. |
 | `antigravity/src/session.ts` | Antigravity host. `applyTurnEvent` applies one turn event to a session. `withTerminalStatus` and `withClock` apply Herdr's terminal status: a turn's end, an open dialog and a sign-in stop. |
-| `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`. `turnEndSign` interprets a turn’s status. `readAgyPrompt` checks the foreground process and reads the visible prompt before sending. |
+| `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`. `turnEndSign` interprets a turn’s status. `readAgyPrompt` checks the foreground process and reads the visible prompt before sending, also while a background command keeps agy at `working`. |
 | `antigravity/src/presence.ts` | Antigravity host. Watches the presence folder and identifies the conversation whose lock the agy process holds open. |
-| `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, tool and dialog activity, and the conversation the catch-up reads. |
+| `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, whether agy started the turn itself, tool and dialog activity, and the conversation the catch-up reads. |
 | `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |
 | `antigravity/src/unread.ts` | Antigravity host. `refusedUnread` refuses messages agy will not read, as a refused send does. |
