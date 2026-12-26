@@ -24,7 +24,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { PanelSource } from './controller'
 import type { PanelScreen } from './panel'
 import { readState } from './state'
-import { sessionIdOf } from './host-context'
+import { sessionIdOf, sessionOwner } from './host-context'
 import { withCollapse } from '../../core/view/collapse'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
@@ -199,21 +199,24 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       }
     },
     press: async (ctx, p, holds, when) => {
+      const owner = sessionOwner(ctx, memory)
       const outcome = await press(hostFor(ctx), p, false, holds, undefined, when)
-      if (outcome.wakesAfterSettle) wakeLater(ctx)
+      if (outcome.wakesAfterSettle) wakeLater(ctx, owner)
 
       return outcome
     },
     herdrFile: async (ctx, file) => {
+      const owner = sessionOwner(ctx, memory)
       return startedFile(await startHerdrFile(hostFor(ctx), file, sessionIdOf(ctx)), outcome => {
-        if (outcome.wakesAfterSettle) wakeLater(ctx)
+        if (outcome.wakesAfterSettle) wakeLater(ctx, owner)
       })
     },
     localPress: async (ctx, file) => {
+      const owner = sessionOwner(ctx, memory)
       const id = sessionIdOf(ctx)
       const record = (pressId: string, o: LocalPressOutcome) => context.pressOutcomes.add(id, pressId, o)
       return startedFile(await startLocalPress(hostFor(ctx), file, record), outcome => {
-        if (outcome.wakesAfterSettle) wakeLater(ctx)
+        if (outcome.wakesAfterSettle) wakeLater(ctx, owner)
       })
     },
     resume: async (ctx, holds) => (await press(hostFor(ctx), RESUME_PRESS, false, holds)).error,

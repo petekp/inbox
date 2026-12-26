@@ -41,7 +41,7 @@ import { openTarget } from './commands'
 import { exclusiveRun, pruneSessions, readState, statusCallsInOrder, updateState, viewerLeases } from './state'
 import type { OmpState } from './state'
 import { OMP } from './texts'
-import { sessionIdOf } from './host-context'
+import { sessionIdOf, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import { conversationOf } from './omp-messages'
 
@@ -260,7 +260,8 @@ export function sessionCalls(context: HostContext) {
   }
 
   function hostFor(ctx: OmpContext): SessionHost<OmpState> & { viewers: ViewerStore } {
-    const id = sessionIdOf(ctx)
+    const { id, isCurrent } = sessionOwner(ctx, memory)
+    const cwd = ctx.cwd
 
     return {
       now: deps.now,
@@ -272,6 +273,7 @@ export function sessionCalls(context: HostContext) {
       exclusive: fn => exclusiveRun(dir, id, fn),
       ask: askFor(ctx, id),
       deliver: async (_s, text) => {
+        if (!isCurrent()) return { state: 'rejected', reason: 'the conversation changed first' }
         const why = await sendToAgent(ctx, text)
 
         return why === null ? { state: 'accepted', queuedId: null } : { state: 'rejected', reason: why }
@@ -281,11 +283,20 @@ export function sessionCalls(context: HostContext) {
           ? NO_CONVERSATION_SCROLL
           : effect.kind === 'copy'
             ? deps.copy(effect.text)
-            : openTarget(run, effect.target, ctx.cwd, deps.home),
+            : openTarget(run, effect.target, cwd, deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
-      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(ctx), true, true), true),
-      fetchPrsInBackground: () => fetchPrsNow(ctx),
+      refreshPrs: () =>
+        prFetches.fetchNow(
+          id,
+          async () => {
+            if (isCurrent()) await fetchPrs(hostFor(ctx), true, true)
+          },
+          true,
+        ),
+      fetchPrsInBackground: () => {
+        if (isCurrent()) fetchPrsNow(ctx)
+      },
       gh: {
         shared: {
           read: async () => memory.prShared,
@@ -295,7 +306,7 @@ export function sessionCalls(context: HostContext) {
         },
         find: gh.find,
         forget: gh.forget,
-        run: (_s, bin, onUnstartable) => ghIn(run, bin, ctx.cwd, onUnstartable),
+        run: (_s, bin, onUnstartable) => ghIn(run, bin, cwd, onUnstartable),
         noteMissing: isMissing => {
           memory.isGhMissing = isMissing
         },
@@ -319,9 +330,9 @@ export function sessionCalls(context: HostContext) {
   }
 
   /** The host for an update, which catches up over the branch's conversation when the ledger may have missed turns. */
-  function updateHostFor(ctx: OmpContext): UpdateHost<OmpState> {
+  function updateHostFor(ctx: OmpContext, branch?: string): UpdateHost<OmpState> {
     const host = hostFor(ctx)
-    const id = sessionIdOf(ctx)
+    const { id, isCurrent } = sessionOwner(ctx, memory)
 
     return {
       ...host,
@@ -338,7 +349,7 @@ export function sessionCalls(context: HostContext) {
           OMP,
           s,
           screenText(OMP, openPanels.has(id), panelScreenTab(id)),
-          conversationText(ctx),
+          branch ?? (isCurrent() ? conversationText(ctx) : ''),
         ),
     }
   }
@@ -348,15 +359,16 @@ export function sessionCalls(context: HostContext) {
    * in it, is marked `behind`, and its first update catches up over the branch.
    */
   async function catchUpUnseen(ctx: OmpContext): Promise<void> {
-    if (conversationText(ctx) === '') return
-    let isMarked = false
-    await change(sessionIdOf(ctx), s => {
-      if (!isUnseen(s)) return s
-      isMarked = true
+    const { id, isCurrent } = sessionOwner(ctx, memory)
+    let branch = ''
+    await change(id, s => {
+      if (!isUnseen(s) || !isCurrent()) return s
+      branch = conversationText(ctx)
+      if (!branch) return s
 
       return { ...s, presence: { ...s.presence, ledgerState: 'behind' } }
     })
-    if (isMarked) await runUpdates(updateHostFor(ctx))
+    if (branch && isCurrent()) await runUpdates(updateHostFor(ctx, branch))
   }
 
   /**
@@ -365,11 +377,12 @@ export function sessionCalls(context: HostContext) {
    * A parent with no saved ledger leaves the fork to catch up over its branch.
    */
   async function continueFork(ctx: OmpContext, parentFile: string | undefined): Promise<void> {
+    const id = sessionIdOf(ctx)
     const parentId = parentFile === undefined ? null : sessionIdInFile(parentFile)
-    if (parentId === null || parentId === sessionIdOf(ctx)) return
+    if (parentId === null || parentId === id) return
     const parent = await readState(dir, parentId).catch(() => null)
     if (parent === null || !hasLedger(parent)) return
-    await change(sessionIdOf(ctx), s => forkedFrom(s, parent))
+    await change(id, s => forkedFrom(s, parent))
   }
 
   /** Runs once for each session in this process: clears an update flag a crashed process left, and prunes old sessions. */
@@ -395,7 +408,8 @@ export function sessionCalls(context: HostContext) {
   }
 
   function fetchPrsNow(ctx: OmpContext): void {
-    deps.background(prFetches.fetchNow(sessionIdOf(ctx), () => fetchPrs(hostFor(ctx), true)))
+    const host = hostFor(ctx)
+    deps.background(prFetches.fetchNow(sessionIdOf(ctx), () => fetchPrs(host, true)))
   }
 
   function fetchPrsWhenDue(ctx: OmpContext, isTabShown: boolean): void {
@@ -411,8 +425,14 @@ export function sessionCalls(context: HostContext) {
     )
   }
 
-  function wakeLater(ctx: OmpContext): void {
-    ctx.setTimeout(() => deps.background(wakeAfterSettle(hostFor(ctx))), deps.settleWindowMs + WAKE_MARGIN_MS)
+  function wakeLater(ctx: OmpContext, owner = sessionOwner(ctx, memory)): void {
+    if (!owner.isCurrent()) return
+    const timer = ctx.setTimeout(() => {
+      owner.signal.removeEventListener('abort', stop)
+      if (owner.isCurrent()) deps.background(wakeAfterSettle(hostFor(ctx)))
+    }, deps.settleWindowMs + WAKE_MARGIN_MS)
+    const stop = () => ctx.clearTimer?.(timer)
+    owner.signal.addEventListener('abort', stop, { once: true })
   }
 
   const previews = deps.previewPages?.(context.logHerdr)

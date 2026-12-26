@@ -75,10 +75,12 @@ export function ompPresses(
   now = Date.now,
 ): OmpPresses {
   let stops: (() => void)[] = []
+  let generation = 0
   let herdrReads: PressReads | null = null
   const wakes = new Set<() => void>()
 
   const stop = () => {
+    generation++
     for (const each of stops) each()
     stops = []
   }
@@ -109,6 +111,8 @@ export function ompPresses(
     follow: ctx => {
       stop()
       const id = sessionIdOf(ctx)
+      const mine = generation
+      const isCurrent = (sessionId: string) => generation === mine && id === sessionId && sessionIdOf(ctx) === id
       herdrReads = null
       if (target?.kind === 'terminal' && target.appHome) {
         const { appHome, terminal } = target
@@ -118,7 +122,7 @@ export function ompPresses(
         const drain = pressDrainer(
           pressFiles,
           sessionId => isPublishedHere(path => readFile(path, 'utf8'), appHome, sessionId, 'omp', terminal),
-          (_id, file) => calls.herdrFile(ctx, file),
+          (id, file) => (isCurrent(id) ? calls.herdrFile(ctx, file) : Promise.resolve(null)),
           log,
         )
         follow(
@@ -132,7 +136,7 @@ export function ompPresses(
         const drain = localPressDrainer(
           pressFiles,
           sessionId => isSummaryHere(path => readFile(path, 'utf8'), stateFolder, 'omp', sessionId, process.pid),
-          (_id, file) => calls.localPress(ctx, file),
+          (id, file) => (isCurrent(id) ? calls.localPress(ctx, file) : Promise.resolve(null)),
           calls.record,
           sessionId => calls.settled(sessionId),
           log,

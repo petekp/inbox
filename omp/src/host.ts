@@ -247,6 +247,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       isGhMissing: false,
       prShared: NO_PR_SHARED,
       shownId: null,
+      session: new AbortController(),
       framesFor: null,
       shownCwd: null,
       herdrModFailure: null,
