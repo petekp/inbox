@@ -12,7 +12,10 @@ afterEach(async () => {
   for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
-test('a session from an earlier run that the prune deletes stays deleted', async () => {
+const sessionFiles = async (dir: string) =>
+  (await readdir(join(dir, 'sessions'))).filter(name => name.endsWith('.json'))
+
+test('a session the prune deletes stays deleted, also when the app quits', async () => {
   const s1 = await makeDesktopServer(folders)
   await s1.tool(
     'record',
@@ -25,10 +28,14 @@ test('a session from an earlier run that the prune deletes stays deleted', async
   const s2 = await makeDesktopServer(folders, { dir: s1.dir, process: '99999-prune' })
   await rm(join(s1.dir, 'sessions', `${CONV_A}.json`))
   await s2.hear(CONV_A)
+  expect(await sessionFiles(s1.dir)).toEqual([])
 
-  const files = await readdir(join(s1.dir, 'sessions'))
-  expect(files.filter(name => name.endsWith('.json'))).toEqual([])
+  await s2.tool('record', { kind: 'question', ask: 'Ship it?' }, { [ROOT_META]: CONV_A, [CONV_META]: CONV_A })
+  await s2.tool('inbox_view', {}, { [CONV_META]: CONV_A })
+  await s2.hear(CONV_A)
+  await rm(join(s1.dir, 'sessions', `${CONV_A}.json`))
   await s2.server.end()
+  expect(await sessionFiles(s1.dir)).toEqual([])
 })
 
 test('an answer whose pane closes is refused within seconds and never sent on a later reopen', async () => {
