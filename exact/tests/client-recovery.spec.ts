@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import {
   prepareSubmission,
   readPending,
+  nextRecovery,
   settlePending,
   storeDrafts,
   loadSavedDrafts,
@@ -183,6 +184,12 @@ test('an unconfirmed action on one row is replaced while another row’s unconfi
     const onSecond = await prepareSubmission(storage, { ...press, row: 'i2', key: 'c'.repeat(64) })
     if (onFirst.kind !== 'send' || onSecond.kind !== 'send') throw new Error('Missing intents')
     const both = unconfirmed(onFirst.action.id, onSecond.action.id)
+    const chosen = await nextRecovery(storage, press.session, onFirst.action.id, async action =>
+      action.id === onSecond.action.id ? 'confirmed' : 'unconfirmed',
+    )
+    expect(chosen).toMatchObject({ id: onSecond.action.id, ready: true, hasOthers: true })
+    const unresolved = await nextRecovery(storage, press.session, onSecond.action.id, async () => 'unconfirmed')
+    expect(unresolved).toMatchObject({ id: onSecond.action.id, ready: false, hasOthers: true })
 
     const again = await prepareSubmission(storage, { ...press, row: 'i1', key: 'd'.repeat(64) }, both)
     if (again.kind !== 'send') throw new Error('Missing replacement intent')

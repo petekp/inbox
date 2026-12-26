@@ -84,7 +84,7 @@ members App
     if hasConfirmedReceipt
       pressError = ""
       recoveredId = receiptId
-      let isUnedited = draftFor(drafts, submittedDraft).text == submittedText
+      let isUnedited = submittedDraft != "" and draftFor(drafts, submittedDraft).text == submittedText
       if isUnedited
         let nextDrafts = drafts.filter(d => d.id != submittedDraft)
         drafts = nextDrafts

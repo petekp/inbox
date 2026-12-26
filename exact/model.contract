@@ -398,6 +398,8 @@ shape ConnectionView
   heartbeatActive: bool
 
 shape Recovery
+  ready: bool
+  hasOthers: bool
   id: string
   session: string
   key: string

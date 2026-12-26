@@ -1,5 +1,5 @@
 import { isScopeId } from './view-limits'
-import { record, strings } from './client-view'
+import { isFinalState, record, strings } from './client-view'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from './submission-id'
 import type { Storage, Result } from './app.contract.d.ts'
 
@@ -91,6 +91,32 @@ async function removeJournal(storage: Storage, journal: string) {
 
 export async function readPending(storage: Storage): Promise<Pending[]> {
   return (await readAll(storage)).filter(p => !p.settled)
+}
+
+export async function nextRecovery(
+  storage: Storage,
+  session: string,
+  active: string,
+  inspect: (action: Pending) => Promise<string>,
+): Promise<Result<'loadRecovery'>> {
+  const pending = (await readPending(storage)).filter(p => p.session === session)
+  const selected = pending.find(p => p.id === active) ?? pending[0]
+  if (!selected) return { id: '', session, key: '', row: '', draft: '', text: '', ready: false, hasOthers: false }
+  const result = (action: Pending, ready: boolean) => ({
+    id: action.id,
+    session: action.session,
+    key: action.key,
+    row: action.row,
+    draft: action.draft,
+    text: action.text,
+    ready,
+    hasOthers: pending.length > 1,
+  })
+  for (const action of pending) {
+    const state = await inspect(action).catch(() => '')
+    if (isFinalState(state)) return result(action, true)
+  }
+  return result(selected, false)
 }
 
 export async function settlePending(storage: Storage, id: string, confirmed: boolean) {

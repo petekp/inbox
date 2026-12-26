@@ -7,6 +7,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { RowPress } from '../../core/domain/presses'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import type { PrPress } from '../../core/view/pr-press'
+import { isFinalState } from '../client-view'
 import type { Result } from '../app.contract'
 import type { HostBinding } from './binding'
 
@@ -34,13 +35,7 @@ export const withReceiptLock = orderedKeys().run
 
 export { atomicWritePrivateFile as atomicWrite }
 
-export const isFinalState = (state: Receipt['state']): boolean =>
-  state === 'confirmed' ||
-  state === 'stale' ||
-  state === 'failed' ||
-  state === 'cancelled' ||
-  state === 'refused' ||
-  state === 'expired'
+export { isFinalState }
 
 export async function pruneExpiredReceipts(dir: string, now = Date.now()): Promise<void> {
   const names = await readdir(dir).catch(() => [] as string[])
