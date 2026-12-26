@@ -18,6 +18,10 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
       isCollapsed: collapsed.has(row.id),
       isHeld: row.state === 'held',
     }))
+    const selection = (id: string) => ({ id, ids, index: Math.max(0, ids.indexOf(id)) })
+    const noPreviousRows = !before.signature || previousIds.length === 0
+    if (!chosen && noPreviousRows) return selection(firstWaiting(waits) ?? '')
+
     const recorded = recordRows(before.signature ? { rows: new Set(previousIds) } : {}, { rows: ids })
     const remembered = chosen === 'closed' ? place.collapsed.findLast(id => recorded.seen.rows?.has(id)) : undefined
     const isLegacyClosed = chosen === 'closed' && !remembered
@@ -32,7 +36,7 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     const isGone = next !== '' && !recorded.seen.rows?.has(next) && !restIds.includes(next)
     if (isGone) next = ids[Math.min(previousIndex, ids.length - 1)] ?? ''
     if (!next) next = firstWaiting(waits) ?? ''
-    return { id: next, ids, index: Math.max(0, ids.indexOf(next)) }
+    return selection(next)
   }
   const asks = pick(inbox.asks, place.asksExpanded, before.askIds, before.askIndex)
   const finds = pick(inbox.findings, place.findsExpanded, before.findIds, before.findIndex)
