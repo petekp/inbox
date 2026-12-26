@@ -237,6 +237,18 @@ export const refreshStatus = (
     records,
   })
 
+function onlyRunningTurn(s: SessionState, turn: string): boolean {
+  return (
+    s.presence.isTurnRunning &&
+    s.presence.turnsStarted === 1 &&
+    s.heard.promptTurns.at(-1) === turn &&
+    s.presence.ledgerState === 'behind' &&
+    !s.presence.hasDroppedReply &&
+    !s.pending.length &&
+    !s.coveredTurn
+  )
+}
+
 export const runUpdates = (
   dir: string,
   sessionId: string,
@@ -259,16 +271,31 @@ export const runUpdates = (
     delegate,
     ...(asksBelow ? { asksBelow } : {}),
     ...(previews ? { previews } : {}),
+    canReadBeforeTurn: true,
     catchUp: async (s, canAsk) => {
+      const running = s.presence.isTurnRunning
+      const before = running && s.turn.person !== null ? s.heard.promptTurns.at(-1) : undefined
+      if (running && (!before || s.coveredTurn === before)) return { kind: 'deferred' }
       const isMoved = (await withCurrentRollout(s)) !== s
       const path = isMoved ? (await store.update(withCurrentRollout)).transcriptPath : s.transcriptPath
 
+      const history = await readRollout(path, s.root, before)
+      if (before && !history?.conversation) {
+        if (history?.earlierTurns === 0 && onlyRunningTurn(s, before)) {
+          await store.update(current =>
+            onlyRunningTurn(current, before)
+              ? { ...current, presence: { ...current.presence, ledgerState: 'current' } }
+              : current,
+          )
+        }
+        return { kind: 'deferred' }
+      }
       return askOverConversation(
         { ask, now: store.now },
         CODEX,
         s,
         screenText(CODEX, isTabOpen(s, now()), screenTabOf(s.shownTab)),
-        (await readRollout(path, s.root))?.conversation ?? null,
+        history?.conversation ?? null,
         canAsk,
       )
     },

@@ -313,13 +313,19 @@ export function rolloutReads(path: string, tail?: string[]): RolloutReads {
 /**
  * The session's conversation, read from its rollout and, for a reverted chat, the history it continues. A history over
  * a few megabytes keeps its newest part. Codex does
- * not document the rollout, so a row of a kind not read is skipped. `currentTurnId` names the turn a hook runs in, which
- * is not an earlier turn. Null when the file cannot be read.
+ * not document the rollout, so a row of a kind not read is skipped. With `currentTurnId`, the read stops before that turn.
+ * A missing boundary or unreadable transcript gives null.
  */
 export async function readRollout(path: string | null, cwd: string, currentTurnId?: string): Promise<Rollout | null> {
   if (path === null) return null
   try {
-    return rolloutOfLines(await historyLines(path, ROLLOUT_BYTES), cwd, currentTurnId)
+    const lines = await historyLines(path, ROLLOUT_BYTES)
+    if (currentTurnId !== undefined) {
+      const boundary = lines.findLastIndex(line => turnEventOf(line)?.kind === 'started')
+      if (boundary < 0 || turnEventOf(lines[boundary] ?? '')?.id !== currentTurnId) return null
+      lines.length = boundary
+    }
+    return rolloutOfLines(lines, cwd, undefined)
   } catch {
     return null
   }
