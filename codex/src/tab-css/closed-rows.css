@@ -3,7 +3,6 @@
   flex-direction: column;
   justify-content: flex-end;
 }
-/* Keeps the fold's margin inside, so its height is the whole end's content height. */
 .group-end-content {
   display: flow-root;
   position: relative;
@@ -45,20 +44,6 @@
   margin-left: var(--unit);
   vertical-align: -1px;
 }
-.closed-list {
-  --mark-x: calc(var(--edge) + var(--mark));
-  --text-x: calc(var(--edge) + 2 * var(--mark));
-}
-/* The gap above a Closed list's rows is content, not padding, so the list opens from and closes to 0. */
-.closed-list::before {
-  content: '';
-  display: block;
-  height: var(--list-gap);
-}
-.closed-list .row {
-  padding-top: var(--row-pad);
-  padding-bottom: var(--row-pad);
-}
 .outcome {
   color: var(--age);
 }
@@ -98,8 +83,7 @@
   min-width: 0;
   overflow-wrap: break-word;
 }
-/* A settled row's title and its result each take one line, cut with an ellipsis, in every look, so the list does not
-   jump when the row folds into the one-line Closed fold. */
+/* A settled row's title and its result each take one line, cut with an ellipsis, in every look. */
 .settled-line .what,
 .settled-line .settled-result {
   white-space: nowrap;
@@ -158,19 +142,4 @@
   to {
     transform: scaleX(0);
   }
-}
-/* "Show 4 earlier" lists the rest of a Closed fold. It is a pill around its label, as the fold is. */
-button.earlier {
-  display: block;
-  padding: 0 var(--pill-pad-x);
-  border-radius: var(--fill-radius);
-  text-align: left;
-  color: var(--muted);
-}
-button.earlier:hover {
-  color: var(--text);
-}
-button.earlier:active {
-  background: var(--row-pressed);
-  color: var(--text);
 }

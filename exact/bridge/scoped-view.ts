@@ -63,9 +63,6 @@ function makeScopedRowGroup(
     count: rows.length,
     empty,
     rows,
-    closed: [],
-    closedLabel: '',
-    earlierLabel: '',
     ...heading,
   }
 }
@@ -78,7 +75,7 @@ function projectStatusRows(
 ): StatusLine[] {
   return rows.map(row => {
     if (row.kind === 'quiet') {
-      return makeStatusLine(SCOPED_QUIET_FOLD_ID, `Quiet · ${row.count}`, {
+      return makeStatusLine(SCOPED_QUIET_FOLD_ID, `Quiet ${row.count}`, {
         kind: 'quiet-fold',
         foldOpen: row.open,
         foldCount: row.count,
@@ -436,18 +433,12 @@ export function projectScopedSnapshot(input: {
     prLines,
     prNotice: '',
     prNoticeTone: '',
-    prNoOpenText: '',
     prEmptyTitle: prsEmpty?.title ?? '',
     prEmptyHint: prsEmpty?.hint ?? '',
-    prClosed: [],
-    prClosedLabel: '',
-    prEarlierLabel: '',
     asksBadge: tabBadge('needsYou', tabCounts) ?? '',
     findsBadge: tabBadge('findings', tabCounts) ?? '',
     prsBadge: tabBadge('prs', tabCounts) ?? '',
-    foldPlans: [
-      { tab: 'status', closed: [], statusFolds: scopedStatusFolds(statusTree), parents: [], rows: [], records: [] },
-    ],
+    foldPlans: [{ tab: 'status', statusFolds: scopedStatusFolds(statusTree), parents: [], rows: [], records: [] }],
     statusGoalHint: '',
     statusGoalKey: '',
     statusSubmitLabel: '',

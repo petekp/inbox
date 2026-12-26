@@ -1,8 +1,5 @@
-import type { Child, FoldKind } from '../../types'
 import type { RowPress } from '../../core/domain/presses'
 import type { OutsideSession, ResultMark, RowView } from '../../core/view/rows'
-import { closedLineView } from '../../core/view/closed-line'
-import type { ClosedLineView } from '../../core/view/closed-line'
 import {
   ROW_COPY,
   actionLabel,
@@ -35,15 +32,16 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import type { PressKind } from '../../types'
+import type { Child, PressKind } from '../../types'
+import { answerBranches, onTree, sideBySideOf } from './answer-lines'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
-import { closedFoldBlocks } from './draw-closed'
 import { runPrs, type CoordinatorRows } from './draw-coordinator'
 import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
+import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { statusBlocks } from './draw-status'
@@ -60,8 +58,6 @@ const LOOK = 'herdr'
 export type LookUi = {
   tab: ShownTab
   selected: string | null
-  unfolded: FoldKind[]
-  closedAll: FoldKind[]
   optionsShown: string[]
   statusUnfolded: string[]
   typing: string | null
@@ -195,43 +191,25 @@ function plannedKinds(row: RowView, isAllShown: boolean, outside: OutsideSession
   ]
 }
 
+const answersOf = (row: RowView, isAllShown: boolean) =>
+  rowKeyPlan(row, isAllShown).options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note }))
+
 /** The row's lines under its title. */
 function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
-  const options = rowKeyPlan(row, isAllShown).options.map((o, n): BodyLine[] => [
-    { part: 'answer', optionId: `${row.id} ${n}`, text: '', tone: 'muted' },
-    ...(o.note ? [{ part: 'note' as const, text: o.note, tone: 'muted' as const, isOptionNote: true as const }] : []),
-  ])
+  const answers = answerBranches(answersOf(row, isAllShown))
   const holdsUp: BodyLine[][] = row.holdsUpLine ? [[{ part: 'holdsUp', text: row.holdsUpLine, tone: 'muted' }]] : []
-  const branches = [...holdsUp, ...options]
-  const lastBranch = branches.length - 1
-  const isTrunkAfterHoldsUp = options.length > 0
-  const tree = (branch: number, line: number): BodyLine['tree'] =>
-    line > 0 ? (branch === lastBranch ? undefined : 'trunk') : branch === lastBranch ? 'last' : 'tee'
-  const branchLines = (branch: number): BodyLine[] =>
-    (branches[branch] ?? []).map((l, line) => {
-      const placed = tree(branch, line)
-
-      return placed ? { ...l, tree: placed } : l
-    })
-  const contextTree = isTrunkAfterHoldsUp ? { tree: 'trunk' as const } : {}
+  const branches = onTree([...holdsUp, ...answers])
+  const contextTree = answers.length > 0 ? { tree: 'trunk' as const } : {}
   const lines: BodyLine[] = [
-    ...holdsUp.flatMap((_, branch) => branchLines(branch)),
+    ...branches.slice(0, holdsUp.length).flat(),
     { part: 'context', text: row.contextLine ?? '', tone: 'muted', ...contextTree },
     { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted', ...contextTree },
     { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
-    ...options.flatMap((_, n) => branchLines(holdsUp.length + n)),
+    ...branches.slice(holdsUp.length).flat(),
   ]
 
   return lines.filter(l => l.text || l.lead || l.optionId)
-}
-
-function sideBySideOf(row: RowView, isAllShown: boolean): Pick<RowBlock, 'sideBySide'> {
-  const { options, answerRow } = rowKeyPlan(row, isAllShown)
-
-  return answerRow
-    ? { sideBySide: { optionIds: options.map((_, n) => `${row.id} ${n}`), recLine: answerRow.recLine } }
-    : {}
 }
 
 /** How long ago the row's press was made, once it has an age, else how long ago the row arrived. A settled row draws none. */
@@ -275,7 +253,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     isSelected,
     ...(isCollapsed && { isCollapsed }),
     body: isOpen ? rowBody(row, isAllShown) : [],
-    ...(isOpen ? sideBySideOf(row, isAllShown) : {}),
+    ...(isOpen ? sideBySideOf(answersOf(row, isAllShown), rowKeyPlan(row, isAllShown).answerRow) : {}),
     buttons: isSettled
       ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)]
       : isOpen
@@ -286,11 +264,10 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   }
 }
 
-type Group = { kind: FoldKind; title: string; rows: RowView[]; closed: ClosedLineView[] }
+type Group = { kind: GroupKind; title: string; rows: RowView[] }
 
-/** A group: its heading with the count that waits, its rows, those of the sessions it runs, then its Closed fold. */
+/** A group: its heading with the count that waits, its rows, then those of the sessions it runs. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
-  const settled = new Set(g.rows.filter(r => r.state.is === 'settled').map(r => r.id))
   const runRows = screen.under?.groups[g.kind] ?? []
   const unread = screen.under?.unreadSessions ?? 0
   const out: Block[] = [
@@ -310,27 +287,16 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
       depth: 0,
     })
 
-  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)]
+  return out
 }
 
-function groupsOf(
-  view: SessionView,
-  tab: 'needsYou' | 'findings',
-  shownSince: number,
-  outside: OutsideSession,
-  now: number,
-): Group[] {
+function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
   if (tab === 'needsYou')
-    return ASK_GROUPS.map(g => ({
-      ...g,
-      rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince, now)),
-      closed: view.needsYou.closed[g.list].map(d => closedLineView(d, outside)),
-    }))
+    return ASK_GROUPS.map(g => ({ ...g, rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)) }))
 
   return FIND_GROUPS.map(g => ({
     ...g,
-    rows: view.findings.rows.filter(r => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince, now)),
-    closed: view.findings.closed.filter(f => f.kind === g.kind).map(f => closedLineView(f, outside)),
+    rows: view.findings.rows.filter(r => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince)),
   }))
 }
 
@@ -344,18 +310,14 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
   const { view, shownSince } = screen
   if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
 
-  return tab === 'overview'
-    ? []
-    : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen), screen.now), view.collapsed)
+  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince), view.collapsed)
 }
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now)
+  const groups = groupsOf(screen.view, tab, screen.shownSince)
   const { under } = screen
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
-  const drawn = groups.filter(
-    g => g.rows.length + g.closed.length > 0 || (under?.groups[g.kind] ?? []).length > 0,
-  ).length
+  const drawn = groups.filter(g => g.rows.length > 0 || (under?.groups[g.kind] ?? []).length > 0).length
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,

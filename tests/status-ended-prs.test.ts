@@ -7,13 +7,10 @@ import { prMarkId } from '../core/view/pr-rows'
 import { applyPrPress } from '../core/view/pr-tab'
 import { sessionView } from '../core/view/session-view'
 import { statusKeyPlan } from '../core/view/status-keys'
-import { reduceUi } from '../core/view/ui-controller'
-import { freshUi } from '../core/view/ui-controller-types'
 import { withChild } from '../core/domain/status-children'
 import type { Session, SessionStatus } from '../types'
 import { fakeHost } from './session-fake-host'
 import { after } from './status-helpers'
-import { LOOK } from './ui-controller-helpers'
 
 const NOW = 1_000_000
 const REF = 'acme/visor#31'
@@ -78,19 +75,16 @@ async function statusCall(s: Session, answers: string[], duringCall: (s: Session
 const NOTHING_NEW = 'NO CHANGE\nGOAL: -'
 
 describe('a linked PR that merged or closed', () => {
-  test('says so on its line under the row, with a button that opens it on the Closed list', () => {
+  test('says so on its line under the row, with a button only while the PRs tab draws it', () => {
     const merged = sessionWith(linkedTo(['s1']), 'MERGED')
     expect(prLines(merged).map(l => [l.row.text, l.state])).toEqual([[`#31 ${TITLE}`, 'Merged']])
     expect(prLines(settledAs(merged, 'Closed')).map(l => [l.row.text, l.state])).toEqual([[`#31 ${TITLE}`, 'Closed']])
-    const settled = settledAs(merged, 'Merged')
-    const [line] = prLines(settled)
-    if (!line) throw new Error('the merged PR has no line')
-    const press = statusKeyPlan(line.row)[0]?.press
-    if (press?.action !== 'show-row') throw new Error('the merged PR has no View button')
-    const ui = freshUi(LOOK, 'overview')
-    const event = { type: 'show-row', tab: press.tab, id: press.id, by: 'click' } as const
-    const shown = reduceUi(ui, sessionView(settled, NOW, 0), event, NOW).ui
-    expect([shown.tab, shown.unfolded]).toEqual(['prs', ['pr']])
+    const [drawn] = prLines(merged)
+    const [gone] = prLines(settledAs(merged, 'Merged'))
+    if (!drawn || !gone) throw new Error('the merged PR has no line')
+
+    expect(statusKeyPlan(drawn.row).map(k => k.press.action)).toEqual(['show-row'])
+    expect(statusKeyPlan(gone.row)).toEqual([])
   })
 
   test('is listed for one Status call, which asks once more for the row its answer leaves out, and then goes', async () => {

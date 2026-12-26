@@ -1,14 +1,13 @@
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
-import type { FoldKind } from '../../types'
 import { foldMove } from './tab-motion'
 import { tabState } from './tab-state'
 import { dispatch } from './tab-ui'
 
-/** The motion key of a counts fold's list, apart from the Asks groups' Closed lists. */
+/** The motion key of a counts fold's list. */
 export const foldMotion = (id: string) => `status-${id}`
 
 /** The motion keys of the open folds' lists. */
-const openLists = (ui: UiState) => new Set([...ui.unfolded, ...ui.statusUnfolded.map(foldMotion)])
+const openLists = (ui: UiState) => new Set(ui.statusUnfolded.map(foldMotion))
 
 /** Sends `events` to the controller, and moves the list of each fold they opened or shut as it draws. */
 function sendFolds(events: UiEvent[]) {
@@ -20,10 +19,6 @@ function sendFolds(events: UiEvent[]) {
   tabState.draw()
   for (const step of afterDraw) step()
 }
-
-/** Opens or shuts an Asks group's fold of closed rows. */
-export const toggleFold = (fold: FoldKind) =>
-  sendFolds([{ type: 'fold', fold, isOpen: !tabState.ui.unfolded.includes(fold) }])
 
 /** Opens or shuts a Status fold. */
 export const toggleStatusFold = (id: string) =>

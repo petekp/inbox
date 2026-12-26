@@ -34,7 +34,6 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
-  toTab,
 } from './agents'
 import {
   allOf,
@@ -119,18 +118,6 @@ test('back goes from an opened session to its supervisor, then to All, and each 
   const panel = await openedOn(LEAD)
   panel.click(nameOn(panel.paint(), WORKER), {}, 2)
   expect(titleOf(panel)).toBe(LEAD.address)
-  toTab(panel, 'needsYou')
-  const rowName = () => {
-    const name = allOf(panel.paint()).find(n => n.id?.startsWith('source ') && n.click !== null)
-    if (name === undefined) throw new Error('no row names a session as a press')
-    return name
-  }
-  panel.click(rowName(), {}, 2)
-  expect(titleOf(panel)).toBe(LEAD.address)
-  panel.click(rowName())
-  expect(titleOf(panel)).not.toBe(LEAD.address)
-  press(panel, 'back')
-  toTab(panel, 'overview')
   openByName(panel, WORKER)
   expect([titleOf(panel), backOf(panel)]).toEqual([WORKER.address, expect.stringContaining(`‹ ${LEAD.address}`)])
   press(panel, 'back')
@@ -522,14 +509,12 @@ for (const [where, { leave, comeBack }] of Object.entries(outOfSight))
       hostTasks().runWaiting(awayMs)
       write(outcome)
       await comeBack(panel)
-      const isFolded = where === "another terminal's page" && outcome === 'sent'
       const isCancelLeft = outcome === 'waiting'
       expect(heldRowOf(panel.drawOnce()).isLive).toBe(isCancelLeft)
       await panel.settle()
       await reread(panel)
       const { isLive, texts } = heldRowOf(painted(panel))
       expect(isLive).toBe(isCancelLeft)
-      if (isFolded) expect(texts).toEqual([])
-      else expect(texts).toContain(line)
+      expect(texts).toContain(line)
     },
   )

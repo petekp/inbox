@@ -77,7 +77,7 @@ test('a conversation /clear begins is asked for everything while the turn count 
   expect(await recordAsk('Which cache should the API use?')).toBe(fullAsk('i1'))
 })
 
-test('a finding Claude records while the pane shows an empty tab brings the pane to it, and Fix hands it to Claude, settles its row as the choice made until its Undo ends, then moves it to the Closed fold even when Claude’s reply leaves it open', async ($, on) => {
+test('a finding Claude records while the pane shows an empty tab brings the pane to it, and Fix hands it to Claude, settles its row as the choice made until its Undo ends, then takes it off the list even when Claude’s reply leaves it open', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -114,7 +114,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
   await clock.advance(9000)
   expect(w.sent.at(-1)).toContain('Please address this finding you recorded:\nIssue: Retry loop never backs off')
   expect(await pane.find({ key: 'settled-f1' })).toBeUndefined()
-  expect(await pane.find({ text: /1 closed/ })).toBeDefined()
+  expect(await pane.find({ text: /Retry loop never backs off/ })).toBeUndefined()
 
   await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't1' })
   await $.turn.complete({ answer: 'Added a backoff.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -123,7 +123,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
   await pane.press({ key: 'tab-findings' })
   await clock.settle()
   expect(await pane.find({ key: 'address-f1-key' })).toBeUndefined()
-  expect(await pane.find({ text: /1 closed/ })).toBeDefined()
+  expect(await pane.find({ text: /Retry loop never backs off/ })).toBeUndefined()
 
   await $.tool.call({
     tool: 'mcp__inbox__record',

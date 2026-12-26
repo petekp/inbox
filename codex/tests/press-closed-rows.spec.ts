@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import { applyPress, withUnconfirmed } from '../../core/view/press-reducer'
 import { recordItem } from '../../core/runtime/record-tool'
 import { recordClose } from '../../core/runtime/tools'
-import { closedShown } from '../../core/view/closed-fold'
 import { firstWaiting, keptOpen, listWaits, openOnArrival, rowAfterClose } from '../../core/view/action-plan'
 import { QUEUED_AFTER_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { RowWait } from '../../core/view/action-plan'
@@ -16,20 +15,17 @@ import { after, withItems, released } from './press-fixtures'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { NO_SESSION_PRS } from '../../core/domain/help-steps'
 
-test('the tab draws a settled row while it shows the tab the row closed in, and lists it in the Closed fold once the person switches tab', () => {
+test('the tab draws a settled row while it shows the tab the row closed in, and drops it once the person switches tab', () => {
   const s = withItems()
   const dismissed = after(s, { action: 'dismiss', id: 'i1' })
   const shown = viewOf(dismissed, 2050 + SETTLED_MS + ROW_STATE_MS.leaving + 1, { ...NO_HOLDS, shownSince: 40 })
   assert.equal(shown.needsYou.questions[0]?.state.is, 'settled')
-  const fold = (shownSince: number) =>
-    closedShown(shown.needsYou.closed.questions, drawnSettled(shown, shownSince)).map(d => d.id)
   assert.deepEqual([...drawnSettled(shown, 40)], ['i1'])
-  assert.deepEqual(fold(40), [])
-  assert.deepEqual(fold(2060), ['i1'])
+  assert.deepEqual([...drawnSettled(shown, 2060)], [])
   const switched = viewOf(dismissed, 2060, { ...NO_HOLDS, shownSince: 2060 }).needsYou
   assert.deepEqual(switched.questions, [])
   assert.deepEqual(
-    switched.closed.questions.map(d => d.id),
+    dismissed.ledger.closed.map(d => d.id),
     ['i1'],
   )
 })
@@ -58,7 +54,7 @@ test('the tab keeps a folded row folded when a press begins on another row after
   assert.deepEqual(local(due + 60_000, due + 1), [])
 })
 
-test('a row Codex closes while the person types a reply stays held in place, out of the count and the Closed fold, Discard folds it at once, its reply sends and settles it as Replied, and an unconfirmed reply keeps it held with its words', () => {
+test('a row Codex closes while the person types a reply stays held in place, out of the count, Discard folds it at once, its reply sends and settles it as Replied, and an unconfirmed reply keeps it held with its words', () => {
   const s = withItems()
   const closed = {
     ...s,
@@ -83,7 +79,6 @@ test('a row Codex closes while the person types a reply stays held in place, out
     ],
   )
   assert.equal(held.count, 1)
-  assert.deepEqual(held.closed.questions, [])
   assert.equal(firstWaiting(listWaits(viewOf(closed, 60, { ...NO_HOLDS, replies: { i1: 40 } })).needsYou), 'i2')
   assert.deepEqual(
     viewOf(closed, 50 + SETTLE_WINDOW_MS + 1, { ...NO_HOLDS, replies: { i1: 51 } }).needsYou.questions,
@@ -91,10 +86,6 @@ test('a row Codex closes while the person types a reply stays held in place, out
   )
   const discarded = viewOf(closed, 60, { ...NO_HOLDS, discarded: { i1: 55 } }).needsYou
   assert.deepEqual(discarded.questions, [])
-  assert.deepEqual(
-    discarded.closed.questions.map(d => d.id),
-    ['i1'],
-  )
 
   const r = applyPress(
     closed.ledger,
@@ -148,10 +139,9 @@ test('a row Codex closes while the person types a reply stays held in place, out
       [[{ is: 'held', label: 'Reply not confirmed: Fix add.js after all', at: 50 }, ['Reply', 'Discard']]],
     )
   assert.deepEqual(viewOf(unconfirmed, later + 1, { ...NO_HOLDS, discarded: { i1: 80 } }).needsYou.questions, [])
-  assert.deepEqual(viewOf(replied, later).needsYou.questions, [])
   assert.deepEqual(
-    viewOf(replied, later).needsYou.closed.questions.map(d => d.id),
-    ['i1'],
+    viewOf(replied, later).needsYou.questions.map(q => [q.state.is, q.state.is === 'settled' && q.state.delivery]),
+    [['settled', 'queued']],
   )
 })
 
@@ -199,9 +189,9 @@ test('a held finding’s reply sends what a reply to the open finding sends, and
   const answered = after(s, { action: 'answer', id: 'i1', option: 'Fix add.js' })
   assert.deepEqual(
     viewOf(answered, 50 + SETTLE_WINDOW_MS + 1, { ...NO_HOLDS, replies: { i1: 40 } }).needsYou.questions.map(
-      row => row.id,
+      row => row.state.is,
     ),
-    [],
+    ['settled'],
   )
 })
 

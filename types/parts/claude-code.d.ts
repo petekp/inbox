@@ -1,5 +1,5 @@
 import type { Draft, LastAction, RowNote, SentPrompt } from './press'
-import type { FoldKind, Ledger } from './ledger'
+import type { Ledger } from './ledger'
 import type { Away, Cursor, DemoCopy, Dialog, OldPresence, PageTab, PrViews, Session, Stop, Tab } from './session'
 
 /** What a look sets once. Each value is a difference on purpose in docs/looks.md. */
@@ -105,9 +105,6 @@ export type UiState = {
    * takes the reply. Null once the cursor leaves the row, a field opens, another press goes out or the reply is refused.
    */
   repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
-  unfolded: FoldKind[]
-  /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
-  closedAll: FoldKind[]
   statusUnfolded: string[]
   optionsShown: string[]
 
@@ -173,8 +170,6 @@ declare module 'claude-code' {
       discarded: Record<string, number>
       shown: { tab: Tab | PageTab; isDemo: boolean; since: number } | null
       notes: Record<string, RowNote>
-      unfolded: FoldKind[]
-      closedAll: FoldKind[]
       statusUnfolded: string[]
       optionsShown: string[]
       isHelpShown: boolean

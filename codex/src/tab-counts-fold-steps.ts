@@ -17,8 +17,8 @@ export const foldedRowMotion = (id: string) => `folded-${id}`
 const isListed = (fold: string) => tabState.ui.statusUnfolded.includes(fold) || closingFolds.has(foldMotion(fold))
 
 /**
- * Steps the rows under each counts line in `rows` whose list is open or still shrinking, as `stepFolds` does for a
- * Closed list. A row grows in when it joins the list and leaves from its place when it goes. A list the fold opens draws
+ * Steps the rows under each counts line in `rows` whose list is open or still shrinking. A row
+ * grows in when it joins the list and leaves from its place when it goes. A list the fold opens draws
  * its rows at rest, since the list grows in as a whole. `rows` holds the leaving lines too, so a list keeps its rows
  * while its counts line leaves with them.
  */

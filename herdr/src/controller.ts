@@ -51,8 +51,6 @@ export const hostFactsOf = (read: Extract<ReadSession, { is: 'read' }>): HostFac
 export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   tab: ui.tab,
   selected: view !== null && isRowTab(ui.tab) ? selectedOf(ui, view, ui.tab) : null,
-  unfolded: ui.unfolded,
-  closedAll: ui.closedAll,
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
@@ -60,8 +58,6 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
 
 function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {
   if ('showOptions' in c) return [{ type: 'show-options', id: c.showOptions }]
-  if ('closedFold' in c) return [{ type: 'fold', fold: c.closedFold, isOpen: !ui.unfolded.includes(c.closedFold) }]
-  if ('earlier' in c) return [{ type: 'earlier', fold: c.earlier }]
   if ('toggleFold' in c)
     return [{ type: 'status-fold', id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }]
 

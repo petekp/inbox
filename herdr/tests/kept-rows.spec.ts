@@ -287,6 +287,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   selectedKey: () => ROW,
   typing: () => ROW,
   collapsedRows: rows => new Set([...rows, ROW]),
+  optionsShown: rows => new Set([...rows, ROW]),
   expandedFolds: folds => new Set([...folds, 'closed']),
   shownOrder: order => [...order].reverse(),
   isOpening: isOpening => !isOpening,

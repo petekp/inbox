@@ -50,22 +50,10 @@ members App
             let closedReply = change.collapsed.includes(activeDraft.row)
             let nextReply = closedReply ? "" : replyId
             replyId = nextReply
-            let keptEarlier = activePlace.earlier.filter(id => activePlace.folds.includes(id) == change.folds.includes(id))
-            places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=change.folds, collapsed=change.collapsed, collapses=change.collapses, reply=nextReply, earlier=keptEarlier)])
+            places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=change.folds, collapsed=change.collapsed, collapses=change.collapses, reply=nextReply)])
             navigationRevision = navigationRevision + 1
       case none
         interaction = interaction
-  action clickFold(id: string, event: MouseEvent)
-    let at = performanceNow()
-    let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
-    rowPressAt = at
-    rowPressX = event.clientX
-    rowPressY = event.clientY
-    if not repeated
-      if event.altKey
-        foldAll(activePlace.folds.includes(id) ? "close" : "open")
-      else
-        toggleFold(id)
   action clickRow(id: string, captured: string, event: MouseEvent)
     let at = performanceNow()
     let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)

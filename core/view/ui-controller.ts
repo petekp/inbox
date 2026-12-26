@@ -1,4 +1,3 @@
-import { drawnPrIds } from './pr-closed'
 import type { SessionView } from './session-view'
 import { isRowTab } from './tabs'
 import { SETTLED_MS, withListInput } from './timing'
@@ -23,7 +22,6 @@ import {
   selectedOf,
   selectRestored,
   selectRow,
-  setFold,
   setStatusFold,
   settleHeldClose,
   stepSelection,
@@ -64,9 +62,7 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'step',
   'title-press',
   'collapse',
-  'fold',
   'status-fold',
-  'earlier',
   'show-options',
   'fold-all',
   'open-field',
@@ -92,8 +88,6 @@ function resetUi(ui: UiState, now: number): UiState {
     nextPressId: ui.nextPressId,
     drafts: ui.drafts,
     discarded: ui.discarded,
-    unfolded: ui.unfolded,
-    closedAll: ui.closedAll,
     statusUnfolded: ui.statusUnfolded,
     optionsShown: ui.optionsShown,
   }
@@ -159,10 +153,7 @@ function withHoldsRead(before: UiState, step: UiStep, now: number): UiStep {
 function showRow(ui: UiState, view: SessionView, tab: Tab, id: string, by: InputKind, now: number): UiStep {
   const shown = shownTab(ui, tab, now)
   const isCollapsed = collapsedOf(shown, view).includes(id)
-  const isOnClosedList =
-    tab === 'prs' && !drawnPrIds(view.prs.drawn).has(id) && view.prs.closed.some(line => line.id === id)
-  const unfolded = isOnClosedList ? setFold(shown, 'pr', true) : shown
-  const opened = isCollapsed ? collapseRow(unfolded, view, id, false, now) : withCommands(unfolded)
+  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown)
   const index = tabWaits(opened.ui, view, tab).findIndex(r => r.id === id)
   const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } })
   const commands: UiCommand[] = [
@@ -210,12 +201,8 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return titlePress(ui, view, e.id, e.by, now)
     case 'collapse':
       return collapseRow(ui, view, e.id, e.isCollapsed, now)
-    case 'fold':
-      return withCommands(setFold(ui, e.fold, e.isOpen))
     case 'status-fold':
       return withCommands(setStatusFold(ui, e.id, e.isOpen))
-    case 'earlier':
-      return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] })
     case 'show-options':
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) })
     case 'fold-all':

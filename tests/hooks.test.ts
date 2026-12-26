@@ -33,6 +33,7 @@ test('no two buttons on a row share a hotkey, for every row kind in the demo', a
   const view = inboxView({
     ledger,
     lastActions,
+    sent: [],
     notes,
     turns,
     sessionPrs: NO_SESSION_PRS,
@@ -82,6 +83,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
   const view = inboxView({
     ledger,
     lastActions,
+    sent: [],
     notes,
     turns,
     sessionPrs: NO_SESSION_PRS,

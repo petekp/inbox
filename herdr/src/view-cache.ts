@@ -136,7 +136,7 @@ export class ViewCache {
   /** Has the view built again and draws, when an age it shows reads differently now than at `since`. */
   turnAges(since: number, cx: LookContext): void {
     const k = this.kept
-    if (k === null || !hasAgeTurned(k.read.session, k.view, k.ui.unfolded, since, Date.now())) return
+    if (k === null || !hasAgeTurned(k.read.session, k.view, since, Date.now())) return
     this.prepare(cx, true)
     cx.notify()
   }

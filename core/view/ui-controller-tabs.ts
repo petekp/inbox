@@ -1,10 +1,8 @@
 import {
   addNewRows,
   ARRIVAL_TABS,
-  closedGroups,
   followTo,
   isPrsTabEmpty,
-  isEmptyForFollowing,
   listedRowIds,
   openRowIds,
   prRowIds,
@@ -17,7 +15,7 @@ import {
 } from './arrivals'
 import { feedbackOf } from './feedback'
 import { isPrRowId } from '../domain/presses'
-import { allRows, settledRowIds } from './rows'
+import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
 import { isDrawnInPlace, isSeenAt } from './timing'
@@ -42,12 +40,9 @@ function isShownEmpty(ui: UiState, view: SessionView, tab: Tab): boolean {
   if (tab === 'prs') return isPrsTabEmpty(view.prs.drawn.length, ui.host.isFetchingPrs)
   const rows = tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows
 
-  return isEmptyForFollowing({
-    rows,
-    settled: new Set(settledRowIds(rows)),
-    closed: closedGroups(view, tab, kind => ui.unfolded.includes(kind)),
-    hasBlocker: tab === 'needsYou' && ui.host.hasAsksBlocker,
-  })
+  const hasBlocker = tab === 'needsYou' && ui.host.hasAsksBlocker
+
+  return rows.length === 0 && !hasBlocker
 }
 
 /**
@@ -165,7 +160,7 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   for (const r of allRows(view)) {
     if (r.state.is !== 'settled') continue
     const key = `${r.id}:${r.state.at}`
-    const isSeenNow = isTabSeen(ui) && isDrawnInPlace(r, ui.shownSince, now, ui.timesAway)
+    const isSeenNow = isTabSeen(ui) && isDrawnInPlace(r, ui.shownSince, ui.timesAway)
     const isSeen = isSeenAt(r.state.at, ui) || isSeenNow
     const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined)
     if (at !== undefined && now - at < TINT_MS) seen[key] = at

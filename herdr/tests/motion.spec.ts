@@ -98,9 +98,9 @@ test('a first draw forgets the last draw’s rows and draws its own at rest', ()
   expect(shown.nextAt).toBeNull()
 })
 
-test('a leaving group keeps its place among the blocks that remain, its heading and fold leaving with its rows', () => {
+test('a leaving group keeps its place among the blocks that remain, its heading leaving with its rows', () => {
   const blocks = tabBlocks(demoScreen(), uiOn('findings'))
-  const goneGroup = new Set(['group issue', 'd23', 'd22', 'fold issue'])
+  const goneGroup = new Set(['group issue', 'd23', 'd22'])
   const first = moveRows(blocks, NO_TRACKS, NOW, true)
   const leaving = moveRows(
     blocks.filter(b => !goneGroup.has(b.id)),
@@ -109,7 +109,7 @@ test('a leaving group keeps its place among the blocks that remain, its heading 
     false,
   )
   expect(leaving.blocks.map(b => b.id)).toEqual([...goneGroup, 'rule opportunity', 'group opportunity', 'd21', 'd20'])
-  expect([...goneGroup].map(id => leaving.motion.get(id)?.state)).toEqual(['leaving', 'leaving', 'leaving', 'leaving'])
+  expect([...goneGroup].map(id => leaving.motion.get(id)?.state)).toEqual([...goneGroup].map(() => 'leaving'))
 })
 
 test('a PR dismissed and then undone by a press shows its new form faint at once, in place, never drawn twice', () => {
@@ -136,24 +136,7 @@ const openRow = (blocks: Block[]) => rowsOf(blocks).find(r => r.isSelected)?.id
 
 const boxesOf = (moved: ReturnType<typeof moveRows>, ids: string[]) => ids.map(id => moved.motion.get(id)?.box ?? null)
 
-test('a fold’s lines enter shut and open at the next draw, and a shut fold fades them out, then shuts them', () => {
-  const shut = tabBlocks(demoScreen(), uiOn('needsYou'))
-  const open = tabBlocks(demoScreen(), uiOn('needsYou', { unfolded: ['question'] }))
-  const lines = open.filter(b => 'depth' in b && b.depth === 1).map(b => b.id)
-  expect(lines.length).toBeGreaterThan(0)
-  const rest = moveRows(shut, NO_TRACKS, NOW, true)
-  const start = moveRows(open, rest.tracks, NOW + 1, false)
-  const next = moveRows(open, start.tracks, NOW + 17, false)
-  const back = moveRows(shut, next.tracks, NOW + 50, false)
-  const gone = moveRows(shut, back.tracks, NOW + 50 + LEAVE_FADE_MS, false)
-  expect(boxesOf(start, lines).every(b => b === 'shut')).toBe(true)
-  expect(boxesOf(next, lines).every(b => b === 'open')).toBe(true)
-  expect(lines.map(id => back.motion.get(id)?.isShown)).toEqual(lines.map(() => false))
-  expect(boxesOf(gone, lines).every(b => b === 'shut')).toBe(true)
-  expect(gone.blocks.filter(b => lines.includes(b.id)).length).toBe(lines.length)
-})
-
-test('a line that leaves starts open, fades, then shuts, and finished Status work the person has seen moves as a Closed fold’s rows do', () => {
+test('a line that leaves starts open, fades, then shuts, and finished Status work the person has seen leaves the same way', () => {
   const s = demoSession(NOW, AGENT)
   const overview = s.ledger.overview
   if (!overview) throw new Error('the demo has no Status')

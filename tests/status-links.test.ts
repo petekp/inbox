@@ -30,6 +30,7 @@ const openPr = (ref = REF) => ({
   title: 'Add pinch-to-dismiss to glances',
   isDraft: false,
   summary: 'Waiting: needs approval',
+  isOnTab: true,
 })
 
 const finding = (id: string, title: string): Finding => ({ id, kind: 'issue', title, detail: '', path: null, at: NOW })

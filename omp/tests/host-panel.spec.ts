@@ -374,7 +374,7 @@ test('a look counts as seen only the Status subjects the panel reported on scree
   expect(await look(['s2'], () => inbox.closePanel(makeCtx()))).toEqual(['s1', 's2'])
 })
 
-test('every row the agent closes while the panel shows its tab keeps its closed record through more closes than the Closed list keeps, until the panel closes', async () => {
+test('every row the agent closes while the panel shows its tab keeps its closed record through more closes than the ledger keeps, until the panel closes', async () => {
   const inbox = createInbox(pi(), deps())
   for (let n = 0; n < 14; n++) await record({ kind: 'task', ask: `Task ${n}` })
   const ids = state().ledger.items.map((i: { id: string }) => i.id)

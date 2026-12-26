@@ -68,7 +68,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: 
     past: { x: 12, y: 0 },
     props: {
       markCells: 2,
-      label: '3 done',
+      units: [[{ text: '3 done', color: null }]],
       isUnfolded: false,
       chevron: '›',
       padY: 0,

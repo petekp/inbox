@@ -4,7 +4,7 @@ import type { Precondition } from '../domain/preconditions'
 import type { ShownTab } from './tabs'
 import type { Holds } from './timing'
 import { SETTLED_MS } from './timing'
-import type { FoldKind, HostFacts, InputKind, LookConfig, Tab, UiCursor, UiState } from '../../types'
+import type { HostFacts, InputKind, LookConfig, Tab, UiCursor, UiState } from '../../types'
 
 export type { HostFacts, InputKind, LookConfig, PressOut, UiCursor, UiState } from '../../types'
 
@@ -44,9 +44,7 @@ export type UiEvent =
   | { type: 'step'; by: 1 | -1; ids: string[] }
   | { type: 'title-press'; id: string; by: InputKind }
   | { type: 'collapse'; id: string; isCollapsed: boolean }
-  | { type: 'fold'; fold: FoldKind; isOpen: boolean }
   | { type: 'status-fold'; id: string; isOpen: boolean }
-  | { type: 'earlier'; fold: FoldKind }
   | { type: 'show-options'; id: string }
   | { type: 'fold-all'; isOpening: boolean | null }
   | { type: 'open-field'; id: string; seed?: string }
@@ -99,8 +97,6 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     collapses: {},
     handOffOpened: null,
     repliedOn: null,
-    unfolded: [],
-    closedAll: [],
     statusUnfolded: [],
     optionsShown: [],
     typing: null,

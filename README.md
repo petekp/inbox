@@ -250,8 +250,8 @@ merge conflicts. You can ask the agent to address comments, draft a reply,
 fix a check, resolve conflicts or merge. Failed checks offer Fix. A cancelled
 check can offer Re-run if no check in that run failed. When a PR merges or closes, you
 can press Undo to keep it on the tab. Clear merged and closed clears any
-that stay, except your current branch's own. You can reopen dismissed PRs
-from Closed.
+that stay, except your current branch's own. To bring back a PR you
+dismissed, ask your agent for it by its number.
 
 Your agent can also put the PRs in an order, such as which to merge first. The
 tab lists them first, in that order, with the reason above them. When
@@ -260,9 +260,9 @@ a ranked PR changes, the tab says so and offers Rank again.
 ### It keeps itself up to date
 
 When you answer a question in your own message, a task gets done, or the
-agent fixes a finding, the inbox closes the item. Closed items fold away under
-the open ones, each with how it ended. One you dismissed keeps Reopen there for
-the rest of the session.
+agent fixes a finding, the inbox closes the item. A closed item shows how it
+ended for a few seconds, with Undo, then leaves the list. To bring one back
+later, ask your agent.
 
 The agent reads the inbox too. Beside each of your prompts, it sees what's
 still open and what you answered, even after the conversation is compacted.

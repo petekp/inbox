@@ -114,6 +114,6 @@ export type Closed = {
   item?: Item
   /** A Done notification that may have reached the agent, so Undo cannot retract it. */
   isSentToAgent?: true
-  doneNotification?: { id: string; error?: string }
+  doneNotification?: { id: string }
   commandId?: string
 }

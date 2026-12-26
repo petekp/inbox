@@ -20,20 +20,13 @@ export function isExactSessionOrScopeId(id: string): boolean {
 
 type Preferences = {
   folds: string[]
-  earlier?: string[]
   collapsed: string[]
   collapses: { id: string; value: string }[]
 }
 
 export function viewLimitError(preferences: Preferences): string {
-  const earlier = preferences.earlier ?? []
-  const ids = [
-    ...preferences.folds,
-    ...earlier,
-    ...preferences.collapsed,
-    ...preferences.collapses.map(entry => entry.id),
-  ]
-  const tooMany = [preferences.folds, earlier, preferences.collapsed, preferences.collapses].some(
+  const ids = [...preferences.folds, ...preferences.collapsed, ...preferences.collapses.map(entry => entry.id)]
+  const tooMany = [preferences.folds, preferences.collapsed, preferences.collapses].some(
     list => list.length > VIEW_ENTRY_LIMIT,
   )
   const tooLong =
@@ -48,7 +41,6 @@ export function viewLimitError(preferences: Preferences): string {
       since: Number.MAX_VALUE,
       mode: 'desktop',
       folds: preferences.folds,
-      earlier,
       collapsed: preferences.collapsed,
       collapses: preferences.collapses,
     }),

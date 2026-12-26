@@ -19,6 +19,8 @@ export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: 
     .id('inbox')
     .size_full()
     .min_h(0)
+    .relative()
+    .overflow_hidden()
     .bg(t.background)
     .text_color(t.foreground)
     .text_size(TEXT)
@@ -51,50 +53,56 @@ const topEls = ({ bar, tabs, banners, note }: PageTop, p: Paint): Element[] => [
 /** A key as the person pressed it, and the character it types. */
 export type TypedKey = Pick<KeyEvent, 'keystroke' | 'key_char'>
 
-type ScreenArgs = {
+type PaneArgs = {
   root: ReturnType<typeof rootScreenEl>
   focus: FocusHandle | null
-  top: PageTop
-  paint: Paint
   /** The pane's own context for what the person does on the pane itself, rather than on a row. */
   own: (cx: Context) => PaneContext
   onKey: (key: TypedKey, cx: PaneContext) => void
 }
 
-const screenEl = ({ root, focus, top, paint, own, onKey }: ScreenArgs, body: (Element | Entity)[]): Element =>
+/** The pane around its `pages`, which takes the keys. */
+export const paneEl = ({ root, focus, own, onKey }: PaneArgs, pages: Element[]): Element =>
   root
     .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
     .on_key_down((event, cx) => onKey(event, own(cx)))
-    .children(topEls(top, paint))
-    .children(body)
+    .children(pages)
 
 /** Holds an open field no row draws yet, out of sight: Herdr takes the keys from a field that nothing draws. */
 const heldFieldEl = (field: TextareaState): Element =>
   div().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea.new(field).w_full())
 
-/** A page with a message in place of its list. */
-export const messageScreenEl = (args: ScreenArgs & { message: Entity }): Element => screenEl(args, [args.message])
+type PageArgs = { top: PageTop; paint: Paint }
 
-/** A page with its list. */
-export function listScreenEl(
-  args: ScreenArgs & {
+/** What a page draws, from its bar down, with a message in place of its list. */
+export const messagePageEls = ({ top, paint, message }: PageArgs & { message: Entity[] }): (Element | Entity)[] => [
+  ...topEls(top, paint),
+  ...message,
+]
+
+/** What a page draws, from its bar down to its list. */
+export function listPageEls(
+  args: PageArgs & {
     listPlace: ListPlace
     rows: Entity[]
+    isLeaving: boolean
     /** The open field that no row of this page draws yet, or null. */
     heldField: TextareaState | null
     scroll: ListScroll | null
+    own: (cx: Context) => PaneContext
     scrolling: (cx: Context) => PaneContext
     onListHeight: (size: { width: number; height: number }, cx: Context) => void
     onListUse: (cx: PaneContext) => void
     onListClick: (cx: PaneContext) => void
   },
-): Element {
-  const { paint, scroll, listPlace, rows, heldField } = args
+): Element[] {
+  const { top, paint, listPlace, heldField } = args
   const list = listEl({
     p: paint,
-    scroll,
+    scroll: args.scroll,
     place: listPlace,
-    rows,
+    rows: args.rows,
+    isLeaving: args.isLeaving,
     own: args.own,
     scrolling: args.scrolling,
     onHeight: args.onListHeight,
@@ -102,5 +110,5 @@ export function listScreenEl(
     onClick: args.onListClick,
   })
 
-  return screenEl(args, heldField === null ? [list] : [list, heldFieldEl(heldField)])
+  return [...topEls(top, paint), list, ...(heldField === null ? [] : [heldFieldEl(heldField)])]
 }

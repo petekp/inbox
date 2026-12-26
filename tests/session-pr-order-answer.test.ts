@@ -79,7 +79,7 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
     'The 27 PRs other than #1, #5 and #9 were not in the tab yet.',
   )
   expect(answer(3, { marked: [1, 3] })).toMatch(
-    /^Set\. #2 shows first in [^.]+\. #2 was not .*#1 and #3 were dismissed from the tab and stay off it\. Their lines in the Closed list at the end of [^.]+ have Reopen, which brings them back if the user wants them, so they need no task\.$/,
+    /^Set\. #2 shows first in [^.]+\. #2 was not .*#1 and #3 were dismissed from the tab and stay off it\. If the user asks for one back, name it in your reply\.$/,
   )
   expect(answer(2, { linked: [1, 2], others: [1] })).toMatch(
     /^Set\. #2 shows first in [^.]+\. #1 does not show in the tab, since it is someone else's, or was already merged or closed\.$/,
@@ -101,7 +101,7 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
   expect(answer(3, { dismissed: [2] })).toMatch(/^Set\. #1 and #3 show first in [^.]+, in this order\./)
   expect(answer(20, { dismissed: upTo(18) })).toMatch(/^Set\. #19 and #20 show first/)
   expect(answer(20, { marked: upTo(18) })).toMatch(
-    /The 18 PRs other than #19 and #20 were dismissed from the tab and stay off it\. Their lines in the Closed list at the end of [^.]+ have Reopen, which brings them back if the user wants them, so they need no task\.$/,
+    /The 18 PRs other than #19 and #20 were dismissed from the tab and stay off it\. If the user asks for one back, name it in your reply\.$/,
   )
   expect(answer(20, { dismissed: [9, 10] })).toMatch(/^Set\. The 18 PRs other than #9 and #10 show first/)
   expect(answer(3, { marked: [2] })).toMatch(/^Set\. #1 and #3 show first/)
@@ -109,14 +109,14 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
     /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\.$/,
   )
   expect(answer(3, { marked: [1], merged: [2], closedUnmerged: [3] })).toMatch(
-    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\. Its line in the Closed list at the end of [^.]+ has Reopen, which brings it back if the user wants it, so it needs no task\. #2 was merged, so it stays off the tab and needs no task\. #3 was closed without a merge, so it stays off the tab and needs no task\.$/,
+    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\. If the user asks for it back, name it in your reply\. #2 was merged, so it stays off the tab and needs no task\. #3 was closed without a merge, so it stays off the tab and needs no task\.$/,
   )
   expect(answer(3, { merged: [1, 2] })).toMatch(/ #1 and #2 were merged, so they stay off the tab and need no task\.$/)
-  expect(answer(2, { merged: [1, 2] })).not.toContain('Reopen')
+  expect(answer(2, { merged: [1, 2] })).not.toContain('asks for')
   expect(answer(1, { marked: [1] })).toMatch(
-    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\. Its line in the Closed list at the end of [^.]+ has Reopen, which brings it back if the user wants it, so it needs no task\.$/,
+    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\. If the user asks for it back, name it in your reply\.$/,
   )
   expect(answer(16, { marked: upTo(16) })).toMatch(
-    /^Set\. No PR in this order shows in [^.]+\. All 16 were dismissed from the tab and stay off it\. Their lines in the Closed list at the end of [^.]+ have Reopen, which brings them back if the user wants them, so they need no task\.$/,
+    /^Set\. No PR in this order shows in [^.]+\. All 16 were dismissed from the tab and stay off it\. If the user asks for one back, name it in your reply\.$/,
   )
 })

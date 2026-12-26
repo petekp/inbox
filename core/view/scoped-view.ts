@@ -30,6 +30,7 @@ export type ScopedAskRow = {
   key: ScopedRowKey
   sessionKey: SessionKey
   sessionName: string
+  shortName: string
   parentName: string | null
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
@@ -48,6 +49,7 @@ export type ScopedFindingRow = {
   key: ScopedRowKey
   sessionKey: SessionKey
   sessionName: string
+  shortName: string
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
   host: string
@@ -77,6 +79,8 @@ export type ScopedStatusNode = {
   depth: number
   role: SessionSummary['role']
   state: SessionState
+  /** Whether its agent works on a turn now. It can work past a question, but not past a permission prompt or a dialog. */
+  isWorking: boolean
   goal: string | null
   head: SessionSummary['head']
   orphanedUnder: OrphanProvenance | null
@@ -153,6 +157,11 @@ function countSubtreeAsks(node: TreeNode): { asks: number; sessions: number } {
   return { asks, sessions }
 }
 
+function isWorking({ state, isTurnRunning, asks }: SessionSummary): boolean {
+  const isHeldByPrompt = asks.some(ask => ask.kind === 'permission' || ask.kind === 'dialog')
+  return state === 'running' || (state === 'waiting' && isTurnRunning && !isHeldByPrompt)
+}
+
 /**
  * Projects a platform-agnostic `SessionSummary[]` list and target `Scope` into a 4-facet `ScopedView`.
  * Guarantees unique row keys (`sessionKey/rowId`), preserves `marksChildStatusSeen = false` in multi-session
@@ -218,6 +227,7 @@ export function buildScopedView(
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
       sessionName: s.name,
+      shortName: sessionShortName(s.name, s.head),
       parentName: lineage.at(-1) ?? null,
       lineage,
       lineageKeys: lin?.keys ?? [],
@@ -246,6 +256,7 @@ export function buildScopedView(
           key: scopedRowKey(s.sessionKey, finding.id),
           sessionKey: s.sessionKey,
           sessionName: s.name,
+          shortName: sessionShortName(s.name, s.head),
           lineage: lin?.names ?? [],
           lineageKeys: lin?.keys ?? [],
           host: s.host,
@@ -293,6 +304,7 @@ export function buildScopedView(
     depth,
     role: node.summary.role,
     state: node.summary.state,
+    isWorking: isWorking(node.summary),
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
@@ -438,6 +450,10 @@ function agentName(agent: string): string | null {
   const lower = name.toLowerCase()
   return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
 }
+
+/** What an open row calls the session it came from: the title at the head of that session's Status, else its name. */
+export const sessionShortName = (name: string, head: SessionSummary['head']): string =>
+  head?.title.trim() || sessionDisplayName(name)
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
 export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {

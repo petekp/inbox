@@ -11,7 +11,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-delivery.ts` | Shared MCP App delivery. Drains server-queued `pendingMessages` sequentially over SEP-1865 `ui/message`, deduplicates by `deliveryId`, and reports outcomes to `inbox_delivery`. |
 | `codex/src/tab-motion.ts` | Codex adapter. Motion: measured heights, the animation each row state starts, tab widths and folds. |
 | `codex/src/tab-sight.ts` | Codex adapter. Whether a draw moves nothing: the person asked for less motion, the page is hidden, or it shows again and has not drawn its first read since. |
-| `codex/src/tab-end-lines.ts` | Codex adapter. Fades in an Asks group's new empty note or Closed fold once the group's end has nearly grown to hold it, and grows in a Closed list a draw brings in under an open fold. |
+| `codex/src/tab-end-lines.ts` | Codex adapter. Fades in an Asks group's new empty note once the group's end has nearly grown to hold it. |
 | `codex/src/tab-count-motion.ts` | Codex adapter. A tab's count that comes or goes fades while its box's width springs, so the tabs after it glide. |
 | `codex/src/tab-collapse.ts` | Codex adapter. A closing or settling row's collapse: the height it comes to rest at and the fades of what it drew open. A closing row whose closed form changes during the close moves to its new rest height. |
 | `codex/src/tab-panel-fade.ts` | Codex adapter. A row's panel fades: through a list of steps, the parts of a closing panel that fade, and a faint panel's close (`isFaintShort`). |
@@ -51,9 +51,8 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-row-click.ts` | Codex adapter. Whether a press on an open row is on a control (`isOnControl`) or within its reach (`isByControl`), so the row keeps its form. |
 | `codex/src/tab-panel-lines.ts` | Codex adapter. A row's press as its line draws it, and the motion state of the press status under an open row's buttons and its status lines above them, on every tab. |
 | `codex/src/tab-held-after.ts` | Codex adapter. The status an open row's line keeps after its title while the row's status goes under its buttons, by `core/view/held-line.ts:stepHeldLine`. A status that lets go fades out, and the tab draws again when its fade ends. |
-| `codex/src/tab-groups.tsx` | Codex adapter. The Asks and Finds tabs: their groups, empty lines and Closed folds. |
+| `codex/src/tab-groups.tsx` | Codex adapter. The Asks and Finds tabs: their groups and empty lines. |
 | `codex/src/tab-prs.tsx` | Codex adapter. The PRs tab: PR blocks, their keys, the order lines, and settled PRs. |
-| `codex/src/tab-closed-steps.ts` | Codex adapter. Each Closed fold of the drawn tab, on Asks, Finds and PRs: its count, and the motion state of each line of its open Closed list, through the row states. |
 | `codex/src/tab-pr-steps.ts` | Codex adapter. The motion state of each PR block, PR row, PR group, press line and the tab's own buttons on the PRs tab, through the row states. |
 | `codex/src/tab-pr-lines.ts` | Codex adapter. The press status under a PR block's buttons and under the order's changed line. |
 | `codex/src/tab-status.tsx` | Codex adapter. The Status tab: the goal, its text field, offers, errors, and the main list of rows. |

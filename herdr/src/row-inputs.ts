@@ -39,6 +39,8 @@ export type RowInputs = TabRows & {
   selectedKey: string | null
   typing: string | null
   collapsedRows: ReadonlySet<string>
+  /** The rows whose long list of answers shows in full. */
+  optionsShown: ReadonlySet<string>
   expandedFolds: ReadonlySet<string>
   /** The order of All the last finished draw showed. */
   shownOrder: ShownOrder
@@ -125,6 +127,7 @@ const INPUTS: Rules<RowInputs> = {
   selectedKey: replaced,
   typing: replaced,
   collapsedRows: setOf,
+  optionsShown: setOf,
   expandedFolds: setOf,
   shownOrder: items,
   isOpening: replaced,

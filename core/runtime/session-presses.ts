@@ -14,19 +14,25 @@ import type { Host } from '../domain/model-text'
 import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { isViewKept } from '../view/pr-views'
-import { withReopenedSeen } from '../view/pr-closed'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { actionId } from '../domain/press-labels'
-import { applyPress, withAcceptedSend, withArrival, withRewrite, withUnconfirmed } from '../view/press-reducer'
+import {
+  applyPress,
+  withAcceptedSend,
+  withArrival,
+  withQueuedUnconfirmed,
+  withRewrite,
+  withUnconfirmed,
+} from '../view/press-reducer'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
 import type { AgentTool } from './tools'
 import type { ToolAnswer } from './tool-answer'
 import { allRows } from '../view/rows'
-import { isShownSince } from '../view/timing'
+import { isSendOnItsWay, isShownSince, pendingDeliveryAt } from '../view/timing'
 import { outAction, pressFeedbackIn } from '../view/feedback'
 import type { Holds } from '../view/timing'
 import type { RowState } from '../view/rows'
@@ -139,6 +145,22 @@ export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActi
     }),
   )
   return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
+}
+
+/**
+ * Marks unconfirmed what a host's process left when it quit, for a host whose agent keeps its queue in that process: the
+ * attempts it was making, and each message the agent had queued and not yet taken.
+ */
+export function withQueueLost<S extends Pick<Session, 'sent' | 'lastActions'>>(s: S): S {
+  const { lastActions, sent, ...rest } = withAttemptsUncertain(s)
+  const isLost = (x: Session['sent'][number]) => x.phase === 'accepted' && !x.commandIds?.length
+
+  return {
+    ...s,
+    ...rest,
+    lastActions: withQueuedUnconfirmed(lastActions),
+    sent: sent.map(x => (isLost(x) ? { ...x, phase: 'uncertain' as const } : x)),
+  }
 }
 
 /** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
@@ -270,7 +292,9 @@ export function recorded<S extends Session>(
     foundPaths,
   )
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
-  const state = linkDialogs({ ...s, ledger }, now)
+  const isOpen = (id: string) => ledger.items.some(i => i.id === id)
+  const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }
+  const state = linkDialogs({ ...s, ledger, told }, now)
   const answered = ledger.items.find(i => !state.ledger.items.some(o => o.id === i.id))
   if (!answered) return { state, result: r.result, personLine: r.personLine }
   const outcome = state.ledger.closed.findLast(c => c.id === answered.id)?.outcome ?? ''
@@ -288,20 +312,23 @@ export function withHolds<S extends Session>(s: S, holds: Holds): S {
 }
 
 /**
- * The rows a look still draws in place: the rows `heldRows` names, the rows closed or pressed since `shownSince`, and
- * the rows the live viewer leases in `viewers` hold.
+ * The rows a look still draws in place: the rows `heldRows` names, the rows closed or pressed since `shownSince`, the
+ * rows whose message is still on its way, and the rows the live viewer leases in `viewers` hold.
  */
 export function rowsInPlace(
   s: Session,
   now = Date.now(),
   viewers: Parameters<typeof remoteHeldRows>[0] = {},
 ): Set<string> {
+  const sending = Object.entries(s.lastActions).flatMap(([id, a]) =>
+    isSendOnItsWay(pendingDeliveryAt(a, now)) ? [id] : [],
+  )
   const since = [
     ...Object.entries(s.lastActions).map(([id, a]) => ({ id, at: a.at })),
     ...[...s.ledger.closed, ...s.ledger.closedFindings].map(c => ({ id: c.id, at: closedAt(c) })),
   ].flatMap(x => (isShownSince(x.at, s.shownSince) ? [x.id] : []))
 
-  return new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s), ...since])
+  return new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s), ...sending, ...since])
 }
 
 /**
@@ -350,9 +377,8 @@ export function withFetchedPrs<S extends Session>(
   const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true
   const isGlabSignedOut = glab?.isSignedOut ?? s.prViews.isGlabSignedOut === true
   const isGlabMissing = glab ? glab.isMissing : s.prViews.isGlabMissing === true
-  const read = withReopenedSeen(fetched, s.lastActions)
-  const views = { ...s.prViews.views, ...read }
-  const { ledger, lastActions } = withFinishedPrsSettled(s, read, branchRef, {
+  const views = { ...s.prViews.views, ...fetched }
+  const { ledger, lastActions } = withFinishedPrsSettled(s, fetched, branchRef, {
     now,
     turnsStarted: s.presence.turnsStarted,
   })

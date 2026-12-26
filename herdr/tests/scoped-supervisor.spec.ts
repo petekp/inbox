@@ -170,7 +170,7 @@ test('A fleet.parent label alone puts a session’s asks on its coordinator’s 
   const draw1 = draw(now)
   const qRow = draw1.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === 'scoped:herdr:local:s-dom/q1')
   if (!qRow) throw new Error('Missing qRow')
-  expect(qRow.buttons.slice(0, 6).map(b => b.hotkey)).toEqual(['a', 'b', 'c', 'f', 'g', 'h'])
+  expect(qRow.buttons.slice(0, 5).map(b => b.hotkey)).toEqual(['a', 'b', 'c', 'f', null])
 
   list.openField(qRow.id, 'Reply…', cx)
   list.editDraft(qRow.id, 'Hold this draft')

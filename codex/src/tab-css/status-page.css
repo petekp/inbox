@@ -417,7 +417,7 @@ html[data-goal-at='text'] .status-page .list.milestones {
   width: 100%;
   margin-inline: auto;
 }
-/* Other work's counts fold draws as the Closed fold does: its counts at the text column, its chevron after them. */
+/* Other work's counts fold draws its counts at the text column and its chevron after them. */
 .status-page .row.fold-row {
   display: block;
 }

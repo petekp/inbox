@@ -408,7 +408,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
   list.selectRow(q1, cx)
   const open = draw(now)
   const openQ1 = rowOf(open, q1)
-  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', 'e', null, 'x'])
+  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', 'e', 'x'])
   expect(openQ1.body.length).toBeGreaterThan(0)
 
   expect(press('c')).toBe(true)
@@ -431,7 +431,6 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     ['Done', 'd'],
     ['Reply', 't'],
     ['Explain', 'e'],
-    ['Go there', null],
     ['Dismiss', 'x'],
   ])
   expect(press('x')).toBe(true)

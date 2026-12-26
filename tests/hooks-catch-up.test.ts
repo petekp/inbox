@@ -189,7 +189,6 @@ test('after a failed update, the next reply catches up over the whole conversati
   await clock.settle()
   expect(await pane.find({ key: 'row-f3' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-f3' })).toBeUndefined()
-  expect((await pane.find({ key: 'fold-issue' }))?.props.label).toBe('1 closed\u00a0›')
 })
 
 test('a forked catch-up takes no answer when only another agent wrote to the agent', async ($, on) => {

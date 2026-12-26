@@ -37,7 +37,7 @@ import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
 import { isCountMoving, moveCounts } from './tab-count-motion'
 import { moveLines } from './tab-line-move'
-import { enterNewLists, NEW_END_LINE, showEndLines } from './tab-end-lines'
+import { NEW_END_LINE, showEndLines } from './tab-end-lines'
 
 /**
  * An element's height before a draw, its line's, and the top of the part it draws open, a row's panel or a PR block's
@@ -96,9 +96,8 @@ export function measure(): Drawing {
 /**
  * How long a height move that starts in this draw waits, in ms. While a block that leaves holds its space as its
  * content fades, whichever draw started its leave (`leaveWaitMs`), nothing a read brings in grows before that space
- * starts to close. That covers a block that enters, a row a read selects and the row it closes, a group's end growing
- * to hold its empty note or Closed fold, and an open Closed list growing to hold a new line. A row whose padding grows
- * because a row beside it leaves waits too. In a draw that is not a read, the selection's rows do not wait for a leave.
+ * starts to close. That covers a block that enters, a row a read selects and the row it closes, and a group's
+ * end growing to hold its empty note. A row whose padding grows because a row beside it leaves waits too. In a draw that is not a read, the selection's rows do not wait for a leave.
  * A leave turned back waits only once it no longer holds its space, as a block that enters does. A block that a later
  * draw restarts while it still waits keeps what is left of its wait. A glide under way and a block's own change of
  * height never wait.
@@ -188,7 +187,6 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   const els = [...root.querySelectorAll<HTMLElement>('[data-motion]')].reverse()
   heightWaitMs = Math.max(startsNoteLeave() ? LEAVE_FADE_MS : 0, leaveWaitAt(drawnAt))
   closeWaitMs = closeWaitOf(els, changed, before.heights)
-  enterNewLists(els, before.heights)
   for (const el of els) {
     if (!el.dataset.closing) moveOne(el, before.heights.get(el.dataset.motion!), changed, carried)
     if (isRunning(glides.get(el)?.anim)) {
@@ -409,8 +407,8 @@ function glideTabs(widths: Drawing['tabWidths']) {
 }
 
 /**
- * Starts to grow or shrink the list drawn under `data-motion="closed-<motion>"` after its fold opened or shut: an Asks
- * group's closed rows, or the open work Other work's counts fold lists. Returns what runs after the caller's draw. `isOpen`
+ * Starts to grow or shrink the list drawn under `data-motion="closed-<motion>"` after its fold opened or shut, as the
+ * open work Other work's counts fold lists. Returns what runs after the caller's draw. `isOpen`
  * reads whether the fold is open now, so a fold opened again before its list finished shrinking stays drawn.
  */
 export function foldMove(motion: string, isOpening: boolean, isOpen: () => boolean): () => void {

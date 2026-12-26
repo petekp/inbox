@@ -74,6 +74,8 @@ function paneOn(clock: HostTasks) {
       pickedAgain: () => (pane.isAtRest ? again() : null),
       picksAgainAt: () => null,
       screen: rows => (rows.forEach(drawRow), div()),
+      leaving: { rows: [], els: () => [], memory: {} as never },
+      rest: () => {},
       shown: () => {
         pane.calls.push('shown')
         pane.drawnPages.push(drawn)

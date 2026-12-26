@@ -219,7 +219,7 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     notes: {},
     unfolded: ['task'],
     closedAll: [],
-    statusUnfolded: [],
+    statusUnfolded: ['other-counts'],
     optionsShown: ['i1'],
     isHelpShown: false,
   }
@@ -241,14 +241,14 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     cursor: ui.selection.needsYou.id,
     typing: ui.typing,
     drafts: ui.drafts,
-    unfolded: ui.unfolded,
+    statusUnfolded: ui.statusUnfolded,
     optionsShown: ui.optionsShown,
   }).toEqual({
     tab: 'needsYou',
     cursor: 'i2',
     typing: 'i2',
     drafts: { i2: { text: 'Python 3.12', since: 950_000 } },
-    unfolded: ['task'],
+    statusUnfolded: ['other-counts'],
     optionsShown: ['i1'],
   })
   expect(await replyField(pane, 'i2')).toBeDefined()

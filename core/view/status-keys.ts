@@ -48,7 +48,7 @@ export function statusKeyPlan(row: StatusRow): StatusKey[] {
 
   if (row.kind === 'ask') return [viewRow('needsYou', row.ask.id, VIEW_ASK_LABELS[row.ask.kind])]
 
-  return row.kind === 'link' ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : []
+  return row.kind === 'link' && row.viewLabel !== null ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : []
 }
 
 const toggleFold = (foldId: string, label: string): StatusKey => ({

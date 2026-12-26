@@ -61,7 +61,8 @@ export function edgesOf(root: Painted, line: number): Drawn[] {
     for (const k of n.kids) {
       if (!k.style.isAbsolute) continue
       const l = k.box.left === undefined || inLeft === null ? null : inLeft + k.box.left
-      const r = k.box.right === undefined || inRight === null ? null : inRight + k.box.right
+      const right = k.box.right ?? (k.box.isFull && k.box.left !== undefined ? -k.box.left : undefined)
+      const r = right === undefined || inRight === null ? null : inRight + right
       const isSpanning = k.box.isSpanning.top && k.box.isSpanning.bottom
       const from = (y0 ?? 0) + (k.style.top ?? 0)
       if (flowOf(k).length > 0 || k.text !== null) measure(k, from)

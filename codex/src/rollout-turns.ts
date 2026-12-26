@@ -66,8 +66,6 @@ export type Dialog = {
  * gives them.
  */
 export type TurnRows = {
-  /** What started the turn, as Codex names it. Null when the rows do not say, or when another agent's turn started it. */
-  trigger: string | null
   dialogs: Dialog[]
   commands: FinishedCommand[]
   plan: HostTask[] | null
@@ -83,10 +81,25 @@ function triggerOf(row: RolloutRow): string | null {
   return textOf(attribution.parent_turn_id) === '' ? textOf(attribution.turn_trigger) || null : null
 }
 
+/**
+ * What started each turn whose start `lines` hold, by turn id, as Codex names it. Null when the row does not say, or when
+ * another agent's turn started it.
+ */
+export function turnTriggers(lines: string[]): Map<string, string | null> {
+  const triggers = new Map<string, string | null>()
+  for (const line of lines) {
+    if (!line.includes('"task_started"')) continue
+    const row = jsonRecord(line) as RolloutRow
+    const event = turnEventOfRow(row)
+    if (event?.kind === 'started' && !triggers.has(event.id)) triggers.set(event.id, triggerOf(row))
+  }
+
+  return triggers
+}
+
 /** What the agent did in a turn, as `turnIn` says, read from the lines `rolloutTail` gives. */
 export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
   const none: TurnRows = {
-    trigger: null,
     dialogs: [],
     commands: [],
     plan: null,
@@ -96,7 +109,6 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
   }
   try {
     type Turn = {
-      trigger: string | null
       dialogs: Dialog[]
       executions: FinishedCommand[]
       calls: Map<string, FinishedCommand>
@@ -108,7 +120,6 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
     }
     const byTurn = new Map<string, Turn>()
     const newTurn = (): Turn => ({
-      trigger: null,
       dialogs: [],
       executions: [],
       calls: new Map(),
@@ -133,7 +144,7 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       if (row.type === 'event_msg' && p.type === 'task_started' && p.turn_id) {
         current = p.turn_id
         newest = current
-        if (!byTurn.has(current)) byTurn.set(current, { ...newTurn(), trigger: triggerOf(row as RolloutRow) })
+        if (!byTurn.has(current)) byTurn.set(current, newTurn())
         continue
       }
       const turn = byTurn.get(current) ?? newTurn()
@@ -184,7 +195,6 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
     const unran = unranCalls(turn.rows)
 
     return {
-      trigger: turn.trigger,
       dialogs: turn.dialogs.filter(d => d.questions.length > 0),
       commands: turn.executions.length > 0 ? turn.executions : turn.called,
       plan: turn.plan,

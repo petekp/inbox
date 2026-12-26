@@ -150,8 +150,6 @@ function modOf($: EngineInterface): Mod {
         discarded: () => $.state.get({ plugin: 'inbox', key: 'discarded' }),
         shown: () => $.state.get({ plugin: 'inbox', key: 'shown' }),
         notes: () => $.state.get({ plugin: 'inbox', key: 'notes' }),
-        unfolded: () => $.state.get({ plugin: 'inbox', key: 'unfolded' }),
-        closedAll: () => $.state.get({ plugin: 'inbox', key: 'closedAll' }),
         statusUnfolded: () => $.state.get({ plugin: 'inbox', key: 'statusUnfolded' }),
         optionsShown: () => $.state.get({ plugin: 'inbox', key: 'optionsShown' }),
         isHelpShown: () => $.state.get({ plugin: 'inbox', key: 'isHelpShown' }),

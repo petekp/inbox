@@ -294,8 +294,8 @@ export function workedOut(f: StrokeFades, b: Block, passes: Column[], feeds: Col
 
 /**
  * The columns a parent that stays runs down to rows that leave, once its own form has lost them, as a fold shuts: those
- * the next block, while it leaves, runs in under the parent's mark. A card's header has no mark, and its sentence is
- * there, so the column starts under the header.
+ * the next block, while it leaves, runs in under the parent's mark. A card's header has no mark, so the column
+ * starts under the header.
  */
 export function feedsOf(blocks: Block[], moves: StrokeMove[]): Column[][] {
   return blocks.map((b, i) => {

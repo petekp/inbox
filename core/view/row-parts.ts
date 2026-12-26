@@ -4,18 +4,19 @@ import type { RowView } from './rows'
 /**
  * The parts an open question, task or finding row draws, top to bottom, each one block of lines.
  * - `title`: the title's line, with its age.
- * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The other looks draw it in the
- *   title's line.
+ * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The terminal and desktop looks draw
+ *   a failed send there, and any other status in the title's line, where the Codex tab and omp draw every one.
  * - `holdsUp`, `context`, `earlier`: the Holds up line, why the agent asked, and the person's earlier answer.
  * - `detail`, `file`: a finding's detail and its relevant file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
  * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them.
- * - `status`: the status lines above the buttons, such as a hand-off's note or a press's status.
+ * - `status`: the status lines above the buttons, such as a hand-off's note.
  * - `buttons`: the row's other buttons, with its follow-ups, which wrap with them as one line.
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
- * A PR row's lines under its title, such as a comment and its reply, are `prText`, which `rowParts` never lists.
+ * A PR row's lines under its title, such as a comment and its reply, are `prText`, and the line that names the session
+ * a row came from is `from`. `rowParts` lists neither.
  */
 export const ROW_PARTS = [
   'title',
@@ -36,7 +37,7 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number] | 'prText'
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from'
 
 /**
  * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: the Holds up line, why the
@@ -85,6 +86,7 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
   earlier: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   detail: () => gap('list'),
   prText: () => UNDER_TITLE,
+  from: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   file: above => (above === 'detail' ? gap('list') : UNDER_TITLE),
   answer: above =>
     TITLE_PARTS.includes(above) ? gap('control') : above === 'answer' || above === 'note' ? gap('item') : gap('child'),
@@ -119,15 +121,6 @@ export function partRows(above: RowPart, below: Exclude<RowPart, 'title'>, isDoc
  * under the title.
  */
 export const COLLAPSED_TITLE_LINES = 2
-
-/**
- * The blank rows the docked terminal draws above a Closed fold: one in all, as after a collapsed row. `hasSpaceAbove`
- * says the space is drawn already: by an open row above, which draws a blank row of its own under its text, or by the
- * gap above a section the fold starts.
- */
-export function foldGapRows(hasSpaceAbove: boolean, isDocked: boolean): number {
-  return isDocked && !hasSpaceAbove ? 1 : 0
-}
 
 /** How a row draws its answers: stacked, each with or without its note, or side by side, with or without a reason. */
 export type AnswersForm = { is: 'stacked'; hasNotes: boolean[] } | { is: 'side by side'; hasReason: boolean }

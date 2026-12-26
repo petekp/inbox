@@ -2,8 +2,6 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { closeItem } from '../core/domain/ledger-close'
-import { rowVersion } from '../core/domain/preconditions'
-import { allRows } from '../core/view/rows'
 import { PRESS_TIMEOUT_MS } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import { noticeOf, rowErrorOf } from '../core/view/ui-controller'
@@ -296,18 +294,6 @@ test('a refused Undo whose row’s Undo time ended while it was out reports unde
   const ended = send(pressed.ui, closed, { type: 'press-settled', pressId: 1, outcome: REFUSED }, late)
   expect(rowErrorOf(ended.ui, 'i2', late)).toBe(null)
   expect(noticeOf(ended.ui, late)).toEqual({ text: REFUSED.error, at: late, isError: true })
-})
-
-test('a Reopen pressed in the Closed history carries the version of the row it drew', () => {
-  const closed = dismissedByPerson(S, 'i2', T0 + 5)
-  const later = T0 + 5 + 10 * SETTLED_MS
-  const { ui } = openOn(closed, later)
-  expect(allRows(viewOf(closed, ui, later)).map(r => r.id)).toEqual(['i1'])
-  const pressed = send(ui, closed, { type: 'press', press: { action: 'undo', id: 'i2' }, by: 'click' }, later + 10)
-  expect(pressed.commands[0]).toMatchObject({
-    kind: 'press',
-    when: [{ kind: 'row-version', row: 'i2', version: rowVersion(closed, 'i2') }],
-  })
 })
 
 test('an Undo whose row a read lists before the press answers selects the row at that read', () => {

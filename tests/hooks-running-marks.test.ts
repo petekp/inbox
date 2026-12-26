@@ -14,7 +14,7 @@ const terminalTitle =
     return parts.find(p => p.type === 'Text' && p.hover)
   }
 
-test('an answer on its way runs its mark each frame in the terminal and as an Svg on desktop, draws the still queued mark in both once it waits for the turn, holds the row in place until it arrives, then folds it into Closed with ✓', async ($, on) => {
+test('an answer on its way runs its mark each frame in the terminal and as an Svg on desktop, draws the still queued mark in both once it waits for the turn, holds the row in place until it arrives, then takes it off the list', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -59,8 +59,6 @@ test('an answer on its way runs its mark each frame in the terminal and as an Sv
   await arrive($)
   await clock.settle()
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
-  await pane.press({ key: 'fold-question' })
-  expect((await pane.find({ key: 'closed-i1' }))?.text).toMatch(/✓\s*Node/)
 })
 
 test('a row that arrives while the pane is open gets a tinted title in the terminal and on desktop, and no redraw after its fade brings it back', async ($, on) => {

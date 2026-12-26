@@ -22,6 +22,8 @@ export type SummaryAsk = {
   title: string
   context: string | null
   options: readonly string[]
+  /** What each option does, by option, for those with a note. Absent when none has one, and from an older summary. */
+  optionDescriptions?: Readonly<Record<string, string>>
   rec: string | null
   recReason: string | null
   isDesignChoice: boolean

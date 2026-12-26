@@ -19,14 +19,11 @@ import {
   replyHint,
   rowMark,
   settledLabel,
-  closedTitleTone,
   shortAgo,
   waitingCount,
   NEEDS_YOU_GROUPS,
 } from '../../core/view/rows'
-import { closedShown, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import type { OutsideSession, RowView } from '../../core/view/rows'
-import { closedLineView } from '../../core/view/closed-line'
 import type { SessionView } from '../../core/view/session-view'
 import type { Effect } from '../../core/view/press-reducer'
 import { localEffects as rowLocalEffects } from '../../core/domain/help-steps'
@@ -233,11 +230,7 @@ function projectRow(
     if (target) target.reason = stoppedWarning
   }
   const mark = rowMark(row)
-  const tone: ToneName | 'errorMark' | null = settled
-    ? closedTitleTone(settled) === 'error'
-      ? 'errorMark'
-      : (mark?.tone ?? null)
-    : (mark?.tone ?? null)
+  const tone = mark?.tone ?? null
   const hasOptions = plan.options.length > 0
   const hasTree =
     row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || row.earlierLine || hasOptions)
@@ -256,7 +249,7 @@ function projectRow(
       .flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
       .join('\n'),
     feedback: shownFeedback,
-    feedbackTone: settled ? (closedTitleTone(settled) === 'error' ? 'error' : 'muted') : feedbackTone(row.feedback),
+    feedbackTone: settled ? 'muted' : feedbackTone(row.feedback),
     hasTree,
     state: row.state.is,
     mark: mark?.text ?? '',
@@ -296,67 +289,8 @@ export function projectRowGroups(
   collapseFor: (id: string) => string = () => '',
   agent = 'the agent',
   isSendHeld = false,
-  earlier: readonly string[] = [],
 ): Pick<Inbox, 'askGroups' | 'findingGroups'> {
-  const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
-  const group = (
-    id: string,
-    title: string,
-    rows: RowView[],
-    closed: (SessionView['needsYou']['closed']['questions'][number] | SessionView['findings']['closed'][number])[],
-  ): Group => {
-    const drawn = new Set(rows.filter(row => row.state.is === 'settled').map(row => row.id))
-    const total = closedTotal(closed, drawn)
-    const presses = earlier.filter(entry => entry === id).length
-    const shownIds = new Set(closedShown(closed, drawn, presses).map(d => d.id))
-    const shown: Group['closed'] = []
-    for (const d of closed) {
-      if (drawn.has(d.id)) continue
-      const { action, title, at, outcome, mark, isFailed } = closedLineView(d, outside)
-      const actions: Button[] = []
-      if (action) {
-        const target: Target = {
-          id: d.id,
-          title,
-          at,
-          item: 'item' in d ? (d.item ?? null) : null,
-          finding: null,
-          state: { is: 'open' },
-          feedback: null,
-        }
-        const key = keyFor(binding, versions.get(d.id) ?? '', target, action.press, 'closed')
-        const disabled = !remoteActions.includes(action.press.action)
-        allowed.set(key, { press: action.press, disabled })
-        actions.push({
-          key,
-          label: action.label,
-          emphasis: 'quiet',
-          primary: false,
-          out: false,
-          disabled,
-          input: false,
-          reason: '',
-          command: 'press',
-          icon: '',
-          hotkey: '',
-          pendingText: '',
-        })
-      }
-      if (!shownIds.has(d.id)) continue
-      shown.push({
-        id: d.id,
-        version: versions.get(d.id) ?? '',
-        title: inlineParts(title),
-        outcome,
-        mark: mark.text,
-        tone: mark.tone ?? '',
-        color: toneColor(mark.tone),
-        age: shortAgo(now - at),
-        running: mark.isRunning,
-        failed: isFailed,
-        actions,
-      })
-    }
+  const group = (id: string, title: string, rows: RowView[]): Group => {
     return {
       id,
       title,
@@ -367,21 +301,17 @@ export function projectRowGroups(
         ...projectRow(binding, versions.get(row.id) ?? '', row, allowed, now, remoteActions, agent, isSendHeld),
         collapse: collapseFor(row.id),
       })),
-      closed: shown,
-      closedLabel: total ? foldLabel(total) : '',
-      earlierLabel: earlierLabel(total, shown.length) ?? '',
       actions: [],
       result: [],
     }
   }
   const groups = {
-    askGroups: NEEDS_YOU_GROUPS.map(g => group(g.list, g.title, view.needsYou[g.list], view.needsYou.closed[g.list])),
+    askGroups: NEEDS_YOU_GROUPS.map(g => group(g.list, g.title, view.needsYou[g.list])),
     findingGroups: Object.entries(FINDING_GROUPS).map(([kind, info]) =>
       group(
         kind,
         info.title,
         view.findings.rows.filter(row => row.finding?.kind === kind),
-        view.findings.closed.filter(row => row.kind === kind),
       ),
     ),
   }

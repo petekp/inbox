@@ -70,6 +70,11 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
  */
 const CODE_OR_QUOTE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^[ \t]*>[^\n]*$/gm
 
+/** `text` with its code and quoted lines blanked, at the same length. */
+export function proseOf(text: string): string {
+  return text.replace(CODE_OR_QUOTE, match => ' '.repeat(match.length))
+}
+
 /**
  * The PRs a reply names: `links`, each PR link, in order, and `bare`, each bare "#123" or "!123" outside code and
  * quoted lines that `namedPrs` reads as a PR of `repo`, the session's repository, and that `known`, the PRs the session
@@ -78,7 +83,7 @@ const CODE_OR_QUOTE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(
  * issue.
  */
 export function replyPrRefs(reply: string, repo: string | null, known: string[]): { links: string[]; bare: string[] } {
-  const prose = reply.replace(CODE_OR_QUOTE, match => ' '.repeat(match.length))
+  const prose = proseOf(reply)
   const links = prRefs(reply)
   const isKnown = (ref: string) => [...known, ...links].some(k => k.toLowerCase() === ref.toLowerCase())
   const bare = repo ? mentionedPrs(prose, known, repo).filter(m => m.isBare && !isKnown(m.ref)) : []

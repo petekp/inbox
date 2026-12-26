@@ -85,8 +85,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const blankLine: 0 | 1 = isInline ? 0 : 1
   const space =
     look === 'desktop'
-      ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1, isFoldGapped: false }
-      : { rowPad: blankLine, settledPad: 0, buttonGap: 2, isFoldGapped: true }
+      ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1 }
+      : { rowPad: blankLine, settledPad: 0, buttonGap: 2 }
   const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
     drawnReads(m),
     m.atoms.theme.read(),
@@ -116,8 +116,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   // A collapse the person made draws at once, before its save reaches the view, and so does a reply's Send.
   const view = withUnshownReplies({ ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }, ui.pressesOut)
   if (look === 'terminal') landTerminalFrame(m, ui, view, now)
-  const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded } = ui
-  const { closedAll } = ui
+  const { typing, drafts, isHelpShown, optionsShown, statusSelection, statusUnfolded } = ui
   const shownTab: ShownTab = ui.tab
   const tab: Tab = isRowTab(shownTab) ? shownTab : 'needsYou'
   const isStatusShown = shownTab === 'overview'
@@ -189,8 +188,6 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     now,
     typing,
     drafts,
-    unfolded,
-    closedAll,
     statusUnfolded,
     isHelpShown,
     optionsShown,

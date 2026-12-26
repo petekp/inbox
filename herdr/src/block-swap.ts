@@ -4,44 +4,56 @@ import { NEXT_FRAME_MS } from './block-glide'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { Glide } from './block-glide'
 import type { Block, StatusLine } from './blocks'
-import type { CardBlock } from './card-block'
+import type { CardBlock, UnderwayBlock } from './card-block'
 
-/** The parts of a Status line, of a label heading, or of a card's header, that fade on their own as they change. */
+/** The parts of a Status line, of a label heading, or of a session's name or underway row on All, that fade on their own as they change. */
 export type StatusPart = 'mark' | 'name' | 'note' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
 /**
  * A block whose parts fade on their own as they change: a Status line, a label heading, as the goal's with its buttons,
- * or a card's header.
+ * a session's name on All, or what it does now there.
  */
-type Parted = StatusLine | LabelHeading | CardBlock
+type Parted = StatusLine | LabelHeading | CardBlock | UnderwayBlock
 
 const isParted = (b: Block): b is Parted =>
-  b.kind === 'status' || b.kind === 'card' || (b.kind === 'heading' && b.isLabel)
+  b.kind === 'status' || b.kind === 'card' || b.kind === 'underway' || (b.kind === 'heading' && b.isLabel)
 
-const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
-  mark: s => (s.kind !== 'card' && s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
-  name: s =>
-    s.kind === 'heading'
-      ? s.text
-      : s.kind === 'card'
-        ? `${s.name} ${s.isInside ? 'inside' : ''}`
-        : `${s.name} ${s.nameTone ?? ''}`,
-  note: s => (s.kind === 'card' ? (s.note ?? '') : ''),
-  under: s =>
-    s.kind === 'heading'
-      ? ''
-      : s.kind === 'card'
-        ? `${s.origin ?? ''}\n${s.sentence ?? ''}\n${s.isOneLine ? `one line after ${s.note ?? ''}` : ''}`
-        : s.under.map(l => l.text).join('\n'),
-  was: s => (s.kind === 'status' ? (s.was ?? '') : ''),
-  buttons: s => (s.kind === 'card' ? '' : s.buttons.map(b => b.label).join('\n')),
+const STATUS_PARTS: readonly StatusPart[] = ['mark', 'name', 'note', 'under', 'was', 'buttons']
+
+const markKeyOf = (mark: StatusLine['mark']) => (mark ? `${mark.text} ${mark.tone}` : '')
+const labelsOf = (buttons: StatusLine['buttons']) => buttons.map(b => b.label).join('\n')
+
+/** What each part of `s` shows, for the parts it has. */
+function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
+  if (s.kind === 'heading') return { mark: markKeyOf(s.mark), name: s.text, buttons: labelsOf(s.buttons) }
+  if (s.kind === 'underway')
+    return {
+      mark: `${s.isWorking}`,
+      name: `${s.isWorking} ${s.text}`,
+      buttons: labelsOf(s.goThere ? [s.goThere] : []),
+    }
+  if (s.kind === 'card')
+    return {
+      name: `${s.name} ${s.isOneLine ? 'line' : s.isInside ? 'inside' : ''}`,
+      note: s.note ?? '',
+      under: `${s.origin ?? ''}\n${s.sentence ?? ''}\n${s.isOneLine ? `one line after ${s.note ?? ''}` : ''}`,
+    }
+
+  return {
+    mark: markKeyOf(s.mark),
+    name: `${s.name} ${s.nameTone ?? ''}`,
+    under: s.under.map(l => l.text).join('\n'),
+    was: s.was ?? '',
+    buttons: labelsOf(s.buttons),
+  }
 }
-const STATUS_PARTS = Object.keys(PART_KEYS) as StatusPart[]
+
+const partKeyOf = (s: Parted, part: StatusPart): string => partTextsOf(s)[part] ?? ''
 
 const changedParts = (was: Parted, b: Parted): StatusPart[] =>
-  STATUS_PARTS.filter(part => PART_KEYS[part](was) !== PART_KEYS[part](b))
+  STATUS_PARTS.filter(part => partKeyOf(was, part) !== partKeyOf(b, part))
 
 /**
  * A block that changes form and has no motion of its own for it. A block that keeps its id and changes kind, as a PR's
@@ -124,7 +136,7 @@ function startSwap(
   isInput: boolean,
   height: number | undefined,
 ): BlockSwap {
-  const isAdded = isParted(was) && parts !== null && parts.every(part => PART_KEYS[part](was) === '')
+  const isAdded = isParted(was) && parts !== null && parts.every(part => partKeyOf(was, part) === '')
 
   return {
     from: was,
@@ -215,6 +227,15 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
       origin: held('under') ? from.origin : b.origin,
       sentence: held('under') ? from.sentence : b.sentence,
       isOneLine: held('under') ? from.isOneLine : b.isOneLine,
+    }
+  }
+  if (b.kind === 'underway' || from.kind === 'underway') {
+    if (b.kind !== 'underway' || from.kind !== 'underway') return from
+    return {
+      ...b,
+      isWorking: held('mark') ? from.isWorking : b.isWorking,
+      text: held('name') ? from.text : b.text,
+      goThere: held('buttons') ? from.goThere : b.goThere,
     }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {

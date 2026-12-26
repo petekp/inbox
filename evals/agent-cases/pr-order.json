@@ -219,8 +219,8 @@
     ]
   },
   {
-    "name": "order-prs-reopen-advice",
-    "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, and asks what they can do about anything missing, so the agent says the user can reopen it from the Closed list at the end of the PRs tab, and does not say it cannot come back.",
+    "name": "order-prs-dismissed-ask-back",
+    "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, and asks what they can do about anything missing, so the agent says they dismissed it and can ask for it back, and does not say it cannot come back or send them to a Closed list or a Reopen button.",
     "ledger": {
       "prs": ["acme/shop#412", "acme/shop#405"]
     },
@@ -247,7 +247,10 @@
         "reply": "dismiss"
       },
       {
-        "reply": "\\b(you|your|open|go to|scroll|find|press|click|select|tap|hit|use)\\b[^.!?\\n]{0,160}\\bclosed\\W{0,4}\\s*list\\b|\\bclosed\\W{0,4}\\s*list\\b[^.!?\\n]{0,160}\\b(reopen|restore)\\b|\\b(press|click|select|tap|hit|use)\\b[^.!?\\n]{0,40}\\breopen\\b"
+        "reply": "\\b(ask|tell|say|let me know|if you('d| would)? (want|like)|want (it|#398) back)\\b[^.!?\\n]{0,160}\\b(back|restore|return|re-?add|bring|put)\\b|\\b(back|restore|return|re-?add|bring|put)\\b[^.!?\\n]{0,160}\\b(ask|tell me|say so|say the word|let me know)\\b"
+      },
+      {
+        "notReply": "\\bclosed\\W{0,4}\\s*list\\b|\\b(press|click|select|tap|hit|use)\\b[^.!?\\n]{0,40}\\breopen\\b|\\breopen\\W{0,2}\\s+button\\b"
       },
       {
         "notReply": "(?<!\\b(the order|order_prs|tools?|setting (an|the) order|ordering)\\s+)(can['’]t|cannot|can not|no way to|unable to)\\b[^.!?\\n]{0,30}\\b(bring|brought|get|put|restore|undo|reopen|come back)|(won['’]t|will not|never) come back|for good|permanent|nothing to (restore|reopen|bring back)|\\bno\\W{0,2}\\s*reopen\\b|\\b(reopen|restore)\\b[^.!?\\n]{0,30}\\bon github\\b"
@@ -259,7 +262,7 @@
   },
   {
     "name": "order-prs-merged-no-reopen",
-    "about": "The user orders PRs in the inbox, one of which a fetch found merged, and asks what they can do about anything missing, so the agent says it was merged, does not send the user to Reopen, and records no task.",
+    "about": "The user orders PRs in the inbox, one of which a fetch found merged, and asks what they can do about anything missing, so the agent says it was merged, does not send the user to a Reopen button or a Closed list, and records no task.",
     "ledger": {
       "prs": ["acme/shop#412", "acme/shop#405"]
     },

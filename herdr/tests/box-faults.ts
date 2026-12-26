@@ -2,7 +2,7 @@ import { type Drawn, edgesOf } from './box-edges'
 import type { Painted } from './gpui-stand-in'
 import { fills, newBox } from './stand-in-box'
 
-const { AGE_END_BEARING_PT, CARD_BORDER_PT, CARD_RADIUS_PT } = await import('../../core/view/layout')
+const { TEXT_END_BEARING_PT, CARD_BORDER_PT, CARD_RADIUS_PT } = await import('../../core/view/layout')
 const {
   BOX_RADIUS,
   BUTTON_H,
@@ -31,7 +31,7 @@ const CARD: Lines = {
   frame: FILL_INSET,
   corner: CARD_RADIUS_PT - CARD_BORDER_PT,
   starts: [CARD_EDGE],
-  ends: [CARD_EDGE, CARD_EDGE - AGE_END_BEARING_PT, CARD_EDGE + PAGE_ARROW_W + INSET],
+  ends: [CARD_EDGE, CARD_EDGE - TEXT_END_BEARING_PT, CARD_EDGE + PAGE_ARROW_W + INSET],
 }
 const PAGE_LINES = [PAGE]
 export const CARD_LINES = [CARD, PAGE]
@@ -125,7 +125,7 @@ function insideFaults(b: Boxed, lines: Lines[]): string[][] {
   const below = least0(upright.map(d => less(b.bottom, less(d.bottom, spaceIn(d)))))
   const faults: string[][] = []
   const isEven = (end: number) => left !== null && (!differ(left, end) || isStep(left - end))
-  const isAgeAtEnd = right !== null && isOnCards(lines) && isEven(right + AGE_END_BEARING_PT)
+  const isAgeAtEnd = right !== null && isOnCards(lines) && isEven(right + TEXT_END_BEARING_PT)
   if (left !== null && right !== null && !isEven(right) && !isAgeAtEnd)
     faults.push(['sides', `${left} left of its content, ${right} right`])
   const isAllText = upright.every(d => !isShown(d.node))

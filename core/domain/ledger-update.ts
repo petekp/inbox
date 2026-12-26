@@ -327,8 +327,8 @@ function optionsKey(options: readonly string[]): string {
 }
 
 /**
- * The closed item or dismissed finding that `candidate` asks again, which the agent may not ask again unless the user
- * brings it up. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
+ * The closed item or dismissed finding that `candidate` asks again, which a new record may not do. The user brings a
+ * dismissed one back by asking for it, and the agent then records it by its id. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
  * `candidate` gives other options and the outcome picked none of the old or new ones, as when the user put off a
  * placeholder question until a concrete one came.
  */

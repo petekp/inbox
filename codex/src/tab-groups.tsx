@@ -1,42 +1,28 @@
-import { Icon, inputOf } from './row-actions'
-import { deliveryLabel, DOT, NEEDS_YOU_GROUPS, resumeLabel, waitingCount, shortAgo } from '../../core/view/rows'
-import { foldLabel } from '../../core/view/closed-fold'
+import { deliveryLabel, DOT, NEEDS_YOU_GROUPS, resumeLabel, waitingCount } from '../../core/view/rows'
 import { asksStop, groupEmptyText, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
 import { ago } from '../../core/domain/text'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
+import { emptyTab } from '../../core/view/empty-tab'
 import { entryId } from '../../core/view/action-plan'
-import { FINDING_GROUPS } from '../../core/view/help'
-import type { FoldKind } from '../../types'
 import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
-import { drawnRows, tabState } from './tab-state'
+import { drawnRows } from './tab-state'
 import type { Entry, Key, Lists } from './tab-state'
-import { clickFold, toggleFold } from './tab-fold-all'
-import { outOn } from './tab-press'
-import { dispatch, pressRow } from './tab-ui'
-import { Banner, ResultMarkView, GroupTitle, EmptyState } from './tab-parts'
+import { pressRow } from './tab-ui'
+import { Banner, GroupTitle, EmptyState } from './tab-parts'
 import { Entries } from './tab-list'
-import { lineMotion } from './tab-line-steps'
-import { prBlockMotion } from './tab-pr-steps'
-import type { DrawnPrs } from './tab-pr-steps'
-import { prMarkId } from '../../core/view/pr-rows'
-import { closedLineMotion, earlierMotion, NO_FOLD, staying } from './tab-closed-steps'
-import type { DrawnFold, DrawnFolds } from './tab-closed-steps'
 
 type NeedsYouGroup = (typeof NEEDS_YOU_GROUPS)[number]
 
-function ItemGroup({
-  group,
-  entries,
-  fold,
-  now,
-}: {
-  group: NeedsYouGroup
-  entries: Entry[]
-  fold: DrawnFold
-  now: number
-}) {
+/** The entries that stay in their list: every entry but the rows that leave. */
+const staying = (entries: Entry[]): Entry[] => entries.filter(x => drawnRows.get(entryId(x))?.track.state !== 'leaving')
+
+/** Whether the tab's last rows are leaving, so its empty state takes the place of every group once they have gone. */
+const isEmptying = (groups: Entry[][]): boolean => groups.every(entries => staying(entries).length === 0)
+
+type ItemGroupProps = { group: NeedsYouGroup; entries: Entry[]; isTabEmptying: boolean; now: number }
+
+function ItemGroup({ group, entries, isTabEmptying, now }: ItemGroupProps) {
   const { kind, title } = group
   const rest = staying(entries)
   const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
@@ -45,7 +31,7 @@ function ItemGroup({
     <section>
       <GroupTitle title={title} count={waitingCount(rows.map(r => r.view))} />
       <Entries entries={entries} now={now} />
-      <GroupEnd group={kind} empty={groupEmpty(title, rest)} fold={fold} now={now} />
+      <GroupEnd group={kind} empty={groupEmpty(title, entries, isTabEmptying)} />
     </section>
   )
 }
@@ -66,100 +52,25 @@ function emptyNote(text: string, arriving: string[]): GroupEmpty | null {
   return arriving.length === 0 || isArriving ? { text, isLeaving: arriving.length > 0 } : null
 }
 
-const groupEmpty = (title: string, rest: Entry[]) => emptyNote(groupEmptyText(title), rest.map(entryId))
+/** A group's empty note, or null while its last rows leave a tab whose empty state would replace the note at once. */
+function groupEmpty(title: string, entries: Entry[], isTabEmptying: boolean): GroupEmpty | null {
+  const isGoingWithTab = isTabEmptying && entries.length > 0
 
-/**
- * A group's empty note and Closed fold, and its Closed list while `stepFolds` draws it, with each line's own motion and
- * the Show earlier button's.
- */
-function GroupEnd({
-  group,
-  empty,
-  fold: { total, lines, earlier },
-  now,
-}: {
-  group: FoldKind
-  empty: GroupEmpty | null
-  fold: DrawnFold
-  now: number
-}) {
-  const closed = lines ?? []
-  const isUnfolded = tabState.ui.unfolded.includes(group)
-  const isListed = lines !== null && (total > 0 || closed.length > 0)
-
-  return (
-    <>
-      <div class="group-end" data-motion={`end-${group}`}>
-        <div class="group-end-content">
-          {empty ? (
-            <div class={empty.isLeaving ? 'group-empty leaving' : 'group-empty'} aria-hidden={empty.isLeaving}>
-              {empty.text}
-            </div>
-          ) : null}
-          {total > 0 ? (
-            <button
-              type="button"
-              class="fold"
-              data-fold={group}
-              onClick={e => clickFold(e, isUnfolded, () => toggleFold(group))}
-            >
-              {foldLabel(total)}
-              <Icon name={isUnfolded ? 'down' : 'right'} />
-            </button>
-          ) : null}
-        </div>
-      </div>
-      {isListed ? (
-        <div class="list closed-list" data-motion={`closed-${group}`}>
-          {closed.map(d => {
-            const { action } = d
-            return (
-              <div class="entry" key={`closed-${d.id}`} {...lineMotion(closedLineMotion(d.id))}>
-                <div class="row">
-                  <ResultMarkView mark={d.mark} />
-                  <div class="content tight">
-                    <div class="muted">{d.title}</div>
-                    <div class={d.isFailed ? 'outcome tone-error' : 'outcome'}>{d.outcome}</div>
-                    {action ? (
-                      <button
-                        type="button"
-                        disabled={outOn(d.id) !== null}
-                        onClick={e => pressRow(action.press, inputOf(e))}
-                      >
-                        {action.label}
-                      </button>
-                    ) : null}
-                  </div>
-                  <span class="side">{shortAgo(now - d.at)}</span>
-                </div>
-              </div>
-            )
-          })}
-          {(earlier ?? []).map(e => (
-            <div key="earlier" class="earlier-line" {...lineMotion(earlierMotion(group))}>
-              <button type="button" class="earlier" onClick={() => dispatch([{ type: 'earlier', fold: group }])}>
-                {e.label}
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </>
-  )
+  return isGoingWithTab ? null : emptyNote(groupEmptyText(title), staying(entries).map(entryId))
 }
 
-/**
- * The PRs tab's Closed fold, after every PR. While the tab draws no PR, a note leads it, so the tab never reads empty,
- * and it fades out in its place as the first PR arrives, as a group's empty note does.
- */
-export function PrClosed({ v, prs, fold, now }: { v: View; prs: DrawnPrs; fold: DrawnFold; now: number }) {
-  if (fold.total === 0) return null
-  const blockKeys = prs.blocks.map(b => prBlockMotion(prMarkId(b.pr.ref)))
-
+/** A group's empty note, in a space that grows and shrinks with it. */
+function GroupEnd({ group, empty }: { group: string; empty: GroupEmpty | null }) {
   return (
-    <section>
-      <GroupEnd group="pr" empty={emptyNote(noOpenPrsText(v.isFetchingPrs), blockKeys)} fold={fold} now={now} />
-    </section>
+    <div class="group-end" data-motion={`end-${group}`}>
+      <div class="group-end-content">
+        {empty ? (
+          <div class={empty.isLeaving ? 'group-empty leaving' : 'group-empty'} aria-hidden={empty.isLeaving}>
+            {empty.text}
+          </div>
+        ) : null}
+      </div>
+    </div>
   )
 }
 
@@ -204,22 +115,20 @@ function StopBannerSection({ v, now }: { v: View; now: number }) {
   )
 }
 
-type TabProps = { v: View; lists: Lists; folds: DrawnFolds; now: number }
+type TabProps = { v: View; lists: Lists; now: number }
 
-const foldOf = (folds: DrawnFolds, kind: FoldKind): DrawnFold => folds[kind] ?? NO_FOLD
-
-export function NeedsYou({ v, lists, folds, now }: TabProps) {
-  const closedCount = NEEDS_YOU_GROUPS.reduce((n, g) => n + foldOf(folds, g.kind).total, 0)
+export function NeedsYou({ v, lists, now }: TabProps) {
   const notHeard = notHeardText(v)
   const hasStop = asksStop(v.source?.session.stop ?? null) !== null
   const empty = emptyTab(v, {
     tab: 'needsYou',
     agent: TAB_CONFIG.agent,
-    drawn: NEEDS_YOU_GROUPS.reduce((n, g) => n + lists[g.list].length, 0) + closedCount,
+    drawn: NEEDS_YOU_GROUPS.reduce((n, g) => n + lists[g.list].length, 0),
     hasBlocker: hasStop,
     hostText: notHeard ? { title: notHeard[0], hint: notHeard[1] ?? null } : null,
   })
   if (empty) return <EmptyState empty={empty} />
+  const isTabEmptying = !hasStop && isEmptying(NEEDS_YOU_GROUPS.map(g => lists[g.list]))
 
   return (
     <main>
@@ -233,21 +142,21 @@ export function NeedsYou({ v, lists, folds, now }: TabProps) {
         </section>
       ) : null}
       {NEEDS_YOU_GROUPS.map(g => (
-        <ItemGroup group={g} entries={lists[g.list]} fold={foldOf(folds, g.kind)} now={now} />
+        <ItemGroup group={g} entries={lists[g.list]} isTabEmptying={isTabEmptying} now={now} />
       ))}
     </main>
   )
 }
 
-export function Findings({ v, lists, folds, now }: TabProps) {
-  const closedCount = (Object.keys(FINDING_GROUPS) as FoldKind[]).reduce((n, kind) => n + foldOf(folds, kind).total, 0)
+export function Findings({ v, lists, now }: TabProps) {
   const empty = emptyTab(v, {
     tab: 'findings',
     agent: TAB_CONFIG.agent,
-    drawn: lists.findings.length + closedCount,
+    drawn: lists.findings.length,
     hasBlocker: false,
   })
   if (empty) return <EmptyState empty={empty} />
+  const isTabEmptying = isEmptying(lists.findingGroups.map(g => g.entries))
 
   return (
     <main>
@@ -258,7 +167,7 @@ export function Findings({ v, lists, folds, now }: TabProps) {
           <section>
             <GroupTitle title={g.title} count={waitingCount(rows.map(r => r.view))} />
             <Entries entries={g.entries} now={now} />
-            <GroupEnd group={g.kind} empty={groupEmpty(g.title, rest)} fold={foldOf(folds, g.kind)} now={now} />
+            <GroupEnd group={g.kind} empty={groupEmpty(g.title, g.entries, isTabEmptying)} />
           </section>
         )
       })}

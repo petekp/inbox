@@ -12,7 +12,7 @@ import {
   INSIDE_GAP,
   LIST_GAP,
   MARK_W,
-  SEP,
+  SMALL_GAP,
   colorOf,
   faintOf,
   pressedFillOf,
@@ -22,6 +22,7 @@ import { fillPadOf } from './paint-frame'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
 import { cardEl, cardMoreEl } from './paint-card'
+import { underwayEl } from './paint-underway'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId } from './box-heights'
@@ -118,7 +119,7 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
   const fade = countFade(b.count, left, p.now)
   if (fade === null) return []
   const name = `count ${b.id}`
-  const el = div().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`)
+  const el = div().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`)
 
   return [fadeEl(el, name, fade.opacity, fade, p)]
 }
@@ -210,7 +211,7 @@ function namedFoldEl(text: string, chevron: Element, t: Theme): Element {
     ])
 }
 
-function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert: boolean): Element {
+function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const press: Button = {
     id: b.id,
@@ -220,15 +221,8 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     hotkey: null,
     does: { is: 'view', change: b.change },
   }
-  const fold = b.kind === 'fold' ? b : null
-  const chevronOf = (f: Extract<Block, { kind: 'fold' }>) =>
-    foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: 'muted' })
-  const text =
-    fold === null
-      ? div().min_w(0).whitespace_normal().child(b.text)
-      : fold.counts
-        ? countsEl(fold.counts, chevronOf(fold), t)
-        : namedFoldEl(b.text, chevronOf(fold), t)
+  const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert, level: 'muted' })
+  const text = b.counts ? countsEl(b.counts, chevron, t) : namedFoldEl(b.text, chevron, t)
 
   const line = h_flex()
     .id(`fold press ${b.id}`)
@@ -247,7 +241,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .child(text)
 
   return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
-    .pl(p.edge + (fold?.isAtEdge === true ? 0 : MARK_W))
+    .pl(p.edge + MARK_W)
     .py(padOf(b))
     .items_start()
     .child(line)
@@ -265,13 +259,14 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'row') return rowEl(b, p)
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
   if (b.kind === 'card') return cardEl(b, p, isInert)
+  if (b.kind === 'underway') return underwayEl(b, p, isInert)
   if (b.kind === 'cardMore') return cardMoreEl(b, p, isInert)
   if (b.kind === 'cardEnd') return div().h(CARD_BORDER_PT)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
-  if (b.kind === 'fold' || b.kind === 'more') return foldEl(b, p, isInert)
+  if (b.kind === 'fold') return foldEl(b, p, isInert)
   if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0

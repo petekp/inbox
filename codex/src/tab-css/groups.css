@@ -33,5 +33,5 @@ section + section::before {
 }
 .group-title .count {
   color: var(--muted);
-  white-space: pre;
+  margin-left: var(--unit);
 }

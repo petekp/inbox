@@ -51,7 +51,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-row-lines.tsx` | Mod only. The parts a row's lines are drawn from: marks, tree lines, ages, feedback labels, an unselected row's line, and the props of the desktop row Client. |
 | `hooks/pane/pane-row-keys.tsx` | Mod only. A row's buttons: keyed buttons, the desktop follow-up links, the terminal's action lines and a reply field's actions. |
 | `hooks/pane/row-key-actions.ts` | Mod only. Turns a row's planned options, keys and more-options into keyed actions that run its presses. |
-| `hooks/pane/pane-row-parts.tsx` | Mod only. Group titles and sections, and closed rows: the result line, the fold line, the closed fold and the settled row. |
+| `hooks/pane/pane-row-parts.tsx` | Mod only. Group titles and sections, fold lines, the result line and the settled row. |
 | `hooks/pane/pane-undo.tsx` | Mod only. Undo's button, with its countdown in the terminal and its Svg and press Client on desktop, and the place a desktop row keeps for it. |
 | `hooks/pane/pane-pr-rows.tsx` | Mod only. The PRs tab's thread and check rows and their key actions. |
 | `hooks/pane/pane-prs.tsx` | Mod only. The PRs tab: PR blocks and their settled form, the PR order lines, the tab's buttons, the gaps between its sections, and its empty state and gh notice. |
@@ -96,10 +96,10 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/client-copy.tsx` | Mod only. Which desktop Clients are new, and the pane's copy of a new one, drawn with the pane's own elements under the Client until the Client posts. |
 | `hooks/pane/held-clients.tsx` | Mod only. An open desktop row's title and links Clients, kept drawn at zero height under the row while it waits on Undo, so Undo shows them again with no copy under them. |
 | `hooks/pane/pane-row-clients.tsx` | Mod only. The row, title, fold, links and Status parent Clients, each with its pane copy from the drawing function its module exports. |
-| `hooks/pane/row-client.tsx` | Mod only. A Client region for a closed row in the desktop pane. |
-| `hooks/pane/fold-keys.ts` | Mod only. The keys a fold line draws under, for an Asks group's Closed fold and Other work's counts fold, which a desktop click and hover come back with, and the upgrade of the saved Asks folds. |
+| `hooks/pane/row-client.tsx` | Mod only. A Client region for a collapsed row in the desktop pane. |
+| `hooks/pane/fold-keys.ts` | Mod only. The key Other work's counts fold draws under, which a desktop click and hover come back with. |
 | `hooks/pane/parent-client.tsx` | Mod only. A Client region for a Status parent's name line on desktop, which folds or opens its rows on a click anywhere on the line. |
-| `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line: "N closed" on Asks and Other work's counts on the Status. |
+| `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as Other work's counts on the Status. |
 | `hooks/pane/links-client.tsx` | Mod only. A Client region for an open row's follow-ups on desktop. |
 | `hooks/pane/press-client.tsx` | Mod only. A Client region that takes a click over its whole shape and tints under the pointer. Undo uses it on desktop. |
 | `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, each character's width in points, a Button's padding, and line wrapping. |

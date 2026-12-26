@@ -65,7 +65,7 @@ test('a tab, a selection, a fold or a scroll builds no view, from the first one 
       tab: { type: 'show-tab', tab: 'findings' },
       tabBack: { type: 'show-tab', tab: 'needsYou' },
       select: { type: 'select', tab: 'needsYou', id: 'd12', by: 'key' },
-      fold: { type: 'fold', fold: 'question', isOpen: true },
+      fold: { type: 'status-fold', id: 'other-counts', isOpen: true },
       foldAll: { type: 'fold-all', isOpening: null },
       scroll: { type: 'list-input' },
       help: { type: 'show-help', isShown: true },

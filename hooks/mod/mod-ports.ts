@@ -55,8 +55,6 @@ export type OldKey =
   | 'discarded'
   | 'shown'
   | 'notes'
-  | 'unfolded'
-  | 'closedAll'
   | 'statusUnfolded'
   | 'optionsShown'
   | 'isHelpShown'

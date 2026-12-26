@@ -92,15 +92,15 @@ test('Cancel puts back what the row said before the held press', async () => {
   expect((await host.read()).lastActions).toEqual({ i1: EXPLAINED })
 })
 
-test('a row whose answer, reply or Fix is held keeps its place and its Cancel on a tab the person saw only after the press, until Cancel ends', async () => {
+test('a row whose answer, reply or Fix is held keeps its Cancel on a tab the person saw only after the press until Cancel ends, and its place until the message is taken', async () => {
   type Sight = Pick<Holds, 'shownSince' | 'timesAway'>
   const shownAfter: Sight = { shownSince: T0 + 1000 }
   const awayAtPress: Sight = { shownSince: T0 - 9000, timesAway: [{ from: T0 - 500, to: T0 + 1000 }] }
   type Host = Awaited<ReturnType<typeof pressed>>['host']
-  const cancelsAt = async (host: Host, sight: Sight, now: number, id: string, readAt = now) => {
-    const view = sessionView(await host.read(), readAt, SETTLED_MS, { ...NO_HOLDS, ...sight })
-    const row = allRows(view).find(r => r.id === id && isDrawnInPlace(r, sight.shownSince, now, sight.timesAway))
-    return row?.actions.map(a => a.label) ?? 'folded'
+  const cancelsAt = async (host: Host, sight: Sight, now: number, id: string) => {
+    const view = sessionView(await host.read(), now, SETTLED_MS, { ...NO_HOLDS, ...sight })
+    const row = allRows(view).find(r => r.id === id && isDrawnInPlace(r, sight.shownSince, sight.timesAway))
+    return row?.actions.map(a => a.label) ?? 'gone'
   }
   for (const p of [ANSWER, REPLY, FIX])
     for (const isClosedByAgent of [false, true]) {
@@ -114,8 +114,7 @@ test('a row whose answer, reply or Fix is held keeps its place and its Cancel on
       const isClosed = p === ANSWER || isClosedByAgent
       for (const sight of [shownAfter, awayAtPress]) {
         expect(await cancelsAt(host, sight, T0 + SETTLED_MS - 1, p.id)).toEqual(['Cancel'])
-        for (const readAt of isClosed ? [T0 + SETTLED_MS, T0 + 2000] : [])
-          expect(await cancelsAt(host, sight, T0 + SETTLED_MS, p.id, readAt)).toBe('folded')
+        if (isClosed) expect(await cancelsAt(host, sight, T0 + SETTLED_MS, p.id)).toEqual([])
       }
     }
 })

@@ -30,7 +30,7 @@ import {
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
-import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedTurn } from './core'
+import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedPrompts, withUntaggedPrompt } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
 import { sessionStore } from './state'
@@ -45,7 +45,7 @@ import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { rolloutMeta, subagentTaskName } from './rollout-rows'
-import { turnOf } from './rollout-turns'
+import { turnOf, turnTriggers } from './rollout-turns'
 import { rolloutReads, rolloutTail } from './transcript'
 
 export type HookInput = {
@@ -199,6 +199,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
                   ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
                   root,
                   endedAt: null,
+                  ...(input.source === 'clear' ? { untaggedPrompts: [] } : {}),
                 }),
               ),
             ),
@@ -255,9 +256,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const isTyped = r.sentBy === null
 
         if (!isTyped) return started
-        const isUntagged = input.turn_id !== undefined && !isAgentMessage(input.prompt ?? '')
+        const isUntagged = !isAgentMessage(input.prompt ?? '')
+        const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return messageTyped(isUntagged ? { ...started, typedTurn: input.turn_id } : started, now())
+        return messageTyped(noted, now())
       })
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
@@ -349,7 +351,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           () => null,
         ),
       ])
-      const { trigger, dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
+      const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
@@ -370,7 +372,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         const ended = withCoveredTurn(
           noteHook(
-            turnEnded(endTurn(withTypedTurn(withPlace, input.turn_id, trigger), reply, now()), now()),
+            turnEnded(endTurn(withTypedPrompts(withPlace, turnTriggers(tail)), reply, now()), now()),
             'stop',
             now(),
           ),

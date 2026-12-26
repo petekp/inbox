@@ -253,7 +253,6 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     panel.click(fold())
     expect(drawnIds()).not.toEqual(before)
   }
-  foldsOnceByDoubleClick('fold press ')
   const statusTab = byId(panel.paint(), 'tab overview')
   if (statusTab === undefined) throw new Error('no Status tab')
   panel.click(statusTab)

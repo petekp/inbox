@@ -3,7 +3,7 @@ import { TitleTint } from './tab-title-tint'
 import { ActionButton, Icon, inputOf } from './row-actions'
 import { RUNNING_MARK, TASK_MARK } from '../../core/view/help'
 import { markShape, mutedMarkShape } from '../../core/view/marks'
-import { DOT, ROW_COPY, rowMark } from '../../core/view/rows'
+import { ROW_COPY, rowMark } from '../../core/view/rows'
 import { markedFeedbackText, rowFeedbackText } from '../../core/view/feedback'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { BannerView } from '../../core/view/banners'
@@ -44,7 +44,7 @@ function TitleMark({ isRunning }: { isRunning: boolean }) {
   )
 }
 
-/** An Asks or Finds row's mark in the mark column: its result's, or on an open row its `openMark`: ? on a question, ◆ on a dialog, □ on a task. */
+/** An Asks or Finds row's mark in the mark column, from `rowMark`. */
 export function resultHandle(r: RowView): Pick<Row, 'handle' | 'handleTone' | 'isHandleRunning'> {
   const mark = rowMark(r)
 
@@ -151,12 +151,7 @@ export function GroupTitle({
   return (
     <div class="group-title">
       <b>{title}</b>
-      {count > 0 ? (
-        <span class="count">
-          {DOT}
-          {count}
-        </span>
-      ) : null}
+      {count > 0 ? <span class="count">{count}</span> : null}
       {aside ? <span class="group-aside">{aside}</span> : null}
     </div>
   )

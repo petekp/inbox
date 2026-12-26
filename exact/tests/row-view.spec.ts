@@ -67,33 +67,6 @@ test('row transport preserves both shared action plans and their authorized pres
   ).toBe(true)
 })
 
-test('closed history excludes rows still drawn in place and only offers permitted restoration', async () => {
-  const { view, groups, allowed } = await projected()
-  for (const group of [...groups.askGroups, ...groups.findingGroups]) {
-    const visible = new Set(group.rows.map(row => row.id))
-    expect(group.closed.every(row => !visible.has(row.id))).toBe(true)
-    expect(group.closed.length).toBeLessThanOrEqual(3)
-    for (const row of group.closed)
-      for (const action of row.actions) expect(allowed.get(action.key)?.press).toEqual({ id: row.id, action: 'undo' })
-  }
-  const expanded = projectRowGroups(
-    binding,
-    view,
-    new Map(),
-    allowed,
-    REMOTE_ACTIONS,
-    Date.now(),
-    () => '',
-    'Claude',
-    false,
-    ['questions'],
-  )
-  const closed = expanded.askGroups.flatMap(group => group.closed)
-  expect(closed.find(row => row.id === 'i8')?.actions.map(action => action.label)).toEqual(['Reopen'])
-  expect(closed.find(row => row.id === 'i5')?.actions).toEqual([])
-  expect(groups.findingGroups.map(group => group.title)).toEqual(['Issues', 'Opportunities'])
-})
-
 test('extended host actions stay disabled until the publisher advertises them', async () => {
   const { view, groups, allowed } = await projected()
   const legacy = groups.askGroups
@@ -203,7 +176,7 @@ test('Fold all keeps other tabs and uses the captured collapse records', () => {
   const original = structuredClone(state)
   const first = collapseProjection(state, NO_VIEW_PREFERENCES, now)
   const kept = { id: 'f23', value: first.offer('f23') }
-  const preferences = { folds: ['issue'], collapsed: ['f23'], collapses: [kept] }
+  const preferences = { folds: ['quiet'], collapsed: ['f23'], collapses: [kept] }
   const capture = collapseProjection(state, preferences, now)
   const view = sessionView(capture.state, now, 5120)
   const plan = projectFolds(view, capture.offer).find(plan => plan.tab === 'asks')!
@@ -220,11 +193,9 @@ test('Fold all keeps other tabs and uses the captured collapse records', () => {
     prsTop: 0,
     reply: '',
     options: [],
-    earlier: ['issue'],
     ...preferences,
   }
   const closed = changeFolds(['first', 'session', plan, place, 'toggle'])
-  expect(closed.folds).toContain('issue')
   expect(closed.collapsed).toContain('i11')
   expect(closed.collapsed).toContain('i14')
   expect(closed.collapses.find(entry => entry.id === 'i11')?.value).toBe(capture.offer('i11'))
@@ -238,9 +209,9 @@ test('Fold all keeps other tabs and uses the captured collapse records', () => {
     { ...place, folds: closed.folds, collapsed: closed.collapsed, collapses: closed.collapses },
     'toggle',
   ])
+  expect(opened.folds).toEqual(['quiet'])
   expect(opened.collapsed).toEqual(['f23'])
   expect(opened.collapses).toEqual([kept])
-  expect(opened.folds).toEqual(expect.arrayContaining(['issue', 'questions', 'tasks']))
   expect(state).toEqual(original)
   expect(place.collapsed).toEqual(['f23'])
 })
@@ -254,7 +225,6 @@ for (const oversized of ['count', 'bytes']) {
     })
     const plan = {
       tab: 'asks',
-      closed: [],
       statusFolds: [],
       parents: [],
       rows,
@@ -273,7 +243,6 @@ for (const oversized of ['count', 'bytes']) {
       prsTop: 0,
       reply: '',
       options: [],
-      earlier: [],
       folds: ['issue'],
       collapsed: [],
       collapses: [],
@@ -353,21 +322,4 @@ test('tasks with result options project result buttons in shared order without D
   expect(labels.indexOf('Hello')).toBe(labels.indexOf('Hola') + 1)
   expect(labels.indexOf('Reply')).toBe(labels.indexOf('Hello') + 1)
   expect(labels).not.toContain('Done')
-})
-
-test('closed-row undo actions stay disabled when undo is absent from remoteActions', async () => {
-  const now = Date.now()
-  const state = fixtureSession(now)
-  const view = sessionView(state, now, 1000)
-  const allowedWithout = new Map<string, { press: RowPress; disabled: boolean }>()
-  const groupsWithout = projectRowGroups(binding, view, new Map(), allowedWithout, ['answer', 'type'])
-  const closedWithout = groupsWithout.askGroups.flatMap(group => group.closed).find(r => r.id === 'i8')
-  expect(closedWithout?.actions[0]?.disabled).toBe(true)
-  expect(closedWithout?.actions[0] ? allowedWithout.get(closedWithout.actions[0].key)?.disabled : undefined).toBe(true)
-
-  const allowedWith = new Map<string, { press: RowPress; disabled: boolean }>()
-  const groupsWith = projectRowGroups(binding, view, new Map(), allowedWith, ['undo'])
-  const closedWith = groupsWith.askGroups.flatMap(group => group.closed).find(r => r.id === 'i8')
-  expect(closedWith?.actions[0]?.disabled).toBe(false)
-  expect(closedWith?.actions[0] ? allowedWith.get(closedWith.actions[0].key)?.disabled : undefined).toBe(false)
 })

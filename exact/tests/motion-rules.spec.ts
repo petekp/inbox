@@ -21,7 +21,6 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
     asks: [],
     finds: [],
     prs: [],
-    prClosed: [],
     deadline: 0,
   }
   const openAsk = view.asks.find(row => row.waiting)?.id ?? ''

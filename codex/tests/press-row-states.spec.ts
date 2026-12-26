@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Window } from 'happy-dom'
-import { DOT } from '../../core/view/rows'
 import { applyPrPress } from '../../core/view/pr-tab'
 import type { PrPress } from '../../core/view/pr-press'
 import type { PrCheck, PrView } from '../../types'
@@ -188,7 +187,7 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
   try {
     await import('../src/tab')
     await settle()
-    assert.deepEqual(groups(), [`Failing checks${DOT}1`, `Cancelled checks${DOT}2`])
+    assert.deepEqual(groups(), ['Failing checks1', 'Cancelled checks2'])
     assert.ok(entry('lint') !== null && entry('e2e') !== null && entry('e2e-mac') !== null)
     const selectedAfter = async (key: string) => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
@@ -219,7 +218,7 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
     const rerun = { kind: 'local' as const, action: 'check-rerun', text: 'Re-run', at: Date.now(), result }
     state.lastActions = { [rowId('e2e')]: rerun, [`pr:${ref}`]: rerun }
     await after(POLL_MS + 100)
-    assert.deepEqual(groups(), [`Failing checks${DOT}1`, 'Cancelled checks'])
+    assert.deepEqual(groups(), ['Failing checks1', 'Cancelled checks'])
     assert.ok(entry('e2e')!.querySelector('.row.closing .panel.closing') !== null)
     assert.ok(entry('e2e-mac') !== null)
     assert.ok(line())
@@ -227,7 +226,7 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
     assert.ok(slid.includes(`translateY(${-SLIDE_PX}px)`))
     assert.ok(root.querySelector('[data-motion][style*="pointer-events: none"]') !== null)
     await after(ROW_STATE_MS.leaving + 100)
-    assert.deepEqual(groups(), [`Failing checks${DOT}1`])
+    assert.deepEqual(groups(), ['Failing checks1'])
     assert.ok(entry('e2e') === null)
     assert.ok(line())
     assert.ok(!isLineGrowing())

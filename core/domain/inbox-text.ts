@@ -205,7 +205,7 @@ export function closedText(closed: Closed[], readBefore: Closed[] = []): string 
   if (closed.length === 0 && readBefore.length === 0) return null
   const advice = (d: Closed) =>
     d.how === 'dismissed'
-      ? '. Do not record it again. If the user brings it up, ask it in your reply.'
+      ? '. Do not record it again unless the user asks for it back.'
       : d.how === 'expired'
         ? '. Ask it again if it still matters.'
         : ''

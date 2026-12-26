@@ -308,8 +308,8 @@ export const holdsStatusWhileOut = (kind: PressKind | null): boolean => kind ===
 /**
  * Whether a row in the terminal and desktop looks draws a press status after its title, unless
  * `isStatusUnderActions` places it under the buttons. A status with an age and a Local result that did not fail
- * do. A failure takes its own line above an open row's buttons, in the error color, unless it is an open or copy's,
- * which stays under them.
+ * do. A failure takes its own line under an open row's title, in the error color, unless it is an open or copy's, which
+ * stays under the buttons.
  */
 export function isAfterTitle(f: Feedback): boolean {
   return hasAge(f) || (f.is === 'local' && f.result.state !== 'failed')

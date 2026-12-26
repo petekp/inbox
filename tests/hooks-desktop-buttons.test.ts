@@ -1,6 +1,5 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import type { FoldProps } from '../hooks/pane/fold-client'
 import type { LinksProps } from '../hooks/pane/links-client'
 import type { RowProps } from '../hooks/pane/row-client'
 import type { TabsProps } from '../hooks/pane/tabs-client'
@@ -103,34 +102,6 @@ test('the desktop pane draws each action as one button and the tabs as one click
   await click(pane, { x: tabs[0]!.width, y: 1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe('findings')
-
-  await $.tool.call({
-    tool: 'mcp__inbox__record',
-    kind: 'finding',
-    finding_kind: 'issue',
-    title: 'README is stale',
-    detail: 'Old.',
-  })
-  await $.tool.call({ tool: 'mcp__inbox__close', id: 'f3', reason: 'fixed' } as never)
-  await clock.advance(9000)
-  expect(await pane.find({ key: 'settled-f3' })).toBeUndefined()
-  await click(pane, { x: tabs[0]!.width + gap + 1, y: 1.1, in: 'tabs' })
-  await clock.settle()
-  expect((await tabBar()).shown).toBe('needsYou')
-  await click(pane, { x: findingsEnd - 1, y: 1.1, in: 'tabs' })
-  await clock.settle()
-  const fold = async () => (await pane.find({ key: 'fold-issue' }))?.props.props as FoldProps
-  const closedItem = { text: /^Closed by Claude: fixed$/ } as const
-  expect((await pane.find({ key: 'fold-issue' }))?.type).toBe('Client')
-  expect(await pane.find(closedItem)).toBeUndefined()
-  await click(pane, { x: 3, y: 0, in: 'fold-issue' })
-  await clock.settle()
-  expect((await fold()).isUnfolded).toBe(true)
-  expect(await pane.find(closedItem)).toBeDefined()
-  await pane.post({ isUnfolded: true }, { in: 'fold-issue' })
-  await clock.settle()
-  expect((await fold()).isUnfolded).toBe(true)
-  expect(await pane.find(closedItem)).toBeDefined()
 
   await $.tool.call({
     tool: 'mcp__inbox__record',

@@ -197,8 +197,7 @@ test('a forked conversation keeps the parent’s findings and closed records, an
   await pane.press({ key: 'tab-findings' })
   await clock.settle()
   expect(await pane.find({ key: 'settled-f1' })).toBeUndefined()
-  await pane.press({ key: 'fold-issue' })
-  expect(await pane.find({ text: /^Now a question in Asks$/ })).toBeDefined()
+  expect(await pane.find({ key: 'row-f1' })).toBeUndefined()
   await pane.press({ key: 'tab-needsYou' })
   const contextOf = async () =>
     ((await $.prompt.submit({ text: 'where are we?', wait: false, origin: { kind: 'composer' } })).context ?? []).join(

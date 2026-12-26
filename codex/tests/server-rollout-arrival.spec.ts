@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { handleHook } from '../src/hook'
-import { ROLLOUT_ARRIVAL_AFTER_MS } from '../src/rollout-arrivals'
+import { QUEUE_LOST_AFTER_MS, ROLLOUT_ARRIVAL_AFTER_MS } from '../src/rollout-arrivals'
 import { makeServer } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
@@ -88,6 +88,24 @@ test('a queued answer stays queued when the rollout holds only an earlier messag
   const s = await view(PRESSED_AT + 60_000)
 
   assert.equal(s.lastActions.i1?.delivery?.state, 'queued')
+})
+
+test('a queued answer no turn took while Codex sat idle reads unconfirmed, and still arrives if its prompt comes', async () => {
+  const { dir, transcript, view } = await queuedPress()
+  const ended = [
+    { type: 'event_msg', payload: { type: 'task_started', turn_id: 't0' } },
+    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't0' } },
+  ]
+  appendFileSync(transcript, ended.map(row => JSON.stringify(row) + '\n').join(''))
+  const sentAt = PRESSED_AT + SETTLE_WINDOW_MS
+
+  const waiting = await view(sentAt + QUEUE_LOST_AFTER_MS - 1)
+  assert.equal(waiting.lastActions.i1?.delivery?.state, 'queued')
+  const lost = await view(sentAt + QUEUE_LOST_AFTER_MS)
+  assert.equal(lost.lastActions.i1?.delivery?.state, 'unconfirmed')
+
+  await handleHook(input('UserPromptSubmit', { prompt: MESSAGE, turn_id: 't1' }), hookDeps(dir))
+  assert.equal((await readState(dir, 's1')).lastActions.i1?.delivery?.state, 'arrived')
 })
 
 test('a prompt hook whose text has a trailing newline still reads the queued answer arrived', async () => {

@@ -89,12 +89,10 @@ export const advanceMotion: typeof AdvanceMotion = ([
         const stepped = stepEntry(row, prior, target, recorded.added.rows.includes(row.id))
         if (stepped) rows.push(stepped)
       }
-      const retained = new Set(rows.map(row => row.id))
       return {
         ...group,
         rows,
         empty: rows.length ? '' : group.empty,
-        closed: group.closed.filter(row => !retained.has(row.id)),
       }
     })
   }
@@ -114,8 +112,6 @@ export const advanceMotion: typeof AdvanceMotion = ([
     const stepped = stepEntry(row, prior, target, sameSession && !oldPrIds.has(row.id))
     if (stepped) prs.push(stepped)
   }
-  const retainedPrs = new Set(prs.map(row => row.id))
-  const prClosed = inbox.prClosed.filter(row => !retainedPrs.has(row.id))
   const deadlines = [...asks.flatMap(g => g.rows), ...finds.flatMap(g => g.rows), ...prs].flatMap(row => [
     ...(isMoving(row.phase as RowState) ? [row.since + ROW_STATE_MS[row.phase as RowState]] : []),
     ...(row.guarded ? [row.since + PRESS_GUARD_MS] : []),
@@ -126,7 +122,6 @@ export const advanceMotion: typeof AdvanceMotion = ([
     asks,
     finds,
     prs,
-    prClosed,
     deadline: deadlines.length ? Math.min(...deadlines) : 0,
   }
 }

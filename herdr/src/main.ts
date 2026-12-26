@@ -26,15 +26,15 @@ import { buttonEvents, hasField, reopenEvents } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
 import { drawnFacts } from './drawn-facts'
 import type { ReadHooks } from './entry-reads'
-import { follow } from './follow'
+import { follow, type Followed, type PageFollowed } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
-import type { Followed, PageFollowed } from './follow'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
 import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
 import { PaneSight, cameBack, hearInSight, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
+import { ReducedMotion } from './reduced-motion'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
 import { SessionStore } from './session-store'
@@ -77,7 +77,6 @@ export default class Inbox extends View implements PagePane {
   readonly idleQueue = new PressQueue(queueIo)
   paneWidth = Infinity
   width = new PaneWidth(herdr, () => this.pane, isChecking)
-  listHeight: number | null = null
   input: OpenField | null = null
   focus: FocusHandle | null = null
   /** Whether the open field went while the person typed in it, so the keys still coming were meant for it. */
@@ -110,6 +109,7 @@ export default class Inbox extends View implements PagePane {
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
+  reducedMotion = new ReducedMotion(herdrRun, herdr)
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
     onMoved: isPress => {
@@ -295,7 +295,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   startOver({ homeKey }: SessionPage, tab: ShownTab): void {
-    if (homeKey !== null && this.scroll) this.scroll.startOver(this.scroll.placeOf(homeKey, tab))
+    if (homeKey !== null) this.scroll?.startTabOver(homeKey, tab)
   }
 
   startSessionOver(homeKey: HomeKey): void {
@@ -404,23 +404,22 @@ export default class Inbox extends View implements PagePane {
     const terminalRecords = terminalRecordsOf(terminals(), spaces())
     const { tab, placement, ownPane, isBeside } = this.ownTab.placeIn(paneList, terminalRecords)
     this.tab = tab
-    if (this.tab === null) {
+    if (tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
       return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx)
     }
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
-    this.atTerminal = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
+    this.atTerminal = follow(where, tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.atTerminal.is !== 'no-terminal') {
-      const { last } = this
-      const isOther = this.atTerminal.terminal !== last
-      this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === last)
+      const isOther = this.atTerminal.terminal !== this.last
+      this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === this.last)
       this.last = this.atTerminal.terminal
     }
     this.lastSession.follow(this.atTerminal)
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx, Date.now(), this.last)
-    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
+    this.pane = ownPaneId(ownPane, paneList, tab, terminalRecords, this.last, { isBeside, current: this.pane })
     this.width.tracked(cx)
-    labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
+    labelOwnPanel(herdr, cx, placement, this.pane, tab, paneList, terminalRecords, this.last)
     if (this.isMoved) this.isPageChosen = false
     this.nextPages().sync(this.lastSession.key, this.isMoved, Date.now(), cx)
   }

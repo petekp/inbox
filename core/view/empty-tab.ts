@@ -15,14 +15,6 @@ const EMPTY_TITLES = {
   prsFetching: 'Checking for PRs…',
 } as const
 
-/**
- * The muted line that leads the PRs tab while it draws no PR but its Closed list, which keeps the tab from reading
- * empty.
- */
-export function noOpenPrsText(isFetchingPrs: boolean): string {
-  return isFetchingPrs ? EMPTY_TITLES.prsFetching : 'No open PRs'
-}
-
 export type EmptyText = { title: string; hint: string | null }
 
 /**
@@ -43,7 +35,7 @@ type EmptyTabLook =
       tab: 'needsYou' | 'findings'
       /** The agent's name in the hints, as in "Claude's questions". Null in a scoped look, which shows many agents. */
       agent: string | null
-      /** More than 0 while the look draws a row, a settled row in place or a Closed line on the tab. */
+      /** More than 0 while the look draws a row or a settled row in place on the tab. */
       drawn: number
       /** Whether the look draws something in the tab's place that waits on the person, such as a stop or a failed read. */
       hasBlocker: boolean

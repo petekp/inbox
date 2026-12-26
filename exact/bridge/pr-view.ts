@@ -39,18 +39,14 @@ import {
   stoppedWarningOf,
 } from '../../core/view/feedback'
 import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
-import { drawnPrIds } from '../../core/view/pr-closed'
-import { closedShown, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
-import { closedLineView } from '../../core/view/closed-line'
 import { clipLabel } from '../../core/domain/text'
 import { parseInline } from '../../core/view/inline'
-import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
+import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import type { PrViews } from '../../types'
 import type { Result } from '../app.contract'
 
 type Line = Result<'loadInbox'>['prLines'][number]
-type ClosedRow = Result<'loadInbox'>['prClosed'][number]
 const safeLink = (text: string) => {
   try {
     const url = new URL(text)
@@ -85,7 +81,6 @@ export function projectPrs(
     actions: readonly string[]
   },
   isSendHeld = false,
-  earlier: readonly string[] = [],
 ) {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
   const controls = (actions: PrAction[], effect: Effect | null = null): Line['controls'] =>
@@ -295,61 +290,10 @@ export function projectPrs(
       row.previous = steppedId(rowsAbove, -1)
     }
   }
-  const drawnClosedIds = drawnPrIds(view.prs.drawn)
-  const totalClosed = closedTotal(view.prs.closed, drawnClosedIds)
-  const prPresses = earlier.filter(id => id === 'pr').length
-  const shownPrIds = new Set(closedShown(view.prs.closed, drawnClosedIds, prPresses).map(d => d.id))
-  const prClosed: ClosedRow[] = []
-  for (const d of view.prs.closed) {
-    if (drawnClosedIds.has(d.id)) continue
-    const { action, title, at, outcome, mark, isFailed } = closedLineView(d, outside)
-    const actions: ClosedRow['actions'] = []
-    if (action) {
-      const row = pressRowId(action.press)
-      const key = command
-        ? createHash('sha256')
-            .update(JSON.stringify([command.binding, command.version, action.press]))
-            .digest('hex')
-        : ''
-      const disabled = !command || !command.actions.includes(action.press.action)
-      if (command && key) {
-        command.versions.set(row, command.version)
-        command.allowed.set(key, { press: action.press, disabled })
-      }
-      actions.push({
-        key,
-        label: action.label,
-        emphasis: 'quiet',
-        primary: false,
-        out: false,
-        disabled,
-        input: false,
-        reason: '',
-        command: 'press',
-        icon: '',
-        hotkey: '',
-        pendingText: '',
-      })
-    }
-    if (!shownPrIds.has(d.id)) continue
-    prClosed.push({
-      id: d.id,
-      version: command?.version ?? '',
-      title: parts(title),
-      outcome,
-      mark: mark.text,
-      tone: mark.tone ?? '',
-      color: toneColor(mark.tone),
-      age: shortAgo(now - at),
-      running: mark.isRunning,
-      failed: isFailed,
-      actions,
-    })
-  }
   const empty = emptyTab(view, {
     tab: 'prs',
     place: 'session',
-    drawn: view.prs.drawn.length + totalClosed,
+    drawn: view.prs.drawn.length,
     isFetchingPrs: source.isFetching === true,
   })
   const notice = ghNoticeOf(view.prs.gh)
@@ -357,11 +301,7 @@ export function projectPrs(
     prLines: rows,
     prNotice: notice?.text ?? '',
     prNoticeTone: notice ? 'warning' : '',
-    prNoOpenText: view.prs.drawn.length === 0 && totalClosed > 0 ? noOpenPrsText(source.isFetching === true) : '',
     prEmptyTitle: empty?.title ?? '',
     prEmptyHint: empty?.hint ?? '',
-    prClosed,
-    prClosedLabel: totalClosed ? foldLabel(totalClosed) : '',
-    prEarlierLabel: earlierLabel(totalClosed, prClosed.length) ?? '',
   }
 }

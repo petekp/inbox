@@ -9,9 +9,7 @@ import type { PrOrderView } from './pr-order'
 import { prRefreshView } from './pr-refresh'
 import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
-import { closedPrs, drawnPrIds } from './pr-closed'
 import { endedLinkedPrs } from './pr-ended'
-import type { ClosedPr } from './pr-closed'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
 import { isPrRowId } from '../domain/presses'
@@ -24,7 +22,6 @@ import type { GhSync, SyncInputs, ViewSync } from './sync-state'
 import { isRowTab } from './tabs'
 import { drawnVersions, type DrawnVersions } from './press-preconditions'
 import { allRows } from './rows'
-import { closedShown } from './closed-fold'
 import { GOAL_KEYS_ID } from './status-keys'
 import { collapsedRows } from './collapse'
 import { statusPage } from './status-page'
@@ -33,7 +30,7 @@ import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
 import type { OtherMachine } from '../domain/other-machine'
 import type { ShownTab } from './tabs'
-import type { FoldKind, LastAction, RowNote, Session, Turns } from '../../types'
+import type { LastAction, RowNote, Session, Turns } from '../../types'
 import { withDrawableText } from '../domain/text'
 
 export const PRESS_TIMEOUT_MS = 60_000
@@ -55,8 +52,6 @@ type PrTab = {
   clear: PrAction[]
   /** When the oldest press still under way on a PR row began, or null. A settled PR block that was in place then waits for it. */
   pressOutSince: number | null
-  /** The Closed list at the end of the tab, newest first, with the PRs a look still draws as blocks. `closedPrs`. */
-  closed: ClosedPr[]
 }
 
 export type SessionView = InboxView & {
@@ -134,6 +129,7 @@ export function undrawableView(
   const inbox = inboxView({
     ledger: l,
     lastActions,
+    sent: s.sent,
     notes,
     turns: s.presence,
     sessionPrs: sessionPrs(s),
@@ -149,9 +145,7 @@ export function undrawableView(
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
   const { tracked, repo } = sessionPrs(s)
-  const { closed } = inbox.needsYou
-  const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map(c => c.id)
-  const rowIds = [...allRows(inbox).map(r => r.id), ...closedIds, GOAL_KEYS_ID, 'session']
+  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
   const undrawable: SessionView = {
     ...inbox,
     lastActions,
@@ -167,6 +161,7 @@ export function undrawableView(
           title: pr.title,
           isDraft: pr.isDraft,
           summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
+          isOnTab: true,
         })),
       endedPrs: endedLinkedPrs(s).map(pr => ({
         id: prMarkId(pr.ref),
@@ -175,6 +170,7 @@ export function undrawableView(
         title: pr.title ?? '',
         isDraft: false,
         summary: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
+        isOnTab: prs.drawn.some(d => d.pr.ref === pr.ref),
       })),
       knownPrs: [...new Set(tracked.map(pr => pr.ref))],
       findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
@@ -195,22 +191,12 @@ export function undrawableView(
  * Whether a text look draws a running mark on `shown`, so the terminal and omp keep their frame timer going. Help always
  * does, since the legend's first mark runs. A row tab does while an update checks the asks, which an empty tab marks.
  */
-export function showsRunningMark(
-  v: SessionView,
-  shown: ShownTab,
-  isHelpShown: boolean,
-  isUnfolded: (kind: FoldKind) => boolean,
-  now: number,
-): boolean {
+export function showsRunningMark(v: SessionView, shown: ShownTab, isHelpShown: boolean, now: number): boolean {
   if (isHelpShown) return MARK_LEGEND.some(m => m.isRunning)
   if (!isRowTab(shown)) return hasRunningMark(v.statusPage)
-  if (shown === 'prs') {
-    const isClosedRunning =
-      isUnfolded('pr') && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some(d => d.mark.isRunning)
-    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now) || isClosedRunning
-  }
+  if (shown === 'prs') return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now)
 
-  return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === 'checking'
+  return isRowTabRunning(v, shown) || v.sync.ledger.is === 'checking'
 }
 
 function prTabOf(
@@ -259,7 +245,6 @@ function prTabOf(
     ),
     clear: prClearActions(s.prViews, s.ledger),
     pressOutSince,
-    closed: closedPrs(s.prViews, s.ledger, lastActions),
   }
 }
 

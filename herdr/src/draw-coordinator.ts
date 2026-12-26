@@ -2,11 +2,10 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { coordinatorPage, prSessionNames, scopedFindingId, type RunSession } from '../../core/view/coordinator-page'
 import { prMarkId } from '../../core/view/pr-rows'
 import type { ShownOrder } from '../../core/view/scoped-cards'
-import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
+import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
-import type { FoldKind } from '../../types'
 import type { Block } from './blocks'
 import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
@@ -19,6 +18,7 @@ import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree
 import { withRunSessions } from './draw-run-sessions'
 import { isResumeResultDue } from './resume-all'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
+import type { GroupKind } from './row-groups'
 
 /** What the sessions under a coordinator add to each tab of its page, drawn. */
 export type CoordinatorRows = {
@@ -35,7 +35,7 @@ export type CoordinatorRows = {
   /** What leads Asks: the stopped turns, the open dialogs and the helpers that wait in their own terminal. */
   top: Block[]
   /** The rows of each group of Asks and Finds, on the tab that shows them. */
-  groups: Partial<Record<FoldKind, Block[]>>
+  groups: Partial<Record<GroupKind, Block[]>>
   /**
    * Every PR of the group by its lowercase ref, with the sessions under the coordinator that have it. Only the PRs tab
    * draws a `block`.
@@ -52,10 +52,11 @@ export type CoordinatorRows = {
   order: ShownOrder
 }
 
-/** The ids a press on `block` can name: its own, and those of its buttons and its field's. */
+/** The ids a press on `block` can name: its own, and those of its buttons, its lines' presses and its field's. */
 const idsIn = (block: Block): string[] => [
   block.id,
   ...('buttons' in block ? (block.buttons ?? []) : []).map(b => b.id),
+  ...(block.kind === 'row' ? block.body.flatMap(l => l.from?.press ?? []) : []).map(b => b.id),
   ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),
 ]
 
@@ -103,16 +104,15 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     selectedKey: selected,
     followedKey: o.followedKey ?? null,
     collapsedRows: o.collapsedRows ?? new Set(),
+    optionsShown: o.optionsShown ?? new Set(),
     typing: o.typing ?? null,
     drafts: o.drafts,
     pressErrors: o.pressErrors ?? new Map(),
   }
   const rows: PageRows = { ui, actions, replyTargets, lookup, clock }
-  const here = { id: rootKey, title: '' }
   const askBlock = (row: ScopedAskRow): Block => {
     const entry = lookup(row.sessionKey)
     addReplyTarget(replyTargets, row, entry)
-    const source = scopedRowSource(row, here)
     return askRowBlock(row, {
       ui,
       isSelected: scopedAskId(row) === selected,
@@ -120,17 +120,10 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
       entry,
       opens: row.sessionKey,
       age: clock.ageOf(row.ask.at),
-      ...(source ? { source } : {}),
       context: row.goal,
     })
   }
-  const findingBlock = (row: ScopedFindingRow): Block =>
-    findingRowBlock(row, rows, {
-      isSelected: scopedFindingId(row) === selected,
-      source: scopedRowSource(row, here),
-      opens: row.sessionKey,
-      isUnderKind: true,
-    })
+  const findingBlock = (row: ScopedFindingRow): Block => findingRowBlock(row, rows, scopedFindingId(row) === selected)
   const areStopsShown = page.stops.length > 0 || isResumeResultDue(resumeAll, clock)
   const stops = areStopsShown
     ? drawScopedScreen({
@@ -153,7 +146,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
   ]
   const top = withBlockedAgents(
     stops?.blocks ?? [],
-    page.blockedAgents.map(a => blockedAgentBlock(a, rootKey, { depth: 0, tree: [] }, rows)),
+    page.blockedAgents.map(a => blockedAgentBlock(a, rootKey, null, rows)),
   )
   const groups: CoordinatorRows['groups'] = {
     ...(tab === 'needsYou' && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) }),

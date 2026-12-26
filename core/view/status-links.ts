@@ -5,8 +5,15 @@ import { stems } from '../domain/status-limits'
 import { FINDING_GROUPS } from './help'
 import type { StatusBranch, StatusStall } from './status-page'
 
-/** `summary` is where the PR stands, as `prSummary` gives it. */
-type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & { id: string; summary: string | null }
+/**
+ * `summary` is where the PR stands, as `prSummary` gives it. `isOnTab` says whether the PRs tab draws its block, so a
+ * button can open it.
+ */
+type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & {
+  id: string
+  summary: string | null
+  isOnTab: boolean
+}
 
 /** The rows on the other tabs that Status work can name. */
 export type LinkTargets = {
@@ -42,8 +49,8 @@ export type StatusLinkRow = {
   /** Where a PR stands, drawn after its title, as "Waiting: needs approval". Null for a finding, and for a PR not read yet. */
   state: StatusStall | null
   to: StatusLinkTarget
-  /** Its button's label, as "View PR", or "View merge request" on GitLab. */
-  viewLabel: string
+  /** Its button's label, as "View PR", or "View merge request" on GitLab. Null for a PR the PRs tab no longer draws. */
+  viewLabel: string | null
   branch: StatusBranch | null
 }
 
@@ -90,7 +97,7 @@ export function linksOf(
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
     state: pr.summary === null ? null : { text: pr.summary, tone: 'muted' },
     to: { tab: 'prs', id: pr.id },
-    viewLabel: `View ${prNoun(pr.ref)}`,
+    viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null,
   }))
   const findings = targets.findings
     .filter(f => namesFinding(work.name, f.title))

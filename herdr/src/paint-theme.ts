@@ -223,7 +223,7 @@ export const CHILD_GAP = CHILD_GAP_PT
 export const ITEM_GAP = ITEM_GAP_PT
 /** A heading to what it heads, so it reads as that part's label. */
 export const HEAD_GAP = HEAD_GAP_PT
-/** A list's rows to its group's title above and its Closed fold below, from the title's line or to the fold's label. */
+/** A list's rows to its group's title above, from the title's line. */
 export const LIST_MARGIN = LIST_MARGIN_PT
 /** Text to the buttons under it, and one button to the next. */
 export const CONTROL_GAP = CONTROL_GAP_PT
@@ -271,17 +271,10 @@ export const statusNesting = (paneWidth: number, isGoalMet = false) =>
 export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
 
 /**
- * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's
- * source and age move to the line under its title, and a session group's heading cuts its name to keep its buttons on
- * its line.
+ * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, and a
+ * session group's heading cuts its name to keep its buttons on its line.
  */
 const NARROW_PANE = 280
-
-/**
- * The share of a row's text column its source may take beside the title. A longer source is cut in its middle, so the
- * title keeps the rest of the line and wraps by words. The open row's context line shows the source whole.
- */
-export const SOURCE_SHARE = 1 / 3
 
 /** A button's and a tab's height, and the corner of a box such as a banner or the goal's input. */
 export const BUTTON_H = 7 * SPACE_UNIT
@@ -301,7 +294,7 @@ export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
 export const HELP_ICON_TEXT = 10
 
-/** The separator between a status and its reasons, and between a heading and its count. */
+/** The separator between a session’s origin and what it does. */
 export const SEP = ' · '
 
 /** What a paint needs besides the blocks: the theme, the look's handlers, each row's move, and the open field. */

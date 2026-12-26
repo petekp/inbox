@@ -214,7 +214,7 @@ test('an Asks row names the open subject it holds up', () => {
   expect(shown).toContain('Holds up Glasses pairing')
 })
 
-test('a collapsed row’s Holds up line and its group’s Closed fold start at the rows’ title column', () => {
+test('a collapsed row’s Holds up line starts at the rows’ title column', () => {
   const demo = screenOf()
   const { findings } = demo.view
   const holdingFinding = (r: RowView, n: number) => (n === 1 ? { ...r, holdsUpLine: 'Holds up Dismiss gesture' } : r)
@@ -237,10 +237,6 @@ test('a collapsed row’s Holds up line and its group’s Closed fold start at t
       const title = titleAt(row)
       expect(lines[title.line + 1]!.indexOf('Holds up'), `${tab} ${row.id}`).toBe(title.column)
     }
-    const column = titleAt(holding[0]!).column
-    const folds = lines.filter(l => / closed ›/.test(l))
-    expect(folds.length, tab).toBeGreaterThan(0)
-    for (const fold of folds) expect(fold.search(/\d+ closed/), `${tab} fold`).toBe(column)
   }
 })
 
@@ -279,15 +275,10 @@ test('the rows of an Asks, Finds or PR group hang from the mark of its heading, 
   }
 })
 
-test('moving through rows wraps from the last to the first, and stops on each Closed line', () => {
+test('moving through rows wraps from the last to the first', () => {
   const screen = screenOf()
   const openIn = (rows: RowView[]) => rows.filter(r => r.state.is !== 'settled').map(r => ({ id: r.id }))
-  const open = [
-    ...openIn(screen.view.needsYou.questions),
-    { id: 'fold question' },
-    ...openIn(screen.view.needsYou.tasks),
-    { id: 'fold task' },
-  ]
+  const open = [...openIn(screen.view.needsYou.questions), ...openIn(screen.view.needsYou.tasks)]
   const first = open[0]!
   const atFirst = keys(screen, INITIAL_UI, 'down')
   expect(cursorOf(atFirst)).toBe(open[1]!.id)
@@ -340,7 +331,7 @@ test('PR buttons follow the shared plan order for the block, its threads and its
 })
 
 test('a row keeps its age at a narrow width and beside a long outcome, and its title and status shorten instead', () => {
-  const ui: PanelUi = { ...INITIAL_UI, unfolded: ['question', 'task', 'issue', 'opportunity'] }
+  const ui: PanelUi = INITIAL_UI
   const ages = (width: number) =>
     (['needsYou', 'findings'] as const).flatMap(
       tab => text(screenOf(), { ...ui, tab }, width).match(/\d+[mh] ago|just now/g) ?? [],

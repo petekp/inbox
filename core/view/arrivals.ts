@@ -3,13 +3,11 @@ import { waitingThreads } from '../domain/prs'
 import { prCheckId, prMarkId, prThreadId } from './pr-rows'
 import type { DrawnPr } from './pr-views'
 import { isDoneResult, type DoneResult, type Feedback } from './feedback'
-import { closedTitleTone, NEEDS_YOU_GROUPS, rowResultMark, settledRowIds } from './rows'
-import { closedShown } from './closed-fold'
-import { FINDING_GROUPS } from './help'
+import { closedTitleTone, rowResultMark } from './rows'
 import { ROW_TABS } from './tabs'
 import type { InboxView } from './view'
-import type { ResultMark, RowView } from './rows'
-import type { Finding, FoldKind, Tab } from '../../types'
+import type { RowView } from './rows'
+import type { Tab } from '../../types'
 
 type RowRecord<T extends string> = Partial<Record<T, ReadonlySet<string>>>
 
@@ -54,53 +52,11 @@ export function openRowIds(v: InboxView): Record<ListedTab, string[]> {
   return { needsYou: open([...v.needsYou.questions, ...v.needsYou.tasks]), findings: open(v.findings.rows) }
 }
 
-/** The tab's Closed folds, for `isEmptyForFollowing`. */
-export function closedGroups(
-  v: InboxView,
-  tab: ListedTab,
-  isUnfolded: (kind: FoldKind) => boolean,
-): { isUnfolded: boolean; rows: readonly { id: string; mark: ResultMark }[] }[] {
-  return tab === 'findings'
-    ? (Object.keys(FINDING_GROUPS) as Finding['kind'][]).map(kind => ({
-        isUnfolded: isUnfolded(kind),
-        rows: v.findings.closed.filter(f => f.kind === kind),
-      }))
-    : NEEDS_YOU_GROUPS.map(g => ({ isUnfolded: isUnfolded(g.kind), rows: v.needsYou.closed[g.list] }))
-}
-
-/**
- * Whether a row tab draws a running mark: a row whose answer is on its way or whose Talk press the agent works on, or
- * such a line in an unfolded Closed list.
- */
-export function isRowTabRunning(v: InboxView, tab: ListedTab, isUnfolded: (kind: FoldKind) => boolean): boolean {
+/** Whether a row tab draws a running mark: a row whose answer is on its way or whose Talk press the agent works on. */
+export function isRowTabRunning(v: InboxView, tab: ListedTab): boolean {
   const rows = tab === 'needsYou' ? [...v.needsYou.questions, ...v.needsYou.tasks] : v.findings.rows
-  const settled = new Set(settledRowIds(rows))
-  const closed = closedGroups(v, tab, isUnfolded).flatMap(g => (g.isUnfolded ? closedShown(g.rows, settled) : []))
 
-  return rows.some(r => rowResultMark(r)?.isRunning) || closed.some(d => d.mark.isRunning)
-}
-
-/**
- * Whether a row tab counts as empty for following: it has no blocker, no row that is not settled or still draws
- * settled in place, and no Closed line shown in an unfolded fold. A tab whose only content is a shut Closed fold
- * counts as empty, so a look follows the person to another tab that has rows, though it still draws the fold.
- */
-export function isEmptyForFollowing({
-  rows,
-  settled,
-  closed,
-  hasBlocker,
-}: {
-  rows: readonly Pick<RowView, 'id' | 'state'>[]
-  settled: ReadonlySet<string>
-  closed: readonly { isUnfolded: boolean; rows: readonly { id: string }[] }[]
-  hasBlocker: boolean
-}): boolean {
-  return (
-    !hasBlocker &&
-    !rows.some(r => r.state.is !== 'settled' || settled.has(r.id)) &&
-    !closed.some(g => g.isUnfolded && g.rows.some(r => !settled.has(r.id)))
-  )
+  return rows.some(r => rowResultMark(r)?.isRunning)
 }
 
 /**

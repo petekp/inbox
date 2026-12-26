@@ -79,6 +79,7 @@ test('the Codex renderer preserves retry, folded-option and finding action order
   const question = inboxView({
     ledger: questionLedger,
     lastActions: {},
+    sent: [],
     notes: {},
     turns: { turnsStarted: 1, turnsApplied: 1 },
     sessionPrs: NO_SESSION_PRS,
@@ -143,6 +144,7 @@ test('the Codex renderer preserves retry, folded-option and finding action order
   const finding = inboxView({
     ledger: findingLedger,
     lastActions: {},
+    sent: [],
     notes: {},
     turns: { turnsStarted: 1, turnsApplied: 1 },
     sessionPrs: NO_SESSION_PRS,

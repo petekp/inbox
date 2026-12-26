@@ -67,23 +67,12 @@ function isRow(value: unknown): boolean {
     list(value.allOptions, isOption)
   )
 }
-function isClosed(value: unknown): boolean {
-  return (
-    record(value) &&
-    strings(value, ['id', 'version', 'outcome', 'mark', 'tone', 'color', 'age']) &&
-    typeof value.running === 'boolean' &&
-    typeof value.failed === 'boolean' &&
-    list(value.title, isSpan) &&
-    list(value.actions, isButton)
-  )
-}
 function isGroup(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['id', 'title', 'mark', 'tone', 'color', 'empty', 'closedLabel', 'earlierLabel']) &&
+    strings(value, ['id', 'title', 'mark', 'tone', 'color', 'empty']) &&
     typeof value.count === 'number' &&
     list(value.rows, isRow) &&
-    list(value.closed, isClosed) &&
     list(value.actions, isButton) &&
     list(value.result, part => record(part) && strings(part, ['text', 'color']))
   )
@@ -120,9 +109,6 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusError',
       'prNotice',
       'prNoticeTone',
-      'prNoOpenText',
-      'prClosedLabel',
-      'prEarlierLabel',
       'prEmptyTitle',
       'prEmptyHint',
       'asksBadge',
@@ -166,7 +152,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       plan =>
         record(plan) &&
         typeof plan.tab === 'string' &&
-        ['closed', 'statusFolds', 'parents', 'rows'].every(key => list(plan[key], id => typeof id === 'string')) &&
+        ['statusFolds', 'parents', 'rows'].every(key => list(plan[key], id => typeof id === 'string')) &&
         list(plan.records, collapseEntry),
     ) &&
     list(value.collapsed, id => typeof id === 'string') &&
@@ -220,7 +206,6 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
             ['out', 'disabled', 'primary'].every(k => typeof c[k] === 'boolean'),
         ),
     ) &&
-    list(value.prClosed, isClosed) &&
     list(value.statusHeadingActions, isStatusAction) &&
     list(value.statusActions, isStatusAction) &&
     list(value.statusSegments, s => record(s) && strings(s, ['id', 'state', 'color'])) &&

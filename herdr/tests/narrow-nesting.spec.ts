@@ -73,25 +73,6 @@ test("an ask in a session tree steps in as far as the tree's arm, at every pane 
   expect(treeAskMarkAt(NARROW_PANE)).toBe(MIN_STEP_PT)
 })
 
-function closedRowMarkAt(paneWidth: number): number {
-  const screen = demoScreen()
-  const fold = tabBlocks(screen, uiOn('needsYou')).find(b => b.kind === 'fold' && 'closedFold' in b.change)
-  if (fold?.kind !== 'fold' || !('closedFold' in fold.change)) throw new Error('the demo has no Closed fold')
-  const blocks = tabBlocks(screen, uiOn('needsYou', { unfolded: [fold.change.closedFold] }))
-  const closedRow = blocks.find(b => b.kind === 'row' && b.depth === 1 && b.tree === undefined)
-  if (closedRow === undefined) throw new Error('the open Closed fold shows no row')
-  const { placed } = layoutAtRest(blocks, {}, paneWidth - TEXT_X - EDGE)
-  const row = [...placed.keys()].find(n => n.id === `row ${closedRow.id}`)
-  if (row?.style.pl === undefined) throw new Error(`the closed row ${closedRow.id} is not drawn`)
-
-  return row.style.pl - (EDGE - FILL_INSET)
-}
-
-test("a row under a Closed fold keeps its mark under the fold's label in a narrow pane", () => {
-  expect(closedRowMarkAt(NARROW_PANE)).toBe(closedRowMarkAt(WIDE_PANE))
-  expect(closedRowMarkAt(NARROW_PANE)).toBe(MARK_W)
-})
-
 const MET_GOAL_PANE = 184
 
 test("in a narrow pane, a met goal's milestones step in less, so their deepest row keeps a text column", () => {

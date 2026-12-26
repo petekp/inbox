@@ -32,6 +32,7 @@ export function task() {
   const view = inboxView({
     ledger,
     lastActions: {},
+    sent: [],
     notes: {},
     turns: { turnsStarted: 1, turnsApplied: 1 },
     sessionPrs: NO_SESSION_PRS,

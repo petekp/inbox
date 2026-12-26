@@ -59,7 +59,7 @@ export async function loadSavedNavigation(storage: Storage): Promise<Result<'loa
           value: entry.value,
         })),
         ...Object.fromEntries(
-          ['options', 'folds', 'earlier', 'collapsed'].map(key => {
+          ['options', 'folds', 'collapsed'].map(key => {
             const items = p[key] ?? []
             if (!Array.isArray(items) || !items.every(item => typeof item === 'string'))
               throw new Error('Saved navigation could not be read.')

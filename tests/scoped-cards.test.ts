@@ -300,6 +300,16 @@ describe('scoped-cards', () => {
     ])
   })
 
+  test('a session mid-turn works on past a question, and not past a permission prompt or a dialog', () => {
+    const isWorkingWith = (kind: SummaryAsk['kind']) =>
+      cardIn(pageOf([session('Harbor', null, { isTurnRunning: true, asks: [ask('own', 10, kind)] })]), 'Harbor')
+        .isWorking
+
+    expect(isWorkingWith('question')).toBe(true)
+    expect(isWorkingWith('permission')).toBe(false)
+    expect(isWorkingWith('dialog')).toBe(false)
+  })
+
   test('says what a session does from its headline, and from its goal before it has one', () => {
     const goal = 'Ship the tide alerts'
 
