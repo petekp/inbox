@@ -43,7 +43,7 @@ export const ANTIGRAVITY: Client = {
     'band-and-stop-rows': {
       kind: 'different',
       reason:
-        'Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, Inbox opens in the side pane at the first question or task the agent records, or from +, then Plugins. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI).',
+        'Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, Inbox opens in the side pane when the agent records a question or task, until it has shown once, or from +, then Plugins. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI).',
     },
     'exchange-trigger': {
       kind: 'different',

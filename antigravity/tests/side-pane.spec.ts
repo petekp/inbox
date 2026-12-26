@@ -102,8 +102,10 @@ test('the first question opens the pane once, and a finding never does', async (
 test('a pane that never showed opens at the next question, and once closed it stays closed', async () => {
   const app = await appWorld({ readsList: true })
   await app.record(CONV_A, question('Fix the typo?'))
-  app.advance(3_000)
-  await app.fireDue()
+  for (const ms of [3_000, 1_500]) {
+    app.advance(ms)
+    await app.fireDue()
+  }
 
   await app.showPane(CONV_B)
   await app.record(CONV_B, question('Ship it?'))
@@ -138,6 +140,31 @@ test('the first question opens the pane also when Inbox already held it', async 
   const answer = await app.record(CONV_A, question('Fix the typo?'))
   expect(JSON.stringify(answer?.result)).toContain('Already open')
   expect(app.opened).toEqual([CONV_A])
+  await app.server.end()
+})
+
+test('questions in the background hold no other answer until it opens a pane', async () => {
+  const app = await appWorld({ readsList: true })
+  await app.showPane(CONV_B)
+  await app.record(CONV_A, question('Fix the typo?'))
+  let waited = 0
+  const other = app.tool('record', finding, byAgent(CONV_B)).then(() => {
+    expect(app.isMarked()).toBe(false)
+    return waited
+  })
+  const asks = ['Add a test?', 'Rename the file?', 'Drop the flag?', 'Split the file?']
+  const background: Promise<unknown>[] = []
+  while (waited < 5_000) {
+    await settled()
+    const ask = waited % 1_000 === 500 ? asks.shift() : undefined
+    if (ask !== undefined) background.push(app.tool('record', question(ask), byAgent(CONV_A)))
+    await settled()
+    waited += 500
+    app.advance(500)
+    await app.fireDue()
+  }
+  expect(await other).toBeLessThan(5_000)
+  await Promise.all(background)
   await app.server.end()
 })
 
@@ -178,6 +205,8 @@ test('an app that does not read the list again still gets its answer, and the ne
   expect(await answer).toMatchObject({ result: { content: [{ type: 'text' }] } })
 
   app.read.isOn = true
+  app.advance(4_500)
+  await app.fireDue()
   await app.record(CONV_A, question('Add a test?'))
   expect(app.opened).toEqual([CONV_A])
   await app.server.end()

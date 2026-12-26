@@ -292,7 +292,7 @@ export function makeServer(given: ServerDeps): Server {
    * pane has shown once. The app opens none for a conversation that is not on screen.
    */
   async function paneAtAnswer(root: string, conversation: string, isUnseenAsk: boolean): Promise<void> {
-    if (isUnseenAsk && conversation === root) await pane.openAtAnswer(root, 'record')
+    if (isUnseenAsk && conversation === root) await pane.openAtQuestion(root)
     else await pane.stayAtAnswer(conversation, 'record')
   }
 
