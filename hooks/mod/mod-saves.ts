@@ -13,6 +13,21 @@ import { pruned } from '../../core/runtime/session-presses'
 import { SESSION_VERSION } from '../../core/domain/session-version'
 
 const savesBySession = new Map<string, Promise<void>>()
+const drawing = new Map<string, Set<Promise<unknown>>>()
+
+/** The engine can show an atom write before its promise resolves. A resume must wait for its save too. */
+export async function pendingDrawnSave<T>(id: string, writing: Promise<T>): Promise<T> {
+  const pending = drawing.get(id) ?? new Set<Promise<unknown>>()
+  drawing.set(id, pending)
+  pending.add(writing)
+  try {
+    return await writing
+  } finally {
+    pending.delete(writing)
+    if (pending.size === 0) drawing.delete(id)
+  }
+}
+
 type SaveResult = 'full' | 'locked' | null
 type DrawnSaves = { revision: number; latest: Promise<SaveResult>; isPruned: boolean }
 const drawnSaves = new WeakMap<Owner, DrawnSaves>()
@@ -193,6 +208,8 @@ async function namedFull(e: SaveEngine, full: unknown): Promise<unknown> {
  * result is what it will write.
  */
 export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<Changed> {
+  const pending = drawing.get(id)
+  if (pending) return Promise.allSettled(pending).then(() => changeSaved(e, id, change))
   sessionState.savedWrites++
   // The read, the change and the write run in the save queue, so two changes to one saved session cannot both
   // start from the same read.
@@ -360,6 +377,8 @@ export async function readSaved(e: SaveEngine, id: string): Promise<{ session: S
  * unless a newer save of the conversation landed.
  */
 export async function readSettled(e: SaveEngine, id: string): Promise<{ session: SavedRecord | undefined } | null> {
+  const pending = drawing.get(id)
+  if (pending) await Promise.allSettled(pending)
   await savesBySession.get(id)?.catch(() => undefined)
   const saved = await readSaved(e, id)
   const kept = held.get(id)

@@ -362,7 +362,7 @@ test('session pruning uses saved time and retains records whose age cannot be re
   expect(w.stored.has('s:session-1')).toBe(true)
 })
 
-test('a ledger write committed before clear still saves to its original session', async ($, on) => {
+test('resuming a conversation waits for its ledger write committed before clear', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   let entered!: () => void
@@ -390,11 +390,16 @@ test('a ledger write committed before clear still saves to its original session'
   })
   await afterWrite
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  const clearing = promptIn($, 'session-2')
+  await promptIn($, 'session-2')
+  await clock.settle()
+  await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
+  const resuming = promptIn($, 'session-1', 'continue here')
   await clock.settle()
   release()
-  await Promise.all([clearing, adding])
+  await Promise.all([resuming, adding])
   await clock.settle()
+  expect(w.stored.get('s:session-2')).not.toContain('Late finding')
+  expect(w.stored.get('s:session-1')).toContain('continue here')
   expect(
     JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.findings.map((f: { title: string }) => f.title),
   ).toContain('Late finding')

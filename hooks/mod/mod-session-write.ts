@@ -2,7 +2,7 @@ import type { Ledger, Session } from '../../types'
 import { readUi } from './mod-drawn'
 import { withHistory } from './mod-history'
 import type { Mod } from './mod-ports'
-import { changeSaved, save } from './mod-saves'
+import { changeSaved, pendingDrawnSave, save } from './mod-saves'
 import {
   type Changed,
   type Committed,
@@ -74,23 +74,25 @@ export async function changeSession(
       await m.clock.now(),
       leases,
     )
-    let landed: ModSession | null = null
-    await m.writeSession(cur => {
-      if (!isCurrent(owner) || cur.revision !== drawn.revision) {
-        landed = null
-        return cur
-      }
-      landed = { ...kept, revision: drawn.revision + 1 }
-      return landed
-    })
-    const written = landed as ModSession | null
-    if (!written) continue
-    // Before a conversation loads, the drawn session belongs to none, and the load replaces it.
-    const hasConversation = owner.id !== ''
-    const needsSave = hasConversation && !isTurnOnly
+    const needsSave = owner.id !== '' && !isTurnOnly
     const isUnreadable = needsSave && (await m.atoms.unreadable.read()) === owner.id
-    const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, written)
-    return { before, after: written, isDrawn: isCurrent(owner), unsaved }
+    let landed: ModSession | null = null
+    const writing = m
+      .writeSession(cur => {
+        if (!isCurrent(owner) || cur.revision !== drawn.revision) {
+          landed = null
+          return cur
+        }
+        landed = { ...kept, revision: drawn.revision + 1 }
+        return landed
+      })
+      .then(async (): Promise<Changed | null> => {
+        if (!landed) return null
+        const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, landed)
+        return { before, after: landed, isDrawn: isCurrent(owner), unsaved }
+      })
+    const committed = await (needsSave ? pendingDrawnSave(owner.id, writing) : writing)
+    if (committed) return committed
   }
   throw new Error('The session kept changing under this write.')
 }
