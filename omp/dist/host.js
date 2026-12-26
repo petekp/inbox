@@ -1793,6 +1793,7 @@ var BANNER_TONES = {
   "hooks-trust": "error",
   "server-gone": "error",
   "server-load-failed": "error",
+  "server-restart-needed": "warning",
   "server-builds-differ": "warning",
   "tab-update-failed": "warning",
   "herdr-mod-failed": "warning",

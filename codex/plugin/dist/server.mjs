@@ -674,8 +674,8 @@ async function startCompanion(dir2, handler, log) {
   if (existing) {
     if (!existing.isSocket() || existing.uid !== process.getuid?.() || await liveSocket(path)) return async () => {
     };
-    const current2 = await lstat(path);
-    if (current2.ino !== existing.ino) return async () => {
+    const current = await lstat(path);
+    if (current.ino !== existing.ino) return async () => {
     };
     await unlink(path);
   }
@@ -747,16 +747,15 @@ async function startCompanion(dir2, handler, log) {
   return async () => {
     for (const client of clients) client.destroy();
     await new Promise((resolve) => server.close(() => resolve()));
-    const current2 = await lstat(path).catch(() => null);
-    if (current2?.ino === owned.ino) await unlink(path);
+    const current = await lstat(path).catch(() => null);
+    if (current?.ino === owned.ino) await unlink(path);
   };
 }
 
 // src/server-main.ts
-import { readdir, stat as stat2 } from "node:fs/promises";
+import { readdir, stat as stat3 } from "node:fs/promises";
 import { dirname, join as join4 } from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 // src/data-dir.ts
 import { readFile as readFile2 } from "node:fs/promises";
@@ -793,8 +792,99 @@ function detachedUpdate(dir2, env, script) {
   };
 }
 
+// ../node-host/handler-loader.ts
+import { stat } from "node:fs/promises";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+var message = (err) => err instanceof Error ? err.message : String(err);
+function load(url) {
+  return import(url);
+}
+function handlerLoader({
+  bundle,
+  missing,
+  create,
+  isIdle = () => true,
+  stop
+}) {
+  let running = null;
+  let failed = null;
+  let loadError = null;
+  let isBundleGone = false;
+  let turn = Promise.resolve();
+  async function newest() {
+    const path = await bundle();
+    isBundleGone = path === null;
+    if (path === null) {
+      if (running) return running.handler;
+      throw new Error(missing);
+    }
+    const { mtimeMs } = await stat(path).catch(() => ({ mtimeMs: -1 }));
+    const key = `${pathToFileURL(path).href}?v=${mtimeMs}`;
+    if (running?.key === key) {
+      loadError = null;
+      return running.handler;
+    }
+    if (failed?.key !== key) {
+      try {
+        const module = await load(key);
+        if (running && !isIdle(running.handler)) return running.handler;
+        const handler = create(module, running?.handler ?? null);
+        if (running) stop?.(running.handler);
+        running = { key, handler };
+        loadError = null;
+        return handler;
+      } catch (error) {
+        failed = { key, error };
+        loadError = `${path}: ${message(error)}`;
+        process.stderr.write(`inbox: could not load ${loadError}
+`);
+      }
+    }
+    if (running) return running.handler;
+    throw failed?.error;
+  }
+  return {
+    /** The handler for the next message, from the newest build that may run. Calls resolve in the order they came. */
+    current() {
+      const next = turn.then(newest);
+      turn = next.catch(() => void 0);
+      return next;
+    },
+    /** The handler that runs once the calls to `current` so far ended. It loads none. */
+    running: () => turn.then(() => running?.handler ?? null),
+    loadError: () => loadError,
+    isBundleGone: () => isBundleGone
+  };
+}
+function serveLines(current) {
+  const reply = (r) => void process.stdout.write(`${JSON.stringify(r)}
+`);
+  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  input.on("line", (line) => {
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (typeof request !== "object" || request === null) return;
+    const refuse = (why) => {
+      if (request.id !== void 0) reply({ jsonrpc: "2.0", id: request.id, error: { code: -32603, message: why } });
+    };
+    void current().then(
+      (handle) => handle(request).then(
+        (r) => void (r && reply(r)),
+        (err) => refuse(message(err))
+      ),
+      (err) => refuse(`The inbox server could not load: ${message(err)}`)
+    );
+  });
+  return input;
+}
+
 // ../node-host/herdr-log.ts
-import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { appendFile, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
 
 // ../node-host/atomic-write.ts
@@ -808,7 +898,7 @@ var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir2) {
   const path = join3(dir2, "herdr.log");
   return (text) => void (async () => {
-    const size = await stat(path).then(
+    const size = await stat2(path).then(
       (s) => s.size,
       () => 0
     );
@@ -875,14 +965,14 @@ var PS_TIMEOUT_MS = 5e3;
 var INIT_PID = 1;
 var MAX_ANCESTORS = 6;
 async function isUnderSharedDaemon(pid, run2) {
-  let current2 = pid;
-  for (let level = 0; level < MAX_ANCESTORS && current2 > INIT_PID; level++) {
-    const r = await run2(["ps", "-o", "ppid=,command=", "-p", String(current2)], { cwd: "/", timeoutMs: PS_TIMEOUT_MS });
+  let current = pid;
+  for (let level = 0; level < MAX_ANCESTORS && current > INIT_PID; level++) {
+    const r = await run2(["ps", "-o", "ppid=,command=", "-p", String(current)], { cwd: "/", timeoutMs: PS_TIMEOUT_MS });
     const match = r.code === 0 ? /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) : null;
     if (!match) return false;
     const [, parent, command] = match;
     if (isSharedDaemon(command ?? "")) return true;
-    current2 = Number(parent);
+    current = Number(parent);
   }
   return false;
 }
@@ -907,7 +997,7 @@ var pluginRoot = dirname(here);
 var dir = dataDir(process.env, pluginRoot);
 var BUNDLE = join4("dist", "server-handler.mjs");
 await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
-var exists = (path) => stat2(path).then(
+var exists = (path) => stat3(path).then(
   () => true,
   () => false
 );
@@ -935,55 +1025,18 @@ async function handlerPath() {
   if (server && await exists(server)) return server;
   return installedBundle();
 }
-var current = null;
-var lastLoaded = null;
-var loadError = null;
-var isPluginFolderGone = false;
-function load(url, path) {
-  const handle = import(url).then(
-    (m) => m.createHandler(
-      dir,
-      () => loadError,
-      () => isPluginFolderGone,
-      detachedUpdate(dir, process.env, join4(here, "update.mjs"))
-    )
-  );
-  handle.then(
-    (h) => {
-      lastLoaded = h;
-      loadError = null;
-    },
-    (err) => {
-      loadError = `${path}: ${err instanceof Error ? err.message : String(err)}`;
-      process.stderr.write(`inbox: could not load ${loadError}
-`);
-    }
-  );
-  return handle;
-}
-async function currentHandler() {
-  const path = await handlerPath();
-  isPluginFolderGone = path === null;
-  if (path === null) {
-    if (lastLoaded) return lastLoaded;
-    throw new Error(`no ${BUNDLE} in ${dirname(pluginRoot)}`);
-  }
-  const { mtimeMs } = await stat2(path).catch(() => ({ mtimeMs: -1 }));
-  const key = `${pathToFileURL(path).href}?v=${mtimeMs}`;
-  if (current?.key !== key) current = { key, handle: load(key, path) };
-  const { handle } = current;
-  try {
-    return await handle;
-  } catch (err) {
-    if (lastLoaded) return lastLoaded;
-    throw err;
-  }
-}
-var reply = (r) => process.stdout.write(`${JSON.stringify(r)}
-`);
-var ready = Promise.resolve();
+var loader = handlerLoader({
+  bundle: handlerPath,
+  missing: `no ${BUNDLE} in ${dirname(pluginRoot)}`,
+  create: (module) => module.createHandler(
+    dir,
+    loader.loadError,
+    loader.isBundleGone,
+    detachedUpdate(dir, process.env, join4(here, "update.mjs"))
+  )
+});
 var companion = herdrTarget(process.env) ? Promise.resolve(async () => {
-}) : startCompanion(dir, async () => (await currentHandler()).companion, herdrLog(dir)).catch((error) => {
+}) : startCompanion(dir, async () => (await loader.current()).companion, herdrLog(dir)).catch((error) => {
   herdrLog(dir)(error instanceof Error ? error.message : "Companion could not start.");
   return async () => {
   };
@@ -991,27 +1044,4 @@ var companion = herdrTarget(process.env) ? Promise.resolve(async () => {
 process.stdin.once("end", () => {
   void companion.then((stop) => stop());
 });
-createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (line) => {
-  let message;
-  try {
-    message = JSON.parse(line);
-  } catch {
-    return;
-  }
-  const handler = ready.then(currentHandler);
-  ready = handler.catch(() => void 0);
-  void handler.then(
-    (handle) => handle(message).then((r) => {
-      if (r) reply(r);
-    }),
-    (err) => {
-      if (message.id === void 0) return;
-      const why = err instanceof Error ? err.message : String(err);
-      reply({
-        jsonrpc: "2.0",
-        id: message.id,
-        error: { code: -32603, message: `The inbox server could not load: ${why}` }
-      });
-    }
-  );
-});
+serveLines(loader.current);
