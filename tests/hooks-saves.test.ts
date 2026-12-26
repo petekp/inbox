@@ -459,3 +459,17 @@ test('readRemoteState publishes remoteHistoryAfter when log.commands is empty bu
   const state = await readRemoteState(engine, 'session-1', saved, {})
   expect(state).toEqual({ receipts: {}, remoteHistoryAfter: 1234 })
 })
+
+test('an edit cannot write a held session over a save the store failed to read', async () => {
+  const f = fakeSaves('held-read')
+  await changeSaved(f.engine, 'held-read', bumped)
+  f.isLocked = false
+  f.readableGets = 0
+  const before = f.storedNextId()
+  expect((await changeSaved(f.engine, 'held-read', bumped)).unsaved).toBe('unreadable')
+  expect(f.storedNextId()).toBe(before)
+  f.readableGets = 2
+  f.fire()
+  await readSettled(f.engine, 'held-read')
+  expect(f.storedNextId()).toBe(before + 1)
+})

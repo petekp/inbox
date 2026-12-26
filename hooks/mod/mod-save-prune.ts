@@ -2,7 +2,8 @@ import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import { mapFiles } from '../../core/runtime/file-batches'
 import type { SaveEngine } from './mod-saves'
 import type { SavedRecord } from './mod-sessions'
-import { whileLockHeld } from './mod-store'
+import { isStoreFull, largestKeys, whileLockHeld } from './mod-store'
+import { dropUnreadSharedViews } from './mod-pr-shared'
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -53,7 +54,7 @@ async function endedSaves(e: SaveEngine, keys: string[], keep: string, running: 
  * Deletes the saved sessions of ended conversations besides `keep`, oldest first, until they free `size` characters.
  * Deletes none when which conversations run cannot be told. Whether it deleted any.
  */
-export async function dropEndedSaves(e: SaveEngine, keep: string, size: number): Promise<boolean> {
+async function dropEndedSaves(e: SaveEngine, keep: string, size: number): Promise<boolean> {
   const running = await e.runningSessions()
   if (!running) return false
   const { saves } = await endedSaves(e, await e.store.keys(), keep, running)
@@ -89,4 +90,40 @@ export async function pruneSaves(e: SaveEngine, keep: string) {
   const { count, saves } = await endedSaves(e, keys, keep, running)
   const stale = saves.slice(0, Math.max(0, count - KEPT_SESSIONS)).map(age => age.key)
   await deleteSaves(e, [...stale, ...legacy])
+}
+
+/**
+ * Sets `key` through `set`. When the store refuses the set as full, drops the shared PR views no fetch reads and
+ * tries again. When it is still full, deletes the saved sessions of the conversations that have ended, oldest first,
+ * until they free the value's size, and tries once more. A running conversation's saved session is never deleted. When
+ * the set still fails as full, its error names the store's largest keys.
+ */
+export async function setMakingRoom(e: SaveEngine, key: string, value: unknown, set: () => Promise<void>) {
+  try {
+    return await set()
+  } catch (error) {
+    if (!isStoreFull(error)) throw error
+    if (await dropUnreadSharedViews(e)) {
+      try {
+        return await set()
+      } catch (again) {
+        if (!isStoreFull(again)) throw again
+      }
+    }
+    const isRoomMade = await dropEndedSaves(e, key, JSON.stringify(value).length).catch((dropError: unknown) => {
+      e.log(`inbox: deleting ended sessions' saves to make room failed: ${errorText(dropError)}`)
+      return false
+    })
+    if (!isRoomMade) throw await namedFull(e, error)
+    await set().catch(async (last: unknown) => {
+      throw isStoreFull(last) ? await namedFull(e, last) : last
+    })
+  }
+}
+
+/** `full`, with the store's largest keys after its message, so a log of a refused save says what grew. */
+async function namedFull(e: SaveEngine, full: unknown): Promise<unknown> {
+  const largest = await largestKeys(e.store).catch(() => '')
+
+  return largest && full instanceof Error ? new Error(`${full.message}. Largest keys: ${largest}`) : full
 }

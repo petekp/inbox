@@ -5,11 +5,10 @@ import type { ModCommandStore } from './mod-command-log'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { Session, ViewerLeases } from '../../types'
-import { dropEndedSaves, errorText, pruneSaves } from './mod-save-prune'
-import { dropUnreadSharedViews } from './mod-pr-shared'
+import { errorText, pruneSaves, setMakingRoom } from './mod-save-prune'
 import { type Changed, type ModSession, type Owner, type SavedRecord, sessionKey } from './mod-sessions'
 import { sessionState, viewerLeases } from './mod-state'
-import { isLockHeld, isStoreFull, largestKeys, type StoreVersions, whileLockHeld } from './mod-store'
+import { isLockHeld, isStoreFull, type StoreVersions, whileLockHeld, VERSION_MISS_TRIES } from './mod-store'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { SESSION_VERSION } from '../../core/domain/session-version'
@@ -105,7 +104,10 @@ const HELD_RETRY_MS = 5_000
 const HELD_CAP_MS = 10 * 60_000
 
 type Timer = { cancel: () => void }
-type Unwritten = { session: Session; savedAt: number; record?: RecordAnswers }
+type SaveCheck = { api: StoreVersions; version: number }
+type Saved = { session: SavedRecord | undefined; check?: SaveCheck }
+type Unwritten = { session: Session; savedAt: number; record?: RecordAnswers; check?: SaveCheck }
+class SaveChanged extends Error {}
 /** A conversation's session that met a held lock through every retry, as its last change left it. */
 type Held = Unwritten & { since: number; timer: Timer }
 
@@ -120,7 +122,8 @@ const forSaving = (s: Session, now: number, leases: ViewerLeases): Session =>
  * Whether the store holds a newer save of `kept`'s conversation than the one it was changed from. Only a save of the
  * drawn session stamps a new `savedAt`, here or in another process.
  */
-const isOvertaken = (kept: Held, saved: { session: SavedRecord | undefined }) => saved.session?.savedAt !== kept.savedAt
+const isOvertaken = (kept: Held, saved: Saved) =>
+  saved.session?.savedAt !== kept.savedAt || (kept.check !== undefined && kept.check.version !== saved.check?.version)
 
 /** Drops `id`'s held session, since a newer save of the conversation landed. */
 function dropOvertaken(e: SaveEngine, id: string) {
@@ -128,18 +131,24 @@ function dropOvertaken(e: SaveEngine, id: string) {
   e.log(`inbox: dropped the held session ${id}, since a newer save of it landed`)
 }
 
-/**
- * `id`'s session to change: the held one, unless a newer save of it landed, else the store's. Undefined when none is
- * saved, null when the store cannot read it and nothing is held.
- */
-async function sessionToChange(e: SaveEngine, id: string) {
-  const saved = await readSaved(e, id)
-  const kept = held.get(id)
-  if (kept && (!saved || !isOvertaken(kept, saved))) return { session: kept.session, savedAt: kept.savedAt }
-  if (kept) dropOvertaken(e, id)
-  if (!saved) return null
+async function readForChange(e: SaveEngine, id: string): Promise<Saved | null> {
+  try {
+    const api = await e.store.versions()
+    if (!api) return readSaved(e, id)
+    const { value, version } = await api.get(sessionKey(id))
+    return { session: value as SavedRecord | undefined, check: { api, version } }
+  } catch {
+    return null
+  }
+}
 
-  return saved.session && { session: upgradeSession(saved.session), savedAt: saved.session.savedAt }
+async function sessionToChange(e: SaveEngine, id: string) {
+  const saved = await readForChange(e, id)
+  if (!saved) return null
+  const kept = held.get(id)
+  if (kept && !isOvertaken(kept, saved)) return { session: kept.session, savedAt: kept.savedAt, check: saved.check }
+  if (kept) dropOvertaken(e, id)
+  return saved.session && { session: upgradeSession(saved.session), savedAt: saved.session.savedAt, check: saved.check }
 }
 
 /**
@@ -152,57 +161,24 @@ async function storeSession(
   savedAt: number,
   s: Session,
   tries: (write: () => Promise<void>) => Promise<void>,
+  check?: SaveCheck,
 ) {
   const store = e.commands?.(id)
   const saving = store ? await movedLegacyCommands(store, s, e.log) : s
-  await setMakingRoom(e, sessionKey(id), { version: SESSION_VERSION, savedAt, ...forStore(saving) }, tries)
+  const key = sessionKey(id)
+  const value = { version: SESSION_VERSION, savedAt, ...forStore(saving) }
+  await setMakingRoom(e, key, value, () =>
+    tries(async () => {
+      if (!check) return e.store.set(key, value)
+      const result = await check.api.set(key, value, check.version)
+      if (!result.isSet) throw new SaveChanged('The conversation changed before the save.')
+    }),
+  )
   if (store) await followCommandRows(store, id, saving, e.log)
 }
 
-function writeSaved(e: SaveEngine, id: string, savedAt: number, s: Session) {
-  return storeSession(e, id, savedAt, s, write => write())
-}
-
-/**
- * Sets `key` through `tries`. When the store refuses the set as full, drops the shared PR views no fetch reads and
- * tries again. When it is still full, deletes the saved sessions of the conversations that have ended, oldest first,
- * until they free the value's size, and tries once more. A running conversation's saved session is never deleted. When
- * the set still fails as full, its error names the store's largest keys.
- */
-async function setMakingRoom(
-  e: SaveEngine,
-  key: string,
-  value: unknown,
-  tries: (write: () => Promise<void>) => Promise<void>,
-) {
-  const set = () => tries(() => e.store.set(key, value))
-  try {
-    return await set()
-  } catch (error) {
-    if (!isStoreFull(error)) throw error
-    if (await dropUnreadSharedViews(e)) {
-      try {
-        return await set()
-      } catch (again) {
-        if (!isStoreFull(again)) throw again
-      }
-    }
-    const isRoomMade = await dropEndedSaves(e, key, JSON.stringify(value).length).catch((dropError: unknown) => {
-      e.log(`inbox: deleting ended sessions' saves to make room failed: ${errorText(dropError)}`)
-      return false
-    })
-    if (!isRoomMade) throw await namedFull(e, error)
-    await set().catch(async (last: unknown) => {
-      throw isStoreFull(last) ? await namedFull(e, last) : last
-    })
-  }
-}
-
-/** `full`, with the store's largest keys after its message, so a log of a refused save says what grew. */
-async function namedFull(e: SaveEngine, full: unknown): Promise<unknown> {
-  const largest = await largestKeys(e.store).catch(() => '')
-
-  return largest && full instanceof Error ? new Error(`${full.message}. Largest keys: ${largest}`) : full
+function writeSaved(e: SaveEngine, id: string, entry: Unwritten) {
+  return storeSession(e, id, entry.savedAt, entry.session, write => write(), entry.check)
 }
 
 /**
@@ -230,29 +206,42 @@ export function changeSaved(e: SaveEngine, id: string, change: Change, history?:
     const tries = held.has(id)
       ? <T>(write: () => Promise<T>) => write()
       : <T>(write: () => Promise<T>) => whileLockHeld(e, write)
+    const attempt = async () => {
+      result = nothing()
+      unwritten = null
+      const read = await sessionToChange(e, id)
+      if (!read) {
+        result.unsaved = 'unreadable'
+        return
+      }
+      const { session: after, record } = await withHistory(history, id, read.session, await change(read.session))
+      const leases = viewerLeases.peek(id)
+      result = {
+        before: read.session,
+        after: after === read.session ? after : forSaving(after, await e.now(), leases),
+        isDrawn: false,
+        unsaved: null,
+      }
+      if (result.after === read.session) return
+      unwritten = {
+        session: result.after,
+        savedAt: read.savedAt,
+        check: read.check,
+        record: record ?? held.get(id)?.record,
+      }
+      await writeSaved(e, id, unwritten)
+      await unwritten.record?.(after)
+      dropHeldNow(id)
+    }
     try {
-      await tries(async () => {
-        result = nothing()
-        unwritten = null
-        const read = await sessionToChange(e, id)
-        if (!read) {
-          result.unsaved = 'unreadable'
-          return
+      for (let miss = 0; ; miss++) {
+        try {
+          await tries(attempt)
+          break
+        } catch (error) {
+          if (!(error instanceof SaveChanged) || miss + 1 >= VERSION_MISS_TRIES) throw error
         }
-        const { session: after, record } = await withHistory(history, id, read.session, await change(read.session))
-        const leases = viewerLeases.peek(id)
-        result = {
-          before: read.session,
-          after: after === read.session ? after : forSaving(after, await e.now(), leases),
-          isDrawn: false,
-          unsaved: null,
-        }
-        if (result.after === read.session) return
-        unwritten = { session: result.after, savedAt: read.savedAt, record: record ?? held.get(id)?.record }
-        await writeSaved(e, id, read.savedAt, result.after)
-        await unwritten.record?.(after)
-        dropHeldNow(id)
-      })
+      }
     } catch (error) {
       if (!isLockHeld(error)) throw error
       const toHold = unwritten as Unwritten | null
@@ -277,6 +266,7 @@ async function hold(e: SaveEngine, id: string, changed: Unwritten, error: unknow
   if (kept) {
     kept.session = changed.session
     kept.record = changed.record
+    kept.check = changed.check
     return
   }
   const entry: Held = { ...changed, since: await e.now(), timer: { cancel: () => undefined } }
@@ -295,14 +285,15 @@ function retryHeld(e: SaveEngine, id: string, entry: Held) {
   const tried = sessionState.saving.then(async () => {
     if (held.get(id) !== entry) return
     try {
-      const saved = await readSaved(e, id)
+      const saved = await readForChange(e, id)
       if (!saved) throw new Error('the store could not read the session')
       if (isOvertaken(entry, saved)) return dropOvertaken(e, id)
-      await writeSaved(e, id, entry.savedAt, entry.session)
+      await writeSaved(e, id, { ...entry, check: saved.check })
       await entry.record?.(entry.session)
       dropHeldNow(id)
       return
     } catch (error) {
+      if (error instanceof SaveChanged) return dropOvertaken(e, id)
       if ((await e.now()) - entry.since < HELD_CAP_MS) {
         entry.timer.cancel()
         entry.timer = e.after(HELD_RETRY_MS, () => retryHeld(e, id, entry))
@@ -409,10 +400,13 @@ export async function readSettled(e: SaveEngine, id: string): Promise<{ session:
   const pending = drawing.get(id)
   if (pending) await Promise.allSettled(pending)
   await savesBySession.get(id)?.catch(() => undefined)
-  const saved = await readSaved(e, id)
   const kept = held.get(id)
-
-  return kept && (!saved || !isOvertaken(kept, saved)) ? { session: { savedAt: kept.savedAt, ...kept.session } } : saved
+  if (!kept) return readSaved(e, id)
+  const saved = await readForChange(e, id)
+  if (!saved) return null
+  return !isOvertaken(kept, saved)
+    ? { session: { savedAt: kept.savedAt, ...kept.session } }
+    : { session: saved.session }
 }
 
 export async function readRemoteState(e: SaveEngine, id: string, live: Session, leases: ViewerLeases) {
