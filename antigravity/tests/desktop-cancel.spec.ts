@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
-import { rm, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
+import { appLogPath } from '../src/app-log'
 import { handleHook } from '../src/hook'
 import type { HookDeps } from '../src/hook'
 import { agyStore } from '../src/state'
-import { CONV_A, CONV_META, DESKTOP, makeDesktopServer, ROOT_META } from './desktop-world'
+import { CONV_A, CONV_B, CONV_META, DESKTOP, makeDesktopServer, ROOT_META } from './desktop-world'
 
 const folders: string[] = []
 afterEach(async () => {
@@ -70,6 +71,61 @@ async function setupCancelWorld() {
   const qid = (await poll()).needsYou.questions[0]?.id ?? ''
   return { s, writeSteps, fire, poll, qid, updates }
 }
+
+const REQUEST = { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' }
+const RUNNING_COMMAND = { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'RUNNING', content: 'sleep 45' }
+
+const pad = (n: number, width = 2) => String(n).padStart(width, '0')
+
+function stopLine(id: string, atMs: number): string {
+  const at = new Date(atMs)
+  const day = `${pad(at.getMonth() + 1)}${pad(at.getDate())}`
+  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}903`
+
+  return `ERROR: logging before google.Init: I${day} ${time}   14023 cascade_manager.go:3616] Cancel requested for cascade ${id} (kill_background_tasks=false)`
+}
+
+for (const [when, steps] of [
+  ['while the agent thinks', [REQUEST]],
+  ['while a command runs', [REQUEST, RUNNING_COMMAND]],
+] as const)
+  test(`a turn stopped ${when} ends once the app's log has named its stop for 5 s, and an answer then goes out once`, async () => {
+    const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+    const isRunning = async () => (await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning
+    const stopped: string[] = []
+    const stop = async (id: string) => {
+      stopped.push(stopLine(id, s.clock()))
+      await mkdir(dirname(appLogPath(s.dir)), { recursive: true })
+      await writeFile(appLogPath(s.dir), `${stopped.join('\n')}\n`)
+    }
+    await writeSteps([...steps], s.clock())
+    await s.tool(
+      'inbox_press',
+      { press: { action: 'answer', id: qid, option: 'Yes' }, thread: CONV_A },
+      { [CONV_META]: CONV_A },
+    )
+
+    s.advance(8_000)
+    await stop(CONV_B)
+    s.advance(6_000)
+    expect((await poll()).pendingMessages).toEqual([])
+    expect(await isRunning()).toBe(true)
+
+    await stop(CONV_A)
+    s.advance(3_000)
+    expect((await poll()).pendingMessages).toEqual([])
+    expect(await isRunning()).toBe(true)
+    s.advance(3_000)
+    expect((await poll()).pendingMessages.map(m => m.text)).toEqual([expect.stringContaining('Yes')])
+    expect(await isRunning()).toBe(false)
+    expect((await poll()).pendingMessages).toEqual([])
+
+    await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3, lastUserInput: 'think longer' })
+    s.advance(60_000)
+    await poll()
+    expect(await isRunning()).toBe(true)
+    await s.server.end()
+  })
 
 test('a cancelled /inbox leaves nothing behind, and a request cancelled before it stays out of the next prompt', async () => {
   const { s, fire } = await setupCancelWorld()
