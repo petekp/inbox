@@ -107,19 +107,21 @@ test('an answer press sends one follow-up once Undo ends, and the arriving promp
   expect(screen.view.lastActions[id]?.delivery?.state).toBe('arrived')
 })
 
-test('Escape before omp delivers a queued answer marks it Not sent, reopens the question and takes it out of the editor', async () => {
+test.each(['unchanged', 'edited'])('Escape reopens the question and preserves the draft when %s', async version => {
   const { inbox, id } = await withQuestion()
   await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
   await afterSettle()
   const [sent] = w.sent
   if (!sent) throw new Error('the press sent no message')
   const draft = '  keep this indentation\n'
-  w.editorText = sent.text + '\n\n' + draft
+  const edited = version === 'edited'
+  const restored = edited ? sent.text + ' and more' : sent.text + '\n\n' + draft
+  w.editorText = restored
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
 
-  expect(w.editorText).toBe(draft)
+  expect(w.editorText).toBe(edited ? restored : draft)
   expect(state().sent).toEqual([])
   expect(state().ledger.items.map((i: { id: string }) => i.id)).toContain(id)
   const screen = await inbox.screen(makeCtx())

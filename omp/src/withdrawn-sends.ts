@@ -31,9 +31,13 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
   for (const send of s.sent) {
     if (send.deliveryId === null || send.phase !== 'accepted') continue
     const rest = withoutEntry(unmatched, send.text)
-    if (rest === null) continue
+    if (rest !== null) unmatched = rest
+    else {
+      // Escape restores the queue before the existing draft. A person can keep typing before agent_end.
+      if (!send.text || !unmatched.startsWith(send.text)) continue
+      unmatched = unmatched.slice(send.text.length)
+    }
     withdrawn.add(send)
-    unmatched = rest
   }
   const replaced: Session['sent'] = []
   const report = async () => {
