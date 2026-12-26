@@ -20,12 +20,11 @@ import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
-import { NO_GROUP_MARK, toneColor } from './row-view'
+import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
 import {
   ancestorRailsOf,
   askRowToInboxRow,
   findingRowToInboxRow,
-  linkRowNeighbors,
   makeStatusLine,
   projectScopedPrs,
   type ScopedActionTarget,
@@ -319,8 +318,7 @@ export function projectScopedSnapshot(input: {
         : undefined
     return makeScopedRowGroup(group.id, group.title, rows, heading)
   })
-  const asks: ScopedRow[] = askGroups.flatMap(g => g.rows)
-  linkRowNeighbors(asks)
+  const asks = rowsWithNeighbors(askGroups)
 
   const groupedFindings = groupScopedFindings(scoped.findings, scope)
   const findingGroups = groupedFindings.map(group =>
@@ -338,8 +336,7 @@ export function projectScopedSnapshot(input: {
       ),
     ),
   )
-  const findings: ScopedRow[] = findingGroups.flatMap(g => g.rows)
-  linkRowNeighbors(findings)
+  const findings = rowsWithNeighbors(findingGroups)
 
   const quietOpen = input.folds?.includes(SCOPED_QUIET_FOLD_ID) ?? false
   const statusTree = scopedStatusRows(scoped, quietOpen)

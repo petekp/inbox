@@ -279,6 +279,18 @@ function projectRow(
   }
 }
 
+export function rowsWithNeighbors(groups: Group[]): Row[] {
+  const rows = groups.flatMap(group => group.rows)
+  for (const [index, row] of rows.entries()) {
+    const next = rows[steppedIndex(index, 1, rows.length)]
+    const previous = rows[steppedIndex(index, -1, rows.length)]
+    if (!next || !previous) throw new Error('Missing neighbor for Inbox row ' + row.id)
+    row.next = next.id
+    row.previous = previous.id
+  }
+  return rows
+}
+
 export function projectRowGroups(
   binding: ViewIdentity,
   view: SessionView,
@@ -289,7 +301,7 @@ export function projectRowGroups(
   collapseFor: (id: string) => string = () => '',
   agent = 'the agent',
   isSendHeld = false,
-): Pick<Inbox, 'askGroups' | 'findingGroups'> {
+): Pick<Inbox, 'asks' | 'findings' | 'askGroups' | 'findingGroups'> {
   const group = (id: string, title: string, rows: RowView[]): Group => {
     return {
       id,
@@ -323,8 +335,9 @@ export function projectRowGroups(
   for (const { id, state } of allRows(view)) {
     if (!states.has(id)) states.set(id, state)
   }
-  for (const listed of [groups.askGroups, groups.findingGroups]) {
-    const rows = listed.flatMap(group => group.rows)
+  const asks = rowsWithNeighbors(groups.askGroups)
+  const findings = rowsWithNeighbors(groups.findingGroups)
+  for (const rows of [asks, findings]) {
     const undo = latestUndo(
       rows.flatMap(row => {
         const state = states.get(row.id)
@@ -333,11 +346,7 @@ export function projectRowGroups(
         return offered ? [{ id: row.id, at: state.at }] : []
       }),
     )
-    for (const [index, row] of rows.entries()) {
-      row.latestUndo = row.id === undo?.id
-      row.next = rows[steppedIndex(index, 1, rows.length)]!.id
-      row.previous = rows[steppedIndex(index, -1, rows.length)]!.id
-    }
+    for (const row of rows) row.latestUndo = row.id === undo?.id
   }
-  return groups
+  return { asks, findings, ...groups }
 }
