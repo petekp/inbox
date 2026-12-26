@@ -187,6 +187,17 @@ export async function publishResumeAll<R extends PressRequest>(
   offer: Offer,
   publishOne: (request: R) => Promise<Receipt>,
 ): Promise<Receipt> {
+  const prepared: SavedReceipt = {
+    ok: false,
+    id,
+    state: 'unconfirmed',
+    error: 'Inbox couldn’t confirm which sessions resumed.',
+    key: request.key,
+    text: request.text,
+    session: offer.scopeId,
+    press: { action: 'resume', id: 'session' },
+  }
+  await atomicWrite(path, JSON.stringify(prepared))
   const s = scopeOf(offer.scopeId)
   s.press = offer.press
   s.failures.clear()
@@ -215,16 +226,7 @@ export async function publishResumeAll<R extends PressRequest>(
       s.sending.delete(target.sessionKey)
     }
   }
-  const saved: SavedReceipt = {
-    ok: true,
-    id,
-    state: 'confirmed',
-    error: '',
-    key: request.key,
-    text: request.text,
-    session: offer.scopeId,
-    press: { action: 'resume', id: 'session' },
-  }
+  const saved: SavedReceipt = { ...prepared, ok: true, state: 'confirmed', error: '' }
   await atomicWrite(path, JSON.stringify(saved))
   return publicReceipt(saved)
 }

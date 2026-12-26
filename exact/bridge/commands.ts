@@ -353,8 +353,8 @@ export function submitPress(input: unknown): Promise<Receipt> {
   const session = request.session
   if (session && isScopeId(session)) {
     const target = resolveScopedAction(request.key, session)
-    if (!target) return publish(request)
-    return publications.run(target.catalogId, () => publish(request))
+    if (target) return publications.run(target.catalogId, () => publish(request))
+    if (!resolveResumeAll(request.key, session)) return publish(request)
   }
   return publications.run(session ?? '', () => publish(request))
 }
