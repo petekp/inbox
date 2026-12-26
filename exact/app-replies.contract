@@ -92,7 +92,7 @@ members App
       pressError = receipt.error
       recoveredId = receiptId
       let submitted = draftFor(drafts, submittedDraft)
-      if submitted.id != "" and submitted.text == "" and submittedText != ""
+      if submitted.id != "" and submitted.text.trim() == "" and submittedText != ""
         let nextDrafts = drafts.map(d => d.id == submittedDraft ? Draft(d, text=submittedText) : d)
         drafts = nextDrafts
         send stored = saveDrafts(nextDrafts)

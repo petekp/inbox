@@ -169,7 +169,7 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
     }
     const current = drafts.find(d => d.id === action.draft)
     const editedWhileWaiting = !action.settled && current && current.revision > (action.revision ?? 0)
-    if (current?.text || editedWhileWaiting) continue
+    if (current?.text.trim() || editedWhileWaiting) continue
     if (current) {
       drafts = drafts.map(d => (d === current ? { ...d, text: action.text } : d))
     } else {
@@ -203,7 +203,7 @@ export async function storeDrafts(storage: Storage, drafts: Result<'loadDrafts'>
         ? !saved
         : action.settled === 'confirmed'
           ? !isSubmittedDraft(saved, action)
-          : !!saved?.text)
+          : !!saved?.text.trim())
     if (!represented) continue
     await removeJournal(storage, action.journal)
   }
