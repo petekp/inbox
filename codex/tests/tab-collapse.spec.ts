@@ -212,9 +212,8 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     down('.row.selected textarea')
     up('.row.selected .context-line')
     assert.ok(isOpen(), 'a drag out of the field leaves the row open')
-    const sent = tab.heldPresses()
     click(answer)
-    await tab.until(() => tab.heldPresses() === sent + 1)
+    await tab.until(() => tab.heldActions().includes('answer'))
     assert.match(find('.row.settled').textContent, /Ship it today\?·Sending: Ship/)
     tab.releasePresses()
   } finally {
