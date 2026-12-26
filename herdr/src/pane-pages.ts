@@ -278,6 +278,8 @@ export class PanePages {
 
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
   turned(from: PanePages): void {
+    // The person can already have turned back while this intermediate page waited to be drawn.
+    if (from.page !== this.page && from.page.isCurrent()) return
     const isListLeft = from.list !== this.list
     if (isListLeft && from.list !== null) {
       from.list.leave()

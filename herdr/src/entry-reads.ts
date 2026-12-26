@@ -56,9 +56,12 @@ export async function hearStored(
     return step !== null && isNewest()
   }
   const presses = pressesOf(entry)
-  if (heard.heldChanges !== stored.heldChanges) {
-    const { heldChanges } = stored
+  // A second pane can replace the shared read during the step. Settle only against a file this pane has heard.
+  while (entry.heard.heldChanges !== stored.heldChanges) {
+    let heldChanges = stored.heldChanges
     const isTold = await inStep(() => {
+      if (!isNewest()) return
+      heldChanges = stored.heldChanges
       queue.copies.took(stored.held.read)
       hooks.held?.(sessionKey)
     })

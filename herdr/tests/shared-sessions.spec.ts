@@ -268,3 +268,21 @@ test('a pane that is replaced while building a shared view cannot publish it to 
   )
   expect(stored.view?.needsYou.questions.map(row => row.title)).toEqual(['Original?'])
 })
+
+test('a pane hears the replacement file before it reports the updated summary', async () => {
+  const first = app(fileAsking('Earlier?')).openPane()
+  const second = app(fileAsking('Now?')).openPane()
+  await second.refresh()
+  const newer = second.provider.entryOf(KEY)?.stored
+  const current = first.provider.entryOf(KEY)?.stored
+  if (!newer || !current) throw new Error('the session was not listed')
+  const shown: string[] = []
+  await first.provider.refresh(NO_WAIT, true, now, {
+    held: () => {
+      shown.push(...(current.view?.needsYou.questions.map(row => row.title) ?? []))
+      if (shown.length === 1) current.startFrom(newer)
+    },
+  })
+  expect(shown).toEqual(['Earlier?', 'Now?'])
+  expect(first.asks()).toEqual(['Now?'])
+})

@@ -9,6 +9,7 @@ import {
   HERE,
   LEAD,
   type Panel,
+  buttonOf,
   fileOf,
   found,
   goTo,
@@ -78,3 +79,25 @@ for (const [when, { leave, comeBack }] of Object.entries(outOfSight))
     }
     expect(tints.size).toBeGreaterThan(4)
   })
+
+test('a return while All is still being drawn keeps the original page listening to its file', async () => {
+  const panel = await openedOn(HERE)
+  const host = panel.panel
+  const cx = host.steps.contextOf(panel.cx as never)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+  await panel.settle()
+  const original = host.page
+  press(panel, 'back')
+  const next = host.steps.page?.memory.pages
+  if (!next || next.top.is !== 'all' || host.page !== original)
+    throw new Error('expected All to be ready but not yet drawn')
+  host.movePage(next.place, pages => pages.open(keyOf(HERE), cx), cx)
+  later(100)
+  answerElsewhere(panel)
+  await host.scopes.provider.refresh(panel.cx, true, now(), host.readHooks(cx))
+  panel.drawOnce()
+  await panel.settle()
+  const row = found(panel.paint(), pageRow('d11'))
+  expect(host.page.ui.shownSince).not.toBeNull()
+  expect(allOf(row).some(n => n.label === 'Cancel' && n.click !== null)).toBe(true)
+})
