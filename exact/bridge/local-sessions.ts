@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readdir, readFile, rename } from 'node:fs/promises'
+import { missingAsNull } from '../../core/view/session-files'
+import { removeFile, writePrivateFile } from '../../node-host/atomic-write'
 import { join } from 'node:path'
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
@@ -34,30 +35,11 @@ const nodeLocalFiles: LocalProviderFiles = {
       throw error
     }
   },
-  async read(path: string): Promise<string | null> {
-    try {
-      return await readFile(path, 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-      throw error
-    }
-  },
-  async write(path: string, text: string): Promise<void> {
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeFile(path, text, { encoding: 'utf8', mode: 0o600 })
-  },
-  async move(from: string, to: string): Promise<void> {
-    await mkdir(dirname(to), { recursive: true, mode: 0o700 })
-    await rename(from, to)
-  },
+  read: path => readFile(path, 'utf8').catch(missingAsNull),
+  write: writePrivateFile,
+  move: (from, to) => rename(from, to),
   moveNoReplace,
-  async remove(path: string): Promise<void> {
-    try {
-      await unlink(path)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-  },
+  remove: removeFile,
   async livePids(pids: readonly number[]): Promise<ReadonlySet<number>> {
     return new Set(pids.filter(isPidRunning))
   },
@@ -99,7 +81,7 @@ export function entryAttention(counts: { asks: number; findings: number; prs: nu
   ].join(' · ')
 }
 
-function summaryToDirectoryEntry(s: SessionSummary, _duplicateNames?: ReadonlySet<string>): DirectoryEntry {
+function summaryToDirectoryEntry(s: SessionSummary): DirectoryEntry {
   const id = localCatalogId(s.sessionKey)
   return {
     id,
@@ -171,12 +153,8 @@ export function createBridgeLocalProvider(opts?: {
       return result
     },
     async directory(): Promise<DirectoryEntry[]> {
-      const { summaries } = await inner.list()
-      syncMaps(summaries)
-      const counts = new Map<string, number>()
-      for (const s of summaries) counts.set(s.name, (counts.get(s.name) ?? 0) + 1)
-      const duplicates = new Set([...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name))
-      return summaries.map(s => summaryToDirectoryEntry(s, duplicates))
+      const { summaries } = await this.list()
+      return summaries.map(summaryToDirectoryEntry)
     },
     summaryByCatalogId(id: string): SessionSummary | undefined {
       return byCatalogId.get(id)

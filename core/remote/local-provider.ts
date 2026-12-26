@@ -2,6 +2,7 @@ import { withRemoteExpiry, type Precondition } from '../domain/preconditions'
 import type { RowPress } from '../domain/presses'
 import { inboxStateFolder } from '../domain/question-history'
 import { sessionKeyOf, type SessionKey, type SessionSummary } from '../domain/session-tree'
+import { mapFiles } from '../runtime/file-batches'
 import type { RegistryEntry, RegistryFiles } from '../runtime/session-registry'
 import type { PrPress } from '../view/pr-press'
 import { NO_HOLDS } from '../view/timing'
@@ -271,7 +272,7 @@ export function createLocalProvider(opts: {
   const now = opts.now ?? Date.now
   let summariesByKey = new Map<SessionKey, SessionSummary>()
 
-  const loadList = async (): Promise<ProviderList> => {
+  const scan = async (): Promise<ProviderList> => {
     const summariesDir = localSummariesFolder(stateFolder)
     const registryDir = `${stateFolder}/registry`
     const [summaryNames, registryNames] = await Promise.all([
@@ -279,37 +280,32 @@ export function createLocalProvider(opts: {
       files.list(registryDir).catch(() => []),
     ])
 
-    const parsedSummaries: { path: string; text: string; summary: SessionSummary }[] = []
-    await Promise.all(
-      summaryNames
-        .filter(name => name.endsWith('.json'))
-        .map(async name => {
-          const path = `${summariesDir}/${name}`
-          const text = await files.read(path).catch(() => null)
-          if (!text) return
-          try {
-            const raw: unknown = JSON.parse(text)
-            if (isSummary(raw)) parsedSummaries.push({ path, text, summary: raw })
-          } catch {
-            // Ignore unreadable summary files
-          }
-        }),
+    const summaries = await mapFiles(
+      summaryNames.filter(name => name.endsWith('.json')),
+      async name => {
+        const path = `${summariesDir}/${name}`
+        const text = await files.read(path).catch(() => null)
+        if (!text) return null
+        try {
+          const raw: unknown = JSON.parse(text)
+          return isSummary(raw) ? { path, text, summary: raw } : null
+        } catch {
+          return null
+        }
+      },
     )
-
-    const parsedRegistry: { path: string; entry: RegistryEntry }[] = []
-    await Promise.all(
-      registryNames
-        .filter(name => name.endsWith('.json'))
-        .map(async name => {
-          const path = `${registryDir}/${name}`
-          const entry = registryEntryOf(await files.read(path).catch(() => null))
-          if (entry) parsedRegistry.push({ path, entry })
-        }),
+    const parsedSummaries = summaries.filter(s => s !== null)
+    const registry = await mapFiles(
+      registryNames.filter(name => name.endsWith('.json')),
+      async name => {
+        const path = `${registryDir}/${name}`
+        return registryEntryOf(await files.read(path).catch(() => null))
+      },
     )
-
+    const parsedRegistry = registry.filter(r => r !== null)
     const pids = [
       ...new Set(
-        [...parsedSummaries.map(x => x.summary.pid), ...parsedRegistry.map(x => x.entry.pid)].filter(
+        [...parsedSummaries.map(x => x.summary.pid), ...parsedRegistry.map(x => x.pid)].filter(
           (p): p is number => p !== null,
         ),
       ),
@@ -331,7 +327,7 @@ export function createLocalProvider(opts: {
       liveSummaries.push(summary)
     }
 
-    for (const { entry } of parsedRegistry) {
+    for (const entry of parsedRegistry) {
       if (seenKeys.has(`${entry.host}\0${entry.sessionId}`)) continue
       if (livePids && !livePids.has(entry.pid)) continue
       const summary = registryToSummary(entry, host)
@@ -340,10 +336,16 @@ export function createLocalProvider(opts: {
     }
 
     const at = now()
-    await Promise.all(stale.map(e => removeSummaryIfUnchanged(files, e.path, e.text, at).catch(() => undefined)))
+    await mapFiles(stale, e => removeSummaryIfUnchanged(files, e.path, e.text, at).catch(() => undefined))
     summariesByKey = nextSummariesByKey
     return { summaries: liveSummaries, degraded: [] }
   }
+
+  let listing: Promise<ProviderList> | null = null
+  const loadList = () =>
+    (listing ??= scan().finally(() => {
+      listing = null
+    }))
 
   return {
     id: 'local',

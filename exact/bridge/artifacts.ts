@@ -27,7 +27,7 @@ fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
 try:
  before=os.fstat(fd)
  if not stat.S_ISREG(before.st_mode) or before.st_size>5242880: raise ValueError('Only regular files up to 5 MiB can be opened.')
- data=b''
+ data=bytearray()
  while len(data)<=5242880:
   part=os.read(fd,min(65536,5242881-len(data)))
   if not part:break
@@ -121,6 +121,7 @@ export async function snapshotArtifact(
       } catch {}
     }
     snapshots.set(id, { bytes, name, text, comparison: comparison !== null, expires: performance.now() + TTL })
+    setTimeout(() => snapshots.delete(id), TTL).unref()
     return `/api/artifacts/${id}`
   } finally {
     reading -= 1
