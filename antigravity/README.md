@@ -126,8 +126,17 @@ git pull
 node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 
-The install also updates the Herdr mod when the new build is newer. Restart
-`Antigravity.app` or start a new `agy` session to load the update.
+The install also updates the Herdr mod when the new build is newer. A running
+`Antigravity.app` or `agy` loads the new build by itself, once no message
+waits to be sent. An open Inbox pane changes within a few seconds, and keeps
+what you typed.
+
+When the install asks you to quit and reopen Antigravity and each running
+`agy`, restart them once. It asks when the update changes the part of the
+server that loads the others, and when it replaces 0.10.1 or older. In
+`Antigravity.app`, a line at the top of Inbox asks too. Restart before you
+install again: the install compares files, so a second one does not ask,
+though the old server still runs.
 
 ## What it costs
 

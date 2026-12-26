@@ -12,12 +12,15 @@ import type { PressOutcomes } from '../core/remote/session-summary'
 import { isSessionFile } from '../core/view/session-files'
 import { pressFiles, unrefEvery, watchedPresses } from './press-files'
 
-/** Applies one press a scoped inbox wrote for a chat, and passes its outcome to `record`, by the press's id. */
+/**
+ * Applies one press a scoped inbox wrote for a chat, and passes its outcome to `record`, by the press's id. Null leaves
+ * the press for the next reader, as `ApplyPress` says.
+ */
 export type LocalApply = (
   sessionId: string,
   file: HerdrFile,
   record: (pressId: string, outcome: LocalPressOutcome) => void,
-) => Promise<StartedFile>
+) => Promise<StartedFile | null>
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 

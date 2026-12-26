@@ -22,10 +22,13 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/file-tail.ts` | Antigravity host. `readTail`: the end of a file, at most a given size, and whether it was cut. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |
 | `antigravity/src/unread.ts` | Antigravity host. `refusedUnread` refuses messages agy will not read, as a refused send does. |
-| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close`, `order_prs` and `open_inbox`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
+| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close`, `order_prs` and `open_inbox`, and when a newer build may take over from it. |
+| `antigravity/src/server-follow.ts` | Antigravity host. `serverFollowers`: what the server follows, which are the terminal's status, the hooks' saves, presses and the clock. |
+| `antigravity/src/open-work.ts` | Antigravity host. `openWork`: counts the calls, timers and presses the server began and has not finished, so a newer build waits for them. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
 | `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |
-| `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the MCP server agy starts. Once its agy process runs the host in a Herdr app terminal, it keeps the inbox's Herdr mod current from `dist/herdr-mod/` and sweeps old published sessions, with `startInHerdrApp`. |
+| `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the loader agy starts. It passes each message to the handler it reloads, and ends the session when agy closes its input. |
+| `antigravity/src/server-handler.ts` | Antigravity host. `server-handler.mjs`, the MCP server the loader reloads. Once its agy process runs the host in a Herdr app terminal, it keeps the inbox's Herdr mod current from `dist/herdr-mod/` and sweeps old published sessions, with `startInHerdrApp`. |
 | `antigravity/src/host.ts` | Antigravity host. The Herdr and summary publishers' agy fields. |
 | `antigravity/src/state.ts` | Antigravity host. `AgyState`, `emptyAgyState` and `agyStore`, with `upgraded` for saved states of older builds. |
 | `antigravity/src/data-dir.ts` | Antigravity host. `dataDir`: the host's data folder, from agy's `PLUGIN_DATA`. |

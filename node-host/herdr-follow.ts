@@ -5,10 +5,9 @@ import { join } from 'node:path'
 
 import type { ClientId } from '../core/domain/client-features'
 import { herdrTarget, pressFolder } from '../core/remote/herdr'
-import type { HerdrFile } from '../core/remote/herdr-press-file'
 import { followPresses, isPublishedHere, pressDrainer } from '../core/remote/herdr-app'
 import { isMissingFile } from '../core/remote/press-file-checks'
-import type { PressFound, StartedFile } from '../core/remote/herdr-app'
+import type { ApplyPress, PressFound } from '../core/remote/herdr-app'
 import { isSessionFile } from '../core/view/session-files'
 import { readClaim, runsHere } from './herdr-terminal'
 import { isPidRunning } from './pid'
@@ -42,7 +41,7 @@ export function followHerdrPresses(
   env: NodeJS.ProcessEnv,
   host: ClientId,
   dir: string,
-  apply: (sessionId: string, file: HerdrFile) => Promise<StartedFile>,
+  apply: ApplyPress,
   log: (text: string) => void,
   republish: (sessionId: string) => void = () => undefined,
 ): (() => void) | null {
