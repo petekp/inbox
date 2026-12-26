@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-26T21:53:37.622Z. 979811 characters follow.
+// Built at 2026-12-26T21:57:44.710Z. 979861 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -28,6 +28,7 @@ var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
 var MILESTONES_MAX = 5;
 var GOAL_LEFT_MS = 30 * 60000;
+var GOAL_HELD_MS = 4 * 60 * 60000;
 var REMOVED_KEPT = 10;
 var IDLE_AFTER_MS = 24 * 60 * 60000;
 var CHILD_KEPT_MS = 24 * 60 * 60000;
@@ -997,6 +998,28 @@ function statusSyncText(sync, now) {
   if (sync.is !== "stale")
     return null;
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
+}
+
+// ../core/domain/status-children.ts
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && isEndedAfter(c, at);
+}
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
+}
+var LOOK_MIN_MS = 5000;
+function workSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = workSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
 }
 
 // ../core/domain/status-work-links.ts
@@ -4560,28 +4583,6 @@ var isUnchanged = (news, c) => news !== undefined && news.at <= c.at && news.unt
 function collapsedRows(s) {
   const news = newsByRow(s);
   return Object.entries(s.collapsed ?? {}).flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
-}
-
-// ../core/domain/status-children.ts
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
-}
-function isChildShown(c, now, seenAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
-}
-var LOOK_MIN_MS = 5000;
-function workSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = workSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
 }
 
 // ../core/domain/status-prs.ts
@@ -9126,6 +9127,7 @@ var REFUSAL_WHYS = [
   "work-open",
   "moved",
   "no-work",
+  "idle-work",
   "restates",
   "few-milestones"
 ];
