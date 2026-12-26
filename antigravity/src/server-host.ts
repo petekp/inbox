@@ -220,7 +220,8 @@ export function agySessions(
       ...store,
       viewers: fileViewerStore(dir, id, now, reported(id)),
       commands: lockedCommandStore(dir, id, now, reported(id)),
-      deliver: (s, text, deliveryId) => {
+      deliver: async (s, text, deliveryId) => {
+        if (stopped) return { state: 'rejected', reason: LEFT_REASON }
         const delivery = isDesktop && desktopHost ? desktopHost.deliveryOf(id) : deliveryOf(id)
 
         return deps.during(() => delivery.deliver(s, text, deliveryId))
@@ -354,6 +355,7 @@ export function agySessions(
       return
     }
     await endOthers(id)
+    if (stopped) return
     await deliveryOf(id).onSaved(s)
     const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
     if (isTurnIdle) await wake(id)
@@ -363,13 +365,14 @@ export function agySessions(
 
   /** Saves a change the server made to a session, and lets its held messages go when the change frees them. */
   async function changed(id: string, change: (s: AgyState) => AgyState): Promise<AgyState> {
-    const saved = await storeOf(id).update(change)
+    const saved = await storeOf(id, 'existing').update(change)
+    if (stopped) return saved
     if (isDesktop) {
       desktopHost?.onSaved(id, saved)
       return saved
     }
     await endOthers(id)
-    await deliveryOf(id).onSaved(saved)
+    if (!stopped) await deliveryOf(id).onSaved(saved)
 
     return saved
   }

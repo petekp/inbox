@@ -295,6 +295,32 @@ test('the retiring desktop server leaves a replacement process’s live turn alo
   expect(next.turnProcess).toBe(`${process.pid}-new`)
 })
 
+test('a second desktop server can recover a missed Stop only from the current turn’s settled transcript', async () => {
+  const s = await makeDesktopServer(folders)
+  const transcriptPath = join(s.dir, 'other.jsonl')
+  const reply = { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: 'All set.' }
+  await writeFile(transcriptPath, JSON.stringify(reply) + '\n')
+  const time = new Date(s.clock() - 10_000)
+  await utimes(transcriptPath, time, time)
+  await agyStore.updateState(s.dir, CONV_A, x => ({
+    ...x,
+    transcriptPath,
+    turnStartStep: 1,
+    turnProcess: `${process.pid}-other`,
+    presence: { ...x.presence, isTurnRunning: true, turnsStarted: 2, turnStartedAt: s.clock() },
+  }))
+  const poll = async () => {
+    await s.tool('inbox_view', {}, { [CONV_META]: CONV_A })
+    return (await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning
+  }
+  expect(await poll()).toBe(true)
+  const now = new Date(s.clock())
+  await utimes(transcriptPath, now, now)
+  s.advance(6000)
+  expect(await poll()).toBe(false)
+  await s.server.end()
+})
+
 test('a restarted desktop server marks a crashed process attempt unconfirmed instead of leaving it queued', async () => {
   const s1 = await makeDesktopServer(folders)
   const fire = (payload: Record<string, unknown>) =>

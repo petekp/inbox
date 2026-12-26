@@ -24,7 +24,9 @@ export async function unreportedTurnEnded(
   },
 ): Promise<boolean> {
   if (!s.presence.isTurnRunning) return false
-  if (s.turnProcess !== undefined && s.turnProcess !== process) return ownerEnded(s.turnProcess)
+  const owner = s.turnProcess
+  const otherOwner = owner !== undefined && owner !== process
+  if (otherOwner && (await ownerEnded(owner))) return true
   if (!s.transcriptPath) return false
   const info = await stat(s.transcriptPath).catch(() => null)
   if (!info || now() - info.mtimeMs < SETTLE_MS) return false
@@ -34,5 +36,6 @@ export async function unreportedTurnEnded(
     stoppedAt !== null && turnStartedAt !== null && stoppedAt >= turnStartedAt && now() - stoppedAt >= SETTLE_MS
   if (isStopped) return true
 
+  if (otherOwner && (turnStartedAt === null || info.mtimeMs < turnStartedAt)) return false
   return didTranscriptTurnEnd(s.transcriptPath, s.turnStartStep ?? s.lastStepCount ?? 0, log)
 }
