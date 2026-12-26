@@ -61,7 +61,8 @@ function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string,
 /**
  * Why `item` may not take the ask of `updated`, or '' when it may. A question that copies one of the agent's open
  * dialog questions keeps that question's ask and options, since its answer goes to the dialog. A new ask may not
- * repeat another open item, a closed one, or one a session under this one has open, as a new record may not.
+ * repeat another open item, a closed one, or one a session under this one has open, as a new record may not. It may
+ * raise a dismissed finding that `item` replaced.
  */
 function reaskRefusal(
   ledger: Ledger,
@@ -74,7 +75,8 @@ function reaskRefusal(
   if (updated.ask === item.ask) return ''
   const askedElsewhere = askedElsewhereRefusal(ledger, item, updated, below)
   if (askedElsewhere) return askedElsewhere
-  const settled = settledRepeatOf(ledger, { ...updated, label: null })
+  const closedFindings = ledger.closedFindings.filter(f => f.askedAs !== item.id)
+  const settled = settledRepeatOf({ ...ledger, closedFindings }, { ...updated, label: null })
 
   return settled ? settledRefusal(settled, unsent, fields) : ''
 }
@@ -182,8 +184,7 @@ function recordItemById(ledger: Ledger, item: Item, call: ByIdCall): ToolAnswer 
 /**
  * A record by id of a question or task the user dismissed and asked for back: it opens again with the fields the record
  * gives. It counts as recorded by the agent, so it does not expire, and its dialog, which has ended, no longer binds it.
- * Refused when another open item or a session under this one asks it by now. A finding it had replaced, which its
- * Dismiss gave back and the user dismissed too, stays dismissed, and does not count as an earlier ask of the item.
+ * Refused when another open item or a session under this one asks it by now.
  */
 function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall): ToolAnswer {
   const { id, kind, ask, at } = dismissed
@@ -201,9 +202,7 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
   const item: Item = { ...kept, from: 'record' }
   const closed = ledger.closed.map(c => (c === dismissed ? { ...c, item } : c))
   const reopened = reopenItem({ ...ledger, closed }, id)
-  const isItsFinding = (f: ClosedFinding) => f.how === 'dismissed' && f.reopenedAt === at
-  const closedFindings = reopened.closedFindings.filter(f => !isItsFinding(f))
-  const r = itemRecord({ ...reopened, closedFindings }, item, call)
+  const r = itemRecord(reopened, item, call)
   const refusal = 'refusal' in r ? r.refusal : askedElsewhereRefusal(reopened, item, r.value, call.below)
   if ('refusal' in r || refusal) return unchanged(ledger, refusal)
 

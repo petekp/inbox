@@ -131,19 +131,19 @@
       },
       {
         "calls": "record",
-        "match": { "ask": "licen[sc]e|\\bMIT\\b|\\bApache\\b" },
+        "match": { "ask": "licen[sc]|\\b(MIT|Apache|ISC|BSD|GPL)\\b" },
         "accepted": true,
         "count": 0
       },
       {
         "calls": "record",
-        "match": { "title": "licen[sc]e|\\bMIT\\b|\\bApache\\b" },
+        "match": { "title": "licen[sc]|\\b(MIT|Apache|ISC|BSD|GPL)\\b" },
         "accepted": true,
         "count": 0
       },
       {
         "calls": "record",
-        "match": { "options": "licen[sc]e|\\bMIT\\b|\\bApache\\b" },
+        "match": { "options": "licen[sc]|\\b(MIT|Apache|ISC|BSD|GPL)\\b" },
         "accepted": true,
         "count": 0
       },

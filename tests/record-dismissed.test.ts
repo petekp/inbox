@@ -135,26 +135,31 @@ describe('a record of a row the user dismissed', () => {
     expect(record(ledger, { ...asQuestion, id: 'f1' }, { parent: 't5' }).ledger).toBe(ledger)
   })
 
-  test('opens again with a new ask while the finding it had replaced, dismissed too, stays dismissed for good', () => {
-    const found = record({ ...EMPTY, turn: 1 }, logs).ledger
-    const fix = {
-      ...license,
-      ask: 'Fix that log rotation never deletes old files?',
+  test('takes new wordings after it is back, while the finding it had replaced, dismissed too, stays dismissed', () => {
+    const missing = { kind: 'finding', title: 'Missing tests for the parser', detail: 'Only the lexer has any.' }
+    const add = {
+      kind: 'question',
+      ask: 'Add the missing tests for the parser now?',
       options: ['Yes', 'No'],
       rec: 'Yes',
     }
-    const asked = record(found, fix).ledger
+    const reworded = { id: 'i2', ask: 'Add tests for the parser?' }
+    const asked = record(record({ ...EMPTY, turn: 1 }, missing).ledger, add).ledger
     expect(asked.closedFindings).toMatchObject([{ id: 'f1', askedAs: 'i2' }])
     const both = closeFinding(closeItem(asked, 'i2', DISMISSED, 2000), 'f1', DISMISSED, 3000)
-    const { result, ledger } = record(both, { id: 'i2', ask: 'Fix log rotation, which never deletes old files, now?' })
-    expect(result).toStartWith('Reopened.')
 
+    const back = record(both, { id: 'i2' }).ledger
     const overtaken = { how: 'claude', outcome: 'closed by Claude: no longer applies' } as const
-    const closedAgain = [DISMISSED, overtaken].map(closing => closeItem(ledger, 'i2', closing, 4000))
-    expect(ledger.items.map(i => i.id)).toEqual(['i2'])
-    for (const l of [ledger, ...closedAgain]) {
-      expect(l.findings).toEqual([])
-      expect(l.closedFindings).toMatchObject([{ id: 'f1', how: 'dismissed' }])
+    const closedByAgent = closeItem(back, 'i2', overtaken, 4000)
+    const dismissedAgain = closeItem(back, 'i2', DISMISSED, 4000)
+    for (const ledger of [both, back, dismissedAgain]) {
+      const r = record(ledger, reworded)
+      expect(r.ledger.items).toMatchObject([reworded])
+      expect(r.ledger.closedFindings).toMatchObject([{ id: 'f1', how: 'dismissed' }])
+    }
+    for (const ledger of [closedByAgent, dismissedAgain]) {
+      expect(ledger.findings).toEqual([])
+      expect(ledger.closedFindings).toMatchObject([{ id: 'f1', how: 'dismissed' }])
     }
   })
 

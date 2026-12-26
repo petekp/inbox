@@ -84,7 +84,7 @@ export type SessionState = Session & {
    * up to it. A turn that ended after it in the rollout reached no Stop. Null when the inbox has covered none.
    */
   coveredTurn: string | null
-  /** The prompts since the last Stop that no press and no other agent sent, oldest first. A turn that was cut off reaches no Stop. */
+  /** The prompts that no press and no other agent sent, oldest first, until a Stop reads what started their turns. */
   untaggedPrompts: UntaggedPrompt[]
   /**
    * The ledger and turns, from `openCatchUpKey`, when the tab's view last started a catch-up for a ledger that failed or
@@ -249,6 +249,8 @@ function upgraded(saved: Saved, sessionId: string): SessionState {
         stops: saved.presence?.turnsStarted ?? 0,
       }
 
+  const isTypedTurnRunning = (turn.person ?? null) !== null && heard.promptTurns.at(-1) === typedTurn
+
   return {
     ...base,
     ...kept,
@@ -262,7 +264,9 @@ function upgraded(saved: Saved, sessionId: string): SessionState {
     ...(saved.callFailures ? {} : { callFailures: withSavedFailure(saved) }),
     untaggedPrompts:
       saved.untaggedPrompts ??
-      (typedTurn === undefined ? [] : [{ turnId: typedTurn, ledgerTurn: saved.ledger?.turn ?? 0 }]),
+      (typedTurn !== undefined && isTypedTurnRunning
+        ? [{ turnId: typedTurn, ledgerTurn: saved.ledger?.turn ?? 0 }]
+        : []),
     coveredTurn: saved.coveredTurn !== undefined ? saved.coveredTurn : coveredBefore(heard, turn.person ?? null),
   }
 }

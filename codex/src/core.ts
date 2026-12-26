@@ -63,14 +63,15 @@ export function withUntaggedPrompt(s: SessionState, turnId: string): SessionStat
 /**
  * The session at a Stop, with each prompt `withUntaggedPrompt` noted since the last one counted as the person's when its
  * own turn's trigger in `triggers` says the person started that turn. A scheduled wake and a queued message name other
- * triggers.
+ * triggers. A prompt whose turn `triggers` lacks stays noted for the next Stop.
  */
 export function withTypedPrompts(s: SessionState, triggers: ReadonlyMap<string, string | null>): SessionState {
+  const untaggedPrompts = s.untaggedPrompts.filter(({ turnId }) => !triggers.has(turnId))
   const typed = s.untaggedPrompts.filter(({ turnId }) => PERSON_TRIGGERS.has(triggers.get(turnId) ?? ''))
 
   return {
     ...s,
-    untaggedPrompts: [],
+    untaggedPrompts,
     ledger: typed.reduce((ledger, { ledgerTurn }) => withPersonTurn(ledger, ledgerTurn), s.ledger),
   }
 }

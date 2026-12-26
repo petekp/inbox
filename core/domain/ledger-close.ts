@@ -114,12 +114,12 @@ function leavesWorkOpen(c: Pick<Closed, 'how' | 'outcome'>): boolean {
 }
 
 /**
- * Reopens every finding that a question now closed without the work done had replaced. Its `reopenedAt` is the time of
- * that close, so the question takes it back if it reopens.
+ * Reopens every finding that a question now closed without the work done had replaced, apart from one the person
+ * dismissed. Its `reopenedAt` is the time of that close, so the question takes it back if it reopens.
  */
 export function reopenAskedFindings(ledger: Ledger, closes: Closed[]): Ledger {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const replaced = new Set(l.closedFindings.filter(f => f.askedAs === c.id).map(f => f.id))
+    const replaced = new Set(l.closedFindings.filter(f => f.askedAs === c.id && f.how !== 'dismissed').map(f => f.id))
     const reopened = [...replaced].reduce(reopenFinding, l)
 
     return {
@@ -184,13 +184,21 @@ function inIdOrder<T extends { id: string }>(open: T[], entry: T): T[] {
 /**
  * Reopens a closed item from the item its close record kept, and removes the
  * record. Unchanged when the item is open, or no record of it kept the item.
- * The open findings its close gave back close again as replaced by it.
+ * The open findings its close gave back close again as replaced by it. One of them the person has dismissed since stays
+ * dismissed, and its `askedAs` names the item again.
  */
 export function reopenItem(ledger: Ledger, id: string): Ledger {
   const record = ledger.closed.findLast(c => c.id === id)
   const item = record?.item
   if (!record || !item || ledger.items.some(i => i.id === id)) return ledger
-  const reopened = { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter(c => c.id !== id) }
+  const reopened = {
+    ...ledger,
+    items: inIdOrder(ledger.items, item),
+    closed: ledger.closed.filter(c => c.id !== id),
+    closedFindings: ledger.closedFindings.map(f =>
+      f.how === 'dismissed' && f.reopenedAt === record.at ? { ...f, askedAs: id } : f,
+    ),
+  }
 
   return reopened.findings
     .filter(f => f.reopenedAt === record.at)
