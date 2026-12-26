@@ -429,7 +429,7 @@ const closePanel = async (opened: Promise<unknown>, panel: any) => {
 }
 
 test('a reply draft survives closing and reopening /inbox, and its row stays held while the panel is closed', async () => {
-  createInbox(pi(), deps())
+  const inbox = createInbox(pi(), deps())
   const { ctx, components } = tuiCtx()
   await record({ kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] }, ctx)
   const first = await openInboxPanel(ctx, components)
@@ -440,6 +440,9 @@ test('a reply draft survives closing and reopening /inbox, and its row stays hel
   await settle()
   expect(state().heldRows).toEqual(state().ledger.items.map((i: { id: string }) => i.id))
 
+  await inbox.openPanel(ctx, w.clock)
+  inbox.closePanel(ctx)
+  await settle()
   const second = await openInboxPanel(ctx, components)
   second.panel.handleInput('t')
   await until(() => second.panel.render(80).join('\n').includes('draft kept'))

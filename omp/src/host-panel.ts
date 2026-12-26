@@ -148,8 +148,16 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       const id = sessionIdOf(ctx)
       openPanels.delete(id)
       const shown = takeShownRows(id)
-      const kept = keptUi(uiStates.get(id) ?? null)
-      deps.background(change(id, s => ({ ...lookEndedOn(s, deps.now(), shown), ...kept, shownSince: null })))
+      const ui = uiStates.get(id)
+      deps.background(
+        change(id, s => ({
+          ...lookEndedOn(s, deps.now(), shown),
+          ...keptUi(ui ?? s.ui),
+          shownSince: null,
+        })).then(() => {
+          if (!openPanels.has(id) && uiStates.get(id) === ui) uiStates.delete(id)
+        }),
+      )
     },
     savedUi: async ctx => {
       const id = sessionIdOf(ctx)
@@ -157,16 +165,24 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     },
     keepUi: (ctx, ui, holds) => {
       const id = sessionIdOf(ctx)
+      const prior = uiStates.get(id)
       uiStates.set(id, ui)
+      if (prior && prior.shownSince === holds.shownSince) {
+        const before = Object.keys(heldReplies(prior.typing, prior.drafts))
+        const after = Object.keys(holds.replies)
+        if (before.length === after.length && before.every((row, index) => row === after[index])) return
+      }
       deps.background(change(id, s => withHolds(s, holds)))
     },
     showRows: (ctx, ids) => {
       const id = sessionIdOf(ctx)
+      if (openPanels.get(id) !== 'overview') return
+      const first = !shownRows.has(id)
       const rows = shownRows.get(id) ?? new Map<string, number>()
       const now = deps.now()
       for (const row of ids) rows.set(row, now)
       shownRows.set(id, rows)
-      if (openPanels.get(id) === 'overview') deps.background(change(id, s => withLook(s, true, now, {})))
+      if (first) deps.background(change(id, s => withLook(s, true, now, {})))
     },
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
@@ -176,7 +192,10 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       set.add(listener)
       listeners.set(id, set)
 
-      return () => void set.delete(listener)
+      return () => {
+        set.delete(listener)
+        if (set.size === 0 && listeners.get(id) === set) listeners.delete(id)
+      }
     },
     press: async (ctx, p, holds, when) => {
       const outcome = await press(hostFor(ctx), p, false, holds, undefined, when)

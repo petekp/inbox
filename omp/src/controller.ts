@@ -148,7 +148,7 @@ export function createPanel(deps: PanelDeps): Panel {
 
   /** Reads again after `READ_RETRY_MS`, or at the wake already due sooner, so the clock goes on after a failed read. */
   function retryRead(): void {
-    if (isDisposed || screen === null) return
+    if (isDisposed) return
     const at = deps.now() + READ_RETRY_MS
     if (wake !== null && wake.at <= at) {
       wake.isRead = true
@@ -173,7 +173,7 @@ export function createPanel(deps: PanelDeps): Panel {
 
   function run(c: UiCommand): void {
     if (c.kind === 'press') void runPress(c.pressId, c.press, c.holds, c.when)
-    else if (c.kind === 'save-collapse') void source.collapse(c.id, c.isCollapsed).then(() => refresh())
+    else if (c.kind === 'save-collapse') void source.collapse(c.id, c.isCollapsed).then(refresh, refresh)
     else if (c.kind === 'read') void refresh()
     else if (c.kind === 'tab-shown') source.shown(c.tab, holdsOf(ui, deps.now()))
     else if (c.kind === 'demo-reply') source.demoReply?.(c.pressId)
@@ -184,13 +184,26 @@ export function createPanel(deps: PanelDeps): Panel {
     const outcome = await source
       .press(p, holds, pressId, when)
       .catch((err: unknown): SettledOutcome => ({ error: errorText(err), note: null, isUnconfirmed: false }))
+    if (isDisposed) return
     settled.push({ type: 'press-settled', pressId, outcome })
     await refresh()
   }
 
   /** Reads the session's latest screen, applies the answers to presses since the last read, and draws. */
   async function refresh(): Promise<void> {
+    if (isDisposed) return
     const mine = ++version
+    if (!isLoaded) {
+      try {
+        const saved = await source.savedUi()
+        if (mine !== version || isDisposed) return
+        if (saved) ui = { ...restoredUi({ ...saved, config: OMP_LOOK }), ...NO_LOCAL, shownSince: deps.openedAt }
+        isLoaded = true
+      } catch {
+        if (mine === version) retryRead()
+        return
+      }
+    }
     const next = await source.screen(holdsOf(ui, deps.now()), notesOf(ui)).catch(() => null)
     if (mine !== version || isDisposed) return
     if (next === null) {
@@ -255,10 +268,7 @@ export function createPanel(deps: PanelDeps): Panel {
       deps.requestRender()
     },
     async start() {
-      const saved = await source.savedUi().catch(() => null)
-      if (isDisposed) return
-      if (saved) ui = { ...restoredUi({ ...saved, config: OMP_LOOK }), ...NO_LOCAL, shownSince: deps.openedAt }
-      isLoaded = true
+      if (isDisposed || stops.length > 0) return
       stops.push(source.onChange(() => void refresh()))
       const prs = timers.every(() => source.fetchPrsWhenDue(ui.tab === 'prs'), PR_POLL_MS)
       stops.push(() => timers.stop(prs))
@@ -269,6 +279,7 @@ export function createPanel(deps: PanelDeps): Panel {
       await refresh()
     },
     dispose() {
+      if (isDisposed) return
       if (screen !== null) ui = applyEvents(screen, ui, [{ type: 'closed' }], deps.now()).ui
       version++
       isDisposed = true
