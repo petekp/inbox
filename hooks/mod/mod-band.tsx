@@ -51,7 +51,10 @@ export async function band(
   if (!stop && isLoadingRows) return theirsOf()
   // Every mod shares the band, and a tree without the drawing from next(e)
   // hides what the mods after this one draw there.
-  const theirs = await theirsOf()
+  const drawnAfter = await theirsOf()
+  // The Claude app leaves 12 pt over each later child of the band's column, and over the engine's own element too, which
+  // draws nothing here (app 20.3155.1, Claude Code 2.1.358).
+  const theirs = drawnAfter.type === 'engine' ? null : drawnAfter
   const pal = paletteFor(theme, lookOf(e.surface))
   const counts = bandCounts(view).map(c => (
     <Text>
