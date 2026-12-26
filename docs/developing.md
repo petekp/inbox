@@ -51,12 +51,12 @@ Its [release checks](plans/antigravity-host.md#before-the-host-ships) are still 
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
-npm --prefix codex ci --ignore-scripts --no-audit --no-fund
 bun install --cwd antigravity --frozen-lockfile --ignore-scripts
 npm --prefix antigravity run build
 ```
 
-Root `npm ci` provides `esbuild`, and `npm --prefix codex ci` provides Preact for the shared MCP App tab.
+Root `npm ci` provides `esbuild`, and Preact for the shared MCP App tab. `bun install` provides the tools for the
+host's types and tests.
 
 This builds the plugin into `antigravity/plugin/dist`, with a copy of the Herdr mod in `herdr/mods/inbox`.
 [antigravity/README.md](../antigravity/README.md) says how to install it.
@@ -79,7 +79,7 @@ branch's commits change one.
 ## Checks
 
 `./scripts/check.sh` runs Prettier, a file-size check, `claude plugin validate`, a type check and
-the tests, and builds the Codex, omp and Herdr bundles. The type check needs the
+the tests, and builds the Codex, omp, Herdr and Antigravity bundles. The type check needs the
 types Claude Code writes to `.claude-plugin/types/` the first time it loads
 the mod. It takes Prettier, TypeScript and esbuild from the root `package.json`, so install
 those once:

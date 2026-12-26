@@ -12,8 +12,8 @@
 #                                              the working tree's bundles differ from HEAD's
 #   ./scripts/bundles.sh source-only [<base>]  exits 1 when the commits since <base> change a bundle. <base> defaults to
 #                                              origin/next, and the commits are those since its merge base with HEAD.
-#   ./scripts/bundles.sh restore [<commit>]    sets every bundle to <commit>'s copy, in the index and working tree.
-#                                              <commit> defaults to HEAD.
+#   ./scripts/bundles.sh restore [<commit>]    sets every bundle to <commit>'s copy, in the index and working tree,
+#                                              and removes built files it does not have. <commit> defaults to HEAD.
 #   ./scripts/bundles.sh dirs                  prints the bundle folders
 #
 # build and check need each look's tools installed, with the commands scripts/check.sh names.
@@ -68,11 +68,17 @@ source-only)
     ;;
 restore)
     commit=${2:-HEAD}
-    # git restore fails on a folder the commit does not have, as before the bot's first build of a new bundle folder.
+    # The commit has no copy of a new bundle folder before the bot's first build of it, and git restore fails on one.
+    for dir in $BUNDLE_DIRS; do
+        if [ -n "$(git ls-tree -d "$commit" -- "$dir")" ]; then
+            git restore --source="$commit" --staged --worktree -- "$dir"
+        else
+            git rm -rfq --ignore-unmatch -- "$dir"
+        fi
+    done
+    # A build can write a file the commit does not have. Without -x, files Git ignores stay.
     # shellcheck disable=SC2086
-    committed_dirs=$(git ls-tree -d --name-only "$commit" -- $BUNDLE_DIRS)
-    # shellcheck disable=SC2086
-    git restore --source="$commit" --staged --worktree -- $committed_dirs
+    git clean -fdq -- $BUNDLE_DIRS
     ;;
 dirs)
     echo "$BUNDLE_DIRS"

@@ -2,7 +2,7 @@
 
 Status: building. The agy host, shared Node adapters and agent evaluation harness are on `next`. The plugin is not in the release on `main` yet. See [Before the host ships](#before-the-host-ships).
 
-The Antigravity CLI (agy) publishes sessions to Herdr. The host runs for interactive agy in the foreground of a Herdr terminal with the inbox look installed. The [file map](../looks/files-antigravity.md) lists the implementation. The [developer guide](../developing.md#antigravity) explains how to build the local plugin.
+The Antigravity CLI (agy) publishes sessions to Herdr. The host runs for interactive agy in the foreground of a Herdr terminal with the inbox look installed. The [file map](../looks/files-antigravity.md) lists the implementation. The [developer guide](../developing.md#antigravity) explains how to build the plugin.
 
 ## Where it stands
 

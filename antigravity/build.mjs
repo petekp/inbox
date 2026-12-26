@@ -126,7 +126,9 @@ const runNode = readFileSync(join(here, 'src', 'run-node.sh'), 'utf8').replaceAl
 built.set('run-node.sh', Buffer.from(runNode))
 // install.mjs installs the Herdr mod from this copy, since agy shows the inbox only in it. It also copies it into the
 // plugin, where the server keeps the mod current from it, as the other hosts do from theirs.
-addFolder(join(root, 'herdr', 'mods', 'inbox'), 'herdr-mod')
+// It names the files, since the Herdr app writes its own type files beside the mod.
+for (const file of ['main.js', 'mod.json'])
+  built.set(join('herdr-mod', file), readFileSync(join(root, 'herdr', 'mods', 'inbox', file)))
 // install.mjs copies the skills to the plugin's root, where agy's `/` menu lists each as `/inbox:<skill>`.
 addFolder(join(here, 'skills'), 'skills')
 // install.mjs copies assets/logo.svg to the plugin's root for plugin.json's "logo" field.
