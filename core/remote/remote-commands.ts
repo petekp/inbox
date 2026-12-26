@@ -21,7 +21,7 @@ import { pressOn } from '../runtime/session-presses'
 import { isHeldSend } from '../view/pressed'
 import { isCancelOfHeld } from '../view/press-preconditions'
 import { NO_HOLDS } from '../view/timing'
-import { drawnPreconditions, drawnVersions, missingCheck } from '../view/press-preconditions'
+import { drawnPreconditions, drawnVersions, missingCheck, rowUnchanged } from '../view/press-preconditions'
 import { canonical, PRESS_LIFETIME_MS, refusal, rowFields, rowVersion } from '../domain/preconditions'
 import type { Precondition } from '../domain/preconditions'
 
@@ -91,11 +91,11 @@ async function matchesRow(s: Session, command: RemoteCommand): Promise<boolean> 
 }
 
 /**
- * What a command's press checks when it applies, besides `expected`: Merge, that the PR's head is still the one in `s`,
- * the session `expected` matched, or why it must not run when `s` holds no head for that PR.
+ * What a command's press checks when it applies, besides `expected`: a row press, that its row is still the one in `s`,
+ * the session `expected` matched, and Merge, that the PR's head is, or why it must not run when `s` holds no head.
  */
 function headCheck(s: Session, press: RowPress | PrPress): { when: Precondition[] } | { missing: string } {
-  if (!isPrPress(press)) return { when: [] }
+  if (!isPrPress(press)) return { when: rowUnchanged(s, press) }
   const when = drawnPreconditions({ drawnVersions: drawnVersions(s, [], Object.values(s.prViews.views)) }, press)
   const missing = missingCheck(press, when)
 

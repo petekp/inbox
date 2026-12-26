@@ -7,7 +7,7 @@ import type { PressHost, PressOutcome } from '../runtime/host-press'
 import type { Session } from '../../types'
 import type { PrPress } from '../view/pr-press'
 import type { RowPress } from '../domain/presses'
-import { missingCheck, pressRefusal } from '../view/press-preconditions'
+import { missingCheck, pressRefusal, rowUnchanged } from '../view/press-preconditions'
 import { pressDrainer } from './herdr-app'
 import type { ApplyPress, PressFiles, PressFound } from './herdr-app'
 import { isPressFile } from './herdr-press-file'
@@ -111,14 +111,15 @@ export async function startLocalPress<S extends Session>(
     record(file.id, failed)
     return done({ ...refusedOutcome(failed.reason ?? ''), note: 'stale' })
   }
-  const started = await startPress(host, file.press, false, file.holds, undefined, when, file.pressedAt)
+  const checked = [...when, ...rowUnchanged(s, file.press)]
+  const started = await startPress(host, file.press, false, file.holds, undefined, checked, file.pressedAt)
   const isQueued = host.isDeliveryHeldUntilRun === true && (started.effects?.some(e => e.kind === 'send') ?? false)
   if (isQueued) {
     record(file.id, { outcome: 'applied', at: await host.now() })
     return { is: 'waiting', finish: () => started.finish() }
   }
   const outcome = await started.finish()
-  const ran = await ranOutcome(host, outcome, started, file.press, when)
+  const ran = await ranOutcome(host, outcome, started, file.press, checked)
   if (ran) record(file.id, ran)
 
   return done(outcome)

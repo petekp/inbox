@@ -2,7 +2,7 @@ import { PR_READ_FIRST_LABELS, readFirstEffect } from '../view/pr-press'
 import type { PrPress, PrReadFirstPress, PrStaleReadPress } from '../view/pr-press'
 import type { RowPress } from '../domain/presses'
 import { partsText } from '../view/feedback'
-import { finishedResult, isRunByLook, NOT_RUN_BY_LOOK, withResult } from './press-effects'
+import { changesNothing, finishedResult, isRunByLook, withResult } from './press-effects'
 import { localLast, pendingResult } from '../view/pressed'
 import { pressOn, withHolds } from './session-presses'
 import type { Holds } from '../view/timing'
@@ -26,16 +26,21 @@ type PrCheckHost<S extends Session> = Pick<
   'now' | 'update' | 'refreshPrs' | 'settleWindowMs' | 'supportsResume' | 'comparePage' | 'compareInBackground'
 >
 
-/** Why press `p`, which its look says it ran, must not run on the saved session, or null when it may. */
-export async function ranByLookRefusal<S extends Session>(
+/**
+ * What press `p` would do on the saved session: `isRunByLook` as that function says, and `isIdle` when the press is
+ * stale or changes nothing.
+ */
+export async function plannedPress<S extends Session>(
   host: Pick<SessionHost<S>, 'now' | 'read'> & PrCheckHost<S>,
   p: RowPress | PrPress,
   holds: Holds,
-): Promise<string | null> {
+): Promise<{ isRunByLook: boolean; isIdle: boolean }> {
   const s = withHolds(await host.read(), holds)
   const planned = pressOn(s, p, await host.now(), { settleWindowMs: host.settleWindowMs, holds }, host)
 
-  return 'stale' in planned || isRunByLook(planned, s) ? null : NOT_RUN_BY_LOOK
+  return 'stale' in planned
+    ? { isRunByLook: true, isIdle: true }
+    : { isRunByLook: isRunByLook(planned, s), isIdle: changesNothing(planned, s) }
 }
 
 /**

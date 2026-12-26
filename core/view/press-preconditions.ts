@@ -59,6 +59,13 @@ export function isCancelOfHeld(s: Pick<Session, 'lastActions'>, p: RowPress | Pr
   return !isPrPress(p) && p.action === 'undo' && isHeldSend(s.lastActions[p.id])
 }
 
+/** The check that a row press's row is still as in `s`, the session the press was let through on. A Cancel needs none. */
+export function rowUnchanged(s: Session, p: RowPress | PrPress): Precondition[] {
+  if (isPrPress(p) || isCancelOfHeld(s, p)) return []
+
+  return [{ kind: 'row-version', row: p.id, version: rowVersion(s, p.id) }]
+}
+
 /**
  * Why an Undo or Cancel came too late to stop its row's message, or null when no message of that row has left. A Talk
  * press never had a Cancel, so its message does not count.

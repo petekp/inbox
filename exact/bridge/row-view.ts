@@ -76,7 +76,7 @@ export function inlineParts(text: string): Row['titleParts'] {
     italic: !!span.italic,
     code: !!span.code,
     strike: !!span.strike,
-    href: span.link ?? '',
+    href: span.link && isDeviceLink(span.link) ? span.link : '',
   }))
 }
 

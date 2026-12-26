@@ -2,6 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { startHerdrFile } from '../core/remote/herdr-app'
 import { startLocalPress } from '../core/remote/local-press'
+import { startRemoteCommand } from '../core/remote/remote-commands'
 import { NO_SESSION_PRS, stepsOf } from '../core/domain/help-steps'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { rowVersion } from '../core/domain/preconditions'
@@ -187,6 +188,73 @@ test('a press that its file says already ran neither takes back a held message n
     expect(before.lastActions[id]?.delivery?.state).toBe('held')
     expect([press.action, after.lastHerdrPress?.outcome, delivered]).toEqual([press.action, 'refused', []])
     expect([after.ledger, after.lastActions]).toEqual([before.ledger, before.lastActions])
+  }
+})
+
+test('a press that does nothing leaves its row’s held message waiting with Cancel', async () => {
+  const cases = (id: string): { held: RowPress; press: RowPress; result?: { error: null } }[] => {
+    const reply: RowPress = { action: 'type', id, text: 'Use Postgres' }
+    const answer: RowPress = { action: 'answer', id, option: 'Postgres' }
+    return [
+      { held: reply, press: { action: 'step', id, step: 0, label: 'No such step' } },
+      { held: reply, press: { action: 'step', id, step: 0, label: 'No such step' }, result: { error: null } },
+      { held: reply, press: { action: 'previews', id }, result: { error: null } },
+      { held: reply, press: { action: 'type', id, text: '  ' } },
+      { held: answer, press: { action: 'explain', id } },
+    ]
+  }
+  for (const index of cases('').keys()) {
+    const { host, delivered, id, version } = await askedHost()
+    const given = cases(id)[index]
+    if (!given) throw new Error('no case')
+    await startHerdrFile(host, fileOf({ press: given.held, when: [version] }, await host.now()), 's1')
+    const before = await host.read()
+    const when: Precondition[] = [{ kind: 'row-version', row: id, version: rowVersion(before, id) }]
+    const { press, result } = given
+    const idle: Case = { press, when, ...(result ? { result } : {}) }
+    await startHerdrFile(host, { ...fileOf(idle, await host.now()), id: 'p2' }, 's1')
+    const after = await host.read()
+
+    expect([before.lastActions[id]?.delivery?.state, index, delivered]).toEqual(['held', index, []])
+    expect(after.lastActions).toEqual(before.lastActions)
+  }
+})
+
+test('a reply is refused when its question changes while the row’s held message goes out', async () => {
+  for (const from of ['remote command', 'local press']) {
+    const { host, id, version } = await askedHost()
+    const held: Case = { press: { action: 'type', id, text: 'Use Postgres' }, when: [version] }
+    await startHerdrFile(host, fileOf(held, await host.now()), 's1')
+    const changing = {
+      ...host,
+      deliver: async (...sent: Parameters<typeof host.deliver>) => {
+        const outcome = await host.deliver(...sent)
+        await host.update(s => ({
+          ...s,
+          ledger: { ...s.ledger, items: s.ledger.items.map(i => ({ ...i, ask: 'Which database?' })) },
+        }))
+        return outcome
+      },
+    }
+    const press: RowPress = { action: 'type', id, text: 'Use Redis' }
+    const expected = rowVersion(await host.read(), id)
+    const issuedAt = await host.now()
+    if (from === 'remote command') {
+      const commandId = `${issuedAt.toString(36)}-abcdefghijklmnopq`
+      const command = {
+        format: 2 as const,
+        kind: 'command' as const,
+        id: commandId,
+        session: 's1',
+        issuedAt,
+        expected,
+        press,
+      }
+      await startRemoteCommand(changing, command, 's1')
+    } else await startLocalPress(changing, fileOf({ press, when: [version] }, issuedAt), () => undefined)
+    const { ledger, lastActions } = await host.read()
+
+    expect([from, ledger.items[0]?.ask, lastActions[id]?.reply]).toEqual([from, 'Which database?', 'Use Postgres'])
   }
 })
 

@@ -35,6 +35,10 @@ export function withResult(
 export const NOT_RUN_BY_LOOK =
   'This press says the inbox you pressed in already ran it, which only an open or a copy can say. Nothing was sent. Press again.'
 
+/** Whether a press on `s` did nothing, as a repeat of a press still out or a reply with no text. */
+export const changesNothing = ({ effects, ledger, lasts, drop }: Pressed, s: { ledger: Ledger }): boolean =>
+  effects.length === 0 && ledger === s.ledger && Object.keys(lasts).length === 0 && drop.length === 0
+
 /**
  * Whether a look could have run all that a press on `s` did: it only opens and copies, or it did nothing, as a repeat
  * of a press still out. A press that holds a message for Cancel, or takes one back, did more.
@@ -49,7 +53,7 @@ export function isRunByLook(
   if (holdsMessage) return false
   if (effects.length > 0) return effects.every(e => e.kind === 'open' || e.kind === 'copy')
 
-  return ledger === s.ledger && Object.keys(lasts).length === 0 && drop.length === 0
+  return changesNothing({ effects, ledger, lasts, drop }, s)
 }
 
 /** `lasts` with the row's pending result naming `ran`, the opens and copies a look ran for the press, when it names any. */
