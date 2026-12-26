@@ -296,6 +296,7 @@ export function projectRowGroups(
       title,
       ...NO_GROUP_MARK,
       count: waitingCount(rows),
+      // Installed clients on this `VIEW_SCHEMA` still require the field.
       empty: '',
       rows: rows.map(row => ({
         ...projectRow(binding, versions.get(row.id) ?? '', row, allowed, now, remoteActions, agent, isSendHeld),

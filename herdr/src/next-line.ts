@@ -36,7 +36,7 @@ export class NextLine {
 
   /**
    * Steps the line for a draw of `blocks` on the session's page of `pages`, or on none. An empty text that leaves takes
-   * the line with it, as it was. `isFirst` says the draw shows no move, as a tab's first.
+   * the line with it, as it was. `isFirst` says the draw shows no move, as a tab's first or a pane's back in sight.
    */
   draw(
     pages: Pick<PanePages, 'page' | 'sessions'> | null,
@@ -50,13 +50,13 @@ export class NextLine {
     const on = `${pageKey} ${tab}`
     const isSameTab = this.on === on
     const empty = blocks.find(b => b.kind === 'empty')
-    const isComing = !isSameTab || !this.isShown || isFirst
+    const last = isSameTab && this.isShown ? this.line : null
     this.on = on
     this.isShown = empty !== undefined
     if (pages === null || pageKey === null || !isNextTab(tab)) this.line = null
     else if (empty) {
       const height = heights.get(nextLineId(empty.id))
-      this.line = this.stepped(pages.sessions, pageKey, tab, now, isComing, height)
+      this.line = this.stepped(last, pages.sessions, pageKey, tab, now, isFirst, height)
     } else if (!isSameTab) this.line = null
     const motion = underMotion(this.line, now)
     const changesAt = underTimes(this.line).filter(at => at > now)
@@ -71,18 +71,18 @@ export class NextLine {
   }
 
   private stepped(
+    last: UnderLine<NextSession> | null,
     sessions: Sessions,
     pageKey: SessionKey,
     tab: NextTab,
     now: number,
-    isComing: boolean,
+    isFirst: boolean,
     height: number | undefined,
   ): UnderLine<NextSession> | null {
-    const last = isComing ? null : this.line
     const next = this.held(last, sessions, tab) ?? nextSession(sessions, pageKey, tab)
     const atRest = next && { line: next, since: -Infinity, isLeaving: false, isInput: false }
-    const line = isComing ? atRest : stepLine(last, next, true, now, false, isSameSession, height)
-    const isSameLine = last !== null && line !== null && isSameSession(last.line, line.line)
+    const line = last === null || isFirst ? atRest : stepLine(last, next, true, now, false, isSameSession, height)
+    const isSameLine = last !== null && line !== null && !line.isLeaving && isSameSession(last.line, line.line)
     if (!isSameLine) this.pointer = { isOver: false }
 
     return line

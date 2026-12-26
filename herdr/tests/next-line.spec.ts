@@ -11,6 +11,7 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
+  changedWhileHidden,
   found,
   keyOf,
   later,
@@ -152,4 +153,26 @@ test('a line under the pointer keeps its session until the pointer leaves, and i
   panel.click(lineOn(panel))
   await panel.settle()
   expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([WORKER.address, 'needsYou'])
+})
+
+test('a pane back in sight still holds the line under the pointer until the pointer leaves', async () => {
+  const panel = await onEmptyPage(WORKER, { task: now() - MINUTE })
+  toTab(panel, 'needsYou')
+  later(1_000)
+  lineOn(panel).hovered?.(true, panel.cx)
+  await changedWhileHidden(panel, () => {})
+  save(SAME_ID, holding({ task: now() - 60 * MINUTE }))
+  await reread(panel)
+  panel.paint()
+  later(1_000)
+  panel.paint()
+  later(1_000)
+  expect(lineOn(panel).id).toContain(keyOf(WORKER))
+
+  lineOn(panel).hovered?.(false, panel.cx)
+  panel.paint()
+  later(1_000)
+  panel.paint()
+  later(1_000)
+  expect(lineOn(panel).id).toContain(keyOf(SAME_ID))
 })
