@@ -68,16 +68,22 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function withDrawableText<T>(value: T, isKept: (key: string) => boolean): T {
   if (typeof value === 'string') return drawableText(value) as T
   if (Array.isArray(value)) {
-    const drawn = value.map(v => withDrawableText(v, isKept))
+    let drawn: unknown[] | null = null
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i]
+      const next = withDrawableText(item, isKept)
+      if (next !== item) (drawn ??= value.slice())[i] = next
+    }
 
-    return (drawn.some((v, i) => v !== value[i]) ? drawn : value) as T
+    return (drawn ?? value) as T
   }
   if (!isPlainObject(value)) return value
   let drawn: Record<string, unknown> | null = null
-  for (const [key, v] of Object.entries(value)) {
+  for (const key of Object.keys(value)) {
     if (isKept(key)) continue
-    const d = withDrawableText(v, isKept)
-    if (d !== v) (drawn ??= { ...value })[key] = d
+    const item = value[key]
+    const next = withDrawableText(item, isKept)
+    if (next !== item) (drawn ??= { ...value })[key] = next
   }
 
   return (drawn ?? value) as T
