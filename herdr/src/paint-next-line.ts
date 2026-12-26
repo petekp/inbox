@@ -11,19 +11,22 @@ import { sessionLinkEl } from './paint-session-link'
 import { INSET, LINK_PAD, SECTION_GAP, SMALL_GAP, TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
 
-/** The line's press: the session's name, cut at its end where the pane is narrow, then what waits there and the ›. */
+/**
+ * The line's press: the session's name, cut at its end where it does not fit, then what waits there and the ›. A narrow
+ * pane has no room for both, so there the name has a line to itself.
+ */
 function lineEl(id: string, to: NextSession, next: DrawnNext, p: Paint, isInert: boolean): Element {
   const { t } = p
   const waits = to.at === null ? to.what : `${to.what}${DOT}${shortAgo(p.now - to.at)}`
-  const link = h_flex()
+  const box = p.isNarrow ? v_flex() : h_flex().gap(INSET)
+  const link = box
     .id(`${id} ${to.sessionKey}`)
     .min_w(0)
     .items_center()
-    .gap(INSET)
     .px(TEXT_PILL_PAD_X)
     .py(LINK_PAD)
     .accessibility_label(`Open ${to.name}: ${waits}`)
-    .child(div().min_w(0).truncate().child(to.name))
+    .child(div().min_w(0).max_w_full().truncate().child(to.name))
     .child(h_flex().flex_none().gap(SMALL_GAP).text_color(t.muted).child(waits).child(pageArrowEl(t.muted)))
     .when(!isInert, e =>
       e.on_hover((isOver, cx) => {
@@ -35,7 +38,10 @@ function lineEl(id: string, to: NextSession, next: DrawnNext, p: Paint, isInert:
   return sessionLinkEl(link, to.sessionKey, p, isInert, next.tab)
 }
 
-/** The heading and the line that name the session empty block `id` points to. They fade as the line comes and goes. */
+/**
+ * The heading and the line that name the session empty block `id` points to. They fade as the line comes and goes. The
+ * empty text alone sets the width they share, so a long name is cut rather than widening the text above it.
+ */
 export function nextLineEl(id: string, next: DrawnNext, p: Paint, isInert: boolean): Element {
   const { line, opacity, fadeMs, startsAt } = next.motion
   const key = nextLineId(id)
@@ -44,7 +50,8 @@ export function nextLineEl(id: string, next: DrawnNext, p: Paint, isInert: boole
 
   return v_flex()
     .id(key)
-    .w_full()
+    .w(0)
+    .min_w_full()
     .items_center()
     .pt(SECTION_GAP)
     .on_size_change(p.sizeReport(key))

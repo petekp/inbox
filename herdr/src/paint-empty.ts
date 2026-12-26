@@ -20,16 +20,12 @@ import { nextLineEl } from './paint-next-line'
  * moves with it.
  */
 export function emptyEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
-  const content = h_flex()
-    .w_full()
-    .justify_center()
-    .child(emptyContentEl(b, p, isInert))
-
   return v_flex()
+    .items_center()
     .justify_center()
     .when(p.listRoom !== null, e => e.min_h(p.listRoom ?? 0))
     .p(END_SPACE)
-    .child(fitEl(contentKey(b), p, content))
+    .child(fitEl(contentKey(b), p, emptyContentEl(b, p, isInert)))
 }
 
 const contentKey = (b: Extract<Block, { kind: 'empty' }>): string => `${b.id} content`
@@ -113,7 +109,6 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
 
   return v_flex()
     .items_center()
-    .min_w(0)
     .max_w(EMPTY_STATE_MAX_WIDTH_PT)
     .gap(INSIDE_GAP)
     .child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold())
