@@ -66,6 +66,11 @@ export class ViewCache {
     return this.keptFor(s, Date.now())?.view ?? null
   }
 
+  /** The last view built, which can be older than what the look shows now. */
+  get lastView(): SessionView | null {
+    return this.kept?.view ?? null
+  }
+
   /** Whether the kept view is of `read` and no page has begun to be worked out from it. */
   isUnusedOf(read: Read): boolean {
     return this.isUnused && this.kept?.read === read

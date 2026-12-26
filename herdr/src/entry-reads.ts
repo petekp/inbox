@@ -5,6 +5,7 @@ import { isHeldNotTakingPresses } from './draw-press-reading'
 import { ownStep } from './own-step'
 import type { ReadClock } from './place'
 import { summarize } from './provider-summary'
+import { rowsOnTheirWay } from './settled-views'
 
 /** What a read of session `key` tells its caller, in this order. */
 export type ReadHooks = {
@@ -22,9 +23,14 @@ export type ReadHooks = {
 const pressesOf = ({ queue: { lines, outs } }: CachedSession): string =>
   JSON.stringify([lines, outs.map(o => [o.rowId, o.shown, o.pending])])
 
-/** Whether a read has reached the session, why its file cannot be used, and whether its host reads presses. */
-const marksOf = (entry: CachedSession): string =>
-  JSON.stringify([isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)])
+/**
+ * Whether a read has reached the session, why its file cannot be used, whether its host reads presses, and how far the
+ * message of each row a press settled has come.
+ */
+const marksOf = (entry: CachedSession): string => {
+  const sent = rowsOnTheirWay(entry).map(({ row, state }) => [row.id, state])
+  return JSON.stringify([isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry), sent])
+}
 
 /** Whether two summaries draw the same. A summary with no file behind it takes `writtenAt` from each read's clock. */
 const isSameSummary = (a: SessionSummary, b: SessionSummary): boolean =>

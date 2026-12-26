@@ -126,7 +126,13 @@ export function toAll(panel: Panel) {
 
 export function nameOn(root: Painted, a: Agent): Painted {
   const key = keyOf(a)
-  const ids = [`open run ${key}`, `press card ${key}`, `press scoped-node ${key}`]
+  const ids = [
+    `open run ${key}`,
+    `press card ${key}`,
+    `press scoped-node ${key}`,
+    `open scoped-node ${key}`,
+    `open scoped-group-root:${key}`,
+  ]
   const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
   return name

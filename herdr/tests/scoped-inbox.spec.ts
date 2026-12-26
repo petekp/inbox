@@ -187,7 +187,7 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
   const { list, draw } = listOn(controller, { kind: 'all' })
   const initialDraw = draw(now)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
-  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
 
   list.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
@@ -284,6 +284,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       terminals: [],
       counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 0, waiting: 0 },
       elsewhereAsks: 0,
+      settled: { asks: [], findings: [] },
       status: { nodes: [] },
       asks: [],
       findings: [],
@@ -316,6 +317,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       terminals: [],
       counts: { asks: 0, findings: 0, prs: 0, sessions: 0, running: 0, waiting: 0 },
       elsewhereAsks: 0,
+      settled: { asks: [], findings: [] },
       status: { nodes: [] },
       asks: [],
       findings: [],
@@ -479,12 +481,13 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   await controller.provider.refresh(NO_WAIT, true, now)
   const treeDraw = listOn(controller, { kind: 'all' }).draw(now)
-  const rootNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r1')
-  const midChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r2')
-  const grandChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r3')
-  expect(rootNode?.kind === 'card' ? rootNode.tree : []).toEqual([])
-  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([])
-  expect(grandChildNode?.kind === 'card' ? grandChildNode.tree : []).toEqual([{ depth: 0, is: 'last' }])
+  const depthsOf = treeDraw.blocks.flatMap(b => (b.kind === 'status' ? [[b.id, b.depth]] : []))
+  expect(depthsOf).toEqual([
+    ['scoped-node herdr:box-2:r1', 0],
+    ['scoped-node herdr:box-2:r4', 1],
+    ['scoped-node herdr:box-2:r2', 1],
+    ['scoped-node herdr:box-2:r3', 2],
+  ])
 
   const panel = await openPanel()
   const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }

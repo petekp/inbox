@@ -7,10 +7,12 @@ import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
 import type { LocalResult } from '../../types'
+import { spansOf } from './blocks'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
 import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
+import { scopedSettledBlock } from './draw-scoped-settled'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
@@ -30,6 +32,7 @@ export function findingRowBlock(
   isSelected: boolean,
   group?: ScopedGroup,
 ): RowBlock {
+  if (row.settled) return scopedSettledBlock(row, row.settled, { ui, actions, replyTargets, lookup, clock })
   const { drafts, typing } = ui
   const blockId = `scoped:${row.key}`
   const isCollapsed = ui.collapsedRows.has(blockId)
@@ -45,7 +48,6 @@ export function findingRowBlock(
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && typing === blockId
   const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
-  const isFollowed = row.sessionKey === ui.followedKey
   const buttons =
     isOpen && !isTyping
       ? plannedButtons(scopedFindingButtons(row), {
@@ -63,13 +65,8 @@ export function findingRowBlock(
   const { detail } = row.finding
   const body: BodyLine[] = isOpen
     ? [
-        ...(detail ? [{ part: 'detail' as const, text: detail, tone: null }] : []),
-        ...fromLines(rowFrom(row, { group }), {
-          id: `${row.key} session`,
-          sessionKey: row.sessionKey,
-          terminal: isFollowed ? null : (entry?.terminal ?? null),
-          actions,
-        }),
+        ...(detail ? [{ part: 'detail' as const, text: detail, ...spansOf(detail), tone: null }] : []),
+        ...fromLines(rowFrom(row, { group })),
       ]
     : []
 

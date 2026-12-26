@@ -73,13 +73,14 @@ function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inp
  * session's header. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, tab, hasOwnRow, sessions, followedKey, resumeAll, lastRowIds } = inputs
-  const view = scopedViewOf({ ...listed, tree, followedKey }, scope)
+  const { listed, tree, scope, tab, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
+  const view = scopedViewOf({ ...listed, tree, followedKey }, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
+    const { broughtBack } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -91,6 +92,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       shownOrder,
       isOpening,
       hasOwnRow,
+      broughtBack,
       pressErrors,
       localResults,
       typing,
@@ -128,7 +130,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
-    shownOrder: (result.page ?? result.under)?.order ?? inputs.shownOrder,
+    shownOrder: result.order ?? result.under?.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume,

@@ -233,7 +233,7 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
   expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain(`From Worker${DOT}m2`)
 })
 
-test('an open row of another session goes to its terminal from the name on its From line, with no Go there button', () => {
+test('an open row of another session names it on its From line, with no Go there button', () => {
   const now = 25_000
   const placeOn = (machine: string | null) => ({
     machine,
@@ -369,7 +369,6 @@ test('an open row of another session goes to its terminal from the name on its F
   expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Dismiss'])
   const askFrom = askRow?.kind === 'row' ? askRow.body.find(l => l.from)?.from : undefined
   expect([askFrom?.name, askFrom?.origin]).toEqual(['Worker', null])
-  expect(asksDraw.actions.get(askFrom?.press?.id ?? '')?.focusTerminal).toBe('t-wrk')
 
   const findsDraw = drawScopedScreen({
     view,

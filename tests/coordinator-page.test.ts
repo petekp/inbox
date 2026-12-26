@@ -218,6 +218,19 @@ describe('coordinator-page', () => {
     ])
   })
 
+  test('gives a new task the place of a task that left, never of a question', () => {
+    const page = (asks: SessionSummary['asks'], order?: ShownOrder) =>
+      pageOf([session('Harbor', null), session('Docks', 'Harbor', { asks })], { order })
+    const tasksIn = ({ tasks }: CoordinatorPage) => tasks.map(r => r.ask.id)
+    const [first, second, added] = [ask('i4', 30, 'task'), ask('i6', 20, 'task'), ask('i9', 90, 'task')]
+    const shown = page([ask('i2', 40), first, second])
+    const answered = page([first, second], shown.order)
+    const done = page([second], shown.order)
+
+    expect(tasksIn(page([first, second, added], answered.order))).toEqual([...tasksIn(shown), 'i9'])
+    expect(tasksIn(page([second, added], done.order))).toEqual(tasksIn(shown).map(id => (id === 'i4' ? 'i9' : id)))
+  })
+
   test('says which session is not read yet or can’t be read, and leaves the coordinator’s own out of the count', () => {
     const summaries = [session('Harbor', null), session('Docks', 'Harbor'), session('Sails', 'Harbor')]
     const page = pageOf(summaries, { unread: ['Harbor', 'Docks'], damaged: 'Sails' })
