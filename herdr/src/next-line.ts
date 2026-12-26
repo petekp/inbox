@@ -37,12 +37,15 @@ export class NextLine {
   /**
    * Steps the line for a draw of `blocks` on the session's page of `pages`, or on none. An empty text that leaves takes
    * the line with it, as it was. `isFirst` says the draw shows no move, as a tab's first or a pane's back in sight.
+   * `isUnused` says the pane was hidden and the person has not used it since. GPUI reports no pointer that left a
+   * hidden pane, so the line is then free to change.
    */
   draw(
     pages: Pick<PanePages, 'page' | 'sessions'> | null,
     blocks: readonly Block[],
     now: number,
     isFirst: boolean,
+    isUnused: boolean,
     heights: Pick<Heights, 'get'>,
   ): DrawnNext | null {
     const pageKey = pages?.page.key ?? null
@@ -51,6 +54,7 @@ export class NextLine {
     const isSameTab = this.on === on
     const empty = blocks.find(b => b.kind === 'empty')
     const last = isSameTab && this.isShown ? this.line : null
+    if (isUnused) this.pointer = { isOver: false }
     this.on = on
     this.isShown = empty !== undefined
     if (pages === null || pageKey === null || !isNextTab(tab)) this.line = null

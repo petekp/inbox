@@ -323,7 +323,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   )
   yield
   next.linesAbove = heldAsDrawn(held, lastAbove, moved)
-  paint.next = next.nextLine.draw(isInboxShown ? pages : null, shown, now, isFirst, next.heights)
+  paint.next = next.nextLine.draw(isInboxShown ? pages : null, shown, now, isFirst, sight.isSortedAfresh, next.heights)
   next.tracks = moved.tracks
   next.tracksOf = tracksOf
   paint.motion = moved.motion
