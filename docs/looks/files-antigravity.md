@@ -16,6 +16,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/session.ts` | Antigravity host. `applyTurnEvent` applies one turn event to a session. `withTerminalStatus` and `withClock` apply Herdr's terminal status: a turn's end, an open dialog and a sign-in stop. |
 | `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`. `turnEndSign` interprets a turn’s status. `readAgyPrompt` checks the foreground process and reads the visible prompt before sending, also while a background command keeps agy at `working`. |
 | `antigravity/src/presence.ts` | Antigravity host. Watches the presence folder and identifies the conversation whose lock the agy process holds open. |
+| `antigravity/src/fork.ts` | Antigravity host. Finds the session a forked conversation came from, `appForkParent` by the copied transcript and `cliForkParent` by agy's log. `withParent` takes that session's ledger. |
 | `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, whether agy started the turn itself, tool and dialog activity, and the conversation the catch-up reads. |
 | `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |

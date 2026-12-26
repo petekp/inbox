@@ -36,8 +36,9 @@ export const ANTIGRAVITY: Client = {
     'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': {
-      kind: 'unsupported',
-      reason: 'agy 1.5.28 has no fork. Its help lists continue and resume only.',
+      kind: 'different',
+      reason:
+        "agy runs no hook when a conversation is forked. In Antigravity.app, a fork takes its parent's ledger when its side pane opens Inbox, or at its first message. A fork made there from an earlier reply starts empty. In agy CLI, a fork takes the ledger at its first message.",
     },
     'band-and-stop-rows': {
       kind: 'different',

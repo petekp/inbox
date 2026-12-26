@@ -59,6 +59,10 @@ Each fact is one line. The labels are defined in "How to read the citations".
 ## Transcript
 
 - Each conversation's logs live at `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/`, as `transcript.jsonl` and `transcript_full.jsonl` [live]. The format is not documented [unknown] (#2473).
+- No hook runs when a conversation is forked. The fork's first hook is PreInvocation, its `initialNumSteps` counts the parent's steps, and no payload names the parent [live 1.6.4; live 2.43.1].
+- In `Antigravity.app`, a fork's `transcript_full.jsonl` starts as a copy of its parent's, byte for byte, written as the fork is made [live 2.43.1]. In `agy` CLI, it holds only the fork's own steps, and its first `step_index` is one more than the parent's last [live 1.6.4].
+- `Antigravity.app` creates a fork's transcript file when the fork is made, so the file is newer than its first step. An original's is created within 2 seconds of its first step [live 2.43.1].
+- agy CLI writes `Forked conversation <parent id> -> <fork id>` to `~/.gemini/antigravity-cli/log/cli-<start time>.log` as the fork is made [live 1.6.4]. The app logs no such line [live 2.43.1].
 - When Stop runs, `transcript_full.jsonl` already holds the final PLANNER_RESPONSE with the reply in `content` [live].
 - Record keys: `step_index`, `source` (USER_EXPLICIT, MODEL, SYSTEM), `type` (USER_INPUT, PLANNER_RESPONSE, GENERIC, SYSTEM_MESSAGE), `status` (DONE, ERROR, CANCELED), `created_at`, `content`, `error`, `model`, token counts, `thinking` and `tool_calls[{name,args}]` [live; live 2.43.1].
 - On 1.5.27 each `args` value was itself a JSON-encoded string [live]. On 1.5.28 `args` held plain JSON values [live 1.5.28]. A reader should accept both.
