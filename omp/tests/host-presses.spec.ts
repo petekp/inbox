@@ -113,12 +113,13 @@ test('Escape before omp delivers a queued answer marks it Not sent, reopens the 
   await afterSettle()
   const [sent] = w.sent
   if (!sent) throw new Error('the press sent no message')
-  w.editorText = sent.text
+  const draft = '  keep this indentation\n'
+  w.editorText = sent.text + '\n\n' + draft
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
 
-  expect(w.editorText).toBe('')
+  expect(w.editorText).toBe(draft)
   expect(state().sent).toEqual([])
   expect(state().ledger.items.map((i: { id: string }) => i.id)).toContain(id)
   const screen = await inbox.screen(makeCtx())

@@ -9,15 +9,6 @@ type SendContext = OmpContext & {
   ui: { getEditorText(): string; setEditorText(text: string): void }
 }
 
-/**
- * omp hands a message it refuses before a run starts back to the person's editor when the editor is empty, and gives
- * an extension no way to turn that off. The message was written for the agent, so a refused send clears the editor
- * when it holds exactly that text.
- */
-function takeBackFromEditor(ctx: SendContext, text: string) {
-  if (ctx.hasUI && ctx.ui.getEditorText() === text) ctx.ui.setEditorText('')
-}
-
 /** Sends messages to the agent through omp's `sendUserMessage`, and learns when each session's run starts. */
 export function agentSender(pi: { sendUserMessage(text: string, options?: { deliverAs: 'followUp' }): unknown }) {
   /** The sends of each session that wait for its next run to start. */
@@ -39,11 +30,13 @@ export function agentSender(pi: { sendUserMessage(text: string, options?: { deli
     })
     waiters.add(started)
     try {
+      const wasEmpty = ctx.hasUI && ctx.ui.getEditorText() === ''
       const options = ctx.isIdle() ? undefined : { deliverAs: 'followUp' as const }
       const sent = Promise.resolve(pi.sendUserMessage(text, options)).then(
         () => null,
         (err: unknown) => {
-          takeBackFromEditor(ctx, text)
+          const returnedByHost = wasEmpty && sessionIdOf(ctx) === id && ctx.ui.getEditorText() === text
+          if (returnedByHost) ctx.ui.setEditorText('')
 
           return messageOf(err)
         },
@@ -54,6 +47,7 @@ export function agentSender(pi: { sendUserMessage(text: string, options?: { deli
       return messageOf(err)
     } finally {
       waiters.delete(started)
+      if (waiters.size === 0) runStartWaiters.delete(id)
     }
   }
 

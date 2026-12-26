@@ -8,17 +8,33 @@ const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
 /** The slice of omp's extension context that reads and sets the person's editor. */
 export type EditorContext = { hasUI: boolean; ui: { getEditorText(): string; setEditorText(text: string): void } }
 
+// omp joins restored queue entries and the pre-existing draft with a blank line.
+const SEPARATOR = '\n\n'
+
+function withoutEntry(editor: string, text: string): string | null {
+  if (!text) return null
+  const index = (SEPARATOR + editor + SEPARATOR).indexOf(SEPARATOR + text + SEPARATOR)
+  if (index < 0) return null
+  if (index === 0) return editor.slice(text.length + SEPARATOR.length)
+  return editor.slice(0, index - SEPARATOR.length) + editor.slice(index + text.length)
+}
+
 /**
- * `s` with each press message that omp withdrew from its follow-up queue marked Not sent, and the texts withdrawn. omp
+ * `s` with each press message that omp withdrew from its follow-up queue marked Not sent, and the remaining draft. omp
  * puts a follow-up that Escape withdraws back in the editor, so a queued message whose text is in `editorText` never
  * reached the agent. An answer it carried reopens its question, and a Done notice it carried reopens its tasks, as when
  * omp refuses a send. The row offers its buttons again.
  */
-export function withdrawnSends<S extends Session>(s: S, editorText: string): { state: S; texts: string[] } {
-  const withdrawn = s.sent.filter(
-    x => x.deliveryId !== null && x.phase === 'accepted' && editorText.includes(x.text.trim()),
-  )
-  if (withdrawn.length === 0) return { state: s, texts: [] }
+export function withdrawnSends<S extends Session>(s: S, editorText: string): { state: S; editorText: string } {
+  const withdrawn = new Set<Session['sent'][number]>()
+  for (const send of s.sent) {
+    if (send.deliveryId === null || send.phase !== 'accepted') continue
+    const rest = withoutEntry(editorText, send.text)
+    if (rest === null) continue
+    withdrawn.add(send)
+    editorText = rest
+  }
+  if (!withdrawn.size) return { state: s, editorText }
   let { lastActions, ledger, told } = s
   for (const x of withdrawn) {
     const rows = Object.keys(lastActions).filter(id => {
@@ -40,18 +56,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
   }
 
   return {
-    state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.includes(x)) },
-    texts: withdrawn.map(x => x.text.trim()),
+    state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.has(x)) },
+    editorText,
   }
-}
-
-/**
- * Takes each of `texts` back out of the editor. They were written for the agent, and the row's Retry sends them again,
- * so leaving them would let one answer go twice. Anything else the editor holds stays.
- */
-export function takeOutOfEditor(ctx: EditorContext, texts: string[]) {
-  if (!ctx.hasUI || texts.length === 0) return
-  const before = ctx.ui.getEditorText()
-  const after = texts.reduce((text, sent) => text.replace(sent, ''), before).trim()
-  if (after !== before) ctx.ui.setEditorText(after)
 }
