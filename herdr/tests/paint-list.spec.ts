@@ -4,7 +4,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { LEAVE_FADE_MS, ENTER_FADE_MS } from '../../core/view/row-motion'
 import { END_SPACE } from '../src/paint-theme'
 import { found, startedAfresh } from './agents'
-import { allOf, focusTerminal, hostTasks, openPanel, setExtraTerminals } from './gpui-stand-in'
+import { allOf, focusTerminal, hostTasks, openPanel, setExtraTerminals, typeIn } from './gpui-stand-in'
 import type { Painted, StandInScroll } from './gpui-stand-in'
 import { ListWindow } from './list-window'
 import { openOn, PAGES, pressesSent, type PageOn } from './stopped-draws'
@@ -207,14 +207,20 @@ for (const { name, on } of PAGES) {
 }
 
 for (const { name, on } of PAGES)
-  test(`Reply on the last row of ${name} brings the end of its field clear of the bottom fade`, async () => {
+  test(`Reply on the last row of ${name}, and each edit in it, brings the end of its field clear of the bottom fade`, async () => {
     for (const height of [SHORT, TALL]) {
-      const { panel, pressed } = await windowOn(on, height)
+      const { panel, list, pressed } = await windowOn(on, height)
       for (const key of 'jjjjjjjjjjjjj') await pressed(key)
       while (panel.panel.blocks.every(b => b.kind !== 'row' || !b.isSelected)) await pressed('k')
-      const row = (await pressed('t')).at(-1)
-      expect(panel.panel.input?.rowId).toBe(row?.id)
-      expect((row?.top ?? NaN) + (row?.height ?? NaN)).toBeLessThan(height - END_SPACE + 1)
+      const endOf = (row?: { top: number; height: number }) => (row?.top ?? NaN) + (row?.height ?? NaN)
+      const opened = (await pressed('t')).at(-1)
+      expect(panel.panel.input?.rowId).toBe(opened?.id)
+      expect(endOf(opened)).toBeLessThan(height - END_SPACE + 1)
+      list.wheelTo(0)
+      await list.frames(SETTLED_FRAMES)
+      typeIn(panel.panel.input?.state, 'After the review')
+      const edited = (await list.frames(SETTLED_FRAMES)).at(-1)
+      expect(endOf(edited)).toBeLessThan(height - END_SPACE + 1)
     }
   }, 60_000)
 
