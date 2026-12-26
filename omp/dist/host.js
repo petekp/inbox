@@ -1722,9 +1722,6 @@ var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
 
 // ../core/view/banners.ts
-function groupEmptyText(title) {
-  return `No open ${title.toLowerCase()}`;
-}
 var RESUME_TEXT = "Continue";
 function isResumable(stop) {
   return stop.kind === "api-error";
@@ -2671,7 +2668,11 @@ var ANTIGRAVITY = {
     "scoped-inbox": { kind: "full" },
     "resume-all": { kind: "full" },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "different",
+      reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the line for the sessions of the agy CLI."
+    }
   }
 };
 
@@ -2822,7 +2823,11 @@ var CLAUDE_CODE = {
       reason: "Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "unsupported",
+      reason: "A pane draws one conversation and knows of no other session, so an empty tab points to none."
+    }
   }
 };
 
@@ -3018,7 +3023,11 @@ var CODEX = {
       reason: "Draws a single Codex chat tab, and Codex records no stopped-turn state to resume."
     },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "unsupported",
+      reason: "The tab draws one chat and knows of no other session, so an empty tab points to none."
+    }
   }
 };
 
@@ -3178,7 +3187,11 @@ var OMP = {
       reason: "Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "unsupported",
+      reason: "The panel draws one omp session and knows of no other, so an empty tab points to none."
+    }
   }
 };
 
@@ -14756,7 +14769,6 @@ function askTreeLines(line, at, width, s, cell, labelCells) {
 var AGENT = "omp";
 var LEAD_CELLS = 3;
 var LEAD_AT = 3;
-var OFF_TREE_LEAD_AT = LEAD_AT + 1;
 var STOP_ID = "stop";
 var BLANK_LEAD = { text: "", tone: null };
 var blankLine = (id) => ({
@@ -14877,11 +14889,10 @@ function onTree(entries) {
   return entries.map((e, n) => e.kind === "row" ? { ...e, line: { ...e.line, tree: n === last ? "last" : "mid" } } : e);
 }
 function groupEntries(g, { optionsShown }) {
-  const out = [{ kind: "heading", text: g.title, count: waitingCount(g.rows) }];
-  out.push(...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) }))));
-  if (g.rows.length === 0)
-    out.push({ kind: "note", text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + LEAD_CELLS });
-  return out;
+  return [
+    { kind: "heading", text: g.title, count: waitingCount(g.rows) },
+    ...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) })))
+  ];
 }
 function pressFeedback(screen, id, now, isMarkDone = false) {
   const f = feedbackOf(id, screen.view.lastActions[id], undefined, screen.view.turns, now);
@@ -15204,6 +15215,9 @@ function emptyTab(view, look) {
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
+
+// ../core/view/shown-groups.ts
+var shownGroups = (groups, drawnIn) => groups.filter((g) => drawnIn(g) > 0);
 
 // ../core/view/status-name-line.ts
 function nameLineRuns(line, stall) {
@@ -15608,7 +15622,7 @@ function rowEntries(screen, ui, tab, now) {
   });
   if (empty)
     return emptyEntries(empty, now);
-  return [...stops, ...drawn > 0 ? groups.flatMap((g) => groupEntries(g, ui)) : []];
+  return [...stops, ...shownGroups(groups, (g) => g.rows.length).flatMap((g) => groupEntries(g, ui))];
 }
 function prEntries(screen, ui, now) {
   const { prs, lastActions, turns } = screen.view;
