@@ -121,7 +121,17 @@ export function createHandler(
     ),
     onWrite: eachOnWrite(herdr, summary),
     followHerdrPresses: following(HERDR_PRESSES, apply =>
-      followHerdrPresses(process.env, 'codex', dir, apply, log, id => void readState(dir, id).then(herdr)),
+      followHerdrPresses(
+        process.env,
+        'codex',
+        dir,
+        apply,
+        log,
+        id =>
+          void readState(dir, id)
+            .then(herdr)
+            .catch(error => log(String(error))),
+      ),
     ),
     followLocalPresses: following(LOCAL_PRESSES, apply =>
       followLocalPresses(

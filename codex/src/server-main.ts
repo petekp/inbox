@@ -21,9 +21,10 @@ type Handler = ReturnType<typeof createHandler>
 const here = dirname(fileURLToPath(import.meta.url))
 const pluginRoot = dirname(here)
 const dir = dataDir(process.env, pluginRoot)
+const log = herdrLog(dir)
 const BUNDLE = join('dist', 'server-handler.mjs')
 
-await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir))
+await withoutSharedTerminal(process.env, run, process.ppid, log)
 
 const exists = (path: string) =>
   stat(path).then(
@@ -60,6 +61,16 @@ async function installedBundle(): Promise<string | null> {
   return null
 }
 
+// A dev handler has no updater. Both handlers use the updater from the currently installed plugin.
+function startUpdate(sessionId: string) {
+  void installedBundle()
+    .then(path => {
+      if (!path) throw new Error('The installed Inbox plugin is missing.')
+      detachedUpdate(dir, process.env, join(dirname(path), 'update.mjs'))(sessionId)
+    })
+    .catch(error => log(`Could not start the inbox update: ${String(error)}`))
+}
+
 async function handlerPath(): Promise<string | null> {
   const server = (await devBuild(dir))?.server
   if (server && (await exists(server))) return server
@@ -78,7 +89,7 @@ function load(url: string, path: string): Promise<Handler> {
       dir,
       () => loadError,
       () => isPluginFolderGone,
-      detachedUpdate(dir, process.env, join(here, 'update.mjs')),
+      startUpdate,
     ),
   )
   handle.then(
@@ -101,7 +112,7 @@ function load(url: string, path: string): Promise<Handler> {
  * A file that fails to import, as one caught mid-write, leaves the last handler in place. Node keeps the failure
  * under its URL too, so the import is tried again only once the file changes.
  */
-async function currentHandler(): Promise<Handler> {
+async function readHandler(): Promise<Handler> {
   const path = await handlerPath()
   isPluginFolderGone = path === null
   if (path === null) {
@@ -121,17 +132,22 @@ async function currentHandler(): Promise<Handler> {
 }
 
 const reply = (r: unknown) => process.stdout.write(`${JSON.stringify(r)}\n`)
-// Each message waits for the handler of the one before it, so handlers start in arrival order. Their replies still finish in any order.
-let ready: Promise<unknown> = Promise.resolve()
+let loading: Promise<Handler> | null = null
+
+function currentHandler(): Promise<Handler> {
+  return (loading ??= readHandler().finally(() => {
+    loading = null
+  }))
+}
 
 const companion = herdrTarget(process.env)
   ? Promise.resolve(async () => {})
-  : startCompanion(dir, async () => (await currentHandler()).companion, herdrLog(dir)).catch(error => {
-      herdrLog(dir)(error instanceof Error ? error.message : 'Companion could not start.')
+  : startCompanion(dir, async () => (await currentHandler()).companion, log).catch(error => {
+      log(error instanceof Error ? error.message : 'Companion could not start.')
       return async () => {}
     })
 process.stdin.once('end', () => {
-  void companion.then(stop => stop())
+  void companion.then(stop => stop()).catch(error => log(String(error)))
 })
 
 createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', line => {
@@ -141,21 +157,28 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', line =
   } catch {
     return
   }
-  const handler = ready.then(currentHandler)
-  ready = handler.catch(() => undefined)
-  void handler.then(
-    handle =>
-      handle(message as Parameters<Handler>[0]).then(r => {
-        if (r) reply(r)
-      }),
-    err => {
-      if (message.id === undefined) return
-      const why = err instanceof Error ? err.message : String(err)
-      reply({
-        jsonrpc: '2.0',
-        id: message.id,
-        error: { code: -32603, message: `The inbox server could not load: ${why}` },
-      })
-    },
-  )
+  void currentHandler()
+    .then(
+      handle =>
+        handle(message as Parameters<Handler>[0]).then(r => {
+          if (r) reply(r)
+        }),
+      err => {
+        if (message.id === undefined) return
+        const why = err instanceof Error ? err.message : String(err)
+        reply({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: { code: -32603, message: `The inbox server could not load: ${why}` },
+        })
+      },
+    )
+    .catch(error => {
+      if (message.id !== undefined)
+        reply({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: { code: -32603, message: error instanceof Error ? error.message : String(error) },
+        })
+    })
 })
