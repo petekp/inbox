@@ -11,6 +11,11 @@ const LIST_USE_MS = 500
 const MARK_MS = 3_000
 /** The longest another conversation's answer waits for the mark to go. */
 const OTHER_PANE_MS = 5_000
+/**
+ * How long after a question tried to open its pane a conversation may try again. The mark is gone by then and the app
+ * uses the list without it, so an answer that waits for that is never held by one mark after another.
+ */
+const RETRY_MS = MARK_MS + LIST_READ_MS + LIST_USE_MS
 
 /** The answer of one call to `tool` that is about to open its conversation's pane. */
 type Opening = { conversation: string; tool: string; isAnswered: boolean; cancelEnd: () => void }
@@ -29,6 +34,8 @@ export function sidePane({
   after: (ms: number, fn: () => void) => () => void
 }) {
   const openings = new Set<Opening>()
+  /** The conversations where a question tried to open the pane within `RETRY_MS`. */
+  const tried = new Set<string>()
   /** The marked tools of each listing the app may still act on: the one it uses, then those it read since. */
   let listings: ReadonlySet<string>[] = [new Set()]
   const waiting = new Set<{ isReady: () => boolean; done: () => void }>()
@@ -72,36 +79,46 @@ export function sidePane({
     }
   }
 
+  /**
+   * Has the answer of the running call to `tool` open the pane. Resolves whether the app will open it, if the
+   * conversation is on screen.
+   */
+  async function openAtAnswer(conversation: string, tool: string): Promise<boolean> {
+    if (!notify) return false
+    const opening: Opening = { conversation, tool, isAnswered: false, cancelEnd: () => undefined }
+    change(() => openings.add(opening))
+    if (!(await untilUsed(tool, true, LIST_READ_MS + LIST_USE_MS))) {
+      end(opening)
+      return false
+    }
+    opening.isAnswered = true
+    opening.cancelEnd = after(MARK_MS, () => end(opening))
+
+    return true
+  }
+
+  /** Keeps the answer of the running call to `tool` from opening a pane while that of another call is about to. */
+  async function stayAtAnswer(conversation: string, tool: string): Promise<void> {
+    const isOpening = [...openings].some(opening => opening.conversation === conversation && opening.tool === tool)
+    if (!isOpening) await untilUsed(tool, false, OTHER_PANE_MS)
+  }
+
   return {
+    openAtAnswer,
+    stayAtAnswer,
+    /** Has the answer of the running `record` call open the pane, unless a question just did in this conversation. */
+    async openAtQuestion(conversation: string): Promise<void> {
+      if (tried.has(conversation)) return stayAtAnswer(conversation, 'record')
+      tried.add(conversation)
+      await openAtAnswer(conversation, 'record')
+      after(RETRY_MS, () => tried.delete(conversation))
+    },
     tools(): readonly object[] {
       const listing = markedTools()
       listings.push(listing)
       after(LIST_USE_MS, () => used(listing))
 
       return DESKTOP_TOOLS.map(tool => (listing.has(tool.name) ? { ...tool, _meta: PANE_META } : tool))
-    },
-    /**
-     * Has the answer of the running call to `tool` open the pane, and resolves whether the app will open it. `onOpening`
-     * runs before the answer, once it will.
-     */
-    async openAtAnswer(conversation: string, tool: string, onOpening?: () => Promise<void>): Promise<boolean> {
-      if (!notify) return false
-      const opening: Opening = { conversation, tool, isAnswered: false, cancelEnd: () => undefined }
-      change(() => openings.add(opening))
-      if (!(await untilUsed(tool, true, LIST_READ_MS + LIST_USE_MS))) {
-        end(opening)
-        return false
-      }
-      await onOpening?.()
-      opening.isAnswered = true
-      opening.cancelEnd = after(MARK_MS, () => end(opening))
-
-      return true
-    },
-    /** Keeps the answer of the running call to `tool` from opening a pane while that of another call is about to. */
-    async stayAtAnswer(conversation: string, tool: string): Promise<void> {
-      const isOpening = [...openings].some(opening => opening.conversation === conversation && opening.tool === tool)
-      if (!isOpening) await untilUsed(tool, false, OTHER_PANE_MS)
     },
     /** Takes the conversation's mark off once its pane shows. A pane that was open before the answer keeps the mark. */
     shown(conversation: string): void {
