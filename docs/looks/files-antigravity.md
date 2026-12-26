@@ -38,6 +38,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/desktop-delivery.ts` | Antigravity desktop host. `desktopDelivery`: per-conversation FIFO queue holding outbound press messages during running turns and dispatching them via `pendingMessages` for iframe `ui/message` delivery. |
 | `antigravity/src/desktop-host.ts` | Antigravity desktop host. `createDesktopHandlers`: serves `inbox_view`, `inbox_press`, `inbox_delivery` and demo requests without deadlocking send presses. |
 | `antigravity/src/desktop-turn.ts` | Antigravity desktop host. `endUnreportedTurn`: ends a turn whose `Stop` hook never comes, from an earlier process, a stop in the app's log or the transcript's last step. |
+| `antigravity/src/transcript-arrivals.ts` | Antigravity desktop host. `settleTranscriptArrivals`: marks arrived a sent message the transcript holds and no hook matched, 10 s after it was sent. |
 | `antigravity/src/app-log.ts` | Antigravity desktop host. `lastStopAt`: when the person last stopped a turn of a conversation, from the app's log. |
 | `antigravity/src/desktop-view.ts` | Antigravity desktop host. Builds `McpTabView` from `AgyState`, blank new-chat views, and per-conversation demo sessions. |
 | `antigravity/src/server-tools.ts` | Antigravity host. `HERDR_TOOLS`, `DESKTOP_TOOLS` (with `aux_pane` entrypoint and `hideFloatingComposer: true`), and `agentSessionOf` / `paneSessionOf` for `_meta` routing. |

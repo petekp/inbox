@@ -128,6 +128,44 @@ for (const [when, steps] of [
     await s.server.end()
   })
 
+test('an answer that joins a turn already starting leaves Queued once the transcript holds it', async () => {
+  const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+  const read = () => agyStore.readState(s.dir, CONV_A)
+  const written = (step_index: number, content: string) => ({
+    ...REQUEST,
+    step_index,
+    content: `<USER_REQUEST>\n${content}\n</USER_REQUEST>`,
+    created_at: `${new Date(s.clock()).toISOString().slice(0, 19)}Z`,
+  })
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+  const answer = 'Re "Deploy?": Yes'
+  const earlier = written(1, answer)
+  s.advance(2_000)
+  const press = { action: 'answer', id: qid, option: 'Yes' }
+  await s.tool('inbox_press', { press, thread: CONV_A }, { [CONV_META]: CONV_A })
+  s.advance(12_000)
+  const [message] = (await poll()).pendingMessages
+  expect(message?.text).toBe(answer)
+  await s.tool(
+    'inbox_delivery',
+    { deliveryId: message?.deliveryId, outcome: { state: 'accepted', queuedId: null }, tab: 'needsYou' },
+    { [CONV_META]: CONV_A },
+  )
+  await writeSteps([REQUEST, earlier], s.clock())
+  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 2, lastUserInput: 'run tests' })
+  s.advance(12_000)
+  await poll()
+  expect((await read()).lastActions[qid]?.delivery?.state).toBe('queued')
+
+  await writeSteps([REQUEST, earlier, written(2, answer)], s.clock())
+  expect((await poll()).pendingMessages).toEqual([])
+  const after = await read()
+  expect(after.lastActions[qid]?.delivery?.state).toBe('arrived')
+  expect(after.sent).toEqual([])
+  expect(after.presence.isTurnRunning).toBe(true)
+  await s.server.end()
+})
+
 test('a turn stopped while its first hook still runs ends too', async () => {
   const { s, deps, fire, poll, stop } = await setupCancelWorld()
   await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })

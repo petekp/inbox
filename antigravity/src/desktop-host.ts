@@ -27,6 +27,7 @@ import { appForkParent, withParent } from './fork'
 import { isModelMeta, paneSessionOf } from './server-tools'
 import { agyStore } from './state'
 import type { AgyState } from './state'
+import { settleTranscriptArrivals } from './transcript-arrivals'
 
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
@@ -217,6 +218,7 @@ export function createDesktopHandlers({
     if (id === '') return
     await recoverOnce(id)
     await endUnreportedTurn(id, { store: storeOf(id), process: desktop.process, home, now, log })
+    await settleTranscriptArrivals({ store: storeOf(id), commands: hostFor(id).commands, now, log })
   }
 
   async function onView(
