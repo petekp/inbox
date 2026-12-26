@@ -31,6 +31,7 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
+import { withTranscriptArrivals } from './transcript-arrivals'
 import { compactionOf, lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
@@ -183,6 +184,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         }
         if (git !== null && folder !== null) x = placed(x, folder, git)
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
+        if (isDesktop && isEnd && steps) x = withTranscriptArrivals(x, steps, now(), 0)
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
         const turnProcess = x.presence.isTurnRunning ? activation.process : undefined
         if (x.turnProcess !== turnProcess) x = { ...x, turnProcess }

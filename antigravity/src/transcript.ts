@@ -14,6 +14,7 @@ export type TranscriptStep = {
   status: string
   content: string
   error: string | null
+  createdAt: number | null
   toolCalls: { name: string; args: Record<string, unknown> }[]
 }
 
@@ -84,6 +85,11 @@ function parseStep(line: string): TranscriptStep | null {
   const toolCalls = readToolCalls(row.tool_calls)
   if (content === null || error === undefined || toolCalls === null) return null
 
+  const createdAt =
+    typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at))
+      ? Date.parse(row.created_at)
+      : null
+
   return {
     index: row.step_index as number,
     source: row.source as string,
@@ -91,6 +97,7 @@ function parseStep(line: string): TranscriptStep | null {
     status: row.status as string,
     content,
     error,
+    createdAt,
     toolCalls,
   }
 }
@@ -214,6 +221,18 @@ function unwrapUserInput(content: string): string {
   if (match?.[1] !== undefined) return match[1].trim()
 
   return content.replace(METADATA_BLOCKS, '').trim()
+}
+
+/** Unwrapped `USER_INPUT` steps recorded at or after `since` (whole-second resolution in Antigravity transcripts). */
+export function userMessagesSince(steps: readonly TranscriptStep[], since: number): { text: string; at: number }[] {
+  const found: { text: string; at: number }[] = []
+  for (const step of steps) {
+    if (step.type !== 'USER_INPUT' || step.createdAt === null || step.createdAt < since) continue
+    const text = unwrapUserInput(step.content)
+    if (text !== '') found.push({ text, at: step.createdAt })
+  }
+
+  return found
 }
 
 function unwrapSystemMessage(content: string): string {

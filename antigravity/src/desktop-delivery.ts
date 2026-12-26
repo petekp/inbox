@@ -20,6 +20,7 @@ type QueuedEntry = {
   seenInSaved: boolean
   dispatchedAt: number | null
   wasDispatched: boolean
+  wasRunningAtDispatch: boolean
 }
 
 type DesktopDeliveryOptions<S extends DesktopHolding> = {
@@ -34,8 +35,9 @@ type DesktopDeliveryOptions<S extends DesktopHolding> = {
 /**
  * Per-conversation outbound delivery queue for the Antigravity desktop app, where press messages leave the server
  * via `pendingMessages` on `inbox_press` / `inbox_view` responses and the iframe sends them over SEP-1865 `ui/message`.
- * Each message is offered at most once, and messages wait while a turn is running (or while an accepted head still
- * awaits `PreInvocation`) so Done notices and replies keep uniform turn boundaries.
+ * Each message is offered at most once. Antigravity steers mid-turn `ui/message` calls directly into the running turn,
+ * so user presses dispatch immediately (while `Done` notices stay gated on idle in `doneWake`). Idle sends still wait
+ * briefly after acceptance for `PreInvocation` to establish the next turn boundary.
  */
 export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryOptions<S> = {}) {
   const now = opts.now ?? Date.now
@@ -130,6 +132,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
         seenInSaved: s.sent.some(x => x.deliveryId === deliveryId),
         dispatchedAt: null,
         wasDispatched: false,
+        wasRunningAtDispatch: false,
       })
     scheduleExpiry()
     for (const listener of enqueueListeners) listener(deliveryId)
@@ -183,7 +186,6 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
   const pendingFor = (s: S, at: number): PendingMessage[] => {
     if (isStopped || s.endedAt !== null) return []
     onSaved(s)
-    if (s.presence.isTurnRunning) return []
     const awaiting = awaitingArrival
     if (awaiting) {
       const stillInSent = s.sent.some(x => x.deliveryId === awaiting.deliveryId)
@@ -199,6 +201,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     }
     head.dispatchedAt = at
     head.wasDispatched = true
+    head.wasRunningAtDispatch = s.presence.isTurnRunning
     const waiter = waiters.get(head.deliveryId)
     if (waiter) waiter.wasDispatched = true
     if (!queue.some(e => !e.wasDispatched)) clearExpiry()
@@ -214,7 +217,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
   const report = (deliveryId: string, outcome: SendOutcome): boolean => {
     const head = queue[0]
     if (!head || head.deliveryId !== deliveryId || !head.wasDispatched) return false
-    if (outcome.state === 'accepted') awaitingArrival = { deliveryId, since: now() }
+    if (outcome.state === 'accepted' && !head.wasRunningAtDispatch) awaitingArrival = { deliveryId, since: now() }
     settle(deliveryId, outcome)
     return true
   }

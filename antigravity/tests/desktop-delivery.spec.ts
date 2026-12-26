@@ -20,7 +20,7 @@ const sentEntry = (deliveryId: string, text: string) => ({
   phase: 'attempting' as const,
 })
 
-test('desktopDelivery offers each message at most once, waits for PreInvocation arrival, and dispatches FIFO', async () => {
+test('desktopDelivery dispatches mid-turn presses immediately without blocking the next send, and holds idle accepts for PreInvocation', async () => {
   let now = NOW
   const d = desktopDelivery<AgyState>({ now: () => now })
   const running = state({
@@ -30,29 +30,38 @@ test('desktopDelivery offers each message at most once, waits for PreInvocation 
   const p1 = d.deliver(running, 'first message', 'd1')
   const p2 = d.deliver(running, 'second message', 'd2')
 
-  expect(d.pendingFor(running, now)).toEqual([])
-
-  const idleBoth = state({
-    presence: { ...emptyAgyState('conv-1').presence, isTurnRunning: false },
-    sent: [sentEntry('d1', 'first message'), sentEntry('d2', 'second message')],
-  })
-  expect(d.pendingFor(idleBoth, now)).toEqual([{ deliveryId: 'd1', text: 'first message' }])
-  expect(d.pendingFor(idleBoth, now + 1_000)).toEqual([])
-  expect(d.pendingFor(idleBoth, now + 16_000)).toEqual([])
+  // Mid-turn user presses dispatch immediately (Antigravity steers ui/message into the active turn).
+  expect(d.pendingFor(running, now)).toEqual([{ deliveryId: 'd1', text: 'first message' }])
+  expect(d.pendingFor(running, now + 1_000)).toEqual([])
+  expect(d.pendingFor(running, now + 16_000)).toEqual([])
   expect(d.report('d2', { state: 'accepted', queuedId: null })).toBe(false)
 
   expect(d.report('d1', { state: 'accepted', queuedId: null })).toBe(true)
   expect(await p1).toEqual({ state: 'accepted', queuedId: null })
 
-  expect(d.pendingFor(idleBoth, now + 1)).toEqual([])
-
-  const idleAfterD1 = state({
-    presence: { ...emptyAgyState('conv-1').presence, isTurnRunning: false },
-    sent: [sentEntry('d2', 'second message')],
-  })
-  expect(d.pendingFor(idleAfterD1, now + 2)).toEqual([{ deliveryId: 'd2', text: 'second message' }])
+  // Accepted mid-turn send does not wait for PreInvocation before releasing the next press.
+  expect(d.pendingFor(running, now + 1)).toEqual([{ deliveryId: 'd2', text: 'second message' }])
   expect(d.report('d2', { state: 'rejected', reason: 'host rejected' })).toBe(true)
   expect(await p2).toEqual({ state: 'rejected', reason: 'host rejected' })
+
+  // Idle sends still hold the next send briefly until PreInvocation clears the accepted head from s.sent.
+  const idleBoth = state({
+    presence: { ...emptyAgyState('conv-1').presence, isTurnRunning: false },
+    sent: [sentEntry('d3', 'third'), sentEntry('d4', 'fourth')],
+  })
+  const p3 = d.deliver(idleBoth, 'third', 'd3')
+  const p4 = d.deliver(idleBoth, 'fourth', 'd4')
+  expect(d.pendingFor(idleBoth, now + 2)).toEqual([{ deliveryId: 'd3', text: 'third' }])
+  expect(d.report('d3', { state: 'accepted', queuedId: null })).toBe(true)
+  expect(await p3).toEqual({ state: 'accepted', queuedId: null })
+  expect(d.pendingFor(idleBoth, now + 3)).toEqual([])
+  const idleAfterD3 = state({
+    presence: { ...emptyAgyState('conv-1').presence, isTurnRunning: false },
+    sent: [sentEntry('d4', 'fourth')],
+  })
+  expect(d.pendingFor(idleAfterD3, now + 4)).toEqual([{ deliveryId: 'd4', text: 'fourth' }])
+  expect(d.report('d4', { state: 'accepted', queuedId: null })).toBe(true)
+  expect(await p4).toEqual({ state: 'accepted', queuedId: null })
 })
 
 test('desktopDelivery ignores stale snapshots and settles unreported dispatched messages as unconfirmed', async () => {

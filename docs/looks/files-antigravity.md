@@ -17,6 +17,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`. `turnEndSign` interprets a turn’s status. `readAgyPrompt` checks the foreground process and reads the visible prompt before sending. |
 | `antigravity/src/presence.ts` | Antigravity host. Watches the presence folder and identifies the conversation whose lock the agy process holds open. |
 | `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, tool and dialog activity, and the conversation the catch-up reads. |
+| `antigravity/src/transcript-arrivals.ts` | Antigravity desktop host. `withTranscriptArrivals` and `reconcileDesktopTranscript`: settles mid-turn steered `ui/message` arrivals from `transcript_full.jsonl` and reconciles desktop turn ends on polls. |
 | `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |
 | `antigravity/src/unread.ts` | Antigravity host. `refusedUnread` refuses messages agy will not read, as a refused send does. |

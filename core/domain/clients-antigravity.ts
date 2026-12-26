@@ -57,7 +57,7 @@ export const ANTIGRAVITY: Client = {
     'turn-working': {
       kind: 'different',
       reason:
-        'In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status, so desktop mode ends a turn on Stop, restart, server exit, or a tool-free PLANNER_RESPONSE DONE settled for 5 s; if Stop is omitted after a cancel or interactive permission denial, the turn stays running until the next message or restart.',
+        'In agy CLI, Herdr terminal status, a clock and exit end a running turn. In Antigravity.app, there is no terminal status and cancelling emits no Stop hook (checked live on hub-2.43.1), so desktop mode ends a turn on Stop, restart, server exit, or a tool-free PLANNER_RESPONSE DONE settled for 5 s; after a cancel without Stop, the turn stays running until the next message or restart.',
     },
     'host-task-list': { kind: 'full' },
     'hooks-need-trust': {
@@ -211,7 +211,7 @@ export const ANTIGRAVITY: Client = {
     'stopped-session-send': {
       kind: 'different',
       reason:
-        'In agy CLI (Herdr), holds a message only while a turn runs or a dialog is open, never refusing after a stopped turn. In Antigravity.app, holds while a turn runs and refuses undispatched sends when the side pane is closed.',
+        'In agy CLI (Herdr), holds a message only while a turn runs or a dialog is open, never refusing after a stopped turn. In Antigravity.app, delivers user presses immediately (Antigravity steers mid-turn ui/message calls without PreInvocation), keeps Done notices gated on idle, and refuses undispatched sends when the side pane is closed.',
     },
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'full' },

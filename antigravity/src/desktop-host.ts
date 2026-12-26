@@ -1,5 +1,3 @@
-import { stat } from 'node:fs/promises'
-
 import { preconditionsOf } from '../../core/domain/preconditions'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
@@ -24,14 +22,10 @@ import { pageName, stamped } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
 import { isModelMeta, paneSessionOf } from './server-tools'
-import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { isTranscriptTurnEnded } from './transcript'
-import { readTranscriptSteps } from './transcript-file'
+import { reconcileDesktopTranscript } from './transcript-arrivals'
 
-const TRANSCRIPT_SETTLE_MS = 5_000
-const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
 function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
@@ -215,29 +209,12 @@ export function createDesktopHandlers({
   async function reconcileTurn(id: string): Promise<void> {
     if (id === '') return
     await recoverOnce(id)
-    const s = await storeOf(id).read()
-    if (!s.presence.isTurnRunning) return
-    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) {
-      await storeOf(id).update(x =>
-        x.presence.isTurnRunning && x.turnProcess === s.turnProcess
-          ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-          : x,
-      )
-      return
-    }
-    if (!s.transcriptPath) return
-    const info = await stat(s.transcriptPath).catch(() => null)
-    if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return
-    const steps = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log)
-    if (!steps) return
-    const hasRunningChild = s.ledger.overview?.children.some(c => c.endedAt === null) === true
-    const minStep = s.turnStartStep ?? s.lastStepCount ?? 0
-    if (!isTranscriptTurnEnded(steps, minStep, hasRunningChild)) return
-    await storeOf(id).update(x =>
-      x.presence.isTurnRunning && x.presence.turnsStarted === s.presence.turnsStarted
-        ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-        : x,
-    )
+    await reconcileDesktopTranscript(id, {
+      store: storeOf(id),
+      processId: desktop.process,
+      now,
+      log,
+    })
   }
 
   async function onView(

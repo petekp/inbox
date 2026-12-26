@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -318,5 +318,127 @@ test('desktop server returns a clear structured error for an over-limit reply in
   expect(over.isError).toBeUndefined()
   expect(over.structuredContent.error).toContain('too long')
   expect(over.structuredContent.pendingMessages).toEqual([])
+  await s.server.end()
+})
+
+test('mid-turn user press dispatches immediately, settles via transcript arrival with whole-second created_at, and Done notices wait for idle', async () => {
+  const clock0 = Date.UTC(2026, 11, 26, 17, 23, 44, 348)
+  const s = await makeDesktopServer(folders, { clock0 })
+  const transcriptPath = join(s.dir, 'transcript_full.jsonl')
+  await writeFile(
+    transcriptPath,
+    `${JSON.stringify({
+      step_index: 1,
+      source: 'USER',
+      type: 'USER_INPUT',
+      status: 'DONE',
+      created_at: '2026-12-26T17:23:40Z',
+      content: '<USER_REQUEST>\nstart\n</USER_REQUEST>',
+    })}\n`,
+  )
+  const hookDeps: HookDeps = {
+    dir: s.dir,
+    now: s.clock,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    activation: async () => DESKTOP,
+    startUpdate: () => undefined,
+    log: () => undefined,
+  }
+  const fire = (payload: Record<string, unknown>) =>
+    handleHook(
+      JSON.stringify({
+        conversationId: CONV_A,
+        rootConversationId: CONV_A,
+        lastUserInput: '',
+        cwd: s.dir,
+        transcriptPath,
+        ...payload,
+      }),
+      hookDeps,
+    )
+
+  await fire({ hookEventName: 'SessionStart' })
+  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput: 'start' })
+  await s.tool(
+    'record',
+    { kind: 'question', ask: 'Keep going?', context: 'Mid-turn check.', options: ['Yes', 'No'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  await s.tool(
+    'record',
+    { kind: 'task', ask: 'Manual step', steps: ['Do it'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+
+  const initial = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { needsYou: { questions: { id: string }[]; tasks: { id: string }[] } }
+  }
+  const qid = initial.structuredContent.needsYou.questions[0]?.id ?? ''
+  const tid = initial.structuredContent.needsYou.tasks[0]?.id ?? ''
+
+  const explained = (
+    await s.tool('inbox_press', { press: { action: 'explain', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  )?.result as {
+    structuredContent: { error: string | null; pendingMessages: { deliveryId: string; text: string }[] }
+  }
+  expect(explained.structuredContent.error).toBeNull()
+  expect(explained.structuredContent.pendingMessages.length).toBe(1)
+  const sent = explained.structuredContent.pendingMessages[0]
+  const deliveryId = sent?.deliveryId ?? ''
+  const text = sent?.text ?? ''
+
+  await s.tool(
+    'inbox_delivery',
+    { deliveryId, outcome: { state: 'accepted', queuedId: null } },
+    { [CONV_META]: CONV_A },
+  )
+  expect((await agyStore.readState(s.dir, CONV_A)).lastActions[qid]?.delivery?.state).toBe('queued')
+
+  // Mark task Done while turn is still running: Done notice must stay held until Stop clears isTurnRunning.
+  await s.tool('inbox_press', { press: { action: 'done', id: tid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  s.advance(15_000)
+  await s.fireDue()
+  const whileRunning = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { pendingMessages: unknown[] }
+  }
+  expect(whileRunning.structuredContent.pendingMessages).toEqual([])
+
+  // Transcript records the steered USER_INPUT with whole-second timestamp 348 ms earlier than pressedAt.
+  await writeFile(
+    transcriptPath,
+    `${[
+      {
+        step_index: 1,
+        source: 'USER',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-12-26T17:23:40Z',
+        content: '<USER_REQUEST>\nstart\n</USER_REQUEST>',
+      },
+      {
+        step_index: 2,
+        source: 'USER',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-12-26T17:23:44Z',
+        content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>`,
+      },
+    ]
+      .map(row => JSON.stringify(row))
+      .join('\n')}\n`,
+  )
+  await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
+  const settled = await agyStore.readState(s.dir, CONV_A)
+  expect(settled.sent.some(x => x.deliveryId === deliveryId)).toBe(false)
+  expect(settled.lastActions[qid]?.delivery?.state).not.toBe('queued')
+
+  // Once Stop clears isTurnRunning, the held Done notice becomes eligible to dispatch.
+  await fire({ hookEventName: 'Stop', terminationReason: 'END_TURN', fullyIdle: true })
+  await s.hear(CONV_A)
+  const afterStop = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
+    structuredContent: { pendingMessages: { deliveryId: string; text: string }[] }
+  }
+  expect(afterStop.structuredContent.pendingMessages.length).toBe(1)
+
   await s.server.end()
 })

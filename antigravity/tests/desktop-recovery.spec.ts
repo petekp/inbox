@@ -143,14 +143,16 @@ test('desktop recovers a turn left running by quit, crash, or lost Stop without 
   })
   await s.tool(
     'record',
-    { kind: 'question', ask: 'Deploy?', context: 'Ready.', options: ['Yes', 'No'] },
+    { kind: 'task', ask: 'Deploy?', steps: ['Run deploy'] },
     { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
   )
   const v0 = (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
-    structuredContent: { needsYou: { questions: { id: string }[] } }
+    structuredContent: { needsYou: { tasks: { id: string }[] } }
   }
-  const qid = v0.structuredContent.needsYou.questions[0]?.id ?? ''
-  await s.tool('inbox_press', { press: { action: 'explain', id: qid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  const tid = v0.structuredContent.needsYou.tasks[0]?.id ?? ''
+  await s.tool('inbox_press', { press: { action: 'done', id: tid }, thread: CONV_A }, { [CONV_META]: CONV_A })
+  s.advance(12_000)
+  await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
 
   for (let i = 0; i < 4; i++) {
     s.advance(5_000)
