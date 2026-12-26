@@ -18,17 +18,25 @@ function timeOf([month = 1, day = 1, hour, minute, second, ms]: number[], now: n
 }
 
 /** When the person last stopped a turn of the conversation, or null. The app's log is the only record of every stop. */
-function lastStopIn(log: string, conversationId: string, now: number): number | null {
-  const stop = log
-    .split('\n')
-    .map(line => STOP_LINE.exec(line))
-    .findLast(match => match?.[7] === conversationId)
+function lastStopIn(log: Buffer, conversationId: string, now: number): number | null {
+  const marker = Buffer.from(`] Cancel requested for cascade ${conversationId}`)
+  let end = log.length
+  while (end > 0) {
+    const at = log.lastIndexOf(marker, end - 1)
+    if (at < 0) break
+    const start = log.lastIndexOf('\n', at) + 1
+    const newline = log.indexOf('\n', at)
+    const line = log.toString('utf8', start, newline < 0 ? end : newline)
+    const stop = STOP_LINE.exec(line)
+    if (stop?.[7] === conversationId) return timeOf(stop.slice(1, 7).map(Number), now)
+    end = start
+  }
 
-  return stop ? timeOf(stop.slice(1, 7).map(Number), now) : null
+  return null
 }
 
 export async function lastStopAt(home: string, conversationId: string, now: number): Promise<number | null> {
   const tail = await plainBytesBefore(appLogPath(home), LOG_TAIL_BYTES).catch(() => null)
 
-  return tail && lastStopIn(tail.buf.toString('utf8'), conversationId, now)
+  return tail && lastStopIn(tail.buf, conversationId, now)
 }
