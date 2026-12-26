@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import type { PublishFiles } from '../core/remote/herdr-app'
 
@@ -21,11 +22,9 @@ export async function removeFile(path: string): Promise<void> {
   await rm(path, { force: true })
 }
 
-let tmpCount = 0
-
 /** Writes `text` to a private temporary file beside `path` and atomically renames it into place, cleaning up on failure. */
 export async function atomicWritePrivateFile(path: string, text: string): Promise<void> {
-  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`
+  const tmp = join(dirname(path), `.inbox-${randomUUID()}.tmp`)
   try {
     await writePrivateFile(tmp, text)
     await rename(tmp, path)
