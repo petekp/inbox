@@ -3476,8 +3476,11 @@ function dialogRow(dialog, agent) {
   };
 }
 function withDialogRow(view, dialog, agent) {
-  if (!dialog) return view;
-  return { ...view, needsYou: { ...view.needsYou, questions: [dialogRow(dialog, agent), ...view.needsYou.questions] } };
+  return dialog ? withFirstQuestions(view, [dialogRow(dialog, agent)]) : view;
+}
+function withFirstQuestions(view, rows) {
+  if (rows.length === 0) return view;
+  return { ...view, needsYou: { ...view.needsYou, questions: [...rows, ...view.needsYou.questions] } };
 }
 
 // ../core/remote/herdr.ts
