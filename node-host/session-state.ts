@@ -107,8 +107,8 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
   /**
    * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
    * Only readable files of a version this build supports count and can go, and the `keep` session never does. A session
-   * stays when its state's lock or update lock, its command log's lock or its viewer leases' lock is held, or when its
-   * file was saved again since the ranking. The prune holds all four locks while it deletes the three files.
+   * stays when it has changed since ranking or any of its locks is held. A Status call outlives the update lock,
+   * so pruning must also hold the results lock until the files are gone.
    */
   async function pruneSessions(dir: string, keep: string): Promise<void> {
     const folder = join(dir, 'sessions')
@@ -133,14 +133,16 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
       const sessionId = name.slice(0, -'.json'.length)
       try {
         await tryWithLock(`${path}.updating`, () =>
-          tryWithLock(`${path}.lock`, () =>
-            tryWithLock(commandsLockPath(dir, sessionId), () =>
-              tryWithLock(viewersLockPath(dir, sessionId), async () => {
-                if ((await stat(path)).mtimeMs !== mtimeMs) return
-                await unlink(path)
-                await removeViewers(dir, sessionId)
-                await removeCommands(dir, sessionId)
-              }),
+          tryWithLock(`${path}.results`, () =>
+            tryWithLock(`${path}.lock`, () =>
+              tryWithLock(commandsLockPath(dir, sessionId), () =>
+                tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                  if ((await stat(path)).mtimeMs !== mtimeMs) return
+                  await unlink(path)
+                  await removeViewers(dir, sessionId)
+                  await removeCommands(dir, sessionId)
+                }),
+              ),
             ),
           ),
         )

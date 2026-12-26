@@ -28,7 +28,6 @@ import { delegatesSettled } from '../../core/domain/children'
 import {
   askOverConversation,
   NO_CONVERSATION_SCROLL,
-  orderedKeys,
   reconcileUpdateStatus,
   runUpdates,
 } from '../../core/runtime/session-host'
@@ -39,7 +38,7 @@ import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
 import { openTarget } from './commands'
-import { exclusiveRun, pruneSessions, readState, updateState, viewerLeases } from './state'
+import { exclusiveRun, pruneSessions, readState, statusCallsInOrder, updateState, viewerLeases } from './state'
 import type { OmpState } from './state'
 import { OMP } from './texts'
 import { sessionIdOf } from './host-context'
@@ -260,9 +259,6 @@ export function sessionCalls(context: HostContext) {
     return isTaken
   }
 
-  /** The sessions whose results calls run one after another. They hold no lock, so a ledger call never waits for one. */
-  const resultsOrder = orderedKeys()
-
   function hostFor(ctx: OmpContext): SessionHost<OmpState> & { viewers: ViewerStore } {
     const id = sessionIdOf(ctx)
 
@@ -330,7 +326,7 @@ export function sessionCalls(context: HostContext) {
     return {
       ...host,
       names: OMP,
-      inOrder: fn => resultsOrder.run(id, fn),
+      inOrder: fn => statusCallsInOrder(dir, id, fn),
       delegate: () => context.delegate(id).then(delegateOf),
       asksBelow,
       background: results => deps.background(results),

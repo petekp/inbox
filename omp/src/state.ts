@@ -21,7 +21,7 @@ import { historyStep, recordMatches } from '../../core/runtime/history-store'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import type { Session } from '../../types'
 import type { SavedSession } from '../../core/view/session-files'
-import { exclusiveKeys } from '../../core/runtime/session-host'
+import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -68,24 +68,14 @@ export async function readState(dir: string, sessionId: string): Promise<OmpStat
 /** The viewer leases of the Herdr looks that show a session, kept in this process and out of its saved state. */
 export const viewerLeases = memoryViewerStores()
 
-const updateTails = new Map<string, Promise<void>>()
+const updates = orderedKeys()
+const results = orderedKeys()
 const exclusiveRuns = exclusiveKeys()
 const madeFolders = new Set<string>()
 let tmpCount = 0
 
-/** Runs `fn` after every earlier call with the same key has settled. A failure does not block later calls. */
-function inTurn<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const run = (updateTails.get(key) ?? Promise.resolve()).then(fn)
-  const tail = run.then(
-    () => {},
-    () => {},
-  )
-  updateTails.set(key, tail)
-  void tail.then(() => {
-    if (updateTails.get(key) === tail) updateTails.delete(key)
-  })
-
-  return run
+export function statusCallsInOrder<T>(dir: string, sessionId: string, fn: () => Promise<T>): Promise<T> {
+  return results.run(statePath(dir, sessionId), fn)
 }
 
 let questionHistory: HistoryPlace | null = null
@@ -112,7 +102,7 @@ export async function updateState(
 ): Promise<OmpState> {
   const path = statePath(dir, sessionId)
 
-  return inTurn(path, async () => {
+  return updates.run(path, async () => {
     const { state: current, isSaved } = await readSaved(dir, sessionId)
     const changed = await historyStep(questionHistory, sessionId, current, await change(current), Date.now())
     if (isSaved && changed === current) return current
@@ -141,7 +131,7 @@ export function exclusiveRun<T>(dir: string, sessionId: string, fn: () => Promis
 /**
  * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
  * Only readable files of a version this build supports count and can go, and the `keep` session never does. A session
- * stays when its state is changing or updating in this process, when a change to its command log is waiting or
+ * stays while its state, Status, or command log is changing in this process, when an update is waiting or
  * running, or when its file was saved again since the ranking. The prune holds the session's per-reply update, its
  * turn among the state's changes and its command log's lock while it deletes the two files, in the order `updateState`
  * and `exclusiveRun` take them.
@@ -167,15 +157,19 @@ export async function pruneSessions(dir: string, keep: string): Promise<void> {
     keep,
   )) {
     const sessionId = path.slice(folder.length + 1, -'.json'.length)
-    if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId)) continue
+    const isBusy =
+      updates.isHeld(path) || exclusiveRuns.isHeld(path) || results.isHeld(path) || isCommandLogChanging(dir, sessionId)
+    if (isBusy) continue
     try {
       await exclusiveRuns.run(path, () =>
-        inTurn(path, () =>
-          withCommandLog(dir, sessionId, async () => {
-            if ((await stat(path)).mtimeMs !== mtimeMs) return
-            await unlink(path)
-            await removeCommands(dir, sessionId)
-          }),
+        results.run(path, () =>
+          updates.run(path, () =>
+            withCommandLog(dir, sessionId, async () => {
+              if ((await stat(path)).mtimeMs !== mtimeMs) return
+              await unlink(path)
+              await removeCommands(dir, sessionId)
+            }),
+          ),
         ),
       )
     } catch {
