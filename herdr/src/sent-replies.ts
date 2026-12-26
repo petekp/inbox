@@ -55,6 +55,11 @@ export class SentReplies {
   private readonly returning = new Map<string, string>()
   private listUses = 0
 
+  forget(blockId: string) {
+    this.returning.delete(blockId)
+    for (const [id, reply] of this.sent) if (reply.blockId === blockId) this.sent.delete(id)
+  }
+
   /** Takes row `blockId`'s draft out of `drafts` when it is a sent reply that its host still holds. */
   clearWaiting(blockId: string, drafts: Map<string, string>, sessionOf: SessionOf): void {
     const draft = drafts.get(blockId)?.trim()

@@ -14,6 +14,7 @@ import { NEVER_STARTED, isButtonOut, notAppliedText, notSentLine } from './out'
 import type { RowLine } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
 import type { RowClock } from './row-clock'
+import type { HomeKey } from './session-homes'
 import type { RowSession } from './row-inputs'
 
 /** The id of the Resume all button on the heading of the scoped look's API error group. */
@@ -115,6 +116,7 @@ export class ResumeAll {
    */
   send<C extends { notify(): void }>(
     press: ResumeAllPress | null,
+    homes: ReadonlyMap<SessionKey, HomeKey>,
     provider: HerdrProvider,
     errors: Map<string, string>,
     nextPressId: () => number,
@@ -148,6 +150,7 @@ export class ResumeAll {
       if (start.isOver) return
       const outcome = await provider
         .apply(key, RESUME, {
+          homeKey: homes.get(key),
           preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
           label: 'Resume',
           uiPressId,

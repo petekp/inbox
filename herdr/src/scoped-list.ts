@@ -20,6 +20,9 @@ import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 
+const providerHomeMismatch = (provider: HerdrProvider, key: SessionKey, home: HomeKey | undefined) =>
+  provider.entryOf(key)?.homeKey !== home
+
 /** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
   readonly provider: HerdrProvider
@@ -111,8 +114,9 @@ export class ScopedList {
     const prev = this.drafts.get(blockId) ?? ''
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
-    const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? '')
-    if (entry) this.draftOwners.set(blockId, { sessionKey: entry.sessionKey, homeKey: entry.homeKey })
+    const key = this.drawn.replyTargets.get(blockId)?.sessionKey
+    const home = key && this.drawn.homes.get(key)
+    if (key && home) this.draftOwners.set(blockId, { sessionKey: key, homeKey: home })
     if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
   }
 
@@ -130,7 +134,8 @@ export class ScopedList {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
     const target = rows.replyTargets.get(blockId)
-    if (!target) {
+    const homeKey = target && rows.homes.get(target.sessionKey)
+    if (!target || !homeKey || providerHomeMismatch(this.host.provider, target.sessionKey, homeKey)) {
       this.refused(blockId, 'This item is no longer open.')
       this.clearTyping()
       cx.notify()
@@ -142,6 +147,7 @@ export class ScopedList {
     const press: RowPress = { action: 'type', id: target.rowId, text: trimmed }
     const apply = (runCx: ScopeContext, onTaken: () => void) =>
       provider.apply(target.sessionKey, press, {
+        homeKey,
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
@@ -327,6 +333,7 @@ export class ScopedList {
       const { provider, presses } = this.host
       this.resumeAll.send(
         rows.resume.offered,
+        rows.homes,
         provider,
         this.pressErrors,
         () => presses.nextId++,
@@ -335,14 +342,22 @@ export class ScopedList {
       )
       return
     }
-    if (does.is === 'type') return this.openField(does.rowId, does.hint, cx)
+    if (does.is === 'type') {
+      const key = rows.replyTargets.get(does.rowId)?.sessionKey
+      if (key && !providerHomeMismatch(this.host.provider, key, rows.homes.get(key)))
+        this.openField(does.rowId, does.hint, cx)
+      return
+    }
     if (does.is === 'send') return this.sendDraft(does.rowId, cx, rows)
     if (does.is === 'leave') return this.closeField(does.isDiscard, cx)
     const target = rows.actions.get(button.id)
-    if (target) this.pressTarget(target, cx, hostActions)
+    if (!target) return
+    const homeKey = rows.homes.get(target.sessionKey)
+    if (homeKey && !providerHomeMismatch(this.host.provider, target.sessionKey, homeKey))
+      this.pressTarget(target, homeKey, cx, hostActions)
   }
 
-  private pressTarget(target: ScopedActionTarget, cx: ScopeContext, hostActions?: HostActions): void {
+  private pressTarget(target: ScopedActionTarget, homeKey: HomeKey, cx: ScopeContext, hostActions?: HostActions): void {
     const { provider, presses } = this.host
     this.moved(true)
     if (target.focusTerminal) {
@@ -368,6 +383,7 @@ export class ScopedList {
     const { sessionKey } = target
     const apply = (runCx: ScopeContext, onTaken: () => void) =>
       provider.apply(sessionKey, press, {
+        homeKey,
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
@@ -386,6 +402,7 @@ export class ScopedList {
 
   /** Settles the sent replies and reopens the field of one that came back. Gives whether the look changed. */
   settleReplies(): boolean {
+    this.dropStrayDrafts()
     const { drafts, pressErrors, typing, moves } = this
     const { provider, presses } = this.host
     const now = { drafts, pressErrors, typing, moves, nextPressId: presses.nextId }
@@ -406,6 +423,7 @@ export class ScopedList {
       const listed = this.host.provider.entryOf(sessionKey)
       if (listed === undefined || listed.homeKey === homeKey) continue
       this.drafts.delete(blockId)
+      this.sentReplies.forget(blockId)
       if (this.typing === blockId) this.typing = this.typingHint = null
       this.draftOwners.delete(blockId)
     }

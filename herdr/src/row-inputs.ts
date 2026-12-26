@@ -13,7 +13,10 @@ type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly 
 
 /** What a list's rows read of a session. The provider changes a `CachedSession` in place, so a draw copies these. */
 export type RowSession = Readonly<
-  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'>
+  Pick<
+    CachedSession,
+    'homeKey' | 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'
+  >
 > & { readonly queue: RowQueue }
 
 /** Where a coordinator's page draws the rows of the sessions it runs. */
@@ -104,6 +107,7 @@ const fieldsOf = <T extends object>(rules: Rules<T>) => {
 }
 
 const SESSION: Rules<RowSession> = {
+  homeKey: replaced,
   terminal: replaced,
   machine: replaced,
   ended: replaced,
@@ -140,7 +144,9 @@ const INPUTS: Rules<RowInputs> = {
   lastRowIds: { isSame: () => true },
 }
 
-const heldQueue = mapOf<RowSession>({ isSame: (was, now) => SESSION.queue.isSame(was.queue, now.queue) })
+const heldQueue = mapOf<RowSession>({
+  isSame: (was, now) => was.homeKey === now.homeKey && SESSION.queue.isSame(was.queue, now.queue),
+})
 
 /**
  * `now` with the sessions `was` had, for a try after one Herdr cut off, so files that keep changing cannot make each try

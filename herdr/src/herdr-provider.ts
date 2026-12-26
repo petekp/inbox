@@ -416,6 +416,7 @@ export class HerdrProvider {
     key: SessionKey,
     press: RowPress | PrPress,
     o: {
+      homeKey: HomeKey | undefined
       preconditions: readonly Precondition[]
       holds?: Holds
       label: string
@@ -430,7 +431,7 @@ export class HerdrProvider {
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
-    if (!entry) {
+    if (!entry || entry.homeKey !== o.homeKey) {
       o.onTaken?.()
       return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
     }

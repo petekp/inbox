@@ -305,6 +305,7 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
 }
 
 const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view'>> = {
+  homeKey: key => key + '-moved',
   terminal: () => 't-moved',
   machine: () => 'm2',
   ended: ended => !ended,
