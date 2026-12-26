@@ -27,7 +27,7 @@ import {
 beforeEach(startWorld)
 afterEach(endWorld)
 
-test('a session with no UI leaves no state and takes record and close out of its tools', async () => {
+test('a session with no UI leaves no state and takes all Inbox tools out of its active tools', async () => {
   w.hasUI = false
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
@@ -43,7 +43,7 @@ test('a session with no UI leaves no state and takes record and close out of its
   expect(() => state()).toThrow()
 })
 
-test('a subagent leaves no state and takes record and close out of its tools', async () => {
+test('a subagent leaves no state and takes all Inbox tools out of its active tools', async () => {
   w.agentKind = 'sub'
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
@@ -59,7 +59,7 @@ test('an omp that gives no agent kind still watches a main session and skips one
   w.agentKind = undefined
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
-  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close'])
+  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs'])
   await prompt('hello')
   expect(() => state()).not.toThrow()
   w.hasUI = false
@@ -72,7 +72,7 @@ test('an omp that gives no agent kind still watches a main session and skips one
 test('a watched session keeps record and close in its tools', async () => {
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
-  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close'])
+  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs'])
 })
 
 test('state from a crashed process that left an update or a turn running is cleared when the session starts', async () => {

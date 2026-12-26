@@ -70,7 +70,7 @@ export function ompDelegateReader(
 export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
     context
-  if (deps.stateFolder) deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()))
+  let swept = false
   const asksBelow = asksBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null)
 
   function panelScreenTab(id: string): ScreenTab | null {
@@ -390,6 +390,10 @@ export function sessionCalls(context: HostContext) {
     const id = sessionIdOf(ctx)
     if (prepared.has(id)) return
     prepared.add(id)
+    if (!swept && deps.stateFolder) {
+      swept = true
+      deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()))
+    }
     deps.background(reconcileUpdateStatus(hostFor(ctx)))
     deps.background(pruneSessions(dir, id))
   }

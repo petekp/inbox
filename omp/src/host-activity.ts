@@ -80,7 +80,8 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     if (!id || !isOwnSubagent(ref)) return
     const at = deps.now()
     const label = labelOf(frame.description)
-    if (label !== null) labels.set(ref, label)
+    if (frame.status !== 'started') labels.delete(ref)
+    else if (label !== null) labels.set(ref, label)
     const started = (o: SessionStatus | null) => {
       const name = label ?? o?.children.find(c => c.ref === ref)?.name ?? nameInWords(ref)
       return childStarted(o, { ref, kind: 'subagent', name }, at)
@@ -285,6 +286,12 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   }
 
   return {
+    reset: () => {
+      labels.clear()
+      waits.clear()
+      runningCalls.clear()
+      rewindTargets.clear()
+    },
     onSubagentLifecycle,
     onSubagentProgress,
     onToolExecutionStart,

@@ -15,14 +15,14 @@ import { sessionView } from '../../core/view/session-view'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { press, wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
-import { heldReplies, NO_HOLDS } from '../../core/view/timing'
+import { heldReplies, NO_HOLDS, RUNNING_FRAME_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
 import type { RowNote } from '../../types'
 import { isUiWorthKeeping } from '../../core/view/ui-controller'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import type { PanelSource } from './controller'
-import type { PanelScreen } from './panel'
+import { bandLines, withScreenReadFailed, type PanelScreen, type Style } from './panel'
 import { readState } from './state'
 import { sessionIdOf, sessionOwner } from './host-context'
 import { withCollapse } from '../../core/view/collapse'
@@ -225,6 +225,47 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     },
   }
 
+  function band(ctx: OmpContext, style: Style, render: () => void) {
+    const owner = sessionOwner(ctx, memory)
+    let screen: PanelScreen | null = null
+    let newest = 0
+    let frames: ReturnType<typeof setInterval> | null = null
+    let disposed = false
+    const refresh = async () => {
+      const mine = ++newest
+      const next = await inbox.screen(ctx).catch(() => null)
+      if (disposed || !owner.isCurrent() || newest !== mine) return
+      if (!next && (!screen || screen.isReadFailed)) return
+      if (next) screen = next
+      else if (screen) screen = withScreenReadFailed(screen)
+      const checking = screen?.view.sync.ledger.is === 'checking'
+      if (!frames && checking) {
+        frames = setInterval(render, RUNNING_FRAME_MS)
+        frames.unref()
+      } else if (frames && !checking) {
+        clearInterval(frames)
+        frames = null
+      }
+      render()
+    }
+    const stop = inbox.onChange(ctx, () => void refresh())
+    function dispose() {
+      if (disposed) return
+      disposed = true
+      if (frames) clearInterval(frames)
+      owner.signal.removeEventListener('abort', dispose)
+      stop()
+    }
+    owner.signal.addEventListener('abort', dispose, { once: true })
+    void refresh()
+
+    return {
+      render: (width: number) => (screen ? bandLines(screen, width, deps.now(), style) : []),
+      invalidate: () => {},
+      dispose,
+    }
+  }
+
   const liveSource = (ctx: OmpContext): PanelSource => ({
     screen: (holds, notes) => inbox.screen(ctx, holds, notes),
     press: async (p, holds, _pressId, when) => {
@@ -249,5 +290,5 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     onChange: listener => inbox.onChange(ctx, listener),
   })
 
-  return { inbox, liveSource, releasePanel }
+  return { inbox, liveSource, releasePanel, band }
 }
