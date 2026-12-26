@@ -81,14 +81,16 @@ test('a save leaves the session file readable only by its owner, also when an ol
   expect(mode()).toBe(0o600)
 })
 
-test('a second exclusive run is refused while one holds the session', async () => {
+test('a resume waits for a busy session while ordinary overlapping updates are skipped', async () => {
   const dir = tempDir()
   let release = () => {}
   const first = exclusiveRun(dir, 's1', () => new Promise<string>(resolve => (release = () => resolve('first'))))
   expect(await exclusiveRun(dir, 's1', async () => 'second')).toEqual({ acquired: false })
   expect(await exclusiveRun(dir, 's2', async () => 'other')).toEqual({ acquired: true, value: 'other' })
+  const resume = exclusiveRun(dir, 's1', async () => 'resumed', 'wait')
   release()
   expect(await first).toEqual({ acquired: true, value: 'first' })
+  expect(await resume).toEqual({ acquired: true, value: 'resumed' })
   expect(await exclusiveRun(dir, 's1', async () => 'again')).toEqual({ acquired: true, value: 'again' })
 })
 

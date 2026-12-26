@@ -373,8 +373,12 @@ export function sessionCalls(context: HostContext) {
 
       return { ...s, presence: { ...s.presence, ledgerState: 'behind' } }
     })
-    const wasDeferred = saved.pending.length > 0 && needsCatchUp(saved)
-    if ((branch || wasDeferred) && isCurrent()) await runUpdates(updateHostFor(ctx, branch))
+    const hasPendingCatchUp = saved.pending.length > 0 && needsCatchUp(saved)
+    if (!isCurrent() || !(branch || hasPendingCatchUp)) return
+    await runUpdates({
+      ...updateHostFor(ctx, branch),
+      exclusive: fn => exclusiveRun(dir, id, fn, 'wait'),
+    })
   }
 
   /**

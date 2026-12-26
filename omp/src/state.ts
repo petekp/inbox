@@ -14,7 +14,7 @@ import { historyStep, recordMatches } from '../../core/runtime/history-store'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import type { Session } from '../../types'
 import type { SavedSession } from '../../core/view/session-files'
-import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
+import { orderedKeys } from '../../core/runtime/session-host'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -61,7 +61,7 @@ export const viewerLeases = memoryViewerStores()
 
 const updates = orderedKeys()
 const results = orderedKeys()
-const exclusiveRuns = exclusiveKeys()
+const exclusiveRuns = orderedKeys()
 
 export function statusCallsInOrder<T>(dir: string, sessionId: string, fn: () => Promise<T>): Promise<T> {
   return results.run(statePath(dir, sessionId), fn)
@@ -112,9 +112,17 @@ export async function updateState(
   })
 }
 
-/** Runs `fn` unless another run already holds the session's per-reply update in this process. */
-export function exclusiveRun<T>(dir: string, sessionId: string, fn: () => Promise<T>) {
-  return exclusiveRuns.run(statePath(dir, sessionId), fn)
+/** A resumed session may still be waiting for its previous owner to release a deferred update. */
+export async function exclusiveRun<T>(
+  dir: string,
+  sessionId: string,
+  fn: () => Promise<T>,
+  busy: 'skip' | 'wait' = 'skip',
+) {
+  const path = statePath(dir, sessionId)
+  if (busy === 'skip' && exclusiveRuns.isHeld(path)) return { acquired: false as const }
+  const value = await exclusiveRuns.run(path, fn)
+  return { acquired: true as const, value }
 }
 
 /**
