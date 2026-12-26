@@ -130,7 +130,7 @@ export function makeServer(given: ServerDeps): Server {
   function prepare(r: Running, id: string): void {
     if (ending || prepared.has(id)) return
     prepared.add(id)
-    work.track(reconcileUpdateStatus(r.sessions.storeOf(id)))
+    work.track(reconcileUpdateStatus(r.sessions.storeOf(id, 'existing')))
     if (r.mode === 'desktop') work.track(r.sessions.reconcileDesktopTurn(id))
     work.track(agyStore.pruneSessions(dir, id))
   }

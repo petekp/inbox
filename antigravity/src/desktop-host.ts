@@ -77,7 +77,7 @@ export function createDesktopHandlers({
   desktop: DesktopHostOptions
   ownerEnded(owner: string): Promise<boolean>
   work: Background
-  storeOf: (id: string) => Pick<UpdateHost<AgyState>, 'read' | 'update' | 'exclusive'>
+  storeOf: (id: string, mode?: 'existing') => Pick<UpdateHost<AgyState>, 'read' | 'update' | 'exclusive'>
   hostFor: (id: string) => Omit<SessionHost<AgyState>, 'ask'>
   wake: (id: string) => Promise<void>
   wakeAfterPress: (id: string, outcome: PressOutcome) => void
@@ -182,7 +182,7 @@ export function createDesktopHandlers({
     if (existing) return existing
     const run = appForkParent(dir, id)
       .then(parent =>
-        storeOf(id).update(s => {
+        storeOf(id, parent ? undefined : 'existing').update(s => {
           const live = deliveries.get(id)
           const unconfirmed = withAttemptsUncertain(
             withParent(s, parent),
@@ -212,7 +212,7 @@ export function createDesktopHandlers({
     if (id === '') return blankDesktopView(now(), devPage, desktop.build, desktop.isNextBuild)
     const delivery = deliveryOf(id)
     const saved = known && !delivery.hasQueued() ? known : await agyStore.readState(dir, id)
-    const current = saved.presence.isUpdating ? await reconcileUpdateStatus(storeOf(id)) : saved
+    const current = saved.presence.isUpdating ? await reconcileUpdateStatus(storeOf(id, 'existing')) : saved
     const pendingMessages = offerMessages ? delivery.pendingFor(current, now()) : []
 
     return buildDesktopView(current, id, now(), holds, false, {
@@ -226,7 +226,7 @@ export function createDesktopHandlers({
   }
 
   async function endIfCurrent(id: string, seen: AgyState) {
-    await storeOf(id).update(s => {
+    await storeOf(id, 'existing').update(s => {
       const sameTurn =
         s.presence.isTurnRunning &&
         s.turnProcess === seen.turnProcess &&

@@ -78,11 +78,13 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
     sessionId: string,
     change: (s: S) => S | Promise<S>,
     now: () => number = Date.now,
+    mode: 'create' | 'existing' = 'create',
   ): Promise<S> {
     const path = statePath(dir, sessionId)
 
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir, sessionId)
+      if (!isSaved && mode === 'existing') return current
       const { session: changed, record } = await historyStep(
         questionHistory,
         sessionId,
@@ -138,13 +140,14 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
   /**
    * The members that read and change one session's file. The update lock is a `.updating` file beside it. With
    * `onWrite`, each change sets the state's `writtenAt` for the report, even a change that changes nothing else.
-   * Without it, a change that changes nothing writes nothing.
+   * Background work uses `existing` to leave a pruned file absent and to skip publishing unchanged state.
    */
   function sessionStore(
     dir: string,
     sessionId: string,
     now: () => number,
     onWrite?: (s: S) => Promise<void>,
+    mode: 'create' | 'existing' = 'create',
   ): Pick<SessionHost<S>, 'now' | 'read' | 'readDurable' | 'update' | 'exclusive'> {
     const read = () => readState(dir, sessionId)
 
@@ -153,18 +156,20 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
       read,
       readDurable: read,
       update: async change => {
+        let publish = false
         const s = await updateState(
           dir,
           sessionId,
-          onWrite
-            ? async current => ({
-                ...(await change(current)),
-                writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1),
-              })
-            : change,
+          async current => {
+            const changed = await change(current)
+            if (!onWrite || (mode === 'existing' && changed === current)) return changed
+            publish = true
+            return { ...changed, writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1) }
+          },
           now,
+          mode,
         )
-        await onWrite?.(s)
+        if (publish) await onWrite?.(s)
 
         return s
       },

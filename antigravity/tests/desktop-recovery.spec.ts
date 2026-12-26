@@ -2,6 +2,8 @@ import { afterEach, expect, test } from 'bun:test'
 import { readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { withLock } from '../../node-host/lock'
+import { statePath } from '../../node-host/session-files'
 import { handleHook } from '../src/hook'
 import type { HookDeps } from '../src/hook'
 import { agyStore } from '../src/state'
@@ -36,6 +38,18 @@ test('a session the prune deletes stays deleted, also when the app quits', async
   await rm(join(s1.dir, 'sessions', `${CONV_A}.json`))
   await s2.server.end()
   expect(await sessionFiles(s1.dir)).toEqual([])
+})
+
+test('the desktop watcher cannot recreate a session removed while it waits for the state lock', async () => {
+  const s = await makeDesktopServer(folders)
+  const path = statePath(s.dir, CONV_A)
+  await agyStore.updateState(s.dir, CONV_A, x => ({ ...x, root: '/repo' }))
+  await withLock(path + '.lock', async () => {
+    await s.hear(CONV_A)
+    await rm(path)
+  })
+  await s.server.end()
+  expect(await sessionFiles(s.dir)).toEqual([])
 })
 
 test('an answer whose pane closes is refused within seconds and never sent on a later reopen', async () => {

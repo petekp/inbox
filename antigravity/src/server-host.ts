@@ -117,10 +117,10 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   let prShared: PrShared = NO_PR_SHARED
   const prFetches = prFetchTracker(now, id => {
     const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
-    work.track(storeOf(id).update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
+    work.track(storeOf(id, 'existing').update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
   })
-  const storeOf = (id: string) => {
-    const base = agyStore.sessionStore(dir, id, now, deps.onWrite)
+  const storeOf = (id: string, mode?: 'existing') => {
+    const base = agyStore.sessionStore(dir, id, now, deps.onWrite, mode)
     if (!isDesktop) return base
     return {
       ...base,
@@ -192,8 +192,8 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       ),
   }
 
-  function hostFor(id: string): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
-    const store = storeOf(id)
+  function hostFor(id: string, mode?: 'existing'): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
+    const store = storeOf(id, mode)
 
     return {
       ...store,
@@ -213,7 +213,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
             : openTarget(run, files, e.target, s.root ?? '', deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
-      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
+      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
       gh: {
         shared: {
@@ -240,12 +240,12 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const linkedPrs = linkedPrReads(id => agyStore.readState(dir, id), fetchPrsNow)
 
   function fetchPrsNow(id: string): void {
-    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true)))
+    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true)))
   }
 
   function fetchPrsWhenDue(id: string, s: AgyState, isTabShown: boolean): void {
     const seen = { ...s, prViews: { ...s.prViews, isGhMissing } }
-    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id), true))
+    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id, 'existing'), true))
     if (fetching) work.track(fetching)
   }
 
@@ -253,10 +253,10 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     if (!isHerdrCheckDue(id, now())) return
     const s = await agyStore.readState(dir, id)
     const states = await delegatesInHerdr(s.ledger.overview, run, deps.herdrTarget ?? null)
-    if (states) await storeOf(id).update(x => statusChanged(x, o => delegatesSettled(o, states, now())))
+    if (states) await storeOf(id, 'existing').update(x => statusChanged(x, o => delegatesSettled(o, states, now())))
   }
 
-  const wake = (id: string) => wakeAfterSettle(hostFor(id))
+  const wake = (id: string) => wakeAfterSettle(hostFor(id, 'existing'))
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
     if (stopped || !outcome.wakesAfterSettle) return
@@ -359,7 +359,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   async function ended(id: string, end: (s: AgyState) => AgyState): Promise<void> {
     let before: AgyState | null = null
     await agyStore
-      .sessionStore(dir, id, now, async () => undefined)
+      .sessionStore(dir, id, now, async () => undefined, 'existing')
       .update(s => {
         if (s.endedAt !== null) return s
         before = s
