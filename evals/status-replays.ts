@@ -14,6 +14,7 @@ import { headAfterDone } from './replays/head-after-done'
 import { headDescription } from './replays/head-description'
 import { releasePlanOnce } from './replays/release-plan-once'
 import { removedGoal } from './replays/removed-goal'
+import { goalIdleLeftover } from './replays/goal-idle-leftover'
 import { goalFromWork } from './replays/goal-from-work'
 import { goalMetNext } from './replays/goal-met-next'
 import { goalWait } from './replays/goal-wait'
@@ -99,6 +100,7 @@ export const REPLAYS: Replay[] = [
   staleGoal,
   goalOutcomeDropped,
   leftGoalResumed,
+  goalIdleLeftover,
   filedMilestoneWork,
   nextRelease,
   nextMilestone,
