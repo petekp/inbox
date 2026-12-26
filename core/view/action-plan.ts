@@ -262,8 +262,8 @@ export function listWaits(v: InboxView): { needsYou: RowWait[]; findings: RowWai
   return { needsYou: waits([...lists.questions, ...lists.tasks]), findings: waits(lists.findings) }
 }
 
-export function firstWaiting(rows: RowWait[]): string | null {
-  return rows.find(opensFor)?.id ?? null
+export function firstWaiting(rows: RowWait[], among?: ReadonlySet<string>): string | null {
+  return rows.find(row => opensFor(row) && (!among || among.has(row.id)))?.id ?? null
 }
 
 /**
@@ -275,14 +275,10 @@ export function openOnArrival(rows: RowWait[], picked: string | null, added: rea
   if (added.length === 0) return null
   if (picked === null) return keptOpen(rows, added)
 
-  const isPickedHeld = rows.find(r => r.id === picked)?.isHeld === true
+  const current = rows.find(row => row.id === picked)
+  if (!current?.isCollapsed && !current?.isHeld) return null
 
-  return drawsOpen(rows, picked) && !isPickedHeld ? null : firstWaiting(rows.filter(r => added.includes(r.id)))
-}
-
-/** Whether the selected row `id` draws open: a collapsed row stays closed while it is selected. */
-function drawsOpen(rows: RowWait[], id: string | null): boolean {
-  return id !== null && !rows.find(r => r.id === id)?.isCollapsed
+  return firstWaiting(rows, new Set(added))
 }
 
 /**
@@ -297,14 +293,23 @@ export function steppedIndex(at: number, step: number, count: number): number {
 }
 
 export function keptOpen(rows: RowWait[], added: readonly string[]): string | null {
-  return firstWaiting(rows.filter(r => !added.includes(r.id)))
+  const arrivals = new Set(added)
+  return rows.find(row => opensFor(row) && !arrivals.has(row.id))?.id ?? null
 }
 
 export function rowAfterClose(rows: RowWait[], closedId: string): string | null {
   const at = rows.findIndex(r => r.id === closedId)
   if (at < 0) return null
 
-  return (rows.slice(at + 1).find(opensFor) ?? rows.slice(0, at).reverse().find(opensFor))?.id ?? null
+  for (let i = at + 1; i < rows.length; i++) {
+    const row = rows[i]
+    if (row && opensFor(row)) return row.id
+  }
+  for (let i = at - 1; i >= 0; i--) {
+    const row = rows[i]
+    if (row && opensFor(row)) return row.id
+  }
+  return null
 }
 
 export function rowsIn<R>(entries: DrawnEntry<R>[]): R[] {

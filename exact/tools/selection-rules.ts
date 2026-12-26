@@ -3,6 +3,7 @@ import { recordRows } from '../../core/view/arrivals'
 import type { advanceSelection as AdvanceSelection } from '../client-shared'
 
 export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, place, before]) => {
+  const collapsed = new Set(place.collapsed)
   const pick = (
     rows: { id: string; waiting: boolean; state?: string }[],
     chosen: string,
@@ -14,21 +15,21 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     const waits = rows.map(row => ({
       id: row.id,
       isWaiting: row.waiting,
-      isCollapsed: place.collapsed.includes(row.id),
+      isCollapsed: collapsed.has(row.id),
       isHeld: row.state === 'held',
     }))
-    const remembered = place.collapsed.findLast(id => ids.includes(id))
     const recorded = recordRows(before.signature ? { rows: new Set(previousIds) } : {}, { rows: ids })
+    const remembered = chosen === 'closed' ? place.collapsed.findLast(id => recorded.seen.rows?.has(id)) : undefined
     const isLegacyClosed = chosen === 'closed' && !remembered
     if (isLegacyClosed) {
-      const arrived = firstWaiting(waits.filter(row => recorded.added.rows.includes(row.id)))
+      const arrived = firstWaiting(waits, new Set(recorded.added.rows))
       return { id: arrived ?? 'closed', ids, index: Math.max(0, ids.indexOf(arrived ?? '')) }
     }
     const picked = chosen === 'closed' ? (remembered ?? '') : chosen
     const isPickedFieldOpen = picked !== '' && place.reply === `${inbox.key}:${picked}`
     const arrival = isPickedFieldOpen ? null : openOnArrival(waits, picked || null, recorded.added.rows)
     let next = arrival ?? picked
-    const isGone = next !== '' && !ids.includes(next) && !restIds.includes(next)
+    const isGone = next !== '' && !recorded.seen.rows?.has(next) && !restIds.includes(next)
     if (isGone) next = ids[Math.min(previousIndex, ids.length - 1)] ?? ''
     if (!next) next = firstWaiting(waits) ?? ''
     return { id: next, ids, index: Math.max(0, ids.indexOf(next)) }
