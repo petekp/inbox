@@ -77,6 +77,7 @@ var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
 
 // ../core/domain/status-limits.ts
 var GOAL_LEFT_MS = 30 * 6e4;
+var GOAL_HELD_MS = 4 * 60 * 6e4;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
 var CHILD_KEPT_MS = 24 * 60 * 6e4;
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];

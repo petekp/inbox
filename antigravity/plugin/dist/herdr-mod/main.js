@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-26T19:13:04.244Z. 978759 characters follow.
+// Built at 2026-12-26T21:57:44.710Z. 979861 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -28,6 +28,7 @@ var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
 var MILESTONES_MAX = 5;
 var GOAL_LEFT_MS = 30 * 60000;
+var GOAL_HELD_MS = 4 * 60 * 60000;
 var REMOVED_KEPT = 10;
 var IDLE_AFTER_MS = 24 * 60 * 60000;
 var CHILD_KEPT_MS = 24 * 60 * 60000;
@@ -997,6 +998,28 @@ function statusSyncText(sync, now) {
   if (sync.is !== "stale")
     return null;
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
+}
+
+// ../core/domain/status-children.ts
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && isEndedAfter(c, at);
+}
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
+}
+var LOOK_MIN_MS = 5000;
+function workSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = workSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
 }
 
 // ../core/domain/status-work-links.ts
@@ -4562,28 +4585,6 @@ function collapsedRows(s) {
   return Object.entries(s.collapsed ?? {}).flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
 }
 
-// ../core/domain/status-children.ts
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
-}
-function isChildShown(c, now, seenAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
-}
-var LOOK_MIN_MS = 5000;
-function workSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = workSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
-}
-
 // ../core/domain/status-prs.ts
 var NO_PRS = { open: [], ended: new Set };
 var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
@@ -6397,6 +6398,12 @@ function sessionDisplayName(raw, fallback) {
     return cleaned;
   const cleanedFallback = cleanDisplayCandidate(fallback);
   return cleanedFallback || "Session";
+}
+var HOME_FOLDER = /^(([a-z]:)?[/\\](users|home)[/\\][^/\\]+|\/root)[/\\]*$/i;
+function untitledSessionName(folder, agent) {
+  if (!folder || HOME_FOLDER.test(folder))
+    return agent;
+  return folder.split(/[/\\]/).findLast((part) => part !== "") ?? agent;
 }
 function herdrSessionTitle(opts) {
   const explicit = cleanDisplayCandidate(opts.explicitTitle);
@@ -9120,6 +9127,7 @@ var REFUSAL_WHYS = [
   "work-open",
   "moved",
   "no-work",
+  "idle-work",
   "restates",
   "few-milestones"
 ];
@@ -18949,24 +18957,71 @@ var pageEvents = (host, drawnOn, place, takeKeys, by) => ({
 var ownTabCells = (view, under, ui) => tabCells(view && withUnshownReplies(view, ui.pressesOut), under, ui.tab);
 
 // src/paint-bar.ts
-import { div as div15 } from "gpui-kit";
+import { div as div16 } from "gpui-kit";
+import { h_flex as h_flex6 } from "gpui-base";
+
+// src/paint-chevron.ts
+import { PathBuilder as PathBuilder2, div as div15 } from "gpui-kit";
 import { h_flex as h_flex5 } from "gpui-base";
-var BACK_MAX_W = 130;
-var NARROW_BACK_MAX_W = 64;
-var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-var barButtonEl = (id, onClick, { t }) => h_flex5().id(id).flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
-function backEl(back, isBare, onBack, p) {
-  return barButtonEl("back", onBack, p).ml(-FILL_PAD_X_PT).mr(EDGE).accessibility_label(`Back to ${back.label}`).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
+var SIZE_PX = 12;
+var STROKE_PX = 1;
+var GRID = 24;
+var CORNERS = {
+  folded: [
+    [9, 18],
+    [15, 12],
+    [9, 6]
+  ],
+  open: [
+    [6, 9],
+    [12, 15],
+    [18, 9]
+  ]
+};
+var pathOf2 = (isOpen) => {
+  const [first, ...rest] = CORNERS[isOpen ? "open" : "folded"].map(([x, y]) => [`${x / GRID * 100}%`, `${y / GRID * 100}%`]);
+  const path = PathBuilder2.stroke(STROKE_PX).move_to(first[0], first[1]);
+  return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build();
+};
+var FOLDED_PATH = pathOf2(false);
+var OPEN_PATH = pathOf2(true);
+function chevronEl(isOpen, t, isLive, color) {
+  const path = isOpen ? OPEN_PATH : FOLDED_PATH;
+  const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
+  return div15().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div15().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
 }
+function foldChevronEl(t, fold) {
+  const color = fold.level === "faint" ? faintOf(t) : t.muted;
+  return h_flex5().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
+    fold.count.fade(div15().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
+  ]);
+}
+var PAGE_ARROW_W = SPACE_UNIT;
+var PAGE_ARROW_H = 3 * SPACE_UNIT;
+var PAGE_ARROW_PATH = PathBuilder2.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
+var pageArrowEl = (color) => h_flex5().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
+var TERMINAL_ARROW = 2 * SPACE_UNIT;
+var TERMINAL_ARROW_PATH = PathBuilder2.stroke(STROKE_PX).move_to("12.5%", "87.5%").line_to("87.5%", "12.5%").move_to("25%", "12.5%").line_to("87.5%", "12.5%").line_to("87.5%", "75%").build();
+var terminalArrowEl = (color) => window.paint_path(TERMINAL_ARROW_PATH, color).flex_none().w(TERMINAL_ARROW).h(TERMINAL_ARROW);
+
+// src/paint-bar.ts
+var BACK_MAX_W = 130;
+var helpIconEl = (t, isSelected) => h_flex6().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
+var barButtonEl = (id, onClick, { t }) => h_flex6().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).ml(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+function backEl(back, onBack, p) {
+  const isBare = p.isNarrow && back.label !== BACK_TO_ALL;
+  return barButtonEl("back", onBack, p).flex_none().mr(EDGE).text_color(p.t.muted).accessibility_label(`Back to ${back.label}`).child(div16().flex_none().max_w(BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
+}
+var nameEl = (name) => div16().id("page-title").min_w(0).truncate().font_semibold().child(name);
+var goThereEl = (name, onGo, p) => barButtonEl("go-there", onGo, p).relative().min_w(0).gap(SMALL_GAP).accessibility_label(`${name}, go to its terminal`).child(nameEl(name)).child(terminalArrowEl(p.t.muted)).child(h_flex6().id("go-there bright").absolute().top(0).bottom(0).left(0).right(0).pr(FILL_PAD_X_PT).items_center().justify_end().opacity(0).hover((s) => s.opacity(1)).child(terminalArrowEl(p.t.foreground)));
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp, onGo } = parts;
   const { t } = p;
-  const isBackBare = p.isNarrow && onGo !== null && bar.back?.label !== BACK_TO_ALL;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, isBackBare, onBack, p)] : []).child(h_flex5().flex_1().min_w(0).items_center().gap_x(CONTROL_GAP).when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(div15().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).children(onGo ? [barButtonEl("go-there", onGo, p).child(GO_THERE)] : [])).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex6().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(h_flex6().flex_1().min_w(0).items_center().when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(onGo ? goThereEl(bar.title, onGo, p) : nameEl(bar.title))).child(h_flex6().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 
 // src/paint-screen.ts
-import { div as div16 } from "gpui-kit";
+import { div as div17 } from "gpui-kit";
 import { Textarea as Textarea2, v_flex as v_flex8 } from "gpui-base";
 function rootScreenEl(t, onWidth) {
   return v_flex8().id("inbox").size_full().min_h(0).relative().overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
@@ -18977,7 +19032,7 @@ var topEls = ({ bar, tabs, banners, note }, p) => [
   fitEl("chrome", p, v_flex8().children(banners.map((b) => bannerEl(b, p).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p))))
 ];
 var paneEl = ({ root, focus, own, onKey }, pages) => root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => onKey(event, own(cx))).children(pages);
-var heldFieldEl = (field) => div16().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
+var heldFieldEl = (field) => div17().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
 var messagePageEls = ({ top, paint, message }) => [
   ...topEls(top, paint),
   ...message
@@ -19000,7 +19055,7 @@ function listPageEls(args) {
 }
 
 // src/paint-slide.ts
-import { div as div17 } from "gpui-kit";
+import { div as div18 } from "gpui-kit";
 import { v_flex as v_flex9 } from "gpui-base";
 var EDGE_LINE = 1;
 function nextPageMemory(host, pages, isShort, now) {
@@ -19015,8 +19070,8 @@ function nextPageMemory(host, pages, isShort, now) {
   return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), slide };
 }
 var stop = (_event, cx) => cx.stop_propagation();
-var coverEl = () => div17().id("leaving cover").absolute().inset_0().on_mouse_down("left", stop).on_mouse_up("left", stop).on_scroll_wheel(stop);
-var edgeEl = (t) => div17().absolute().top(0).bottom(0).left(-EDGE_LINE).w(EDGE_LINE).bg(t.border);
+var coverEl = () => div18().id("leaving cover").absolute().inset_0().on_mouse_down("left", stop).on_mouse_up("left", stop).on_scroll_wheel(stop);
+var edgeEl = (t) => div18().absolute().top(0).bottom(0).left(-EDGE_LINE).w(EDGE_LINE).bg(t.border);
 var slidingEl = (page, width, isSliding, isOver, t) => v_flex9().id(`page ${page.box}`).absolute().top(0).left(leftOf(page, width)).size_full().when(isSliding, (e) => e.bg(t.background).transition("left", { duration: SLIDE_MS, easing: "ease-out" })).when(isOver, (e) => e.child(edgeEl(t)));
 function slidingPage(parts) {
   const { memory, els, pane, width, t } = parts;
@@ -19107,47 +19162,6 @@ function markTintOf(r, p) {
 // src/paint-next-line.ts
 import { div as div19 } from "gpui-kit";
 import { h_flex as h_flex7, v_flex as v_flex10 } from "gpui-base";
-
-// src/paint-chevron.ts
-import { PathBuilder as PathBuilder2, div as div18 } from "gpui-kit";
-import { h_flex as h_flex6 } from "gpui-base";
-var SIZE_PX = 12;
-var STROKE_PX = 1;
-var GRID = 24;
-var CORNERS = {
-  folded: [
-    [9, 18],
-    [15, 12],
-    [9, 6]
-  ],
-  open: [
-    [6, 9],
-    [12, 15],
-    [18, 9]
-  ]
-};
-var pathOf2 = (isOpen) => {
-  const [first, ...rest] = CORNERS[isOpen ? "open" : "folded"].map(([x, y]) => [`${x / GRID * 100}%`, `${y / GRID * 100}%`]);
-  const path = PathBuilder2.stroke(STROKE_PX).move_to(first[0], first[1]);
-  return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build();
-};
-var FOLDED_PATH = pathOf2(false);
-var OPEN_PATH = pathOf2(true);
-function chevronEl(isOpen, t, isLive, color) {
-  const path = isOpen ? OPEN_PATH : FOLDED_PATH;
-  const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
-  return div18().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div18().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
-}
-function foldChevronEl(t, fold) {
-  const color = fold.level === "faint" ? faintOf(t) : t.muted;
-  return h_flex6().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
-    fold.count.fade(div18().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
-  ]);
-}
-var PAGE_ARROW_W = SPACE_UNIT;
-var PAGE_ARROW_H = 3 * SPACE_UNIT;
-var PAGE_ARROW_PATH = PathBuilder2.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
-var pageArrowEl = (color) => h_flex6().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
 
 // src/paint-session-link.ts
 var sessionLinkEl = (el, { key, line, tab }, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.open(key, cx, line, tab)));
@@ -21407,7 +21421,7 @@ function terminalRecordsOf(listed, inSpaces) {
     for (const tab of space.tabs)
       tabById.set(tab.id, tab);
   }
-  return listed.map(({ address, parent, title, name, labels, program, foreground, state, status, report }) => {
+  return listed.map(({ address, parent, title, name, cwd, labels, program, foreground, state, status, report }) => {
     const tabId = labels?.["herdr.tab"];
     const tab = tabId ? tabById.get(tabId) : undefined;
     return {
@@ -21416,6 +21430,7 @@ function terminalRecordsOf(listed, inSpaces) {
       tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
       title: typeof title === "string" ? title : null,
       name: typeof name === "string" ? name : null,
+      cwd: typeof cwd === "string" ? cwd : null,
       labels,
       program,
       foreground,
@@ -21959,6 +21974,7 @@ class HerdrProvider {
       const sessionKey = sessionKeyOf2("herdr", hostOf(machine), sessionId);
       const tabId = t.labels?.["herdr.tab"];
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1);
+      const agent = agentNameOfApp(reportedApp(t)) ?? this.sessions.get(sessionKey)?.agent ?? "Agent";
       const name = herdrSessionTitle({
         explicitTitle: t.labels?.["inbox.title"],
         tabName: t.tabName,
@@ -21967,7 +21983,7 @@ class HerdrProvider {
         name: t.name,
         programName: t.program?.name,
         sharedTab,
-        fallback: sessionId
+        fallback: untitledSessionName(t.cwd, agent)
       });
       const claims = parentClaims(t);
       const role = claims.role;
@@ -21975,7 +21991,6 @@ class HerdrProvider {
       const explicitParentKey = parent !== null && parent.from !== "herdr" ? parent.key : null;
       const nativeParentKey = resolveRef(claims.herdr, machine, "herdr", null);
       const ended = t.program?.shell === true;
-      const agent = agentNameOfApp(reportedApp(t)) ?? "Agent";
       const { homeKey, labelledHome, place, queue } = this.homes.of(sessionKey, machine, appHome);
       const fileKey = fileKeyOf(machine, labelledHome, sessionId);
       const listed = this.sessions.get(sessionKey);

@@ -1,8 +1,18 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
-import { GOAL_LEFT_MS, isFiledForLater, isOpen, nameKey, namesOtherVersion } from './status-limits'
+import { isChildRunning } from './status-children'
+import {
+  GOAL_HELD_MS,
+  GOAL_LEFT_MS,
+  GOAL_LEFT_SUBJECTS,
+  isFiledForLater,
+  isOpen,
+  nameKey,
+  namesOtherVersion,
+} from './status-limits'
+import { openedAtOf } from './status-milestone-work'
 
 /** The subjects linked to one of the goal's open milestones: the work the goal still holds. A done milestone holds nothing. */
-export function heldSubjects(o: SessionStatus): Subject[] {
+function heldSubjects(o: SessionStatus): Subject[] {
   const open = new Set(o.milestones.filter(isOpen).map(m => m.id))
 
   return o.subjects.filter(s => open.has(o.serves[s.id] ?? ''))
@@ -37,9 +47,63 @@ export function isGoalMet(o: SessionStatus): boolean {
   return g.metAt != null || (kept.length > 0 && kept.every(m => m.status === 'done'))
 }
 
+/** When the goal last moved: its last progress, or the last change to the open work it holds. */
+function lastMoveAt(o: SessionStatus, g: StatusGoal): number {
+  return Math.max(
+    lastProgressAt(o, g),
+    ...heldSubjects(o)
+      .filter(isOpen)
+      .map(s => s.changedAt),
+  )
+}
+
+/**
+ * Whether an open subject is at rest: queued or waiting outside the session, with no ask linked to it and no child
+ * running for it.
+ */
+function isAtRest(o: SessionStatus, s: Subject, now: number): boolean {
+  const isAsked = Object.values(o.askSubjects).some(ids => ids.includes(s.id))
+  const isWorkedOn = o.children.some(c => c.subjectId === s.id && isChildRunning(c, now))
+
+  return s.status !== 'working' && !isAsked && !isWorkedOn
+}
+
+/** Whether all the open work the goal holds is at rest, and no ask is linked to an open milestone. */
+function isHeldWorkAtRest(o: SessionStatus, now: number): boolean {
+  const open = new Set(o.milestones.filter(isOpen).map(m => m.id))
+  const isMilestoneAsked = Object.values(o.askSubjects).some(ids => ids.some(id => open.has(id)))
+
+  return (
+    !isMilestoneAsked &&
+    heldSubjects(o)
+      .filter(isOpen)
+      .every(s => isAtRest(o, s, now))
+  )
+}
+
+/**
+ * Whether the session moved on from the open work the goal holds: that work is at rest, nothing moved it or the goal
+ * for `GOAL_HELD_MS`, and at least `GOAL_LEFT_SUBJECTS` subjects opened since then serve none of it. A dropped
+ * subject does not count.
+ */
+function hasMovedOn(o: SessionStatus, g: StatusGoal, now: number): boolean {
+  const movedAt = lastMoveAt(o, g)
+  const later = o.subjects.filter(s => s.status !== 'dropped' && o.serves[s.id] === 'none' && openedAtOf(s) > movedAt)
+
+  return now - movedAt >= GOAL_HELD_MS && later.length >= GOAL_LEFT_SUBJECTS && isHeldWorkAtRest(o, now)
+}
+
+/** The open subjects that hold the goal in place: all it holds, or none once the session moved on from an inferred goal. */
+export function holdingSubjects(o: SessionStatus, now: number): Subject[] {
+  const g = o.goal
+  if (g === null || (g.source === 'inferred' && hasMovedOn(o, g, now))) return []
+
+  return heldSubjects(o).filter(isOpen)
+}
+
 /**
  * How long the work has left the goal, in ms, or null while it has not. The work has left an inferred goal that is not
- * met when none of the work it holds is open and it has not moved forward for `GOAL_LEFT_MS`, so a goal between
+ * met when no open work holds it, as `holdingSubjects` says, and it has not moved for `GOAL_LEFT_MS`, so a goal between
  * milestones stays. So does a goal still waiting for its milestones until a Status call has read it, since that call
  * gives it milestones. A goal whose milestones are all done is met, whether or not a saved copy holds its met time. A
  * typed goal is the person's until it is met. The Status call reads this time, and a GOAL or RETIRE line may replace
@@ -48,9 +112,9 @@ export function isGoalMet(o: SessionStatus): boolean {
 export function goalLeftFor(o: SessionStatus, now: number): number | null {
   const g = o.goal
   const isUnreadNewGoal = g !== null && g.isAwaitingMilestones && (o.lastCallReadAt ?? -Infinity) < g.setAt
-  if (g === null || isUnreadNewGoal || isGoalMet(o) || g.source !== 'inferred' || heldSubjects(o).some(isOpen))
+  if (g === null || isUnreadNewGoal || isGoalMet(o) || g.source !== 'inferred' || holdingSubjects(o, now).length > 0)
     return null
-  const left = now - lastProgressAt(o, g)
+  const left = now - lastMoveAt(o, g)
 
   return left >= GOAL_LEFT_MS ? left : null
 }
@@ -63,6 +127,28 @@ export function hasWorkForGoal(o: SessionStatus): boolean {
   const held = new Set(heldSubjects(o).map(s => s.id))
 
   return o.subjects.some(s => isOpen(s) && !held.has(s.id))
+}
+
+/**
+ * Whether the only open work a new goal gets is idle, as a leftover the session set aside before the last goal was met.
+ * `named` are the GOAL line's milestones and `placed` the answer's SERVES lines by subject id. A subject with no SERVES
+ * line keeps the open milestone it serves when the line names that one again. A goal that gets no open work is not idle:
+ * it may be the next outcome, before its work starts.
+ */
+export function hasOnlyIdleWork(
+  o: SessionStatus,
+  named: readonly Pick<Milestone, 'name' | 'status'>[],
+  placed: ReadonlyMap<string, string | null>,
+  now: number,
+): boolean {
+  const open = new Set(named.filter(isOpen).map(m => nameKey(m.name)))
+  const served = new Map(o.milestones.filter(isOpen).map(m => [m.id, m.name]))
+  const work = o.subjects.filter(isOpen).filter(s => {
+    const to = placed.has(s.id) ? placed.get(s.id) : served.get(o.serves[s.id] ?? '')
+    return to != null && open.has(nameKey(to)) && !namesOtherVersion(s.name, to)
+  })
+
+  return work.length > 0 && work.every(s => isAtRest(o, s, now) && now - s.changedAt >= GOAL_HELD_MS)
 }
 
 /**
@@ -130,16 +216,52 @@ function refusalOf(o: SessionStatus, kind: GoalRefusal['line'], now: number): Go
   const g = o.goal
   if (g === null || isGoalMet(o)) return kind === 'goal' ? null : 'met'
   if (g.source === 'typed') return 'typed'
-  if (heldSubjects(o).some(isOpen)) return 'work-open'
+  if (holdingSubjects(o, now).length > 0) return 'work-open'
 
   return goalLeftFor(o, now) === null ? 'moved' : null
 }
 
 /**
+ * `o` with the open work the answer's SERVES lines, `placed` by subject id, add to an open milestone of a goal that
+ * still holds open work. A name the GOAL line's milestones, `named`, also use means the new goal's milestone.
+ */
+export function withPlacedWork(
+  o: SessionStatus,
+  named: readonly Pick<Milestone, 'name'>[],
+  placed: ReadonlyMap<string, string | null>,
+): SessionStatus {
+  if (!heldSubjects(o).some(isOpen)) return o
+  const isNamed = (m: Milestone) => named.some(n => nameKey(n.name) === nameKey(m.name))
+  const own = new Map(o.milestones.filter(m => isOpen(m) && !isNamed(m)).map(m => [nameKey(m.name), m.id]))
+  const added = o.subjects.filter(isOpen).flatMap(s => {
+    const to = placed.get(s.id) ?? ''
+    const id = own.get(nameKey(to))
+    return id === undefined || namesOtherVersion(s.name, to) ? [] : [[s.id, id] as const]
+  })
+
+  return { ...o, serves: { ...o.serves, ...Object.fromEntries(added) } }
+}
+
+/**
+ * Whether the answer took the goal's work up: work the goal holds in `o` runs or has an ask, or an open subject or
+ * milestone of the goal is new or has another status than in `start`, or the answer changed a milestone under way. New
+ * words for work at rest do not count.
+ */
+function isWorkTakenUp(o: SessionStatus, start: SessionStatus, now: number): boolean {
+  const was = new Map([...start.subjects, ...start.milestones].map(x => [x.id, x.status]))
+  const open = [...heldSubjects(o), ...o.milestones].filter(isOpen)
+
+  const isStatusNew = open.some(x => was.get(x.id) !== x.status)
+  const isMilestoneMoved = o.milestones.some(m => m.status === 'working' && m.changedAt === now)
+
+  return !isHeldWorkAtRest(o, now) || isStatusNew || isMilestoneMoved
+}
+
+/**
  * Why a GOAL or RETIRE line may not replace or clear the goal, or null when it may. The page is read as the answer's
  * earlier lines left it, in `o`, and as the answer found it, in `start`, so a DROP or DONE line in the same answer
- * never closes a gate that was open. A goal the same answer set is read only as it stands, so a RETIRE after it never
- * clears it.
+ * never closes a gate that was open. An answer that takes the goal's work up, as `isWorkTakenUp` says, does. A goal
+ * the same answer set is read only as it stands, so a RETIRE after it never clears it.
  */
 export function goalRefusal(
   o: SessionStatus,
@@ -149,7 +271,8 @@ export function goalRefusal(
 ): GoalRefusal['why'] | null {
   const why = refusalOf(o, kind, now)
   const isSameGoal = o.goal?.setAt === start.goal?.setAt
-  if (why === null || start === o || !isSameGoal) return why
+  const isTakenUp = why === 'work-open' && isWorkTakenUp(o, start, now)
+  if (why === null || start === o || !isSameGoal || isTakenUp) return why
 
   return refusalOf(start, kind, now) === null ? null : why
 }

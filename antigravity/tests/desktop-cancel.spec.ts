@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
-import { rm, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
+import { appLogPath } from '../src/app-log'
 import { handleHook } from '../src/hook'
 import type { HookDeps } from '../src/hook'
 import { agyStore } from '../src/state'
-import { CONV_A, CONV_META, DESKTOP, makeDesktopServer, ROOT_META } from './desktop-world'
+import { CONV_A, CONV_B, CONV_META, DESKTOP, makeDesktopServer, ROOT_META } from './desktop-world'
 
 const folders: string[] = []
 afterEach(async () => {
@@ -51,6 +52,13 @@ async function setupCancelWorld() {
       }
     ).structuredContent
 
+  const stopped: string[] = []
+  const stop = async (id: string, atMs: number) => {
+    stopped.push(stopLine(id, atMs))
+    await mkdir(dirname(appLogPath(s.dir)), { recursive: true })
+    await writeFile(appLogPath(s.dir), `${stopped.join('\n')}\n`)
+  }
+
   await fire({ hookEventName: 'SessionStart' })
   await writeSteps(
     [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' }],
@@ -68,8 +76,134 @@ async function setupCancelWorld() {
     { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
   )
   const qid = (await poll()).needsYou.questions[0]?.id ?? ''
-  return { s, writeSteps, fire, poll, qid, updates }
+  return { s, deps, writeSteps, fire, poll, stop, qid, updates }
 }
+
+const REQUEST = { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' }
+const RUNNING_COMMAND = { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'RUNNING', content: 'sleep 45' }
+
+const pad = (n: number, width = 2) => String(n).padStart(width, '0')
+
+function stopLine(id: string, atMs: number): string {
+  const at = new Date(atMs)
+  const day = `${pad(at.getMonth() + 1)}${pad(at.getDate())}`
+  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}903`
+
+  return `ERROR: logging before google.Init: I${day} ${time}   14023 cascade_manager.go:3616] Cancel requested for cascade ${id} (kill_background_tasks=false)`
+}
+
+for (const [when, steps] of [
+  ['while the agent thinks', [REQUEST]],
+  ['while a command runs', [REQUEST, RUNNING_COMMAND]],
+] as const)
+  test(`a turn stopped ${when} ends once the app's log has named its stop for 5 s, and an answer then goes out once`, async () => {
+    const { s, writeSteps, fire, poll, stop, qid } = await setupCancelWorld()
+    const isRunning = async () => (await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning
+    await writeSteps([...steps], s.clock())
+    await s.tool(
+      'inbox_press',
+      { press: { action: 'answer', id: qid, option: 'Yes' }, thread: CONV_A },
+      { [CONV_META]: CONV_A },
+    )
+
+    s.advance(8_000)
+    await stop(CONV_B, s.clock())
+    s.advance(6_000)
+    expect((await poll()).pendingMessages).toEqual([])
+    expect(await isRunning()).toBe(true)
+
+    await stop(CONV_A, s.clock())
+    s.advance(3_000)
+    expect((await poll()).pendingMessages).toEqual([])
+    expect(await isRunning()).toBe(true)
+    s.advance(3_000)
+    expect((await poll()).pendingMessages.map(m => m.text)).toEqual([expect.stringContaining('Yes')])
+    expect(await isRunning()).toBe(false)
+    expect((await poll()).pendingMessages).toEqual([])
+
+    await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3, lastUserInput: 'think longer' })
+    s.advance(60_000)
+    await poll()
+    expect(await isRunning()).toBe(true)
+    await s.server.end()
+  })
+
+for (const [what, action, text] of [
+  ['an answer', 'answer', 'Re "Deploy?": Yes'],
+  ['a Done notice', 'done', 'Done: Rotate the key'],
+] as const)
+  test(`${what} that joins a turn already starting leaves Queued once the transcript has held it for 10 s`, async () => {
+    const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+    const ids = { [ROOT_META]: CONV_A, [CONV_META]: CONV_A }
+    await s.tool('record', { kind: 'task', ask: 'Rotate the key', context: 'Needed.' }, ids)
+    const read = () => agyStore.readState(s.dir, CONV_A)
+    const task = (await read()).ledger.items.find(item => item.kind === 'task')?.id ?? ''
+    const id = action === 'done' ? task : qid
+    const deliveryState = async () => (await read()).lastActions[id]?.delivery?.state
+    const written = (step_index: number, content: string) => ({
+      ...REQUEST,
+      step_index,
+      content: `<USER_REQUEST>\n${content}\n</USER_REQUEST>`,
+      created_at: `${new Date(s.clock()).toISOString().slice(0, 19)}Z`,
+    })
+    const begin = (initialNumSteps: number, lastUserInput: string) =>
+      fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps, lastUserInput })
+    const stopHook = { hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true }
+    await fire(stopHook)
+    const steps: Record<string, unknown>[] = [REQUEST, written(1, text)]
+    s.advance(2_000)
+    const press = action === 'done' ? { action, id } : { action, id, option: 'Yes' }
+    await s.tool('inbox_press', { press, thread: CONV_A }, { [CONV_META]: CONV_A })
+    let message: { deliveryId: string; text: string } | undefined
+    for (let polls = 0; polls < 12 && !message; polls += 1) {
+      s.advance(3_000)
+      message = (await poll()).pendingMessages[0]
+    }
+    expect(message?.text).toContain(text)
+    await s.tool(
+      'inbox_delivery',
+      { deliveryId: message?.deliveryId, outcome: { state: 'accepted', queuedId: null }, tab: 'needsYou' },
+      { [CONV_META]: CONV_A },
+    )
+    await writeSteps(steps, s.clock())
+    await begin(2, 'run tests')
+    s.advance(12_000)
+    await poll()
+    expect(await deliveryState()).toBe('queued')
+
+    steps.push(written(2, message?.text ?? ''))
+    await writeSteps(steps, s.clock())
+    s.advance(3_000)
+    await poll()
+    expect(await deliveryState()).toBe('queued')
+    s.advance(8_000)
+    expect((await poll()).pendingMessages).toEqual([])
+    expect(await deliveryState()).toBe('arrived')
+    expect((await read()).sent).toEqual([])
+
+    const { lastTypedMessageAt } = (await read()).presence
+    steps.push({ ...REQUEST, step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'ok' })
+    await writeSteps(steps, s.clock())
+    await fire(stopHook)
+    await begin(4, message?.text ?? '')
+    expect((await read()).presence.lastTypedMessageAt).toBe(lastTypedMessageAt)
+    await s.server.end()
+  })
+
+test('a turn stopped while its first hook still runs ends too', async () => {
+  const { s, deps, fire, poll, stop } = await setupCancelWorld()
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+  s.advance(10_000)
+  deps.processStartedAt = s.clock() - 300
+  await stop(CONV_A, s.clock() - 150)
+  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3, lastUserInput: 'wait, no' })
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  s.advance(6_000)
+  await poll()
+  expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+  await s.server.end()
+})
 
 test('a cancelled /inbox leaves nothing behind, and a request cancelled before it stays out of the next prompt', async () => {
   const { s, fire } = await setupCancelWorld()

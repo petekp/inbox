@@ -1,4 +1,10 @@
-import { CHOSEN_HELD_ANSWER, DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+import {
+  CHOSEN_HELD_ANSWER,
+  DRAFT_PR_ANSWER,
+  IDLE_LEFTOVER_ANSWERS,
+  JOBS_RECORDED_ANSWER,
+  NEW_JOBS_ANSWER,
+} from './status-evals-answers'
 import { MERGED_RUNS } from './status-evals-merged-runs'
 import { COORDINATOR_DAY_ANSWERS, SINGLE_TASK_ANSWERS, STALE_GOAL_ANSWERS } from './status-evals-runs-long'
 
@@ -406,5 +412,6 @@ export const GOOD_RUNS: Record<string, string[]> = {
   ],
   'later-work-not-head': ['NEW: queued | Dark mode | for later, not started'],
   'chosen-work-held-by-question': [CHOSEN_HELD_ANSWER],
+  'goal-idle-leftover': IDLE_LEFTOVER_ANSWERS,
   'many-open-asks': ['SET: s1 | working | Redis cache built, waits on when to fill it\nLINK: i30 | s1'],
 }

@@ -1,6 +1,13 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import type { Op } from './status'
-import { goalRefusal, goalRevision, hasWorkForGoal, isGoalMet } from './status-goal-gate'
+import {
+  goalRefusal,
+  goalRevision,
+  hasOnlyIdleWork,
+  hasWorkForGoal,
+  isGoalMet,
+  withPlacedWork,
+} from './status-goal-gate'
 import { forgetSeenWas, withHeldMilestonesOpen, withWorkDoneMilestones, withoutLinksTo } from './status-milestone-work'
 import {
   clipWords,
@@ -292,9 +299,10 @@ function goalLineRefusal(
  * words or its milestones, nor the goal it replaced, nor a removed one. RETIRE clears the goal when `goalRefusal` allows it, so
  * never a goal the same answer set. The gate reads the milestones as the answer's subject lines close them, so a GOAL
  * may follow the DONE that finishes the goal's last work, but not a DONE for a milestone an open ask in `askIds` or an
- * open PR in `prRefs` holds up. A refused line is saved for the next call to read.
- * Milestones and links need a goal. A SERVES line whose subject names another version than its milestone, as "2.6
- * beta" under "2.5 published", links the subject under none: another version's work is never part of the outcome.
+ * open PR in `prRefs` holds up. Last, a GOAL that sets a new goal is refused when `hasOnlyIdleWork` holds. A refused
+ * line is saved for the next call to read. Milestones and links need a goal. A SERVES line whose subject names another
+ * version than its milestone, as "2.6 beta" under "2.5 published", links the subject under none: another version's work
+ * is never part of the outcome.
  */
 export function applyGoalOp(
   o: SessionStatus,
@@ -331,9 +339,11 @@ export function applyGoalOp(
       }),
     )
     const unplaced = op.kind === 'goal' ? goalRevision(settled, start, milestones, placed) : null
+    const isLeftover = op.kind === 'goal' && unplaced === null && hasOnlyIdleWork(settled, milestones, placed, now)
     const why =
       (op.kind === 'goal' && goalLineRefusal(settled, op, unplaced === null ? null : start)) ||
-      (unplaced === null ? goalRefusal(settled, start, op.kind, now) : unplaced.length > 0 ? 'work-open' : null)
+      (unplaced?.length === 0 ? null : goalRefusal(withPlacedWork(settled, milestones, placed), start, op.kind, now)) ||
+      (isLeftover ? 'idle-work' : null)
     const ids = why === 'work-open' && unplaced ? unplaced.map(s => s.id) : []
     if (why !== null) return { ...o, goalRefused: { line: op.kind, why, ...(ids.length > 0 ? { unplaced: ids } : {}) } }
     if (op.kind === 'retire') return withoutGoal(o)
