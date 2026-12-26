@@ -24,7 +24,7 @@ const REREAD_BACKOFF_STEPS = 4
 /** How long agy's prompt may stay unrecognized before a held message is refused with the reason, never held unseen. */
 const UNRECOGNIZED_PROMPT_MS = 5_000
 
-/** `hc send`'s exit when the terminal has a dialog open: typing would answer it, so it typed nothing. */
+/** `hc send`'s exit when the terminal reads blocked, as with a dialog open: typing would answer it, so it typed nothing. */
 export const HC_BLOCKED_EXIT = 9
 
 export const LEFT_REASON = 'left the conversation before the agent read it'
@@ -287,16 +287,21 @@ export function agyDelivery<S extends Holding>({
     launched = true
     // A person can start another draft after the last check while hc is still waiting to type.
     let guard: ReturnType<typeof setTimeout> | undefined
+    // hc refuses a blocked terminal, and agy reports a waiting plan as blocked though its prompt takes the answer.
+    const isForced = current.terminal?.status.reading.state === 'plan-review'
     const guardPrompt = () => {
       if (!readPrompt || abort.signal.aborted || sending?.abort !== abort) return
       guard = setTimeout(async () => {
-        if ((await promptNow(program)).is === 'draft') abort.abort()
+        const prompt = await promptNow(program)
+        // With `--force`, hc would type into a dialog or a plan's review that opened since.
+        const isUnsafe = prompt.is === 'draft' || (isForced && prompt.is === 'wait')
+        if (isUnsafe) abort.abort()
         else guardPrompt()
       }, recheckMs)
       guard.unref?.()
     }
     guardPrompt()
-    const r = await exec([program, 'send', terminal, first.text], abort.signal)
+    const r = await exec([program, 'send', ...(isForced ? ['--force'] : []), terminal, first.text], abort.signal)
       .then(
         x => readExit(program, x),
         (e: unknown): SendResult => ({ kind: 'failed', reason: message(e) }),

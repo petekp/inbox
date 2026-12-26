@@ -57,6 +57,9 @@ function optionalNumber(
   return { ok: true, value: raw }
 }
 
+/** The person's message, without the `/plan ` agy puts before each one while its plan mode is on. */
+const withoutPlanMode = (text: string) => text.replace(/^\/plan (?=\S)/, '')
+
 /** Coerces a hook's `error` or `result` field to text so null or structured values never drop Stop or PostToolUse. */
 function looseText(raw: unknown): string {
   if (raw === undefined || raw === null) return ''
@@ -96,7 +99,7 @@ export function parseHook(stdin: string): HookEvent | Unreadable {
   const conversation: Conversation = {
     conversationId,
     rootConversationId,
-    lastUserInput,
+    lastUserInput: withoutPlanMode(lastUserInput),
     cwd: cwd.value,
     transcriptPath: transcriptPath.value,
   }
@@ -300,7 +303,13 @@ export function turnEvents(
       return result({ ...current, running }, [
         ...entry,
         ...cutOff,
-        { kind: 'prompt', session, text: e.lastUserInput, ...meta, initialNumSteps: e.initialNumSteps },
+        {
+          kind: 'prompt',
+          session,
+          text: e.lastUserInput,
+          ...meta,
+          initialNumSteps: e.initialNumSteps,
+        },
         { kind: 'turn-start', session },
       ])
     }

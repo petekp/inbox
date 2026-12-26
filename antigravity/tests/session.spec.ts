@@ -118,7 +118,7 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
     expect(sends).toEqual([['hc', 'send', 't31', message]])
     expect((await rowsNow()).deliveries).toEqual(['queued'])
 
-    const [sentBy] = await hook({ ...preInvocation, lastUserInput: message })
+    const [sentBy] = await hook({ ...preInvocation, lastUserInput: `/plan ${message}` })
     await waking
     expect(sentBy).toMatchObject({ press: { action: 'answer', id: question.id } })
     expect(await rowsNow()).toEqual({ rows: ['Use Node or Python?: settled'], deliveries: ['arrived'] })

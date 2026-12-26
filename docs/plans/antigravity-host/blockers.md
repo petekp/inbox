@@ -16,14 +16,14 @@ Each blocker gives the route the host takes, the evidence, the limits and the sk
 
 A press in the Herdr look must reach agy as the person's next message. The inbox must then recognise that message as the press it sent.
 
-Route: the host follows the Herdr look's presses with `followHerdrPresses` in `node-host/herdr-follow.ts`, as Codex and omp do. It delivers each message with plain `hc send <own terminal> <text>`.
+Route: the host follows the Herdr look's presses with `followHerdrPresses` in `node-host/herdr-follow.ts`, as Codex and omp do. It delivers each message with `hc send <own terminal> <text>`.
 
 - A message sent from inside a terminal to that same terminal arrives untagged and byte-exact [replay]. A send from another terminal arrives with an `<hc from=…>` tag, so the host only ever sends to its own terminal.
 - Herdr pastes the text as one bracketed paste when the program asked for it, then sends Enter [replay]. agy took a three-line paste as one message [live].
 - So `lastUserInput` in the next PreInvocation hook is the exact text. `notePrompt` in `core/runtime/session-turns.ts` matches it against the sent record, as in the other hosts [code].
 - Plain `hc send` types into an idle, working or done terminal. It refuses a terminal with an open dialog, with exit 9 and kind `blocked`, and types nothing [replay; live on 1.5.27].
 - `hc send --if idle` refuses a terminal whose status is `done`, with exit 10 [replay]. agy stays `done` after every finished turn until the next input [live]. So the host never uses `--if idle`.
-- `hc send --force` into an open dialog picks its first option and drops the text [live on 1.5.27]. The host never uses `--force`.
+- `hc send --force` into an open dialog picks its first option and drops the text [live on 1.5.27]. The host uses `--force` in one state only: agy reports a waiting plan as `blocked` though no dialog is open, and its prompt reads empty. It stops a forced send once a draft, a dialog or the plan's review shows.
 - A message sent while a turn runs is queued by agy and runs as its own turn after the Stop [live]. The host still holds a message while its turn runs, as every host does, so that a Done message waits.
 
 The host holds a message after exit 9 and sends it once the dialog closes. It reports any other failure on the press row.
@@ -32,7 +32,7 @@ The host holds a message after exit 9 and sends it once the dialog closes. It re
 - Text that starts with `/` runs as an agy command, such as `/help`, and fires no hook [live]. Text that starts with `!` runs as a shell command [live]. Every message the shared code builds starts with fixed words, such as "Re" or "About", so no press starts with either.
 - A draft and `/clear` can both change `done` to `idle` ([issue #1467](https://github.com/petekp/inbox/issues/1467)). Neither clearing a draft nor running `/clear` fires a hook. The host checks the foreground agy process, the empty prompt and the open conversation lock, and checks again every half second while the prompt or the conversation holds the message. A message held for a turn or a dialog waits for a hook.
 - When the locks cannot be read or watched, a message goes unless a reply left the conversation unknown. After a reply, it waits until a hook names the conversation. The prompt check still guards a draft.
-- A screen whose prompt the host does not recognize holds the message for 5 seconds. A turn or a lock wait restarts that time. If it is still unrecognized, the press reads Not sent with the reason, such as "the inbox could not find agy's prompt footer on screen", and its question reopens. A draft or a command menu never counts toward that time.
+- A screen whose prompt the host does not recognize holds the message for 5 seconds. A turn or a lock wait restarts that time. If it is still unrecognized, the press reads Not sent with the reason, such as "the inbox could not find agy's prompt footer on screen", and its question reopens. A draft, a command menu or an open `/artifact` review never counts toward that time.
 - Submitting `/clear` can empty the prompt before agy opens the new lock. The host rechecks after the prompt clears. Once the new conversation's lock opens, a held press reads Not sent with "left the conversation before the agent read it", and its question reopens. agy fires no hook until the next message, which ends the old session. An interrupted send waits for confirmation because repeating a paste could duplicate the message.
 
 The live CLI check used agy 1.5.30 and Herdr Core 0.1.23. It entered a draft through `hc attach` and selected an answer through the Herdr controller. The draft remained unchanged beyond the default wait. Control-U cleared the draft and the original answer reached the same conversation once, without another prompt. In a separate check, submitting `/clear` while an answer waited reopened the old question once the new conversation started. The new conversation received only its own prompt. These checks used an attached terminal without a graphical window.

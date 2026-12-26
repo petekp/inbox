@@ -8,7 +8,7 @@ type AgyDialog = { kind: 'permission' | 'question' | 'auth'; text: string }
  * `unreadable` is an antigravity status this build does not know, with the raw value, so the host logs it.
  */
 type TerminalReading =
-  | { state: 'working' | 'idle' | 'done' }
+  | { state: 'working' | 'idle' | 'done' | 'plan-review' }
   | { state: 'error'; msg: string }
   | { state: 'blocked'; dialog: AgyDialog }
   | { state: 'other-program' }
@@ -34,10 +34,14 @@ const DIALOG_KINDS = ['permission', 'question', 'auth'] as const
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** The `msg` of agy's blocked status from the reply that offers a plan until its artifact is approved in `/artifact`. */
+const PLAN_REVIEW = 'Approve plan'
+
 /**
  * Reads the status Herdr keeps from agy's OSC 7501 reports. `working` runs a turn or, after a reply, a
  * background command, and its `msg` is only a title. `done` follows a finished turn and stays until the next input. `idle` follows Esc, a denied permission, launch and
- * /clear. `error` follows a failed turn and keeps its message for the stop.
+ * /clear. `error` follows a failed turn and keeps its message for the stop. `plan-review` is the status agy calls
+ * blocked while a plan waits: no dialog is open, and agy takes the next message as the answer to the plan.
  */
 export function readTerminalStatus(status: unknown): TerminalReading {
   if (status === null || status === undefined) return { state: 'other-program' }
@@ -48,6 +52,7 @@ export function readTerminalStatus(status: unknown): TerminalReading {
   if (status.state === 'error') return { state: 'error', msg: typeof status.msg === 'string' ? status.msg : '' }
   const kind = DIALOG_KINDS.find(k => k === status.kind)
   if (status.state !== 'blocked' || !kind) return { state: 'unreadable', raw: status }
+  if (kind === 'permission' && status.msg === PLAN_REVIEW) return { state: 'plan-review' }
 
   return { state: 'blocked', dialog: { kind, text: typeof status.msg === 'string' ? status.msg : '' } }
 }
@@ -94,7 +99,7 @@ export function readStatusEvent(line: string, own: string): TerminalStatus | nul
 
 /**
  * What a status means for the turn the hooks left running. Esc and a denied permission end a turn with no Stop hook,
- * and agy then reports `idle`, so the turn ends now. `done` and `error` wait for the Stop. `working` again means the
+ * and agy then reports `idle`, so the turn ends now. `done`, `error` and `plan-review` wait for the Stop. `working` again means the
  * turn runs on. A status from before the turn started belongs to an earlier turn.
  */
 export function turnEndSign(
@@ -109,6 +114,7 @@ export function turnEndSign(
       return 'end-now'
     case 'done':
     case 'error':
+    case 'plan-review':
       return 'await-stop'
     case 'working':
       return 'running'
@@ -124,6 +130,25 @@ export function turnEndSign(
 export type PromptReading = { is: 'empty' } | { is: 'draft' } | { is: 'wait' } | { is: 'unrecognized'; why: string }
 
 const unrecognized = (why: string): PromptReading => ({ is: 'unrecognized', why })
+
+/** The hints agy shows in its empty prompt after the person switches its mode, until they type. */
+const MODE_HINTS = [
+  'Plan mode: research & plan only (shift+tab to cycle)',
+  'Accept-edits mode: file edits auto-approved (shift+tab to cycle)',
+  'Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+]
+
+/** Whether the prompt's line shows a mode hint, which agy cuts with dots one column short of the prompt's rule. */
+function isModeHint(line: string, ruleWidth: number): boolean {
+  const text = line.replace(/^> /, '')
+  const shown = text.replace(/(?:\.{3}|…)$/, '')
+  const isCut = shown !== text && line.length >= ruleWidth - 1
+
+  return MODE_HINTS.some(hint => hint === text || (isCut && hint.startsWith(shown)))
+}
+
+/** The first line of the review `/artifact` opens below the empty prompt. Its keys approve or reject a plan. */
+const ARTIFACT_REVIEW = /^(?:Action required \(|Artifacts$)/
 
 /** A line of the box agy draws under its prompt while commands or subagents run in the background. */
 const BACKGROUND_LINE = /^ {2}(?:● |↓ \d+ more$)/
@@ -153,9 +178,12 @@ export function readPrompt(stdout: string): PromptReading {
   const top = bottom > 0 ? lines.slice(0, bottom).findLastIndex(isRule) : -1
   if (top < 0) return unrecognized("the inbox could not find agy's prompt on screen")
   const box = lines.slice(top + 1, bottom)
-  if (box.length !== 1 || box[0] !== '>')
+  const [first = ''] = box
+  const isEmptyPrompt = box.length === 1 && (first === '>' || isModeHint(first, lines[bottom]?.length ?? 0))
+  if (!isEmptyPrompt)
     return box[0]?.startsWith('>') ? { is: 'draft' } : unrecognized("the inbox could not read agy's prompt on screen")
   const below = lines.slice(bottom + 1).filter(line => line.trim() !== '')
+  if (ARTIFACT_REVIEW.test(below[0] ?? '')) return { is: 'wait' }
   const footer = below.length === 1 ? (below[0] ?? '') : ''
   if (/^esc to canc/.test(footer)) return { is: 'wait' }
 
@@ -166,7 +194,8 @@ export function readPrompt(stdout: string): PromptReading {
 
 /**
  * agy's prompt in `terminal`, read once `hc get` shows agy in front with no dialog open. agy reports `working` after a
- * reply for as long as a background command runs, so only the screen then says whether its prompt takes a message.
+ * reply for as long as a background command runs, and a plan's review can be open over the prompt, so only the screen
+ * then says whether the prompt takes a message.
  */
 export async function readAgyPrompt(run: Run, hc: string, terminal: string, agyPid: number): Promise<PromptReading> {
   const options = { cwd: '/', timeoutMs: 5000 }

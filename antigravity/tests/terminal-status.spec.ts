@@ -50,6 +50,11 @@ test('each status agy reports reads as its state, error message, and dialog', ()
   expect(readTerminalStatus(null)).toEqual({ state: 'other-program' })
 })
 
+test('the status of a plan that waits for approval is no dialog', () => {
+  const status = { app: 'antigravity', state: 'blocked', kind: 'permission', msg: 'Approve plan' }
+  expect(readTerminalStatus(status)).toEqual({ state: 'plan-review' })
+})
+
 test('a state or dialog kind this build does not know reads unreadable with the raw status', () => {
   const unknownKind = { app: 'antigravity', state: 'blocked', kind: 'billing', msg: 'Top up' }
   const unknownState = { app: 'antigravity', state: 'paused' }
@@ -72,6 +77,11 @@ test('hc get --json gives the status, when it changed and the foreground pid', (
 
 test('a turn Esc ended with no Stop ends when the terminal reads idle', () => {
   expect(endSeen(firstSession, 257_070)).toEqual({ t: 260.13, sign: 'end-now' })
+})
+
+test("a finished turn waits for its Stop at a waiting plan's status", () => {
+  const status = { reading: { state: 'plan-review' as const }, changedAt: 2000 }
+  expect(turnEndSign({ isTurnRunning: true, turnStartedAt: 1000 }, status)).toBe('await-stop')
 })
 
 test('a finished turn waits for its Stop at done, and a permission dialog inside it does not end it', () => {
@@ -153,6 +163,19 @@ test("agy's own screens at 40 columns read as empty, draft, command menu and unr
   expect(readPrompt(screen(box('>', ['? for shortcuts\t\t\t auto · Gemini 4 Neon · high'])))).toEqual({ is: 'empty' })
 })
 
+test('the hint agy shows after a mode switch leaves the prompt empty', () => {
+  const prompt = (text: string, width: number) => {
+    const rule = '─'.repeat(width)
+    return readPrompt(screen([rule, `> ${text}`, rule, '? for shortcuts']))
+  }
+  expect(prompt('Plan mode: research & plan only (shift+tab to cycle)', 80)).toEqual({ is: 'empty' })
+  expect(prompt('Auto mode: edits & safe commands aut...', 42)).toEqual({ is: 'empty' })
+  expect(prompt('Accept-edits mo...', 21)).toEqual({ is: 'empty' })
+  expect(prompt('Plan mode: r...', 42)).toEqual({ is: 'draft' })
+  for (const draft of ['Auto mode: turn it off', 'Plan...'])
+    expect(readPrompt(screen(box(`> ${draft}`)))).toEqual({ is: 'draft' })
+})
+
 const commands = (width: number) => {
   const task = (id: number) =>
     `  ● [00:05:12] sleep ${id} && echo "a rather long message"`.slice(0, width - 11) + '... running'
@@ -185,6 +208,30 @@ test('while agy reports working, only its screen says whether the prompt takes a
     )
   expect(await reading('? for shortcuts')).toEqual({ is: 'empty' })
   expect(await reading('esc to cancel')).toEqual({ is: 'wait' })
+  expect(await reading('select a model')).toMatchObject({ is: 'unrecognized' })
+})
+
+test("the review /artifact opens over a waiting plan's prompt holds a message", async () => {
+  const reading = (...below: string[]) =>
+    readAgyPrompt(
+      async args => ({
+        code: 0,
+        stderr: '',
+        stdout:
+          args[1] === 'get'
+            ? JSON.stringify({
+                foreground: { pid: 7 },
+                status: { state: 'blocked', kind: 'permission', msg: 'Approve plan', app: 'antigravity' },
+              })
+            : screen(box('>', below)),
+      }),
+      'hc',
+      't1',
+      7,
+    )
+  expect(await reading('? for shortcuts')).toEqual({ is: 'empty' })
+  const keys = 'Keyboard: ↑/↓ Navigate  y/n Approve/reject'
+  expect(await reading('Action required (1 left)', '› □ new implementation_plan.md', '', keys)).toEqual({ is: 'wait' })
   expect(await reading('select a model')).toMatchObject({ is: 'unrecognized' })
 })
 
