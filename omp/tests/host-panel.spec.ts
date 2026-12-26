@@ -462,6 +462,7 @@ test('a reply draft in a panel still open when the session shuts down is saved f
   await call('session_shutdown', { type: 'session_shutdown' }, ctx)
   panel.dispose()
   await settle()
+  expect(state().shownSince).toBeNull()
   expect(Object.values(state().ui.drafts).map((d: any) => d.text)).toEqual(['draft kept'])
   expect(state().heldRows).toEqual(state().ledger.items.map((i: { id: string }) => i.id))
 })

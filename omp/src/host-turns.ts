@@ -46,7 +46,11 @@ function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
   return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
 }
 
-export function turnHandlers(context: HostContext, sessions: SessionCalls) {
+export function turnHandlers(
+  context: HostContext,
+  sessions: SessionCalls,
+  releasePanel: (id: string) => Promise<void>,
+) {
   const { deps, dir, openPanels, prepared, run, memory, dropTools, showBand, sendNotes } = context
   const { change, endedTurn, hostFor, updateHostFor, reportCounts, reportEnded, prepare, continueFork, catchUpUnseen } =
     sessions
@@ -142,6 +146,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const isFirstStart = !startedIds.has(id)
     startedIds.add(id)
     const left = memory.shownId ?? undefined
+    if (left && left !== id) deps.background(releasePanel(left))
     memory.shownId = id
     memory.framesFor = id
     memory.shownCwd = () => ctx.cwd
@@ -150,12 +155,20 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
     // omp keeps its queue in its process, so what an ended process was sending or had queued may never arrive.
-    const atStart = isFirstStart ? await readState(dir, id).catch(() => null) : null
-    const isQueueLost =
-      atStart !== null &&
-      (atStart.sent.some(x => x.phase === 'attempting') ||
-        Object.values(atStart.lastActions).some(a => a.delivery?.state === 'queued'))
-    if (isQueueLost) await change(id, s => withQueueLost(s)).catch(() => undefined)
+    const saved = await readState(dir, id).catch(() => null)
+    const needsRecovery =
+      isFirstStart &&
+      saved &&
+      (saved.shownSince !== null ||
+        saved.ledger.overview?.look ||
+        saved.sent.some(x => x.phase === 'attempting') ||
+        Object.values(saved.lastActions).some(a => a.delivery?.state === 'queued'))
+    if (needsRecovery)
+      await change(id, s => {
+        const lost = withQueueLost(s)
+        const stopped = statusChanged(lost, o => (o?.look ? { ...o, look: null } : o))
+        return { ...stopped, ...keptUi(s.ui), shownSince: null }
+      }).catch(() => undefined)
     context.presses.follow(ctx)
     if (abandoned !== null) {
       running = null
@@ -163,7 +176,6 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
       await change(abandoned, s => cutOffTurn(s, deps.now())).catch(() => undefined)
     }
     // Subagents run in this process, so the ones a saved session lists running ended with the process that ran them.
-    const saved = await readState(dir, id).catch(() => null)
     const isCutOff = saved?.presence.isTurnRunning || saved?.ledger.overview?.children.some(c => c.endedAt === null)
     if (isCutOff)
       await change(id, s => statusChanged(cutOffTurn(s, deps.now()), o => childrenCutOff(o, deps.now()))).catch(
@@ -188,11 +200,14 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
 
   const onSessionShutdown = async (_event: unknown, ctx: OmpContext) => {
     const id = sessionIdOf(ctx)
-    openPanels.delete(id)
+    const isShown = memory.shownId === id
+    if (isShown) {
+      memory.shownId = null
+      memory.shownCwd = null
+      memory.framesFor = null
+      context.presses.stop()
+    }
     context.openDialogs.delete(id)
-    const kept = context.uiStates.get(id)
-    context.uiStates.delete(id)
-    if (kept !== undefined) await change(id, s => ({ ...s, ...keptUi(kept) })).catch(() => undefined)
     prepared.delete(id)
     cwds.delete(id)
     typedIds.delete(id)
@@ -200,11 +215,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (agentTexts?.id === id) agentTexts = null
     if (running === id) running = null
     if (paused === id) paused = null
-    if (id !== memory.shownId) return
-    memory.shownId = null
-    memory.shownCwd = null
-    context.presses.stop()
-    await reportEnded(id)
+    await releasePanel(id).catch(() => undefined)
+    if (isShown) await reportEnded(id)
   }
 
   const onBeforeAgentStart = async (event: { prompt: string; systemPrompt: string[] }, ctx: OmpContext) => {
@@ -392,7 +404,9 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     typedIds.delete(id)
     context.openDialogs.delete(id)
     context.uiStates.delete(id)
-    await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => undefined)
+    await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], shownSince: null, ui: null })).catch(
+      () => undefined,
+    )
     showBand(ctx)
   }
 

@@ -265,13 +265,13 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   }
   const sessions = sessionCalls(context)
   const answerTool = toolAnswerer(context, sessions)
-  const turns = turnHandlers(context, sessions)
-  const { start } = turns
   const activity = activityHandlers(context, sessions)
   const herdrAsk = ompHerdrAsk(deps.herdrTarget, context.memory, () => {
     for (const listeners of context.listeners.values()) for (const listener of listeners) listener()
   })
-  const { inbox, liveSource } = panelCalls(context, sessions, herdrAsk)
+  const { inbox, liveSource, releasePanel } = panelCalls(context, sessions, herdrAsk)
+  const turns = turnHandlers(context, sessions, releasePanel)
+  const { start } = turns
 
   pi.events.on('task:subagent:lifecycle', activity.onSubagentLifecycle)
   pi.events.on('task:subagent:progress', activity.onSubagentProgress)

@@ -97,6 +97,20 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     return rows
   }
 
+  async function releasePanel(id: string) {
+    const wasOpen = openPanels.delete(id)
+    const ui = uiStates.get(id)
+    if (!wasOpen && !ui) return
+    const shown = takeShownRows(id)
+    const now = deps.now()
+    await change(id, s => ({
+      ...lookEndedOn(s, now, shown),
+      ...keptUi(ui ?? s.ui),
+      shownSince: null,
+    }))
+    if (!openPanels.has(id) && uiStates.get(id) === ui) uiStates.delete(id)
+  }
+
   const inbox: Inbox = {
     screen: async (ctx, holds = NO_HOLDS, notes = {}) => {
       const id = sessionIdOf(ctx)
@@ -144,27 +158,14 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       if (isChanged && tab === 'overview') checkDelegatesWhenDue(ctx)
       if (isChanged && tab === 'prs') fetchPrsWhenDue(ctx, true)
     },
-    closePanel: ctx => {
-      const id = sessionIdOf(ctx)
-      openPanels.delete(id)
-      const shown = takeShownRows(id)
-      const ui = uiStates.get(id)
-      deps.background(
-        change(id, s => ({
-          ...lookEndedOn(s, deps.now(), shown),
-          ...keptUi(ui ?? s.ui),
-          shownSince: null,
-        })).then(() => {
-          if (!openPanels.has(id) && uiStates.get(id) === ui) uiStates.delete(id)
-        }),
-      )
-    },
+    closePanel: ctx => deps.background(releasePanel(sessionIdOf(ctx))),
     savedUi: async ctx => {
       const id = sessionIdOf(ctx)
       return uiStates.get(id) ?? (await readState(dir, id)).ui
     },
     keepUi: (ctx, ui, holds) => {
       const id = sessionIdOf(ctx)
+      if (!openPanels.has(id)) return
       const prior = uiStates.get(id)
       uiStates.set(id, ui)
       if (prior && prior.shownSince === holds.shownSince) {
@@ -245,5 +246,5 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     onChange: listener => inbox.onChange(ctx, listener),
   })
 
-  return { inbox, liveSource }
+  return { inbox, liveSource, releasePanel }
 }
