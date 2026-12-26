@@ -123,11 +123,28 @@ test('opening Reply while its press is out starts empty, and a refusal restores 
 })
 
 test('an Explain after a reply keeps its draft until the matching delivery arrives', () => {
-  const sending = withReply({ state: 'unconfirmed', message: 'Use Node', id: 'delivery-1' })
+  const sending: Session = {
+    ...withReply({ state: 'unconfirmed', message: 'Use Node', id: 'delivery-1' }),
+    sent: [
+      {
+        deliveryId: 'delivery-1',
+        row: 'i1',
+        text: 'Use Node',
+        at: T0 + 35,
+        phase: 'attempting',
+        pressedAt: T0 + 35,
+        press: null,
+        queuedId: null,
+      },
+    ],
+  }
   const saved = read(sent().ui, sending, T0 + 40).ui
   const settled = send(saved, sending, { type: 'press-settled', pressId: 1, outcome: OK }, T0 + 45).ui
   const reopened = send(settled, sending, { type: 'open-field', id: 'i1' }, T0 + 47).ui
   expect(reopened.drafts.i1?.text).toBe('')
+  const lost: Session = { ...sending, sent: sending.sent.map(x => ({ ...x, phase: 'uncertain' })) }
+  const retry = send(settled, lost, { type: 'open-field', id: 'i1' }, T0 + 48).ui
+  expect(retry.drafts.i1?.text).toBe('Use Node')
   const explained = recordPress('talk', 'explain', 'Explain', { now: T0 + 50, turnsStarted: 1 }, sending.lastActions.i1)
   const replacement = withLastAction(S, 'i1', explained)
   const left = send(reopened, replacement, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 58).ui

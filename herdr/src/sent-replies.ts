@@ -100,8 +100,8 @@ export class SentReplies {
     for (const [pressId, r] of this.sent) {
       if (r.blockId !== blockId || r.text !== draft) continue
       const session = sessionOf(r.sessionKey)
-      const out = r.isSending || session?.queue.outOf('scoped', pressId) !== undefined
-      if (!opensWithoutSentText({ ...r, pressId }, session?.view?.lastActions[r.rowId], out)) continue
+      const out = session?.queue.outOf('scoped', pressId)?.isStarted === true
+      if (!opensWithoutSentText({ ...r, pressId }, session?.view, r.rowId, out)) continue
       r.isDraftCleared = true
       drafts.delete(blockId)
     }

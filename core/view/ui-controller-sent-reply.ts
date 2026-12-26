@@ -18,12 +18,20 @@ export function replyDeliveryId(sent: SentReply, last: LastAction | undefined): 
   return last?.delivery?.state === 'unconfirmed' ? last.delivery.id : undefined
 }
 
-export function opensWithoutSentText(sent: SentReply, last: LastAction | undefined, isOut: boolean): boolean {
+export function opensWithoutSentText(
+  sent: SentReply,
+  view: SessionView | null | undefined,
+  row: string,
+  isOut: boolean,
+): boolean {
   if (sent.isDraftCleared) return false
+  const last = view?.lastActions[row]
   if (!isReplySaved(sent, last)) return isOut
-  const awaitingQueue =
-    sent.isDraftCleared === undefined && (isOut || sent.isConfirmed) && last?.delivery?.state === 'unconfirmed'
-  return isReplyWaiting(sent, last) || awaitingQueue
+  const sending =
+    sent.isDraftCleared === undefined &&
+    last?.delivery?.state === 'unconfirmed' &&
+    (isOut || view?.sendingReplies?.includes(row) === true)
+  return isReplyWaiting(sent, last) || sending
 }
 
 /**

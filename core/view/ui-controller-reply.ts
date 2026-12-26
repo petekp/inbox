@@ -69,7 +69,7 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
   const isWaitingReply =
     sent !== undefined &&
     isSentDraft(ui, id) &&
-    opensWithoutSentText(sent, view.lastActions[id], ui.pressesOut[sent.pressId]?.rowId === id)
+    opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id)
   const kept = isWaitingReply ? undefined : ui.drafts[id]
   const draft = seed !== undefined ? { text: seed, since: now } : (kept ?? { text: '', since: now })
   const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies
