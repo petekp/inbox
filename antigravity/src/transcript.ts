@@ -127,6 +127,18 @@ export function compactionOf(steps: readonly TranscriptStep[], text: string): nu
   return steps.slice(checkpointAt + 1).some(step => step.content.includes(text)) ? null : checkpoint.index
 }
 
+/** The steps before the turn at step `startStep`, or null when the transcript does not reach the turn yet. */
+function stepsBefore(steps: readonly TranscriptStep[], startStep: number): TranscriptStep[] | null {
+  const before = steps.filter(step => step.index < startStep)
+
+  return before.at(-1)?.index === startStep - 1 ? before : null
+}
+
+/** The newest message before the turn at step `startStep`, with what agy adds to it, or null when it is not known. */
+export function messageBefore(steps: readonly TranscriptStep[], startStep: number): string | null {
+  return stepsBefore(steps, startStep)?.findLast(step => step.type === 'USER_INPUT')?.content ?? null
+}
+
 /**
  * Whether agy started the turn at step `startStep` on its own, as it does when a background command or a subagent
  * finishes. Its first hook then repeats the last message, but the transcript holds no message since the turn before,
@@ -138,10 +150,9 @@ export function isTurnStartedByAgy(
   previousStartStep: number | undefined,
 ): boolean {
   if (startStep === null || previousStartStep === undefined) return false
-  const before = steps.filter(step => step.index < startStep)
-  const isCaughtUp = before.at(-1)?.index === startStep - 1
+  const before = stepsBefore(steps, startStep)
 
-  return isCaughtUp && !before.some(step => step.type === 'USER_INPUT' && step.index >= previousStartStep)
+  return before !== null && !before.some(step => step.type === 'USER_INPUT' && step.index >= previousStartStep)
 }
 
 /**

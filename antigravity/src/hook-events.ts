@@ -152,6 +152,19 @@ const INBOX_COMMAND = '/inbox:open'
 
 export const isInboxCommand = (text: string) => text.trim() === INBOX_COMMAND
 
+/** Where the message of a person who picked the plugin's skill `open` in Antigravity.app points the model. */
+const OPEN_SKILL_FILE = '/plugins/inbox/skills/open/SKILL.md'
+
+/**
+ * The hook as agy CLI would send it. Antigravity.app's `/` menu lists the skill as `open`, and its hook carries only
+ * that name, `/open`, which another plugin can share. `message` is the transcript's, which names the skill file.
+ */
+export function withAppCommand(e: HookEvent, message: string): HookEvent {
+  const isOpenCommand = e.lastUserInput.trim() === '/open' && message.includes(OPEN_SKILL_FILE)
+
+  return isOpenCommand ? { ...e, lastUserInput: INBOX_COMMAND } : e
+}
+
 /**
  * What the hook prints for the person's `/inbox:open`: it ends the turn before the model call. agy shows an error
  * message as one line with a warning sign, and shows nothing for a system message, so only a failure shows a line.

@@ -23,7 +23,15 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import type { Activation } from './activation'
 import { LEFT_REASON } from './deliver'
-import { commandAnswer, injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from './hook-events'
+import {
+  commandAnswer,
+  injectedSteps,
+  isTracker,
+  NO_TRACKER,
+  parseHook,
+  turnEvents,
+  withAppCommand,
+} from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
 import type { OnWrite } from './host'
 import { answerOutsideHost } from './outside-command'
@@ -31,12 +39,15 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
-import { compactionOf, isTurnStartedByAgy, lastReply } from './transcript'
+import { compactionOf, isTurnStartedByAgy, lastReply, messageBefore } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
 /** The hooks whose `injectSteps` agy reads. */
 const NOTE_HOOKS: readonly HookEventName[] = ['SessionStart', 'PreInvocation']
+
+/** Antigravity.app gives a hook no way to open the side pane, and shows this line after the word "Error". */
+const OPEN_IN_APP = 'Inbox is in the side pane: choose +, then Plugins, then Inbox.'
 
 /** The end of a transcript a turn's reply is read from. A longer turn reads as the replies in its last part. */
 const TAIL_BYTES = 2 * 1024 * 1024
@@ -129,6 +140,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const isOpen = tab !== null || desktopOpen
   const effectiveTab = tab !== null ? screenTabOf(tab as ShownTab) : desktopOpen ? screenTabOf(saved.shownTab) : null
   const isStartedByAgy = isTurnStartedByAgy(steps ?? [], stepsBeforeTurn, saved.turnStartStep)
+  const message = isDesktop && steps && stepsBeforeTurn !== null ? messageBefore(steps, stepsBeforeTurn) : null
+  const hookEvent = message === null ? e : withAppCommand(e, message)
   const reply = isEnd && steps ? lastReply(steps, saved.turnStartStep) : ''
   const compaction = toldInbox !== null && steps ? compactionOf(steps, toldInbox) : null
   const host = isDesktop ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
@@ -153,7 +166,10 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     const known = await readTracker(trackerPath)
     if (known === null && deps.isRunning) await pruneTrackers(trackerDir, deps.isRunning)
     const tracker = known ?? NO_TRACKER
-    const preview = turnEvents(tracker, e, { isTurnRunning: saved.presence.isTurnRunning, isStartedByAgy }).events
+    const preview = turnEvents(tracker, hookEvent, {
+      isTurnRunning: saved.presence.isTurnRunning,
+      isStartedByAgy,
+    }).events
     if (!isDesktop) {
       for (const event of preview) {
         if (event.kind !== 'left') continue
@@ -172,7 +188,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     await agyStore
       .sessionStore(dir, root, now, async () => undefined)
       .update(s => {
-        const r = turnEvents(tracker, e, { isTurnRunning: s.presence.isTurnRunning, isStartedByAgy })
+        const r = turnEvents(tracker, hookEvent, { isTurnRunning: s.presence.isTurnRunning, isStartedByAgy })
         next = r.tracker
         isCommand = e.kind === 'PreInvocation' && e.invocationNum === 0 && r.tracker.running?.isCommand === true
         const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
@@ -212,11 +228,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
 
   if (isCommand) {
-    if (isDesktop)
-      return commandAnswer(applied.notes, {
-        isShown: false,
-        text: 'Open Inbox from the side pane + menu in Antigravity.',
-      })
+    if (isDesktop) return commandAnswer(applied.notes, { isShown: false, text: OPEN_IN_APP })
     const opened = await deps.openPanel?.()
     if (isClaimedByCommand && opened?.mayBeShown !== true)
       await agyStore
