@@ -106,6 +106,10 @@ test('the first question opens the pane also when Inbox already held it', async 
   await app.record(CONV_A, finding)
   expect(app.opened).toEqual([])
 
+  const refused = await app.record(CONV_A, { kind: 'question' })
+  expect(JSON.stringify(refused?.result)).toContain('Not recorded')
+  expect(app.opened).toEqual([])
+
   const answer = await app.record(CONV_A, question('Fix the typo?'))
   expect(JSON.stringify(answer?.result)).toContain('Already open')
   expect(app.opened).toEqual([CONV_A])

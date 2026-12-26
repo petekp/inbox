@@ -326,7 +326,6 @@ export function makeServer(given: ServerDeps): Server {
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
     let isFirstAsk = false
-    const isAsk = name === 'record' && (args.kind === 'question' || args.kind === 'task')
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
         deps.delegate?.(id).catch(() => null) ?? null,
@@ -336,10 +335,15 @@ export function makeServer(given: ServerDeps): Server {
       ])
       let result = ''
       let isPrAdded = false
+      let isAskRecorded = false
       const saved = await r.sessions.storeOf(id).update(s => {
         const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
         result = changed.result
         isPrAdded = addsTabPr(s, changed.state)
+        isAskRecorded = changed.state.ledger.items.some(item => {
+          const known = s.ledger.items.find(i => i.id === item.id)
+          return known === undefined || known.reportedAt !== item.reportedAt
+        })
         return withPreviewPages(changed.state, place)
       })
       if (place) await deps.previewPages?.write(place, saved.ledger)
@@ -347,8 +351,7 @@ export function makeServer(given: ServerDeps): Server {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)
       }
-      const isPaneNew = saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
-      isFirstAsk = isAsk && saved.ledger.items.length > 0 && isPaneNew
+      isFirstAsk = isAskRecorded && saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
       return result
     })
     if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(r, id, conversationOf(params) ?? '', isFirstAsk)
