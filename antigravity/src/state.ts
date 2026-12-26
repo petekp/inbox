@@ -65,7 +65,7 @@ export type AgyState = Session & {
   lookRows: Record<string, number>
   /** The activation process identity (`<pid>-<start>`) that owns the currently running turn, if any. */
   turnProcess?: string
-  /** The transcript `initialNumSteps` when the currently running turn began, if known. */
+  /** The transcript step the last turn began at, from its hook's `initialNumSteps`, if known. */
   turnStartStep?: number
 }
 

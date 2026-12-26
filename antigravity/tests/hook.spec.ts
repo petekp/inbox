@@ -91,28 +91,39 @@ test("a pressed message's prompt and its turn's start land in one save", async (
   expect(after.writtenAt).toBe(before + 1)
 })
 
-test("a subagent's Stop that ends the paused turn reads the reply from the session's transcript", async () => {
+test("a turn agy starts when its subagent finishes keeps the session's own replies apart", async () => {
   const h = await harness()
   const rootPath = join(h.dir, 'root.jsonl')
   const childPath = join(h.dir, 'child.jsonl')
-  await writeFile(rootPath, `${planner(0, 'The workspace holds two files.')}\n`)
+  const typed = JSON.stringify({
+    step_index: 0,
+    source: 'USER_EXPLICIT',
+    type: 'USER_INPUT',
+    status: 'DONE',
+    content: 'List it',
+  })
+  const stop = { hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '' }
+  const prompt = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'List it' }
+  await writeFile(rootPath, `${typed}\n`)
   await writeFile(childPath, `${planner(0, 'Reported workspace contents to the parent agent.')}\n`)
   await h.hook({ hookEventName: 'SessionStart', transcriptPath: rootPath })
-  await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput: 'List it' })
-  await h.hook({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false })
-  await h.hook({
-    hookEventName: 'Stop',
-    conversationId: CHILD,
-    transcriptPath: childPath,
-    terminationReason: 'NO_TOOL_CALL',
-    error: '',
-    fullyIdle: true,
-  })
-  const s = await h.read()
+  await h.hook({ ...prompt, initialNumSteps: 1 })
+  await writeFile(rootPath, `${typed}\n${planner(1, 'Waiting for the subagent.')}\n`)
+  await h.hook({ ...stop, fullyIdle: false })
+  expect((await h.read()).presence.isTurnRunning).toBe(false)
+  await h.hook({ ...stop, conversationId: CHILD, transcriptPath: childPath, fullyIdle: true })
+  await h.hook({ ...prompt, initialNumSteps: 2 })
+  expect((await h.read()).presence.isTurnRunning).toBe(true)
+  await writeFile(
+    rootPath,
+    `${typed}\n${planner(1, 'Waiting for the subagent.')}\n${planner(3, 'The workspace holds two files.')}\n`,
+  )
+  await h.hook({ ...stop, fullyIdle: true })
 
-  expect(s.presence.isTurnRunning).toBe(false)
-  expect(JSON.stringify(s)).toContain('The workspace holds two files.')
-  expect(JSON.stringify(s)).not.toContain('Reported workspace contents')
+  expect((await h.read()).pending.map(p => p.ex.reply)).toEqual([
+    'Waiting for the subagent.',
+    'The workspace holds two files.',
+  ])
 })
 
 test('/inbox:open publishes the session, opens the panel, and ends the turn before the model call', async () => {
@@ -139,6 +150,40 @@ test('/inbox:open publishes the session, opens the panel, and ends the turn befo
   expect(s.herdrPanelOpened).toBe(true)
   expect(s.presence.isTurnRunning).toBe(false)
   expect(s.ledger.turn).toBe(0)
+})
+
+test("agy's own turn after /inbox:open and background work runs as a turn nobody typed", async () => {
+  const h = await harness()
+  let opens = 0
+  h.deps.openPanel = async () => {
+    opens += 1
+    return { isShown: true, mayBeShown: true, text: 'Opened the inbox.' }
+  }
+  const path = join(h.dir, 'root.jsonl')
+  const line = (step: number, type: string, content: string) =>
+    JSON.stringify({ step_index: step, source: 'SYSTEM', type, status: 'DONE', content })
+  const lines = [line(0, 'USER_INPUT', 'Build it')]
+  const save = (...added: string[]) => writeFile(path, `${lines.concat(added).join('\n')}\n`)
+  const start = (lastUserInput: string, initialNumSteps: number) =>
+    h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, transcriptPath: path, lastUserInput, initialNumSteps })
+  await save()
+  await start('Build it', 1)
+  lines.push(planner(1, 'Building in the background.'))
+  await save()
+  await h.hook({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false })
+  lines.push(line(2, 'USER_INPUT', '/inbox:open'))
+  await save()
+  expect(await start('/inbox:open', 3)).toMatchObject({ terminationBehavior: 'terminate' })
+  lines.push(line(3, 'SYSTEM_MESSAGE', 'Opened the inbox.'))
+  await save()
+  await h.hook({ hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false })
+  const typedAt = (await h.read()).presence.lastTypedMessageAt
+
+  expect(await start('/inbox:open', 4)).not.toHaveProperty('terminationBehavior')
+  expect(opens).toBe(1)
+  const s = await h.read()
+  expect(s.presence.isTurnRunning).toBe(true)
+  expect(s.presence.lastTypedMessageAt).toBe(typedAt)
 })
 
 test('/inbox:open that cannot open the panel says why and leaves the open at the first question to come', async () => {
@@ -256,7 +301,8 @@ test('after each compaction checkpoint in the transcript, the next prompt carrie
   )
   expect(await prompt('And the docs', 9)).not.toContain('close id')
 
-  await writeFile(path, `${checkpoint}\n${step(12, 'CHECKPOINT', '# Resuming from a compaction')}\n`)
+  const typed = step(11, 'USER_INPUT', 'And the readme')
+  await writeFile(path, `${typed}\n${step(12, 'CHECKPOINT', '# Resuming from a compaction')}\n`)
   expect(await prompt('And the readme', 13)).toContain('(close id: i1)')
 })
 

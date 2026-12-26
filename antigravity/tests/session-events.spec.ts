@@ -70,7 +70,10 @@ test('resumed detects unseen sessions, missed steps via lastStepCount, and crash
     }),
   )
   if (hook.kind === 'unreadable') throw new Error(hook.why)
-  const resumedEvents = turnEvents(NO_TRACKER, hook, crashed.presence.isTurnRunning).events
+  const resumedEvents = turnEvents(NO_TRACKER, hook, {
+    isTurnRunning: crashed.presence.isTurnRunning,
+    isStartedByAgy: false,
+  }).events
   let afterCrash = crashed
   for (const e of resumedEvents)
     afterCrash = applyTurnEvent(afterCrash, e, { now: 5000, isOpen: false, reply: '' }).state

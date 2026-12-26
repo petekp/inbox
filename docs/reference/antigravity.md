@@ -111,6 +111,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - Esc, a denied permission and `/clear` report `idle` [live 1.5.28]. So does typing a draft after a reply ([issue #1467](https://github.com/petekp/inbox/issues/1467)) [live 1.5.30].
 - In `hc read --lines 0 --json` with Herdr Core 0.1.23, the empty prompt appeared as a single `>` between horizontal rules above the shortcuts footer. A multiline draft occupied more lines [live 1.5.30].
 - At 40 columns and under, the footer of an empty prompt reads only `? for shortcuts`. At 60 and wider it adds the mode and model on the right. While a draft shows, the footer drops `? for shortcuts` and keeps only the mode and model. Typing `/` opens a command menu below the box in place of the footer [live 1.5.30, tmux at 30, 40, 60, 80 and 120 columns].
+- While background commands run, a box under the prompt lists the three newest, such as `  ● [00:01:34] sleep 170 running`, then `  ↓ 4 more`, or a running subagent as `  ● Agent(self: S...`, between the prompt's lower rule and a rule above the footer. The footer adds `7 task(s) · /tasks` where it has room. At rest it still starts with `? for shortcuts`, and during a turn with `esc to cancel` [live 1.6.4, at 42 and 86 columns].
 - In a new home, the empty prompt first shows a hint as `> Auto mode: edits & safe commands …`, which reads like a draft. It went once a key was typed and cleared [live 1.5.30].
 - At start, agy reports `blocked` with kind `auth` for about half a second while it signs in, then `idle` [live 1.5.28].
 - Herdr shows the state, kind and decoded message as the terminal's `status` in `hc get --json`, and `hc events --json` pushes each change as a `status` event [live, hc 0.1.23, from recorded sequences].
@@ -137,7 +138,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
   - `-p` without it denied the call, since headless mode cannot prompt, and denied it the same way with no PreToolUse hook.
 - An MCP server's `tools/call` carries only the declared arguments, plus `_meta` with `antigravity.google/conversation_id`, `antigravity.google/root_conversation_id` and `antigravity.google/artifacts_dir`. The hook payload's args also hold agy's `toolSummary`. agy sends `server/discover` before `initialize`, with protocol version `2025-11-25` [live 1.5.28].
 - New sessions start in Auto mode by default [live 1.5.28].
-- During a background command, Stop fires with `fullyIdle` false and the status stays `working`. The command's PostToolUse arrives after that Stop [live 1.5.28].
+- During a background command, Stop fires with `fullyIdle` false and the status stays `working`, with the same `status_ms`, until the command ends [live 1.6.4]. The command's PostToolUse arrives after that Stop [live 1.5.28].
 - Closing the terminal sends the MCP server no SIGHUP. Its stdin closes about half a second later [live 1.5.28].
 - A detached child that a Stop hook starts outlives the hook and the terminal [live 1.5.28].
 - Deleting a conversation's `conversations/<id>.db` and `brain/<id>/` removes it from `agy conversations list` [live 1.5.28].

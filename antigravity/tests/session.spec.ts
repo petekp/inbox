@@ -81,7 +81,10 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
       const parsed = parseHook(JSON.stringify(payload))
       if (parsed.kind === 'unreadable') throw new Error(parsed.why)
       const before = await host.read()
-      const r = turnEvents(tracker, parsed, before.presence.isTurnRunning)
+      const r = turnEvents(tracker, parsed, {
+        isTurnRunning: before.presence.isTurnRunning,
+        isStartedByAgy: false,
+      })
       tracker = r.tracker
       const sentBy: unknown[] = []
       for (const e of r.events)

@@ -274,7 +274,7 @@ export function applyTurnEvent(
     case 'turn-start':
       return plain(reconcileTurnStart(s, now))
     case 'turn-cut-off':
-      return plain({ ...cutOff(s, now), turnProcess: undefined, turnStartStep: undefined })
+      return plain({ ...cutOff(s, now), turnProcess: undefined })
     case 'tool': {
       let next = withStepCount(s, stepCountAt(e.stepIdx))
       next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args))
@@ -317,8 +317,6 @@ export function applyTurnEvent(
         hostTasks: e.steps.map((step, i) => ({ id: String(i + 1), text: step.title, status: step.status })),
       })
     }
-    case 'turn-paused':
-      return plain(s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1))
     case 'turn-end': {
       const awaitedStop =
         s.stopAwaited?.error !== null && s.stopAwaited?.error !== undefined
@@ -342,7 +340,6 @@ export function applyTurnEvent(
           terminalTurn,
           presence,
           turnProcess: undefined,
-          turnStartStep: undefined,
         }
 
         return plain(next, needsUpdate(next) ? 'exchange' : 'none')
@@ -350,7 +347,7 @@ export function applyTurnEvent(
 
       return stop === null
         ? plain(stepped)
-        : plain({ ...stepped, stop, stopAwaited: null, terminalTurn, turnProcess: undefined, turnStartStep: undefined })
+        : plain({ ...stepped, stop, stopAwaited: null, terminalTurn, turnProcess: undefined })
     }
   }
 }
@@ -391,7 +388,9 @@ export function withTerminalStatus(
   const openDialog = openDialogOf(status, now)
   const shown = saved?.reading.state
   const isReplyShown = !s.presence.isTurnRunning || s.stopAwaited !== null
-  const isIdleAfterReply = isReplyShown && (shown === 'done' || shown === 'error') && status.reading.state === 'idle'
+  // `working` stays after a reply while background work runs.
+  const isEndShown = shown === 'done' || shown === 'error' || (shown === 'working' && !s.presence.isTurnRunning)
+  const isIdleAfterReply = isReplyShown && isEndShown && status.reading.state === 'idle'
   const conversationUnknownSince = isIdleAfterReply ? (status.changedAt ?? now) : s.conversationUnknownSince
 
   const terminalTurn = nextTerminalTurn(s, status)
