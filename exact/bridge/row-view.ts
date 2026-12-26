@@ -1,9 +1,9 @@
 import { UNDO_KEY } from '../../core/view/help'
 import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import type { PrPress } from '../../core/view/pr-press'
-import { latestUndo, rowKeyPlan, steppedIndex } from '../../core/view/action-plan'
+import { latestUndo, rowKeyPlan, rowPlanWarning, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
-import { rowAgeAt, rowFeedbackText, feedbackTone, stoppedWarningOf } from '../../core/view/feedback'
+import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
@@ -213,33 +213,16 @@ function projectRow(
   isSendHeld = false,
 ): Row {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
-  const {
-    plan,
-    buttons: shownActions,
-    options,
-  } = projectActions(binding, version, row, false, allowed, remoteActions, outside)
-  const { buttons: allActions, options: allOptions } = projectActions(
-    binding,
-    version,
-    row,
-    true,
-    allowed,
-    remoteActions,
-    outside,
-  )
+  const shown = projectActions(binding, version, row, false, allowed, remoteActions, outside)
+  const expanded = projectActions(binding, version, row, true, allowed, remoteActions, outside)
+  const { plan, buttons: shownActions, options } = shown
+  const { buttons: allActions, options: allOptions } = expanded
   const settled = row.state.is === 'settled' ? row.state : null
   const ageAt = settled ? null : rowAgeAt(row.feedback, row.at)
   const shownFeedback = settled
     ? settledLabel(settled.label, settled.delivery, settled.reply)
     : (rowFeedbackText(row, 'codex') ?? '')
-  const planKinds = [
-    ...plan.options.map(option => ({ kind: option.action.kind })),
-    ...plan.keys.flatMap(key =>
-      key.slot === 'allOptions' ? [] : [{ kind: key.slot === 'retry' ? key.kind : key.action.kind }],
-    ),
-    ...plan.more.map(more => ({ kind: more.action.kind })),
-  ]
-  const stoppedWarning = !settled ? stoppedWarningOf(isSendHeld, planKinds, shownFeedback || null) : null
+  const stoppedWarning = settled ? null : rowPlanWarning(plan, isSendHeld, shownFeedback || null)
   if (stoppedWarning) {
     const target = shownActions.find(
       action => action.reason === '' && action.command !== 'local' && action.command !== 'options',

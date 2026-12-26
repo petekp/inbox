@@ -20,7 +20,7 @@ import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
 import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import type { AnswerRow } from '../../core/view/action-plan'
+import type { AnswerRow, RowKeyPlan } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { Feedback } from '../../core/view/feedback'
@@ -170,14 +170,7 @@ export const blankLine = (id: string): Line => ({
 
 const feedbackToneOf = (f: Feedback): Tone | null => (feedbackTone(f) === 'error' ? 'error' : null)
 
-function answerRowOf(row: RowView, isAllShown: boolean): { answerRow?: AnswerRow } {
-  const { answerRow } = rowKeyPlan(row, isAllShown)
-
-  return answerRow ? { answerRow } : {}
-}
-
-function rowButtons(row: RowView, isAllShown: boolean): Button[] {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown)
+function rowButtons(row: RowView, { options, keys, more }: RowKeyPlan): Button[] {
   const recommended = row.item?.rec
   const answers = options.map((o): Button => ({
     label: o.action.label,
@@ -237,6 +230,7 @@ export function prButtons(actions: PrAction[]): Button[] {
 }
 
 function lineOfRow(row: RowView, isAllShown: boolean): Line {
+  const plan = rowKeyPlan(row, isAllShown)
   const feedbackLabel = rowFeedbackText(row, AGENT)
   const f = row.feedback
   const state = row.state
@@ -263,8 +257,8 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
             at: state.at,
           }
         : null,
-    buttons: state.is === 'settled' ? [] : rowButtons(row, isAllShown),
-    ...answerRowOf(row, isAllShown),
+    buttons: state.is === 'settled' ? [] : rowButtons(row, plan),
+    ...(plan.answerRow ? { answerRow: plan.answerRow } : {}),
     row,
     isWaiting: isWaitingRow(row),
     isFolded: state.is === 'handedOff',
