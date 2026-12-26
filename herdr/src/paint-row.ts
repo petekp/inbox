@@ -396,7 +396,7 @@ function panelEl(
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
 const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))
 
-/** How far a row steps in per depth: a row on a tree's arm by the tree's step, other rows, such as a Closed fold's, by a mark. */
+/** How far a row steps in per depth: a row on a tree's arm by the tree's step, other rows by a mark. */
 const rowStep = (r: RowBlock, p: Paint) => (r.tree ? p.step : MARK_W)
 
 /**

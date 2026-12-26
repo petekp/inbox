@@ -250,6 +250,18 @@ test('a row whose command the log has no record of reads Not sent instead of wai
   assert.equal(f.state().lastActions.i1?.delivery?.state, 'failed')
 })
 
+test('a finished task from an earlier turn stays closed once the log drops its remote Done', async () => {
+  const f = fixture()
+  f.setState({ ...f.state(), ledger: { ...f.state().ledger, turn: f.state().ledger.turn + 1 } })
+  await f.run({ ...f.command(), press: { action: 'done', id: 'i1' } })
+  await f.commands.update(() => ({ ...EMPTY_LOG, floor: 1 }))
+  await f.run({ ...f.command(), expected: 'a different row version' })
+  assert.deepEqual(
+    [f.state().ledger.items, f.state().ledger.closed].map(rows => rows.some(r => r.id === 'i1')),
+    [false, true],
+  )
+})
+
 test('a command log that was never written refuses commands at or before the session’s floor', async () => {
   const f = fixture()
   const c = f.command()

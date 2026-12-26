@@ -39,7 +39,7 @@ function sampleSummary(overrides: Partial<SessionSummary> & { sessionId: string;
   }
 }
 
-test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-fold, and groups asks by Tier-1 + domain', () => {
+test('scope:all omits ended ghosts from Status, folds Quiet N behind toggle-fold, and groups asks by Tier-1 + domain', () => {
   const now = 10_000
   const quietSession = sampleSummary({ sessionId: 'quiet-1', name: 'Quiet Session', state: 'idle', goal: null })
   const endedSession = sampleSummary({ sessionId: 'ended-1', name: 'Ended Ghost', state: 'ended', goal: null })
@@ -86,7 +86,7 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
   })
   expect(foldedAll.view.statusRows.some(r => r.title.includes('Ended Ghost'))).toBe(false)
   const quietFoldRow = foldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')
-  expect(quietFoldRow).toMatchObject({ kind: 'quiet-fold', title: 'Quiet · 1', foldOpen: false, foldCount: 1 })
+  expect(quietFoldRow).toMatchObject({ kind: 'quiet-fold', title: 'Quiet 1', foldOpen: false, foldCount: 1 })
   expect(foldedAll.view.statusRows.some(r => r.title.startsWith('Quiet Session'))).toBe(false)
 
   const statusPlan = foldedAll.view.foldPlans.find(plan => plan.tab === 'status')
@@ -104,7 +104,6 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
     prsTop: 0,
     reply: '',
     options: [],
-    earlier: [],
     folds: [],
     collapsed: [],
     collapses: [],

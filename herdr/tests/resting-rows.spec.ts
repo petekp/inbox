@@ -28,9 +28,7 @@ function randomFrom(seed: number) {
 type Random = ReturnType<typeof randomFrom>
 
 const PAGES = (['needsYou', 'prs', 'overview', 'findings'] as const).flatMap(tab =>
-  [null, 'd11', 'd13', 'f1'].map(selected =>
-    tabBlocks(demoScreen(), uiOn(tab, { selected, unfolded: ['question', 'task', 'pr'] })),
-  ),
+  [null, 'd11', 'd13', 'f1'].map(selected => tabBlocks(demoScreen(), uiOn(tab, { selected }))),
 )
 
 const ROW_CHANGES: ((r: RowBlock) => Partial<RowBlock>)[] = [
@@ -45,7 +43,7 @@ const ROW_CHANGES: ((r: RowBlock) => Partial<RowBlock>)[] = [
 function changed(b: Block, random: Random): Block {
   if (random.isOnce(0.4)) return random.pick(PAGES.flat().filter(other => other.id === b.id))
   if (b.kind === 'row') return { ...b, ...random.pick(ROW_CHANGES)(b) }
-  if (b.kind === 'fold') return { ...b, total: (b.total ?? 0) + 1 }
+  if (b.kind === 'fold') return { ...b, text: `${b.text} more` }
   if (b.kind === 'pr') return { ...b, warning: b.warning ? null : 'Stopped' }
   return b
 }

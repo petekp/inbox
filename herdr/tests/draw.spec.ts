@@ -7,7 +7,7 @@ import { actionLabel, STOPPED_REASON } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { demoSession } from '../../core/view/demo'
 import { closeItem } from '../../core/domain/ledger-close'
-import type { Closed } from '../../types'
+import { reopenRefusedDone } from '../../core/view/press-reducer'
 import { sessionView } from '../../core/view/session-view'
 import { goalKeyPlan, statusKeyPlan } from '../../core/view/status-keys'
 import { shownTabs } from '../../core/view/tabs'
@@ -86,14 +86,13 @@ test('a row whose message was not sent because the person stopped the session of
   ]).toEqual([true, false, true])
 })
 
-test('a PR block, its thread row, Rank again and a Done row or Closed line whose message was not sent because the person stopped the session offer Go there first', () => {
+test('a PR block, its thread row, Rank again and a task reopened by an unsent Done whose message was not sent because the person stopped the session offer Go there first', () => {
   const s = demoSession(NOW, AGENT)
   const pr = demoScreen()
     .view.prs.drawn.map(d => d.pr)
     .find(p => p.threads.some(t => t.isWaiting))
   const thread = pr?.threads.find(t => t.isWaiting)
-  const done = s.ledger.closed.find(d => d.how === 'done')
-  if (!pr || !thread || !done) throw new Error('the demo has no waiting thread or Done')
+  if (!pr || !thread) throw new Error('the demo has no waiting thread')
   const refused = (action: string, text: string) => ({
     kind: 'handoff' as const,
     action,
@@ -106,9 +105,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
     [prMarkId(pr.ref)]: refused('pr-address-all', 'Address all'),
     [prThreadId(pr, thread)]: refused('thread-address', 'Address'),
   }
-  const refusedDone = { ...done, doneNotification: { id: 'n1', error: STOPPED_REASON } }
-  const closed = s.ledger.closed.map(d => (d === done ? refusedDone : d))
-  const session = { ...s, lastActions, ledger: { ...s.ledger, closed } }
+  const session = { ...s, lastActions }
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const screen = { ...demoScreen(), view: sessionView(session, NOW, SETTLED_MS, holds) }
   const firstLabels = (b: Block | undefined) =>
@@ -121,30 +118,19 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
   ])
   expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual(['Go there', 'Try again'])
 
-  const folds = tabBlocks(screen, uiOn('needsYou')).flatMap(b =>
-    b.kind === 'fold' && 'closedFold' in b.change ? [b.change.closedFold] : [],
-  )
-  const asks = tabBlocks(screen, uiOn('needsYou', { unfolded: folds, closedAll: folds }))
-  const line = asks.find(b => b.id === `closed ${done.id}`)
-  expect(line?.kind === 'row' && line.buttons.map(b => [b.label, b.does])).toEqual([
-    ['Go there', { is: 'focusTerminal' }],
-    ['Undo', { is: 'press', press: { id: done.id, action: 'undo' }, effects: [], kind: null }],
-  ])
-
   const task = s.ledger.items.find(i => i.kind === 'task')
   if (!task) throw new Error('the demo has no open task')
   const closing = closeItem(s.ledger, task.id, { how: 'done', outcome: 'done' }, NOW - 1000)
-  const refusedTask = (d: Closed) =>
-    d.id === task.id ? { ...d, doneNotification: { id: 'n2', error: STOPPED_REASON } } : d
-  const inPlace = { ...s, ledger: { ...closing, closed: closing.closed.map(refusedTask) } }
-  const placeHolds = { ...holds, shownSince: NOW - 5000 }
-  const placeScreen = {
-    ...demoScreen(),
-    view: sessionView(inPlace, NOW, SETTLED_MS, placeHolds),
-    shownSince: NOW - 5000,
+  const unsent = closing.closed.map(d => (d.id === task.id ? { ...d, doneNotification: { id: 'n1' } } : d))
+  const reopened = {
+    ...session,
+    ledger: reopenRefusedDone({ ...closing, closed: unsent }, 'n1'),
+    lastActions: { ...lastActions, [task.id]: refused('done', 'Done') },
   }
-  const settled = tabBlocks(placeScreen, uiOn('needsYou')).find(b => b.id === task.id)
-  expect(firstLabels(settled)).toEqual(['Go there', 'Undo'])
+  const taskScreen = { ...demoScreen(), view: sessionView(reopened, NOW, SETTLED_MS, holds) }
+  const open = tabBlocks(taskScreen, uiOn('needsYou', { selected: task.id })).find(b => b.id === task.id)
+  expect(firstLabels(open)[0]).toBe('Go there')
+  expect(open?.kind === 'row' && open.feedback?.text).toStartWith('Not sent')
 
   const rankAgain = { [RANK_AGAIN_ID]: refused('pr-rank-again', 'Rank again') }
   const plan = rankAgainPlan([], { lastActions: rankAgain, turns: screen.view.turns, now: NOW }, outsideOf(screen))
@@ -198,16 +184,6 @@ test('the tabs follow the shared tab plan, with their counts', () => {
   const cells = tabCells(demoScreen().view, null, 'needsYou')
   expect(cells.map(c => c.label)).toEqual(shownTabs().map(t => t.label))
   expect(cells.filter(c => c.isSelected).map(c => c.id)).toEqual(['needsYou'])
-})
-
-test('a group’s Closed fold shows its lines only while open', () => {
-  const screen = demoScreen()
-  const shut = tabBlocks(screen, uiOn('needsYou'))
-  const fold = shut.find(b => b.kind === 'fold')
-  if (fold?.kind !== 'fold' || !('closedFold' in fold.change)) throw new Error('no Closed fold')
-  expect(rowsOf(shut).some(r => r.depth === 1)).toBe(false)
-  const open = tabBlocks(screen, uiOn('needsYou', { unfolded: [fold.change.closedFold] }))
-  expect(rowsOf(open).filter(r => r.depth === 1).length).toBeGreaterThan(0)
 })
 
 test('the Status page draws the goal’s and each row’s buttons in their plans’ order', () => {

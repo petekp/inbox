@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test'
 
-import { CLOSED_SHOWN, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
 import { sessionView } from '../../core/view/session-view'
 import { cellWidth } from '../../core/domain/text'
-import { demoState } from '../src/demo'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelScreen, PanelUi } from '../src/panel'
 import { emptyState } from '../src/state'
-import { cursorOf, drawn, ESC, keyed, keys, NOW, screenOf, strip, text, withCursorOn } from './panel-harness'
+import { drawn, ESC, keys, NOW, screenOf, strip, text } from './panel-harness'
 
 test('the selected tab draws inverse and the others draw their counts', () => {
   const screen = screenOf()
@@ -24,39 +22,6 @@ test('the selected tab draws inverse and the others draw their counts', () => {
 test('an empty Asks tab explains itself', () => {
   const empty = { ...screenOf(), view: sessionView(emptyState('s'), NOW, SETTLED_MS) }
   expect(text(empty, INITIAL_UI)).toContain('Nothing needed')
-})
-
-test('Enter on a Closed line shows the newest closed rows, Enter on the earlier line lists the rest, a dismissed one offers Reopen, and Enter on the fold folds them', () => {
-  const screen = screenOf()
-  const settled = new Set(screen.view.needsYou.questions.filter(r => r.state.is === 'settled').map(r => r.id))
-  const closed = screen.view.needsYou.closed.questions.filter(d => !settled.has(d.id))
-  expect(closed.length).toBeGreaterThan(CLOSED_SHOWN)
-  const unfolded = keys(screen, withCursorOn({ ...INITIAL_UI }, 'fold question'), 'enter')
-  const shown = text(screen, unfolded)
-  expect(shown).toContain(`${foldLabel(closed.length)} v`)
-  for (const d of closed.slice(0, CLOSED_SHOWN)) expect(shown).toContain(d.ask)
-  expect(shown).not.toContain(closed[CLOSED_SHOWN]!.ask)
-  expect(shown).toContain(earlierLabel(closed.length, CLOSED_SHOWN)!)
-  const dismissed = closed.slice(0, CLOSED_SHOWN).find(d => d.how === 'dismissed')!
-  const onDismissed = keys(screen, unfolded, 'down')
-  expect(cursorOf(onDismissed)).toBe(`closed ${dismissed.id}`)
-  expect(keyed(screen, onDismissed, 'enter', NOW).press).toEqual({ id: dismissed.id, action: 'undo' })
-  expect(text(screen, onDismissed)).toContain('Reopen')
-  const all = keys(screen, withCursorOn({ ...unfolded }, 'earlier question'), 'enter')
-  for (const d of closed) expect(text(screen, all)).toContain(d.ask)
-  expect(text(screen, all)).not.toContain(earlierLabel(closed.length, CLOSED_SHOWN)!)
-  expect(text(screen, keys(screen, unfolded, 'enter'))).not.toContain(closed[0]!.ask)
-})
-
-test('a closed row whose Done message was refused offers Undo, which presses undo for its row', () => {
-  const s = demoState(NOW)
-  const task = s.ledger.closed.find(d => d.kind === 'task' && d.how === 'done')!
-  const refused = { ...task, doneNotification: { id: 'n1', error: 'queue refused' } }
-  const ledger = { ...s.ledger, closed: s.ledger.closed.map(d => (d.id === task.id ? refused : d)) }
-  const screen = screenOf({ view: sessionView({ ...s, ledger }, NOW, SETTLED_MS, NO_HOLDS) })
-  const ui: PanelUi = withCursorOn({ ...INITIAL_UI, unfolded: ['task'] }, `closed ${task.id}`)
-  expect(text(screen, ui)).toContain('Not sent: queue refused')
-  expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ id: task.id, action: 'undo' })
 })
 
 const tabLine = (screen: PanelScreen, ui: PanelUi, width: number) =>

@@ -167,10 +167,6 @@ function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Li
   if (isShut(selected, ui) && selected.row !== null && key === 'enter')
     return { events: [{ type: 'collapse', id: selected.id, isCollapsed: false } as UiEvent] }
   if (selected.isCollapsed) return {}
-  if (selected.fold && key === 'enter')
-    return { events: [{ type: 'fold', fold: selected.fold, isOpen: !ui.unfolded.includes(selected.fold) } as UiEvent] }
-  if (selected.earlierOf && key === 'enter')
-    return { events: [{ type: 'earlier', fold: selected.earlierOf } as UiEvent] }
   if (isShut(selected, ui)) return key === 'enter' ? { patch: { opened: selected.id } } : {}
   if (selected.buttons.length === 0) return {}
   if (key === 'left' || key === 'right') {

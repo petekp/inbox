@@ -15,7 +15,6 @@ import type { PageWork } from './paint-steps'
 import { NO_TRACKS } from './tracks'
 import { isSwapStartable, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
 import type { BlockSwap } from './block-swap'
-import { countLeavingLines } from './fold-count'
 import { underMotion } from './under-line'
 import { stepTrackedBlock } from './motion-step'
 import { notedSizes, restingRow, stillResting } from './resting-rows'
@@ -278,9 +277,8 @@ export function* moveRows(
       if (m) motion.set(id, { ...m, reshapedFrom: null })
     }
   yield
-  const counted = countLeavingLines(shown, rows, motion)
   const isUnchanged = (id: string) => stillAtRest.has(id) && stillAtRest.get(id)?.tracked === rows.get(id)
-  const drawn = isStarting ? counted.map(b => (isUnchanged(b.id) ? b : heldForm(b, was, motion))) : counted
+  const drawn = isStarting ? shown.map(b => (isUnchanged(b.id) ? b : heldForm(b, was, motion))) : shown
   const steppingTimes = [...rows].flatMap(([id, t]) => (stillAtRest.has(id) ? [] : trackedTimes(t)))
   const ends = [...steppingTimes, holdsUntil, closeHoldsUntil, opensAfterClose].filter(at => at > now)
 

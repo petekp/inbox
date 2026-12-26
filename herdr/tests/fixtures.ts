@@ -66,8 +66,6 @@ export const lookPresses = (read: HeldRead | null, holds: Holds = { ...NO_HOLDS,
 export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
   tab,
   selected: null,
-  unfolded: [],
-  closedAll: [],
   optionsShown: [],
   statusUnfolded: [],
   typing: null,

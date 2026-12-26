@@ -1,4 +1,7 @@
 import { withSentArrived } from '../../core/runtime/session-turns'
+import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
+import { queuedSentAt } from '../../core/view/timing'
+import type { LastAction } from '../../types'
 import type { SessionState } from './state'
 import { userMessagesSince } from './transcript'
 
@@ -7,6 +10,21 @@ import { userMessagesSince } from './transcript'
  * message runs within moments, and a press it has not matched by then never will.
  */
 export const ROLLOUT_ARRIVAL_AFTER_MS = 10_000
+
+/** How long a message can stay queued while no turn runs. Codex starts a turn for a queued message within moments. */
+export const QUEUE_LOST_AFTER_MS = 60_000
+
+/**
+ * Marks unconfirmed each queued message that no turn took while Codex sat idle, as when the person deleted it from
+ * Codex's queue or its arrival went unmatched.
+ */
+export function withLostQueue(s: SessionState, now: number): SessionState {
+  if (s.presence.isTurnRunning) return s
+  const isLost = (a: LastAction) => now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
+  const hasLost = Object.values(s.lastActions).some(a => a.delivery?.state === 'queued' && isLost(a))
+
+  return hasLost ? { ...s, lastActions: withQueuedUnconfirmed(s.lastActions, isLost) } : s
+}
 
 /**
  * Marks arrived each press message the rollout saved as a user message, at or after its press, that no hook matched.

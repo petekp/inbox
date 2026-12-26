@@ -1,6 +1,5 @@
 import type { GoalPart } from './panel-goal'
-import type { FoldKind, PressKind } from '../../types'
-import { foldGlyph } from '../../core/view/fold-chevron'
+import type { PressKind } from '../../types'
 import type { PrAction } from '../../core/view/pr-press'
 import {
   closedTitleTone,
@@ -11,7 +10,6 @@ import {
   openMark,
   settledLabel,
 } from '../../core/view/rows'
-import { closedShown, earlierPresses, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import { feedbackOf, feedbackTone, markedFeedbackText, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { localEffects } from '../../core/domain/help-steps'
@@ -25,7 +23,6 @@ import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
-import type { ClosedLineView } from '../../core/view/closed-line'
 import type { Feedback } from '../../core/view/feedback'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
@@ -38,8 +35,8 @@ export const AGENT = 'omp'
 export const LEAD_CELLS = 3
 /** The column after the cursor where a line on no tree, such as a PR's heading, starts. */
 export const LEAD_AT = 3
-/** The column where a group's line off its tree, such as its Closed fold, starts: under the titles of the tree's rows. */
-export const OFF_TREE_LEAD_AT = LEAD_AT + 1
+/** The column where a group's line off its tree, such as its empty note, starts: under the titles of the tree's rows. */
+const OFF_TREE_LEAD_AT = LEAD_AT + 1
 export const STOP_ID = 'stop'
 
 export type Button = {
@@ -62,10 +59,9 @@ export type ButtonFace = Omit<Button, 'press'>
 
 /**
  * Where a line sits on the tree that hangs under its group's title, as the terminal's group rows do. `mid` and
- * `last` rows draw an arm off the trunk, and the trunk runs beside a `mid` row's other lines. `off` lines, such as the
- * Closed fold, sit in the group under the tree's last row, with no arm.
+ * `last` rows draw an arm off the trunk, and the trunk runs beside a `mid` row's other lines.
  */
-type TreePlace = 'mid' | 'last' | 'off'
+type TreePlace = 'mid' | 'last'
 
 /** `dim` draws the lead as the panel's other muted marks. */
 export type Lead = {
@@ -82,7 +78,7 @@ export type Line = {
   tree?: TreePlace
   /** The mark before the title: ? on an open question, ◆ on an open dialog, □ on an open task. A Finds row has none, so its title starts in the mark's place. */
   lead: Lead | null
-  /** The mark before the result: the settled label, a Closed line's outcome, or a handed-off row's feedback. */
+  /** The mark before the result: the settled label or a handed-off row's feedback. */
   mark: ResultMark | null
   title: string
   isDim: boolean
@@ -105,13 +101,9 @@ export type Line = {
   /** Set when a question's answers may sit side by side, as `rowKeyPlan` offers it. */
   answerRow?: AnswerRow
   row: RowView | null
-  /** The group a Closed line folds. Enter unfolds or folds it. */
-  fold: FoldKind | null
-  /** The group whose earlier Closed lines this line lists. Enter lists them. */
-  earlierOf: FoldKind | null
   /** Text the selected line shows under its title, as a review comment past its first line. */
   body: string | null
-  /** A line the selection skips: a closed row with nothing to press, or a stop with no Resume. */
+  /** A line the selection skips, such as a stop with no Resume. */
   isStatic: boolean
   /** Whether the line waits on the person, so a default selection may land on it. */
   isWaiting: boolean
@@ -168,8 +160,6 @@ export const blankLine = (id: string): Line => ({
   settled: null,
   buttons: [],
   row: null,
-  fold: null,
-  earlierOf: null,
   body: null,
   isStatic: false,
   isWaiting: true,
@@ -283,38 +273,9 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
 
 /** `isRowLed`: the group's rows draw a lead before their titles, as asks do and findings do not. */
 export type Group = {
-  kind: FoldKind
   title: string
   isRowLed: boolean
   rows: RowView[]
-  closed: ClosedLineView[]
-}
-
-const settledIn = (g: Group) => new Set(g.rows.filter(r => r.state.is === 'settled').map(r => r.id))
-export const isGroupEmpty = (g: Group) => g.rows.length === 0 && closedTotal(g.closed, settledIn(g)) === 0
-
-const closedId = (id: string) => `closed ${id}`
-const foldId = (kind: FoldKind) => `fold ${kind}`
-
-function closedLines(d: ClosedLineView): Line {
-  const { action } = d
-  const buttons: Button[] = action
-    ? [{ label: action.label, key: null, press: action.press, isRecommended: false, isFollowUp: false }]
-    : []
-
-  return {
-    ...blankLine(closedId(d.id)),
-    depth: 1,
-    lead: null,
-    mark: d.mark,
-    title: d.title,
-    isDim: true,
-    age: d.at,
-    feedback: { text: d.outcome, tone: d.isFailed ? 'error' : null, source: null },
-    buttons,
-    isStatic: buttons.length === 0,
-    isWaiting: false,
-  }
 }
 
 /** `entries`' rows hung on their group's tree, each on an arm, the last on └─. */
@@ -326,11 +287,7 @@ export function onTree(entries: Entry[]): Entry[] {
   )
 }
 
-export function groupEntries(
-  g: Group,
-  { unfolded, closedAll, optionsShown }: Pick<PanelUi, 'unfolded' | 'closedAll' | 'optionsShown'>,
-): Entry[] {
-  const settled = settledIn(g)
+export function groupEntries(g: Group, { optionsShown }: Pick<PanelUi, 'optionsShown'>): Entry[] {
   const out: Entry[] = [{ kind: 'heading', text: g.title, count: waitingCount(g.rows) }]
   out.push(
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
@@ -338,65 +295,7 @@ export function groupEntries(
   if (g.rows.length === 0)
     out.push({ kind: 'note', text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) })
 
-  return [...out, ...closedFoldEntries(g.kind, g.closed, settled, g.isRowLed, { unfolded, closedAll })]
-}
-
-/**
- * A Closed fold's entries: its "N closed" line and, while unfolded, its lines and "Show N earlier". `settled` names the
- * lines the look still draws in place, and `isRowLed` gives the fold line a blank lead, as its group's rows have.
- */
-export function closedFoldEntries(
-  kind: FoldKind,
-  closed: ClosedLineView[],
-  settled: ReadonlySet<string>,
-  isRowLed: boolean,
-  { unfolded, closedAll }: Pick<PanelUi, 'unfolded' | 'closedAll'>,
-): Entry[] {
-  const total = closedTotal(closed, settled)
-  if (total === 0) return []
-  const isUnfolded = unfolded.includes(kind)
-  // The PRs tab's fold sits among the PR headings, which hang on no tree.
-  const tree = kind === 'pr' ? undefined : 'off'
-  const fold: Entry = {
-    kind: 'row',
-    line: {
-      ...blankLine(foldId(kind)),
-      tree,
-      lead: isRowLed ? BLANK_LEAD : null,
-      title: `${foldLabel(total)} ${foldGlyph(isUnfolded)}`,
-      isDim: true,
-      fold: kind,
-      isWaiting: false,
-    },
-  }
-  if (!isUnfolded) return [fold]
-  const shown = closedShown(closed, settled, earlierPresses(closedAll, kind))
-  const earlier = earlierLabel(total, shown.length)
-  // The fold's lines and Show earlier start one step in from the fold's label.
-  const underLead = isRowLed ? BLANK_LEAD : null
-  const earlierLine: Entry[] = earlier
-    ? [
-        {
-          kind: 'row',
-          line: {
-            ...blankLine(`earlier ${kind}`),
-            depth: 1,
-            tree,
-            lead: underLead,
-            title: earlier,
-            isDim: true,
-            earlierOf: kind,
-            isWaiting: false,
-          },
-        },
-      ]
-    : []
-
-  return [
-    fold,
-    ...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree, lead: underLead } })),
-    ...earlierLine,
-  ]
+  return out
 }
 
 export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {
@@ -451,8 +350,7 @@ function pressEffects(screen: PanelScreen, line: Line, press: RowPress | PrPress
 /**
  * `line` while a press on it is out that the view does not show yet, so the key shows its press in its own draw: the
  * buttons of the press's action draw out, the age reads `SENDING`, and the status reads what `unshownPressFeedback`
- * gives. A line of the PRs tab's own buttons has no age. A settled line's Undo reads `SENDING` in its age's place, and
- * a button with no plan kind, as a Closed line's Undo, keeps the line's status.
+ * gives. A line of the PRs tab's own buttons has no age. A settled line's Undo reads `SENDING` in its age's place.
  */
 export function withUnshownPress(line: Line, screen: PanelScreen, ui: PanelUi): Line {
   const outOf = (p: PanelPress | null | undefined) => {

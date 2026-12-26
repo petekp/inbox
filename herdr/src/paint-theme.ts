@@ -223,7 +223,7 @@ export const CHILD_GAP = CHILD_GAP_PT
 export const ITEM_GAP = ITEM_GAP_PT
 /** A heading to what it heads, so it reads as that part's label. */
 export const HEAD_GAP = HEAD_GAP_PT
-/** A list's rows to its group's title above and its Closed fold below, from the title's line or to the fold's label. */
+/** A list's rows to its group's title above, from the title's line. */
 export const LIST_MARGIN = LIST_MARGIN_PT
 /** Text to the buttons under it, and one button to the next. */
 export const CONTROL_GAP = CONTROL_GAP_PT
@@ -301,7 +301,7 @@ export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
 export const HELP_ICON_TEXT = 10
 
-/** The separator between a status and its reasons, and between a heading and its count. */
+/** The separator between a session’s origin and what it does. */
 export const SEP = ' · '
 
 /** What a paint needs besides the blocks: the theme, the look's handlers, each row's move, and the open field. */

@@ -44,7 +44,7 @@ import { fileViewerStore } from '../../node-host/viewer-files'
 import { lockedCommandStore } from '../../node-host/session-state'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
-import { withRolloutArrivals } from './rollout-arrivals'
+import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
 import { hasUserMessageSince, newestTurnEvent, turnIn, withCurrentRollout } from './transcript'
 import { isAppSession } from './rollout-rows'
 import { reconcileUpdateStatus } from './update'
@@ -184,7 +184,7 @@ export function makeSessionHost(
         if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
         newestTurns.set(id, newest.id)
         const isRunning = newest.kind === 'started'
-        if (isRunning === s.presence.isTurnRunning) return isFailureChanged ? s : arrived
+        if (isRunning === s.presence.isTurnRunning) return withLostQueue(isFailureChanged ? s : arrived, now())
 
         return isRunning ? turnStarted(s, null) : cutOffTurn(s, now())
       },

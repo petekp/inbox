@@ -109,7 +109,6 @@ const server = Bun.serve({
             schema: url.searchParams.get('schema'),
             mode: url.searchParams.get('mode') ?? undefined,
             folds: (url.searchParams.get('folds') ?? '').split(',').filter(Boolean),
-            earlier: (url.searchParams.get('earlier') ?? '').split(',').filter(Boolean),
             collapsed: (url.searchParams.get('collapsed') ?? '').split(',').filter(Boolean),
           }
         const mismatch = schemaMismatch(parseViewSchema(input), request.headers.has('sec-fetch-mode'))

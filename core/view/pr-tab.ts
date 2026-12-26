@@ -20,7 +20,7 @@ import {
 import type { PrSync } from './sync-state'
 import { PR_REFRESH_LABEL } from './pr-refresh'
 import { isTracked, PR_CLOSED_LABEL, PR_DISMISSED_LABEL, PR_MERGED_LABEL } from './pr-views'
-import { reopened } from './pr-closed'
+import { undoneDismiss } from './pr-undo'
 import { splitLinked, tabPrs } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
 import { changedRankedPrs, RANK_AGAIN_LABEL } from './pr-order'
@@ -228,8 +228,8 @@ function withDismissed(ledger: Ledger, refs: string[]): Ledger {
 }
 
 /**
- * The Dismiss press on `ref`, with the PR's title for its Closed line. It reads "Merged" or "Closed" when the PR has
- * ended, so the Status still learns that once the PR's view is gone. It notes a PR the session had not linked, so its
+ * The Dismiss press on `ref`. It reads "Merged" or "Closed" when the PR has ended, and keeps the PR's title, so the
+ * Status still names an ended PR once its view is gone. It notes a PR the session had not linked, so its
  * Undo does not link it.
  */
 function dismissPress(
@@ -327,8 +327,8 @@ export function withFinishedPrsSettled(
  * Pure. Stale when the PR
  * is no longer tracked or drawn, its thread or check is gone, or what the
  * press acts on is over: the PR no longer conflicts, or no thread waits on the
- * person. Undo and Reopen are stale once the PR is back on the tab, as `reopened` says. Clear merged and closed is
- * stale when no PR it dismisses is left.
+ * person. Undo is stale once the PR is back on the tab, as `undoneDismiss` says. Clear merged and closed is stale when
+ * no PR it dismisses is left.
  */
 export function applyPrPress(
   ledger: Ledger,
@@ -386,7 +386,7 @@ export function applyPrPress(
   const markId = prMarkId(p.ref)
   if (p.action === 'pr-undo') {
     // Like an item's Undo, it does not check SETTLED_MS, so a press just after its button goes still lands.
-    const back = reopened(ledger, prState, lastActions, p.ref, ctx)
+    const back = undoneDismiss(ledger, prState, lastActions, p.ref)
     return back ? applied(back) : stale
   }
   if (!pr || !isTracked(prState, ledger, p.ref)) return stale
