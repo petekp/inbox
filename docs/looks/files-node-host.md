@@ -5,6 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `node-host/atomic-write.ts` | Shared Node adapter. Private directory (`0o700`) and file (`0o600`) helpers, atomic temp-write + rename with temp cleanup on failure (`atomicWritePrivateFile`), and `nodePublishFiles`. |
+| `node-host/transcript-file.ts` | Codex and Antigravity read a bounded part of a transcript with `plainBytesBefore`. `transcriptText` skips the first line when the read starts partway through the file. |
 | `node-host/pid.ts` | Shared Node adapter. `isPidRunning`, which checks whether a local OS process is running, and `processStartedAt`, when it started, from `ps`. |
 | `node-host/herdr-log.ts` | Shared Node adapter. `herdrLog`, writing bounded diagnostics to `herdr.log` in the state folder with private file modes. |
 | `node-host/command-log.ts` | Shared Node adapter. `nodeCommandStore`, `commandsPath` and `removeCommands`, backing Codex, omp and agy session command logs over `core/runtime/command-store.ts`. |

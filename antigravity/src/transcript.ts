@@ -96,13 +96,8 @@ function parseStep(line: string): TranscriptStep | null {
   }
 }
 
-/** A line it cannot read is skipped and counted. With `isTail`, the first line, which a tail read cut, is skipped uncounted. */
-export function readTranscript(
-  text: string,
-  opts?: { isTail?: boolean },
-): { steps: TranscriptStep[]; unreadable: number } {
-  const rawLines = text.split(/\r?\n/)
-  const lines = opts?.isTail ? rawLines.slice(1) : rawLines
+export function readTranscript(text: string): { steps: TranscriptStep[]; unreadable: number } {
+  const lines = text.split(/\r?\n/)
   const steps: TranscriptStep[] = []
   let unreadable = 0
   for (const line of lines) {

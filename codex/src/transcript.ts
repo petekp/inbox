@@ -3,6 +3,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
+import { transcriptText } from '../../node-host/transcript-file'
 import { bytesBefore, canReadZstd } from './rollout-file'
 import { contentText, forkedFromId, isExecMeta, readSessionMeta } from './rollout-rows'
 import type { TranscriptLine } from './rollout-rows'
@@ -128,11 +129,10 @@ async function linesBefore(
   bytes: number,
   end = Infinity,
 ): Promise<{ lines: string[]; start: number; read: number }> {
-  const { buf, start } = await bytesBefore(path, bytes, end)
-  const lines = buf.toString('utf8').split('\n')
-  if (start > 0) lines.shift()
+  const window = await bytesBefore(path, bytes, end)
+  const lines = transcriptText(window)?.split('\n') ?? []
 
-  return { lines, start, read: buf.length }
+  return { lines, start: window.start, read: window.buf.length }
 }
 
 const TURN_ROW_BYTES = 64 * 1024
