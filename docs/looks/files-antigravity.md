@@ -31,6 +31,8 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/update.ts` | Antigravity host. `runUpdates` and `refreshStatus` over agy's sessions, with the catch-up over the transcript. |
 | `antigravity/src/update-main.ts` | Antigravity host. `update.mjs`, which runs a session's updates or its Status call in a detached process. |
 | `antigravity/src/inbox-model.ts` | Antigravity host. `acpAsk`: one inbox model call through `agy acp`, in an agy data folder of its own that it deletes afterward. `sweepCallFolders` deletes the folders a quit left. |
+| `antigravity/build.mjs` | Antigravity host. Bundles the programs and the shared modules into `antigravity/plugin/dist/`, with the Herdr mod, the skills and the logo. `--check` fails when that folder is stale. |
+| `antigravity/plugin/dist/` | Antigravity host. The committed build, which a clone installs from with `install.mjs`. |
 | `antigravity/src/install-main.ts` | Antigravity host. `install.mjs --home <folder>`: writes the plugin folder under that home, and installs or updates the inbox mod in the Herdr app there. |
 | `antigravity/src/install-copy.ts` | Antigravity host. `copyBuilt`, which copies the built programs and the Herdr mod into the plugin's `dist`, each by a rename. |
 | `antigravity/src/run-node.sh` | Antigravity host. `run-node.sh`, which runs each hook and the MCP server with the Node in `dist/node-path`. It checks that Node's version again once the file at that path changed. When a Node version manager removed that Node, or it is older than 22, it takes the real path of a Node 22 or later on PATH and saves it there. Otherwise it says why on stderr and in `herdr.log`, and a hook prints `{}`. |

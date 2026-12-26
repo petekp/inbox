@@ -157,13 +157,13 @@ Your provider bills each call at that model's rate.
 
 Runs in `Antigravity.app`'s side pane (`+` -> **Plugins** -> **Inbox**) or, for `agy` CLI,
 in a Herdr pane. Needs `agy` 1.5.30+ signed in (checked with 1.6.4 and the app 2.43.1) for
-inbox model calls, plus Git, Node.js 22+ and npm:
+inbox model calls, plus Git and Node.js 22+.
+
+After each reply, Inbox makes about two small model calls through your own `agy` sign-in, and they count toward your plan.
 
 ```sh
 git clone https://github.com/petekp/inbox
 cd inbox
-npm ci --ignore-scripts
-npm --prefix antigravity run build
 node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 

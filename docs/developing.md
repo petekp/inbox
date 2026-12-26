@@ -58,13 +58,13 @@ npm --prefix antigravity run build
 
 Root `npm ci` provides `esbuild`, and `npm --prefix codex ci` provides Preact for the shared MCP App tab.
 
-This builds a local plugin under `antigravity/plugin/`. Git ignores that folder.
+This builds the plugin into `antigravity/plugin/dist`, with a copy of the Herdr mod in `herdr/mods/inbox`.
 [antigravity/README.md](../antigravity/README.md) says how to install it.
 
 ## Built bundles
 
 An install runs no build, so `next` and `main` commit the built bundles: `codex/plugin/dist`,
-`omp/dist` and `herdr/mods/inbox`. A pull request carries source only. Its CI fails when its
+`omp/dist`, `herdr/mods/inbox` and `antigravity/plugin/dist`. A pull request carries source only. Its CI fails when its
 commits change a bundle, and still fails when a bundle does not build. After each push to
 `next`, `.github/workflows/bundles.yml` rebuilds the bundles and commits any change to `next`
 as "Rebuild bundles for <short sha>". A release fast-forwards `main` to `next`, and CI on `main`
