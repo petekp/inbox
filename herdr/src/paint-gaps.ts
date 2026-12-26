@@ -42,7 +42,7 @@ export function padOf(b: Block): number {
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }
 
-const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'more', 'cardMore'])
+const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'cardMore'])
 
 /** From a block's top to its first line's, where its connectors meet its mark. */
 export const firstLineAt = (b: Block): number => padOf(b) + (isCardStart(b) ? CARD_BORDER_PT : 0)
@@ -62,7 +62,7 @@ function isOneLine(b: Block): boolean {
   if (b.kind === 'status') return b.under.length === 0 && !b.was && b.buttons.length === 0
   if (b.kind === 'row') return isOneLineRow(b)
 
-  return b.kind === 'note' || b.kind === 'fold' || b.kind === 'more'
+  return b.kind === 'note' || b.kind === 'fold'
 }
 
 const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)

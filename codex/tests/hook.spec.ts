@@ -169,6 +169,35 @@ test('a turn counts as the person’s when Codex says they started it, and not w
   assert.equal((await personTurns()).length, 1)
 })
 
+test('a PR the person dismissed comes back when they ask, though another message of theirs joins the turn', async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  const transcript_path = join(tempDir(), 'rollout.jsonl')
+  const payload = {
+    type: 'task_started',
+    turn_id: 't1',
+    turn_attribution: { turn_trigger: 'composer', parent_turn_id: null },
+  }
+  writeFileSync(transcript_path, JSON.stringify({ type: 'event_msg', payload }))
+  const mark = 'pr:acme/app#31'
+
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
+  await updateState(dir, 's1', s => ({
+    ...s,
+    lastActions: { [mark]: { kind: 'mark', action: 'pr-dismiss', text: 'Dismissed', at: 1, turnsStarted: 0 } },
+  }))
+  const prompt = 'Put https://github.com/acme/app/pull/31 back'
+  await handleHook(input('UserPromptSubmit', { prompt, turn_id: 't1', transcript_path }), deps)
+  await handleHook(input('UserPromptSubmit', { prompt: 'And run the tests', turn_id: 't1', transcript_path }), deps)
+  const last_assistant_message = 'https://github.com/acme/app/pull/31 is back.'
+  await handleHook(input('Stop', { last_assistant_message, turn_id: 't1', transcript_path }), deps)
+
+  const { ledger, lastActions } = await readState(dir, 's1')
+  assert.deepEqual(ledger.prs, ['acme/app#31'])
+  assert.equal(lastActions[mark], undefined)
+  assert.equal(ledger.personTurns.length, 2)
+})
+
 test('each hook records that it ran, with the turn UserPromptSubmit saw, and the tab reads the session as heard', async () => {
   const dir = tempDir()
   let clock = 1000

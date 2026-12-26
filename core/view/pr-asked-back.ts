@@ -1,6 +1,7 @@
 // A PR the person dismissed, back on the PRs tab once they name it in a message and the agent's reply names it too.
 
 import type { Session } from '../../types'
+import { KEPT_PERSON_TURNS } from '../domain/ledger-expiry'
 import { sessionPrs } from '../domain/pr-fetch'
 import { namedPrs, proseOf } from '../domain/pr-refs'
 import { prMarkId } from './pr-rows'
@@ -31,12 +32,15 @@ function namedAmong(s: PrSession, refs: string[], text: string): string[] {
   return refs.filter(ref => named.has(ref.toLowerCase()))
 }
 
-/** `s` with the ledger's current turn noted on the Dismiss of each PR that `message`, which started or joined it, names. */
+/** `s` with the ledger's current turn added to the Dismiss of each PR that `message`, which started or joined it, names. */
 export function withDismissedPrsNamed<S extends PrSession>(s: S, message: string): S {
   const marks = namedAmong(s, dismissedPrs(s), message).flatMap(ref => {
     const mark = dismissal(s.lastActions, ref)
 
-    return mark ? [[prMarkId(ref), { ...mark, namedTurn: s.ledger.turn }] as const] : []
+    if (!mark) return []
+    const namedTurns = [...(mark.namedTurns ?? []), s.ledger.turn].slice(-KEPT_PERSON_TURNS)
+
+    return [[prMarkId(ref), { ...mark, namedTurns }] as const]
   })
 
   return marks.length === 0 ? s : { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marks) } }
@@ -47,11 +51,9 @@ export function withDismissedPrsNamed<S extends PrSession>(s: S, message: string
  * named it. A reply that names any other dismissed PR leaves it off.
  */
 export function withPrsAskedBack<S extends PrSession>(s: S, reply: string): S {
-  const asked = dismissedPrs(s).filter(ref => {
-    const namedTurn = dismissal(s.lastActions, ref)?.namedTurn
-
-    return namedTurn !== undefined && s.ledger.personTurns.includes(namedTurn)
-  })
+  const asked = dismissedPrs(s).filter(ref =>
+    dismissal(s.lastActions, ref)?.namedTurns?.some(turn => s.ledger.personTurns.includes(turn)),
+  )
   const back = namedAmong(s, asked, reply)
   if (back.length === 0) return s
   const marks = new Set(back.map(prMarkId))

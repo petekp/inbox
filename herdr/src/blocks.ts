@@ -403,14 +403,6 @@ type BlockKind =
       counts?: { label: string; items: { mark: Mark; text: string }[] }
       gapAbove?: number
     }
-  /** A line that shows more of a list. */
-  | {
-      kind: 'more'
-      id: string
-      depth: number
-      text: string
-      change: ViewChange
-    }
   | NoteBlock
   | CardBlock
   | CardMoreBlock

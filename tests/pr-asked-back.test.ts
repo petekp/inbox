@@ -31,6 +31,12 @@ describe('a PR the user dismissed', () => {
     expect(isBack(replied(said(replied(asked, 'Which one?'), 'That one'), '#31 is back.'))).toBe(true)
   })
 
+  test('comes back though a later message, which no one says the user sent, names it too', () => {
+    const asked = said(dismissedSession(), 'Put #31 back')
+    const woken = notePrompt(CLAUDE_CODE, asked, 'Check whether #31 passed', false, null, false).state
+    expect(isBack(replied(woken, '#31 is back.'))).toBe(true)
+  })
+
   test('stays off while only the reply or only the message names it', () => {
     expect(isBack(replied(said(dismissedSession(), 'What is left?'), 'Only #31 is left.'))).toBe(false)
     expect(isBack(replied(said(dismissedSession(), 'Put #31 back'), 'Done.'))).toBe(false)

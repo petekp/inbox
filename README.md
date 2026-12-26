@@ -251,7 +251,7 @@ fix a check, resolve conflicts or merge. Failed checks offer Fix. A cancelled
 check can offer Re-run if no check in that run failed. When a PR merges or closes, you
 can press Undo to keep it on the tab. Clear merged and closed clears any
 that stay, except your current branch's own. To bring back a PR you
-dismissed, ask your agent.
+dismissed, ask your agent for it by its number.
 
 Your agent can also put the PRs in an order, such as which to merge first. The
 tab lists them first, in that order, with the reason above them. When

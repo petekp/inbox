@@ -75,15 +75,26 @@ export function repeatedBelowRefusal(open: AskBelow): string {
 /** What `record` answers for an item the user answered or did, which it refuses to record again. */
 export const ASK_SETTLED_IN_REPLY = 'Do not record it again. If they bring it up, ask it in your reply.'
 
-/** Why a record that raises a question, task or finding the user dismissed is refused, and how to bring that one back. */
-function dismissedRefusal(id: string): string {
-  return `Not recorded: the user dismissed it. If they ask for it back, record it again with id ${id}.`
+/**
+ * Why a record that raises a question, task or finding the user dismissed is refused, and how to bring that one back.
+ * `fields` are the ones the agent can send: an older session's `record` takes no id.
+ */
+function dismissedRefusal(id: string, fields: ToolFields): string {
+  const refusal = 'Not recorded: the user dismissed it.'
+
+  return fields.record.includes('id')
+    ? `${refusal} If they ask for it back, record it again with id ${id}.`
+    : `${refusal} ${ASK_SETTLED_IN_REPLY}`
 }
 
 /** Why a question or task that repeats a closed item, or raises a finding the user dismissed, is not recorded. */
-export function settledRefusal(record: Closed | ClosedFinding, unsent: ReadonlySet<string>): string {
+export function settledRefusal(
+  record: Closed | ClosedFinding,
+  unsent: ReadonlySet<string>,
+  fields: ToolFields,
+): string {
   return record.how === 'dismissed'
-    ? dismissedRefusal(record.id)
+    ? dismissedRefusal(record.id, fields)
     : `Not recorded: ${closedHow(record, unsent)}. ${ASK_SETTLED_IN_REPLY}`
 }
 
@@ -124,7 +135,7 @@ export function recordItem(
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const { input } = read
-  if (input.kind === 'finding') return recordFinding(host, ledger, input, now, ignored)
+  if (input.kind === 'finding') return recordFinding(host, ledger, input, now, fields, ignored)
   const kind: 'question' | 'task' = input.kind === 'question' ? 'question' : 'task'
   const ask = trimmed(input.ask)
   const options = Array.isArray(input.options) ? (input.options as string[]) : []
@@ -140,7 +151,7 @@ export function recordItem(
   const instructions = kind === 'task' ? instructionsText(read.steps) : ''
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
-  if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent))
+  if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent, fields))
   const before = r.ledger.items.find(i => i.id === r.id)
   const after = before && withInstructions(withBody(before, body), instructions)
   const noCommand = after ? commandStepProblem(after, fields.record) : ''
@@ -193,6 +204,7 @@ function recordFinding(
   ledger: Ledger,
   input: Record<string, unknown>,
   now: number,
+  fields: ToolFields,
   ignored: string,
 ): ToolAnswer {
   const title = trimmed(input.title)
@@ -200,7 +212,7 @@ function recordFinding(
   const kind = input.finding_kind === 'opportunity' ? 'opportunity' : 'issue'
   const r = addFinding(ledger, { kind, title, detail: trimmed(input.detail), path: path || null, at: now })
 
-  if (r.dismissed) return unchanged(ledger, dismissedRefusal(r.dismissed.id))
+  if (r.dismissed) return unchanged(ledger, dismissedRefusal(r.dismissed.id, fields))
   if (!r.isAdded) {
     const open = ledger.findings.find(f => f.id === r.id)
     const item = ledger.items.find(i => i.id === r.id)

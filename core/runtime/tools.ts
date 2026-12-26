@@ -14,7 +14,7 @@ import { recordById } from './record-by-id'
 import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { unsentAnswers } from '../domain/last-actions'
 import { NO_FOUND_PATHS } from '../domain/record-input'
-import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
+import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
@@ -105,14 +105,17 @@ export function toolAnswer(
 
 /**
  * Whether a `record` call asks a question or task: by its kind, or by an id that names an open one or one the user
- * dismissed, which the call would open again, whatever kind it gives.
+ * dismissed, which the call would open again, whatever kind it gives. By the id of a finding, only a dismissed one can
+ * be asked as a question or task.
  */
 function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
   const id = trimmed(input.id).replace(/^\[|\]$/g, '')
-  if (id !== '')
-    return ledger.items.some(i => i.id === id) || ledger.closed.some(c => c.id === id && c.how === 'dismissed')
+  const isAskKind = input.kind === 'question' || input.kind === 'task'
+  if (id === '') return isAskKind
+  const isDismissed = (c: Closed | ClosedFinding) => c.id === id && c.how === 'dismissed'
+  const isAskById = ledger.items.some(i => i.id === id) || ledger.closed.some(isDismissed)
 
-  return input.kind === 'question' || input.kind === 'task'
+  return isAskById || (isAskKind && ledger.closedFindings.some(isDismissed))
 }
 
 /**

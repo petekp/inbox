@@ -24,13 +24,14 @@ export function expiredReason(outcome: string): string {
 }
 
 /** Twice what an item waits, since an update can apply after the person has started later turns. */
-const KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1)
+export const KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1)
 
-/** `ledger` with its current turn marked as one the person started. */
-export function withPersonTurn(ledger: Ledger): Ledger {
-  const earlier = ledger.personTurns.filter(t => t !== ledger.turn)
+/** `ledger` with `turn`, its current one by default, marked as one the person started. */
+export function withPersonTurn(ledger: Ledger, turn = ledger.turn): Ledger {
+  const earlier = ledger.personTurns.filter(t => t !== turn)
+  const personTurns = [...earlier, turn].toSorted((a, b) => a - b).slice(-KEPT_PERSON_TURNS)
 
-  return { ...ledger, personTurns: [...earlier, ledger.turn].slice(-KEPT_PERSON_TURNS) }
+  return { ...ledger, personTurns }
 }
 
 const isAdded = (i: Item) => i.from !== 'record'

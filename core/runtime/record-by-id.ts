@@ -23,6 +23,7 @@ import {
   closeIdText,
   NO_UNSENT,
   readRecText,
+  recordItem,
   repeatedBelowRefusal,
   settledRefusal,
 } from './record-tool'
@@ -66,8 +67,7 @@ function reaskRefusal(
   ledger: Ledger,
   item: Item,
   updated: Item,
-  below: readonly AskBelow[],
-  unsent: ReadonlySet<string>,
+  { below, unsent, fields }: Pick<ByIdCall, 'below' | 'unsent' | 'fields'>,
 ): string {
   if (changesDialogQuestion(item, updated) || (item.dialog !== undefined && updated.kind !== item.kind))
     return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`
@@ -76,7 +76,7 @@ function reaskRefusal(
   if (askedElsewhere) return askedElsewhere
   const settled = settledRepeatOf(ledger, { ...updated, label: null })
 
-  return settled ? settledRefusal(settled, unsent) : ''
+  return settled ? settledRefusal(settled, unsent, fields) : ''
 }
 
 /** Why `updated`, the new form of `item`, may not be open: another open item, or a session under this one, asks it. */
@@ -145,7 +145,8 @@ function itemRecord(
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
   const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
   const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
-  const refusal = reaskRefusal(ledger, item, u.value, below, unsent) || (noCommand ? refusalText([noCommand]) : '')
+  const refusal =
+    reaskRefusal(ledger, item, u.value, { below, unsent, fields }) || (noCommand ? refusalText([noCommand]) : '')
   if (refusal) return { refusal: refusal + ignored }
   const leftOut =
     stepsLeftOutText(u.value.kind, read.steps) +
@@ -181,7 +182,8 @@ function recordItemById(ledger: Ledger, item: Item, call: ByIdCall): ToolAnswer 
 /**
  * A record by id of a question or task the user dismissed and asked for back: it opens again with the fields the record
  * gives. It counts as recorded by the agent, so it does not expire, and its dialog, which has ended, no longer binds it.
- * Refused when another open item or a session under this one asks it by now.
+ * Refused when another open item or a session under this one asks it by now. A finding it had replaced, which its
+ * Dismiss gave back and the user dismissed too, is replaced by it again.
  */
 function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall): ToolAnswer {
   const { id, kind, ask, at } = dismissed
@@ -197,7 +199,10 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
     at,
   }
   const item: Item = { ...kept, from: 'record' }
-  const reopened = reopenItem({ ...ledger, closed: ledger.closed.map(c => (c === dismissed ? { ...c, item } : c)) }, id)
+  const itsFindings = ledger.closedFindings.filter(f => f.how === 'dismissed' && f.reopenedAt === at)
+  const withFindings = itsFindings.reduce((l, f) => reopenFinding(l, f.id), ledger)
+  const closed = ledger.closed.map(c => (c === dismissed ? { ...c, item } : c))
+  const reopened = reopenItem({ ...withFindings, closed }, id)
   const r = itemRecord(reopened, item, call)
   const refusal = 'refusal' in r ? r.refusal : askedElsewhereRefusal(reopened, item, r.value, call.below)
   if ('refusal' in r || refusal) return unchanged(ledger, refusal)
@@ -207,6 +212,25 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
     result: reopenedText(id, call.host.surface, r.changed) + r.notes,
     personLine: `Reopened: ${r.value.ask}`,
   }
+}
+
+/**
+ * A record by id of a dismissed finding asked as a question or task, or of a dismissed question or task noted as a
+ * finding: a new row takes the dismissed one's place, since a row keeps its sort.
+ */
+function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call: ByIdCall): ToolAnswer {
+  const { host, raw, now, fields, foundPaths, below, unsent } = call
+  const { id: _id, ...input } = raw
+  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, trimmed(input.ask))
+  if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
+  const without: Ledger = {
+    ...ledger,
+    closed: ledger.closed.filter(c => c !== dismissed),
+    closedFindings: ledger.closedFindings.filter(f => f !== dismissed),
+  }
+  const answer = recordItem(host, without, input, now, fields, [], undefined, foundPaths, unsent)
+
+  return answer.ledger === without ? unchanged(ledger, answer.result) : answer
 }
 
 /**
@@ -232,10 +256,14 @@ export function recordById(
   const item = ledger.items.find(i => i.id === id)
   if (item) return recordItemById(ledger, item, call)
   const closed = [...ledger.closed, ...ledger.closedFindings].findLast(c => c.id === id)
-  if (closed?.how === 'dismissed')
+  if (closed?.how === 'dismissed') {
+    const isOtherSort = raw.kind !== undefined && (raw.kind === 'finding') !== 'title' in closed
+    if (isOtherSort) return recordInPlaceOf(ledger, closed, call)
+
     return 'title' in closed
       ? reopenDismissedFinding(host, ledger, closed, raw)
       : reopenDismissedItem(ledger, closed, call)
+  }
 
   return unchanged(
     ledger,

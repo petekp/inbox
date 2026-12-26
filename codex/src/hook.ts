@@ -30,7 +30,7 @@ import {
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
-import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedTurn } from './core'
+import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedTurn, withUntaggedPrompt } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
 import { sessionStore } from './state'
@@ -255,9 +255,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const isTyped = r.sentBy === null
 
         if (!isTyped) return started
-        const isUntagged = input.turn_id !== undefined && !isAgentMessage(input.prompt ?? '')
+        const isUntagged = !isAgentMessage(input.prompt ?? '')
+        const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return messageTyped(isUntagged ? { ...started, typedTurn: input.turn_id } : started, now())
+        return messageTyped(noted, now())
       })
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),

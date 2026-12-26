@@ -87,9 +87,14 @@ export function cutOffUpdate<S extends Session>(s: S): S {
   return s.presence.isUpdating ? { ...s, presence: { ...s.presence, isUpdating: false, ledgerState: 'failed' } } : s
 }
 
-/** Row presses keep only their PR records, whose rows outlive a conversation's items. */
+/**
+ * Row presses keep only their PR records, whose rows outlive a conversation's items. They drop their `namedTurns`,
+ * since the ledger that follows counts its turns anew.
+ */
 export function withoutRowActions(lastActions: Record<string, LastAction>): Record<string, LastAction> {
-  return Object.fromEntries(Object.entries(lastActions).filter(([k]) => !/^[if]\d+$/.test(k)))
+  const kept = Object.entries(lastActions).filter(([k]) => !/^[if]\d+$/.test(k))
+
+  return Object.fromEntries(kept.map(([k, { namedTurns: _namedTurns, ...action }]) => [k, action]))
 }
 
 /** The mod's answer to an inbox tool call in `s`, which asks only for fields the conversation's agent has. */

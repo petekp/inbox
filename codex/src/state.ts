@@ -86,6 +86,8 @@ export type SessionState = Session & {
   coveredTurn: string | null
   /** The id of the newest turn that got a prompt no press and no other agent sent. Absent until one does. */
   typedTurn?: string
+  /** The ledger turns of the prompts in `typedTurn` that no press and no other agent sent. Absent in a state saved before it was kept. */
+  typedLedgerTurns?: number[]
   /**
    * The ledger and turns, from `openCatchUpKey`, when the tab's view last started a catch-up for a ledger that failed or
    * fell behind. The view starts another only once the ledger takes an answer or a turn starts. Null until one starts.

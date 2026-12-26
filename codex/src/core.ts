@@ -53,15 +53,25 @@ export function notePrompt(
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
 const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
 
+/** `s` with its current ledger turn noted as a prompt of the turn `turnId` that no press and no other agent sent. */
+export function withUntaggedPrompt(s: SessionState, turnId: string): SessionState {
+  const earlier = s.typedTurn === turnId ? (s.typedLedgerTurns ?? []) : []
+
+  return { ...s, typedTurn: turnId, typedLedgerTurns: [...earlier, s.ledger.turn] }
+}
+
 /**
- * The session with the turn `turnId` counted as the person's, when its prompt was no press's or agent's message and
- * the rollout's `trigger` says the person started it. A scheduled wake and a queued message name other triggers.
+ * The session with each prompt `withUntaggedPrompt` noted for the turn `turnId` counted as the person's, when the
+ * rollout's `trigger` says the person started it. A scheduled wake and a queued message name other triggers.
  */
 export function withTypedTurn(s: SessionState, turnId: string | undefined, trigger: string | null): SessionState {
   const isTyped = turnId !== undefined && s.typedTurn === turnId
   const isPersonTurn = isTyped && trigger !== null && PERSON_TRIGGERS.has(trigger)
 
-  return isPersonTurn ? { ...s, ledger: withPersonTurn(s.ledger) } : s
+  if (!isPersonTurn) return s
+  const typed = s.typedLedgerTurns ?? [s.ledger.turn]
+
+  return { ...s, ledger: typed.reduce((ledger, turn) => withPersonTurn(ledger, turn), s.ledger) }
 }
 
 export function patchFiles(patch: string): string[] {

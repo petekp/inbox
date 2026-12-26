@@ -106,7 +106,7 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
   expect(answer(20, { dismissed: [9, 10] })).toMatch(/^Set\. The 18 PRs other than #9 and #10 show first/)
   expect(answer(3, { marked: [2] })).toMatch(/^Set\. #1 and #3 show first/)
   expect(answer(1, { dismissed: [1] })).toMatch(
-    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\. If the user asks for it back, name it in your reply\.$/,
+    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\.$/,
   )
   expect(answer(3, { marked: [1], merged: [2], closedUnmerged: [3] })).toMatch(
     /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\. If the user asks for it back, name it in your reply\. #2 was merged, so it stays off the tab and needs no task\. #3 was closed without a merge, so it stays off the tab and needs no task\.$/,

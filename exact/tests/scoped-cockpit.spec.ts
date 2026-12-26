@@ -104,7 +104,6 @@ test('scope:all omits ended ghosts from Status, folds Quiet N behind toggle-fold
     prsTop: 0,
     reply: '',
     options: [],
-    earlier: [],
     folds: [],
     collapsed: [],
     collapses: [],

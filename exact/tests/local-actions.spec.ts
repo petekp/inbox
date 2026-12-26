@@ -143,7 +143,6 @@ test('row selection preserves an open reply and follows new work after explicit 
     reply: '',
     options: [],
     folds: [],
-    earlier: [],
     collapsed: [] as string[],
     collapses: [],
   }

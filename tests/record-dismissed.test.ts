@@ -7,12 +7,16 @@ import { closeFinding, closeItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { toolAnswer } from '../core/runtime/tools'
-import type { Ledger } from '../types'
+import type { Ledger, ToolFields } from '../types'
 
 const record = (
   ledger: Ledger,
   input: Record<string, unknown>,
-  { below = [], parent = null }: { below?: readonly AskBelow[]; parent?: string | null } = {},
+  {
+    below = [],
+    parent = null,
+    fields = TOOL_FIELDS,
+  }: { below?: readonly AskBelow[]; parent?: string | null; fields?: ToolFields } = {},
 ) =>
   toolAnswer(
     CLAUDE_CODE,
@@ -22,7 +26,7 @@ const record = (
     input,
     1000,
     { lastActions: {}, turnStartedAt: null },
-    TOOL_FIELDS,
+    fields,
     parent === null ? null : { parent },
     [],
     below,
@@ -106,6 +110,51 @@ describe('a record of a row the user dismissed', () => {
 
     const below = [{ kind: 'question' as const, ask: license.ask, tab: 'Release', terminal: 'claude' }]
     expect(record(ledger, { id: 'i1' }, { below }).ledger).toBe(ledger)
+  })
+
+  test('recorded by its id as the other sort, puts a new row in its place', () => {
+    const asQuestion = {
+      kind: 'question',
+      ask: 'Delete old log files after a month?',
+      options: ['Yes', 'No'],
+      rec: 'Yes',
+    }
+    const question = record(dismissed(logs), { ...asQuestion, id: 'f1' })
+    expect(question.ledger.items).toMatchObject([{ kind: 'question', ask: asQuestion.ask }])
+    expect([...question.ledger.findings, ...question.ledger.closedFindings]).toEqual([])
+
+    const finding = record(dismissed(license), { ...logs, id: 'i1' })
+    expect(finding.ledger.findings).toMatchObject([{ title: logs.title }])
+    expect([...finding.ledger.items, ...finding.ledger.closed]).toEqual([])
+
+    const ledger = dismissed(logs)
+    expect(record(ledger, { kind: 'question', id: 'f1' }).ledger).toBe(ledger)
+    expect(record(ledger, { ...asQuestion, id: 'f1' }, { parent: 't5' }).ledger).toBe(ledger)
+  })
+
+  test('takes back the finding it had replaced, which the user dismissed too', () => {
+    const found = record({ ...EMPTY, turn: 1 }, logs).ledger
+    const fix = {
+      ...license,
+      ask: 'Fix that log rotation never deletes old files?',
+      options: ['Yes', 'No'],
+      rec: 'Yes',
+    }
+    const asked = record(found, fix).ledger
+    expect(asked.closedFindings).toMatchObject([{ id: 'f1', askedAs: 'i2' }])
+    const both = closeFinding(closeItem(asked, 'i2', DISMISSED, 2000), 'f1', DISMISSED, 3000)
+    const r = record(both, { id: 'i2', ask: 'Fix log rotation, which never deletes old files, now?' })
+    expect(r.result).toStartWith('Reopened.')
+    expect(r.ledger.items.map(i => i.id)).toEqual(['i2'])
+    expect(r.ledger.closedFindings).toMatchObject([{ id: 'f1', askedAs: 'i2' }])
+  })
+
+  test('is refused with no id to a session whose record takes none', () => {
+    const fields = { ...TOOL_FIELDS, record: TOOL_FIELDS.record.filter(f => f !== 'id') }
+    for (const input of [license, logs])
+      expect(record(dismissed(input), input, { fields }).result).toBe(
+        'Not recorded: the user dismissed it. Do not record it again. If they bring it up, ask it in your reply.',
+      )
   })
 
   test('is not opened again by a delegate, whose questions go to its coordinator', () => {
