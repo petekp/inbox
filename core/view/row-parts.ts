@@ -4,13 +4,13 @@ import type { RowView } from './rows'
 /**
  * The parts an open question, task or finding row draws, top to bottom, each one block of lines.
  * - `title`: the title's line, with its age.
- * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The other looks draw it in the
- *   title's line.
+ * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The terminal and desktop looks draw
+ *   a failed send there, and any other status in the title's line, where the Codex tab and omp draw every one.
  * - `holdsUp`, `context`, `earlier`: the Holds up line, why the agent asked, and the person's earlier answer.
  * - `detail`, `file`: a finding's detail and its relevant file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
  * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them.
- * - `status`: the status lines above the buttons, such as a hand-off's note or a press's status.
+ * - `status`: the status lines above the buttons, such as a hand-off's note.
  * - `buttons`: the row's other buttons, with its follow-ups, which wrap with them as one line.
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
  * - `result`: a press's status under the buttons that were pressed.
