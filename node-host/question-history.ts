@@ -4,14 +4,14 @@ import { join } from 'node:path'
 import { mapFiles } from '../core/runtime/file-batches'
 import { historyFolder } from '../core/domain/question-history'
 import type { HistoryFs, HistoryPlace } from '../core/runtime/history-store'
-import { isSessionFile } from '../core/view/session-files'
+import { isSessionFile, missingAsNull } from '../core/view/session-files'
 import type { Session } from '../types'
 import { atomicWritePrivateFile } from './atomic-write'
 
 /** The question history's files through `node:fs`. A write goes to a private temporary file first with cleanup on failure. */
 const nodeFs: HistoryFs = {
   list: async folder => {
-    const names = (await readdir(folder).catch(() => [])).filter(name => name.endsWith('.json'))
+    const names = ((await readdir(folder).catch(missingAsNull)) ?? []).filter(name => name.endsWith('.json'))
     const listed = await mapFiles(names, async name => {
       const info = await stat(join(folder, name)).catch(() => null)
       return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null
