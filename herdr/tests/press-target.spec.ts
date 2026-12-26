@@ -31,7 +31,7 @@ import {
   terminalOf,
   toAll,
 } from './agents'
-import { allOf, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
+import { allOf, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -393,4 +393,23 @@ test('a press reaches a session whose agent has not reported yet, while its old 
   panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
   await panel.settle()
   sentOnlyTo(WORKER, 'd13')
+})
+
+test('a read arriving before a new app home draws reaches its page, even when the old page has the same session id', async () => {
+  const panel = await openedOnTwoHomes()
+  const look = panel.panel
+  const outgoing = look.page
+  const cx = look.steps.contextOf(panel.cx as never)
+  const at = now() + 500
+  sessionFiles.set(pathOf(OTHER_HOME), fileOf(OTHER_HOME, at))
+  focusTerminal(OTHER_HOME.address)
+  look.track(cx)
+  const incoming = look.shownNext.page
+  expect(incoming.key).toBe(outgoing.key)
+  expect(incoming.homeKey).not.toBe(outgoing.homeKey)
+  await look.scopes.provider.refresh(panel.cx, true, at, look.readHooks(cx))
+  await panel.settle()
+  panel.paint()
+  expect(look.page.readSession?.envelope.writtenAt).toBe(at)
+  expect(outgoing.readSession?.envelope.writtenAt).not.toBe(at)
 })

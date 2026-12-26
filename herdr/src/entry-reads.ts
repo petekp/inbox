@@ -1,5 +1,6 @@
 import type { SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { unreadableOf } from '../../core/remote/unreadable'
+import type { HomeKey } from './session-homes'
 import type { CachedSession } from './cached-session'
 import { isHeldNotTakingPresses } from './draw-press-reading'
 import { ownStep } from './own-step'
@@ -10,9 +11,9 @@ import { rowsOnTheirWay } from './settled-views'
 /** What a read of session `key` tells its caller, in this order. */
 export type ReadHooks = {
   /** It changed what the provider holds: the session's file, or whether its machine answers. */
-  held?(key: SessionKey): void
+  held?(key: SessionKey, home: HomeKey): void
   /** It checked the presses out, and may have ended some. */
-  settled?(key: SessionKey): void
+  settled?(key: SessionKey, home: HomeKey): void
   /** It changed what the scope draws. */
   changed?(): void
   /** It ended, whatever it found. It began at `begunAt`. */
@@ -69,7 +70,7 @@ export async function hearStored(
       if (!isNewest()) return
       heldChanges = stored.heldChanges
       queue.copies.took(stored.held.read)
-      hooks.held?.(sessionKey)
+      hooks.held?.(sessionKey, entry.homeKey)
     })
     if (!isTold) return
     entry.heard = { ...entry.heard, heldChanges }
@@ -87,7 +88,7 @@ export async function hearStored(
   if (entry.summarized !== stored.revision || entry.isPressedSince || isSettling || isRetelling) {
     const isSummarized = await inStep(() => {
       summarize(entry, Date.now())
-      if (isSettling || isRetelling) hooks.settled?.(sessionKey)
+      if (isSettling || isRetelling) hooks.settled?.(sessionKey, entry.homeKey)
     })
     if (!isSummarized) return
   }
