@@ -4,6 +4,7 @@ import { demoReply } from './mod-demo'
 import { drawnState, isPaneShown, readUi, redraw } from './mod-drawn'
 import { saveCollapse } from './mod-pane-input'
 import { focusOpenedField, tabShown } from './mod-pane-open'
+import { forgetPaneBuilds } from './mod-pane-reuse'
 import { revealRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { runPress } from './mod-press-run'
@@ -135,7 +136,7 @@ export function leaveUi(m: UiLoopCalls, id: string) {
     const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
     paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui, shownAt: now } }, null)
     paneState.listInput = null
-    paneState.paintedVersions = null
+    forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))
   })
 }

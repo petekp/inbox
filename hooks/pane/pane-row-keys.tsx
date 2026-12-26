@@ -128,7 +128,7 @@ export function paneRowKeys(
       )
     }
   // Emptied here, after the drawing's reads, so a click that lands while they run still finds the last presses.
-  followUpPresses.clear()
+  if (hasClient) followUpPresses.clear()
   const followUpLinks = (rowId: string, more: KeyAction[]) => {
     if (!hasClient || maySendBeHeld(lastActions, rowId)) return null
     for (const a of more) followUpPresses.set(a.key, press => unlessGuarded(rowId, press, a.onPress))
