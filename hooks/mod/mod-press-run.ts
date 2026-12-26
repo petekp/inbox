@@ -6,7 +6,7 @@ import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
-import { currentOwner } from './mod-sessions'
+import { currentOwner, isCurrent } from './mod-sessions'
 import { cancelUndoScroll, paneState, sessionState, suspendUndoReveal } from './mod-state'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import { prUndoBlockAfter } from '../../core/view/pr-views'
@@ -41,11 +41,12 @@ export async function runPress(
   surface?: UiPressArgument['surface'],
   when: Precondition[] = [],
 ) {
+  const owner = currentOwner()
   const outcome = await pressOutcome(m, pressId, p, holds, surface, when).catch((err: unknown): SettledOutcome => {
     endUnsentActs(pressId, pressRowId(p))
     return { error: errorText(err), note: null, isUnconfirmed: false }
   })
-  await m.sendUi(['read', { type: 'press-settled', pressId, outcome }], surface)
+  if (isCurrent(owner)) await m.sendUi(['read', { type: 'press-settled', pressId, outcome }], surface)
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -58,13 +59,15 @@ async function pressOutcome(
   surface: UiPressArgument['surface'] | undefined,
   when: Precondition[],
 ): Promise<SettledOutcome> {
+  const owner = currentOwner()
   const mayStayOnRow = isPrPress(p)
     ? ['pr-open', 'pr-refresh', 'thread-open', 'log', 'check-rerun'].includes(p.action)
     : p.action === 'step' || p.action === 'previews'
   const undoRevision = mayStayOnRow ? suspendUndoReveal() : cancelUndoScroll()
   const now = await m.clock.now()
   const isDemo = (await m.atoms.demo.read()) !== null
-  const started = isDemo ? null : await startPress(m.hostOf(currentOwner(), surface), p, false, holds, undefined, when)
+  if (!isCurrent(owner)) throw new Error('the conversation changed first')
+  const started = isDemo ? null : await startPress(m.hostOf(owner, surface), p, false, holds, undefined, when)
   const isRowUndo = !isPrPress(p) && p.action === 'undo'
   if (started?.pressedAt !== undefined && !isRowUndo)
     notePress(pressId, pressRowId(p), started.pressedAt, started.deliveryId ?? null)

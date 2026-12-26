@@ -305,6 +305,11 @@ export function onceEvery(ms: number): (key: string, at: number) => boolean {
   return (key, at) => {
     const last = passed.get(key)
     if (last !== undefined && at - last < ms) return false
+    for (const [ref, time] of passed) {
+      if (at - time < ms) break
+      passed.delete(ref)
+    }
+    passed.delete(key)
     passed.set(key, at)
 
     return true

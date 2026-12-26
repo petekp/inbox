@@ -3,6 +3,7 @@ import type { SessionEndReason } from 'claude-code'
 import { PR_POLL_MS } from '../../core/domain/pr-fetch'
 import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
 import { hasLateChanged, pressReads } from '../../core/remote/press-reads'
+import { forgetConversationCalls } from './mod-records'
 import { forgetStored } from './mod-delivery'
 import { redraw } from './mod-drawn'
 import { recordsFolder } from './mod-engine-calls'
@@ -174,5 +175,6 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
     resetTurn()
     sessionState.shellCommand = null
     forgetStored()
+    forgetConversationCalls()
   }
 }

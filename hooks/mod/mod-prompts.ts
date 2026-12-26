@@ -11,9 +11,9 @@ import { arrived, messageText, noteStored } from './mod-delivery'
 import { isPaneShown } from './mod-drawn'
 import { loadBoundConversation, sessionMoved } from './mod-load'
 import type { Mod } from './mod-ports'
-import { delegateWaits } from './mod-records'
+import { delegateWaits, retireChild } from './mod-records'
 import { commitLedger } from './mod-session-write'
-import { conversation, currentOwner } from './mod-sessions'
+import { conversation, currentOwner, isCurrent } from './mod-sessions'
 import { liftSendHold } from './mod-consent'
 import { mod, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
@@ -156,6 +156,7 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   const notice = origin.kind === 'task-notification' ? taskNotice(e.text) : null
   if (notice) {
     const delegate = notice.ids.map(id => delegateWaits.get(id)).find(name => name !== undefined)
+    if (notice.hasEnded) for (const id of notice.ids) retireChild(id)
     await noteChild(m, (o, at) =>
       delegate && notice.hasEnded ? childEnded(o, delegateRef(delegate), at) : noticeApplied(o, notice, at),
     )
@@ -192,9 +193,10 @@ export async function ownMessageStored(m: Mod, e: SessionAppendEvent) {
 /** A reply is stored, which answers an Explain press that waits on it. */
 export async function replyStored(m: Mod, e: SessionAppendEvent) {
   if (!mod.isOn || e.agentId || messageText(e.message).trim() === '') return
+  const owner = currentOwner()
   const { lastActions } = await m.atoms.session.read()
-  if (withExplanationReply(lastActions, e.uuid) !== lastActions)
-    await m.commit(currentOwner(), s => ({ ...s, lastActions: withExplanationReply(s.lastActions, e.uuid) }))
+  if (isCurrent(owner) && withExplanationReply(lastActions, e.uuid) !== lastActions)
+    await m.commit(owner, s => ({ ...s, lastActions: withExplanationReply(s.lastActions, e.uuid) }))
 }
 
 /** A command row is stored: a shell command and its output, or a slash command such as /login and its output. */
