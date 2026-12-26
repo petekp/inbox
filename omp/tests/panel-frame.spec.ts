@@ -198,3 +198,21 @@ test('a quiet button looks different from one whose press is out, and only the o
   expect(explainIn(onRow(row))).toEqual({ isDim: false })
   expect(explainIn(pressed)).toEqual({ isDim: true })
 })
+
+test('Asks and Finds draw a heading only for a section with rows', () => {
+  const screen = screenOf()
+  const { needsYou, findings } = screen.view
+  const headingsOn = (tab: 'needsYou' | 'findings', view: Partial<typeof screen.view>) =>
+    text({ ...screen, view: { ...screen.view, ...view } }, { ...INITIAL_UI, tab }, 120).match(
+      /(Questions|Tasks|Issues|Opportunities|No open \w+)(?= *[\d─\n])/g,
+    )
+  const ofKind = (kind: 'issue' | 'opportunity') => ({
+    findings: { ...findings, rows: findings.rows.filter(r => r.finding?.kind === kind) },
+  })
+
+  expect(headingsOn('needsYou', {})).toEqual(['Questions', 'Tasks'])
+  expect(headingsOn('needsYou', { needsYou: { ...needsYou, tasks: [] } })).toEqual(['Questions'])
+  expect(headingsOn('needsYou', { needsYou: { ...needsYou, questions: [] } })).toEqual(['Tasks'])
+  expect(headingsOn('findings', ofKind('issue'))).toEqual(['Issues'])
+  expect(headingsOn('findings', ofKind('opportunity'))).toEqual(['Opportunities'])
+})

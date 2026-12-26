@@ -1,8 +1,8 @@
 import { deliveryLabel, DOT, NEEDS_YOU_GROUPS, resumeLabel, waitingCount } from '../../core/view/rows'
-import { asksStop, groupEmptyText, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
+import { asksStop, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
 import { ago } from '../../core/domain/text'
-import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { emptyTab } from '../../core/view/empty-tab'
+import { shownGroups } from '../../core/view/shown-groups'
 import { entryId } from '../../core/view/action-plan'
 import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
@@ -11,66 +11,22 @@ import type { Entry, Key, Lists } from './tab-state'
 import { pressRow } from './tab-ui'
 import { Banner, GroupTitle, EmptyState } from './tab-parts'
 import { Entries } from './tab-list'
-
-type NeedsYouGroup = (typeof NEEDS_YOU_GROUPS)[number]
+import { groupClass, groupMotion } from './tab-group-steps'
 
 /** The entries that stay in their list: every entry but the rows that leave. */
 const staying = (entries: Entry[]): Entry[] => entries.filter(x => drawnRows.get(entryId(x))?.track.state !== 'leaving')
 
-/** Whether the tab's last rows are leaving, so its empty state takes the place of every group once they have gone. */
-const isEmptying = (groups: Entry[][]): boolean => groups.every(entries => staying(entries).length === 0)
+type RowSectionProps = { kind: string; title: string; entries: Entry[]; now: number }
 
-type ItemGroupProps = { group: NeedsYouGroup; entries: Entry[]; isTabEmptying: boolean; now: number }
-
-function ItemGroup({ group, entries, isTabEmptying, now }: ItemGroupProps) {
-  const { kind, title } = group
-  const rest = staying(entries)
-  const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
+/** A group's title and rows, in a section that comes and goes as one. The title counts only the rows that stay. */
+function RowSection({ kind, title, entries, now }: RowSectionProps) {
+  const rows = staying(entries).flatMap(x => ('row' in x ? [x.row] : []))
 
   return (
-    <section>
+    <section class={groupClass(kind)} data-motion={groupMotion(kind)}>
       <GroupTitle title={title} count={waitingCount(rows.map(r => r.view))} />
       <Entries entries={entries} now={now} />
-      <GroupEnd group={kind} empty={groupEmpty(title, entries, isTabEmptying)} />
     </section>
-  )
-}
-
-type GroupEmpty = { text: string; isLeaving: boolean }
-
-/**
- * An empty note, and whether it leaves: it stays in its place, fading out, until the first rows it stood for, drawn
- * under the motion keys `arriving`, have waited `LEAVE_FADE_MS` to arrive, and then its space closes as theirs opens.
- */
-function emptyNote(text: string, arriving: string[]): GroupEmpty | null {
-  const now = Date.now()
-  const isArriving = arriving.every(key => {
-    const track = drawnRows.get(key)?.track
-    return track?.state === 'entering' && now - track.since < LEAVE_FADE_MS
-  })
-
-  return arriving.length === 0 || isArriving ? { text, isLeaving: arriving.length > 0 } : null
-}
-
-/** A group's empty note, or null while its last rows leave a tab whose empty state would replace the note at once. */
-function groupEmpty(title: string, entries: Entry[], isTabEmptying: boolean): GroupEmpty | null {
-  const isGoingWithTab = isTabEmptying && entries.length > 0
-
-  return isGoingWithTab ? null : emptyNote(groupEmptyText(title), staying(entries).map(entryId))
-}
-
-/** A group's empty note, in a space that grows and shrinks with it. */
-function GroupEnd({ group, empty }: { group: string; empty: GroupEmpty | null }) {
-  return (
-    <div class="group-end" data-motion={`end-${group}`}>
-      <div class="group-end-content">
-        {empty ? (
-          <div class={empty.isLeaving ? 'group-empty leaving' : 'group-empty'} aria-hidden={empty.isLeaving}>
-            {empty.text}
-          </div>
-        ) : null}
-      </div>
-    </div>
   )
 }
 
@@ -128,7 +84,6 @@ export function NeedsYou({ v, lists, now }: TabProps) {
     hostText: notHeard ? { title: notHeard[0], hint: notHeard[1] ?? null } : null,
   })
   if (empty) return <EmptyState empty={empty} />
-  const isTabEmptying = !hasStop && isEmptying(NEEDS_YOU_GROUPS.map(g => lists[g.list]))
 
   return (
     <main>
@@ -141,8 +96,8 @@ export function NeedsYou({ v, lists, now }: TabProps) {
           </div>
         </section>
       ) : null}
-      {NEEDS_YOU_GROUPS.map(g => (
-        <ItemGroup group={g} entries={lists[g.list]} isTabEmptying={isTabEmptying} now={now} />
+      {shownGroups(NEEDS_YOU_GROUPS, g => lists[g.list].length).map(g => (
+        <RowSection key={g.kind} kind={g.kind} title={g.title} entries={lists[g.list]} now={now} />
       ))}
     </main>
   )
@@ -156,21 +111,12 @@ export function Findings({ v, lists, now }: TabProps) {
     hasBlocker: false,
   })
   if (empty) return <EmptyState empty={empty} />
-  const isTabEmptying = isEmptying(lists.findingGroups.map(g => g.entries))
 
   return (
     <main>
-      {lists.findingGroups.map(g => {
-        const rest = staying(g.entries)
-        const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
-        return (
-          <section>
-            <GroupTitle title={g.title} count={waitingCount(rows.map(r => r.view))} />
-            <Entries entries={g.entries} now={now} />
-            <GroupEnd group={g.kind} empty={groupEmpty(g.title, g.entries, isTabEmptying)} />
-          </section>
-        )
-      })}
+      {shownGroups(lists.findingGroups, g => g.entries.length).map(g => (
+        <RowSection key={g.kind} kind={g.kind} title={g.title} entries={g.entries} now={now} />
+      ))}
     </main>
   )
 }

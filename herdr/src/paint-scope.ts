@@ -15,7 +15,8 @@ import { heldAsDrawn } from './held-drawn'
 import type { ListPlace } from './list-places'
 import type { NearView } from './near-view'
 import { moveRows } from './motion'
-import { clickOwnTitle, hasOwnRow, listOf, type DrawnOn } from './page-rows'
+import { pageEvents } from './paint-events'
+import { hasOwnRow, type DrawnOn } from './page-rows'
 import { ownTabCells } from './page-tabs'
 import { barEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
@@ -155,35 +156,18 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const typing = isHelpShown ? null : rows ? rows.typing : (runRows?.drawn.typing ?? pages.typingOn(page))
   const drawnKeys = { ...drawnOn, isHelpShown, place, typing }
   const listScroll = list || runBlocks ? host.scroll : null
-  type Run = (cx: Context, run: (cx: PaneContext) => void) => void
   const takeKeys = (keysCx: PaneContext) => {
     const field = isHelpShown ? null : host.input
     if (field) field.state.focus()
     else host.takeKeys(keysCx)
   }
-  const eventsBy = (by: Run): Pick<Paint, 'takeKeys' | 'press' | 'collapse' | 'select' | 'pick' | 'open'> => ({
-    takeKeys: on => by(on, takeKeys),
-    press: (b, on, isAll) => by(on, c => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
-    collapse: (id, isCollapsed, on, isAll) =>
-      by(on, c => {
-        const from = listOf(drawnOn, id)
-        if (from) from.list.toggleCollapse(id, c)
-        else clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, c)
-      }),
-    select: (id, on) =>
-      by(on, c => {
-        const from = listOf(drawnOn, id)
-        if (from) from.list.selectRow(id, c)
-        else clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c)
-      }),
-    pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
-    open: (key, on, header) => by(on, c => host.movePage(place, to => to.open(key, c, header), c)),
-  })
+  const eventsBy = (by: Parameters<typeof pageEvents>[4]) => pageEvents(host, drawnOn, place, takeKeys, by)
   const paint: Paint = {
     t,
     mono,
     ...eventsBy((on, run) => steps.inRow(on, run)),
     leftKey: pages.stack.leftKey,
+    next: null,
     motion: new Map(),
     heights: next.heights,
     isAtOnce: key => isForming || resized.has(key),
@@ -339,6 +323,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   )
   yield
   next.linesAbove = heldAsDrawn(held, lastAbove, moved)
+  paint.next = next.nextLine.draw(isInboxShown ? pages : null, shown, now, isFirst, next.heights)
   next.tracks = moved.tracks
   next.tracksOf = tracksOf
   paint.motion = moved.motion
@@ -382,7 +367,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl)
   const leavesOutRows = isShort && next.near.nextAt !== null
   const isAtRest = () => {
-    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt]
+    const ownWakes = [held.nextAt, next.nextLine.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt]
     return (
       !isShort &&
       nextDrawAt(now, moved, ownWakes) === null &&
@@ -450,6 +435,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       return nextDrawAt(now, moved, [
         next.fades.drew(),
         held.nextAt,
+        next.nextLine.nextAt,
         next.tabCounts.nextAt,
         next.insets.nextAt,
         next.reflow.nextAt,

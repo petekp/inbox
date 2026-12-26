@@ -9,7 +9,6 @@ import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
 import { earlierLineText } from '../../core/domain/earlier-answers'
-import { groupEmptyText } from '../../core/view/banners'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
@@ -25,6 +24,7 @@ import {
 } from '../../core/view/rows'
 import type { OutsideSession, RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
+import { shownGroups } from '../../core/view/shown-groups'
 import type { Effect } from '../../core/view/press-reducer'
 import { localEffects as rowLocalEffects } from '../../core/domain/help-steps'
 import { pendingResult } from '../../core/view/pressed'
@@ -296,7 +296,7 @@ export function projectRowGroups(
       title,
       ...NO_GROUP_MARK,
       count: waitingCount(rows),
-      empty: rows.length === 0 ? groupEmptyText(title) : '',
+      empty: '',
       rows: rows.map(row => ({
         ...projectRow(binding, versions.get(row.id) ?? '', row, allowed, now, remoteActions, agent, isSendHeld),
         collapse: collapseFor(row.id),
@@ -305,13 +305,16 @@ export function projectRowGroups(
       result: [],
     }
   }
+  const withRows = (groups: Group[]) => shownGroups(groups, g => g.rows.length)
   const groups = {
-    askGroups: NEEDS_YOU_GROUPS.map(g => group(g.list, g.title, view.needsYou[g.list])),
-    findingGroups: Object.entries(FINDING_GROUPS).map(([kind, info]) =>
-      group(
-        kind,
-        info.title,
-        view.findings.rows.filter(row => row.finding?.kind === kind),
+    askGroups: withRows(NEEDS_YOU_GROUPS.map(g => group(g.list, g.title, view.needsYou[g.list]))),
+    findingGroups: withRows(
+      Object.entries(FINDING_GROUPS).map(([kind, info]) =>
+        group(
+          kind,
+          info.title,
+          view.findings.rows.filter(row => row.finding?.kind === kind),
+        ),
       ),
     ),
   }

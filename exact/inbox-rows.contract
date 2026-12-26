@@ -1,7 +1,7 @@
 use RowActions from "./row-actions.contract"
 use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit, textPillInset, centeredMarkLeft from "./motion.contract"
 use RowPanel from "./row-panel.contract"
-use InlineSpan, Row, VisualGroup, VisualRow from "./model.contract"
+use firstStaying, InlineSpan, isGroupLeaving, isGroupNew, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -66,10 +66,10 @@ component InboxRows
       focus(title)
       onToggle(id, collapse, event)
   view
-    if waiting and not findings and groups.filter(g => g.rows.length > 0 or g.result.length > 0).length == 0
+    if waiting and not findings and groups.length == 0
       column padding="32px 16px" align-items="center"
         text "Open this session in Herdr to handle its pending input." color="ink.muted" text-align="center"
-    else if emptyTitle != "" and not disconnected and groups.filter(g => g.rows.length > 0 or g.result.length > 0).length == 0
+    else if emptyTitle != "" and groups.length == 0
       column padding="36px 24px" gap=6 align-items="center"
         text emptyTitle font-weight=600 color="ink.primary" text-align="center" testId=`empty-${findings ? "findings" : "asks"}`
         if emptyHint != ""
@@ -77,10 +77,10 @@ component InboxRows
     else
       column gap=0
         for g, gi in groups key=g.id
-          column testId=`group-${g.id}` padding-top=(gi > 0 ? 0 : 8) padding-bottom=12 -exact-layout-transition=rowLayout(reduced)
-            if gi > 0
+          column testId=`group-${g.id}` padding-top=(gi > 0 or isGroupLeaving(g) ? 0 : 8) padding-bottom=(isGroupLeaving(g) ? 0 : 12) height=(isGroupLeaving(g) ? "0px" : "auto") overflow=(isGroupLeaving(g) ? "hidden" : "visible") opacity=(isGroupLeaving(g) ? 0 : 1) translate=rowSlide(isGroupLeaving(g)) inert=isGroupLeaving(g) aria-hidden=isGroupLeaving(g) -exact-layout-transition=rowLayout(reduced)
+            if gi > 0 and g.id != firstStaying(groups)
               box height=1 margin="0 0 12px 40px" background-color="surface.soft"
-            row gap=8 padding=`0 16px 4px ${16 + centeredMarkLeft()}px` align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0)
+            row gap=8 padding=`0 16px 4px ${16 + centeredMarkLeft()}px` align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0) animation=rowEntry(reduced, isGroupNew(g))
               row gap=6 align-items="baseline" flex=1 min-width=0
                 text g.title role="heading" aria-level=2 font-size=(compact ? 13 : 14) font-weight=600 color="ink.primary"
                 if g.count > 0
@@ -122,5 +122,3 @@ component InboxRows
                     if r.row.state == "settled"
                       column flex-shrink=0 margin="-4px 0"
                         RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
-            if g.empty != ""
-              text g.empty -exact-layout-transition=rowLayout(reduced) padding="6px 16px 6px 40px" color="ink.muted"

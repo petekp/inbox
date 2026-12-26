@@ -1,5 +1,6 @@
 import { PRESS_GUARD_MS } from '../../core/view/timing'
-import { stepRow, isMoving, ROW_STATE_MS } from '../../core/view/row-motion'
+import { stepRow, isMoving, ROW_STATE_MS, withLeaving } from '../../core/view/row-motion'
+import { shownGroups } from '../../core/view/shown-groups'
 import type { RowState, RowTrack, RowTarget } from '../../core/view/row-motion'
 import { recordRows } from '../../core/view/arrivals'
 import type { advanceMotion as AdvanceMotion } from '../client-shared'
@@ -65,7 +66,14 @@ export const advanceMotion: typeof AdvanceMotion = ([
       rows: currentIds,
     })
     const oldById = new Map(beforeRows.map(row => [row.id, row]))
-    return groups.map(group => {
+    const emptied = oldGroups.map(old => ({ ...old, count: 0, rows: [], actions: [], result: [] }))
+    const listed = withLeaving<Omit<(typeof groups)[number], 'empty'>>(
+      groups,
+      emptied,
+      group => group.id,
+      () => true,
+    )
+    const drawn = listed.map(group => {
       const previousGroup = oldGroups.find(old => old.id === group.id)
       const list = [...group.rows]
       for (const [index, old] of (previousGroup?.rows ?? []).entries()) {
@@ -89,12 +97,11 @@ export const advanceMotion: typeof AdvanceMotion = ([
         const stepped = stepEntry(row, prior, target, recorded.added.rows.includes(row.id))
         if (stepped) rows.push(stepped)
       }
-      return {
-        ...group,
-        rows,
-        empty: rows.length ? '' : group.empty,
-      }
+      const { id, title, mark, tone, color, count, actions, result } = group
+      return { id, title, mark, tone, color, count, actions, result, rows }
     })
+
+    return shownGroups(drawn, group => group.rows.length + group.result.length)
   }
   const asks = draw(inbox.askGroups, before.asks, selectedAsk)
   const finds = draw(inbox.findingGroups, before.finds, selectedFind)

@@ -50,3 +50,4 @@ The pane shows one page of a stack at a time: All sessions, then a session, then
 | `herdr/src/slide.ts` | Herdr adapter. The slide between pages: which pages a draw shows, where each one's left edge is and goes, and when the look next draws. A page keeps its box while it shows, so a slide turned back partway starts from where it is. |
 | `herdr/src/paint-slide.ts` | Herdr adapter. Draws the pages of a slide in their boxes. A page that leaves keeps the row views it had on screen, so Herdr draws none of its rows again. A cover over it takes its presses and scrolls. |
 | `herdr/src/reduced-motion.ts` | Herdr adapter. `ReducedMotion` reads macOS's reduced motion setting when the look opens and when Herdr's window gets focus back. With it on, pages swap at once. |
+| `herdr/src/paint-events.ts` | Herdr adapter. `pageEvents` gives what the elements of a page do when the person uses them, each on the page that drew them. |

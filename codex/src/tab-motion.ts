@@ -37,7 +37,6 @@ import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
 import { isCountMoving, moveCounts } from './tab-count-motion'
 import { moveLines } from './tab-line-move'
-import { NEW_END_LINE, showEndLines } from './tab-end-lines'
 
 /**
  * An element's height before a draw, its line's, and the top of the part it draws open, a row's panel or a PR block's
@@ -96,8 +95,9 @@ export function measure(): Drawing {
 /**
  * How long a height move that starts in this draw waits, in ms. While a block that leaves holds its space as its
  * content fades, whichever draw started its leave (`leaveWaitMs`), nothing a read brings in grows before that space
- * starts to close. That covers a block that enters, a row a read selects and the row it closes, and a group's
- * end growing to hold its empty note. A row whose padding grows because a row beside it leaves waits too. In a draw that is not a read, the selection's rows do not wait for a leave.
+ * starts to close. That covers a block that enters, and a row a read selects and the row it closes. A row whose padding
+ * grows because a row beside it leaves waits too. In a draw that is not a read, the selection's rows do not wait for a
+ * leave.
  * A leave turned back waits only once it no longer holds its space, as a block that enters does. A block that a later
  * draw restarts while it still waits keeps what is left of its wait. A glide under way and a block's own change of
  * height never wait.
@@ -185,7 +185,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   }
   const carried = new Set<Element>()
   const els = [...root.querySelectorAll<HTMLElement>('[data-motion]')].reverse()
-  heightWaitMs = Math.max(startsNoteLeave() ? LEAVE_FADE_MS : 0, leaveWaitAt(drawnAt))
+  heightWaitMs = leaveWaitAt(drawnAt)
   closeWaitMs = closeWaitOf(els, changed, before.heights)
   for (const el of els) {
     if (!el.dataset.closing) moveOne(el, before.heights.get(el.dataset.motion!), changed, carried)
@@ -198,7 +198,6 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   moveLines(els, changed, heightWaitMs)
   fadeGoalTextIn(els, heightWaitMs)
   glideTabs(before.tabWidths)
-  showEndLines(before.heights)
   showNewKeys(before.keys, before.heights)
   showConnectors()
   entering.clear()
@@ -226,19 +225,6 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>, drawn: Ma
   for (const [key, until] of closeHolds) if (until <= now) closeHolds.delete(key)
 
   return Math.max(0, ...[...closeHolds.values()].map(until => until - now))
-}
-
-/**
- * Whether a group's empty note starts to leave in this draw, as its first rows arrive. A note has no track, so the
- * draw that starts its leave waits for it. The note's tab draws again once its fade ends, so it goes then.
- */
-function startsNoteLeave(): boolean {
-  const note = root.querySelector<HTMLElement>('.group-empty.leaving:not([data-fading])')
-  if (!note) return false
-  note.dataset.fading = '1'
-  later(tabState.draw, LEAVE_FADE_MS)
-
-  return true
 }
 
 function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<string>, carried: Set<Element>) {
@@ -280,8 +266,7 @@ function moveRow(
   const isOwnMove = (state === 'opening' && !tabState.isReadDraw) || isUnderWay(el)
   const waitLeft = waitLeftMs(el)
   const scalesEdges = isScalingEdges(el)
-  const isEndLine = key.startsWith('closed-') || el.querySelector(NEW_END_LINE) !== null
-  const waitsForLeave = state === 'opening' || waitLeft > 0 || isEndLine
+  const waitsForLeave = state === 'opening' || waitLeft > 0 || key.startsWith('closed-')
   const ownWait = isOwnMove && !changed.has(key) ? waitLeft : 0
   const delay = Math.max(isOwnMove ? ownWait : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
   if (track && changed.has(key) && startState(el, key, track, from, isFresh, was?.openTop ?? null, was?.line ?? null))

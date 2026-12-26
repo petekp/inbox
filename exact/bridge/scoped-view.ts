@@ -4,7 +4,6 @@ import type { Scope, SessionKey, SessionSummary } from '../../core/domain/sessio
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
 import { plural } from '../../core/domain/text'
 import { plainInline } from '../../core/view/inline'
-import { groupEmptyText } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ROW_COPY } from '../../core/view/rows'
@@ -53,7 +52,6 @@ function makeScopedRowGroup(
   id: string,
   title: string,
   rows: ScopedRow[],
-  empty = '',
   heading: { actions: ScopedRow['actions']; result: { text: string; color: string }[] } = { actions: [], result: [] },
 ) {
   return {
@@ -61,7 +59,7 @@ function makeScopedRowGroup(
     title,
     ...NO_GROUP_MARK,
     count: rows.length,
-    empty,
+    empty: '',
     rows,
     ...heading,
   }
@@ -295,57 +293,51 @@ export function projectScopedSnapshot(input: {
   )
   const isLive = (key: SessionKey) => liveKeys.has(key)
   const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
-  const askGroups =
-    groupedAsks.length > 0
-      ? groupedAsks.map(group => {
-          const rows = group.rows.map(row => {
-            const shown = askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
-              scopeId: input.scopeId,
-              readOnly: isReadOnly(row.sessionKey),
-              expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
-              group,
-              localHost: input.localHost,
-            })
-            if (row.ask.kind !== 'stop') return shown
-            const out = (buttons: typeof shown.actions) =>
-              withResumesOut(input.scopeId, group.rows, row, buttons, actions, now, isLive)
-            return {
-              ...shown,
-              actions: out(shown.actions),
-              shownActions: out(shown.shownActions),
-              allActions: out(shown.allActions),
-              ...stopFeedbackOf(input.scopeId, row),
-            }
-          })
-          const heading =
-            group.id === API_ERROR_STOPS.id
-              ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
-              : undefined
-          return makeScopedRowGroup(group.id, group.title, rows, '', heading)
-        })
-      : [makeScopedRowGroup('questions', 'Asks', [], groupEmptyText('Questions'))]
+  const askGroups = groupedAsks.map(group => {
+    const rows = group.rows.map(row => {
+      const shown = askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
+        scopeId: input.scopeId,
+        readOnly: isReadOnly(row.sessionKey),
+        expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
+        group,
+        localHost: input.localHost,
+      })
+      if (row.ask.kind !== 'stop') return shown
+      const out = (buttons: typeof shown.actions) =>
+        withResumesOut(input.scopeId, group.rows, row, buttons, actions, now, isLive)
+      return {
+        ...shown,
+        actions: out(shown.actions),
+        shownActions: out(shown.shownActions),
+        allActions: out(shown.allActions),
+        ...stopFeedbackOf(input.scopeId, row),
+      }
+    })
+    const heading =
+      group.id === API_ERROR_STOPS.id
+        ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
+        : undefined
+    return makeScopedRowGroup(group.id, group.title, rows, heading)
+  })
   const asks: ScopedRow[] = askGroups.flatMap(g => g.rows)
   linkRowNeighbors(asks)
 
   const groupedFindings = groupScopedFindings(scoped.findings, scope)
-  const findingGroups =
-    groupedFindings.length > 0
-      ? groupedFindings.map(group => {
-          return makeScopedRowGroup(
-            group.id,
-            group.title,
-            group.rows.map(f =>
-              findingRowToInboxRow(f, idOf(f.sessionKey), actions, now, {
-                scopeId: input.scopeId,
-                readOnly: isReadOnly(f.sessionKey),
-                expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
-                group,
-                localHost: input.localHost,
-              }),
-            ),
-          )
-        })
-      : [makeScopedRowGroup('findings', 'Findings', [], groupEmptyText('Findings'))]
+  const findingGroups = groupedFindings.map(group =>
+    makeScopedRowGroup(
+      group.id,
+      group.title,
+      group.rows.map(f =>
+        findingRowToInboxRow(f, idOf(f.sessionKey), actions, now, {
+          scopeId: input.scopeId,
+          readOnly: isReadOnly(f.sessionKey),
+          expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
+          group,
+          localHost: input.localHost,
+        }),
+      ),
+    ),
+  )
   const findings: ScopedRow[] = findingGroups.flatMap(g => g.rows)
   linkRowNeighbors(findings)
 

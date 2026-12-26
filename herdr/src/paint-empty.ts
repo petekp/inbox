@@ -12,6 +12,7 @@ import { RUNNING_MARK } from '../../core/view/help'
 import { resultTintOf } from './paint-title-tint'
 import { controlsOpening, fieldEl } from './paint-field'
 import { fitEl, sizeEl } from './paint-space'
+import { nextLineEl } from './paint-next-line'
 
 /**
  * An empty tab's block, centred across and, at least as tall as the list's room, centred down it too. Its content sits
@@ -121,6 +122,7 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
       ),
     )
     .children(feedback)
+    .children(p.next ? [nextLineEl(b.id, p.next, p, isInert)] : [])
 }
 
 /**

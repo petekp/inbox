@@ -354,3 +354,23 @@ test('Help names the build the host published, with the next-build mark, and nam
   expect(helpBlocks('Inbox v1.2.3')[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
   expect(helpBlocks(null)[0]).not.toHaveProperty('aside')
 })
+
+test('Asks and Finds draw a heading only for a section with rows, and a rule only between two of them', () => {
+  const screen = demoScreen()
+  const { needsYou, findings } = screen.view
+  const headingsOn = (tab: 'needsYou' | 'findings', view: Partial<typeof screen.view>) => {
+    const blocks = tabBlocks({ ...screen, view: { ...screen.view, ...view } }, uiOn(tab))
+    return blocks.flatMap(b =>
+      b.kind === 'heading' || b.kind === 'rule' || b.kind === 'note' ? [b.text ?? 'rule'] : [],
+    )
+  }
+  const isIssue = (r: RowView) => r.finding?.kind === 'issue'
+
+  expect(headingsOn('needsYou', {})).toEqual(['Questions', 'rule', 'Tasks'])
+  expect(headingsOn('needsYou', { needsYou: { ...needsYou, tasks: [] } })).toEqual(['Questions'])
+  expect(headingsOn('needsYou', { needsYou: { ...needsYou, questions: [] } })).toEqual(['Tasks'])
+  expect(headingsOn('findings', { findings: { ...findings, rows: findings.rows.filter(isIssue) } })).toEqual(['Issues'])
+  expect(headingsOn('findings', { findings: { ...findings, rows: findings.rows.filter(r => !isIssue(r)) } })).toEqual([
+    'Opportunities',
+  ])
+})
