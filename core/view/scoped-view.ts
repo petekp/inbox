@@ -79,7 +79,7 @@ export type ScopedStatusNode = {
   depth: number
   role: SessionSummary['role']
   state: SessionState
-  /** Whether its agent works on a turn now. A session that waits on an answer can work on. */
+  /** Whether its agent works on a turn now. It can work past a question, but not past a permission prompt or a dialog. */
   isWorking: boolean
   goal: string | null
   head: SessionSummary['head']
@@ -155,6 +155,11 @@ function countSubtreeAsks(node: TreeNode): { asks: number; sessions: number } {
     sessions += sub.sessions
   }
   return { asks, sessions }
+}
+
+function isWorking({ state, isTurnRunning, asks }: SessionSummary): boolean {
+  const isHeldByPrompt = asks.some(ask => ask.kind === 'permission' || ask.kind === 'dialog')
+  return state === 'running' || (state === 'waiting' && isTurnRunning && !isHeldByPrompt)
 }
 
 /**
@@ -299,7 +304,7 @@ export function buildScopedView(
     depth,
     role: node.summary.role,
     state: node.summary.state,
-    isWorking: node.summary.state === 'running' || (node.summary.state === 'waiting' && node.summary.isTurnRunning),
+    isWorking: isWorking(node.summary),
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,

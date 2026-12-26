@@ -121,7 +121,7 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isA
 /**
  * What a question's tree draws for its answers, in the order `scopedAskButtons` gives them: each one's note, or null, and
  * whether they may share a line, as `rowKeyPlan` gives both for a row of the session's own page. Null for an ask with
- * no tree of answers, as a task. `isAllShown` is as in `scopedAskButtons`.
+ * no answers, and for a task, whose options stay among its buttons. `isAllShown` is as in `scopedAskButtons`.
  */
 export function scopedAnswerTree(
   row: ScopedAskRow,

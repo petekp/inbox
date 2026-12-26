@@ -113,7 +113,8 @@ export const CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2
 
 /**
  * The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. A one-line
- * coordinator on All shows what it does only in at least this much space.
+ * coordinator on All shows what it does only in at least this much space, and Go there goes under a sentence it would
+ * leave less.
  */
 export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
 

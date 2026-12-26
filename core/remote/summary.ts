@@ -69,6 +69,9 @@ function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | nu
   }
 }
 
+/** Longer than an agent's own note can be, since an answer copied from a host's dialog has no limit on its note. */
+const MAX_OPTION_NOTE = 400
+
 /** The notes of `options` that have one, or null when none does. */
 function toOptionDescriptions(
   options: readonly string[],
@@ -76,7 +79,7 @@ function toOptionDescriptions(
 ): Record<string, string> | null {
   const noted = options.flatMap(option => {
     const note = Object.hasOwn(descriptions, option) ? descriptions[option] : undefined
-    return note ? [[option, cutSummaryText(note, 160)] as const] : []
+    return note ? [[option, cutSummaryText(note, MAX_OPTION_NOTE)] as const] : []
   })
   return noted.length > 0 ? Object.fromEntries(noted) : null
 }
