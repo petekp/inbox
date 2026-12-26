@@ -96,13 +96,18 @@ test('a partial process record protects the save and command log until the proce
   await firstSave($, clock)
   expect(w.stored.has('s:other-1')).toBe(true)
   expect(w.written[log]).toBe('kept')
-  w.psExitCode = 1
   w.endedPids = [200]
+  await $.tool.call({ ...FINDING, title: 'Slow response' })
+  await clock.settle()
+  expect(w.stored.has('s:other-1')).toBe(true)
+  await clock.advance(60_000)
+  w.psExitCode = 1
   await $.tool.call(FINDING)
   await clock.settle()
   expect(w.stored.has('s:other-1')).toBe(true)
   expect(w.written[log]).toBe('kept')
   w.psExitCode = undefined
+  await clock.advance(60_000)
   await $.tool.call({ ...FINDING, title: 'Read timeout' })
   await clock.settle()
   expect(w.stored.has('s:other-1')).toBe(false)

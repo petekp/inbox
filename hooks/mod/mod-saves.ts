@@ -30,7 +30,8 @@ export async function pendingDrawnSave<T>(id: string, writing: Promise<T>): Prom
 }
 
 type SaveResult = 'full' | 'locked' | null
-type DrawnSaves = { revision: number; latest: Promise<SaveResult>; isPruned: boolean; record?: RecordAnswers }
+const PRUNE_RETRY_MS = 60_000
+type DrawnSaves = { revision: number; latest: Promise<SaveResult>; pruneAfter: number; record?: RecordAnswers }
 const drawnSaves = new WeakMap<Owner, DrawnSaves>()
 
 /**
@@ -324,7 +325,7 @@ function logSaveFailure(e: SaveEngine, id: string, error: unknown) {
  * resolved is skipped, and resolves as the newest save of the conversation does, since that save writes its change.
  */
 export function save(e: SaveEngine, owner: Owner, s: ModSession, record?: RecordAnswers): Promise<SaveResult> {
-  const saves: DrawnSaves = drawnSaves.get(owner) ?? { revision: -1, latest: Promise.resolve(null), isPruned: false }
+  const saves: DrawnSaves = drawnSaves.get(owner) ?? { revision: -1, latest: Promise.resolve(null), pruneAfter: 0 }
   if (s.revision <= saves.revision) {
     const latest = saves.latest
     if (!record || saves.record) return latest
@@ -349,8 +350,9 @@ export function save(e: SaveEngine, owner: Owner, s: ModSession, record?: Record
   const write = sessionState.saving.then(async () => {
     if (revision < saves.revision) return SKIPPED
     const publish = saves.record ?? held.get(owner.id)?.record
+    const savedAt = await e.now()
     try {
-      await storeSession(e, owner.id, await e.now(), session, write => whileLockHeld(e, write))
+      await storeSession(e, owner.id, savedAt, session, write => whileLockHeld(e, write))
     } catch (error) {
       if (!isStoreFull(error) && !isLockHeld(error)) throw error
       logSaveFailure(e, owner.id, error)
@@ -361,9 +363,10 @@ export function save(e: SaveEngine, owner: Owner, s: ModSession, record?: Record
       if (saves.record === publish) saves.record = undefined
     }
     dropHeldNow(owner.id)
-    if (!saves.isPruned) {
+    if (savedAt >= saves.pruneAfter) {
+      saves.pruneAfter = savedAt + PRUNE_RETRY_MS
       try {
-        saves.isPruned = await pruneSaves(e, sessionKey(owner.id))
+        if (await pruneSaves(e, sessionKey(owner.id))) saves.pruneAfter = Infinity
       } catch (error) {
         e.log(`inbox: session cleanup failed: ${errorText(error)}`)
       }
