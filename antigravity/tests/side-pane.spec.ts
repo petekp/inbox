@@ -98,6 +98,20 @@ test('the first question opens the pane once, and a finding never does', async (
   await app.server.end()
 })
 
+test('the first question opens the pane also when Inbox already held it', async () => {
+  const app = await appWorld({ readsList: true })
+  await app.record(CONV_A, question('Fix the typo?'), { [ROOT_META]: CONV_A, [CONV_META]: 'child' })
+  expect(app.opened).toEqual([])
+
+  await app.record(CONV_A, finding)
+  expect(app.opened).toEqual([])
+
+  const answer = await app.record(CONV_A, question('Fix the typo?'))
+  expect(JSON.stringify(answer?.result)).toContain('Already open')
+  expect(app.opened).toEqual([CONV_A])
+  await app.server.end()
+})
+
 test('a pane the person had open before stays as they left it', async () => {
   const app = await appWorld({ readsList: true })
   await app.showPane(CONV_B)

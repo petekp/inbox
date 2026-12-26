@@ -287,7 +287,7 @@ export function makeServer(given: ServerDeps): Server {
     }
   })()
 
-  /** Opens the side pane with a `record` answer when it adds the conversation's first question or task. */
+  /** Opens the side pane as the agent first records a question or task, also one the inbox model had already added. */
   async function paneAtAnswer(r: Running, root: string, conversation: string, isFirstAsk: boolean): Promise<void> {
     if (!isFirstAsk || conversation !== root) return pane.stayAtAnswer(conversation, 'record')
     await pane.openAtAnswer(root, 'record', async () => {
@@ -326,6 +326,7 @@ export function makeServer(given: ServerDeps): Server {
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
     let isFirstAsk = false
+    const isAsk = name === 'record' && (args.kind === 'question' || args.kind === 'task')
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
         deps.delegate?.(id).catch(() => null) ?? null,
@@ -335,12 +336,10 @@ export function makeServer(given: ServerDeps): Server {
       ])
       let result = ''
       let isPrAdded = false
-      let isAskAdded = false
       const saved = await r.sessions.storeOf(id).update(s => {
         const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
         result = changed.result
         isPrAdded = addsTabPr(s, changed.state)
-        isAskAdded = changed.state.ledger.items.some(item => !s.ledger.items.some(known => known.id === item.id))
         return withPreviewPages(changed.state, place)
       })
       if (place) await deps.previewPages?.write(place, saved.ledger)
@@ -348,7 +347,8 @@ export function makeServer(given: ServerDeps): Server {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)
       }
-      isFirstAsk = isAskAdded && saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
+      const isPaneNew = saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
+      isFirstAsk = isAsk && saved.ledger.items.length > 0 && isPaneNew
       return result
     })
     if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(r, id, conversationOf(params) ?? '', isFirstAsk)
