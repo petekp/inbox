@@ -23,7 +23,7 @@ function session(id: string, agent: string, overrides: Partial<SessionSummary> =
   }
 }
 
-test('an open row on All names its session and, when the page mixes agents, its agent, and a closed row names neither', () => {
+test('an open row on All names its session where its heading does not and, when the page mixes agents, its agent, and a closed row names neither', () => {
   const coord = session('Coordinator', 'Claude', { role: 'coordinator' })
   const worker = session('Worker', 'Codex', { role: 'delegate', explicitParentKey: coord.sessionKey })
   const solo = session('Solo', 'Claude')
@@ -43,6 +43,29 @@ test('an open row on All names its session and, when the page mixes agents, its 
   ])
   expect(draw([coord, solo], solo)).toEqual([
     ['Ask Coordinator?', null, []],
-    ['Ask Solo?', null, ['From Solo']],
+    ['Ask Solo?', null, []],
   ])
+})
+
+test('an open finding on All names its session only under another session’s heading, and keeps its agent when the page mixes agents', () => {
+  const finding = (id: string): SessionSummary['findings'][number] => ({
+    ...{ id: `f-${id}`, kind: 'issue', title: `Issue ${id}`, detail: null, path: null, at: 100 },
+  })
+  const coord = session('Coordinator', 'Claude', { role: 'coordinator', findings: [finding('Coordinator')] })
+  const workerOf = (agent: string) =>
+    session('Worker', agent, {
+      ...{ role: 'delegate', explicitParentKey: coord.sessionKey, findings: [finding('Worker')] },
+    })
+  const fromOf = (opened: SessionSummary, worker: SessionSummary) =>
+    drawScopedScreen({
+      view: buildScopedView({ summaries: [coord, worker], scope: { kind: 'all' } }),
+      tab: 'findings',
+      selectedKey: `scoped:${opened.sessionKey}/f-${opened.sessionId}`,
+      clock: new RowClock(10_000),
+      lookup: () => undefined,
+    }).blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? b.body.map(l => l.text) : []))
+
+  expect(fromOf(coord, workerOf('Claude'))).toEqual([])
+  expect(fromOf(coord, workerOf('Codex'))).toEqual(['From Claude'])
+  expect(fromOf(workerOf('Claude'), workerOf('Claude'))).toEqual(['From Worker'])
 })

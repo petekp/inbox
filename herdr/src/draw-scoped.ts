@@ -192,6 +192,7 @@ export function drawScopedScreen(o: {
             opens: row.sessionKey,
             age: clock.ageOf(row.ask.at),
             context: row.goal,
+            group,
           }),
         )
       }
@@ -222,7 +223,7 @@ export function drawScopedScreen(o: {
         isNameCut: true,
       })
       for (const row of group.rows) {
-        blocks.push(findingRowBlock(row, rows, `scoped:${row.key}` === effectiveSelected))
+        blocks.push(findingRowBlock(row, rows, `scoped:${row.key}` === effectiveSelected, group))
       }
     }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }

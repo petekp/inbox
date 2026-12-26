@@ -191,19 +191,12 @@ function makeScopedButton(o: {
   }
 }
 
-/**
- * The words of an open row's "From" line, or none. They leave out the name of a session that the row's heading or its
- * page names.
- */
+/** The words of an open row's "From" line, or none. */
 function fromTextOf(
   row: ScopedAskRow | ScopedFindingRow,
   { group, localHost }: { group?: ScopedGroup; localHost?: string | null } = {},
 ): string {
-  if (group === undefined) return ''
-  const isNamedAbove = group.direct === true || group.sessionKey === row.sessionKey
-  const from = rowFrom(row, localHost)
-
-  return rowFromText(isNamedAbove ? { ...from, name: null } : from) ?? ''
+  return group === undefined ? '' : (rowFromText(rowFrom(row, { group, localHost })) ?? '')
 }
 
 export function askRowToInboxRow(

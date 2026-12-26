@@ -91,7 +91,7 @@ describe('the agent label on pages of several sessions', () => {
     const textOf = (s: SessionSummary, localHost?: string) => {
       const row = view.asks.find(r => r.sessionKey === s.sessionKey)
       if (!row) throw new Error(`no row for ${s.name}`)
-      return rowFromText(rowFrom(row, localHost))
+      return rowFromText(rowFrom(row, { localHost }))
     }
     expect(textOf(titled)).toBe(`From Design tool${DOT}Claude`)
     expect(textOf(untitled)).toBe(`From Worker session${DOT}Codex · box`)

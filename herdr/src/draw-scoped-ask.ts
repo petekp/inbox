@@ -6,6 +6,7 @@ import { scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/sc
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { holdsUp } from '../../core/view/scoped-cards'
 import { rowFrom } from '../../core/view/scoped-from'
+import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
 import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
@@ -86,6 +87,8 @@ export function askRowBlock(
     entry: RowSession | undefined
     age: string | null
     card?: { source: string | null }
+    /** The group whose heading the row is under. */
+    group?: ScopedGroup
     opens?: SessionKey
     context: string | null
     depth?: number
@@ -110,7 +113,7 @@ export function askRowBlock(
           : []),
         ...(card
           ? []
-          : fromLines(rowFrom(row), {
+          : fromLines(rowFrom(row, { group: o.group }), {
               id: `${row.key} session`,
               sessionKey: row.sessionKey,
               terminal: isFollowed ? null : terminal,
