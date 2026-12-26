@@ -122,17 +122,32 @@ export function inboxView({
   canScrollConversation = false,
   otherMachine = null,
 }: ViewInput): InboxView {
-  const isFindingId = (id: string) =>
-    ledger.findings.some(f => f.id === id) || ledger.closedFindings.some(f => f.id === id)
-  const isItemId = (id: string) => ledger.items.some(i => i.id === id) || ledger.closed.some(c => c.id === id)
-  const reportedAtOf = (id: string) =>
-    (ledger.items.find(i => i.id === id) ?? ledger.closed.find(c => c.id === id)?.item)?.reportedAt
-  const pressOutSinceWhere = (isOnTab: (id: string) => boolean) =>
-    earliestOf(
-      Object.entries(lastActions).map(([id, last]) =>
-        isOnTab(id) ? pressUnderWaySince(feedbackOf(id, last, undefined, turns, now, reportedAtOf(id))) : null,
-      ),
-    )
+  const openIds = new Set<string>()
+  const items = new Map<string, Item | undefined>()
+  const findingIds = new Set<string>()
+  for (const item of ledger.items) {
+    openIds.add(item.id)
+    if (!items.has(item.id)) items.set(item.id, item)
+  }
+  for (const { id, item } of ledger.closed) {
+    if (!items.has(id)) items.set(id, item)
+  }
+  for (const { id } of ledger.findings) {
+    openIds.add(id)
+    findingIds.add(id)
+  }
+  for (const { id } of ledger.closedFindings) findingIds.add(id)
+
+  const itemPresses: (number | null)[] = []
+  const findingPresses: (number | null)[] = []
+  for (const [id, last] of Object.entries(lastActions)) {
+    const isItem = items.has(id)
+    const isFinding = findingIds.has(id)
+    if (!isItem && !isFinding) continue
+    const since = pressUnderWaySince(feedbackOf(id, last, undefined, turns, now, items.get(id)?.reportedAt))
+    if (isItem) itemPresses.push(since)
+    if (isFinding) findingPresses.push(since)
+  }
   const placingOn = (pressOutSince: number | null) => ({
     shownSince,
     timesAway,
@@ -144,8 +159,8 @@ export function inboxView({
     pressOutSince,
   })
   const placingFor = {
-    needsYou: placingOn(pressOutSinceWhere(isItemId)),
-    findings: placingOn(pressOutSinceWhere(isFindingId)),
+    needsYou: placingOn(earliestOf(itemPresses)),
+    findings: placingOn(earliestOf(findingPresses)),
   }
   /** A host that sends at once saves a message as unconfirmed while its send runs, and it is on its way until then. */
   const deliveryOf = (last: LastAction | undefined) =>
@@ -153,7 +168,7 @@ export function inboxView({
   const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction, sentAt?: number) =>
     isSettledInPlace(
       { at, canUndo, delivery: deliveryOf(last), ...(sentAt !== undefined && { sentAt }) },
-      isFindingId(id) ? placingFor.findings : placingFor.needsYou,
+      findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
       id,
     )
   const pressedSend = (c: Closed | ClosedFinding) => {
@@ -168,7 +183,6 @@ export function inboxView({
     const delivery = c.how === 'done' ? pressedSend(c)?.delivery : undefined
     return delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
   }
-  const isOpen = (id: string) => ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
   /** A reply sent after the close that was not confirmed. While a draft still holds the row, the row stays held. */
   const unconfirmedReply = (c: Closed | ClosedFinding) => {
     const last = lastActions[c.id]
@@ -221,7 +235,7 @@ export function inboxView({
     )
   }
   const placedItems = new Map(
-    ledger.closed.filter(d => d.item && !isOpen(d.id) && isPlaced(d)).map(d => [d.id, d] as const),
+    ledger.closed.filter(d => d.item && !openIds.has(d.id) && isPlaced(d)).map(d => [d.id, d] as const),
   )
   /** Whether a Fix that left has folded its finding. A held one keeps it, since Cancel can still take the Fix back. */
   const isFixSettled = (id: string) => {
@@ -231,7 +245,9 @@ export function inboxView({
     return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
   }
   const placedFindings = new Map(
-    ledger.closedFindings.filter(f => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map(f => [f.id, f] as const),
+    ledger.closedFindings
+      .filter(f => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f))
+      .map(f => [f.id, f] as const),
   )
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks } = needsYouOrder(placed)
@@ -249,8 +265,8 @@ export function inboxView({
   })
   const stateOf = (id: string): RowState => {
     const last = lastActions[id]
-    const finding = placed.findings.find(f => f.id === id)
-    const pressedLabel = finding && last?.action === 'address' ? fixLabel(finding) : last?.text
+    const finding = last?.action === 'address' ? placed.findings.find(f => f.id === id) : undefined
+    const pressedLabel = finding ? fixLabel(finding) : last?.text
     if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
