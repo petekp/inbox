@@ -105,6 +105,7 @@ export function turnHandlers(
    */
   async function arrive(ctx: OmpContext, id: string, text: string, finishedReply: string | null): Promise<string[]> {
     const at = deps.now()
+    const update = finishedReply === null ? null : updateHostFor(ctx)
     const hostTasks = finishedReply === null ? [] : ompTodoFromBranch(ctx.sessionManager.getBranch())
     let notes: string[] = []
     let arrival: string | null | undefined
@@ -123,7 +124,7 @@ export function turnHandlers(
       ompCommandStore(dir, id, deps.now, () => reportCounts(id)),
       arrival,
     )
-    if (finishedReply !== null && needsUpdate(written)) deps.background(runUpdates(updateHostFor(ctx)))
+    if (update && needsUpdate(written)) deps.background(runUpdates(update))
 
     return notes
   }
@@ -144,6 +145,7 @@ export function turnHandlers(
     // No turn runs as a session starts, so a running turn saved here was cut off by a process that ended.
     const id = sessionIdOf(ctx)
     const isFirstStart = !startedIds.has(id)
+    context.presses.stop()
     startedIds.add(id)
     memory.session.abort()
     memory.session = new AbortController()
@@ -247,7 +249,7 @@ export function turnHandlers(
       if (!isCurrent()) return
       if (notes) noted = { id, prompt: event.prompt, notes }
     }
-    const notes = noted?.notes ?? []
+    const notes = noted?.id === id && noted.prompt === event.prompt ? noted.notes : []
 
     return {
       systemPrompt,
@@ -344,7 +346,7 @@ export function turnHandlers(
     ctx: OmpContext,
   ) => {
     if (isUnattended(ctx) || isRunContinuing(event)) return
-    const id = sessionIdOf(ctx)
+    const { id, isCurrent } = sessionOwner(ctx, memory)
     if (paused === id) {
       paused = null
       return
@@ -392,7 +394,7 @@ export function turnHandlers(
       return { ...placedAt(settled, cwd, git), stop }
     }).catch(() => null)
     if (!written || isCleared) return
-    const sameSession = sessionIdOf(ctx) === id
+    const sameSession = isCurrent()
     if (
       editor &&
       sameSession &&
@@ -403,7 +405,7 @@ export function turnHandlers(
       editor.ui.setEditorText(remaining)
     if (addsPr) host.fetchPrsInBackground()
     if (needsUpdate(written)) deps.background(runUpdates(updateHost))
-    deps.background(wakeAfterSettle(host))
+    if (sameSession) deps.background(wakeAfterSettle(host))
   }
 
   /**

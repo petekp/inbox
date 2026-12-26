@@ -377,12 +377,12 @@ export function sessionCalls(context: HostContext) {
    * A parent with no saved ledger leaves the fork to catch up over its branch.
    */
   async function continueFork(ctx: OmpContext, parentFile: string | undefined): Promise<void> {
-    const id = sessionIdOf(ctx)
+    const { id, isCurrent } = sessionOwner(ctx, memory)
     const parentId = parentFile === undefined ? null : sessionIdInFile(parentFile)
     if (parentId === null || parentId === id) return
     const parent = await readState(dir, parentId).catch(() => null)
     if (parent === null || !hasLedger(parent)) return
-    await change(id, s => forkedFrom(s, parent))
+    await change(id, s => (isCurrent() ? forkedFrom(s, parent) : s))
   }
 
   /** Runs once for each session in this process: clears an update flag a crashed process left, and prunes old sessions. */
