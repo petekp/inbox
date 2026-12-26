@@ -98,6 +98,7 @@ export const closingFolds = new Set<string>()
  */
 type DrawnRow = { track: RowTrack; openBlock?: OpenPrBlock; left?: Entry }
 export const drawnRows = new Map<string, DrawnRow>()
+export const formHolds = new Map<string, { since: number; ms: number }>()
 
 export type Kept = {
   /**

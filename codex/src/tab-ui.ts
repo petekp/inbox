@@ -31,7 +31,7 @@ import { doesPressApply } from './core'
 import type { TabView as View } from './core'
 import type { PressReply } from './server'
 import { POLL_MS } from './settle'
-import { closingFolds, copies, drawnRows, entering, instanceAbort, localOuts, tabState } from './tab-state'
+import { closingFolds, copies, drawnRows, formHolds, entering, instanceAbort, localOuts, tabState } from './tab-state'
 import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
 import { revealRow } from './tab-wake'
 import { PAGE, swapPage } from './tab-swap'
@@ -203,22 +203,26 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   const generation = tabState.viewGeneration
   const v = tabState.serverView
   const thread = v?.thread ?? null
+  const demo = tabState.isDemo
+  const isCurrent = () => !tabState.isDisposed && generation === tabState.viewGeneration && demo === tabState.isDemo
   const rowId = pressRowId(c.press)
   const pressedAt = tabState.ui.pressesOut[c.pressId]?.at ?? Date.now()
   const shown =
     v?.source !== undefined && isShownAtPress(c.press, pressing.kind) ? { press: c.press, at: pressedAt } : null
-  localOuts.set(c.pressId, { rowId, ...pressing, shown })
+  const out = { rowId, ...pressing, shown }
+  localOuts.set(c.pressId, out)
   copies.delete(rowId)
   tabState.activePresses++
   const ahead = shownAnswers.get(rowId)
   const answer = (async () => {
     await ahead
+    if (!isCurrent()) return null
     return callTool<PressReply>(
       'inbox_press',
       {
         press: c.press,
         thread: v?.thread,
-        demo: tabState.isDemo,
+        demo,
         ...c.holds,
         when: c.when,
         ...(shown ? { pressedAt } : {}),
@@ -232,7 +236,7 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   let next: View | null = null
   try {
     const r = await answer
-    if (tabState.isDisposed || generation !== tabState.viewGeneration) return
+    if (!r || !isCurrent()) return
     if (thread !== null && r.view && r.view.thread !== thread) return
     if (r.copy) copies.set(rowId, r.copy)
     outcome = {
@@ -243,6 +247,7 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
     }
     next = r.view ?? null
   } catch {
+    if (!isCurrent()) return
     const current = shown ? await viewAfterSilence() : null
     if (tabState.isDisposed || generation !== tabState.viewGeneration) return
     if (thread !== null && current && current.thread !== thread) return
@@ -255,7 +260,7 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
     }
     next = current
   } finally {
-    localOuts.delete(c.pressId)
+    if (localOuts.get(c.pressId) === out) localOuts.delete(c.pressId)
     if (shownAnswers.get(rowId) === settles) shownAnswers.delete(rowId)
     tabState.activePresses--
   }
@@ -357,22 +362,8 @@ function resetForConversation() {
     shownSince: isVisible ? Date.now() : null,
     nextPressId: prev.nextPressId,
   }
-  tabState.viewGeneration++
-  tabState.serverView = null
-  tabState.view = null
+  clearView()
   tabState.thread = null
-  if (wake) cancelTimer(wake.timer)
-  wake = null
-  pendingReveal = null
-  drawnRows.clear()
-  entering.clear()
-  closingFolds.clear()
-  copies.clear()
-  localOuts.clear()
-  shownAnswers.clear()
-  foldSaves.clear()
-  clearDelivered()
-  tabState.lastLists = null
   openFresh()
 }
 
@@ -500,12 +491,18 @@ export async function poll() {
 /** Starts over on the demo or the real inbox: no state of the other carries over. */
 export function resetView() {
   dispatch([{ type: 'reset' }], { isDrawn: false })
+  clearView()
+}
+
+function clearView() {
   tabState.viewGeneration++
   tabState.serverView = null
   tabState.view = null
   if (wake) cancelTimer(wake.timer)
   wake = null
   pendingReveal = null
+  takeShownRows()
+  formHolds.clear()
   drawnRows.clear()
   entering.clear()
   closingFolds.clear()
