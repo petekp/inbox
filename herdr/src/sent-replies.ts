@@ -55,6 +55,13 @@ export class SentReplies {
   private readonly returning = new Map<string, string>()
   private listUses = 0
 
+  hasPending(blockId?: string): boolean {
+    if (blockId === undefined) return this.sent.size > 0 || this.returning.size > 0
+    if (this.returning.has(blockId)) return true
+    for (const reply of this.sent.values()) if (reply.blockId === blockId) return true
+    return false
+  }
+
   forget(blockId: string) {
     this.returning.delete(blockId)
     for (const [id, reply] of this.sent) if (reply.blockId === blockId) this.sent.delete(id)
@@ -115,10 +122,14 @@ export class SentReplies {
    */
   settle(now: LookNow, sessionOf: SessionOf): Settled {
     const settled: Settled = { back: [], isChanged: false }
+    if (!this.hasPending()) return settled
+    const latest = new Map<string, number>()
+    for (const reply of this.sent.values())
+      latest.set(reply.blockId, Math.max(latest.get(reply.blockId) ?? 0, reply.uiPressId))
     for (const [uiPressId, reply] of this.sent) {
       if (reply.isSending) continue
       const session = sessionOf(reply.sessionKey)
-      const isNewest = ![...this.sent.values()].some(r => r.blockId === reply.blockId && r.uiPressId > uiPressId)
+      const isNewest = latest.get(reply.blockId) === uiPressId
       const ended: Ended['outcome'] | undefined =
         reply.refusal !== null
           ? { error: reply.refusal, note: null, isUnconfirmed: false }

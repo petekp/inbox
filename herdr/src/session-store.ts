@@ -72,7 +72,7 @@ export class StoredSession {
     const isViewOver = viewEndsAt !== null && viewEndsAt <= Date.now()
     if (readable === null || !isViewOver || !isCurrent()) return
     await this.buildView(readable, this.agedViewTries, clock, viewed => {
-      if (this.readable !== readable) return
+      if (!isCurrent() || this.readable !== readable) return
       Object.assign(this, viewed)
       this.revision++
     })

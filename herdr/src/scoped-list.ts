@@ -68,6 +68,7 @@ export class ScopedList {
   /** Closes the open field as the pane goes to another page. Its draft stays. */
   leave(): void {
     this.lastRows = null
+    this.drawn = { ...NO_ROWS, rowIds: this.drawn.rowIds }
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -420,6 +421,10 @@ export class ScopedList {
   /** Drops each draft whose session id is now listed under another app home, which is another session. */
   private dropStrayDrafts(): void {
     for (const [blockId, { sessionKey, homeKey }] of this.draftOwners) {
+      if (!this.drafts.has(blockId) && !this.sentReplies.hasPending(blockId)) {
+        this.draftOwners.delete(blockId)
+        continue
+      }
       const listed = this.host.provider.entryOf(sessionKey)
       if (listed === undefined || listed.homeKey === homeKey) continue
       this.drafts.delete(blockId)

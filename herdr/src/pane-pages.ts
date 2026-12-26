@@ -119,6 +119,7 @@ export class PanePages {
       [this.page, this.pane.page, this.leftPage],
       page => this.listedOf(page) !== undefined,
     )
+    this.pane.scopes.dropClosed(new Set([...this.kept.values()].map(page => page.key)))
   }
 
   /** The row whose text field is open on the page, for a session that can still take it, or null. */
@@ -258,8 +259,8 @@ export class PanePages {
 
     const { page, top } = this
     const { key } = page
-    const runs = key === null ? null : pane.scopes.runBy(key)
     const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key)
+    const runs = key === null ? null : runsOthers ? pane.scopes.runBy(key) : pane.scopes.existingList(key)
     const isReplying = runs !== null && runs.typing !== null
     this.under =
       key !== null && runs !== null && (runsOthers || isReplying)

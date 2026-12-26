@@ -54,6 +54,18 @@ export class ScopeController implements ListHost {
     return list
   }
 
+  existingList(rootKey: SessionKey): ScopedList | null {
+    return this.runs.get(rootKey) ?? null
+  }
+
+  dropClosed(pages: ReadonlySet<SessionKey | null>): void {
+    for (const [key, list] of this.runs) {
+      if (pages.has(key) || this.provider.entryOf(key)) continue
+      const inUse = list.typing !== null || list.drafts.size > 0 || list.sentReplies.hasPending()
+      if (!inUse) this.runs.delete(key)
+    }
+  }
+
   onField(isMove: boolean): void {
     this.hooks.onField?.(isMove)
   }
