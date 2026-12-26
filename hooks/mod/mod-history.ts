@@ -1,5 +1,6 @@
 import type { Session } from '../../types'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
+import { mapFiles } from '../../core/runtime/file-batches'
 import { historyStep, isHistoryStepNeeded, recordMatches } from '../../core/runtime/history-store'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import { historyFolder } from '../../core/domain/question-history'
@@ -38,12 +39,10 @@ function historyPlace(e: HistoryEngine): Promise<HistoryPlace | null> {
       },
       keptSessions: async () => {
         const ids = (await e.store.keys()).flatMap(k => SESSION_KEY.exec(k)?.slice(1, 2) ?? [])
-        const read = await Promise.all(
-          ids.map(async id => {
-            const saved = (await e.store.get(`s:${id}`).catch(() => undefined)) as SavedSession | undefined
-            return saved ? { id, session: upgradeSession(saved) } : null
-          }),
-        )
+        const read = await mapFiles(ids, async id => {
+          const saved = (await e.store.get(`s:${id}`).catch(() => undefined)) as SavedSession | undefined
+          return saved ? { id, session: upgradeSession(saved) } : null
+        })
         return read.filter(x => x !== null)
       },
     }

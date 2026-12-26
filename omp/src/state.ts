@@ -1,15 +1,8 @@
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, stat, unlink } from 'node:fs/promises'
 
-import { KEPT_SESSIONS } from '../../core/domain/ledger'
-import {
-  emptySession,
-  isSessionFile,
-  missingAsNull,
-  sessionFile,
-  staleSessionFiles,
-  upgradeSession,
-} from '../../core/view/session-files'
+import { emptySession, missingAsNull, upgradeSession } from '../../core/view/session-files'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
+import { sessionsToPrune, statePath } from '../../node-host/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { isCommandLogChanging, ompCommandStore, withCommandLog } from './command-log'
@@ -38,9 +31,7 @@ export function emptyState(sessionId: string): OmpState {
   return { version: SESSION_VERSION, sessionId, ...emptySession(), ui: null }
 }
 
-export function statePath(dir: string, sessionId: string): string {
-  return join(dir, 'sessions', sessionFile(sessionId))
-}
+export { statePath }
 
 type Saved = SavedSession & Partial<Pick<OmpState, 'version' | 'sessionId'>> & { ui?: Partial<UiState> | null }
 
@@ -71,8 +62,6 @@ export const viewerLeases = memoryViewerStores()
 const updates = orderedKeys()
 const results = orderedKeys()
 const exclusiveRuns = exclusiveKeys()
-const madeFolders = new Set<string>()
-let tmpCount = 0
 
 export function statusCallsInOrder<T>(dir: string, sessionId: string, fn: () => Promise<T>): Promise<T> {
   return results.run(statePath(dir, sessionId), fn)
@@ -109,14 +98,7 @@ export async function updateState(
     const commands = ompCommandStore(dir, sessionId, now)
     const log = herdrLog(dir)
     const next = await movedLegacyCommands(commands, pruned(changed, now(), viewerLeases.peek(sessionId)), log)
-    const folder = join(dir, 'sessions')
-    if (!madeFolders.has(folder)) {
-      await mkdir(folder, { recursive: true })
-      madeFolders.add(folder)
-    }
-    const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`
-    await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
-    await rename(tmp, path)
+    await atomicWritePrivateFile(path, JSON.stringify(next))
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
 
     return next
@@ -137,26 +119,7 @@ export function exclusiveRun<T>(dir: string, sessionId: string, fn: () => Promis
  * and `exclusiveRun` take them.
  */
 export async function pruneSessions(dir: string, keep: string): Promise<void> {
-  const folder = join(dir, 'sessions')
-  const names = (await readdir(folder).catch(() => [])).filter(isSessionFile)
-  if (names.length <= KEPT_SESSIONS) return
-  const readable = await Promise.all(
-    names.map(async name => {
-      const path = join(folder, name)
-      try {
-        const { mtimeMs } = await stat(path)
-        upgraded(JSON.parse(await readFile(path, 'utf8')), name.slice(0, -'.json'.length))
-        return { name, path, mtimeMs }
-      } catch {
-        return null
-      }
-    }),
-  )
-  for (const { path, mtimeMs } of staleSessionFiles(
-    readable.filter(f => f !== null),
-    keep,
-  )) {
-    const sessionId = path.slice(folder.length + 1, -'.json'.length)
+  for (const { sessionId, path, mtimeMs } of await sessionsToPrune(dir, keep, upgraded)) {
     const isBusy =
       updates.isHeld(path) || exclusiveRuns.isHeld(path) || results.isHeld(path) || isCommandLogChanging(dir, sessionId)
     if (isBusy) continue

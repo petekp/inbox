@@ -1,7 +1,5 @@
-import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, stat, unlink } from 'node:fs/promises'
 
-import { KEPT_SESSIONS } from '../core/domain/ledger'
 import type { AnswerDoc } from '../core/domain/earlier-answers'
 import { followCommandRows, movedLegacyCommands } from '../core/runtime/command-store'
 import { historyStep, recordMatches } from '../core/runtime/history-store'
@@ -9,18 +7,17 @@ import type { HistoryPlace } from '../core/runtime/history-store'
 import { pruned } from '../core/runtime/session-presses'
 import { orderedKeys } from '../core/runtime/session-host'
 import type { SessionHost } from '../core/runtime/session-host'
-import { isSessionFile, missingAsNull, sessionFile, staleSessionFiles } from '../core/view/session-files'
+import { missingAsNull } from '../core/view/session-files'
 import type { Session } from '../types'
 import type { CommandStore } from '../core/runtime/remote-command-state'
 import { commandsLockPath, commandsPath, nodeCommandStore, removeCommands } from './command-log'
 import { herdrLog } from './herdr-log'
 import { tryWithLock, withLock } from './lock'
 import { readViewers, removeViewers, viewersLockPath } from './viewer-files'
+import { atomicWritePrivateFile } from './atomic-write'
+import { sessionsToPrune, statePath } from './session-files'
 
-/** Where a session's saved state is kept: one JSON file per session, in the `sessions` folder of the data folder. */
-export function statePath(dir: string, sessionId: string): string {
-  return join(dir, 'sessions', sessionFile(sessionId))
-}
+export { statePath }
 
 /**
  * A session's command log for a host whose hook, update and server processes can all save one session, so each change
@@ -95,9 +92,7 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
         pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
         log,
       )
-      const tmp = `${path}.${process.pid}.tmp`
-      await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
-      await rename(tmp, path)
+      await atomicWritePrivateFile(path, JSON.stringify(next))
       await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
 
       return next
@@ -111,26 +106,7 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
    * so pruning must also hold the results lock until the files are gone.
    */
   async function pruneSessions(dir: string, keep: string): Promise<void> {
-    const folder = join(dir, 'sessions')
-    const names = (await readdir(folder)).filter(isSessionFile)
-    if (names.length <= KEPT_SESSIONS) return
-    const readable = await Promise.all(
-      names.map(async name => {
-        const path = join(folder, name)
-        try {
-          const { mtimeMs } = await stat(path)
-          upgrade(JSON.parse(await readFile(path, 'utf8')), name.slice(0, -'.json'.length))
-          return { name, path, mtimeMs }
-        } catch {
-          return null
-        }
-      }),
-    )
-    for (const { name, path, mtimeMs } of staleSessionFiles(
-      readable.filter(f => f !== null),
-      keep,
-    )) {
-      const sessionId = name.slice(0, -'.json'.length)
+    for (const { sessionId, path, mtimeMs } of await sessionsToPrune(dir, keep, upgrade)) {
       try {
         await tryWithLock(`${path}.updating`, () =>
           tryWithLock(`${path}.results`, () =>
