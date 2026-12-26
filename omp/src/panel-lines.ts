@@ -18,7 +18,6 @@ import { isPrPress, prPressEffect, pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
-import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
@@ -35,8 +34,6 @@ export const AGENT = 'omp'
 export const LEAD_CELLS = 3
 /** The column after the cursor where a line on no tree, such as a PR's heading, starts. */
 export const LEAD_AT = 3
-/** The column where a group's line off its tree, such as its empty note, starts: under the titles of the tree's rows. */
-const OFF_TREE_LEAD_AT = LEAD_AT + 1
 export const STOP_ID = 'stop'
 
 export type Button = {
@@ -286,14 +283,10 @@ export function onTree(entries: Entry[]): Entry[] {
 }
 
 export function groupEntries(g: Group, { optionsShown }: Pick<PanelUi, 'optionsShown'>): Entry[] {
-  const out: Entry[] = [{ kind: 'heading', text: g.title, count: waitingCount(g.rows) }]
-  out.push(
+  return [
+    { kind: 'heading', text: g.title, count: waitingCount(g.rows) },
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
-  )
-  if (g.rows.length === 0)
-    out.push({ kind: 'note', text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + LEAD_CELLS })
-
-  return out
+  ]
 }
 
 export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {

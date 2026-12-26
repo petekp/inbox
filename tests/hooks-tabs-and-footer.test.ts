@@ -328,3 +328,38 @@ test('an empty Asks tab’s title keeps its place at the centre when its running
   expect(inlineRunning.hasMark).toBe(true)
   expect([inlineHidden.before, inlineRunning.before]).toEqual([0, 0])
 })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`Asks and Finds in the ${surface} draw a heading only for a section with rows`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    world($, on, [])
+    w.surfaces = [surface]
+    w.paneState = { isShown: true, isFocused: true }
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    const pane = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 69 } })
+    const record = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__inbox__record', ...input } as never)
+    const headings = async () => {
+      await clock.settle()
+      const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text.trim())
+      return texts.filter(t => /^(Questions|Tasks|Issues|Opportunities|No open \w+)$/.test(t))
+    }
+
+    await record({ kind: 'task', ask: 'Wake the test phone' })
+    expect(await headings()).toEqual(['Tasks'])
+    await record({ kind: 'question', ask: 'Node or Python?', options: ['Node', 'Python'] })
+    expect(await headings()).toEqual(['Questions', 'Tasks'])
+
+    const finding = { kind: 'finding', detail: 'It names the old command.' }
+    await record({ ...finding, finding_kind: 'opportunity', title: 'The README could name the flag' })
+    if (surface === 'terminal') await pane.press({ key: 'tab-findings' })
+    else {
+      const { tabs, gap } = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
+      const before = tabs.slice(
+        0,
+        tabs.findIndex(t => t.id === 'findings'),
+      )
+      const x = before.reduce((sum, t) => sum + t.width + gap, 0) + 1
+      await click(pane, { x, y: 1, in: 'tabs' })
+    }
+    expect(await headings()).toEqual(['Opportunities'])
+  })

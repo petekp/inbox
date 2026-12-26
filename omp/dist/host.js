@@ -6448,23 +6448,18 @@ function isRetryRefused(reason, outside) {
 function resumeLabel(isSending) {
   return isSending ? "Resuming\u2026" : "Resume";
 }
+function answerDescriptionOf(ask, option) {
+  const { optionDescriptions: descriptions } = ask;
+  const description = descriptions && Object.hasOwn(descriptions, option) ? descriptions[option] ?? null : null;
+  const reason = ask.rec === option && ask.recReason ? ask.recReason : null;
+  return description === null && reason === null ? null : { option, description, reason };
+}
 function optionDescriptionsOf(item, actions) {
-  const descriptions = item?.optionDescriptions;
   return actions.flatMap((a) => {
-    if (a.press.action !== "answer")
+    if (item === null || a.press.action !== "answer")
       return [];
-    const description = descriptions && Object.hasOwn(descriptions, a.press.option) ? descriptions[a.press.option] : null;
-    const reason = item?.rec === a.press.option && item.recReason ? item.recReason : null;
-    if (description === null && reason === null)
-      return [];
-    return [
-      {
-        option: a.press.option,
-        description,
-        reason,
-        isFolded: a.isFolded
-      }
-    ];
+    const described = answerDescriptionOf(item, a.press.option);
+    return described ? [{ ...described, isFolded: a.isFolded }] : [];
   });
 }
 function optionBody(o) {
@@ -11689,12 +11684,11 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       action({ action: "discuss", id }, "Discuss", "talk"),
       action({ action: "dismiss", id }, "Dismiss", "mark")
     ];
-  const isFolding = item.options.length > OPTIONS_FOLD_AT;
   if (item.kind === "task")
     return [
       ...stepActions,
       ...item.options.length > 0 ? item.options.map((option, n) => action({ action: "answer", id, option }, option, "mark", {
-        isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
+        isFolded: isOptionFolded(n, item.options.length)
       })) : [action({ action: "done", id }, "Done", "mark")],
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
       ...explainActions,
@@ -11704,7 +11698,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   return [
     ...options.map((option, n) => action({ action: "answer", id, option }, option, "mark", {
       isPrimary: option === item.rec,
-      isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
+      isFolded: isOptionFolded(n, item.options.length)
     })),
     ...item.previewPage ? [action({ action: "previews", id }, previewsLabel(row.otherMachine), "local")] : [],
     ...stepActions,
@@ -11775,6 +11769,7 @@ function keptOpen(rows, added) {
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
 }
+var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1;
 function rowKeyPlan(r, isAllShown, outside = null) {
   const shown = r.actions.filter((a) => isAllShown || !a.isFolded);
   const folded = r.actions.length - shown.length;
@@ -11813,12 +11808,12 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   }
   const refusal = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const sessionKey = sessionKeyOf(refusal, outside);
-  return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey };
-}
-function answerRowOf(r, options) {
   const described = options.map((o) => r.optionDescriptions.find((d) => d.option === o.action.press.option));
-  const hasDescription = described.some((d) => d !== undefined && d.description !== null);
-  if (options.length < 2 || hasDescription)
+  return { options, keys, more, answerRow: answerRowOf(described), sessionKey };
+}
+function answerRowOf(described) {
+  const hasDescription = described.some((d) => d != null && d.description !== null);
+  if (described.length < 2 || hasDescription)
     return null;
   return { recLine: described.map((d) => d ? optionReasonLine(d) : null).find((l) => l !== null) ?? null };
 }
@@ -14263,9 +14258,9 @@ var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
 var CARD_PAD_X_PT = 3 * SPACE_UNIT;
 var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
-var CARD_GAP_PT = 2 * SPACE_UNIT;
-var CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT;
-var QUIET_COORDINATORS_GAP_PT = 2 * SPACE_UNIT;
+var CARD_GAP_PT = 5 * SPACE_UNIT;
+var NAME_PAD_X_PT = 2 * SPACE_UNIT;
+var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
 var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -20168,6 +20163,14 @@ function toSummaryRowFeedback(row, s) {
     ...explained ? { explained: true } : {}
   };
 }
+var MAX_OPTION_NOTE = 400;
+function toOptionDescriptions(options, descriptions) {
+  const noted = options.flatMap((option) => {
+    const note = Object.hasOwn(descriptions, option) ? descriptions[option] : undefined;
+    return note ? [[option, cutSummaryText(note, MAX_OPTION_NOTE)]] : [];
+  });
+  return noted.length > 0 ? Object.fromEntries(noted) : null;
+}
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
   const isDialog = row.type === "dialog";
@@ -20176,12 +20179,15 @@ function toSummaryAsk(s, row, view, openDialog) {
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
   const feedback = toSummaryRowFeedback(row, s);
+  const options = (item?.options ?? []).slice(0, MAX_OPTIONS);
+  const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {});
   return {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
+    options,
+    ...optionDescriptions ? { optionDescriptions } : {},
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,

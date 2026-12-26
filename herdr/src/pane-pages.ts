@@ -186,12 +186,15 @@ export class PanePages {
     this.turn = null
   }
 
-  /** Opens the page of session `key`. `header` is the header on All that was pressed, which has the cursor on the way back. */
-  open(key: SessionKey, cx: LookContext, header: string | null = null): void {
+  /**
+   * Opens the page of session `key`, on `tab` when one is given. `header` is the header on All that was pressed, which
+   * has the cursor on the way back.
+   */
+  open(key: SessionKey, cx: LookContext, header?: string, tab?: ShownTab): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
-    this.pressedHeader = header
+    this.pressedHeader = header ?? null
     this.stack = openSession(this.stack, key, this.sessions)
-    this.settle('open', cx)
+    this.settle('open', cx, tab)
     this.turn = 'in'
   }
 
@@ -244,13 +247,14 @@ export class PanePages {
   }
 
   /** Works out the page to show and brings it into view. */
-  private settle(move: Move, cx: LookContext): void {
+  private settle(move: Move, cx: LookContext, tab?: ShownTab): void {
     const { stack, sessions, pane } = this
     const now = Date.now()
     this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
     const comesAs = move === 'open' && this.isTurnedBack ? 'back' : move
     this.show(this.top.is === 'session' ? this.top.key : null, comesAs, now)
+    if (tab !== undefined) this.page.settleOn(tab)
 
     const { page, top } = this
     const { key } = page
@@ -267,7 +271,7 @@ export class PanePages {
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
     if (this.entering === null) return
-    page.enter(cx, this.entering === 'back')
+    page.enter(cx, this.entering === 'back' || tab !== undefined)
     this.entering = null
   }
 

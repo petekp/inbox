@@ -1,4 +1,3 @@
-import { groupEmptyText } from '../../core/view/banners'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { closedTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
@@ -65,21 +64,6 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     desktopHairline,
     markGlyph,
   } = ctx
-  /** An empty group's note, starting at the column the group's rows start at. */
-  const groupEmpty = (title: string) =>
-    look === 'desktop'
-      ? desktopFrame({
-          key: `empty-${title}`,
-          children: <Text color={pal.muted}>{groupEmptyText(title)}</Text>,
-        })
-      : treeRow(
-          'last',
-          null,
-          <Text color={pal.muted}>{groupEmptyText(title)}</Text>,
-          `empty-${title}`,
-          0,
-          ROW_COLUMNS.tree.textAt,
-        )
   /**
    * A group's title. On desktop it starts where its rows' checkbox does, or under a PR at the text column. The terminal
    * starts it over its rows' tree. `aside` is muted text at the title's right end.
@@ -326,7 +310,6 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   }
 
   return {
-    groupEmpty,
     groupTitle,
     section,
     sections,

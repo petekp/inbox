@@ -490,10 +490,13 @@ shape VisualGroup
   tone: string
   color: string
   count: number
-  empty: string
   rows: VisualRow[]
   actions: Button[]
   result: GroupResult[]
+
+fn isGroupLeaving(group: VisualGroup): bool = group.result.length == 0 and group.rows.filter(r => r.target != "gone").length == 0
+fn isGroupNew(group: VisualGroup): bool = group.rows.length > 0 and group.rows.filter(r => not r.arriving).length == 0
+fn firstStaying(groups: VisualGroup[]): string = match first(groups.filter(g => not isGroupLeaving(g))) { case some(g) => g.id, case none => "" }
 
 shape VisualPr
   guarded: bool

@@ -151,5 +151,9 @@ export const EXACT_WEB: LookTable = {
         'Draws the banner with the fix as text, with no Copy command or Go to session, since an Exact banner has one button and it sends a press.',
     },
     'fault-report': { kind: 'host' },
+    'next-session': {
+      kind: 'unsupported',
+      reason: 'An empty tab points to no session. The session picker opens another one.',
+    },
   },
 }

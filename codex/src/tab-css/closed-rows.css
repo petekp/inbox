@@ -1,26 +1,3 @@
-.group-end {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-.group-end-content {
-  display: flow-root;
-  position: relative;
-}
-.group-empty {
-  padding: var(--row-pad) var(--edge) var(--row-pad) var(--text-x);
-  color: var(--muted);
-}
-/* A group's empty note fades out in its place, and its space closes once the note has gone. */
-.group-empty.leaving {
-  pointer-events: none;
-  animation: fade-out var(--leave-fade) forwards;
-}
-@keyframes fade-out {
-  to {
-    opacity: 0;
-  }
-}
 .fold {
   display: block;
   margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--pill-pad-x));

@@ -42,6 +42,7 @@ import type { Button, Tone } from './blocks'
 import type { Sizes } from './heights'
 import type { ListItem, ListPart } from './near-view'
 import type { RowMotion } from './motion'
+import type { DrawnNext } from './next-line'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
 import type { WrapsAt } from './inset-wraps'
@@ -310,10 +311,14 @@ export type Paint = {
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: ShownTab, cx: Context) => void
-  /** Opens the page of session `key`. */
-  open: (key: SessionKey, cx: Context, header?: string) => void
+  /** Opens the page of session `key`, from `header` on All, or on `tab`. */
+  open: (key: SessionKey, cx: Context, header?: string, tab?: ShownTab) => void
+  /** Has the pane work out its page again. */
+  redraw: (cx: Context) => void
   /** The session the person came back from, whose line is lit until their next move. */
   leftKey: SessionKey | null
+  /** The session an empty tab points to, or null. */
+  next: DrawnNext | null
   motion: ReadonlyMap<string, RowMotion>
   /**
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the

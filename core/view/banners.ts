@@ -4,10 +4,6 @@ import { capitalized } from '../domain/press-labels'
 import { ago, drawableText } from '../domain/text'
 import type { BannerTone } from './tones'
 
-export function groupEmptyText(title: string): string {
-  return `No open ${title.toLowerCase()}`
-}
-
 /** The message Resume sends after an API error stopped a turn. */
 export const RESUME_TEXT = 'Continue'
 
