@@ -1,4 +1,4 @@
-import { steppedIndex } from '../../core/view/action-plan'
+import { drawnLists, latestUndo, steppedIndex, tabUndos } from '../../core/view/action-plan'
 import type { SessionView } from '../../core/view/session-view'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
@@ -58,10 +58,31 @@ export const typingListOf = ({ all, runs }: DrawnOn): DrawnList | null =>
 /** Runs what a key does on the rows drawn, on the page or the list that has the row it names. */
 export function applyKeyEvent(on: DrawnOn, event: UiEvent, cx: LookContext): void {
   if (event.type === 'step') return stepRows(on, event, cx)
+  if (event.type === 'undo-key') return undoLast(on, event, cx)
   const from =
     event.type === 'collapse' ? listOf(on, event.id) : event.type === 'close-field' ? typingListOf(on) : on.all
   if (from) from.list.apply(event, cx)
   else on.page.apply([event], cx)
+}
+
+/** Presses the Undo or Cancel of the row that closed last, whichever session's it is. */
+function undoLast({ page, view, all, runs }: DrawnOn, event: UiEvent, cx: LookContext): void {
+  const { tab } = page.ui
+  const from = all ?? runs
+  const targets = [...(from?.rows.actions.values() ?? [])]
+  const theirs = latestUndo(targets.flatMap(t => (t.closedAt === undefined ? [] : [{ at: t.closedAt, target: t }])))
+  const isOwnShown = all === null && view !== null && tab !== 'overview'
+  const ownLists = isOwnShown
+    ? drawnLists(
+        view,
+        () => true,
+        r => r,
+      )
+    : null
+  const own = isOwnShown && ownLists ? latestUndo(tabUndos(tab, ownLists, view.prs.drawn)) : null
+  const isTheirsLast = theirs !== null && (!own || theirs.at > own.at)
+  if (from !== null && isTheirsLast) from.list.pressTarget(theirs.target, cx)
+  else if (all === null) page.apply([event], cx)
 }
 
 /** Moves the cursor from the row it is on now to the next of `event.ids`, whichever session's it is. */

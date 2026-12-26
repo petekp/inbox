@@ -37,18 +37,22 @@ function resumeLineOf(view: ScopedView, draw: ResumeAllDraw | undefined, clock: 
   return group.rows.length > 1 || isPressOut || isResultDue ? heading : null
 }
 
-/** The rows a card shows past its limit: one with an open reply, and each whose last press failed, so its error shows. */
-function alwaysShownRows(
-  view: ScopedView,
-  typing: string | null,
-  pressErrors: ReadonlyMap<string, string>,
-  lookup: (key: SessionKey) => RowSession | undefined,
-): ReadonlySet<string> {
+/**
+ * The rows a card shows past its limit: one with an open reply, each an Undo opened again, and each whose last press
+ * failed, so its error shows.
+ */
+function alwaysShownRows({
+  view,
+  typing,
+  pressErrors = new Map(),
+  broughtBack,
+  lookup,
+}: ListScreen): ReadonlySet<string> {
   const isFailed = (row: ScopedAskRow) =>
     rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback)
       ?.tone === 'error'
 
-  return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...(typing === null ? [] : [typing])])
+  return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...(broughtBack ?? []), ...(typing ? [typing] : [])])
 }
 
 /** What a list of several sessions' rows draws from. */
@@ -70,6 +74,8 @@ export type ListScreen = {
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
+  /** The rows an Undo opened again since the list came on screen. */
+  broughtBack?: ReadonlySet<string>
   clock: RowClock
   lookup: (key: SessionKey) => RowSession | undefined
 }
@@ -90,7 +96,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const showFinds = expandedFolds.has('all-finds')
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
-  const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening)
+  const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(o), o.isOpening)
   const { cards, quiet } = page
 
   const findings = showFinds ? [...view.findings, ...view.settled.findings] : view.findings

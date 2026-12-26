@@ -6,6 +6,9 @@ import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { RowNote, Session } from '../../types'
 
+/** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
+export const LIST_INPUT_STEP_MS = 250
+
 /** Everything a view reads of the controller's state. A view is built from this and never from the state itself. */
 export type ViewInputs = { holds: Holds; notes: Record<string, RowNote> }
 

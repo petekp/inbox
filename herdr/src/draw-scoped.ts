@@ -33,6 +33,8 @@ export type ScopedActionTarget = {
   focusTerminal?: string
   /** The opens a Local press runs on this computer, with `press` naming the press. */
   opens?: HereEffect[]
+  /** For an Undo or Cancel, when its row closed. */
+  closedAt?: number
   /** The words of the held reply this Cancel takes back, with the hint of the field they go back in. */
   heldReply?: { text: string; hint: string }
 }

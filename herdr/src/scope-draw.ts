@@ -80,6 +80,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
+    const { broughtBack } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -91,6 +92,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       shownOrder,
       isOpening,
       hasOwnRow,
+      broughtBack,
       pressErrors,
       localResults,
       typing,

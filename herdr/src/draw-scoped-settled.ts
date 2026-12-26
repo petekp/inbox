@@ -21,6 +21,7 @@ function undoTarget(
     press: { action: 'undo', id: row.id },
     label: state.undoLabel,
     preconditions: [...undoWhen],
+    closedAt: state.at,
     ...held,
   }
 }
@@ -36,7 +37,7 @@ export function scopedSettledBlock(
   const undoId = `${key} undo`
   const block = settledRowBlock(settled.row, settled.state, { id, undoId, isReached: at => clock.of(now => now >= at) })
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors)
-  if (block.buttons.some(b => !b.isSpent))
+  if (block.buttons.some(b => !b.isSpent && !b.isOut))
     actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName }))
 
   return { ...block, ...place, opens: sessionKey, feedback: error ?? block.feedback }

@@ -18,6 +18,7 @@ import {
   later,
   now,
   openedOn,
+  pageRow,
   pathOf,
   pressesSent,
   reread,
@@ -174,6 +175,80 @@ for (const [where, open] of Object.entries(pages))
     wait(panel, SETTLED_MS)
     expect(rowIds(panel)).not.toContain(ROW)
   })
+
+const overList = (panel: Panel) => found(panel.paint(), 'inbox-list').pointer?.({}, panel.cx)
+
+for (const [where, open] of Object.entries(pages))
+  test(`a question dismissed on ${where} stays while the pointer moves over the list`, async () => {
+    const panel = await open()
+    dismisses(panel)
+    await panel.settle()
+    await hostTakes(panel)
+    for (let waited = 0; waited < 2 * SETTLED_MS; waited += 100) {
+      overList(panel)
+      wait(panel, 100)
+    }
+    expect(rowIds(panel)).toContain(ROW)
+    wait(panel, SETTLED_MS)
+    expect(rowIds(panel)).not.toContain(ROW)
+  })
+
+test('All shows a new page while the pointer moves over a list with a row being sent', async () => {
+  const panel = await onAll()
+  answers(panel)
+  await panel.settle()
+  await hostTakes(panel)
+  wait(panel, 1_000)
+  const root = panel.paint()
+  const { pointer } = found(root, 'inbox-list')
+  const { page } = panel.panel.steps
+  hostTasks().roundsPerDraw = 1
+  panel.press('j', root)
+  for (let draws = 0; draws < 50 && panel.panel.steps.page === page; draws += 1) {
+    later(20)
+    pointer?.({}, panel.cx)
+    panel.drawAsked()
+  }
+  hostTasks().roundsPerDraw = Infinity
+  expect(panel.panel.steps.page === page).toBe(false)
+})
+
+for (const [where, open] of Object.entries(pages))
+  test(`the undo key on ${where} takes the row that closed last`, async () => {
+    const panel = await open()
+    if (where !== 'All sessions') panel.click(buttonOf(panel, pageRow('d11'), 'Dismiss'))
+    later(1_000)
+    dismisses(panel)
+    await panel.settle()
+    await hostTakes(panel)
+    panel.press('u', panel.paint())
+    await panel.settle()
+    expect(pressesSent().at(-1)).toEqual({ folder: folderOf(WORKER), row: 'd11' })
+    expect(lastWritten().press).toEqual({ action: 'undo', id: 'd11' })
+  })
+
+test('Cancel keeps the words of a reply sent from the session’s own page while another reply is open', async () => {
+  const panel = await openedOn(WORKER)
+  toTab(panel, 'needsYou')
+  panel.click(buttonOf(panel, pageRow('d11'), 'Reply'))
+  const own = panel.panel.input
+  if (!own) throw new Error('no reply is open')
+  typeIn(own.state, 'Ship it')
+  panel.click(buttonOf(panel, pageRow('d11'), 'Send'))
+  await panel.settle()
+  await hostTakes(panel)
+  toAll(panel)
+  await panel.settle()
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Reply'))
+  panel.click(buttonOf(panel, ROW, 'Cancel'))
+  await panel.settle()
+  await hostTakes(panel)
+  wait(panel, 1_000)
+  expect(rowIds(panel)).toContain(ROW)
+  expect(panel.panel.input?.rowId).toBe(scopedRow(WORKER, 'd12').slice('row '.length))
+  panel.click(buttonOf(panel, ROW, 'Reply'))
+  expect(panel.panel.input?.state.value()).toBe('Ship it')
+})
 
 test('a row being sent on a coordinator’s page counts neither in its tab nor in its heading', async () => {
   const panel = await onCoordinator()

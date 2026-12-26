@@ -38,6 +38,8 @@ export type RowInputs = TabRows & {
   sessions: ReadonlyMap<SessionKey, RowSession>
   /** The rows a press settled that keep their place. */
   settled: SettledBySession
+  /** The rows an Undo opened again, which All shows past a card's limit. */
+  broughtBack: ReadonlySet<string>
   /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
   followedKey: SessionKey | null
   selectedKey: string | null
@@ -128,6 +130,7 @@ const INPUTS: Rules<RowInputs> = {
   tree: { isSame: () => true },
   sessions: mapOf(fieldsOf(SESSION)),
   settled: mapOf<readonly SettledRow[]>(replaced),
+  broughtBack: replaced,
   followedKey: replaced,
   selectedKey: replaced,
   typing: replaced,

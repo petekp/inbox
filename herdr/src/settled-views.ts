@@ -12,7 +12,7 @@ import { HERDR_LOOK } from './controller'
 import type { LookContext } from './look-presses'
 import type { Read } from './provider-summary'
 import { ViewCache } from './view-cache'
-import { placingTimes } from './view-inputs'
+import { LIST_INPUT_STEP_MS, placingTimes } from './view-inputs'
 
 /** The rows a press settled, by session, for the sessions that have any. */
 export type SettledBySession = ReadonlyMap<SessionKey, readonly SettledRow[]>
@@ -50,18 +50,27 @@ type Kept = { entry: CachedSession; cache: ViewCache }
 export class SettledViews {
   /** Since when the list shows, when the person could not see it, and their use of it, as a session's page keeps them. */
   ui: UiState = freshUi(HERDR_LOOK)
+  /** The rows an Undo brought back since the list came on screen, which All shows past a card's limit. */
+  broughtBack: ReadonlySet<string> = new Set()
   private readonly kept = new Map<SessionKey, Kept>()
 
   /** The list left the screen. */
   leave(): void {
     if (this.ui.shownSince === null) return
     this.ui = { ...closed(this.ui), isVisible: true }
+    this.broughtBack = new Set()
     for (const key of [...this.kept.keys()]) this.drop(key)
   }
 
   /** The person pressed a key, clicked or moved the pointer on the list. */
   use(now: number): void {
+    if (now - (this.ui.listInput?.last ?? 0) < LIST_INPUT_STEP_MS) return
     this.ui = { ...this.ui, listInput: withListInput(this.ui.listInput, now) }
+  }
+
+  /** An Undo pressed on the list opened row `blockId` again. */
+  bringBack(blockId: string): void {
+    this.broughtBack = new Set([...this.broughtBack, blockId])
   }
 
   /** What `press` is sent with: for an Undo, the rows the list holds in place, so its host finds the row. */
@@ -93,12 +102,20 @@ export class SettledViews {
     )
   }
 
-  /** The rows of the view built for what the session holds now. While that waits, those whose message is on its way. */
+  /**
+   * The rows of the view built for what the session holds now. While that build waits, those whose message is on its way,
+   * and the others of the last view, as a session's own page shows its last view then.
+   */
   private rowsFor(entry: CachedSession): readonly SettledRow[] {
     const kept = this.kept.get(entry.sessionKey)
     const shown = this.shownOf(entry)
-    const view = kept?.entry === entry && shown !== null ? kept.cache.keptView(shown) : null
-    return view === null ? rowsOnTheirWay(entry) : rowsOf(view)
+    const onTheirWay = rowsOnTheirWay(entry)
+    if (kept?.entry !== entry || shown === null) return onTheirWay
+    const view = kept.cache.keptView(shown)
+    if (view !== null) return rowsOf(view)
+    const sentIds = new Set(onTheirWay.map(({ row }) => row.id))
+    const others = rowsOf(kept.cache.lastView).filter(({ row }) => !sentIds.has(row.id))
+    return others.length === 0 ? onTheirWay : [...onTheirWay, ...others]
   }
 
   private shownOf({ readable: read, queue, machine }: CachedSession) {

@@ -310,7 +310,7 @@ export class ScopedList {
     cx.notify()
   }
 
-  /** Runs what a key does in a list. The other events have no meaning here. */
+  /** Runs what a key does in a list. */
   apply(event: UiEvent, cx: ScopeContext): void {
     if (event.type === 'close-field') this.closeField(event.isDiscard, cx)
     else if (event.type === 'step') this.stepRow(event.ids, event.by, cx)
@@ -353,7 +353,7 @@ export class ScopedList {
     if (target) this.pressTarget(target, cx, hostActions)
   }
 
-  private pressTarget(target: ScopedActionTarget, cx: ScopeContext, hostActions?: HostActions): void {
+  pressTarget(target: ScopedActionTarget, cx: ScopeContext, hostActions?: HostActions): void {
     const { provider, presses } = this.host
     this.moved(true)
     if (target.focusTerminal) {
@@ -399,13 +399,14 @@ export class ScopedList {
     if (isStarted) cx.notify()
   }
 
-  /** Opens the row an Undo brought back, with the reply it took back in its field, unless a field is open. */
+  /** Opens the row an Undo brought back, unless a field is open. */
   private reopen(blockId: string, heldReply: ScopedActionTarget['heldReply']): void {
+    this.settled.bringBack(blockId)
+    if (heldReply && !this.drafts.get(blockId)?.trim()) this.drafts.set(blockId, heldReply.text)
     if (this.typing !== null) return
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
-    if (heldReply === undefined) return
-    if (!this.drafts.get(blockId)?.trim()) this.drafts.set(blockId, heldReply.text)
+    if (!heldReply) return
     this.typing = blockId
     this.typingHint = heldReply.hint
     this.host.onField(true)
@@ -451,14 +452,15 @@ export class ScopedList {
       if (entry) entries.set(sessionKey, entry)
     }
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
-    const { pressErrors, localResults, drafts } = this
+    const { pressErrors, localResults, drafts, settled } = this
     return {
       scope,
       ...at,
       listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
-      settled: this.settled.rowsBySession(entries.values()),
+      settled: settled.rowsBySession(entries.values()),
+      broughtBack: settled.broughtBack,
       followedKey,
       selectedKey,
       typing,
