@@ -75,7 +75,7 @@ function projectStatusRows(
 ): StatusLine[] {
   return rows.map(row => {
     if (row.kind === 'quiet') {
-      return makeStatusLine(SCOPED_QUIET_FOLD_ID, `Quiet · ${row.count}`, {
+      return makeStatusLine(SCOPED_QUIET_FOLD_ID, `Quiet ${row.count}`, {
         kind: 'quiet-fold',
         foldOpen: row.open,
         foldCount: row.count,

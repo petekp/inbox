@@ -12,7 +12,7 @@ import {
   INSIDE_GAP,
   LIST_GAP,
   MARK_W,
-  SEP,
+  SMALL_GAP,
   colorOf,
   faintOf,
   pressedFillOf,
@@ -118,7 +118,7 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
   const fade = countFade(b.count, left, p.now)
   if (fade === null) return []
   const name = `count ${b.id}`
-  const el = div().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`)
+  const el = div().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`)
 
   return [fadeEl(el, name, fade.opacity, fade, p)]
 }

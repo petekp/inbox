@@ -4,6 +4,7 @@ import { closedTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import type { CountsUnits } from '../../core/view/status-folds'
 import { foldClient } from './pane-row-clients'
+import { TAB_COUNT_GAP } from './tabs-client'
 import { heldClients } from './held-clients'
 import { CENTERED_MARK_LEFT_PT, LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
@@ -26,7 +27,6 @@ import { exactly, type Lines } from './pane-status-tops'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import {
-  DOT,
   type ResultMark,
   rowTitle,
   type RowView,
@@ -78,10 +78,11 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
    * starts it over its rows' tree. `aside` is muted text at the title's right end.
    */
   const groupTitle = (title: string, count: number, isUnderPr = false, aside?: string) => {
+    const countGap = look === 'desktop' ? TAB_COUNT_GAP : ' '
     const titled = (
       <Text>
         <Text bold>{title}</Text>
-        {count > 0 ? <Text color={pal.muted}>{`${DOT}${count}`}</Text> : null}
+        {count > 0 ? <Text color={pal.muted}>{`${countGap}${count}`}</Text> : null}
       </Text>
     )
     const words = aside ? (
