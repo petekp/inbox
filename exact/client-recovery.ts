@@ -131,7 +131,7 @@ export async function nextRecovery(
     session: action.session,
     key: action.key,
     row: action.row,
-    draft: action.draft,
+    draft: action.keepDraft === false ? '' : action.draft,
     text: action.text,
     revision: action.revision ?? 0,
     ready: finished !== undefined,
@@ -165,21 +165,26 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
     if (!action.draft || !action.text || action.keepDraft === false) continue
     if (action.settled === 'confirmed') {
       drafts = drafts.filter(d => !isSubmittedDraft(d, action))
-    } else if (!drafts.some(d => d.id === action.draft && (d.text !== '' || d.revision > (action.revision ?? 0)))) {
-      drafts = drafts
-        .filter(d => d.id !== action.draft)
-        .concat([
-          {
-            id: action.draft,
-            session: action.session,
-            row: action.row,
-            title: 'Saved reply',
-            revision: action.revision ?? 0,
-            key: action.key,
-            version: '',
-            text: action.text,
-          },
-        ])
+      continue
+    }
+    const current = drafts.find(d => d.id === action.draft)
+    const editedWhileWaiting = !action.settled && current && current.revision > (action.revision ?? 0)
+    if (current?.text || editedWhileWaiting) continue
+    if (current) {
+      drafts = drafts.map(d => (d === current ? { ...d, text: action.text } : d))
+    } else {
+      drafts = drafts.concat([
+        {
+          id: action.draft,
+          session: action.session,
+          row: action.row,
+          title: 'Saved reply',
+          revision: action.revision ?? 0,
+          key: action.key,
+          version: '',
+          text: action.text,
+        },
+      ])
     }
   }
   return drafts

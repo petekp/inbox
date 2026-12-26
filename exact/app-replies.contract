@@ -65,9 +65,19 @@ members App
     navigationRevision = navigationRevision + 1
   action discard
     heldReply = ""
-    let nextDrafts = drafts.filter(d => d.id != replyId)
-    drafts = nextDrafts
-    send stored = discardDraft(replyId, nextDrafts)
+    let pendingElsewhere = queuedOnRow.filter(q => q.text != draft).length > 0
+    let pendingHere = submittedDraft == replyId and submittedText != "" and submittedText != draft
+    if pendingHere or pendingElsewhere
+      let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text="", revision=d.revision + 1) : d)
+      drafts = nextDrafts
+      send stored = saveDrafts(nextDrafts)
+    else
+      let nextDrafts = drafts.filter(d => d.id != replyId)
+      drafts = nextDrafts
+      send stored = discardDraft(replyId, nextDrafts)
+      if submittedDraft == replyId
+        submittedDraft = ""
+        submittedText = ""
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
@@ -81,7 +91,14 @@ members App
     if receiptId != "" and receipt.id == receiptId
       pressError = receipt.error
       recoveredId = receiptId
+      let submitted = draftFor(drafts, submittedDraft)
+      if submitted.id != "" and submitted.text == "" and submittedText != ""
+        let nextDrafts = drafts.map(d => d.id == submittedDraft ? Draft(d, text=submittedText) : d)
+        drafts = nextDrafts
+        send stored = saveDrafts(nextDrafts)
       send forgotten = forgetPending(receiptId, false)
+      submittedDraft = ""
+      submittedText = ""
       receiptId = ""
       submittedKey = ""
   action finishPress

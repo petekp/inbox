@@ -359,6 +359,39 @@ test('a restarted client keeps pending replies separate through a failure and a 
   }
 })
 
+test('a refusal restores a reply after the newer draft is erased, without replacing other edits', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-empty-edit-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const sent = {
+      id: session + ':i1',
+      session,
+      row: 'i1',
+      key: 'b'.repeat(64),
+      title: 'Plan',
+      version: '',
+      text: 'Use plan A',
+      revision: 1,
+    }
+    await storeDrafts(storage, [sent])
+    const intent = await prepareSubmission(storage, { ...sent, draft: sent.id })
+    if (intent.kind !== 'send') throw new Error('Missing reply')
+    const edit = { ...sent, text: 'x', revision: 2 }
+    await storeDrafts(storage, [edit])
+    const blank = { ...edit, text: '', revision: 3 }
+    await storeDrafts(storage, [blank])
+    const restart = () => loadSavedDrafts(diskStorage(root), async () => ({ entries: [] }))
+    expect(await restart()).toEqual([blank])
+    await settlePending(storage, intent.action.id, false)
+    expect((await restart()).map(d => d.text)).toEqual([sent.text])
+    await storeDrafts(diskStorage(root), [edit])
+    expect(await restart()).toEqual([edit])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('retyping the same words on two waiting rows keeps both new drafts after the original receipts arrive', async () => {
   const root = await mkdtemp(join(tmpdir(), 'inbox-edited-replies-'))
   try {
