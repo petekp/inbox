@@ -59,6 +59,7 @@ export function createDesktopHandlers({
   after,
   comparePage,
   desktop,
+  ownerEnded,
   work,
   storeOf,
   hostFor,
@@ -74,6 +75,7 @@ export function createDesktopHandlers({
   after: (ms: number, fn: () => void) => () => void
   comparePage: string
   desktop: DesktopHostOptions
+  ownerEnded(owner: string): Promise<boolean>
   work: Background
   storeOf: (id: string) => Pick<UpdateHost<AgyState>, 'read' | 'update' | 'exclusive'>
   hostFor: (id: string) => Omit<SessionHost<AgyState>, 'ask'>
@@ -246,7 +248,10 @@ export function createDesktopHandlers({
     await recoverOnce(id)
     const s = await storeOf(id).read()
     if (stopped || !s.presence.isTurnRunning) return
-    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) return endIfCurrent(id, s)
+    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) {
+      if ((await ownerEnded(s.turnProcess)) && !stopped) await endIfCurrent(id, s)
+      return
+    }
     if (!s.transcriptPath) return
     const info = await stat(s.transcriptPath).catch(() => null)
     if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return

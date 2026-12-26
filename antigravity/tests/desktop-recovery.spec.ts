@@ -271,13 +271,14 @@ test('the retiring desktop server leaves a replacement process’s live turn alo
   await old.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
   await agyStore.updateState(old.dir, CONV_A, s => ({
     ...s,
-    turnProcess: '99999-new',
+    turnProcess: `${process.pid}-new`,
     presence: { ...s.presence, isTurnRunning: true, turnsStarted: 2, turnStartedAt: old.clock() },
   }))
+  await old.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
   await old.server.end()
   const next = await agyStore.readState(old.dir, CONV_A)
   expect(next.presence.isTurnRunning).toBe(true)
-  expect(next.turnProcess).toBe('99999-new')
+  expect(next.turnProcess).toBe(`${process.pid}-new`)
 })
 
 test('a restarted desktop server marks a crashed process attempt unconfirmed instead of leaving it queued', async () => {

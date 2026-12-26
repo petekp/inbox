@@ -1,3 +1,5 @@
+import { hasProcessEnded } from './activation'
+import { isPidRunning } from '../../node-host/pid'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
@@ -137,6 +139,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
         after: deps.after,
         comparePage: deps.comparePage,
         desktop,
+        ownerEnded: owner => hasProcessEnded(run, owner, isPidRunning),
         work,
         storeOf,
         hostFor,
