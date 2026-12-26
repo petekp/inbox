@@ -108,27 +108,11 @@ export function plannedButtons(
   })
 }
 
-/**
- * The "From" line an open row draws above its buttons. Its name goes to `terminal`, the terminal of session
- * `sessionKey`, and takes no press without one.
- */
-export function fromLines(
-  from: RowFrom,
-  o: {
-    id: string
-    sessionKey: SessionKey
-    terminal: string | null
-    actions: Map<string, ScopedActionTarget>
-  },
-): BodyLine[] {
+/** The "From" line an open row draws above its buttons. It takes no press, since the row is answered where it stands. */
+export function fromLines(from: RowFrom): BodyLine[] {
   const text = rowFromText(from)
-  if (text === null) return []
-  const { id, sessionKey, terminal } = o
-  const hasPress = from.name !== null && terminal !== null
-  if (hasPress) o.actions.set(id, { id, sessionKey, label: GO_THERE, preconditions: [], focusTerminal: terminal })
-  const press = hasPress ? button(id, GO_THERE, 'quiet', { is: 'focusTerminal' }) : null
 
-  return [{ part: 'from', text, tone: 'muted', from: { ...from, press } }]
+  return text === null ? [] : [{ part: 'from', text, tone: 'muted', from }]
 }
 
 export function rowPreconditions(

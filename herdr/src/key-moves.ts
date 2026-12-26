@@ -77,7 +77,7 @@ export class KeyMoves {
     }
     if (move.is === 'help') toPage(pages => pages.toggleHelp(cx))
     else if (move.is === 'back') toPage(pages => pages.back(cx))
-    else if (move.is === 'open') toPage(pages => pages.open(move.key, cx))
+    else if (move.is === 'open') toPage(pages => pages.open(move.key, cx, move.line))
     else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
     else if (move.is === 'leave') pane.focusTerminal()
     else if (move.is === 'show-selected') showSelected()

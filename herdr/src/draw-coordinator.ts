@@ -11,7 +11,8 @@ import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
 import { blockedAgentBlock } from './draw-cards'
 import { notTakingPressesBanners } from './draw-press-reading'
-import { addReplyTarget, drawScopedScreen, type ScopedDrawResult } from './draw-scoped'
+import { addReplyTarget } from './draw-ask-groups'
+import { drawScopedScreen, type ScopedDrawResult } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
@@ -53,11 +54,10 @@ export type CoordinatorRows = {
   order: ShownOrder
 }
 
-/** The ids a press on `block` can name: its own, and those of its buttons, its lines' presses and its field's. */
+/** The ids a press on `block` can name: its own, and those of its buttons and its field's. */
 const idsIn = (block: Block): string[] => [
   block.id,
   ...('buttons' in block ? (block.buttons ?? []) : []).map(b => b.id),
-  ...(block.kind === 'row' ? block.body.flatMap(l => l.from?.press ?? []) : []).map(b => b.id),
   ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),
 ]
 
@@ -106,7 +106,6 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
   const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId
   const ui: PageRows['ui'] = {
     selectedKey: selected,
-    followedKey: o.followedKey ?? null,
     collapsedRows: o.collapsedRows ?? new Set(),
     optionsShown: o.optionsShown ?? new Set(),
     typing: o.typing ?? null,

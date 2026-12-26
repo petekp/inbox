@@ -101,7 +101,7 @@ export const placeUnder = ({ depth, branch, ancestorHasMore }: TreePlace, hasMor
 /** The sessions and rows the last draw showed, by session key and row id, in their order. */
 export type ShownOrder = readonly string[]
 
-export type SessionsPage = {
+type SessionsPage = {
   /**
    * A card for every coordinator that none runs, and for every other session with open work. Coordinators with something
    * waiting come first, then other sessions with something waiting, then the coordinators with nothing waiting, then the

@@ -10,7 +10,7 @@ import { openPanel } from './gpui-stand-in'
 
 const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
 
-test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs, Finds and Quiet by default", async () => {
+test("drawAllScreen lists a coordinator's asks once, under its name, and folds PRs, Finds and Quiet by default", async () => {
   const now = 1_700_000_000_000
   const askRow = {
     key: 'herdr:local:active/a1',
@@ -148,7 +148,7 @@ test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs,
 
   expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/a1')).toBe(true)
   expect(collapsed.blocks.some(b => b.id === 'scoped-status-ask herdr:local:active/a1')).toBe(false)
-  expect(collapsed.blocks.some(b => b.id === 'card herdr:local:active')).toBe(true)
+  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:active')).toBe(true)
   expect(collapsed.blocks.find(b => b.id === 'all-prs')).toMatchObject({ kind: 'heading', text: 'PRs', count: 1 })
   expect(collapsed.blocks.find(b => b.id === 'all-finds')).toMatchObject({ kind: 'heading', text: 'Finds', count: 1 })
   expect(collapsed.blocks.find(b => b.id === 'scoped-quiet')).toMatchObject({

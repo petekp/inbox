@@ -311,8 +311,8 @@ export type Paint = {
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: ShownTab, cx: Context) => void
-  /** Opens the page of session `key`, from `header` on All, or on `tab`. */
-  open: (key: SessionKey, cx: Context, header?: string, tab?: ShownTab) => void
+  /** Opens the page of session `key`, from block `line`, or on `tab`. */
+  open: (key: SessionKey, cx: Context, line?: string, tab?: ShownTab) => void
   /** Has the pane work out its page again. */
   redraw: (cx: Context) => void
   /** The session the person came back from, whose line is lit until their next move. */

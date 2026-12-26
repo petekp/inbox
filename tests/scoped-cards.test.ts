@@ -7,7 +7,6 @@ import {
   shownIn,
   type CardRow,
   type SessionCard,
-  type SessionsPage,
   type ShownOrder,
 } from '../core/view/scoped-cards'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
@@ -33,6 +32,8 @@ const pageOf = (summaries: SessionSummary[], shown: ShownOrder = [], o: Reading 
     o.alwaysShown,
     o.isOpening,
   )
+
+type SessionsPage = ReturnType<typeof sessionsPage>
 
 const everyCard = (cards: readonly SessionCard[]): SessionCard[] => cards.flatMap(c => [c, ...everyCard(c.cards)])
 const cardIn = (page: SessionsPage, name: string) => {

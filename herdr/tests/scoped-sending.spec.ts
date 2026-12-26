@@ -250,6 +250,22 @@ test('Cancel keeps the words of a reply sent from the session’s own page while
   expect(panel.panel.input?.state.value()).toBe('Ship it')
 })
 
+test('a row being sent on All does not count in its heading', async () => {
+  const panel = await onAll()
+  const countOf = () => {
+    const at = panel.panel.blocks.findIndex(b => `row ${b.id}` === ROW)
+    const heading = panel.panel.blocks.slice(0, at).findLast(b => b.kind === 'heading')
+    return heading?.kind === 'heading' ? heading.count : null
+  }
+  const count = countOf()
+  if (count === null) throw new Error('the heading shows no count')
+  answers(panel)
+  panel.paint()
+  expect(blockOf(panel, ROW)?.settled).not.toBeNull()
+  wait(panel, 1_000)
+  expect(countOf()).toBe(count - 1 || null)
+})
+
 test('a row being sent on a coordinator’s page counts neither in its tab nor in its heading', async () => {
   const panel = await onCoordinator()
   const countsOf = () => {

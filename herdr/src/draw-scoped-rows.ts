@@ -47,7 +47,6 @@ export function findingRowBlock(
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && typing === blockId
   const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
-  const isFollowed = row.sessionKey === ui.followedKey
   const buttons =
     isOpen && !isTyping
       ? plannedButtons(scopedFindingButtons(row), {
@@ -66,12 +65,7 @@ export function findingRowBlock(
   const body: BodyLine[] = isOpen
     ? [
         ...(detail ? [{ part: 'detail' as const, text: detail, tone: null }] : []),
-        ...fromLines(rowFrom(row, { group }), {
-          id: `${row.key} session`,
-          sessionKey: row.sessionKey,
-          terminal: isFollowed ? null : (entry?.terminal ?? null),
-          actions,
-        }),
+        ...fromLines(rowFrom(row, { group })),
       ]
     : []
 

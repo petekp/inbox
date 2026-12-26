@@ -140,8 +140,8 @@ export type BodyLine = {
   /** The line starts at the row's edge, as on a row with `isAtEdge`. */
   isAtEdge?: true
   optionId?: string
-  /** A `from` line's parts, with the press on its name that goes to the session's terminal, or null without one. */
-  from?: RowFrom & { press: Button | null }
+  /** A `from` line's parts. */
+  from?: RowFrom
 }
 
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */

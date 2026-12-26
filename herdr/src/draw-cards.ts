@@ -5,7 +5,7 @@ import { scopedRowSource } from '../../core/view/scoped-groups'
 import type { Block, Button, RowBlock, TreeStroke } from './blocks'
 import { button, GO_THERE } from './blocks'
 import type { CardBlock } from './card-block'
-import { addReplyTarget } from './draw-scoped'
+import { addReplyTarget } from './draw-ask-groups'
 import { askRowBlock } from './draw-scoped-ask'
 import { fromLines } from './draw-scoped-buttons'
 import type { PageRows } from './draw-scoped-rows'
@@ -29,12 +29,13 @@ export const firstCardRowId = (cards: readonly SessionCard[]): string | null =>
 
 /**
  * An agent that waits in its own terminal, at `place` in the card of session `holderKey`, or on that session's page
- * when `place` is null. Its row opens to why it waits and the way there. A card names the session that started it under
- * the row's title, and a page on the open row's "From" line.
+ * when `place` is null. `holderKey` is null where nothing above the row names a session. The row opens to why the agent
+ * waits and the way there. A card names the session that started it under the row's title, and a page on the open row's
+ * "From" line.
  */
 export function blockedAgentBlock(
   agent: PageBlockedAgent,
-  holderKey: SessionKey,
+  holderKey: SessionKey | null,
   place: Pick<Place, 'depth' | 'tree'> | null,
   o: PageRows,
 ): RowBlock {
@@ -43,9 +44,9 @@ export function blockedAgentBlock(
   const isSelected = id === o.ui.selectedKey
   const isCollapsed = o.ui.collapsedRows.has(id)
   const isOpen = isSelected && !isCollapsed
-  const terminal = agent.terminal ?? o.lookup(sessionKey)?.terminal
+  const terminal = agent.terminal ?? (sessionKey === null ? null : o.lookup(sessionKey)?.terminal)
   const buttonId = `${id} session`
-  if (isOpen && terminal)
+  if (isOpen && terminal && sessionKey !== null)
     o.actions.set(buttonId, {
       id: buttonId,
       sessionKey,
@@ -54,16 +55,7 @@ export function blockedAgentBlock(
       focusTerminal: terminal,
     })
   const starter = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy
-  const isStarterFollowed = starter?.sessionKey === o.ui.followedKey
-  const from =
-    starter && isOpen && place === null
-      ? fromLines(starter.from, {
-          id: `${id} starter`,
-          sessionKey: starter.sessionKey,
-          terminal: isStarterFollowed ? null : (o.lookup(starter.sessionKey)?.terminal ?? null),
-          actions: o.actions,
-        })
-      : []
+  const from = starter && isOpen && place === null ? fromLines(starter.from) : []
 
   return {
     kind: 'row',

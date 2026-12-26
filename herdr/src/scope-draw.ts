@@ -130,7 +130,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
-    shownOrder: (result.page ?? result.under)?.order ?? inputs.shownOrder,
+    shownOrder: result.order ?? result.under?.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume,

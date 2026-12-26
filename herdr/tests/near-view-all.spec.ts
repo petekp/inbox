@@ -1,7 +1,9 @@
 import './gpui-stand-in'
-import { beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 
+import { ALL_FORM } from '../src/all-form'
 import {
+  HERE,
   LEAD,
   WORKER,
   type Panel,
@@ -25,6 +27,9 @@ import { drawnAgain, openCounted, stopStep } from './stopped-draws'
 import { STROKE } from './stroke-fades'
 
 beforeEach(startedAfresh)
+afterEach(() => {
+  ALL_FORM.shown = 'list'
+})
 
 const FAR = 100_000
 const ROW = scopedRow(WORKER, 'd12')
@@ -76,7 +81,7 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   const field = panel.panel.input?.state
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const other = scopedRow(WORKER, 'd11')
+  const other = scopedRow(WORKER, 'd13')
   expect(isDrawn(panel, other)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()
@@ -116,7 +121,7 @@ test('rows left out keep the heights they settle at, whichever part of the list 
 
 test('a row scrolled out of view and back draws at once as it did before it left', async () => {
   const panel = await onAll()
-  const row = scopedRow(LEAD, 'd12')
+  const row = scopedRow(HERE, 'd13')
   listOn(panel).scroll.viewport = 600
   panel.panel.scroll?.read()
   const measured = () => {
@@ -176,7 +181,8 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
   expect(drawsAfter('left', 1_500)).toBe(1)
 })
 
-test('rows that open out of sight glide in boxes with only their connectors, and show their words in the same boxes, at once and whole, in view', async () => {
+test('rows that open out of sight in the cards glide in boxes with only their connectors, and show their words in the same boxes, at once and whole, in view', async () => {
+  ALL_FORM.shown = 'cards'
   const panel = await onAll()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
