@@ -142,9 +142,7 @@ export async function startPress<S extends Session>(
   const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now())
   if (early) return refusedPress(early)
   const rowId = pressRowId(p)
-  const rowLast = (await host.read()).lastActions[rowId]
-  const isSecondPressOnHeld = !isPrPress(p) && p.action !== 'undo' && (isHeldSend(rowLast) || isReleasing(rowLast))
-  if (isSecondPressOnHeld && !isStale) await releaseHeldSendEarly(host, rowId)
+  const replacesRow = !isPrPress(p) && p.action !== 'undo'
   const localPressId = commandId ?? host.newId()
   let isUnconfirmed = false
   let isRowFailed = false
@@ -237,83 +235,104 @@ export async function startPress<S extends Session>(
         wakesAfterSettle: false,
       }),
     }
-  await host
-    .update(async saved => {
-      // A host may run the change again on a newer session, where the press can be stale.
-      note = isStale ? 'stale' : null
-      Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined })
-      const s = withoutCheck(withHolds(saved, holds), check)
-      if (note) return s
-      const now = await host.now()
-      error = pressRefusal(s, p, when, now)
-      if (error) return s
-      const at =
-        typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
-      const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
-      if ('stale' in r) {
-        error = lateCancel(s, p)
-        note = error ? null : 'stale'
+  const releaseFirst = Symbol('release held message')
+  let waitingFor: string | undefined
+  const apply = async (saved: S): Promise<S> => {
+    // A host may run the change again on a newer session, where the press can be stale.
+    note = isStale ? 'stale' : null
+    Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined })
+    const s = withoutCheck(withHolds(saved, holds), check)
+    if (note) return s
+    const now = await host.now()
+    error = pressRefusal(s, p, when, now)
+    if (error) return s
+    const last = s.lastActions[rowId]
+    const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun)
+    if (replacesRow && waitsForSend) {
+      if (waitingFor && isHeldSend(last) && last?.commandId === waitingFor) {
+        note = 'stale'
         return s
       }
-      const firstSend = r.effects.find(e => e.kind === 'send')
-      const deliveryId = firstSend ? (commandId ? `${commandId}:send` : host.newId()) : undefined
-      const lasts = withRan(r.lasts, rowId, ran)
-      const pressLasts =
-        firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
-      const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
-      const next: S = {
-        ...s,
-        ledger:
-          commandId && p.action === 'done'
-            ? {
-                ...r.ledger,
-                closed: r.ledger.closed.map(c => (c.id === rowId && c.at === at ? { ...c, commandId } : c)),
-              }
-            : r.ledger,
-        lastActions: withLasts(
-          s.lastActions,
-          commandId
-            ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }]))
-            : pressLasts,
-          r.drop,
-        ),
-        told: r.reopenedId ? { ...s.told, closed: s.told.closed.filter(id => id !== r.reopenedId) } : s.told,
-      }
-      Object.assign(pressed, {
-        r,
-        at,
-        deliveryId,
-        undone: undoneId && { id: undoneId, before: s },
-        opensTrackedPr: opensTrackedPr(s, r.effects),
-      })
-      if (!firstSend || !deliveryId) return next
-
-      return {
-        ...next,
-        lastActions: host.isDeliveryHeldUntilRun
-          ? next.lastActions
-          : withUnconfirmed(next.lastActions, firstSend.text, at, deliveryId),
-        sent: [
-          ...next.sent,
-          {
-            text: firstSend.text,
-            press: firstSend.by,
-            at: await host.now(),
-            row: rowId,
-            queuedId: null,
-            pressedAt: at,
-            deliveryId,
-            phase: 'attempting',
-            commandIds: commandId ? [commandId] : [],
-            ...attemptRunner(host.commands),
-          },
-        ],
-      }
+      waitingFor = last?.commandId
+      throw releaseFirst
+    }
+    const at =
+      typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
+    const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
+    if ('stale' in r) {
+      error = lateCancel(s, p)
+      note = error ? null : 'stale'
+      return s
+    }
+    const firstSend = r.effects.find(e => e.kind === 'send')
+    const deliveryId = firstSend ? (commandId ? `${commandId}:send` : host.newId()) : undefined
+    const lasts = withRan(r.lasts, rowId, ran)
+    const pressLasts =
+      firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
+    const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
+    const next: S = {
+      ...s,
+      ledger:
+        commandId && p.action === 'done'
+          ? {
+              ...r.ledger,
+              closed: r.ledger.closed.map(c => (c.id === rowId && c.at === at ? { ...c, commandId } : c)),
+            }
+          : r.ledger,
+      lastActions: withLasts(
+        s.lastActions,
+        commandId
+          ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }]))
+          : pressLasts,
+        r.drop,
+      ),
+      told: r.reopenedId ? { ...s.told, closed: s.told.closed.filter(id => id !== r.reopenedId) } : s.told,
+    }
+    Object.assign(pressed, {
+      r,
+      at,
+      deliveryId,
+      undone: undoneId && { id: undoneId, before: s },
+      opensTrackedPr: opensTrackedPr(s, r.effects),
     })
-    .catch((err: unknown) => {
+    if (!firstSend || !deliveryId) return next
+
+    return {
+      ...next,
+      lastActions: host.isDeliveryHeldUntilRun
+        ? next.lastActions
+        : withUnconfirmed(next.lastActions, firstSend.text, at, deliveryId),
+      sent: [
+        ...next.sent,
+        {
+          text: firstSend.text,
+          press: firstSend.by,
+          at: await host.now(),
+          row: rowId,
+          queuedId: null,
+          pressedAt: at,
+          deliveryId,
+          phase: 'attempting',
+          commandIds: commandId ? [commandId] : [],
+          ...attemptRunner(host.commands),
+        },
+      ],
+    }
+  }
+  for (;;) {
+    try {
+      await host.update(apply)
+      break
+    } catch (err) {
+      if (err === releaseFirst) {
+        await releaseHeldSendEarly(host, rowId)
+        continue
+      }
       pressed.r = undefined
       error = `Not sent: ${err instanceof Error ? err.message : String(err)}`
-    })
+      break
+    }
+  }
   const r = pressed.r
   const at = pressed.at
   const undone = pressed.undone

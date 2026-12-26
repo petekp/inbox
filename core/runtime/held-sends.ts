@@ -61,9 +61,10 @@ const deliveryIdOf = (last: LastAction | undefined) =>
   last?.delivery && 'id' in last.delivery ? last.delivery.id : undefined
 
 /** Whether a release is sending `last`'s message. */
-export function isReleasing(last: LastAction | undefined): boolean {
+export function isReleasing(last: LastAction | undefined, heldUntilRun = false): boolean {
   const id = deliveryIdOf(last)
-  return id !== undefined && releasing.has(id)
+  const release = id !== undefined ? releasing.get(id) : undefined
+  return release !== undefined && !(heldUntilRun && release.hasReachedHost)
 }
 
 /** Names the delivery a release sends, or with null, that it sends none. */
@@ -73,7 +74,7 @@ type Track = (deliveryId: string | null) => void
  * A running release. `delivered` resolves once its message reached `deliver`, which can wait a whole turn to return,
  * and never if it sends none. `done` settles once its outcome is recorded.
  */
-type Release = { delivered: Promise<void>; done: Promise<void> }
+type Release = { delivered: Promise<void>; done: Promise<void>; hasReachedHost: boolean }
 
 /**
  * Starts `release`, which names its delivery through `track` before its rows carry it, and calls `delivering` once it
@@ -84,14 +85,17 @@ function tracked(release: (track: Track, delivering: () => void) => Promise<void
   const delivered = new Promise<void>(resolve => (delivering = resolve))
   let ended: { resolve: () => void; reject: (err: unknown) => void } = { resolve: () => {}, reject: () => {} }
   const done = new Promise<void>((resolve, reject) => (ended = { resolve, reject }))
-  const started: Release = { delivered, done }
+  const started: Release = { delivered, done, hasReachedHost: false }
   let current: string | null = null
   const track: Track = deliveryId => {
-    if (current !== null) releasing.delete(current)
+    if (current !== null && releasing.get(current) === started) releasing.delete(current)
     current = deliveryId
     if (deliveryId !== null) releasing.set(deliveryId, started)
   }
-  release(track, delivering)
+  release(track, () => {
+    started.hasReachedHost = true
+    delivering()
+  })
     .finally(() => track(null))
     .then(ended.resolve, ended.reject)
 
