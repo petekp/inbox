@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-26T01:20:52.982Z. 946998 characters follow.
+// Built at 2026-12-26T02:34:02.139Z. 946644 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -6301,8 +6301,9 @@ var styledWordsOf = (spans) => cutAtSpaces(spans).map(styledWord);
 
 // src/blocks.ts
 var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
-var GO_TO_TERMINAL = "Go to terminal";
-var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: "focusTerminal" })] : [];
+var GO_THERE = "Go there";
+var BACK_TO_ALL = "All";
+var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: "focusTerminal" })] : [];
 function spansOf(text) {
   const spans = drawnSpans(text);
   const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
@@ -7767,7 +7768,7 @@ function pressReadingBlocks(s) {
       name: "the command"
     })
   ] : [];
-  const goToSession = button(`${BANNER_ID} session`, GO_TO_TERMINAL, "quiet", { is: "focusTerminal" });
+  const goToSession = button(`${BANNER_ID} session`, GO_THERE, "quiet", { is: "focusTerminal" });
   const copied = s.copied ? resultLine(s.copied, null) : null;
   return [
     {
@@ -8597,11 +8598,11 @@ function plannedButtons(planned, o) {
       actions.set(id, {
         id,
         sessionKey: o.sessionKey,
-        label: GO_TO_TERMINAL,
+        label: GO_THERE,
         preconditions: [],
         focusTerminal: entry?.terminal
       });
-      return button(id, GO_TO_TERMINAL, step.emphasis, { is: "focusTerminal" }, hotkey);
+      return button(id, GO_THERE, step.emphasis, { is: "focusTerminal" }, hotkey);
     }
     const { press, label, emphasis } = step;
     const id = idOf(press);
@@ -9757,7 +9758,7 @@ function blockedAgentBlock(agent, holderKey, { depth, tree }, o) {
     o.actions.set(buttonId, {
       id: buttonId,
       sessionKey,
-      label: GO_TO_TERMINAL,
+      label: GO_THERE,
       preconditions: [],
       focusTerminal: terminal
     });
@@ -9779,7 +9780,7 @@ function blockedAgentBlock(agent, holderKey, { depth, tree }, o) {
     isSelected,
     ...isCollapsed ? { isCollapsed: true } : {},
     body: isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
-    buttons: isOpen && terminal ? [button(buttonId, GO_TO_TERMINAL, "normal", { is: "focusTerminal" })] : [],
+    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [],
     field: null
   };
 }
@@ -17305,7 +17306,7 @@ class PanePages {
     const above = isHelpShown ? top : this.path.at(-2);
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === "all" ? "All" : this.nameOf(above) } : null
+      back: above ? { label: above.is === "all" ? BACK_TO_ALL : this.nameOf(above) } : null
     };
   }
 }
@@ -18686,18 +18687,15 @@ import { h_flex as h_flex5 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-function backEl(back, onBack, p) {
-  const { t } = p;
-  return h_flex5().id("back").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).ml(-FILL_PAD_X_PT).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
+var barButtonEl = (id, onClick, { t }) => h_flex5().id(id).flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+function backEl(back, isBare, onBack, p) {
+  return barButtonEl("back", onBack, p).ml(-FILL_PAD_X_PT).mr(EDGE).accessibility_label(`Back to ${back.label}`).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
 }
 function barEl(parts, p) {
-  const { bar, isHelpShown, onBack, onHelp } = parts;
+  const { bar, isHelpShown, onBack, onHelp, onGo } = parts;
   const { t } = p;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div15().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
-}
-function otherTerminalEl(onGo, p) {
-  const { t } = p;
-  return h_flex5().id("other-terminal").mx(FILL_INSET).mt(CONTROL_GAP).px(FILL_PAD_X_PT).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div15().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(FILL_PAD_X_PT).mx(-FILL_PAD_X_PT).py(CONTROL_GAP).my(-CONTROL_GAP).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
+  const isBackBare = p.isNarrow && onGo !== null && bar.back?.label !== BACK_TO_ALL;
+  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, isBackBare, onBack, p)] : []).child(h_flex5().flex_1().min_w(0).items_center().gap_x(CONTROL_GAP).when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(div15().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).children(onGo ? [barButtonEl("go-there", onGo, p).child(GO_THERE)] : [])).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 
 // src/paint-screen.ts
@@ -18706,10 +18704,10 @@ import { Textarea as Textarea2, v_flex as v_flex8 } from "gpui-base";
 function rootScreenEl(t, onWidth) {
   return v_flex8().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
 }
-var topEls = ({ bar, tabs, otherTerminal, banners, note }, p) => [
+var topEls = ({ bar, tabs, banners, note }, p) => [
   bar,
   ...tabs.length > 0 ? [fitEl("tabs", p, tabsEl(tabs, p))] : [],
-  fitEl("chrome", p, v_flex8().children(otherTerminal ? [otherTerminal] : []).children(banners.map((b) => bannerEl(b, p).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p))))
+  fitEl("chrome", p, v_flex8().children(banners.map((b) => bannerEl(b, p).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p))))
 ];
 var screenEl = ({ root, focus, top, paint, own, onKey }, body) => root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => onKey(event, own(cx))).children(topEls(top, paint)).children(body);
 var heldFieldEl = (field) => div16().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
@@ -20015,10 +20013,10 @@ function* workOutPage(host, env, cx, isShort) {
       bar,
       isHelpShown,
       onBack: (on) => host.movePage(place, (to) => to.back(inputCx(on)), inputCx(on)),
-      onHelp: (on) => host.movePage(place, (to) => to.toggleHelp(inputCx(on)), inputCx(on))
+      onHelp: (on) => host.movePage(place, (to) => to.toggleHelp(inputCx(on)), inputCx(on)),
+      onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null
     }, topPaint()),
     tabs,
-    otherTerminal: otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
     banners: bannersOf(inbox?.banners ?? [], refusal),
     note: host.isFieldLost ? FIELD_LOST : inbox?.trimmedNote ?? null
   });
