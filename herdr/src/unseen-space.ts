@@ -1,4 +1,5 @@
 import type { HEIGHT_SPRING } from '../../core/view/springs'
+import { LINE_PT } from '../../core/view/layout'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { ListItem, ListPart } from './near-view'
 
@@ -26,6 +27,7 @@ export class UnseenSpace {
   /** Where each block was in the last draw, and how tall the list was. */
   private spans = new Map<string, Span>()
   private listEnd = 0
+  private leftOut = new Set<string>()
   private shut = new Set<string>()
   private atOnce = new Set<string>()
 
@@ -50,6 +52,7 @@ export class UnseenSpace {
   /** Notes where a draw put each block, whose space is none once it is shut. */
   drew(items: readonly ListItem[], parts: readonly ListPart[]): void {
     this.spans = new Map()
+    this.leftOut = new Set(parts.flatMap(part => (part.is === 'space' ? part.ids : [])))
     let y = EDGE
     for (const part of parts) {
       const item = part.is === 'space' ? undefined : items[part.index]
@@ -61,6 +64,20 @@ export class UnseenSpace {
       for (const id of ids) this.spans.set(id, { top, bottom: y })
     }
     this.listEnd = y + END_SPACE
+  }
+
+  /**
+   * Whether a line of block `id` shows between the edge fades with the list scrolled to `window` and every block at its
+   * height at rest. Any of it counts in a window too low for a line there.
+   */
+  isInWindow(id: string, { y, height }: Window): boolean {
+    const span = this.leftOut.has(id) ? undefined : this.spans.get(id)
+    if (span === undefined) return false
+    const isRoomForLine = height - EDGE - END_SPACE >= LINE_PT
+    const [from, to] = isRoomForLine ? [y + EDGE, y + height - END_SPACE] : [y, y + height]
+    const seen = Math.min(span.bottom, to) - Math.max(span.top, from)
+
+    return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0
   }
 
   private unseenOf(starting: readonly string[], shut: ReadonlySet<string>): string[] {

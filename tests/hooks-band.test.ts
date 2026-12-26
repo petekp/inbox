@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { Run } from '../core/domain/gh'
 import { HERDR_RETRY_MS, herdrReporter } from '../core/remote/herdr'
 import { PRESS_POLL_MS } from '../core/remote/herdr-app'
-import { PRESS_GUARD_MS } from '../core/view/timing'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { reportedLabels } from './session-script'
 import { BAND, PANE, selectRow, sidebarLines, sidebarTokens, NO_COUNTS, failTurn } from './hooks-helpers'
@@ -52,7 +52,7 @@ test('a question’s handle is the number a typed answer reaches, and the band c
   await selectRow(pane, 'i4')
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'help-i4-0' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   expect(await band.find({ text: /Asks 5/ })).toBeDefined()
   expect(await pane.find({ text: /^ 5$/ })).toBeDefined()
   expect(sidebarTokens()).toMatchObject({ ...NO_COUNTS, 'inbox-needs-you': '5' })

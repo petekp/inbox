@@ -85,7 +85,7 @@ for (const { name, on, idOf } of PAGES) {
     { move: 'its row was clicked shut', click: (panel: Panel, root: Painted) => panel.click(titleIn(root, rowId)) },
     {
       move: 'another row was clicked open',
-      click: (panel: Panel, root: Painted) => panel.click(rowIn(root, idOf('d13'))),
+      click: (panel: Panel, root: Painted) => panel.click(rowIn(root, idOf('d12'))),
     },
   ]
   for (const { move, click } of MOVES) {

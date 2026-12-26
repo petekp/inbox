@@ -2,7 +2,7 @@ import { isMoving, moveMs } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { tabState, drawnRows, root } from './tab-state'
 import { later, cancelTimer } from './tab-host'
-import { reducedMotion } from './tab-motion'
+import { drawsAtRest } from './tab-sight'
 import { hasScrolledSince, scrollToNearest } from './tab-scroll'
 import { heldAfterEndsAt } from './tab-held-after'
 
@@ -17,11 +17,11 @@ export function revealRow(id: string) {
     const open = [...root.querySelectorAll('.row.selected')].find(r => !r.closest('.form-left'))
     const prBlock = [...root.querySelectorAll<HTMLElement>('.pr-entry')].find(b => b.dataset.id === id)
     const target = open ?? prBlock
-    if (target) scrollToNearest(target, !reducedMotion.matches)
+    if (target) scrollToNearest(target, !drawsAtRest())
   }
   const revealedAt = performance.now()
   reveal()
-  if (!reducedMotion.matches) later(() => !hasScrolledSince(revealedAt) && reveal(), HEIGHT_SETTLE_MS)
+  if (!drawsAtRest()) later(() => !hasScrolledSince(revealedAt) && reveal(), HEIGHT_SETTLE_MS)
 }
 
 const TIMER_SLACK_MS = 50

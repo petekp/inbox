@@ -27,10 +27,12 @@ const LINES = Array.from({ length: 100 }, (_, i) => line(i))
 type Draw = {
   blocks?: Block[]
   y?: number
+  aim?: string
   isFirst?: boolean
   wrapsAt?: string
   tracks?: typeof NO_TRACKS
   now?: number
+  panelLeftOutOf?: string
 }
 
 function listOf() {
@@ -39,7 +41,16 @@ function listOf() {
   let drawnBefore: ReadonlySet<string> = new Set()
   let hasNewSizes = false
   const draw = (d: Draw = {}) => {
-    const { blocks = LINES, y = 0, isFirst = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
+    const {
+      blocks = LINES,
+      y = 0,
+      aim = null,
+      isFirst = false,
+      wrapsAt = '300 1',
+      tracks,
+      now = AT_REST,
+      panelLeftOutOf,
+    } = d
     const items = blocks.map(block => {
       const draws = drawsOf.get(`${block.id} ${wrapsAt}`) ?? 0
       return {
@@ -47,9 +58,10 @@ function listOf() {
         above: 0,
         height: drawnBefore.has(block.id) ? TALL : undefined,
         isSettled: draws > DRAWS_TO_SETTLE,
+        isPanelLeftOut: block.id === panelLeftOutOf,
       }
     })
-    const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, wrapsAt } as const
+    const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, aim, wrapsAt } as const
     const rest = tracks ?? moveRows(blocks, NO_TRACKS, NOW, true).tracks
     const parts = near.partsOf(items, view, rest, now, isFirst)
     const ids = parts.flatMap(p => (p.is === 'block' ? [blocks[p.index]?.id ?? ''] : []))
@@ -95,6 +107,14 @@ test('a measured list draws the blocks within a screen of the view, and stays as
   for (const y of [0, 130, 2_000, 4_600]) expect(heightOf(draw({ y }).parts)).toBe(LINES.length * TALL)
 })
 
+test('a draw that scrolls to a block out of view draws the blocks around it', () => {
+  const { draw, measureAll } = listOf()
+  measureAll()
+  expect(draw({ aim: 'b60' }).ids).toEqual(draw({ y: 61 * TALL - SCREEN }).ids)
+  expect(draw({ y: 4_000, aim: 'b20' }).ids).toEqual(draw({ y: 20 * TALL }).ids)
+  expect(draw({ y: 2_000, aim: 'b42' }).ids).toEqual(draw({ y: 2_000 }).ids)
+})
+
 test('a scroll asks for a draw before it reaches the blocks left out', () => {
   const { near, draw, measureAll } = listOf()
   measureAll()
@@ -103,6 +123,13 @@ test('a scroll asks for a draw before it reaches the blocks left out', () => {
   expect([2_250, 1_750].map(y => near.isShortAt('all', y, SCREEN))).toEqual([true, true])
   near.forget()
   expect(near.isShortAt('all', 4_600, SCREEN)).toBe(false)
+})
+
+test('a list that stays where it was asks for a draw when the last one drew only around the block to scroll to', () => {
+  const { near, draw, measureAll } = listOf()
+  measureAll()
+  draw({ y: 4_000, aim: 'b20' })
+  expect([4_000, 20 * TALL].map(y => near.isShortAt('all', y, SCREEN))).toEqual([true, false])
 })
 
 test('every block above the view whose words changed is drawn, so all are measured before the rows on screen are placed', () => {
@@ -181,6 +208,25 @@ test('a row measured while it opened and closed is measured again once it rests'
   const back = { blocks, tracks, now: AT_REST + 60_000, y: 2_000 }
   expect(draw({ ...back, isFirst: true }).ids).toContain(closed.id)
   expect(draw(back).ids).not.toContain(closed.id)
+})
+
+test('a row that closes stays drawn out of view, and asks for no draws but those of its glide', () => {
+  const { near, draw, measureAll } = listOf()
+  measureAll()
+  const closed = tabBlocks(demoScreen(), uiOn('needsYou')).find(
+    b => b.kind === 'row' && b.isSelectable && !b.isSelected,
+  )
+  if (closed?.kind !== 'row') throw new Error('the demo shows no closed row')
+  const withRow = (isSelected: boolean) => LINES.map((b, i) => (i === 5 ? { ...closed, isSelected } : b))
+  const open = moveRows(withRow(true), NO_TRACKS, NOW, true)
+  for (let draws = 0; draws < 4; draws += 1) draw({ blocks: open.blocks, tracks: open.tracks })
+  const { blocks, tracks } = moveRows(withRow(false), open.tracks, AT_REST, false)
+  const far = { blocks, tracks, y: 2_000, panelLeftOutOf: closed.id }
+  for (const ms of [0, 16, 32, 48]) draw({ ...far, now: AT_REST + ms })
+  expect(draw({ ...far, now: AT_REST + 64 }).ids).toContain(closed.id)
+  expect(near.nextAt).toBeNull()
+  draw({ ...far, now: AT_REST + 60_000 })
+  expect(near.nextAt).not.toBeNull()
 })
 
 test('a scroll just after blocks close asks for a draw before it reaches the ones left out', () => {

@@ -1,4 +1,4 @@
-import { readiness } from '../domain/prs'
+import { prNeedsYou, readiness } from '../domain/prs'
 import { MAX_OPTIONS } from '../domain/field-limits'
 import type {
   LocalPressOutcome,
@@ -122,7 +122,8 @@ function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryF
 }
 
 function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionView['prs']['drawn'][number]): SummaryPr {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent)
+  const isSent = threadSentIn(view.lastActions)
+  const status = readiness(d.pr, isSent, agent)
   const hasDanger = status.status === 'blocked'
   const tone: SummaryPr['tone'] = hasDanger ? 'error' : status.status === 'waiting' ? 'warning' : 'notice'
   return {
@@ -136,6 +137,7 @@ function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionVie
     actions: [],
     headSha: d.pr.headSha ?? null,
     ...(d.pr.url ? { url: d.pr.url } : {}),
+    needsYou: prNeedsYou(d.pr, isSent),
   }
 }
 
@@ -149,16 +151,26 @@ function latestOutcomes(
   if (entries.length <= max) return Object.fromEntries(entries)
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max))
 }
+const MAX_SUMMARY_DELEGATES = 12
+
+/** The session's helpers, up to `MAX_SUMMARY_DELEGATES`. Past that many, finished ones go first and blocked ones last. */
 function toSummaryDelegates(s: Session): SummaryDelegate[] {
-  const children = s.ledger.overview?.children ?? []
-  return children
+  const all = (s.ledger.overview?.children ?? [])
     .filter(c => c.kind === 'delegate')
-    .slice(0, 12)
-    .map(c => ({
+    .map((c): SummaryDelegate => ({
       name: c.name,
-      status: c.delegateState ?? (c.endedAt !== null ? 'finished' : 'working'),
+      status: c.endedAt !== null ? 'finished' : (c.delegateState ?? 'working'),
       summary: c.summary ? cutSummaryText(c.summary, 100) : null,
+      ref: c.ref,
     }))
+  const inStatus = (is: (status: SummaryDelegate['status']) => boolean) => all.filter(d => is(d.status))
+  const byNeed = [
+    ...inStatus(s => s === 'blocked'),
+    ...inStatus(s => s !== 'blocked' && s !== 'finished'),
+    ...inStatus(s => s === 'finished'),
+  ]
+  const kept = new Set(byNeed.slice(0, MAX_SUMMARY_DELEGATES))
+  return all.filter(d => kept.has(d))
 }
 
 /** `view` with a row for `openDialog` when it draws none, as a summary lists it. */
@@ -269,6 +281,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     findings,
     prs,
     delegates,
+    ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),
     unreachableSince: input.unreachableSince ?? null,
     unreachableWhy: input.unreachableWhy ?? null,
     capabilities: {

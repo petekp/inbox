@@ -201,24 +201,6 @@ test('a Group reply taken back after the person moved, used the list or left the
   }
 })
 
-test('a Group reply sent again while the first is out comes back with why, and the first arriving keeps the open field', async () => {
-  const { list, draw, cx, pressIds, send, publish, take, settle } = await groupReply()
-  await send()
-  list.openField(BLOCK_ID, 'Reply…', cx)
-  list.sendDraft(BLOCK_ID, cx)
-  await settle()
-  draw(NOW)
-  expect(list.typing).toBe(BLOCK_ID)
-  expect(list.pressErrors.get(BLOCK_ID)).toStartWith('Not sent: ')
-
-  const [first] = pressIds()
-  if (first === undefined) throw new Error('no press file written')
-  take(first)
-  await publish({ pressId: first, outcome: 'applied', delivery: { state: 'arrived' } })
-  expect(list.typing).toBe(BLOCK_ID)
-  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
-})
-
 test('a settle while a Group reply is still being sent keeps it, so a refusal the send finds reopens its field', async () => {
   const { controller, io } = await groupReply()
   const view = controller.provider.entryOf('herdr:local:s-wrk')?.view

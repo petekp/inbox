@@ -44,7 +44,13 @@ const wrappedLinesOf = (flow: Painted[], room: number, gap: number): Painted[][]
   return lines
 }
 
-export function layout(root: Painted, shown: (id: string) => number | undefined, line = 0, width?: number) {
+export function layout(
+  root: Painted,
+  shown: (id: string) => number | undefined,
+  line = 0,
+  width?: number,
+  countsBorders = false,
+) {
   const boxes = new Map<string, Box>()
   const placed = new Map<Painted, Box>()
   const sized: { node: Painted; height: number }[] = []
@@ -58,7 +64,8 @@ export function layout(root: Painted, shown: (id: string) => number | undefined,
   }
   const place = (n: Painted, top: number, line: number, isOver = false, w?: number): number => {
     const lh = n.style.line ?? line
-    const pt = n.style.pt ?? 0
+    const [lineAbove, lineBelow] = countsBorders ? [n.box.borders.top, n.box.borders.bottom] : [0, 0]
+    const pt = (n.style.pt ?? 0) + lineAbove
     const own = n.style.w ?? w
     const room = own === undefined ? undefined : Math.max(0, own - sidesOf(n))
     const flow = n.kids.filter(k => !k.style.isAbsolute)
@@ -88,7 +95,7 @@ export function layout(root: Painted, shown: (id: string) => number | undefined,
       content = y - top - pt
     }
     const sprung = n.id !== null && n.springs.has('height') ? shown(n.id) : undefined
-    const natural = pt + content + (n.style.pb ?? 0)
+    const natural = pt + content + (n.style.pb ?? 0) + lineBelow
     const height = sprung ?? n.style.h ?? Math.min(natural, n.style.maxH ?? Infinity)
     const isSet = sprung !== undefined || n.style.h !== undefined || n.style.maxH !== undefined
     placed.set(n, { top, height })

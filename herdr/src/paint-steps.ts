@@ -2,11 +2,17 @@ import { div } from 'gpui-kit'
 import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
 import type { DrawMemory } from './draw-memory'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
+import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
+import type { PaneSight } from './pane-sight'
+import { LOOK_TICK_MS } from './status-look'
 import { StepTries, waitAfter } from './step-tries'
 
-/** A row of a page: the key its view is kept by, what draws it, and the block whose content it shows, if any. */
-export type PageRow = { key: string; draw: () => Element; blockId?: string }
+/**
+ * A row of a page: the key its view is kept by, what draws it, the block whose content it shows, if any, and when the
+ * time of a button on it ends.
+ */
+export type PageRow = { key: string; draw: () => Element; blockId?: string; endsAt?: number }
 
 /** A page a step worked out, for draws to show. */
 export type Page = {
@@ -15,14 +21,19 @@ export type Page = {
   memory: DrawMemory
   /** Whether it leaves out rows that a longer step would draw. */
   isShort: boolean
-  /** The same page with the rows in view by now, which takes a fraction of the work, or null while anything moves. */
-  scrolled(): PageWork | null
+  /**
+   * The same page with the rows in view by now, at the sizes they reported, which takes a fraction of the work. Null
+   * while anything moves, and when a size came that the whole page takes in.
+   */
+  pickedAgain(): PageWork | null
   /** The pane around its rows. */
   screen(rows: Entity[]): Element
   /** Runs as the first draw of the page ends, and again when Herdr cut off that draw. Presses act on the page from then. */
   shown(cx: Context): void
   /** Runs once Herdr has drawn all its rows too. Gives when to work out the next page, or null. */
   drew(cx: PaneContext): number | null
+  /** When to pick rows again so more of the list is measured, or null. */
+  picksAgainAt(): number | null
 }
 
 /** A page in the making. Each `yield` is a place where Herdr may take a key or a click before the rest. */
@@ -42,6 +53,11 @@ type PaneWork = {
   focused(): string | null
   /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
   isChecking(): boolean
+  sight: PaneSight
+  /** Runs before a page is worked out for a hidden pane. */
+  hide(): void
+  /** Runs as the pane comes back into sight, before its next page is worked out. */
+  cameBack(cx: PaneContext): void
 }
 
 type PaneTask = (cx: PaneContext) => void
@@ -100,8 +116,10 @@ export class PaneSteps {
   private half: PageWork | null = null
   private dropped = 0
   private isAsked = true
-  /** Whether more than the list's scroll asked for the next page. */
+  /** Whether more than the list's scroll and its rows' sizes asked for the next page. */
   private isAnew = true
+  /** Whether the timer set last is for rows picked again. */
+  private isTimerForRows = false
   private nextStep: NextStep | null = null
   private factsOfStep = ''
   /**
@@ -120,6 +138,7 @@ export class PaneSteps {
   private readonly stuck = new Set<string>()
   /** The views of rows that got a new one, which the pane may still show. */
   private replaced: Entity[] = []
+  private readonly ends = new RowEnds()
   /** Whether an event on a row is running, whose tasks and text fields would end with the row. A draw clears a cut one's. */
   isInRow = false
 
@@ -136,7 +155,10 @@ export class PaneSteps {
 
   /** Lets rows wake the pane, and works out the first page, or leaves it to the first draw. */
   init(cx: Context): void {
-    if (!this.work.isChecking()) this.wakeOnAsk(cx)
+    if (!this.work.isChecking()) {
+      this.wakeOnAsk(cx)
+      cx.timer.every(LOOK_TICK_MS, own => this.stepHidden(own))
+    }
     if (!this.work.isPlaced()) return
     this.tries.starts('prepare', cx)
     this.step(cx, Date.now())
@@ -153,9 +175,22 @@ export class PaneSteps {
     })
   }
 
+  /** Works out a page Herdr shows as the pane comes back, when one is due. No draw of a hidden pane sets the step. */
+  private stepHidden(cx: Context): void {
+    const isPageDue = this.isAsked && this.half === null
+    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now(), () => this.work.isPlaced())) return
+    this.work.hide()
+    this.setStep(cx)
+  }
+
   /** `cx` for an event or task of the pane's own. */
   contextOf(cx: Context): PaneContext {
-    return paneContext(cx, () => this.askAnew())
+    return paneContext(cx, () => this.askFromPane())
+  }
+
+  private askFromPane(): void {
+    this.askAnew()
+    this.work.sight.drawAsked(Date.now())
   }
 
   /** `cx` for what the person did in the pane outside its rows. */
@@ -163,7 +198,7 @@ export class PaneSteps {
     return paneContext(
       cx,
       () => this.askForInput(),
-      () => this.askAnew(),
+      () => this.askFromPane(),
     )
   }
 
@@ -177,8 +212,15 @@ export class PaneSteps {
       this.wakePane()
     }
     this.isInRow = true
+    this.acted()
     run(rowContext(cx, ask, (task, isAgain) => this.hand(task, isAgain)))
     this.isInRow = false
+  }
+
+  /** The person acted on the rows they see. A half-made page that sorts them afresh is dropped, so none moves under them. */
+  acted(): void {
+    const couldSort = this.work.sight.acted()
+    if (couldSort && this.half !== null) this.askAnew()
   }
 
   /** `cx` for what follows the list's scroll, which only the last part of a page reads, so a half-made page goes on. */
@@ -194,9 +236,9 @@ export class PaneSteps {
    * half-made page began without the size.
    */
   sized(isDrawDue: boolean): void {
-    if (!isDrawDue && this.half === null) return
-    this.dropHalf()
-    this.askWhole()
+    if (this.half !== null) this.askAnew()
+    else if (isDrawDue) this.isAsked = true
+    else return
     this.wakePane()
   }
 
@@ -239,6 +281,10 @@ export class PaneSteps {
   render(cx: Context): Element {
     this.tries.sawOutside(cx)
     this.isInRow = false
+    if (this.work.sight.drew(Date.now())) {
+      this.work.cameBack(this.contextOf(cx))
+      this.askAnew()
+    }
     const { latest } = this
     if (!this.work.isChecking()) this.setCalls(cx)
     if (latest === null) return div()
@@ -282,6 +328,7 @@ export class PaneSteps {
   }
 
   private askForInput(): void {
+    this.work.sight.used(Date.now())
     this.askAnew()
     this.tries.heard()
   }
@@ -329,7 +376,10 @@ export class PaneSteps {
   }
 
   private setStep(cx: Context): void {
-    if (this.tries.isWoken()) this.askWhole()
+    if (this.tries.isWoken()) {
+      if (this.isTimerForRows) this.isAsked = true
+      else this.askWhole()
+    }
     if (this.isAsked) this.stepIn(this.tries.msUntilNext(), cx)
   }
 
@@ -350,12 +400,13 @@ export class PaneSteps {
     this.tries.sawOutside(cx)
     const { half } = this
     if (half !== null) return this.goOn(half, cx, startedAt)
-    if (!this.isAsked || this.isUndrawn || !this.work.isPlaced()) return
+    const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut
+    if (!this.isAsked || isWaitingForDraw || !this.work.isPlaced()) return
     if (this.tries.msUntilNext() > 0) return this.setStep(cx)
-    const scrolled = this.scrolledPage()
-    if (scrolled !== null) {
+    const pickedAgain = this.pickedAgain()
+    if (pickedAgain !== null) {
       this.isAsked = false
-      return this.goOn(scrolled, cx, startedAt)
+      return this.goOn(pickedAgain, cx, startedAt)
     }
     this.tries.starts('prepare', cx)
     if (!this.work.prepare(this.contextOf(cx))) return this.step(cx, startedAt)
@@ -363,10 +414,10 @@ export class PaneSteps {
     this.stepIn(0, cx)
   }
 
-  /** The page on screen as the list's scroll changes it, or null when the next page needs all its work. */
-  private scrolledPage(): PageWork | null {
+  /** The page on screen as its scroll and its rows' sizes change it, or null when the next page needs all its work. */
+  private pickedAgain(): PageWork | null {
     const isWhole = this.isAnew || this.tries.isShort() || this.facts() !== this.factsOfStep
-    return isWhole ? null : (this.page?.scrolled() ?? null)
+    return isWhole ? null : (this.page?.pickedAgain() ?? null)
   }
 
   private step(cx: Context, startedAt: number): void {
@@ -413,6 +464,7 @@ export class PaneSteps {
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] }
     this.tries.finished(page.isShort)
     cx.notify()
+    if (!this.work.isChecking()) for (const row of page.rows) this.ends.set(row, () => this.rows.get(row.key), cx)
   }
 
   private isDrawnBy(key: string, draw: PageRow['draw']): boolean {
@@ -429,6 +481,7 @@ export class PaneSteps {
     for (const key of undrawn) this.stuck.add(key)
     this.cutDraws = undrawn.size === 0 ? 0 : this.cutDraws + 1
     const tryAt = undrawn.size === 0 ? null : Date.now() + waitAfter(this.cutDraws)
+    this.isTimerForRows = false
     if (undrawn.has(PANE)) {
       latest.isDrawn = true
       this.tries.wakeAt(tryAt, false, cx)
@@ -446,10 +499,12 @@ export class PaneSteps {
       this.going.delete(held)
       held.release()
     }
-    const wakeAt = latest.page.drew(this.contextOf(cx))
+    const wakeAt = Math.min(latest.page.drew(this.contextOf(cx)) ?? Infinity, tryAt ?? Infinity)
+    const rowsAt = latest.page.picksAgainAt() ?? Infinity
     latest.isDrawn = true
     this.tries.ends()
-    this.tries.wakeAt(tryAt === null ? wakeAt : Math.min(wakeAt ?? Infinity, tryAt), latest.page.isShort, cx)
+    this.isTimerForRows = rowsAt < wakeAt
+    this.tries.wakeAt(Math.min(wakeAt, rowsAt), latest.page.isShort, cx)
     if (this.facts() !== this.factsOfStep) this.askAnew()
     this.setStep(cx)
   }

@@ -1,4 +1,5 @@
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
+import type { ShownTab } from '../../core/view/tabs'
 import type { Block } from '../src/blocks'
 import { keyMove } from '../src/keys'
 import { sessionsAt } from '../src/scope'
@@ -8,9 +9,15 @@ import type { ScopeController } from '../src/scope-controller'
 export const groupScope = (rootKey: SessionKey): Scope => ({ kind: 'fleet', rootKey })
 
 export const listOn = (controller: ScopeController, scope: Scope, followedKey: SessionKey | null = null) => {
-  const list = scope.kind === 'fleet' ? controller.groupOf(scope.rootKey) : controller.all
-  const draw = (now: number) => {
-    const result = list.draw(sessionsAt(controller.provider, followedKey, now), scope, now, false)
+  const list = scope.kind === 'fleet' ? controller.runBy(scope.rootKey) : controller.all
+  const draw = (now: number, tab: ShownTab = 'needsYou') => {
+    const result = list.draw(
+      sessionsAt(controller.provider, followedKey, now),
+      scope,
+      { tab, hasOwnRow: false },
+      now,
+      false,
+    )
     list.drew(result)
     return result
   }

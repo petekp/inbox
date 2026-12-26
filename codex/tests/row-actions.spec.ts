@@ -44,7 +44,11 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
   for (const [key, value] of Object.entries(globals))
     Object.defineProperty(globalThis, key, { value, writable: true, configurable: true })
   const presses: RowPress[] = []
-  let isUnconfirmed = false
+  const deliver = (to: 'queued' | 'unconfirmed') => {
+    const last = state.lastActions.i1
+    if (last?.delivery?.state !== 'held') throw new Error('No message is held for i1.')
+    state.lastActions.i1 = { ...last, delivery: { state: to, message: last.delivery.message } }
+  }
   let pressesAnswered = 0
   let viewsAsked = 0
   let latestViewAnswered = 0
@@ -92,7 +96,6 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
           copy: null,
           error: null,
           note: null,
-          ...(isUnconfirmed ? { delivery: 'unconfirmed' } : {}),
         },
       }
     } else throw new Error(`Unexpected request: ${request.method} ${request.params?.name ?? ''}`)
@@ -160,17 +163,19 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
 
     const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-    await until(() => root.querySelector('.row.selected') === null)
+    assert.match(root.querySelector('.row.settled')?.textContent ?? '', /Sending reply: Waiting for access/)
+    deliver('queued')
+    await until(() => root.querySelector('.row .line') !== null)
     root.querySelector<HTMLElement>('.row .line')!.click()
     await pause(PRESS_GUARD_MS + 50)
     named(root, 'Reply').click()
     const unconfirmed = root.querySelector('textarea')!
     unconfirmed.value = 'Still blocked'
     unconfirmed.dispatchEvent(new Event('input', { bubbles: true }))
-    isUnconfirmed = true
     named(root, 'Send').click()
     await until(() => pressesAnswered === 3 && root.querySelector('textarea') === null)
-    isUnconfirmed = false
+    deliver('unconfirmed')
+    await until(() => root.querySelector('.row .line') !== null)
     const title = root.querySelector<HTMLElement>('.row .line')
     assert.ok(title !== null)
     title.click()

@@ -5,7 +5,7 @@ import { IDLE_AFTER_MS, isOpen } from '../domain/status-limits'
 import { ago, cutAtPhrase, duration } from '../domain/text'
 import { linkRows } from './status-links'
 import type { StatusLink } from './status-links'
-import type { StatusBranch, StatusCount, StatusRow, StatusStall } from './status-page'
+import type { ChildRow, StatusBranch, StatusCount, StatusRow, StatusStall } from './status-page'
 
 /**
  * The most names a line of names shows, such as a named fold; it counts the rest as "+N more". Two names of up to
@@ -163,6 +163,9 @@ export const WAS_LEVEL: TextLevel = 'faint'
 export const nameLevelOf = (row: { mark: string }, otherwise: NameLevel): NameLevel =>
   isSettled(row) ? 'faint' : otherwise
 
+/** Whether two names read the same, so a row under another need not say its name again. */
+export const isSameName = (a: string, b: string): boolean => comparableName(a) === comparableName(b)
+
 /** `text`, or `null` when it only repeats the row's `name`, as `comparableName` compares them. */
 export const textBeyondName = (name: string, text: string | null | undefined): string | null =>
   text && comparableName(text) !== comparableName(name) ? text : null
@@ -172,7 +175,7 @@ export const textBeyondName = (name: string, text: string | null | undefined): s
  * draws no row for it.
  */
 function isNamedLikeSubject(x: Subject, under: readonly Child[]): boolean {
-  return under.length === 1 && comparableName(under[0]!.name) === comparableName(x.name)
+  return under.length === 1 && isSameName(under[0]!.name, x.name)
 }
 
 /**
@@ -181,7 +184,7 @@ function isNamedLikeSubject(x: Subject, under: readonly Child[]): boolean {
  * child. A blocked child's ◆ replaces it, since the delegate waits on the person's answer or approval. Such a row has no
  * stall word.
  */
-function carriedByChild(
+export function carriedByChild(
   c: Child,
   isHeld: boolean,
 ): Pick<StatusRow & { kind: 'subject' }, 'mark' | 'tone' | 'isRunning'> | null {
@@ -205,7 +208,7 @@ export function finishedLine(c: Pick<Child, 'startedAt' | 'endedAt' | 'summary'>
 }
 
 /** A child's row. `text` is the line under its name, which only a finished delegate no subject row holds draws. */
-export function childRow(c: Child, branch: StatusBranch | null, depth: number, text: string | null = null): StatusRow {
+export function childRow(c: Child, branch: StatusBranch | null, depth: number, text: string | null = null): ChildRow {
   const marks =
     c.delegateState === 'finished' ? SUBJECT_MARKS.done : c.delegateState === 'blocked' ? WAITS_ON_YOU_MARK : CHILD_MARK
 
@@ -330,7 +333,8 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
         ...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? 'last' : 'mid', depth + 1)),
       )
     const hidden = under.slice(CHILD_ROWS)
-    const isEveryHiddenRunning = hidden.every(ch => ch.delegateState !== 'finished')
+    const live = hidden.filter(ch => ch.delegateState !== 'finished')
+    const isEveryHiddenRunning = live.length === hidden.length
     if (isMore)
       rows.push({
         kind: 'more',
@@ -338,6 +342,8 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
         depth: depth + 1,
         text: `+ ${hidden.length} more${isEveryHiddenRunning ? ' running' : ''}`,
         branch: 'last',
+        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? 'last' : 'mid', depth + 1)),
+        finishedCount: hidden.length - live.length,
       })
   }
 

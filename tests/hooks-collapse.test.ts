@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { PRESS_GUARD_MS } from '../core/view/timing'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { cellWidth } from '../core/domain/text'
 import { LEDGER_REPLY, w, world } from './hooks-world'
 import { click, PANE, replyField, replyKey } from './hooks-helpers'
@@ -95,6 +95,7 @@ test('an Option-click on a collapsed handed-off row’s title opens the rows the
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'typekey-i1' })
   await pane.input({ key: await replyKey(pane, 'i1'), text: 'Node' })
+  await clock.advance(SETTLED_MS)
   await $.turn.start({ text: 'Node', turnId: 't2' })
   await clock.advance(PRESS_GUARD_MS)
   await clickKey('collapse-i2')
@@ -162,7 +163,7 @@ test('a terminal row’s button, open or collapsed, draws every line out to the 
   const first = await $.ui.mount(PANE)
   await first.press({ key: 'typekey-i1' })
   await first.input({ key: await replyKey(first, 'i1'), text: LONG_REPLY })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   await first.unmount()
 
   for (const bodyColumns of [80, 60, 24]) {

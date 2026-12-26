@@ -14,7 +14,7 @@ import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
 import { ownContext } from './own-context'
 
-test('Herdr Group lists support inline Reply on asks and findings with draft preservation and remote expiry', async () => {
+test('A coordinator’s page supports inline Reply on asks and findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string }[] = []
   let writeResult: string | null | { unsure: string } = null
@@ -157,9 +157,9 @@ test('Herdr Group lists support inline Reply on asks and findings with draft pre
     return row
   }
 
-  // Open Reply field via hotkey 't'.
-  const draw1 = draw(now)
   const blockId = 'scoped:herdr:local:s-wrk/q-open'
+  list.selectRow(blockId, cx)
+  const draw1 = draw(now)
   expect(pressKey('t', draw1.blocks, cx)).toBe(true)
   expect(list.typing).toBe(blockId)
   expect(fieldCalls).toEqual([true])
@@ -239,7 +239,7 @@ test('Herdr Group lists support inline Reply on asks and findings with draft pre
   const findBlockId = 'scoped:herdr:local:s-wrk/f1'
   list.expandedFolds.add('all-finds')
   list.selectRow(findBlockId, cx)
-  const findReplyBtn = rowOf(draw(now).blocks, findBlockId).buttons.find(b => b.label === 'Reply')
+  const findReplyBtn = rowOf(draw(now, 'findings').blocks, findBlockId).buttons.find(b => b.label === 'Reply')
   if (!findReplyBtn) throw new Error('no Reply button')
   list.handleButton(findReplyBtn, list.drawn, cx)
   list.editDraft(findBlockId, 'I fixed the rail', cx)
@@ -276,7 +276,7 @@ test('Herdr Group lists support inline Reply on asks and findings with draft pre
   const fresh = listOn(freshController, groupScope('herdr:local:s-meta'))
   fresh.list.expandedFolds.add('all-finds')
   fresh.list.selectRow(findBlockId, cx)
-  const freshFindReply = rowOf(fresh.draw(now).blocks, findBlockId).buttons.find(b => b.label === 'Reply')
+  const freshFindReply = rowOf(fresh.draw(now, 'findings').blocks, findBlockId).buttons.find(b => b.label === 'Reply')
   if (!freshFindReply) throw new Error('no Reply button')
   fresh.list.handleButton(freshFindReply, list.drawn, cx)
   fresh.list.editDraft(findBlockId, 'I fixed the rail', cx)
@@ -293,7 +293,7 @@ test('Herdr Group lists support inline Reply on asks and findings with draft pre
   })
 })
 
-test('Herdr Group ask rows open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
+test('Ask rows of other sessions on a coordinator’s page open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string }[] = []
   const question = (id: string, ask: string, options: string[], rec: string | null) => ({
@@ -431,7 +431,7 @@ test('Herdr Group ask rows open and close in place, answer by letter keys, and h
     ['Done', 'd'],
     ['Reply', 't'],
     ['Explain', 'e'],
-    ['Go to terminal', null],
+    ['Go there', null],
     ['Dismiss', 'x'],
   ])
   expect(press('x')).toBe(true)

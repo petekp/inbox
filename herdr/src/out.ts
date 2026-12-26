@@ -1,4 +1,4 @@
-import { feedbackText, feedbackTone, type FeedbackTone } from '../../core/view/feedback'
+import { feedbackText, feedbackTone, isDoneResult, type FeedbackTone } from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
@@ -21,7 +21,7 @@ export const GIVE_UP_MS = 15_000
 export const START_BY_MS = 5_000
 
 /**
- * Which part of the look sent a press: the session's own page, or a row of Group or All. Each numbers its
+ * Which part of the look sent a press: the session's own page, or another session's row on All or a coordinator's page. Each numbers its
  * presses itself, so a press is told by both.
  */
 export type PressSender = 'session' | 'scoped'
@@ -75,7 +75,7 @@ export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
  * A line the look draws on a row in place of the one the publish gave, and the press result it reads. `unsent` is the
  * part of its text that says a reply or a Merge was not sent, which stays as other presses on the row end.
  */
-export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; unsent?: string }
+export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; ran?: LocalResult; unsent?: string }
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)
@@ -141,7 +141,7 @@ export function neverStartedLine(p: RowPress | PrPress): RowLine {
 
 /** The line of a row whose reply or Merge was not sent, with `line` in front unless it says that a press went well. */
 export function besideUnsent(line: RowLine | null, unsent: RowLine): RowLine {
-  const isTold = line !== null && line.unsent === undefined && line.tone !== 'done'
+  const isTold = line !== null && line.unsent === undefined && !isDoneResult(line.source)
   return isTold ? { ...unsent, text: `${line.text} · ${unsent.unsent}` } : unsent
 }
 
@@ -284,13 +284,14 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
  * why it was not sent. A shown press draws as applied, so its row draws no press out.
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
+  if (outs.length === 0 && Object.keys(lines).length === 0) return blocks
   const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
   const lineOf = (id: string): RowLine | null => {
     const out = byRow.get(id)
     const refused = lines[id]
     const source = out?.pending
     if (!source || refused) return refused ?? null
-    if (out.result) return { ...resultLine(out.result, out.machine), source }
+    if (out.result) return { ...resultLine(out.result, out.machine), source, ran: out.result }
     return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
   }
 

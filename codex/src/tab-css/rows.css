@@ -51,7 +51,7 @@
   height: 8px;
   overflow: visible;
 }
-/* An open task's box, as large as the Tasks heading's checked box. */
+/* An open task's box, as large as a question's ?. */
 .task-shape {
   width: 13px;
   height: 13px;
@@ -142,17 +142,14 @@
 .line .after {
   color: var(--muted);
 }
-.row.collapsed .line .after:not(.tone-error, .tone-done) {
+.row.collapsed .line .after:not(.tone-error) {
   color: var(--age);
 }
-.row.collapsed:hover .line .after:not(.tone-error, .tone-done) {
+.row.collapsed:hover .line .after:not(.tone-error) {
   color: var(--muted);
 }
 .line .after.tone-error {
   color: var(--error);
-}
-.line .after.tone-done {
-  color: var(--done);
 }
 .row.selected .line .text:not(.short) .title-part,
 .row.closing .line .text:not(.short) .title-part {

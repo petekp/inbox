@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 
-import { commandAnswer, injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
+import {
+  commandAnswer,
+  injectedSteps,
+  isInboxCommand,
+  isTracker,
+  NO_TRACKER,
+  parseHook,
+  turnEvents,
+} from '../src/hook-events'
 import { payloadsOf, replay, summary } from './replay'
 
 const turn = (id: string, probe: string, ...middle: string[]) => [
@@ -10,8 +18,17 @@ const turn = (id: string, probe: string, ...middle: string[]) => [
   `${id} turn-end NO_TOOL_CALL`,
 ]
 
-test('the recorded TUI session gives one turn per prompt, a paused turn while its subagent runs, and a left event on /clear', () => {
-  expect(replay(payloadsOf('hooks-spike.json')).events.map(summary)).toEqual([
+const isSameTurnStart = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  [a, b].every(p => p.hookEventName === 'PreInvocation' && p.invocationNum === 0) &&
+  a.conversationId === b.conversationId &&
+  a.lastUserInput === b.lastUserInput
+
+test('the recorded TUI session gives one turn per prompt, a turn that ends while its subagent runs, and a left event on /clear', () => {
+  const recorded = payloadsOf('hooks-spike.json').map((payload, i, all) => ({
+    ...payload,
+    isStartedByAgy: all.slice(0, i).some(earlier => isSameTurnStart(earlier, payload)),
+  }))
+  expect(replay(recorded).events.map(summary)).toEqual([
     '790f started',
     ...turn('790f', 'PROBE-G'),
     ...turn('790f', 'PROBE-H'),
@@ -25,11 +42,13 @@ test('the recorded TUI session gives one turn per prompt, a paused turn while it
       '790f tool invoke_subagent',
       '790f child 3fbb SessionStart',
       '790f child 3fbb PreInvocation',
-      '790f turn-paused',
-      '790f child 3fbb PostToolUse',
-      '790f child 3fbb PreInvocation',
-      '790f child 3fbb Stop',
     ),
+    '790f child 3fbb PostToolUse',
+    '790f continuation',
+    '790f turn-start',
+    '790f child 3fbb PreInvocation',
+    '790f child 3fbb Stop',
+    '790f turn-end NO_TOOL_CALL',
     '790f left for 38f5',
     '38f5 started',
     ...turn('38f5', 'PROBE-N'),
@@ -96,89 +115,39 @@ test('a resumed session whose saved state still has a running turn cuts off the 
   expect(r.events.map(summary)).toEqual(['f727 resumed', 'f727 turn-cut-off', 'f727 prompt new', 'f727 turn-start'])
 })
 
-test('when a root stops with fullyIdle false before its subagent finishes, the child fullyIdle Stop ends the root turn', () => {
+test('a reply ends the turn while background work runs, and the turn agy starts when it finishes was not typed', () => {
   const root = { conversationId: 'root-1', rootConversationId: 'root-1', lastUserInput: 'check files' }
   const child = { conversationId: 'child-1', rootConversationId: 'root-1', lastUserInput: '' }
+  const stop = { hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '' }
   const ran = replay([
     { ...root, hookEventName: 'SessionStart' },
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: 'partial fail', fullyIdle: false },
-    { ...child, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
+    { ...root, ...stop, fullyIdle: false },
+    { ...child, ...stop, fullyIdle: true },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0, isStartedByAgy: true },
+    { ...root, ...stop, fullyIdle: true },
   ])
   expect(ran.events.map(summary)).toEqual([
     'root started',
     'root prompt check',
     'root turn-start',
-    'root turn-paused',
-    'root turn-paused',
+    'root turn-end NO_TOOL_CALL',
     'root child chil Stop',
+    'root continuation',
+    'root turn-start',
     'root turn-end NO_TOOL_CALL',
   ])
-  expect(ran.events.at(-1)).toEqual({
-    kind: 'turn-end',
-    session: 'root-1',
-    terminationReason: 'NO_TOOL_CALL',
-    error: 'partial fail',
-  })
-  expect(ran.isTurnRunning).toBe(false)
-
-  const lateWake = replay([{ ...root, hookEventName: 'PreInvocation', invocationNum: 0 }], ran.tracker, false)
-  expect(lateWake.events.map(summary)).toEqual(['root continuation', 'root turn-start'])
 })
 
-test('a new prompt while paused cuts off the turn, while repeating the paused prompt after a server cut-off continues without re-typing', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: 'first' }
-  const paused = replay([
-    { ...root, hookEventName: 'SessionStart' },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false },
-  ])
-  const different = replay(
-    [{ ...root, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'second' }],
-    paused.tracker,
-    true,
-  )
-  expect(different.events.map(summary)).toEqual(['r turn-cut-off', 'r prompt second', 'r turn-start'])
-
-  const sameAfterServerCutOff = replay(
-    [{ ...root, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'first' }],
-    paused.tracker,
-    false,
-  )
-  expect(sameAfterServerCutOff.events.map(summary)).toEqual(['r continuation', 'r turn-start'])
-  expect(sameAfterServerCutOff.isTurnRunning).toBe(true)
-})
-
-test('repeating the paused prompt after a fullyIdle Stop is a continuation the person did not type', () => {
+test('the same message typed twice while background work runs is two prompts', () => {
   const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: 'first' }
   const ran = replay([
     { ...root, hookEventName: 'SessionStart' },
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
     { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'first' },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
   ])
   expect(ran.events.map(summary)).toEqual([
-    'r started',
-    'r prompt first',
-    'r turn-start',
-    'r turn-paused',
-    'r turn-end NO_TOOL_CALL',
-    'r continuation',
-    'r turn-start',
-    'r turn-end NO_TOOL_CALL',
-  ])
-
-  const normalRepeat = replay([
-    { ...root, hookEventName: 'SessionStart' },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'first' },
-  ])
-  expect(normalRepeat.events.map(summary)).toEqual([
     'r started',
     'r prompt first',
     'r turn-start',
@@ -212,10 +181,10 @@ test('child Stop carries fullyIdle so a paused subagent reads apart from an ende
     }),
   )
   if (pausedChild.kind === 'unreadable' || endedChild.kind === 'unreadable') throw new Error('expected valid hooks')
-  expect(turnEvents(NO_TRACKER, pausedChild, true).events).toEqual([
+  expect(turnEvents(NO_TRACKER, pausedChild, { isTurnRunning: true, isStartedByAgy: false }).events).toEqual([
     { kind: 'child-activity', session: 'root-1', child: 'child-1', hook: 'Stop', fullyIdle: false },
   ])
-  expect(turnEvents(NO_TRACKER, endedChild, true).events).toEqual([
+  expect(turnEvents(NO_TRACKER, endedChild, { isTurnRunning: true, isStartedByAgy: false }).events).toEqual([
     { kind: 'child-activity', session: 'root-1', child: 'child-1', hook: 'Stop', fullyIdle: true },
   ])
 })
@@ -253,7 +222,7 @@ test('parseHook reads cwd, transcriptPath, and initialNumSteps, and explains unr
     return parsed.kind === 'unreadable' ? parsed.why : null
   }
   expect(why('not json')).toBe('the hook payload is not JSON')
-  expect(why({ ...start, hookEventName: 'PreToolUse' })).toBe('unknown hookEventName "PreToolUse"')
+  expect(why({ ...start, hookEventName: 'PostInvocation' })).toBe('unknown hookEventName "PostInvocation"')
   expect(why({ ...prompt, invocationNum: '0' })).toBe('PreInvocation has no number invocationNum')
   expect(why({ ...prompt, initialNumSteps: '5' })).toBe('PreInvocation has no number initialNumSteps')
   expect(why({ ...start, cwd: 42 })).toBe('SessionStart has no text cwd')
@@ -262,8 +231,8 @@ test('parseHook reads cwd, transcriptPath, and initialNumSteps, and explains unr
   expect(why({ ...start, rootConversationId: '' })).toBe('SessionStart has no text rootConversationId')
 })
 
-test('/inbox:open starts and ends no turn, and the next prompt runs as usual', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+test('/inbox starts and ends no turn, and the next prompt runs as usual', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox' }
   const ran = replay([
     { ...root, hookEventName: 'SessionStart' },
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
@@ -273,71 +242,39 @@ test('/inbox:open starts and ends no turn, and the next prompt runs as usual', (
   expect(ran.events.map(summary)).toEqual(['r started', 'r prompt next', 'r turn-start'])
 })
 
-test('a turn agy starts on its own after /inbox:open while a background task runs continues as a turn', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+test('a turn agy starts on its own after /inbox while a background task runs continues as a turn', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox' }
   const ran = replay([
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
     { ...root, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0, isStartedByAgy: true },
   ])
   expect(ran.events.map(summary)).toEqual(['r started', 'r continuation', 'r turn-start'])
 })
 
-test('/inbox:open typed while a turn waits on background work leaves that turn running, and it ends at the idle Stop', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: 'first' }
-  const paused = replay([
-    { ...root, hookEventName: 'SessionStart' },
-    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
-    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false },
-  ])
-  const command = { ...root, lastUserInput: '/inbox:open' }
-  const opened = replay(
-    [
-      { ...command, hookEventName: 'PreInvocation', invocationNum: 0 },
-      { ...command, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false },
-      { ...command, hookEventName: 'PreInvocation', invocationNum: 0 },
-      { ...command, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
-    ],
-    paused.tracker,
-    true,
-  )
-  expect(opened.events.map(summary)).toEqual(['r turn-end NO_TOOL_CALL'])
-
-  const idle = replay(
-    [
-      { ...command, hookEventName: 'PreInvocation', invocationNum: 0 },
-      { ...command, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: true },
-    ],
-    paused.tracker,
-    true,
-  )
-  expect(idle.events.map(summary)).toEqual(['r turn-end NO_TOOL_CALL'])
-  expect(idle.isTurnRunning).toBe(false)
+test("agy CLI's completed name and the skill's name before 0.11.0 open the inbox too", () => {
+  expect(['/inbox', '/inbox ', '/inbox:inbox ', '/inbox:open'].map(isInboxCommand)).toEqual([true, true, true, true])
+  expect(['/inbox please', 'inbox', '/inbox:report'].map(isInboxCommand)).toEqual([false, false, false])
 })
 
-test('/inbox:open whose hook did not end the turn runs as a turn the person typed', () => {
-  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+test('/inbox whose hook did not end the turn runs as a turn the person typed', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox' }
   const ran = replay([
     { ...root, hookEventName: 'SessionStart' },
     { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
     { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
   ])
-  expect(ran.events.map(summary)).toEqual([
-    'r started',
-    'r prompt /inbox:open',
-    'r turn-start',
-    'r turn-end NO_TOOL_CALL',
-  ])
+  expect(ran.events.map(summary)).toEqual(['r started', 'r prompt /inbox', 'r turn-start', 'r turn-end NO_TOOL_CALL'])
 })
 
-test('/inbox:open that cannot open the panel ends its turn with a warning line after the notes', () => {
+test('/inbox that cannot open the panel ends its turn with a warning line after the notes', () => {
   expect(commandAnswer(['note'], { isShown: false, text: 'why' })).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ systemMessage: { systemMessage: 'note' } }, { errorMessage: { userMessage: 'why' } }],
   })
 })
 
-test('/inbox:open with no way to open the panel ends its turn with only the notes', () => {
+test('/inbox with no way to open the panel ends its turn with only the notes', () => {
   expect(commandAnswer([], undefined)).toEqual({ terminationBehavior: 'terminate' })
   expect(commandAnswer(['note'], undefined)).toEqual({
     terminationBehavior: 'terminate',
@@ -345,17 +282,19 @@ test('/inbox:open with no way to open the panel ends its turn with only the note
   })
 })
 
-test('/inbox:open that shows the panel adds a step, so agy ends its spinner', () => {
+test('/inbox that shows the panel adds a step, so agy ends its spinner', () => {
   expect(commandAnswer([], { isShown: true, text: 'Opened.' })).toEqual({
     terminationBehavior: 'terminate',
-    injectSteps: [{ systemMessage: { systemMessage: 'The person typed /inbox:open. Opened.' } }],
+    injectSteps: [{ systemMessage: { systemMessage: 'The person typed /inbox. Opened.' } }],
   })
 })
 
 test('a Stop on an unseen conversation ends its turn without emitting resumed', () => {
   const stop = parseHook(JSON.stringify(payloadsOf('hooks-print.json')[2]))
   if (stop.kind === 'unreadable') throw new Error(stop.why)
-  expect(turnEvents(NO_TRACKER, stop, true).events.map(summary)).toEqual(['f727 turn-end NO_TOOL_CALL'])
+  expect(turnEvents(NO_TRACKER, stop, { isTurnRunning: true, isStartedByAgy: false }).events.map(summary)).toEqual([
+    'f727 turn-end NO_TOOL_CALL',
+  ])
 })
 
 test('a hook prints only injectSteps, which agy reads strictly, or nothing', () => {
@@ -391,14 +330,18 @@ test("agy's update_steps call gives the whole task list, and an unknown status l
   expect(unknown.events.map(summary).slice(-1)).toEqual(['f727 tool update_steps'])
 })
 
-test('a saved tracker reads only in the shape the hook writes', () => {
-  const paused = { root: 'r1', running: null, paused: { prompt: 'p', terminationReason: 'subagent' }, afterPause: null }
+test('a saved tracker reads only in the shape the hook writes, with the fields an earlier build saved ignored', () => {
+  const earlier = {
+    root: 'r1',
+    running: null,
+    paused: { prompt: 'p', terminationReason: 'subagent' },
+    afterPause: null,
+  }
   expect(isTracker(NO_TRACKER)).toBe(true)
-  expect(isTracker({ root: 'r1', running: { prompt: 'p', wasPaused: true }, paused: null })).toBe(true)
-  expect(isTracker(paused)).toBe(true)
-  expect(isTracker({ root: 'r1', running: 'p', paused: null })).toBe(false)
-  expect(isTracker({ root: 'r1', running: null, paused: { terminationReason: 'subagent' } })).toBe(false)
-  expect(isTracker({ root: 7, running: null, paused: null })).toBe(false)
-  expect(isTracker({ root: '', running: null, paused: null })).toBe(false)
+  expect(isTracker(earlier)).toBe(true)
+  expect(isTracker({ root: 'r1', running: { prompt: 'p', isCommand: true } })).toBe(true)
+  expect(isTracker({ root: 'r1', running: 'p' })).toBe(false)
+  expect(isTracker({ root: 7, running: null })).toBe(false)
+  expect(isTracker({ root: '', running: null })).toBe(false)
   expect(isTracker([])).toBe(false)
 })

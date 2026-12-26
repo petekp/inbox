@@ -21,6 +21,8 @@ const FADE_PREFIXES = [
   'fold chevron ',
   'message ',
   'highlight ',
+  'card ',
+  'bright ',
 ]
 const FADE_ID = new RegExp(`^(?:${FADE_PREFIXES.join('|')})`)
 export const fadesOn = (id: string | null | undefined): boolean => id != null && FADE_ID.test(id)

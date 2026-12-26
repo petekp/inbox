@@ -36,20 +36,20 @@ function hostActivation(io: {
 ## hook-events.ts
 
 ```ts
-/** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
+/** The events the host reads. The permission hook for the inbox's tools also runs at PreToolUse, as its own program. */
 const HOOK_EVENTS: readonly HookEventName[]
 /** Reads every field the host uses, `cwd`, `transcriptPath` and `initialNumSteps` included. */
 function parseHook(stdin: string): HookEvent | { kind: 'unreadable'; why: string }
 /** What a hook prints. An unknown top-level key voids the whole output, so it holds only `injectSteps`. */
 function injectedSteps(texts: readonly string[]): { injectSteps?: … }
 /** Where one agy process stands, saved between hooks in `<data>/processes/`. */
-type Tracker = { root: string | null; running: { prompt: string } | null; paused: { prompt: string } | null }
+type Tracker = { root: string | null; running: { prompt: string } | null }
 const NO_TRACKER: Tracker
 /**
- * Pure. The turn events one hook gives, and the tracker after it. `isTurnRunning` is the session's own reading, so a
- * turn the server ended after a pause starts anew when its prompt is sent again.
+ * Pure. The turn events one hook gives, and the tracker after it. `isTurnRunning` is the session's own reading, and
+ * `isStartedByAgy` says that nobody typed the turn's prompt.
  */
-function turnEvents(t: Tracker, e: HookEvent, isTurnRunning: boolean): { tracker: Tracker; events: TurnEvent[] }
+function turnEvents(t: Tracker, e: HookEvent, turn: { isTurnRunning: boolean; isStartedByAgy: boolean }): { tracker: Tracker; events: TurnEvent[] }
 ```
 
 `TurnEvent` changes from the skeleton:
@@ -57,11 +57,11 @@ function turnEvents(t: Tracker, e: HookEvent, isTurnRunning: boolean): { tracker
 - `started`, `resumed` and `prompt` carry `cwd` and `transcriptPath`.
 - `resumed` comes only from PreInvocation 0 with `initialNumSteps` above 1 on a root the tracker has not seen.
 - A root change gives `left` for the old root, in place of `cleared`, then `started` or `resumed` for the new one.
+- `dialog-asked`, for `ask_question`'s PreToolUse, read only in Antigravity.app: `{ kind; session; toolCall }`.
 - `dialog-answered`, for `ask_question`'s PostToolUse: `{ kind; session; toolCall; result: string; error: string | null }`.
 - `child-activity` carries `fullyIdle` from a subagent's Stop, so a paused subagent reads apart from an ended one.
-- A PreInvocation 0 that repeats the paused prompt after a Stop with `fullyIdle: true`, or after the server ended a paused turn, is a continuation the person did not type.
-- When a child Stop with `fullyIdle: true` arrives while the root is paused and not running (as when the root's `fullyIdle: false` Stop beat the child's Stop), it ends the root's turn using the paused Stop's reason and error.
-- Open question: Herdr terminal status during a subagent run has not been recorded yet. If agy leaves `working` while paused for a subagent and `STOP_GRACE_MS` cuts off the turn, repeating the paused prompt arrives with `isTurnRunning` false; emitting `continuation` + `turn-start` keeps `s.turn` intact when unread and avoids a duplicate `messageTyped`, at the cost of not calling `messageTyped` if the person cancelled a paused turn with Esc and immediately retyped the exact same prompt. Record Herdr status during a subagent run to settle whether agy stays `working`.
+- Every root Stop gives `turn-end`, also while a background command or a subagent runs on.
+- A PreInvocation 0 of a turn agy starts itself gives `continuation` and `turn-start`, with no `prompt`.
 
 ## session.ts
 
@@ -94,6 +94,7 @@ What `applyTurnEvent` covers, through the shared calls:
 - Subagents through `childStarted`, `childWorked`, `childEnded` and `childrenCutOff`.
 - The stop from Stop's `terminationReason` and `error`. An error stop is `api-error`, which Resume answers.
 - A late Stop for a turn the server ended applies its reply and error, and marks the ledger behind.
+- `dialog-asked` saves the first question as the open dialog, until its answer, the turn's end or the next prompt.
 - `dialog-answered` through `noteAnsweredDialog`, with its `answers` record keyed by question text. agy's result holds one `A<n>: <answer>` line per question, after a `Duration:` line when the call asked more than one. `A<n>: User Skipped` is no answer, so that question stays open.
 - `left`: the running turn and children are cut off, unread messages (held, or typed with no prompt arrived) fail through the shared press calls, the open dialog clears and `endedAt` is set. The ledger stays.
 

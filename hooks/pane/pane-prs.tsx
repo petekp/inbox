@@ -120,7 +120,7 @@ export function panePrBlocks({
         desktopFrame({
           key,
           mark: markGlyph(mark, key, pal.muted),
-          side: undoPlace(prMarkId(pr.ref), undo, state.at, state.offersUndo),
+          side: undoPlace(prMarkId(pr.ref), undo, state),
           padY: 0,
           isSideCentered: true,
           children: [
@@ -149,7 +149,7 @@ export function panePrBlocks({
       ? []
       : [
           <Box key={`group-${key}`} marginTop={blankLine}>
-            {groupTitle(title, group.length, undefined, true)}
+            {groupTitle(title, group.length, true)}
           </Box>,
           ...titleGap(),
           ...divided(

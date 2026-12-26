@@ -37,13 +37,13 @@ function ItemGroup({
   fold: DrawnFold
   now: number
 }) {
-  const { kind, title, mark } = group
+  const { kind, title } = group
   const rest = staying(entries)
   const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
 
   return (
     <section>
-      <GroupTitle title={title} count={waitingCount(rows.map(r => r.view))} mark={mark} />
+      <GroupTitle title={title} count={waitingCount(rows.map(r => r.view))} />
       <Entries entries={entries} now={now} />
       <GroupEnd group={kind} empty={groupEmpty(title, rest)} fold={fold} now={now} />
     </section>
@@ -226,7 +226,7 @@ export function NeedsYou({ v, lists, folds, now }: TabProps) {
       <StopBannerSection v={v} now={now} />
       {notHeard ? (
         <section>
-          <div class="group-title unmarked">
+          <div class="group-title">
             {notHeard[0]}
             {notHeard[1] ? <div class="muted">{notHeard[1]}</div> : null}
           </div>
@@ -256,7 +256,7 @@ export function Findings({ v, lists, folds, now }: TabProps) {
         const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
         return (
           <section>
-            <GroupTitle title={g.title} count={waitingCount(rows.map(r => r.view))} mark={FINDING_GROUPS[g.kind]} />
+            <GroupTitle title={g.title} count={waitingCount(rows.map(r => r.view))} />
             <Entries entries={g.entries} now={now} />
             <GroupEnd group={g.kind} empty={groupEmpty(g.title, rest)} fold={foldOf(folds, g.kind)} now={now} />
           </section>

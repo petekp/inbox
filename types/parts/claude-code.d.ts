@@ -20,6 +20,8 @@ export type HostFacts = {
   /** Something in the Asks tab's place waits on the person: a stop, an unreadable conversation, a host not heard. */
   hasAsksBlocker: boolean
   lastTypedMessageAt: number | null
+  /** No read moves the person to another tab, as on a coordinator's page, whose tabs hold other sessions' rows too. */
+  keepsTab?: boolean
 }
 
 export type InputKind = 'click' | 'key'
@@ -70,6 +72,8 @@ export type UiState = {
   tab: Tab | PageTab
   isHelpShown: boolean
   shownSince: number | null
+  /** The times since `shownSince` when the person could not see the tab. The last one has no end while they cannot. */
+  timesAway: { from: number; to: number | null }[]
   isVisible: boolean
   isOpening: boolean
   opensOnAsks: boolean
@@ -79,14 +83,17 @@ export type UiState = {
   heldArrivals: Partial<Record<Tab, string[]>>
   /** Each new row's tab, and when its tab first showed it, or null until then. */
   newRows: Record<string, { tab: string; shownAt: number | null }>
+  /** When the look first saw each closed row and each done press result, for their tints. */
   closedSeen: Record<string, number>
+  /** The press results the look saw before they were done, so a tint starts once one is. */
+  pendingResults: string[]
 
   selection: Record<Tab, UiCursor>
   statusSelection: string | null
   waitingSeen: Partial<Record<Tab, string[]>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
-  restoring: { id: string; at: number; by: InputKind } | null
+  restoring: { id: string; at: number; by: InputKind; reply?: string } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open

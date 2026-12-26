@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
-import { BUTTON_H, FILL_RADIUS, timeLeftFillOf } from './paint-theme'
+import { FILL_RADIUS, LINE_HEIGHT, timeLeftFillOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 import { TIME_LEFT_STEP_MS, timeLeftShare } from './time-left'
 import type { TimeLeft } from './time-left'
@@ -8,10 +8,13 @@ import type { TimeLeft } from './time-left'
 /** A timed pill's width, fixed so the button keeps its size and place while its time runs and once it is spent. */
 export const TIMED_W = 64
 
+/** A timed button's height. It ends a line of text, so it is no taller than that line and covers none of the title above. */
+export const TIMED_H = LINE_HEIGHT
+
 /** The width of the border a timed pill draws, as every pill does. Its fill sits inside it. */
 const BORDER_PT = 1
 export const FILL_W = TIMED_W - 2 * BORDER_PT
-const FILL_H = BUTTON_H - 2 * BORDER_PT
+const FILL_H = TIMED_H - 2 * BORDER_PT
 
 /**
  * Every draw sets the share of time left its clock leaves a step on, and GPUI glides a later change to `width` over
@@ -78,7 +81,7 @@ export function quietTimeLeftEl(
     .absolute()
     .top(0)
     .left(0)
-    .h(BUTTON_H)
+    .h(TIMED_H)
     .rounded(FILL_RADIUS)
     .bg(timeLeftFillOf(t))
 

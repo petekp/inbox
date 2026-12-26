@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { sessionView } from '../../core/view/session-view'
 import { FOLD_QUIET_MS, SETTLED_MS } from '../../core/view/timing'
-import { freshUi } from '../../core/view/ui-controller-types'
+import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import { demoState } from '../src/demo'
@@ -130,6 +130,7 @@ test('a reply’s draft stays while its press is out, and leaves once the sessio
   const harness = open({
     ...overrides,
     screen: demo.screen,
+    demoReply: demo.demoReply,
     press: (p, holds, pressId) =>
       new Promise(resolve => {
         release = async () => resolve(await demo.press(p, holds, pressId))
@@ -145,6 +146,8 @@ test('a reply’s draft stays while its press is out, and leaves once the sessio
   await release()
   await flush()
   await flush()
+  expect(Object.values(kept.drafts).map(d => d.text)).toEqual(['oh'])
+  await harness.runFor(2 * DEMO_REPLY_MS)
   expect(Object.values(kept.drafts).map(d => d.text)).toEqual([])
 })
 

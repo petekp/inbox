@@ -29,7 +29,7 @@ test('a task handed to Claude folds and leaves the count until Claude’s reply 
   expect(await band.find({ text: /Asks 2/ })).toBeDefined()
 
   await pane.press({ key: 'help-i1-0' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toContain('./load.sh')
   expect(await pane.find({ text: /Run load script/ })).toBeDefined()
   expect(await pane.find({ key: 'help-i1-1' })).toBeUndefined()

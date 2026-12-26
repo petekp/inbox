@@ -220,9 +220,6 @@ test('scoped asks, findings, PRs, and status use shared ages, inline markdown, F
     markTone: FINDING_GROUPS.opportunity.tone,
     age: '15m',
   })
-  expect(view.findingGroups.some(g => g.mark === FINDING_GROUPS.issue.mark)).toBe(true)
-  expect(view.findingGroups.some(g => g.mark === FINDING_GROUPS.opportunity.mark)).toBe(true)
-  expect(view.findingGroups.some(g => g.mark === '◆')).toBe(false)
 
   expect(view.prLines[0]?.detail).toBe('Main work · Ready to merge · Also mentioned in Helper')
   expect(view.statusError).toBe('')

@@ -6,6 +6,7 @@ import {
   feedbackTone,
   hasAge,
   holdsStatusWhileOut,
+  type Feedback,
   type FeedbackTone,
 } from '../../core/view/feedback'
 import { prMarkId, isBlockPressShown } from '../../core/view/pr-rows'
@@ -18,7 +19,7 @@ import { outOn, outPending } from './tab-press'
 import { noteOf } from './tab-parts'
 
 /** A press status, and its age after it, which draws faint. */
-export type PressLine = { text: string; age: string | null; tone: FeedbackTone }
+export type PressLine = { id: string; text: string; age: string | null; tone: FeedbackTone; result: Feedback | null }
 
 /** A PR block's press status, under its buttons. */
 export function prLastLine(v: View, pr: PrView): PressLine | null {
@@ -33,14 +34,19 @@ export function pressLine(v: View, id: string, showsLast: boolean): PressLine | 
   const out = outOn(id)
   const shownOut = out && !holdsStatusWhileOut(out.kind) ? out : null
   const pending = shownOut ? outPending(v, id) : null
-  if (pending) return { text: feedbackText(pending, 'codex'), age: null, tone: 'muted' }
-  if (shownOut && shownOut.pending === null) return { text: SENDING, age: null, tone: 'muted' }
+  const plain = (text: string, tone: FeedbackTone = 'muted'): PressLine => ({ id, text, age: null, tone, result: null })
+  if (pending) return plain(feedbackText(pending, 'codex'))
+  if (shownOut && shownOut.pending === null) return plain(SENDING)
   const error = errorOf(id)
-  if (error) return { text: error, age: null, tone: 'error' }
+  if (error) return plain(error, 'error')
   const note = noteOf(id)
-  if (note) return { text: note, age: null, tone: 'muted' }
+  if (note) return plain(note)
   const f = showsLast ? feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at) : null
   if (!f) return null
 
-  return { text: feedbackText(f, 'codex'), age: hasAge(f) ? `${DOT}${ago(v.at - f.at)}` : null, tone: feedbackTone(f) }
+  return {
+    ...plain(feedbackText(f, 'codex'), feedbackTone(f)),
+    age: hasAge(f) ? `${DOT}${ago(v.at - f.at)}` : null,
+    result: f,
+  }
 }

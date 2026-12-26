@@ -11,10 +11,11 @@ Facts about agy's hooks, part of [the agy reference](antigravity.md), which says
 - PreInvocation and PostInvocation add `invocationNum` and `initialNumSteps` [live].
 - PreToolUse and PostToolUse add `toolCall{id,name,args}` and `stepIdx`; PostToolUse adds `error` [live].
 - Stop adds `executionNum`, `terminationReason`, `error`, `fullyIdle` and `continuationActive` [live].
-- `fullyIdle` is false while a background task still runs [live].
+- `fullyIdle` is false while a background task or a subagent still runs [live]. agy takes a message then and answers it at once, in a turn with its own Stop [live 1.6.4].
 - SessionStart fires with the first prompt, never at the idle start [live] (#2365). A conversation resumed with `agy -r` fires no SessionStart: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live 1.5.28].
 - `/clear` starts a new `conversationId` in the same process, and SessionStart fires again at the next message [live 1.5.28].
 - agy holds `presence/<conversationId>.lock` in its data folder open for the conversation its terminal shows. `/clear` creates the new conversation's lock about 50 ms after Enter and holds it instead. The old lock file stays on disk [live 1.5.30]. `lsof -p <agy pid>` lists the held lock [live 1.5.30 on macOS].
+- `/resume` runs no hook until the next message [live 1.6.4].
 - From idle, typing a draft, clearing it with Ctrl-U, or typing `/clear` without Enter fires no hook, reports no status and changes no file [live 1.5.30].
 - A subagent fires every hook in the same agy process, with its own `conversationId` and its parent's id as `rootConversationId`. While it runs, the parent gets Stop with `fullyIdle` false, then PreInvocation 0 with the same `lastUserInput`, then a final Stop [live 1.5.28].
 - Every hook's parent process is the agy process [live 1.5.28]. agy runs a hook's command with `sh -c` on Unix and `cmd /c` on Windows, in the folder that holds `hooks.json` [doc 1.5.31]. Debian's `dash` stays the parent of a lone `-c` command unless the command starts with `exec`, and macOS `sh` replaces itself with it [inference].
@@ -24,8 +25,8 @@ Facts about agy's hooks, part of [the agy reference](antigravity.md), which says
 - After Esc, neither PostInvocation nor Stop runs [live] (#1348). The same holds after the person denies a permission prompt: agy shows "Interrupted" [live 1.5.28].
 - On exit no hook runs [live].
 - While a permission prompt waits, no hook runs. PostToolUse runs after the prompt is answered and the call runs [live] (#2001).
-- `lastUserInput` is the raw prompt text. A turn agy starts on its own, after a background task ends, repeats the previous `lastUserInput` [live].
-- On 1.5.27 a plugin PreToolUse hook printing `{}` denied the call, despite the docs saying user and workspace hooks fail open [live; doc] (#2427). On 1.5.30, checked 2026-12-14, a `-p` run with `--dangerously-skip-permissions` had a user hook and a plugin hook on `PreToolUse`, each matched to `*` and printing `{}`. Both ran on the `run_command` call, and the command ran [live 1.5.30]. That run made no MCP call. Whether `{}` leaves a call to the TUI's permission prompt is not checked [unknown].
+- `lastUserInput` is the raw prompt text. A turn agy starts on its own, after a background task ends, repeats the previous `lastUserInput` [live]. No payload field tells the two apart. In the transcript, the step before `initialNumSteps` is the `USER_INPUT` for a typed message, and the last reply for a turn agy starts itself. That step was written before the hook ran in all 17 turns checked, recorded on 1.5.28 and 1.6.4 [live].
+- On 1.5.27 a plugin PreToolUse hook printing `{}` denied the call, despite the docs saying user and workspace hooks fail open [live; doc] (#2427). On 1.5.30, checked 2026-12-14, a `-p` run with `--dangerously-skip-permissions` had a user hook and a plugin hook on `PreToolUse`, each matched to `*` and printing `{}`. Both ran on the `run_command` call, and the command ran [live 1.5.30]. That run made no MCP call. Whether `{}` leaves a call to the TUI's permission prompt is not checked [unknown]. A plugin hook matched to `ask_question` that printed `{}` let its dialog open [live 1.6.4; app 2.43.1].
 - Hooks saw the launching terminal's `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and agy's `ANTIGRAVITY_CONVERSATION_ID` [live 1.5.28].
 - A plugin's MCP server gets `PLUGIN_ROOT`, `PLUGIN_DATA`, `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and runs with `PLUGIN_ROOT` as its working folder [live 1.5.28]. `PLUGIN_DATA` is `~/.gemini/antigravity-cli/plugin_data/<plugin name>` [live 1.5.28].
 

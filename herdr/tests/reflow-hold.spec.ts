@@ -21,7 +21,7 @@ const { ReflowHold } = await import('../src/reflow-hold')
 const { LINE, statusNesting } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 
-const PANE = 202
+const PANE = 194
 const FLIP_AT = 400
 const END_AT = 2000
 

@@ -109,7 +109,7 @@ test('the session file the mod publishes for Herdr says Claude Code holds the in
   expect(isHeldInFile()).toBe(false)
 })
 
-test('a press during a turn reads Queued until its prompt enters, a refused reply reopens its field with its words, and a press that will not enter is undone with Not sent and [Try again]', async ($, on) => {
+test('a press during a turn reads Queued until its prompt enters, a refused reply opens its row again with its words kept for the field, and a press that will not enter is undone with Not sent and [Try again]', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   const prompts: string[] = []
   world($, on, prompts)
@@ -142,8 +142,8 @@ test('a press during a turn reads Queued until its prompt enters, a refused repl
   await selectRow(pane, 'i2')
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'typekey-i2' })
-  w.inFlight.push(pane.input({ key: await replyKey(pane, 'i2'), text: 'yes' }))
-  await clock.settle()
+  await pane.input({ key: await replyKey(pane, 'i2'), text: 'yes' })
+  await clock.advance(SETTLED_MS)
   await clock.advance(QUEUED_AFTER_MS)
   expect(await pane.find({ text: /Queued reply: yes/ })).toBeDefined()
   await arrive($)
@@ -157,11 +157,14 @@ test('a press during a turn reads Queued until its prompt enters, a refused repl
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'typekey-i1' })
   await pane.input({ key: await replyKey(pane, 'i1'), text: 'Deno, actually' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toBe('Re "Use Node or Python?": Deno, actually')
   expect(await pane.find({ key: 'row-i1' })).toBeDefined()
   expect(drafts).toEqual({ i1: { text: 'Deno, actually', since: expect.any(Number) } })
-  expect(await replyField(pane, 'i1')).toBeDefined()
+  expect(await pane.find({ text: 'Not sent: a hook refused it' })).toBeDefined()
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'typekey-i1' })
+  expect((await replyField(pane, 'i1'))?.props.value).toBe('Deno, actually')
   await pane.press({ key: 'cancel-i1' })
   await clock.settle()
   await pane.press({ key: 'answer-i1-0' })
@@ -215,7 +218,7 @@ test('a reply another plugin rewrote to the text of a pending press reads Not co
   await pane.press({ key: 'typekey-i2' })
   w.submitAnswer = { rewrite: w.held[0]!.text }
   await pane.input({ key: await replyKey(pane, 'i2'), text: 'greet is fine' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   expect(await pane.find({ text: /Reply not confirmed: greet is fine/ })).toBeDefined()
   expect(drafts).toEqual({ i2: { text: 'greet is fine', since: expect.any(Number) } })
   await arrive($)

@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { PRESS_GUARD_MS } from '../core/view/timing'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { BAND, PANE, openTitle, selectRow, replyField, replyKey } from './hooks-helpers'
 
@@ -40,12 +40,11 @@ test('a question Claude closes while the person types an answer stays in place w
 
   await pane.press({ key: 'send-i2' })
   await clock.settle()
-  expect(w.sent.at(-1)).toBe('Re "Name the command greet?": Call it hello')
   expect(await replyField(pane, 'i2')).toBeUndefined()
   expect(await pane.find({ key: 'settled-i2' })).toBeDefined()
-  expect(await pane.find({ text: /^Replied: Call it hello$/ })).toBeDefined()
-  expect((await pane.find({ key: 'settled-i2' }))?.text).toMatch(/⊘\s*Replied: Call it hello/)
+  expect(await pane.find({ text: /^Sending reply: Call it hello$/ })).toBeDefined()
   await clock.advance(9000)
+  expect(w.sent.at(-1)).toBe('Re "Name the command greet?": Call it hello')
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-i2' })).toBeUndefined()
   expect(await pane.find({ text: /1 closed/ })).toBeDefined()
@@ -115,8 +114,9 @@ test('a held row and the rows that closed while the tab shows stay in place, and
 
   await pane.press({ key: 'send-i2' })
   await clock.settle()
-  expect(w.sent.at(-1)).toBe('Re "Name the command greet?": Call it hello')
   expect(await pane.find({ key: 'settled-i2' })).toBeDefined()
+  await clock.advance(SETTLED_MS)
+  expect(w.sent.at(-1)).toBe('Re "Name the command greet?": Call it hello')
 })
 
 test('a held row whose field closed when the pane lost focus keeps the cursor when Claude closes it, Discard ends its reply and folds it into Closed at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {

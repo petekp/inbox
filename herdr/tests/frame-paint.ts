@@ -43,6 +43,7 @@ export function paintOf(
       return (size: { width: number; height: number }) => void heights.measure(key, size, 1, isWidthDrawn)
     },
     now,
+    drawnAt: () => now,
     newRows: new Map(),
     closedSeen,
     tab: 'needsYou',
@@ -58,6 +59,7 @@ export function paintOf(
     unseen,
     wasLeftOut: () => false,
     idScope: '',
+    edge: EDGE,
     step: nesting.step,
     statusInset: nesting.inset,
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),

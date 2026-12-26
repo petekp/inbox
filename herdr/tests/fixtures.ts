@@ -51,6 +51,8 @@ export function demoScreen(sample = readSample()): LookScreen {
     hooksTrust: null,
     pressNote: null,
     pressReading: null,
+    helpers: [],
+    under: null,
   }
 }
 

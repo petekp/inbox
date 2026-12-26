@@ -17,6 +17,7 @@ import { clearDelivered } from './tab-delivery'
 import { measure, animateDraw, holdSpaces } from './tab-motion'
 import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
 import { restCounts } from './tab-count-motion'
+import { takeSight } from './tab-sight'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
 import { freeGoalSpace, holdGoalSpace, setStatusStep } from './tab-goal-place'
@@ -360,6 +361,7 @@ async function preparePage(kept: Kept): Promise<boolean> {
 function activatePage(kept: Kept) {
   if (tabState.isDisposed || !handoff || handoff.aborted) throw new Error('The new page stopped.')
   restoreState(kept)
+  takeSight()
   redrawView()
   tabState.isActive = true
   applyPageVariables()

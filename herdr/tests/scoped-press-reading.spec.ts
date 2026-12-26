@@ -10,7 +10,7 @@ import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
 import { NO_WAIT } from './host-tasks'
 
-test('Group and All name each session, child sessions included, whose host is not reading presses, send you to it for the fix, and redraw without it once it reads them again', async () => {
+test('a coordinator’s page and All name each session, child sessions included, whose host is not reading presses, send you to it for the fix, and redraw without it once it reads them again', async () => {
   const now = 1_700_000_000_000
   const envelope = (sid: string, isNotTakingPresses: boolean) =>
     JSON.stringify({

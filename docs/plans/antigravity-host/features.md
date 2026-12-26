@@ -15,8 +15,8 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | `catch-up` | full | A new conversation's first message fires SessionStart. A resumed one fires none: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live]. The host then reads `transcript_full.jsonl`. | Skeleton test for the resumed start; host test for the transcript read |
 | `failed-update-recovery` | full | The shared `runUpdates`, with catch-up from the transcript. | Host test |
 | `ledger-behind-state` | full | Same as catch-up. | Host test |
-| `fork-ledger` | unsupported | agy 1.5.28 has no fork. Its `--help` lists continue and resume only [doc]. | none |
-| `exchange-trigger` | different | No hook names where a prompt came from. A turn that continues after a subagent repeats the earlier `lastUserInput` [live]. A PreInvocation 0 that repeats the paused prompt after a fully idle Stop reads unknown, as in Codex and omp. | none |
+| `fork-ledger` | different | No hook runs at a fork and no payload names the parent [live]. The host finds it by the transcripts in `Antigravity.app`, when the side pane opens Inbox or at the first message, and by agy's log in `agy` CLI. | Host test; live run |
+| `exchange-trigger` | different | No hook names where a prompt came from. A turn agy starts itself repeats the earlier `lastUserInput` [live]. The host tells it from a typed message by the transcript and reads its trigger as unknown, as in Codex and omp. | none |
 | `session-summary` | full | The summary's pid is the agy process. It ends when the MCP server's stdin closes, on exit, SIGHUP or SIGKILL [live]. `/clear` starts a new conversation in the same process [live], and the summary moves to it. | Host test; live Herdr run |
 
 ## Dialogs
@@ -48,7 +48,7 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | `status-children` | different | Subagents from `invoke_subagent`, whose result names the child's conversation, and from the child's own hooks [live]. Herdr delegates from `run_command`. agy reports no workflow runs. | Host test |
 | `child-names` | full | `invoke_subagent`'s `Role` argument, such as "Kiwi Replier" [live]. | Host test |
 | `delegate-asks` | full | Shared. A `tools/call` carries `conversation_id` and `root_conversation_id` in its `_meta` [live on 1.5.27]. A call from a child was not seen [unverified]. | Host test |
-| `compare-in-background` | different | agy keeps the parent's turn open while a subagent runs: Stop comes with `fullyIdle` false, and the turn goes on when the subagent ends [live]. So the comparison comes back in the same turn, not a later one. | none |
+| `compare-in-background` | different | The Compare message asks the agent to compare in its own turn, as in Codex. When a subagent ends, agy starts a turn of its own with the result [live]. | none |
 | `compare-page` | full | Shared. The host writes the page and opens it. | Host test; live Herdr run |
 
 ## Records and answers

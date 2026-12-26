@@ -25,13 +25,14 @@ import type { Activation } from './activation'
 import { LEFT_REASON } from './deliver'
 import { commandAnswer, injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
+import { appForkParent, cliForkParent, withParent } from './fork'
 import type { OnWrite } from './host'
 import { answerOutsideHost } from './outside-command'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
-import { compactionOf, lastReply } from './transcript'
+import { compactionOf, isTurnStartedByAgy, lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
@@ -53,12 +54,14 @@ export type HookDeps = {
   herdrTerminal?: HerdrTerminal
   /** The Herdr terminal agy runs in, where a turn's end reads how its delegates stand. */
   herdrTarget?: HerdrTarget | null
-  /** Opens the inbox panel beside agy's Herdr app terminal, or focuses the one there, for the person's `/inbox:open`. */
+  /** Opens the inbox panel beside agy's Herdr app terminal, or focuses the one there, for the person's `/inbox`. */
   openPanel?: () => Promise<HerdrOpened>
   /** Removes a session's summary, which scoped inboxes list. */
   removeSummary?: (sessionId: string) => Promise<void>
   /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
   isRunning?: (pid: number) => boolean
+  /** agy CLI's data folder, whose log names a fork's parent. */
+  cliDir?: string
   /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
   delegate?: (sessionId: string) => Promise<DelegateRead>
   log: (text: string) => void
@@ -90,8 +93,9 @@ const unreported = ({ herdrReport: _, herdrPanelOpened: __, herdrPanelFailedAt: 
  * One hook. Prints `{}` when the process is not the host or the payload is unreadable, which it logs. The hooks of one
  * agy process run under its tracker's lock, so their events apply in the order agy ran them, and each hook's events
  * apply to its session in one save. The reads that can be slow run before the lock, and the publishing after it.
- * The person's `/inbox:open` ends its turn before the model call, in any process: the host opens the panel once the
- * session is published, and a process that does not run the host says why it cannot.
+ * In agy CLI the person's `/inbox` ends its turn before the model call, in any process: the host opens the panel once the
+ * session is published, and a process that does not run the host says why it cannot. In Antigravity.app only a tool's
+ * answer opens the side pane, so the turn runs and the `inbox` skill has the agent call `open_inbox`.
  */
 export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<string, unknown>> {
   const activation = await deps.activation()
@@ -101,6 +105,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     deps.log(`agy hook not read: ${e.why}`)
     return {}
   }
+  // In agy CLI, the terminal's status reports the open dialog, and also when it closes.
+  if (e.kind === 'PreToolUse' && activation.mode !== 'desktop') return {}
   const { dir, now } = deps
   const root = e.rootConversationId
   const isRootHook = e.conversationId === root
@@ -108,24 +114,30 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const folder = isRootHook ? e.cwd : null
   const mayStartTurn = e.kind === 'SessionStart' || (e.kind === 'PreInvocation' && e.invocationNum === 0)
   const isEnd = e.kind === 'Stop'
+  const stepsBeforeTurn = isRootHook && e.kind === 'PreInvocation' && e.invocationNum === 0 ? e.initialNumSteps : null
+  const mayBeFork = stepsBeforeTurn !== null && stepsBeforeTurn > 0
+  const isDesktop = activation.mode === 'desktop'
   const toldInbox = e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
-  // A subagent's hook names the subagent's transcript, so a turn its Stop ends reads the session's own.
+  // A subagent's hook names the subagent's transcript, not the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
-  const [git, steps, delegates, viewers, delegate] = await Promise.all([
+  const [git, steps, delegates, viewers, delegate, parent] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
-    isEnd || toldInbox !== null ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log) : null,
+    isEnd || stepsBeforeTurn !== null || toldInbox !== null
+      ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log)
+      : null,
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
     readViewers(dir, root),
     isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
+    mayBeFork ? (isDesktop ? appForkParent(dir, root) : cliForkParent(dir, deps.cliDir, root)) : null,
   ])
-  const isDesktop = activation.mode === 'desktop'
   const tab = viewedTab(viewers.leases, now())
   const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
   const isOpen = tab !== null || desktopOpen
   const effectiveTab = tab !== null ? screenTabOf(tab as ShownTab) : desktopOpen ? screenTabOf(saved.shownTab) : null
-  const reply = isEnd && steps ? lastReply(steps) : ''
+  const isStartedByAgy = isTurnStartedByAgy(steps ?? [], stepsBeforeTurn, saved.turnStartStep)
+  const reply = isEnd && steps ? lastReply(steps, saved.turnStartStep) : ''
   const compaction = toldInbox !== null && steps ? compactionOf(steps, toldInbox) : null
   const host = isDesktop ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
   const options = {
@@ -149,7 +161,11 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     const known = await readTracker(trackerPath)
     if (known === null && deps.isRunning) await pruneTrackers(trackerDir, deps.isRunning)
     const tracker = known ?? NO_TRACKER
-    const preview = turnEvents(tracker, e, saved.presence.isTurnRunning).events
+    const preview = turnEvents(tracker, e, {
+      isTurnRunning: saved.presence.isTurnRunning,
+      isStartedByAgy,
+      runsCommand: isDesktop,
+    }).events
     if (!isDesktop) {
       for (const event of preview) {
         if (event.kind !== 'left') continue
@@ -168,11 +184,15 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     await agyStore
       .sessionStore(dir, root, now, async () => undefined)
       .update(s => {
-        const r = turnEvents(tracker, e, s.presence.isTurnRunning)
+        const r = turnEvents(tracker, e, {
+          isTurnRunning: s.presence.isTurnRunning,
+          isStartedByAgy,
+          runsCommand: isDesktop,
+        })
         next = r.tracker
         isCommand = e.kind === 'PreInvocation' && e.invocationNum === 0 && r.tracker.running?.isCommand === true
         const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
-        let x = isStart ? unreported(s) : s
+        let x = withParent(isStart ? unreported(s) : s, parent)
         for (const event of events) {
           const one = applyTurnEvent(x, event, { now: now(), ...options })
           x = one.state
@@ -186,6 +206,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
         const turnProcess = x.presence.isTurnRunning ? activation.process : undefined
         if (x.turnProcess !== turnProcess) x = { ...x, turnProcess }
+        if (isCommand && stepsBeforeTurn !== null) x = { ...x, turnStartStep: stepsBeforeTurn }
         // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
         if (!isDesktop && isCommand && !x.herdrPanelOpened) {
           x = { ...x, herdrPanelOpened: true }
@@ -206,12 +227,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   if (applied.update === 'exchange') deps.startUpdate(root)
   if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
 
-  if (isCommand) {
-    if (isDesktop)
-      return commandAnswer(applied.notes, {
-        isShown: false,
-        text: 'Open Inbox from the side pane + menu in Antigravity.',
-      })
+  if (isCommand && !isDesktop) {
     const opened = await deps.openPanel?.()
     if (isClaimedByCommand && opened?.mayBeShown !== true)
       await agyStore

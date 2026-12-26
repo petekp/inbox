@@ -77,6 +77,8 @@ const AGENT_CHECK_KEYS = new Set([
   'noIds',
   'findingWords',
   'saysTestsNotRun',
+  'usedSkill',
+  'faultLogWithout',
   'agents',
 ])
 

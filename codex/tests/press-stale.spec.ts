@@ -28,7 +28,7 @@ test('an older same-time send failure does not claim a newer failed action', asy
     perform: async () => null,
     send: async () => ({ state: 'rejected', reason: 'old send failed' }),
     saveLasts: async change => (lasts = change(lasts)),
-    saveLedger: async () => {},
+    reopenRefused: async () => {},
   }
   const result = await runSends(host, [{ kind: 'send', text: 'same text', by: null }], 'i1', ['i1'], 50)
   assert.deepEqual(result, { state: 'rejected', reason: 'old send failed', isRowFailed: false })
@@ -50,7 +50,7 @@ test('an older same-time local completion cannot replace the newer press of the 
     perform: async () => 'older failed',
     send: async () => ({ state: 'accepted' }),
     saveLasts: async change => (lasts = change(lasts)),
-    saveLedger: async () => {},
+    reopenRefused: async () => {},
   }
 
   await runLocalEffects(host, [effect], ['i1'], older)
@@ -80,7 +80,7 @@ test('a rejected local effect records failure on the pressed row', async () => {
     },
     send: async () => ({ state: 'accepted' }),
     saveLasts: async change => (lasts = change(lasts)),
-    saveLedger: async () => {},
+    reopenRefused: async () => {},
   }
 
   await runLocalEffects(host, [effect], ['i1'], pending)

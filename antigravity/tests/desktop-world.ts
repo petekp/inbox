@@ -13,7 +13,13 @@ export const ROOT_META = 'antigravity.google/root_conversation_id'
 
 export async function makeDesktopServer(
   folders: string[],
-  opts: { tabHtml?: string; dir?: string; clock0?: number; process?: string } = {},
+  opts: {
+    tabHtml?: string
+    dir?: string
+    clock0?: number
+    process?: string
+    notify?: (message: Record<string, unknown>) => void
+  } = {},
 ) {
   const dir = opts.dir ?? (await mkdtemp(join(tmpdir(), 'agy-desktop-srv-')))
   if (!opts.dir) folders.push(dir)
@@ -48,6 +54,7 @@ export async function makeDesktopServer(
     },
     tabHtml: opts.tabHtml ?? '<html><head></head><body>ok</body></html>',
     build: 'abc123def456',
+    ...(opts.notify ? { notify: opts.notify } : {}),
     log: () => undefined,
   })
   await server.ready

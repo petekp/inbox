@@ -6,7 +6,7 @@ import type { Tracker } from '../src/hook-events'
 import { applyTurnEvent } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
-import { conversationTurns, lastReply, readTranscript } from '../src/transcript'
+import { conversationTurns, isTurnStartedByAgy, lastReply, readTranscript } from '../src/transcript'
 import { fixtureText } from './replay'
 
 type RecordedHookLine = {
@@ -46,10 +46,10 @@ function timedSteps(name: string) {
 const rootTranscript = timedSteps('rec-transcript-root.jsonl')
 const clearTranscript = timedSteps('rec-transcript-clear.jsonl')
 
-function replyAt(sessionId: string, at: number): string {
+function stepsAt(sessionId: string, at: number) {
   const source = sessionId === ROOT_ID ? rootTranscript : sessionId === CLEAR_ID ? clearTranscript : []
 
-  return lastReply(source.filter(entry => entry.at <= at).map(entry => entry.step))
+  return source.filter(entry => entry.at <= at).map(entry => entry.step)
 }
 
 test('replaying the full 12-11 recording ends every completed turn with its reply, including the subagent turn', () => {
@@ -69,12 +69,18 @@ test('replaying the full 12-11 recording ends every completed turn with its repl
     const parsed = parseHook(JSON.stringify(line.payload))
     if (parsed.kind === 'unreadable') throw new Error(`unreadable hook at line ${i + 1}: ${parsed.why}`)
     const before = stateOf(parsed.rootConversationId)
-    const turned = turnEvents(tracker, parsed, before.presence.isTurnRunning)
+    const steps = stepsAt(parsed.rootConversationId, line.t)
+    const isTurnFirst = parsed.kind === 'PreInvocation' && parsed.invocationNum === 0
+    const isRoot = parsed.conversationId === parsed.rootConversationId
+    const turned = turnEvents(tracker, parsed, {
+      isTurnRunning: before.presence.isTurnRunning,
+      isStartedByAgy: isRoot && isTurnFirst && isTurnStartedByAgy(steps, parsed.initialNumSteps, before.turnStartStep),
+    })
     tracker = turned.tracker
 
     for (const event of turned.events) {
       const current = stateOf(event.session)
-      const reply = event.kind === 'turn-end' ? replyAt(event.session, line.t) : ''
+      const reply = event.kind === 'turn-end' ? lastReply(steps, current.turnStartStep) : ''
       const applied = applyTurnEvent(current, event, { now: line.t, isOpen: false, reply })
       sessions.set(event.session, applied.state)
     }
@@ -95,7 +101,8 @@ test('replaying the full 12-11 recording ends every completed turn with its repl
     'blue',
     'You skipped.',
     'Season: summer\nPet: a parrot',
-    'Started a subagent to list the files in this folder. Waiting for its report.\n\nThe subagent found the following file in this folder:\n\n- [notes.txt](file:///work/recws/notes.txt) (12 bytes)\n\nNo other files or subdirectories were found.',
+    'Started a subagent to list the files in this folder. Waiting for its report.',
+    'The subagent found the following file in this folder:\n\n- [notes.txt](file:///work/recws/notes.txt) (12 bytes)\n\nNo other files or subdirectories were found.',
     'resumed',
   ])
 

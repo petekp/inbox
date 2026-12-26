@@ -43,9 +43,9 @@ export function isHandedOff(
 }
 
 /**
- * The ids of the closes the person answered in the inbox whose message is still held for Undo or queued. Nothing the
+ * The ids of the closes the person answered in the inbox whose message is still held for Cancel or queued. Nothing the
  * agent reads names their answers until that message arrives, so the agent reads each answer first as the person's own
- * words, which Claude Code's auto mode accepts as their approval and a plugin's note is not. Undo can still take a held
+ * words, which Claude Code's auto mode accepts as their approval and a plugin's note is not. Cancel can still take a held
  * answer back.
  */
 export function unsentAnswers(

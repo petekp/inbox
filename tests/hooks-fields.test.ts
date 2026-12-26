@@ -48,6 +48,7 @@ test('t opens a field for the person’s own words: a question’s words go to C
   await pane.press({ key: 'typekey-i1' })
   expect((await replyField(pane, 'i1'))?.props.value).toBe('Deno, actually')
   await pane.press({ key: 'send-i1' })
+  await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toBe('Re "Use Node or Python?": Deno, actually')
   expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/^\s*Use Node or Python\?\s·\s✓ Replied: Deno, actually/)
   const questionBack = await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', answer: 'Why not Deno?' } as never)
@@ -59,6 +60,7 @@ test('t opens a field for the person’s own words: a question’s words go to C
   await pane.press({ key: 'tab-findings' })
   await pane.press({ key: 'typekey-f3' })
   await pane.input({ key: await replyKey(pane, 'f3'), text: 'Fix it after the CLI ships.' })
+  await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toBe(
     'About this finding you recorded:\nIssue: README is stale\nIt names the old command.\n\nFix it after the CLI ships.',
   )
@@ -281,7 +283,7 @@ test('an opened handed-off question draws its answers in the terminal and deskto
   const terminal = await $.ui.mount(PANE)
   await terminal.press({ key: 'typekey-i1' })
   await terminal.input({ key: await replyKey(terminal, 'i1'), text: 'Ship Friday' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't2' })
   await clock.settle()
   expect(await terminal.find({ key: 'answer-i1-0' })).toBeUndefined()
@@ -323,6 +325,7 @@ test('a desktop Send stays out until the pane draws without its field, so its Bu
   expect(isSent).toBe(true)
   expect(clock.now()).toBe(pressedAt)
   expect(await replyField(pane, 'i1')).toBeUndefined()
-  expect(w.sent.at(-1)).toContain('Ship Friday')
   await sending
+  await clock.advance(SETTLED_MS)
+  expect(w.sent.at(-1)).toContain('Ship Friday')
 })

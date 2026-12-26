@@ -86,6 +86,7 @@ test('while the store is full, a typed reply and an answer button still reach Cl
 
   await pane.press({ key: 'typekey-i2' })
   await pane.input({ key: await replyKey(pane, 'i2'), text: 'Call it hello' })
+  await clock.advance(SETTLED_MS)
   expect(w.sent).toEqual(['Re "Use Node or Python?": Node', 'Re "Name the command greet?": Call it hello'])
   await clock.settle()
   expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/✓ Replied: Call it hello/)

@@ -34,9 +34,10 @@ export function replay(payloads: Record<string, unknown>[], start: Tracker = NO_
   let isTurnRunning = startRunning
   const events: TurnEvent[] = []
   for (const payload of payloads) {
-    const hook = parseHook(JSON.stringify(payload))
+    const { isStartedByAgy = false, ...sent } = payload
+    const hook = parseHook(JSON.stringify(sent))
     if (hook.kind === 'unreadable') throw new Error(`unreadable fixture payload: ${hook.why}`)
-    const r = turnEvents(tracker, hook, isTurnRunning)
+    const r = turnEvents(tracker, hook, { isTurnRunning, isStartedByAgy: isStartedByAgy === true })
     tracker = r.tracker
     for (const e of r.events) {
       if (e.kind === 'turn-start') isTurnRunning = true

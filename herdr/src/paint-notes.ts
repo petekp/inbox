@@ -11,12 +11,13 @@ import { nestedEl } from './paint-parts'
 export const ruleLine = (t: Theme): Element => div().flex_1().border_t(1).border_color(t.border)
 
 /** A rule, with its text, such as Later or Other work, at the mark column, where the Goal heading starts. */
-export function ruleEl(b: Extract<Block, { kind: 'rule' }>, t: Theme): Element {
-  if (b.text === null) return h_flex().pl(EDGE).pr(EDGE).child(ruleLine(t))
+export function ruleEl(b: Extract<Block, { kind: 'rule' }>, p: Paint): Element {
+  const { t } = p
+  if (b.text === null) return h_flex().pl(p.edge).pr(p.edge).child(ruleLine(t))
 
   return h_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .gap(CONTROL_GAP)
     .items_center()
     .child(
@@ -34,7 +35,7 @@ export const lineInsetOf = (isAtEdge: boolean): number => (isAtEdge ? 0 : TEXT_X
 
 export function noteEl(b: Extract<Block, { kind: 'note' }>, p: Paint, buttons: Element[] = []): Element {
   const { t } = p
-  const line = nestedEl(h_flex(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE)
+  const line = nestedEl(h_flex(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(p.edge)
   if (b.bar) return line.child(goalBarEl(b.bar, b.isAtEdge, p))
   const text = div()
     .min_w(0)

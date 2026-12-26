@@ -14,6 +14,11 @@ export class OwnTab {
     this.drawnIn = this.herdr.focused()?.tab ?? this.drawnIn
   }
 
+  /** Whether Herdr draws the copy over the tab's panes. */
+  get isOverlay(): boolean {
+    return placementOf(this.herdr.props()).isOverlay
+  }
+
   /** The tab, or null before Herdr drew a copy that can't tell its tab. */
   at(panes: readonly Pane[]): string | null {
     return tabOf(placementOf(this.herdr.props()), panes, this.herdr.focused()?.tab, this.drawnIn)

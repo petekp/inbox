@@ -64,6 +64,9 @@ export function isAgentRunning(t: AgentTerminal): boolean {
   return t.state === 'live' && reportedApp(t) !== null
 }
 
+/** Whether `state`, as a terminal's agent reports it, waits on the person: a question, an approval, or an error. */
+export const isBlockedState = (state: unknown): boolean => state === 'blocked' || state === 'error'
+
 /** The app a terminal's agent reports, such as `claude-code`, or null when no agent reports one. */
 export function reportedApp(t: AgentTerminal): string | null {
   const report = (typeof t.status === 'object' && t.status !== null ? t.status : t.report) as {

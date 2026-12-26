@@ -161,5 +161,6 @@ export const CLAUDE_CODE: Client = {
         'Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
     },
     'not-taking-presses': { kind: 'full' },
+    'fault-report': { kind: 'full' },
   },
 }

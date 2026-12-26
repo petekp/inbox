@@ -22,12 +22,12 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   store?: SessionStore
 }
 
-/** The sessions Herdr lists, reread every 3 seconds, and the All and Group lists that show them. */
+/** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each coordinator. */
 export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
   readonly all = new ScopedList(this)
-  private readonly groups = new Map<SessionKey, ScopedList>()
+  private readonly runs = new Map<SessionKey, ScopedList>()
   private pollStarted = false
   private readonly refreshes = new ReadGate()
 
@@ -47,10 +47,10 @@ export class ScopeController implements ListHost {
     })
   }
 
-  /** The list of the Group tab of session `rootKey`. */
-  groupOf(rootKey: SessionKey): ScopedList {
-    const list = this.groups.get(rootKey) ?? new ScopedList(this)
-    this.groups.set(rootKey, list)
+  /** The rows of the sessions that session `rootKey` runs. */
+  runBy(rootKey: SessionKey): ScopedList {
+    const list = this.runs.get(rootKey) ?? new ScopedList(this)
+    this.runs.set(rootKey, list)
     return list
   }
 
@@ -96,7 +96,7 @@ export class ScopeController implements ListHost {
   }
 
   private get lists(): ScopedList[] {
-    return [this.all, ...this.groups.values()]
+    return [this.all, ...this.runs.values()]
   }
 
   private settleReplies(): boolean {

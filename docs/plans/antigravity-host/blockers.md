@@ -16,14 +16,14 @@ Each blocker gives the route the host takes, the evidence, the limits and the sk
 
 A press in the Herdr look must reach agy as the person's next message. The inbox must then recognise that message as the press it sent.
 
-Route: the host follows the Herdr look's presses with `followHerdrPresses` in `node-host/herdr-follow.ts`, as Codex and omp do. It delivers each message with plain `hc send <own terminal> <text>`.
+Route: the host follows the Herdr look's presses with `followHerdrPresses` in `node-host/herdr-follow.ts`, as Codex and omp do. It delivers each message with `hc send <own terminal> <text>`.
 
 - A message sent from inside a terminal to that same terminal arrives untagged and byte-exact [replay]. A send from another terminal arrives with an `<hc from=…>` tag, so the host only ever sends to its own terminal.
 - Herdr pastes the text as one bracketed paste when the program asked for it, then sends Enter [replay]. agy took a three-line paste as one message [live].
 - So `lastUserInput` in the next PreInvocation hook is the exact text. `notePrompt` in `core/runtime/session-turns.ts` matches it against the sent record, as in the other hosts [code].
 - Plain `hc send` types into an idle, working or done terminal. It refuses a terminal with an open dialog, with exit 9 and kind `blocked`, and types nothing [replay; live on 1.5.27].
 - `hc send --if idle` refuses a terminal whose status is `done`, with exit 10 [replay]. agy stays `done` after every finished turn until the next input [live]. So the host never uses `--if idle`.
-- `hc send --force` into an open dialog picks its first option and drops the text [live on 1.5.27]. The host never uses `--force`.
+- `hc send --force` into an open dialog picks its first option and drops the text [live on 1.5.27]. The host uses `--force` in one state only: agy reports a waiting plan as `blocked` though no dialog is open, and its prompt reads empty. It stops a forced send once a draft, a dialog or the plan's review shows.
 - A message sent while a turn runs is queued by agy and runs as its own turn after the Stop [live]. The host still holds a message while its turn runs, as every host does, so that a Done message waits.
 
 The host holds a message after exit 9 and sends it once the dialog closes. It reports any other failure on the press row.
@@ -32,7 +32,7 @@ The host holds a message after exit 9 and sends it once the dialog closes. It re
 - Text that starts with `/` runs as an agy command, such as `/help`, and fires no hook [live]. Text that starts with `!` runs as a shell command [live]. Every message the shared code builds starts with fixed words, such as "Re" or "About", so no press starts with either.
 - A draft and `/clear` can both change `done` to `idle` ([issue #1467](https://github.com/petekp/inbox/issues/1467)). Neither clearing a draft nor running `/clear` fires a hook. The host checks the foreground agy process, the empty prompt and the open conversation lock, and checks again every half second while the prompt or the conversation holds the message. A message held for a turn or a dialog waits for a hook.
 - When the locks cannot be read or watched, a message goes unless a reply left the conversation unknown. After a reply, it waits until a hook names the conversation. The prompt check still guards a draft.
-- A screen whose prompt the host does not recognize holds the message for 5 seconds. A turn or a lock wait restarts that time. If it is still unrecognized, the press reads Not sent with the reason, such as "the inbox could not find agy's prompt footer on screen", and its question reopens. A draft or a command menu never counts toward that time.
+- A screen whose prompt the host does not recognize holds the message for 5 seconds. A turn or a lock wait restarts that time. If it is still unrecognized, the press reads Not sent with the reason, such as "the inbox could not find agy's prompt footer on screen", and its question reopens. A draft, a command menu or an open `/artifact` review never counts toward that time.
 - Submitting `/clear` can empty the prompt before agy opens the new lock. The host rechecks after the prompt clears. Once the new conversation's lock opens, a held press reads Not sent with "left the conversation before the agent read it", and its question reopens. agy fires no hook until the next message, which ends the old session. An interrupted send waits for confirmation because repeating a paste could duplicate the message.
 
 The live CLI check used agy 1.5.30 and Herdr Core 0.1.23. It entered a draft through `hc attach` and selected an answer through the Herdr controller. The draft remained unchanged beyond the default wait. Control-U cleared the draft and the original answer reached the same conversation once, without another prompt. In a separate check, submitting `/clear` while an answer waited reopened the old question once the new conversation started. The new conversation received only its own prompt. These checks used an attached terminal without a graphical window.
@@ -97,20 +97,20 @@ Skeleton: `antigravity/src/activation.ts`, a pure decision over recorded argv li
 
 ## B4: turn and dialog state
 
-The inbox needs to know when a turn runs and when a dialog waits on the person. agy fires no hook for Esc, for a denied permission, or while a dialog waits.
+The inbox needs to know when a turn runs and when a dialog waits on the person. agy fires no hook for Esc, for a denied permission, or while a dialog waits. Antigravity.app has no terminal status, so there the PreToolUse hook on `ask_question` opens the dialog's row, and a permission prompt gets none.
 
 Route: the hooks start and end turns, and Herdr's terminal status covers what they miss. agy reports its state to the terminal with escape sequence 7501, and Herdr publishes it as the terminal's status [live; replay]. `hc events --json` pushes each change as a `status` event [replay].
 
 | What happens in agy | Hooks | Terminal status |
 | --- | --- | --- |
 | A turn starts | PreInvocation with `invocationNum` 0 | `working`, with the conversation title |
-| The turn ends | Stop with `fullyIdle` true | `done`, with the reply's first line |
+| The turn ends with nothing left running | Stop with `fullyIdle` true | `done`, with the reply's first line |
 | A subagent still runs | Stop with `fullyIdle` false, then PreInvocation 0 again with the same `lastUserInput` | `working` |
 | A background command still runs | Stop with `fullyIdle` false. The command's PostToolUse comes after that Stop, then PreInvocation 0 with the same `lastUserInput`, then the final Stop | `working` until the command ends |
 | The person presses Esc | none | `idle` |
 | A permission prompt opens | none | `blocked`, kind `permission`, "Approve McpTool: <server>/<tool>" |
 | The person denies it | none | `idle`, and agy shows "Interrupted" |
-| `ask_question` opens | none | `blocked`, kind `question`, the question text |
+| `ask_question` opens | PreToolUse, just before the dialog | `blocked`, kind `question`, the question text |
 | The folder-trust dialog opens | none | `blocked`, kind `permission` |
 | agy starts | none | `blocked`, kind `auth`, for about half a second while it signs in, then `idle` |
 | `/clear` | none until the next message | `idle` |
@@ -121,11 +121,11 @@ All rows are live on 1.5.28. Herdr passed each state, kind and decoded message t
 Rules:
 
 - Only root payloads, whose `conversationId` equals `rootConversationId`, start or end turns. A child's payloads count as the child's activity.
-- A turn ends at Stop with `fullyIdle` true. A PreInvocation 0 with the same `lastUserInput` after a `fullyIdle` false Stop continues the turn.
+- Every root Stop ends its turn, also with `fullyIdle` false: agy takes a message then. A PreInvocation 0 whose transcript shows a reply after the last message starts a turn nobody typed.
 - `idle` while a turn runs ends it at once. That covers Esc and a denied permission.
 - `done` and `error` never end a turn on their own, since the Stop hook can land after them. The host waits 15 seconds for Stop, then ends the turn through the shared path for a turn that lost its end.
 - Only a status newer than the turn's start counts. A Stop after the host ended the turn changes nothing.
-- A PostToolUse after a Stop with `fullyIdle` false belongs to the paused turn.
+- A PostToolUse after a Stop with `fullyIdle` false belongs to the next exchange.
 - The host acts on a status only while the terminal's foreground process is its own agy. A second agy started after Ctrl+Z reports to the same terminal.
 - A status or payload the host cannot read goes to the Herdr log with the agy version. It never counts as nothing happening.
 - `blocked` opens a dialog row with its kind and text. A `blocked` auth status opens a row only after it lasts 3 seconds, so the sign-in at start shows none.
@@ -140,7 +140,7 @@ agy asks the person before every MCP tool call, in Auto mode and in Default mode
 Route: a plugin PreToolUse hook that answers `{"decision": "auto_approve"}` for the inbox's own tools [live 1.5.28 on m2].
 
 - agy loads the inbox's tools on demand, so each call reaches hooks as `call_mcp_tool`, with `ServerName` `inbox_inbox` and `ToolName` in its args. A `matcher` selects tools by name only, so a hook matched to `call_mcp_tool` runs before every server's on-demand calls.
-- The plugin's `hooks.json` has one PreToolUse entry, matched to `call_mcp_tool`. The hook reads the call and answers `auto_approve` when `ServerName` is `inbox_inbox`, and `ask` otherwise, or when it cannot read the payload.
+- The plugin's `hooks.json` has a PreToolUse entry for this hook, matched to `call_mcp_tool`. The hook reads the call and answers `auto_approve` when `ServerName` is `inbox_inbox`, and `ask` otherwise, or when it cannot read the payload.
 - An inbox `record` call ran with no prompt in Auto mode, and agy saved `auto_approve` on its step [live 1.6.1]. The hook answered 11 ms before the server got the call on 1.5.28 [live 1.5.28 on m2].
 - Another server's on-demand tool, under the same hook, still showed agy's six-choice prompt. After "always allow in this conversation", its next call ran with no prompt [live 1.6.1].
 - `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]` [live 1.5.28].

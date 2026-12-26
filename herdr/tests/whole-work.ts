@@ -1,4 +1,6 @@
-import type { PageWork } from '../src/paint-steps'
+import type { PageWork, PaneSteps } from '../src/paint-steps'
+
+export const askForPage = (steps: PaneSteps): void => steps.contextOf({ notify: () => undefined } as never).notify()
 
 export function whole<T>(work: PageWork<T>): T {
   let part = work.next()

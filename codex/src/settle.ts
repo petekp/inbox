@@ -8,7 +8,7 @@ import {
   isSendOnItsWay,
   SETTLED_MS,
 } from '../../core/view/timing'
-import type { ListInput } from '../../core/view/timing'
+import type { ListInput, TimeAway } from '../../core/view/timing'
 import type { InboxView } from '../../core/view/view'
 
 export const POLL_MS = 3000
@@ -18,6 +18,7 @@ export const SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS
 /** What the tab reads to place a settled row or PR block on its own clock. */
 type TabPlacing = {
   shownSince: number
+  timesAway: readonly TimeAway[]
   seen: ReadonlyMap<string, number>
   input: ListInput | null
   now: number
@@ -38,12 +39,12 @@ function isSeenInPlace(seenAt: number, { input, now, pressOutSince }: TabPlacing
 
 /**
  * Whether the tab keeps a settled row or PR block in place: the rule of `core/view/timing.ts:isSettledInPlace`, timed from
- * the first view that listed it, less any that settled before the tab showed its tab.
+ * the first view that listed it, less any that settled before the tab showed its tab or while the person could not see it.
  */
 export function isTabInPlace(id: string, state: SettledState, p: TabPlacing): boolean {
   const isWaiting = isSendOnItsWay(state.delivery) || isSeenInPlace(p.seen.get(id) ?? p.now, p)
 
-  return isDrawnInPlace({ state }, p.shownSince) && isWaiting
+  return isDrawnInPlace({ state }, p.shownSince, p.now, p.timesAway) && isWaiting
 }
 
 /**
@@ -55,6 +56,7 @@ export function drawnSettled(
   shownSince: number,
   undoing: ReadonlySet<string> = new Set(),
   {
+    timesAway = [] as readonly TimeAway[],
     seen = new Map<string, number>(),
     input = null as ListInput | null,
     now = Date.now(),
@@ -63,6 +65,7 @@ export function drawnSettled(
 ): Set<string> {
   const placing = (pressOutSince: number | null): TabPlacing => ({
     shownSince,
+    timesAway,
     seen,
     input,
     now,

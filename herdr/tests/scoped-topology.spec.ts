@@ -232,7 +232,7 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
   expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).not.toContain('m2')
 })
 
-test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lineage', () => {
+test('Herdr open-ended asks offer Go there, and Findings show ancestor lineage', () => {
   const now = 25_000
   const placeOn = (machine: string | null) => ({
     machine,
@@ -365,8 +365,8 @@ test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lin
     lookup: k => provider.entryOf(k),
   })
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
-  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Go to terminal', 'Dismiss'])
-  const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go to terminal') : undefined
+  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Go there', 'Dismiss'])
+  const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go there') : undefined
   expect(asksDraw.actions.get(askFocusBtn?.id ?? '')?.focusTerminal).toBe('t-wrk')
 
   const findsDraw = drawScopedScreen({
@@ -382,7 +382,7 @@ test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lin
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],
-    ['Go to terminal', null],
+    ['Go there', null],
     ['Dismiss', 'x'],
   ])
 

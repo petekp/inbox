@@ -1,6 +1,6 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { ANSWER_REACH_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
+import { ANSWER_REACH_PT, CENTERED_MARK_LEFT_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
   DARK_TONES,
   fadedOver,
@@ -115,6 +115,7 @@ export async function prepareClient(): Promise<void> {
     `fn barSlide(still: bool): string = still ? "none" : "translate ${layout}, background-color ${layout}"`,
     'fn markPulse(still: bool, running: bool): string = still or not running ? "none" : "runningPulse 1800ms ease-in-out infinite"',
     `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
+    `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
     '',

@@ -3,10 +3,12 @@ import { expect, setSystemTime } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { emptySession } from '../../core/view/session-files'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
   allOf,
+  copyPlace,
   focusTerminal,
   openPanel,
   sessionFiles,
@@ -71,9 +73,32 @@ export async function goTo(panel: Panel, at: Agent) {
   panel.paint()
 }
 
-export async function reread(panel: Panel) {
-  await panel.panel.scopes.provider.refresh(panel.cx, true, now(), panel.panel.readHooks(panel.cx as never))
+export async function changedWhileHidden(panel: Panel, change: () => void, beforeReads = () => {}) {
+  const lookAtTab = () => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+  copyPlace.isZoomed = true
+  lookAtTab()
+  later(1_000)
+  lookAtTab()
+  later(20_000)
+  change()
+  copyPlace.isZoomed = false
+  lookAtTab()
+  beforeReads()
+  panel.paint()
   await panel.settle()
+  return panel.paint()
+}
+
+export async function reread(panel: Panel) {
+  const cx = panel.panel.steps.contextOf(panel.cx as never)
+  await panel.panel.scopes.provider.refresh(panel.cx, true, now(), panel.panel.readHooks(cx))
+  await panel.settle()
+}
+
+export async function writeAsks(panel: Panel, a: Agent, hasAsks: boolean) {
+  const file = JSON.parse(fileOf(a, clock))
+  sessionFiles.set(pathOf(a), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+  await reread(panel)
 }
 
 export function found(root: Painted, id: string): Painted {
@@ -83,6 +108,7 @@ export function found(root: Painted, id: string): Painted {
 }
 
 export function buttonOf(panel: Panel, row: string, label: string): Painted {
+  if (allOf(panel.paint()).every(n => n.id !== row)) toTab(panel, 'needsYou')
   if (!allOf(found(panel.paint(), row)).some(n => n.label === label)) panel.click(found(panel.paint(), row))
   later(PRESS_GUARD_MS + 1)
   const button = allOf(found(panel.paint(), row)).find(n => n.label === label)
@@ -90,13 +116,17 @@ export function buttonOf(panel: Panel, row: string, label: string): Painted {
   return button
 }
 
+export const toTab = (panel: Panel, tab: 'overview' | 'needsYou' | 'findings' | 'prs') =>
+  panel.click(found(panel.paint(), `tab ${tab}`))
+
 export function toAll(panel: Panel) {
   for (let root = panel.paint(); panel.panel.pages.top.is !== 'all'; root = panel.paint())
     panel.click(found(root, 'back'))
 }
 
 export function nameOn(root: Painted, a: Agent): Painted {
-  const ids = [`open scoped-group-root:${keyOf(a)}`, `open scoped-group:${keyOf(a)}`, `open scoped-node ${keyOf(a)}`]
+  const key = keyOf(a)
+  const ids = [`open run ${key}`, `press card ${key}`, `press scoped-node ${key}`]
   const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
   return name

@@ -63,7 +63,7 @@ Each of these is a policy hold. The README's "What it runs, sends and changes" s
 ## Decisions
 
 1. **Blocks.** The scan of 0.2.15 had one. The last row of Fixes holds its fix. A validated draft of `7ca25ce9` on 2026-11-01 showed no block. The holds and warnings left are listed above.
-2. **Icon.** `.claude-plugin/icon.png`, 1024 px square: a white Geist Mono `i` and a block cursor as tall as the `i`, on a dark background with an indigo glow, after the launch video's end card. The directory takes the icon only the first time the plugin is saved or submitted.
+2. **Icon.** `.claude-plugin/icon.png`, 1024 px square: the logomark, a white `i` with a round dot beside a block cursor, on a dark background with an indigo glow, after the launch video's end card. The directory takes the icon only the first time the plugin is saved or submitted.
 3. **Name.** `inbox` may be confused with other listings (4 holds). Pete chose to keep `inbox` for now. A later rename can change `displayName` alone, which changes only what people see. Changing `name` also changes the install command, the tool names Claude calls, and the key the saved state is stored under.
 4. **Data questions.** Personal data: reads and stores. Sends data to another service: yes, listed in the README. Retention by our service: not retained. For users under 18: no.
 5. **Updates.** The directory follows `main` and checks it about every 6 hours, with no push webhook. Every commit it picks up becomes a new version that it scans. Following a release branch or tag instead would keep everyday pushes out of the directory.

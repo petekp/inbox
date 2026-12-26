@@ -115,7 +115,15 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     viewLabel: BUTTON,
     branch: STYLE,
   },
-  more: { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), branch: STYLE },
+  more: {
+    depth: STYLE,
+    kind: KEY,
+    id: KEY,
+    text: text(r => [r.text]),
+    branch: STYLE,
+    live: notText("Only a coordinator's page draws them, in its place."),
+    finishedCount: notText("A coordinator's page counts them in the text it gives this row."),
+  },
   fold: {
     depth: STYLE,
     kind: KEY,

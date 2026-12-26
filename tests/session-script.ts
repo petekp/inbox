@@ -189,7 +189,7 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
   equal(undone.note, null, 'Undo on the task')
   equal((await snapshot()).rows, ['Use Node or Python?: settled', 'Try the CLI by hand: open'], 'after Undo')
   const undoneAnswer = await press(host, { action: 'undo', id: questionId }, false, holds)
-  equal(undoneAnswer.note, 'stale', 'Undo on a row the agent already has')
+  equal(undoneAnswer.error, 'Too late to cancel. The message was already sent.', 'Undo on a row the agent already has')
   equal((await snapshot()).delivered, [ANSWER], 'Undo sends nothing')
 
   await press(host, { action: 'done', id: taskId }, false, holds)

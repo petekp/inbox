@@ -89,6 +89,20 @@ test('an unrecognized screen during a send leaves it running, where a draft stop
   expect(await h.settled(outcome)).toBe('pending')
 })
 
+test('a forced send stops once a dialog or a review opens, where a plain send leaves that to hc', async () => {
+  for (const state of ['plan-review', 'done'] as const) {
+    const c: Conversations = { open: ['root'], recheckMs: 5 }
+    const h = harness(['until-aborted'], 1000, 'hc', c)
+    await h.save(s => ({ ...s, terminal: { status: { reading: { state }, changedAt: 1 }, foregroundPid: 1 } }))
+    const outcome = h.press('d1', 'answer')
+    await h.sent
+    c.prompt = { is: 'wait' }
+    await wait(40)
+    expect(h.aborted).toHaveLength(state === 'plan-review' ? 1 : 0)
+    expect(await h.settled(outcome)).toBe('pending')
+  }
+})
+
 test('a turn restarts the unrecognized-prompt window, so one bad read after it refuses nothing', async () => {
   const c: Conversations = { open: ['root'], recheckMs: 5, prompt: NO_FOOTER, unrecognizedPromptMs: 40 }
   const h = harness([0], 1000, 'hc', c)

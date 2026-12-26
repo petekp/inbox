@@ -155,8 +155,8 @@ Your provider bills each call at that model's rate.
 
 ### Antigravity
 
-Runs in `Antigravity.app`'s side pane (`+` -> **Inbox**) or, for `agy` CLI,
-in a Herdr pane. Needs `agy` 1.5.28+ signed in (checked with 1.5.30) for
+Runs in `Antigravity.app`'s side pane (`+` -> **Plugins** -> **Inbox**) or, for `agy` CLI,
+in a Herdr pane. Needs `agy` 1.5.30+ signed in (checked with 1.6.4 and the app 2.43.1) for
 inbox model calls, plus Git, Node.js 22+ and npm:
 
 ```sh
@@ -215,7 +215,7 @@ Questions the agent asked you, and tasks only you can do.
 The agent can record a question as it works. After a reply, the inbox also
 looks for unanswered questions. The recommended answer comes first.
 Press an answer and it goes to the agent as your message, a few seconds later,
-so Undo can take back a wrong press. You can also type
+so Cancel can take back a wrong press. You can also type
 your own reply, or press Explain to have the agent say more before you decide.
 
 When a question is a design choice, such as two layouts or two ways to build a
@@ -312,15 +312,15 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
-In agy, type `/inbox:open`, and in the Codex CLI send `$inbox:open`.
+In agy, type `/inbox` and press Enter twice, and in the Codex CLI send `$inbox:open`.
 [docs/herdr.md](docs/herdr.md) also says how to show what waits on you in
 Herdr's sidebar.
 
 ### Several agents at once
 
 A coordinator is a session that starts others to do parts of its work. Their
-questions and tasks show in its inbox. A supervisor runs other coordinators,
-and its Herdr pane opens on **Group**, with the asks of every session under it.
+questions and tasks show in its inbox. In Herdr, its page
+also has the questions, tasks, finds and PRs of every session under it.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets this up, and
 [docs/herdr.md](docs/herdr.md#several-agents-at-once) says how.
 
@@ -411,7 +411,8 @@ tells Claude a few seconds later, or once Claude's running turn ends.
 storage. It prunes older saves beyond 40 ended sessions and can remove
 ended sessions sooner if the store fills. It saves question history to find earlier
 answers from the last 180 days across sessions. Items can name people in
-the conversation. Nothing goes to the plugin's author.
+the conversation. Nothing goes to the plugin's author
+unless you approve a [fault report](docs/fault-reports.md).
 
 It also adds the `/inbox` command.
 

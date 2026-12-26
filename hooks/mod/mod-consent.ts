@@ -11,10 +11,10 @@ import { sessionState } from './mod-state'
  */
 const CONSENT_WORDS = 'Pressed a button or sent a reply in the inbox pane'
 
-/** Longest a sending press stays open for its message: an answer waits out its Undo, under Claude Code's 10 s budget for a press. */
+/** Longest a sending press stays open for its message: a held message waits out its Cancel, under Claude Code's 10 s budget for a press. */
 const CONSENT_WAIT_MS = SETTLED_MS + 2000
 
-/** The kinds of press that may send a message to the agent, at once or once their Undo runs out. */
+/** The kinds of press that may send a message to the agent, at once or once their Cancel runs out. */
 const SENDING_KINDS: readonly PressKind[] = ['talk', 'handoff', 'mark']
 
 /** A pane press kept open for its message. `pressId` is the controller's id for it, once the press learns it. */
@@ -24,7 +24,7 @@ const openActs: OpenAct[] = []
 
 /**
  * The press each open act made, by the press's id: its row, the time its row's last press carries, and the delivery
- * it sent at once, or null for a message held for its Undo.
+ * it sent at once, or null for a message held for its Cancel.
  */
 const presses = new Map<number, { rowId: string; at: number; deliveryId: string | null }>()
 
@@ -95,7 +95,7 @@ const mayBeActOf = (a: OpenAct, pressId: number, rowId: string) =>
 
 /**
  * Notes that press `pressId` on row `rowId`, saved at `at`, sends its message as the delivery `deliveryId` at once, or
- * holds it for its Undo when `deliveryId` is null.
+ * holds it for its Cancel when `deliveryId` is null.
  */
 export function notePress(pressId: number, rowId: string, at: number, deliveryId: string | null) {
   if (openActs.some(a => mayBeActOf(a, pressId, rowId))) presses.set(pressId, { rowId, at, deliveryId })
@@ -119,7 +119,7 @@ export function pressesOfDelivery(s: Session, deliveryId: string): CarriedPress[
 
 /**
  * The act of the open press whose message is the delivery `deliveryId`, which carries `carried`. A press that sent its
- * message at once noted its delivery. A message held for its Undo takes the act of a press it carries that held its
+ * message at once noted its delivery. A message held for its Cancel takes the act of a press it carries that held its
  * message, the newest first, since that act stays open longest, or else the act of an Undo that is sending what it
  * left due. Call `settled` once Claude Code answered the message, which ends the press. A message no pane press sent
  * carries no act.

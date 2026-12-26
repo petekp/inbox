@@ -5,6 +5,7 @@ import { demoAfterPress, demoReplied, demoSent } from '../../core/runtime/press-
 import { pressOn } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { demoSession } from '../../core/view/demo'
+import { withDialogRow } from '../../core/view/dialog-row'
 import type { HeardState, McpPressReply, McpTabView, PendingMessage } from '../../core/view/mcp-tab'
 import type { PrPress } from '../../core/view/pr-press'
 import { sessionView } from '../../core/view/session-view'
@@ -45,7 +46,8 @@ export function buildDesktopView(
 ): McpTabView<AgyState> {
   const session: AgyState = { ...s, prViews: { ...s.prViews, isGhMissing: !isDemo && meta.isGhMissing } }
   const inputs = { ...NO_SYNC_INPUTS, isFetchingPrs: !isDemo && meta.isFetchingPrs, isDemo }
-  const view = sessionView(session, now, DESKTOP_SETTLE_WINDOW_MS, holds, {}, false, inputs)
+  const built = sessionView(session, now, DESKTOP_SETTLE_WINDOW_MS, holds, {}, false, inputs)
+  const view = withDialogRow(built, s.openDialog, ANTIGRAVITY.agent)
 
   return {
     ...view,

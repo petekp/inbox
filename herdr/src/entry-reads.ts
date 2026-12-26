@@ -14,6 +14,8 @@ export type ReadHooks = {
   settled?(key: SessionKey): void
   /** It changed what the scope draws. */
   changed?(): void
+  /** It ended, whatever it found. It began at `begunAt`. */
+  ended?(key: SessionKey, begunAt: number): void
 }
 
 /** The lines and pending presses the scope draws from a session's press queue. */

@@ -31,23 +31,20 @@ export type PageTop = {
   bar: Element
   /** The session's tabs, or none on All, on Help and on a session with only a message to show. */
   tabs: DrawnTab[]
-  /** The line that says the page is another terminal's inbox, or null. */
-  otherTerminal: Element | null
   banners: BannerView[]
   /** A line about the whole page, such as that the host trimmed the session, or null. */
   note: string | null
 }
 
-const topEls = ({ bar, tabs, otherTerminal, banners, note }: PageTop, p: Paint): Element[] => [
+const topEls = ({ bar, tabs, banners, note }: PageTop, p: Paint): Element[] => [
   bar,
   ...(tabs.length > 0 ? [fitEl('tabs', p, tabsEl(tabs, p))] : []),
   fitEl(
     'chrome',
     p,
     v_flex()
-      .children(otherTerminal ? [otherTerminal] : [])
-      .children(banners.map(b => bannerEl(b, p.t).mt(EDGE)))
-      .when(note !== null, e => e.child(sessionNoteEl(note ?? '', p.t))),
+      .children(banners.map(b => bannerEl(b, p).mt(EDGE)))
+      .when(note !== null, e => e.child(sessionNoteEl(note ?? '', p))),
   ),
 ]
 

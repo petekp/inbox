@@ -6,6 +6,7 @@ import {
   addressesOf,
   domainCoordinatorFinder,
   isAgentRunning,
+  isBlockedState,
   isDelegateClaims,
   parentClaims,
   sessionParent,
@@ -15,9 +16,6 @@ import {
 const HC_TIMEOUT_MS = 5000
 
 const HC_STATUSES: readonly HerdrStatus[] = ['idle', 'working', 'blocked', 'done']
-
-/** A terminal `hc` reports as blocked on the person: a question, an approval, or an error. */
-const HC_BLOCKED = new Set(['blocked', 'error'])
 
 /** The label a terminal's inbox publishes its Status focus under. */
 const FOCUS_LABEL = 'inbox.focus'
@@ -260,7 +258,7 @@ function childAgents(
     const isDelegate = isDelegateClaims(parentClaims(t))
     if (typeof key !== 'string' || typeof state !== 'string' || !isDelegate || parentOf(t) !== own) continue
     const agent: HerdrAgent = {
-      status: HC_BLOCKED.has(state) ? 'blocked' : (HC_STATUSES.find(s => s === state) ?? 'unknown'),
+      status: isBlockedState(state) ? 'blocked' : (HC_STATUSES.find(s => s === state) ?? 'unknown'),
       focus: null,
       isChild: true,
     }

@@ -29,6 +29,10 @@ function timeLeftOf(b: Button, drawn: ReadonlyMap<string, TimeLeft>, now: number
 const timedButtons = (blocks: Block[]): Button[] =>
   blocks.flatMap(b => (b.kind === 'row' ? b.buttons : [])).filter(b => b.runsOutAt !== undefined)
 
+/** When the time of a running button of `block` ends, if it has one. */
+export const timeEndsAt = (block: Block | undefined): number | undefined =>
+  timedButtons(block ? [block] : []).find(b => !b.isOut && !b.isSpent)?.runsOutAt
+
 /** The time left of each drawn timed button that shows one, from what the last draw showed. */
 export function timeLeftDraws(
   blocks: Block[],

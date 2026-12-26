@@ -1,6 +1,7 @@
 import {
   feedbackText,
   feedbackTone,
+  type Feedback,
   holdsStatusWhileOut,
   isStatusUnderActions,
   type FeedbackTone,
@@ -29,7 +30,7 @@ export function pressOf(row: Row): Press {
   const label = isStatusSending ? null : pending ? feedbackText(pending, 'codex') : f ? feedbackLabel(row) : null
   const tone: FeedbackTone = isStatusOut ? 'muted' : feedbackTone(f)
 
-  return { isStatusOut, pending, isSending, isStatusSending, f, label, tone }
+  return { isStatusOut, pending, isSending, isStatusSending, f, label, tone, result: isStatusOut ? null : f }
 }
 
 type Press = {
@@ -42,6 +43,8 @@ type Press = {
   f: Row['feedback']
   label: string | null
   tone: FeedbackTone
+  /** The saved press result `label` reads, or null while a press out takes the status. */
+  result: Feedback | null
   /** The status the row's line drew after its title, which the form a row leaves keeps. */
   after?: DrawnAfter | null
 }
@@ -49,14 +52,14 @@ type Press = {
 /** The press each row's line last drew, which the form a row leaves keeps while it fades out. */
 export const drawnPresses = new Map<string, Press>()
 
-/** The status an open row draws under its buttons, as `isStatusUnderActions` places it, and its tone. */
-function statusUnderOf(row: Row, press = pressOf(row)): { text: string | null; tone: FeedbackTone } {
-  const { pending, isStatusSending, f, label, tone } = press
+/** The status an open row draws under its buttons, as `isStatusUnderActions` places it, or null when it draws none. */
+function statusUnderOf(press: Press): string | null {
+  const { pending, isStatusSending, f, label } = press
 
-  return { text: !isStatusSending && isStatusUnderActions(pending ?? f, true) ? label : null, tone }
+  return !isStatusSending && isStatusUnderActions(pending ?? f, true) ? label : null
 }
 
-type PressLine = TextLine & { tone: FeedbackTone }
+type PressLine = TextLine & Pick<Press, 'tone' | 'result'>
 
 /** The press status under each open row's buttons, and the status lines above them, as this draw steps them. */
 export const pressLines = new Map<string, PressLine[]>()
@@ -92,15 +95,9 @@ export function startPanelLines() {
  * place when it goes. `press` is the press the row's line last
  * drew, for a row that draws the form it leaves.
  */
-export function stepPanelLines(
-  row: Row,
-  press: Press | undefined,
-  now: number,
-  changed: Set<string>,
-  kept: Set<string>,
-) {
-  const { text, tone } = statusUnderOf(row, press)
-  const lines = text ? [{ id: row.id, text, tone }] : []
+export function stepPanelLines(row: Row, press = pressOf(row), now: number, changed: Set<string>, kept: Set<string>) {
+  const text = statusUnderOf(press)
+  const lines = text ? [{ id: row.id, text, tone: press.tone, result: press.result }] : []
   const isPressed = outOn(row.id) !== null || tabState.answeredRows.has(row.id)
   pressLines.set(row.id, stepLines(lines, lastPressLines.get(row.id), pressMotion, now, changed, kept, isPressed))
   const status = statusLinesOf(row.id, statusTextOf(row))

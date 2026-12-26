@@ -1,9 +1,4 @@
-import {
-  hasLiveNonDelegateChild,
-  liveAncestorsOf,
-  type SessionKey,
-  type SessionTree,
-} from '../../core/domain/session-tree'
+import { liveAncestorsOf, type SessionKey, type SessionTree } from '../../core/domain/session-tree'
 
 /** Where the person is among the pane's pages. `pathOf` works the pages out from it and the live sessions. */
 export type Stack = {
@@ -13,7 +8,7 @@ export type Stack = {
   opened: readonly SessionKey[]
   /** Whether Help covers the page. */
   isHelpShown: boolean
-  /** The session the person came back from, which All or Group highlights until their next move. */
+  /** The session the person came back from, which its line highlights until their next move. */
   leftKey: SessionKey | null
 }
 
@@ -96,10 +91,4 @@ export const toggleHelp = (stack: Stack): Stack => ({ ...stack, isHelpShown: !st
 export function followTerminal(stack: Stack, live: LiveSessions): Stack {
   const isAllChosen = stack.base === 'all' && sessionsOf(stack, live).length === 0
   return isAllChosen ? stack : HOME
-}
-
-/** Whether a session runs a live one other than a delegate, so its page has a Group tab. A delegate's asks show on its own Asks. */
-export function isSupervisor(tree: SessionTree, key: SessionKey): boolean {
-  const node = tree.byKey.get(key)
-  return node !== undefined && hasLiveNonDelegateChild(node)
 }

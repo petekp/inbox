@@ -10,6 +10,7 @@ import { NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Case } from './agent-checks'
 import { guidance, message } from './agent-cli'
 import { applyAgentToolCall, startAgentSession } from './agent-session'
+import { skillText } from './agent-skill'
 import { agyGuidance } from './agy-plugin'
 import { promptNotesFor, servedTools } from './probe-tools'
 
@@ -98,5 +99,7 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
           ? agyGuidance()
           : guidanceText(OMP)
 
-  return [instructions, JSON.stringify(tools), ...told, ...answers]
+  const skill = c.skill ? [skillText(agent)] : []
+
+  return [instructions, JSON.stringify(tools), ...told, ...answers, ...skill]
 }

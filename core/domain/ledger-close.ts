@@ -12,7 +12,9 @@ export function closedRecord(item: Item, closing: Closing, now: number): Closed 
 }
 
 function closedFindingRecord(finding: Finding, closing: Closing, now: number, askedAs?: string): ClosedFinding {
-  return { ...finding, ...(askedAs ? { askedAs } : {}), ...closing, closedAt: now }
+  const { askedAs: _earlier, ...rest } = finding
+
+  return { ...rest, ...(askedAs ? { askedAs } : {}), ...closing, closedAt: now }
 }
 
 /**

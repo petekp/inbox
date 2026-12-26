@@ -27,7 +27,7 @@ test('the desktop task keeps help before Done, puts Try again first when its sen
   expect(await actions()).toEqual(['help-i1-0', 'done-i1'])
   w.submitAnswer = { drop: 'blocked' }
   await pane.press({ key: 'help-i1-0' })
-  await clock.settle()
+  await clock.advance(SETTLED_MS)
   expect(await actions()).toEqual(['retry-i1', 'help-i1-0', 'done-i1'])
   expect(await pane.find({ text: /Not sent/ })).toBeDefined()
 

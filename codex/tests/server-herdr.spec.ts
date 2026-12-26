@@ -11,6 +11,7 @@ import { makeServer } from '../src/server'
 import { codexHerdrAsk } from '../src/server-herdr'
 import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
 import { builtAtLine } from '../../core/remote/herdr-install'
+import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { rowVersion } from '../../core/domain/preconditions'
@@ -385,12 +386,13 @@ test('a remote typed reply retains its outcome and does not queue twice after th
     },
   }))
   const calls: string[][] = []
+  let now = 1_000_000
   const server = () => {
     let apply: ((sessionId: string, file: HerdrFile) => Promise<void>) | null = null
-    makeServer({
+    const handle = makeServer({
       comparePage: '/plugin/dist/compare-page.html',
       dir,
-      now: () => 1_000_000,
+      now: () => now,
       exec: async args => {
         calls.push(args)
         return { code: 0, stdout: 'Queued message fixture', stderr: '' }
@@ -401,7 +403,19 @@ test('a remote typed reply retains its outcome and does not queue twice after th
         apply = async (id, file) => void (await (await given(id, file)).waiting?.())
       },
     })
-    return (file: HerdrFile) => apply!('remote-session', file)
+    return {
+      run: (file: HerdrFile) => {
+        if (apply === null) throw new Error('The server follows no press files.')
+        return apply('remote-session', file)
+      },
+      poll: () =>
+        handle({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'inbox_view', arguments: {}, _meta: { thread_id: 'remote-session' } },
+        }),
+    }
   }
   const initial = await readState(dir, 'remote-session')
   const command: RemoteCommand = {
@@ -414,11 +428,16 @@ test('a remote typed reply retains its outcome and does not queue twice after th
     press: { action: 'type', id: 'i1', text: 'The preview looks good.' },
   }
   const log = () => lockedCommandStore(dir, 'remote-session', () => 1_000_000).read()
-  await server()(command)
+  const before = server()
+  await before.run(command)
+  assert.equal((await log()).commands[command.id]?.state, 'applied')
+  assert.equal(calls.filter(args => args.includes('queue')).length, 0)
+  now += SETTLE_WINDOW_MS
+  await before.poll()
   const first = (await log()).commands[command.id]
   assert.equal(first?.state, 'applied')
   assert.equal(calls.filter(args => args.includes('queue')).length, 1)
-  await server()(command)
+  await server().run(command)
   const after = await readState(dir, 'remote-session')
   assert.equal(calls.filter(args => args.includes('queue')).length, 1)
   assert.deepEqual((await log()).commands[command.id], first)

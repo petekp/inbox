@@ -7,7 +7,7 @@ type Position = {
   ancestorHasMore: readonly boolean[]
 }
 
-function sessionMark(node: ScopedStatusNode) {
+export function sessionMark(node: ScopedStatusNode) {
   if (node.state === 'stopped' || node.state === 'unreachable')
     return { text: '!', tone: 'warning', isRunning: false } as const
   if (node.asks.length > 0 || node.state === 'waiting')
@@ -16,7 +16,7 @@ function sessionMark(node: ScopedStatusNode) {
   return { text: '○', tone: 'muted', isRunning: false } as const
 }
 
-function delegateMark({ status }: SummaryDelegate) {
+function delegateMark({ status }: Pick<SummaryDelegate, 'status'>) {
   if (status === 'working') return { text: '●', tone: 'working', isRunning: true } as const
   if (status === 'blocked') return { text: '!', tone: 'needsYou', isRunning: false } as const
   return { text: '✓', tone: 'done', isRunning: false } as const
@@ -40,7 +40,7 @@ type StatusRow =
       mark: ReturnType<typeof delegateMark>
     })
 
-/** The id of the fold that holds a Group, Fleet or All page's quiet sessions. Saved fold state stores it. */
+/** The id of the fold that holds a Fleet or All page's quiet sessions. Saved fold state stores it. */
 export const SCOPED_QUIET_FOLD_ID = 'scoped-quiet'
 
 export function scopedTreeRows(nodes: readonly ScopedStatusNode[], inlineAsks: boolean): StatusRow[] {

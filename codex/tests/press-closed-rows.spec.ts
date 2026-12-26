@@ -12,7 +12,7 @@ import { viewOf } from '../src/core'
 import { ROW_STATE_MS } from '../../core/view/row-motion'
 import { drawnSettled, SETTLE_WINDOW_MS } from '../src/settle'
 import { CODEX } from '../src/texts'
-import { after, withItems } from './press-fixtures'
+import { after, withItems, released } from './press-fixtures'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { NO_SESSION_PRS } from '../../core/domain/help-steps'
 
@@ -111,8 +111,14 @@ test('a row Codex closes while the person types a reply stays held in place, out
   )
   assert.ok(!('stale' in r))
   assert.equal(r.ledger, closed.ledger)
-  assert.deepEqual(r.effects, [{ kind: 'send', text: 'Re "Fix add.js or the test?": Fix add.js after all', by: null }])
-  const replied = { ...closed, lastActions: { i1: r.last! } }
+  assert.deepEqual(r.effects, [])
+  assert.deepEqual(r.last?.delivery, {
+    state: 'held',
+    message: 'Re "Fix add.js or the test?": Fix add.js after all',
+    until: 1070,
+    by: null,
+  })
+  const replied = released({ ...closed, lastActions: { i1: r.last! } }, 'i1')
   assert.deepEqual(
     viewOf(replied, 70 + QUEUED_AFTER_MS, { replies: { i1: 40 }, discarded: {}, shownSince: 40, listInput: null })
       .needsYou.questions[0]?.state,
@@ -121,7 +127,8 @@ test('a row Codex closes while the person types a reply stays held in place, out
       label: 'Replied',
       at: 70,
       canUndo: false,
-      offersUndo: false,
+      offersUndo: true,
+      undoLabel: 'Cancel',
       delivery: 'queued',
       closedAs: 'handled',
       reply: 'Fix add.js after all',
@@ -175,9 +182,9 @@ test('a held finding’s reply sends what a reply to the open finding sends, and
     },
   )
   assert.ok(!('stale' in r))
-  assert.deepEqual(
-    r.effects.map(e => e.kind === 'send' && e.text),
-    ['About this finding you recorded:\nIssue: No lint script\nOnly tests run.\n\nUse eslint'],
+  assert.equal(
+    r.last?.delivery?.state === 'held' && r.last.delivery.message,
+    'About this finding you recorded:\nIssue: No lint script\nOnly tests run.\n\nUse eslint',
   )
   assert.deepEqual(
     viewOf({ ...s, ledger: closed }, 50 + SETTLE_WINDOW_MS + 1, {

@@ -10,7 +10,8 @@ import type { StatusDrawn } from '../src/status-look'
 import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import { allOf, copyPlace, focusTerminal, openPanel, writtenFiles } from './gpui-stand-in'
 
-const { isPaneShown, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } = await import('../src/status-look')
+const { isPaneShown, isTabInFront, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } =
+  await import('../src/status-look')
 const { EDGE, END_SPACE, LINE_HEIGHT } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, uiOn } = await import('./fixtures')
@@ -76,6 +77,11 @@ test('the pane counts as shown only while its window has focus and its tab shows
     false,
   )
   expect(isPaneShown(undefined, panes, shownTab, null, 'tab1')).toBe(false)
+})
+
+test('the tab of a pane counts as in front whichever pane is zoomed in it', () => {
+  expect(isTabInFront('p-inbox', panes, spacesWith({ active: true, zoomed: true }))).toBe(true)
+  expect(isTabInFront('p-inbox', panes, spacesWith({ active: false, zoomed: false }))).toBe(false)
 })
 
 test('a split panel finds its own pane whichever terminal in the tab it follows', () => {

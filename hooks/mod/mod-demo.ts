@@ -65,4 +65,5 @@ export async function demoReply(m: DemoCalls, pressId: number) {
   if (!sent) return
   paneState.demoSends.delete(pressId)
   await m.atoms.demo.update(d => d && { ...d, ...demoReplied(d, sent) })
+  await m.sendUi(['read'])
 }

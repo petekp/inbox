@@ -20,6 +20,11 @@ export function placeOf(n: Painted): string {
   return ''
 }
 
+export function textSizeOf(n: Painted): number | null {
+  for (let up: Painted | null = n; up; up = up.parent) if (up.box.textSize !== undefined) return up.box.textSize
+  return null
+}
+
 export function isFormPart(n: Painted): boolean {
   for (let up: Painted | null = n; up; up = up.parent)
     if (up.id?.startsWith('size rest ') || up.id?.startsWith('mark ')) return true

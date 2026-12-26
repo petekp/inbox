@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 
 import { shownTabs } from '../../core/view/tabs'
-import { EDGE } from '../src/paint-theme'
+import { FILL_INSET } from '../src/paint-theme'
 import { allOf, focusTerminal, openPanel } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { askForPage } from './whole-work'
 
 const WORDS_WIDTH = 320
 const LABELS = shownTabs().map(t => t.label)
@@ -32,26 +33,26 @@ const tabsAt = async (paneWidth: number | null) => tabsIn((await panelAt(paneWid
 
 test('the tab row shows its words where they fit on one line, else its symbols, and each tab keeps its words as its name', async () => {
   expect((await tabsAt(null)).map(t => t.text)).toEqual(LABELS)
-  expect((await tabsAt(WORDS_WIDTH + 2 * EDGE)).map(t => t.text)).toEqual(LABELS)
+  expect((await tabsAt(WORDS_WIDTH + 2 * FILL_INSET)).map(t => t.text)).toEqual(LABELS)
 
-  const narrow = await tabsAt(WORDS_WIDTH + 2 * EDGE - 1)
+  const narrow = await tabsAt(WORDS_WIDTH + 2 * FILL_INSET - 1)
   expect(narrow.map(t => t.text)).toEqual(SYMBOLS)
   expect(narrow.map(t => t.name)).toEqual(LABELS)
 })
 
 test('the tabs show their symbols when the width of their words comes while a page waits for its draw', async () => {
-  const sizes = sizesAt(WORDS_WIDTH + 2 * EDGE - 1)
+  const sizes = sizesAt(WORDS_WIDTH + 2 * FILL_INSET - 1)
   const panel = await openPanel()
   const onScreen = panel.paint()
-  panel.panel.steps.sized(true)
+  askForPage(panel.panel.steps)
   panel.drawAsked()
   panel.measure(sizes, onScreen)
   expect(tabsIn(panel.paint()).map(t => t.text)).toEqual(SYMBOLS)
 })
 
 test('the tabs keep their symbols across a switch to another session and back', async () => {
-  const sizes = sizesAt(WORDS_WIDTH + 2 * EDGE - 1)
-  const panel = await panelAt(WORDS_WIDTH + 2 * EDGE - 1)
+  const sizes = sizesAt(WORDS_WIDTH + 2 * FILL_INSET - 1)
+  const panel = await panelAt(WORDS_WIDTH + 2 * FILL_INSET - 1)
   focusTerminal('t2')
   panel.measure(sizes)
   focusTerminal('t1')

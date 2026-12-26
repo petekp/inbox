@@ -127,10 +127,36 @@ export function compactionOf(steps: readonly TranscriptStep[], text: string): nu
   return steps.slice(checkpointAt + 1).some(step => step.content.includes(text)) ? null : checkpoint.index
 }
 
-/** The last turn's reply: the PLANNER_RESPONSE contents after the last USER_INPUT, skipping ERROR and CANCELED steps, joined. Empty after Esc. */
-export function lastReply(steps: readonly TranscriptStep[]): string {
+/** The steps before the turn at step `startStep`, or null when the transcript does not reach the turn yet. */
+function stepsBefore(steps: readonly TranscriptStep[], startStep: number): TranscriptStep[] | null {
+  const before = steps.filter(step => step.index < startStep)
+
+  return before.at(-1)?.index === startStep - 1 ? before : null
+}
+
+/**
+ * Whether agy started the turn at step `startStep` on its own, as it does when a background command or a subagent
+ * finishes. Its first hook then repeats the last message, but the transcript holds no message since the turn before,
+ * which started at `previousStartStep`. False when the transcript does not reach the turn yet.
+ */
+export function isTurnStartedByAgy(
+  steps: readonly TranscriptStep[],
+  startStep: number | null,
+  previousStartStep: number | undefined,
+): boolean {
+  if (startStep === null || previousStartStep === undefined) return false
+  const before = stepsBefore(steps, startStep)
+
+  return before !== null && !before.some(step => step.type === 'USER_INPUT' && step.index >= previousStartStep)
+}
+
+/**
+ * The last turn's reply: the PLANNER_RESPONSE contents after the last USER_INPUT, skipping ERROR and CANCELED steps,
+ * joined. Empty after Esc. `turnStartStep` leaves out the earlier reply to the same message when agy started the turn.
+ */
+export function lastReply(steps: readonly TranscriptStep[], turnStartStep = 0): string {
   const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
-  const after = lastUserAt === -1 ? steps : steps.slice(lastUserAt + 1)
+  const after = steps.slice(lastUserAt + 1).filter(step => step.index >= turnStartStep)
   const texts = after
     .filter(step => step.type === 'PLANNER_RESPONSE' && step.status !== 'ERROR' && step.status !== 'CANCELED')
     .map(step => step.content)
@@ -141,22 +167,17 @@ export function lastReply(steps: readonly TranscriptStep[]): string {
 /**
  * Whether the transcript shows that a running turn starting at `minStepIndex` has reached a terminal step whose Stop
  * hook did not arrive: either a `CANCELED` last step (tool or planner cancel in Antigravity.app) or a final tool-free
- * `PLANNER_RESPONSE DONE` with no running subagent. Returns false for any step where the turn may still continue
- * (thinking, running a tool, a permission-denied tool error where the model is told to proceed, a planner error that
- * may retry, or a running subagent on a DONE reply).
+ * `PLANNER_RESPONSE DONE`. Returns false for any step where the turn may still continue (thinking, running a tool, a
+ * permission-denied tool error where the model is told to proceed, or a planner error that may retry).
  */
-export function isTranscriptTurnEnded(
-  steps: readonly TranscriptStep[],
-  minStepIndex: number,
-  hasRunningChild: boolean,
-): boolean {
+export function isTranscriptTurnEnded(steps: readonly TranscriptStep[], minStepIndex: number): boolean {
   const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
   const after = lastUserAt === -1 ? steps.filter(step => step.index >= minStepIndex) : steps.slice(lastUserAt + 1)
   const last = after.at(-1)
   if (!last || last.index < minStepIndex) return false
   if (last.status === 'CANCELED') return true
 
-  return last.type === 'PLANNER_RESPONSE' && last.status === 'DONE' && last.toolCalls.length === 0 && !hasRunningChild
+  return last.type === 'PLANNER_RESPONSE' && last.status === 'DONE' && last.toolCalls.length === 0
 }
 
 /** The turn activity line for one of agy's tools, or null for inbox tools and tools the inbox does not report. */

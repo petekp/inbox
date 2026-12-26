@@ -6,7 +6,7 @@ import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { tabState, drawnRows } from './tab-state'
 import { isPressedRow, isUndoing } from './tab-press'
 import type { Row } from './tab-state'
-import { reducedMotion } from './tab-motion'
+import { drawsAtRest } from './tab-sight'
 import { openRowId } from './tab-ui'
 import { prPlan } from './tab-rows'
 import type { PrBlockPlan } from './tab-rows'
@@ -66,7 +66,7 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
   const last = tabState.lastPrs
   const step = (id: string, target: RowTarget, isNew = false, isPressed = false): RowTrack | null => {
     const before = drawnRows.get(id)
-    const stepped = stepRow(before?.track, target, now, isNew, reducedMotion.matches)
+    const stepped = stepRow(before?.track, target, now, isNew, drawsAtRest())
     const track = isPressed ? enteredByPress(stepped, now) : stepped
     if (!track) return null
     if (track !== before?.track) changed.add(id)

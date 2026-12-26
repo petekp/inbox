@@ -51,7 +51,7 @@ const lineOf = (b: Block): Line | null => {
   if (b.kind === 'row') return isStatusUnder(b) ? b.feedback : null
   const feedback = b.kind === 'empty' ? (b.under?.feedback ?? null) : null
 
-  return feedback && { ...feedback, source: null }
+  return feedback && { ...feedback, source: feedback.source ?? null }
 }
 
 /**

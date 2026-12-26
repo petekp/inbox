@@ -8,6 +8,7 @@ import { HostTasks } from './host-tasks'
 
 const div = appModules['gpui-kit'].div as () => never
 const { PaneSteps } = await import('../src/paint-steps')
+const { PaneSight } = await import('../src/pane-sight')
 
 const CUT_MS = 500
 
@@ -31,6 +32,9 @@ function paneOn(clock: HostTasks) {
     calls: [] as string[],
     isAtRest: false,
     isChecking: false,
+    isPlaced: true,
+    sight: new PaneSight(),
+    drawnPages: [] as { page: number; isAtRest: boolean; isSortedAfresh: boolean }[],
   }
   let isHidden = false
   let isDrawAsked = false
@@ -41,7 +45,9 @@ function paneOn(clock: HostTasks) {
     throw new Error('interrupted')
   }
   const workOut = function* (_cx: unknown, isShort: boolean): PageWork {
+    const sight = pane.sight.pageBegins(NOW + clock.now, null)
     pane.pages.push({ at: clock.now, isShort, isCut: pane.cutsLeft.page > 0 })
+    const drawn = { page: pane.pages.length, isAtRest: sight.isAtRest, isSortedAfresh: sight.isSortedAfresh }
     pane.calls.push('page')
     for (const ms of pane.partMs) {
       pane.calls.push(`part at ${clock.now}`)
@@ -65,9 +71,14 @@ function paneOn(clock: HostTasks) {
       rows: pane.hasRow ? [{ key: 'row', draw }] : [],
       memory: {} as never,
       isShort: isShort && pane.leavesOut,
-      scrolled: () => (pane.isAtRest ? again() : null),
+      pickedAgain: () => (pane.isAtRest ? again() : null),
+      picksAgainAt: () => null,
       screen: rows => (rows.forEach(drawRow), div()),
-      shown: () => void pane.calls.push('shown'),
+      shown: () => {
+        pane.calls.push('shown')
+        pane.drawnPages.push(drawn)
+        sight.shown()
+      },
       drew: () => {
         const { nextAt } = pane
         pane.nextAt = null
@@ -82,8 +93,11 @@ function paneOn(clock: HostTasks) {
     workOut,
     facts: () => pane.facts,
     focused: () => pane.focused,
-    isPlaced: () => true,
+    isPlaced: () => pane.isPlaced,
     isChecking: () => pane.isChecking,
+    sight: pane.sight,
+    hide: () => void pane.calls.push('hidden'),
+    cameBack: () => void pane.calls.push('came back'),
   })
   const drawRow = (row: Entity) => {
     try {
@@ -104,7 +118,13 @@ function paneOn(clock: HostTasks) {
       if (!isDrawAsked) clock.after(null, 0, draw)
       isDrawAsked = true
     },
-    timer: { after: (ms: number, fn: (own: unknown) => void) => clock.after(null, ms, () => (setTime(), fn(cx))) },
+    timer: {
+      after: (ms: number, fn: (own: unknown) => void) => clock.after(null, ms, () => (setTime(), fn(cx))),
+      every: (ms: number, fn: (own: unknown) => void) => {
+        const again = () => void clock.after(null, ms, () => (setTime(), fn(cx), again()))
+        again()
+      },
+    },
     spawn: (body: (own: unknown) => unknown) => clock.spawn(cx, body),
     new: (Class: new () => View & { init(props: unknown, cx: unknown): void }, props: unknown) => {
       const view = new Class()
@@ -277,6 +297,43 @@ test('a hidden pane tries nothing, and has all its tries again once it shows', a
   expect(startsOf(pane).slice(4)).toEqual([30_000, 30_650, 31_650])
 })
 
+test('a hidden pane whose content changes works out a page every 5 seconds, and comes back at rest', async () => {
+  const { clock, pane } = await opened()
+  pane.drawnPages.length = 0
+  pane.show(false)
+  pane.ask()
+  pane.sight.looked(false)
+  await clock.advance(2_000)
+  pane.ask()
+  await clock.advance(10_000)
+  expect(startsOf(pane)).toEqual([1_000, 6_000])
+  pane.show(true)
+  await clock.advance(1_000)
+  pane.ask()
+  await clock.advance(1_000)
+  expect(pane.drawnPages).toEqual([
+    { page: 2, isAtRest: true, isSortedAfresh: true },
+    { page: 3, isAtRest: true, isSortedAfresh: true },
+    { page: 4, isAtRest: false, isSortedAfresh: false },
+  ])
+})
+
+test('a pane Herdr has never drawn works out no page while hidden, and its first one once its tab is known', async () => {
+  const clock = new HostTasks(false)
+  const pane = paneOn(clock)
+  pane.isPlaced = false
+  pane.show(false)
+  await pane.open()
+  pane.ask()
+  pane.sight.looked(false)
+  await clock.advance(20_000)
+  expect([pane.sight.isOut, startsOf(pane)]).toEqual([true, []])
+  pane.isPlaced = true
+  pane.show(true)
+  await clock.advance(1_000)
+  expect(pane.drawnPages).toEqual([{ page: 1, isAtRest: true, isSortedAfresh: true }])
+})
+
 test('a pane closed during a wait leaves no timer and tries no more', async () => {
   const { clock, pane } = await opened()
   const before = clock.outstanding
@@ -388,6 +445,21 @@ test('a press between two parts of a page starts it anew, and a scroll lets it g
   pane.ask()
   await clock.advance(1_000)
   expect(startsOf(pane)).toEqual([1_000, 1_360])
+})
+
+test('a scroll between two parts of a page that sorts afresh after a return starts it anew in the order on screen', async () => {
+  const { clock, pane } = await opened()
+  pane.show(false)
+  pane.ask()
+  pane.sight.looked(false)
+  await clock.advance(10_000)
+  pane.drawnPages.length = 0
+  pane.partMs = [120, 120, 120]
+  pane.show(true)
+  pane.keyAt(10, () => pane.steps.acted())
+  await clock.advance(1_000)
+  const [, next] = pane.drawnPages
+  expect(next).toMatchObject({ isAtRest: true, isSortedAfresh: false })
 })
 
 test('changes that never stop drop two half-made pages at most before one shows', async () => {

@@ -1,10 +1,9 @@
 import { describe, expect, expectTypeOf, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { REMOTE_ACTIONS, remoteRowDigest } from '../../core/remote/remote-commands'
-import { NEEDS_YOU_MARKS } from '../../core/view/help'
 import { feedbackTone } from '../../core/view/feedback'
 import { HEAD_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
-import { rowMark, settledTone } from '../../core/view/rows'
+import { rowMark } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { milestoneRowPads, statusRowPads } from '../../core/view/status-gaps'
 import { textLevelOf } from '../../core/view/status-page-parts'
@@ -123,7 +122,6 @@ describe('schema=5 view projections', () => {
     const qTreeSource = view.needsYou.questions.find(r => r.id === questionWithTree.id)!
     const qBareSource = view.needsYou.questions.find(r => r.id === questionWithoutTree.id)!
     const openTask = askRows.find(r => r.kind === 'task' && r.state === 'open')!
-    expect(groups.askGroups[0]!.mark).toBe(NEEDS_YOU_MARKS.question.mark)
     expect(qTree.mark).toBe(rowMark(qTreeSource)!.text)
     expect(qTree.mark).toBe('?')
     expect(qTree.hasTree).toBe(true)
@@ -135,9 +133,7 @@ describe('schema=5 view projections', () => {
     expect(openFinding.hasTree).toBe(false)
 
     expect(settledOk.hasTree).toBe(false)
-    expect(settledOk.feedbackTone).toBe(
-      settledTone(view.needsYou.tasks.find(r => r.id === settledTask.id)!.state as never),
-    )
+    expect(settledOk.feedbackTone).toBe('muted')
     expect(settledOk.mark).toBe('✓')
 
     expect(settledErr.feedbackTone).toBe('error')

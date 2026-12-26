@@ -50,7 +50,7 @@ export function remoteCommandFixture(isRunning?: (runner: { id: string }) => boo
   built.host.now = () => now
   built.host.readDurable = async () => structuredClone(durable)
   built.host.commands = commands
-  const command = (text = 'Fixture reply'): RemoteCommand => {
+  const command = (): RemoteCommand => {
     now++
     return {
       format: 2,
@@ -59,7 +59,7 @@ export function remoteCommandFixture(isRunning?: (runner: { id: string }) => boo
       session: 's1',
       issuedAt: now,
       expected: rowVersion(state, 'i1'),
-      press: { action: 'type', id: 'i1', text },
+      press: { action: 'explain', id: 'i1' },
     }
   }
   const run = async (c: RemoteCommand) => {

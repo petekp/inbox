@@ -74,8 +74,8 @@ const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
- * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
- * leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
+ * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines
+ * the ended ones leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
  * the presses out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
@@ -289,6 +289,11 @@ export class PressQueue {
   /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
   fadesAt(): number | null {
     return this.rowLines.nextFadeAt()
+  }
+
+  /** When the tint of such a line next takes a step, or null when none fades. */
+  tintStepAt(): number | null {
+    return this.rowLines.nextTintStepAt(this.io.now())
   }
 
   /** Takes away each line of opens that ran with no host to tell once its time on its row ended. */

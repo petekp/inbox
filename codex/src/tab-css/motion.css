@@ -11,6 +11,13 @@ main {
     opacity: 0;
   }
 }
+/* A draw that shows what changed while the page was hidden moves nothing. */
+:root.at-rest *,
+:root.at-rest *::before,
+:root.at-rest *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

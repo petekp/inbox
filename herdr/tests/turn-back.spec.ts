@@ -166,7 +166,7 @@ test('a row closed again while its turned-back panel still shows faint shuts its
   const timings: [number, number, boolean][] = [
     [200, 260, true],
     [200, 300, true],
-    [250, 420, false],
+    [250, 500, false],
   ]
   for (const [backAt, shutAt, isFaint] of timings) {
     const { heights } = framesOf(
@@ -186,6 +186,26 @@ test('a row closed again while its turned-back panel still shows faint shuts its
       shutsAtOnce: isFaint,
     })
   }
+})
+
+test('a row closed again while its turned-back space is still short holds that space only as long as its shorter fade', () => {
+  const open = asks(ALL, 'd11')
+  const shut = asks(ALL, 'd11', null, ['d11'])
+  const [backAt, shutAt] = [250, 420]
+  const { heights } = framesOf(
+    [
+      [0, open],
+      [0, shut, 'input'],
+      [backAt, open, 'input'],
+      [shutAt, shut, 'input'],
+    ],
+    1400,
+  )
+  const regrowsAt = heights.findIndex((h, i) => i > 0 && h > (heights[i - 1] ?? h))
+  const shutsAt = heights.findIndex((h, i) => i > regrowsAt && h < (heights[i - 1] ?? h))
+  const heldForMs = (shutsAt - regrowsAt) * FRAME_MS - (shutAt - backAt)
+  expect(heldForMs).toBeGreaterThan(0)
+  expect(heldForMs).toBeLessThan(LEAVE_FADE_MS / 2)
 })
 
 test('a click on a closing row’s title turns it back and fades its panel to full at once, as a key does', async () => {

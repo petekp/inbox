@@ -37,15 +37,18 @@ const guardBox = (box: Element, el: Element, reach: Reach, p: Paint, isInert: bo
     .child(el)
 
 /**
- * The reach beside a line of buttons, from `first` to `last`. A text button draws `TEXT_PILL_PAD_X_PT` left of its
- * box and as far short of its right edge, so the guard reaches that much further left and less far right.
+ * The reach beside a line of buttons that starts with `first`. A text button draws `TEXT_PILL_PAD_X_PT` left of its box,
+ * so the guard reaches that much further left.
  */
-const sideReach = (first: Button, last: Button = first) => ({
+const sideReach = (first: Button) => ({
   left: CONTROL_REACH_PT + (first.emphasis === 'quiet' ? TEXT_PILL_PAD_X_PT : 0),
-  right: last.emphasis === 'quiet' ? Math.max(0, CONTROL_REACH_PT - TEXT_PILL_PAD_X_PT) : CONTROL_REACH_PT,
+  right: CONTROL_REACH_PT,
 })
 
-/** A button's guard. `isWrapping` says its label may wrap, so the guard narrows to its line with it. */
+/**
+ * A button's guard. `isWrapping` says its label may wrap, so the guard narrows to its line with it. `moreLeft` is
+ * empty space before the button that the guard covers too.
+ */
 export const buttonGuardEl = (
   el: Element,
   b: Button,
@@ -53,10 +56,12 @@ export const buttonGuardEl = (
   isInert: boolean,
   isWrapping: boolean,
   reachY = CONTROL_REACH_PT,
+  moreLeft = 0,
 ) => {
   const box = isWrapping ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none()
+  const { left, right } = sideReach(b)
 
-  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert)
+  return guardBox(box, el, { left: left + moreLeft, right, y: reachY }, p, isInert)
 }
 
 /** An answer's guard, which reaches further above and below, to meet the next answer's. */
@@ -70,7 +75,7 @@ export const answerGuardEl = (el: Element, b: Button, p: Paint, isInert: boolean
 export const edgeGuardEls = (buttons: Button[], p: Paint, isInert: boolean): Element[] => {
   const [first] = buttons
   if (first === undefined) return []
-  const { left, right } = sideReach(first, buttons.at(-1))
+  const { left, right } = sideReach(first)
   const strip = () => guardEl(div().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert)
 
   return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)]

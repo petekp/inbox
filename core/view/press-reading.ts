@@ -41,7 +41,7 @@ export function notTakingPressesBanner(agent: string, host: ClientId | string, s
 }
 
 /**
- * The banner All and a fleet's Group draw while sessions they show are not reading presses, naming each one. An ended
+ * The banner All and a coordinator's page draw while sessions they show are not reading presses, naming each one. An ended
  * or unreachable session is left out, since its last read no longer says what its host does.
  */
 export function scopedNotTakingPressesBanners(

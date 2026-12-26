@@ -1,4 +1,4 @@
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import type { RowPart } from '../../core/view/row-parts'
 import type { BodyLine, Button } from './blocks'
@@ -8,9 +8,12 @@ import { PATH_X, lineColor } from './paint-strokes'
 import { partedTextEl, styledTextEl, wordEls } from './paint-text'
 import { ARM_END, answersEl, armEl, trunkEl } from './paint-tree'
 
-/** A line under a row's title, `above` under the part above it, with its part of the tree that hangs from the row's mark. */
+/**
+ * A line under a row's title, `above` under the part above it, with its part of the tree that hangs from the row's mark.
+ * `color` draws its text in place of its tone's color.
+ */
 export const bodyLineEl = (
-  l: Omit<BodyLine, 'part'> & { part?: RowPart },
+  l: Omit<BodyLine, 'part'> & { part?: RowPart; color?: Color | null },
   above: number,
   t: Theme,
   isSelected: boolean,
@@ -20,7 +23,7 @@ export const bodyLineEl = (
 ): Element => {
   const under = isSelected ? t.selected : t.background
   const color = lineColor(t, under)
-  const textColor = bodyTextColor(t, l, under)
+  const textColor = l.color ?? bodyTextColor(t, l, under)
   if (answers.length > 0 && p) {
     const trunk =
       l.tree === 'tee' ? [trunkEl(0, null, t, isSelected)] : l.tree === 'last' ? [trunkEl(0, above, t, isSelected)] : []

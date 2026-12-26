@@ -4,7 +4,7 @@ This plugin brings the inbox to both the Antigravity desktop app
 (`Antigravity.app`) and the Antigravity CLI (`agy`):
 
 - In **Antigravity.app**, the inbox renders natively inside Antigravity's
-  side pane (`+` menu -> **Inbox**). No Herdr app is needed.
+  side pane (`+` -> **Plugins** -> **Inbox**). No Herdr app is needed.
 - In **`agy` CLI**, `agy` has no inbox view of its own, so the inbox shows
   in a pane of the Herdr app beside the terminal `agy` runs in.
 
@@ -15,11 +15,12 @@ message.
 
 You need:
 
-- `agy` 1.5.28 or later, signed in with `agy login` — required in both
+- `agy` 1.5.30 or later, signed in with `agy login` — required in both
   `Antigravity.app` and `agy` CLI because the inbox model updates rows and
   Status through `agy acp`. The inbox was last checked live with `agy`
-  1.5.30. Its model calls ask for `claude-sonnet-5-5`, so `agy models`
-  must list it.
+  1.6.4 and `Antigravity.app` 2.43.1. Its model calls ask for
+  `claude-sonnet-5-5`, which `agy models` lists with its effort, as in
+  `claude-sonnet-5-5-low`.
 - For `agy` CLI only: the Herdr app, opened at least once so its settings
   folder exists.
 - Git, Node.js 22 or later, and npm.
@@ -57,19 +58,27 @@ later from your `PATH`. With none, hooks and inbox tools stop, and
 `herdr.log` in the plugin's data folder says why.
 
 The install changes no Antigravity setting. The plugin answers permission
-prompts for its own agent tools (`record`, `close` and `order_prs`) so they
-run without asking you. Other tools ask as before.
+prompts for its own agent tools (`record`, `close`, `order_prs` and
+`open_inbox`) so they run without asking you. Other tools ask as before.
 
 ## Open the inbox
 
 ### In Antigravity.app
 
 1. Restart Antigravity after installing so it loads the plugin.
-2. Open a conversation and click **+** in the side pane header, then pick
-   **Inbox**.
+2. Type `/inbox` in a conversation and press Enter twice: once to pick it from
+   the list, and once to send it. The agent opens Inbox in the side pane. To
+   open it without a model call, click **+** in the side pane header, then
+   **Plugins** and **Inbox**.
 
-Closing the side pane cancels any unsent reply waiting on Undo or a running
-turn rather than sending it later when you reopen the pane.
+Inbox also opens there on its own when the agent records the first question
+or task of a conversation. If you were in another conversation then, the next
+one opens it. Once Inbox has shown, a pane you close stays closed. A question
+or task a subagent records does not open it.
+
+Closing the Inbox tab with its × cancels any unsent reply waiting on Undo or
+a running turn, and its row then says that it was not sent. Hiding the side
+pane cancels nothing.
 
 ### In `agy` CLI (Herdr)
 
@@ -77,10 +86,10 @@ turn rather than sending it later when you reopen the pane.
    message. agy loads plugins when it starts, so a session that started
    before the install runs without the inbox. The inbox publishes the
    session at its first message.
-2. Type `/inbox`, pick `/inbox:open` from agy's list, and send it. The
-   inbox opens in a pane to the right of agy's terminal, and agy makes no
-   model call. When the pane is already open, it is focused instead. When
-   the inbox cannot open, agy shows why as a warning.
+2. Type `/inbox` and press Enter twice: agy completes it to `/inbox:inbox`,
+   then sends it. The inbox opens in a pane to the right of agy's terminal,
+   and agy makes no model call. When the pane is already open, it is focused
+   instead. When the inbox cannot open, agy shows why as a warning.
 
 The inbox also opens on its own the first time a session has a question or
 task for you, unless a pane in the tab shows it already. Only that first
@@ -97,6 +106,9 @@ The inbox stays off for an agy CLI process that:
 - runs one prompt with `-p`, or runs a command such as `agy plugin`,
 - is not the terminal's foreground program,
 - or starts while the Herdr mod is missing.
+
+agy can also run its conversations in one shared background server, a
+setting that is off by default. The inbox does not support it.
 
 Each process saves whether the inbox runs in it, and why, in its plugin data
 folder's `activation/` directory (`~/.gemini/antigravity/plugin_data/inbox/`

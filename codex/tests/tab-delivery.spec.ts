@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { Window } from 'happy-dom'
 import { h, render } from 'preact'
 
+import { withDialogRow } from '../../core/view/dialog-row'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
@@ -169,13 +170,17 @@ test('NeedsYou draws a stop banner with Resume when supportsResume is true', asy
   }
 })
 
-test('viewWithPresses preserves heard when source session has no Codex heard object', async () => {
+test('viewWithPresses preserves heard and the open dialog when its source session has neither', async () => {
   const { viewWithPresses } = await import('../src/core')
   const now = 1_800_000_000_000
   const agyLike = { ...emptyState('s1'), ...emptySession() }
   delete (agyLike as { heard?: unknown }).heard
   const v = {
-    ...sessionView(agyLike, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS),
+    ...withDialogRow(
+      sessionView(agyLike, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS),
+      { kind: 'question', text: 'Tea or coffee?' },
+      'Antigravity',
+    ),
     heard: 'heard' as const,
     at: now,
     source: { session: agyLike, holds: NO_HOLDS, inputs: NO_SYNC_INPUTS },
@@ -186,6 +191,10 @@ test('viewWithPresses preserves heard when source session has no Codex heard obj
   }
   const next = viewWithPresses(v, [{ press: { action: 'dismiss', id: 'missing' }, at: now }], now)
   assert.equal(next.heard, 'heard')
+  assert.deepEqual(
+    next.needsYou.questions.map(row => row.title),
+    ['Tea or coffee?'],
+  )
 })
 
 test('isMcpPress keeps Codex long replies and step labels while replyTooLongError reports the limit and keeps the draft', async () => {

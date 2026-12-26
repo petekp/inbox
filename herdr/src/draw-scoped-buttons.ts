@@ -5,7 +5,7 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { PrPress } from '../../core/view/pr-press'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
 import type { Button } from './blocks'
-import { button, GO_TO_TERMINAL } from './blocks'
+import { button, GO_THERE } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { outAction } from './out'
 import type { RowSession } from './row-inputs'
@@ -65,11 +65,11 @@ export function plannedButtons(
       actions.set(id, {
         id,
         sessionKey: o.sessionKey,
-        label: GO_TO_TERMINAL,
+        label: GO_THERE,
         preconditions: [],
         focusTerminal: entry?.terminal,
       })
-      return button(id, GO_TO_TERMINAL, step.emphasis, { is: 'focusTerminal' }, hotkey)
+      return button(id, GO_THERE, step.emphasis, { is: 'focusTerminal' }, hotkey)
     }
     const { press, label, emphasis } = step
     const id = idOf(press)

@@ -1,6 +1,6 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { FADE_EASING } from './tab-glide'
-import { reducedMotion } from './tab-motion'
+import { drawsAtRest } from './tab-sight'
 import { root } from './tab-state'
 
 /** The parts of the goal's heading that fade on their own as they change, as Herdr's `StatusPart`s do. */
@@ -62,7 +62,7 @@ function fadeOutCopies(copies: HTMLElement[]) {
  * was, then the new one fades in, so the title never shifts sideways while it shows.
  */
 export function fadeGoalLabel(was: GoalLabel | null) {
-  if (was === null || reducedMotion.matches || !root.querySelector('.goal-heading')) return
+  if (was === null || drawsAtRest() || !root.querySelector('.goal-heading')) return
   const changed = PARTS.filter(part => was.get(part)?.key !== keyOf(partOf(part)))
   if (changed.length === 0) return
   fadeOutCopies(changed.flatMap(part => was.get(part)?.copy ?? []))

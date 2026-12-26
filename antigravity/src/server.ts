@@ -22,16 +22,21 @@ import { agySessions } from './server-host'
 import type { AgySessions, HostDeps } from './server-host'
 import { followTerminal } from './server-terminal'
 import type { EventStream } from './server-terminal'
-import { agentSessionOf, DESKTOP_TOOLS, HERDR_TOOLS } from './server-tools'
+import { agentSessionOf, conversationOf, HERDR_TOOLS, paneSessionOf } from './server-tools'
+import { sidePane } from './side-pane'
 import { callDesktopTool } from './desktop-host'
 import { applyTurnEvent, withClock, withTerminalStatus } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import type { TerminalStatus } from './terminal-status'
 import { readHcGet } from './terminal-status'
-import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
+import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
 import { NO_FOUND_PATHS } from '../../core/domain/record-input'
 import { nodeFoundPaths } from '../../node-host/found-paths'
+
+/** What `OPEN_TOOL` answers. Antigravity.app opens the pane as the first arrives. */
+const OPENED = 'Inbox is open in the side pane.'
+const NOT_OPENED = 'Inbox did not open.'
 
 const CLOCK_MS = 1_000
 const HC_GET_TIMEOUT_MS = 5_000
@@ -167,6 +172,7 @@ export function makeServer(given: ServerDeps): Server {
     }
   }
 
+  const pane = sidePane({ notify: deps.notify, after: deps.after })
   const currentPage = async () => (await deps.devPage?.()) ?? deps.tabHtml ?? ''
 
   function follow(r: Running): void {
@@ -281,8 +287,29 @@ export function makeServer(given: ServerDeps): Server {
     }
   })()
 
+  /**
+   * Opens the side pane as the agent records a question or task, also one the inbox model had already added, until the
+   * pane has shown once. The app opens none for a conversation that is not on screen.
+   */
+  async function paneAtAnswer(root: string, conversation: string, isUnseenAsk: boolean): Promise<void> {
+    if (isUnseenAsk && conversation === root) await pane.openAtQuestion(root)
+    else await pane.stayAtAnswer(conversation, 'record')
+  }
+
+  /** Opens the side pane for the person's `/inbox`. A subagent's answer opens none, since no pane shows it. */
+  async function openPane(params: unknown) {
+    const conversation = conversationOf(params) ?? ''
+    const isRoot = conversation !== '' && conversation === agentSessionOf(params, 'desktop')
+    if (!isRoot) await pane.stayAtAnswer(conversation, OPEN_TOOL)
+    const isOpening = isRoot && (await pane.openAtAnswer(conversation, OPEN_TOOL))
+
+    return isOpening ? text(OPENED) : { ...text(NOT_OPENED), isError: true }
+  }
+
   async function callTool(r: Running, name: string, args: Record<string, unknown>, params: unknown) {
     if (r.mode === 'desktop') {
+      if (name === OPEN_TOOL) return openPane(params)
+      if (name === 'inbox_view') pane.shown(paneSessionOf(params) ?? '')
       const reply = await callDesktopTool(name, args, params, {
         currentPage,
         prepare: id => prepare(r, id),
@@ -296,6 +323,7 @@ export function makeServer(given: ServerDeps): Server {
     prepare(r, id)
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
+    let isUnseenAsk = false
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
         deps.delegate?.(id).catch(() => null) ?? null,
@@ -305,10 +333,15 @@ export function makeServer(given: ServerDeps): Server {
       ])
       let result = ''
       let isPrAdded = false
+      let isAskRecorded = false
       const saved = await r.sessions.storeOf(id).update(s => {
         const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
         result = changed.result
         isPrAdded = addsTabPr(s, changed.state)
+        isAskRecorded = changed.state.ledger.items.some(item => {
+          const known = s.ledger.items.find(i => i.id === item.id)
+          return known === undefined || known.reportedAt !== item.reportedAt
+        })
         return withPreviewPages(changed.state, place)
       })
       if (place) await deps.previewPages?.write(place, saved.ledger)
@@ -316,8 +349,10 @@ export function makeServer(given: ServerDeps): Server {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)
       }
+      isUnseenAsk = isAskRecorded && saved.tabSeenAt === 0
       return result
     })
+    if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(id, conversationOf(params) ?? '', isUnseenAsk)
 
     return text(answer)
   }
@@ -339,7 +374,7 @@ export function makeServer(given: ServerDeps): Server {
         const r = await checked
         if (r === null) return ok({ tools: [] })
         const isDesktop = !('undecided' in r) && r.mode === 'desktop'
-        return ok({ tools: isDesktop ? DESKTOP_TOOLS : HERDR_TOOLS })
+        return ok({ tools: isDesktop ? pane.tools() : HERDR_TOOLS })
       }
       case 'resources/list': {
         const r = await checked
@@ -395,8 +430,10 @@ export function makeServer(given: ServerDeps): Server {
     if (!r) return
     if (r.mode === 'desktop') {
       for (const id of prepared) {
-        await r.sessions
-          .storeOf(id)
+        const store = r.sessions.storeOf(id)
+        const saved = await store.read().catch(() => null)
+        if (saved?.presence.isTurnRunning !== true) continue
+        await store
           .update(s =>
             s.presence.isTurnRunning
               ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state

@@ -9,10 +9,16 @@ import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 
 export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
 
+/** The mark of a wait the person ends in a session's own terminal, as by answering a permission dialog. */
+export const TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false,
+} as const
+
 export function scopedAskMark({ ask }: ScopedAskRow) {
   if (ask.kind === 'stop') return { text: '!', tone: 'error', isRunning: false } as const
-  if (ask.kind === 'permission' || ask.kind === 'dialog')
-    return { text: WAITS_ON_YOU_MARK.mark, tone: WAITS_ON_YOU_MARK.tone, isRunning: false } as const
+  if (ask.kind === 'permission' || ask.kind === 'dialog') return TERMINAL_WAIT_MARK
   if (ask.kind === 'task') return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false } as const
   return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false } as const
 }

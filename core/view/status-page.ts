@@ -77,8 +77,10 @@ export type StatusRow = {
   /**
    * The children of a subject past `CHILD_ROWS`, as "+ 2 more running", or "+ 2 more" when one finished. It is always
    * the last row under its subject. Its branch is null under a subject drawn in a milestone's place, as a child's is.
+   * `live` holds the rows of those that run or wait, which a coordinator's page draws in its place, and `finishedCount`
+   * counts the others.
    */
-  | { kind: 'more'; id: string; text: string; branch: 'last' | null }
+  | { kind: 'more'; id: string; text: string; branch: 'last' | null; live: ChildRow[]; finishedCount: number }
   | Omit<StatusAskRow, 'depth'>
   | Omit<StatusLinkRow, 'depth'>
   /**
@@ -107,6 +109,8 @@ export type StatusRow = {
    */
   | { kind: 'counts'; id: string; counts: StatusCount[]; rows: StatusRow[] }
 )
+
+export type ChildRow = StatusRow & { kind: 'child' }
 
 /** One mark's share of a `counts` row. */
 export type StatusCount = { mark: string; tone: StatusTone; text: string }

@@ -79,7 +79,7 @@ async function pressOutcome(
   }
   if (started?.effects && isRowUndo) noteUndoRelease(pressId, true)
   const outcome = started ? await started.finish().finally(() => noteUndoRelease(pressId, false)) : null
-  // A send that went took its act as it went, so only a message held for its Undo keeps the act open.
+  // A send that went took its act as it went, so only a message held for its Cancel keeps the act open.
   const isMessageHeld = outcome ? outcome.wakesAfterSettle : (effects ?? []).some(effect => effect.kind === 'send')
   if (!isMessageHeld) endUnsentActs(pressId, pressRowId(p))
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
@@ -113,7 +113,7 @@ async function undoKeyAfterPress(
 }
 
 /**
- * Sends the answers and Fixes held for Undo, and tells Claude about rows closed with Done, once their settle window has
+ * Sends the messages held for Cancel, and tells Claude about rows closed with Done, once their settle window has
  * passed. Inside a prompt.submit hook it sends nothing, and the turn's end wakes it.
  */
 export async function wakeAfterSettle(m: PressRunCalls) {

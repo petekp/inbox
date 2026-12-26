@@ -232,7 +232,7 @@ export function projectPrs(
     if (pr.error) rows.push(line(`${pr.ref}-error`, prRefreshFailedText(pr.error), { failed: true }))
     const grouped = prBlockRows(pr, settled, {
       thread: t => {
-        const text = threadRowText(pr, t, view.lastActions)
+        const text = threadRowText(pr, t, view.lastActions, now)
         const plan = threadActions(pr, t, presses, outside)
         const fb = feedback(prThreadId(pr, t))
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
@@ -255,8 +255,8 @@ export function projectPrs(
         })
       },
       check: c => {
-        const text = checkRowText(pr, c)
         const plan = checkActions(pr, c, presses, outside)
+        const text = checkRowText(pr, c, plan.actions)
         const fb = feedback(prCheckId(pr, c))
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
         return line(prCheckId(pr, c), [text.lead, text.title].filter(Boolean).join(' · '), {

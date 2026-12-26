@@ -3,7 +3,7 @@ import type { BannerView } from '../../core/view/banners'
 import type { TextLevel } from '../../core/view/status-page-parts'
 import type { StatusRow } from '../../core/view/status-page'
 import { drawnRows } from './tab-state'
-import { reducedMotion } from './tab-motion'
+import { drawsAtRest } from './tab-sight'
 
 /** A line of text that comes and goes inside the tab, such as a press's status. */
 export type TextLine = { id: string; text: string; level?: TextLevel }
@@ -41,7 +41,7 @@ export function stepLines<T extends { id: string }>(
     const id = motion(l.id)
     const before = drawnRows.get(id)
     const isNew = lastLines !== undefined && !wasDrawn.has(l.id)
-    const stepped = stepRow(before?.track, listed.has(l.id) ? 'closed' : 'gone', now, isNew, reducedMotion.matches)
+    const stepped = stepRow(before?.track, listed.has(l.id) ? 'closed' : 'gone', now, isNew, drawsAtRest())
     const track = isPressed ? enteredByPress(stepped, now) : stepped
     if (!track) return false
     if (track !== before?.track) changed.add(id)

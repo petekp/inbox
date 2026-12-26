@@ -8,7 +8,7 @@ import { keptUiStates, noticeOf, restoredUi, rowErrorOf } from '../core/view/ui-
 import { readWakeAt } from '../core/view/ui-controller-clock'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import { freshUi, MAX_KEPT_UI, type UiState } from '../core/view/ui-controller-types'
-import type { Session } from '../types'
+import type { LastAction, Session } from '../types'
 import { FOLD_QUIET_MS } from '../core/view/timing'
 import {
   closedByAgent,
@@ -76,6 +76,17 @@ test('a new row’s title tint wakes a stepped look at each step and the end of 
   expect(send(shown.ui, grown, { type: 'tick' }, midFade).nextWakeAt).toBe(
     T0 + 10 + NEW_HOLD_MS + NEW_FADE_MS / NEW_STEPS,
   )
+})
+
+test('a done press result wakes a stepped look until its tint has gone', () => {
+  const at = T0 + 10
+  const done: LastAction = { kind: 'handoff', action: 'address', text: 'Fix', at, turnsStarted: 0 }
+  const base = sessionWith({ findings: [finding('f1')] })
+  const { ui } = openOn(base, T0, 'findings', { ...LOOK, titleTint: 'steps' })
+  const seen = read(ui, { ...base, lastActions: { f1: done } }, at)
+  expect(seen.nextWakeAt).toBe(at + NEW_HOLD_MS)
+  const later = read(seen.ui, { ...base, lastActions: { f1: done } }, at + NEW_HOLD_MS + NEW_FADE_MS)
+  expect(later.ui.closedSeen).toEqual({})
 })
 
 test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a tick then drops it', () => {
@@ -152,6 +163,17 @@ test('on the first-read Undo clock a closed row’s fold wakes the look SETTLED_
   expect(readWakeAt(firstRead.ui, viewOf(closed, firstRead.ui, late), late)).toBe(late + SETTLED_MS)
   const sessionLook = read(openOn(S, T0 - 100).ui, closed, late)
   expect(readWakeAt(sessionLook.ui, viewOf(closed, sessionLook.ui, late), late)).toBe(T0 + SETTLED_MS)
+})
+
+test('on the first-read Undo clock a row that waited for its Cancel before the tab showed runs out with Cancel, not after its first read', () => {
+  const answered = closeItem(S.ledger, 'i1', { how: 'answered', outcome: 'Yes' }, T0)
+  const held = { state: 'held', message: 'Yes', until: T0 + SETTLED_MS, by: null } as const
+  const last = { kind: 'mark', action: 'answer', text: 'Yes', at: T0, delivery: held } as const
+  const waiting = { ...S, ledger: answered, lastActions: { i1: last } }
+  const late = T0 + SETTLED_MS / 2
+  const { ui } = openOn(waiting, late, 'needsYou', { ...LOOK, undoClock: 'first-read' })
+  expect(ui.undoSeen).toEqual({ i1: T0 })
+  expect(readWakeAt(ui, viewOf(waiting, ui, late), late)).toBe(T0 + SETTLED_MS)
 })
 
 test('a restored look keeps drafts, folds and cursors, and drops presses, timers and held moves', () => {

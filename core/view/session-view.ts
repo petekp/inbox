@@ -200,13 +200,14 @@ export function showsRunningMark(
   shown: ShownTab,
   isHelpShown: boolean,
   isUnfolded: (kind: FoldKind) => boolean,
+  now: number,
 ): boolean {
   if (isHelpShown) return MARK_LEGEND.some(m => m.isRunning)
   if (!isRowTab(shown)) return hasRunningMark(v.statusPage)
   if (shown === 'prs') {
     const isClosedRunning =
       isUnfolded('pr') && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some(d => d.mark.isRunning)
-    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions) || isClosedRunning
+    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now) || isClosedRunning
   }
 
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === 'checking'
@@ -216,7 +217,7 @@ function prTabOf(
   s: Session,
   lastActions: Record<string, LastAction>,
   now: number,
-  { shownSince, listInput, undoShown, undoOut }: Holds,
+  { shownSince, timesAway, listInput, undoShown, undoOut }: Holds,
   settleWindowMs: number,
   gh: GhSync,
 ): PrTab {
@@ -227,6 +228,7 @@ function prTabOf(
   )
   const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
     shownSince,
+    timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     listInput,
     now,

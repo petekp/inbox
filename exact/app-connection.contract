@@ -14,6 +14,8 @@ members App
   state lastDirMessage = ""
   state lastGoodReadAt = 0
   state foregroundReconnecting = false
+  state isBackUnread = false
+  state isBackRead = false
 
   derive isOfflineNow = current(page) and not page.onLine and apiOrigin.known and not apiOrigin.local
   derive isCachedInbox = matchingInbox and inbox.connectionState.startsWith("cached:")
@@ -70,6 +72,7 @@ members App
         retryStep = 0
         lastGoodReadAt = time.epochAtZero + performanceNow()
         foregroundReconnecting = false
+        isBackRead = isVisible
         if inbox.connected and observedSession == selectedSession and not isOfflineNow
           verifiedSession = selectedSession
         else
@@ -148,6 +151,8 @@ members App
     let nowVisible = page.visibilityState == "visible"
     let returning = nowVisible and not wasForeground
     wasForeground = nowVisible
+    isBackUnread = true
+    isBackRead = false
     if returning and not isOfflineNow
       let nowMs = time.epochAtZero + performanceNow()
       let staleReturn = matchingInbox and inbox.connected and (lastGoodReadAt == 0 or nowMs - lastGoodReadAt >= 2000)

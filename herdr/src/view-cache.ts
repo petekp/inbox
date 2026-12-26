@@ -10,6 +10,7 @@ import { drawableReadView, undrawableReadView } from './screen'
 import { withReadShown } from './shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
+import type { PlacingTime } from './view-inputs'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -17,13 +18,13 @@ type Read = Extract<ReadSession, { is: 'read' }>
 export type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; machine: string | null } | null
 
 /** `times` are the ones `viewInputsKey` compares, and `inputsKey` its key for the state the view was built for. */
-type BuiltFor = NonNullable<Shown> & { times: number[]; inputsKey: string }
+type BuiltFor = NonNullable<Shown> & { times: PlacingTime[]; inputsKey: string }
 type Kept = BuiltFor & { view: SessionView; until: number }
 
 /** A build whose first part has ended. */
 type Started = BuiltFor & { now: number; undrawable: UndrawableView }
 
-const timesOf = (read: Read, readShown: Read): number[] => [
+const timesOf = (read: Read, readShown: Read): PlacingTime[] => [
   ...placingTimes(read.session),
   ...(readShown === read ? [] : placingTimes(readShown.session)),
 ]

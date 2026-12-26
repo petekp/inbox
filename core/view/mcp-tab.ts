@@ -8,7 +8,7 @@ import type { SyncInputs } from './sync-state'
 import { isShownTab } from './tabs'
 import type { ShownTab } from './tabs'
 import { listInputOf } from './timing'
-import type { Holds } from './timing'
+import type { Holds, TimeAway } from './timing'
 
 /** JSON Schema properties for the holds arguments every MCP App tab sends on view, press, and delivery calls. */
 export const HOLDS_SCHEMA_PROPERTIES = {
@@ -16,6 +16,7 @@ export const HOLDS_SCHEMA_PROPERTIES = {
   drafted: { type: 'array' },
   discarded: { type: 'object' },
   shownSince: { type: ['number', 'null'] },
+  timesAway: { type: 'array' },
   listInput: { type: ['object', 'null'] },
   undoShown: { type: 'array' },
   undoOut: { type: 'array' },
@@ -168,6 +169,16 @@ export function shownRowsOf(args: Record<string, unknown>): Record<string, numbe
 
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : [])
 
+const isTime = (raw: unknown): raw is number => typeof raw === 'number' && Number.isFinite(raw)
+
+/** The times away in `raw`, less anything that is not one. */
+function timesAwayOf(raw: unknown): TimeAway[] {
+  return (Array.isArray(raw) ? raw : []).flatMap((time: Partial<TimeAway> | null) => {
+    const { from, to } = time ?? {}
+    return isTime(from) && (to === null || isTime(to)) ? [{ from, to }] : []
+  })
+}
+
 export function holdsOf(args: Record<string, unknown>): Holds {
   const shownSince = typeof args.shownSince === 'number' && Number.isFinite(args.shownSince) ? args.shownSince : null
 
@@ -176,6 +187,7 @@ export function holdsOf(args: Record<string, unknown>): Holds {
     drafted: strings(args.drafted),
     discarded: times(args.discarded),
     shownSince,
+    timesAway: timesAwayOf(args.timesAway),
     listInput: listInputOf(args.listInput),
     undoShown: strings(args.undoShown),
     undoOut: strings(args.undoOut),

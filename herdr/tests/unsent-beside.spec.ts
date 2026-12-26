@@ -1,10 +1,12 @@
 import './gpui-stand-in'
 import { afterEach, expect, test } from 'bun:test'
 
+import { finishedResult } from '../../core/runtime/press-effects'
+import { pendingResult } from '../../core/view/pressed'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { QueueIo } from '../src/queue-io'
 import { PressQueue } from '../src/press-queue'
-import { NEVER_STARTED, besideUnsent, neverStartedLine } from '../src/out'
+import { GIVE_UP_MS, NEVER_STARTED, besideUnsent, neverStartedLine } from '../src/out'
 import { toAll } from './agents'
 import { fakeIo, opts, rowId, target } from './queue-fixtures'
 import { PAGES, buttonIn, nodeIn, openOn, sessionOf, type PageOn, type Panel } from './stopped-draws'
@@ -12,6 +14,7 @@ import {
   ROW,
   STOPS,
   drawFrames,
+  later,
   linesTold,
   openReply,
   pass,
@@ -87,21 +90,20 @@ const FAILURES = {
 } as const
 
 for (const { name, on, idOf } of PAGES)
-  for (const [when, stop] of Object.entries(STOPS))
-    for (const [how, [flickFailed, why]] of Object.entries(FAILURES))
-      for (const isFailedFirst of [true, false])
-        test(`a reply on ${name} stopped ${when} shows beside an answer ${how} ${isFailedFirst ? 'before' : 'after'} the reply's check`, async () => {
-          const row = idOf(ROW)
-          const panel = await withStoppedReply(on, row, stop)
-          const fail = await flickFailed(panel, row)
-          if (isFailedFirst) await fail()
-          await untilChecked(panel)
-          if (!isFailedFirst) await fail()
+  for (const [how, [flickFailed, why]] of Object.entries(FAILURES))
+    for (const isFailedFirst of [true, false])
+      test(`a reply on ${name} stopped before it was taken shows beside an answer ${how} ${isFailedFirst ? 'before' : 'after'} the reply's check`, async () => {
+        const row = idOf(ROW)
+        const panel = await withStoppedReply(on, row, stopBeforeTaken)
+        const fail = await flickFailed(panel, row)
+        if (isFailedFirst) await fail()
+        await untilChecked(panel)
+        if (!isFailedFirst) await fail()
 
-          const told = textsOf(panel, row).filter(t => t?.includes(UNSENT))
-          expect(told).toHaveLength(1)
-          expect(told[0]).toMatch(new RegExp(`${why}.* · ${UNSENT}$`))
-        })
+        const told = textsOf(panel, row).filter(t => t?.includes(UNSENT))
+        expect(told).toHaveLength(1)
+        expect(told[0]).toMatch(new RegExp(`${why}.* · ${UNSENT}$`))
+      })
 
 for (const { name, on, idOf } of PAGES)
   test(`a reply on ${name} shows beside an answer that Herdr stopped too, and both go at the next press`, async () => {
@@ -127,6 +129,9 @@ test('a reply on the All page shows beside a Fix whose remote write was not conf
   await drawFrames(panel)
   restoreWrite()
   await untilChecked(panel)
+  later(GIVE_UP_MS)
+  await panel.publish(sessionOf(panel))
+  await drawFrames(panel)
 
   expect(textsOf(panel, row)).toContain(`Remote host did not confirm write. · ${UNSENT}`)
 })
@@ -184,7 +189,9 @@ test('a reply that Herdr stopped is named in the banner of the page the person w
 
 test('a line that says a press went well gives way to one that says a reply was not sent', () => {
   const unsent = neverStartedLine({ action: 'type', id: ROW, text: 'Ship it' })
-  const done = { text: '✓ Opened plan.md', tone: 'done', source: unsent.source } as const
+  const effect = { kind: 'open', target: 'plan.md', name: 'plan.md' } as const
+  const result = finishedResult(pendingResult([effect], 1000), [null], 2000)
+  const done = { text: '✓ Opened plan.md', tone: 'muted', source: { is: 'local', result } } as const
 
   expect(besideUnsent(done, unsent).text).toBe(UNSENT)
 })

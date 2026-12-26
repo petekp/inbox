@@ -38,7 +38,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [omp](looks/files-omp.md)
 - [Antigravity](looks/files-antigravity.md)
 - [The Herdr look](looks/files-herdr.md)
-- [The Herdr look's pages, with Group and All](looks/files-herdr-scope.md)
+- [The Herdr look's pages, with All and a coordinator's page](looks/files-herdr-scope.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)
 - [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)
 - [Exact Web and iOS (private)](looks/files-exact.md)
@@ -48,6 +48,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 Change a rule in its owner. Do not change it in a reader.
 
 - [Tabs, lists and banners](looks/owners-tabs-and-lists.md)
+- [A page of several sessions](looks/owners-several-sessions.md)
 - [Rows, presses and feedback](looks/owners-rows-and-feedback.md)
 - [A question's parts on its row](looks/owners-question-rows.md)
 - [Rows: folds, keys and marks](looks/owners-rows-folds-and-keys.md)

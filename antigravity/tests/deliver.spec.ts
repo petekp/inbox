@@ -67,6 +67,17 @@ test('an open dialog holds the message, and a send the terminal refused waits fo
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
 
+test('an answer goes out past the blocked status of a waiting plan', async () => {
+  const h = harness([0])
+  const terminal = { status: { reading: { state: 'plan-review' as const }, changedAt: 1 }, foregroundPid: 1 }
+  await h.save(s => ({ ...s, terminal }))
+  const outcome = h.press('d1', 'Re "Approve the plan?": Yes')
+  await h.settled(outcome)
+  expect(h.calls).toEqual([['hc', 'send', '--force', 't31', 'Re "Approve the plan?": Yes']])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+})
+
 test('a failed send says why and lets the next message go, leaving its sent record for the press to settle', async () => {
   const h = harness([2, 0])
   const failed = h.press('d1', 'answer')

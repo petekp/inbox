@@ -71,7 +71,7 @@ the version each names, and the Claude Code changelog.
   loads to ask before using the tools they pre-approve when your
   organization's Claude Code managed settings, such as `managed-settings.json`,
   set `allowManagedPermissionRulesOnly`." The inbox pre-approves nothing: it
-  has no skills, command files or agents, no `allowed-tools`, and `hooks/register.tsx`
+  has no command files or agents, its one skill sets no `allowed-tools`, and `hooks/register.tsx`
   has no `tool.check` that allows a call. Its `record` and `close` are answered
   in `tool.call` with `{ result }`. Live, with the key set in a managed file
   (engine 2.1.308), both completed with no prompt, and a pane press's

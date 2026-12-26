@@ -3,7 +3,7 @@ import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { LastAction } from '../../types'
-import { agedText } from '../src/blocks'
+import { agedText } from '../src/press-line'
 import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
 import type { LookUi } from '../src/draw'
@@ -134,7 +134,7 @@ test('a row with no line above its buttons keeps its press’s done status under
   ])
 })
 
-test('a row that settles holds nothing from its open form, so its Undo sits under its settled line', () => {
+test('a row that settles holds nothing from its open form, and draws its Undo', () => {
   const drawn = (session: ReturnType<typeof demoSession>, ui: LookUi, held: LinesAbove) => {
     const s = {
       ...session,

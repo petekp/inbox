@@ -9,6 +9,7 @@ import { CONTROL_GAP, END_SPACE, INSIDE_GAP, MARK_W, colorOf } from './paint-the
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
+import { resultTintOf } from './paint-title-tint'
 import { controlsOpening, fieldEl } from './paint-field'
 import { fitEl, sizeEl } from './paint-space'
 
@@ -142,7 +143,7 @@ function feedbackEls(b: Extract<Block, { kind: 'empty' }>, p: Paint): Element[] 
       .id(key)
       .text_center()
       .whitespace_normal()
-      .text_color(colorOf(p.t, u.line.tone))
+      .text_color(resultTintOf(b.under?.id ?? b.id, u.line, p) ?? colorOf(p.t, u.line.tone))
       .pt(CONTROL_GAP)
       .on_size_change(p.sizeReport(key))
       .child(u.line.text)

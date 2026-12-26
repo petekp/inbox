@@ -5,7 +5,7 @@ import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { commandAnswer, isInboxCommand, parseHook } from './hook-events'
 
 /**
- * Where a conversation's `/inbox:open` stands in a process that does not run the host. `answered`: the hook ended the
+ * Where a conversation's `/inbox` stands in a process that does not run the host. `answered`: the hook ended the
  * person's command turn. `after-pause`: that turn ended while background work ran, so agy's next turn of its own repeats
  * the command's text, and that turn is not the person's.
  */
@@ -30,7 +30,7 @@ async function writePhase(path: string, phase: Phase) {
 }
 
 /**
- * The hook's answer in a process that does not run the host: it ends the person's `/inbox:open` turn and says why it
+ * The hook's answer in a process that does not run the host: it ends the person's `/inbox` turn and says why it
  * cannot open the panel, and lets every other turn run, including the one agy starts on its own after background work
  * that repeats the command's text.
  */

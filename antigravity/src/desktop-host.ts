@@ -6,6 +6,7 @@ import type { RowPress } from '../../core/domain/presses'
 import { startPress } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import { isTabOpen, lookOnView } from '../../core/runtime/mcp-tab'
+import { reopenedOnRefusal } from '../../core/runtime/remote-command-state'
 import { reconcileUpdateStatus } from '../../core/runtime/session-host'
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { withAttemptsUncertain, withHolds } from '../../core/runtime/session-presses'
@@ -13,7 +14,7 @@ import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { holdsOf, isMcpPress, replyTooLongError, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
-import { noteText, reopenOnFailure } from '../../core/view/press-reducer'
+import { noteText } from '../../core/view/press-reducer'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
@@ -23,6 +24,7 @@ import type { Background } from '../../node-host/background'
 import { pageName, stamped } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
+import { appForkParent, withParent } from './fork'
 import { isModelMeta, paneSessionOf } from './server-tools'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
@@ -35,16 +37,16 @@ const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
 function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
-  let ledger = s.ledger
+  let { ledger, told } = s
   let changed = false
   const lastActions: AgyState['lastActions'] = { ...s.lastActions }
   for (const [rowId, last] of Object.entries(s.lastActions)) {
     if (last.delivery?.state !== 'held') continue
     changed = true
     lastActions[rowId] = { ...last, delivery: { state: 'failed', reason } }
-    if (last.kind === 'mark') ledger = reopenOnFailure(ledger, rowId, last.at)
+    ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, rowId, last.at))
   }
-  return changed ? { ...s, lastActions, ledger } : s
+  return changed ? { ...s, lastActions, ledger, told } : s
 }
 
 export type DesktopHostOptions = {
@@ -176,17 +178,19 @@ export function createDesktopHandlers({
     if (id === '') return Promise.resolve()
     const existing = recovered.get(id)
     if (existing) return existing
-    const run = storeOf(id)
-      .update(s => {
-        const live = deliveries.get(id)
-        const unconfirmed = withAttemptsUncertain(
-          s,
-          x =>
-            x.deliveryId === null ||
-            (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
-        )
-        return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
-      })
+    const run = appForkParent(dir, id)
+      .then(parent =>
+        storeOf(id).update(s => {
+          const live = deliveries.get(id)
+          const unconfirmed = withAttemptsUncertain(
+            withParent(s, parent),
+            x =>
+              x.deliveryId === null ||
+              (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
+          )
+          return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
+        }),
+      )
       .then(() => undefined)
       .catch(() => undefined)
     recovered.set(id, run)
@@ -231,9 +235,8 @@ export function createDesktopHandlers({
     if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return
     const steps = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log)
     if (!steps) return
-    const hasRunningChild = s.ledger.overview?.children.some(c => c.endedAt === null) === true
     const minStep = s.turnStartStep ?? s.lastStepCount ?? 0
-    if (!isTranscriptTurnEnded(steps, minStep, hasRunningChild)) return
+    if (!isTranscriptTurnEnded(steps, minStep)) return
     await storeOf(id).update(x =>
       x.presence.isTurnRunning && x.presence.turnsStarted === s.presence.turnsStarted
         ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state

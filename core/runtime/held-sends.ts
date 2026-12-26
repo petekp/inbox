@@ -1,14 +1,7 @@
-import { appliedCommands, confirmRemoteDelivery, hasCommandRows } from './remote-command-state'
+import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { recordPress } from '../view/pressed'
-import {
-  doneWake,
-  markSentToAgent,
-  refuseDoneNotification,
-  reopenOnFailure,
-  withFailure,
-  withUnconfirmed,
-} from '../view/press-reducer'
+import { doneWake, markSentToAgent, refuseDoneNotification, withFailure, withUnconfirmed } from '../view/press-reducer'
 import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
@@ -41,7 +34,7 @@ function isJoinableAnswer(s: Session, id: string, last: LastAction): boolean {
 }
 
 /**
- * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Undo,
+ * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
  * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt.
  */
 function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
@@ -111,7 +104,7 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
 }
 
 /**
- * Sends each answer and Fix whose Undo window has passed, as its press would have sent it. Undo drops a held press
+ * Sends each held message whose Cancel window has passed, as its press would have sent it. Cancel drops a held press
  * before this runs, so it sends nothing. A refused answer reopens its question, as a refused press does.
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
@@ -127,7 +120,7 @@ const waitsUntilDelivered = (host: Pick<WakeHost<Session>, 'isDeliveryHeldUntilR
   host.isDeliveryHeldUntilRun === true
 
 /**
- * Sends the answers and Fixes whose Undo window has passed, then the Done notice that is due, as `releaseHeldSends`
+ * Sends the held messages whose Cancel window has passed, then the Done notice that is due, as `releaseHeldSends`
  * and `wakeForDone` do, for an Undo press. Each starts once the one before it recorded its outcome, and a failed
  * answer or Fix still lets the Done notice go. Returns once they all ended, or, as `waitsUntilDelivered` says, once the
  * first message reached `deliver`, while the rest go on.
@@ -150,7 +143,7 @@ export async function sendDueForPress<S extends Session>(host: WakeHost<S>): Pro
 }
 
 /**
- * Sends row `id`'s held message now, before Undo's window ends, or waits for the release already sending it. A second
+ * Sends row `id`'s held message now, before Cancel's window ends, or waits for the release already sending it. A second
  * press on the row replaces its last press, so the held message goes first, with its row, or it would never go.
  * `deliver` reads the row, since a host finds the act of the message's press there. It waits as `waitsUntilDelivered`
  * says: on a host whose `deliver` returns at once, a refusal still finds the row and marks it Not sent. A failure of
@@ -167,15 +160,14 @@ export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>,
   await (isQuick ? ended : Promise.race([other.delivered, ended]))
 }
 
-/** Marks a held row Not sent with `reason`, and reopens an answer it closed, as a refused send does. */
+/** Marks a held row Not sent with `reason`, and opens it again as `reopenedOnRefusal` says. */
 function refusedHeld<S extends Session>(s: S, id: string, reason: string): S {
   const last = s.lastActions[id]
   if (last?.delivery?.state !== 'held') return s
 
   return {
-    ...s,
+    ...reopenedOnRefusal(s, id, last.at),
     lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: 'failed', reason } } },
-    ledger: last.kind === 'mark' ? reopenOnFailure(s.ledger, id, last.at) : s.ledger,
   }
 }
 
@@ -200,7 +192,7 @@ async function releaseTracked<S extends Session>(
   const applied = await appliedIn(host, await host.read())
   const started = await host
     .update(async s => {
-      // A host may run the change again on a newer session, where Undo or another release already took a row.
+      // A host may run the change again on a newer session, where Cancel or another release already took a row.
       attempt = null
       track(null)
       const now = await host.now()
@@ -225,7 +217,9 @@ async function releaseTracked<S extends Session>(
         id: deliveryId,
         sentAt: now,
       }
-      const sentRows = Object.fromEntries(rows.map(row => [row.id, { ...row.last, delivery }]))
+      // The turn that answers the message starts after it leaves, so a turn that ran while it was held does not count.
+      const { turnsStarted } = s.presence
+      const sentRows = Object.fromEntries(rows.map(row => [row.id, { ...row.last, turnsStarted, delivery }]))
 
       return {
         ...s,
@@ -373,9 +367,9 @@ async function sendDeferred<S extends Session>(
     return send.rows.reduce((failed, { id, at }) => {
       const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId)
       const last = lastActions[id]
-      const isFailedAnswer =
-        last?.kind === 'mark' && last.delivery?.state === 'failed' && last.delivery.id === deliveryId
-      return { ...failed, lastActions, ledger: isFailedAnswer ? reopenOnFailure(failed.ledger, id, at) : failed.ledger }
+      const isRefusedHere = last?.delivery?.state === 'failed' && last.delivery.id === deliveryId
+
+      return { ...(isRefusedHere ? reopenedOnRefusal(failed, id, at) : failed), lastActions }
     }, after)
   })
 }
