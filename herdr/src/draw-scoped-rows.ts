@@ -1,13 +1,15 @@
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { SessionKey } from '../../core/domain/session-tree'
+import { FINDING_GROUPS } from '../../core/view/help'
 import { ROW_COPY } from '../../core/view/rows'
+import { rowFrom } from '../../core/view/scoped-from'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
 import type { LocalResult } from '../../types'
-import type { PrBlock, RowBlock } from './blocks'
+import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
-import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
+import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
@@ -20,14 +22,11 @@ export type PageRows = {
   clock: RowClock
 }
 
-/**
- * A finding of one of several sessions. `source` names the session, and `opens` its page. A row under the heading of its
- * kind takes no mark, as on a session's own page.
- */
+/** A finding of one of several sessions. */
 export function findingRowBlock(
   row: ScopedFindingRow,
   { ui, actions, replyTargets, lookup, clock }: PageRows,
-  from: { isSelected: boolean; source: string | null; opens: SessionKey | null; isUnderKind: boolean },
+  isSelected: boolean,
 ): RowBlock {
   const { drafts, typing } = ui
   const blockId = `scoped:${row.key}`
@@ -41,13 +40,13 @@ export function findingRowBlock(
     preconditions,
     label: ROW_COPY.send,
   })
-  const isOpen = from.isSelected && !isCollapsed
+  const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && typing === blockId
   const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
-  const canGoToTerminal = Boolean(entry?.terminal) && row.sessionKey !== ui.followedKey
+  const isFollowed = row.sessionKey === ui.followedKey
   const buttons =
     isOpen && !isTyping
-      ? plannedButtons(scopedFindingButtons(row, canGoToTerminal), {
+      ? plannedButtons(scopedFindingButtons(row), {
           rowKey: row.key,
           blockId,
           rowId: row.finding.id,
@@ -58,26 +57,35 @@ export function findingRowBlock(
           actions,
         })
       : []
-  const isIssue = row.finding.kind === 'issue'
+  const { mark, tone } = FINDING_GROUPS[row.finding.kind]
+  const { detail } = row.finding
+  const body: BodyLine[] = isOpen
+    ? [
+        ...(detail ? [{ part: 'detail' as const, text: detail, tone: null }] : []),
+        ...fromLines(rowFrom(row), {
+          id: `${row.key} session`,
+          sessionKey: row.sessionKey,
+          terminal: isFollowed ? null : (entry?.terminal ?? null),
+          actions,
+        }),
+      ]
+    : []
 
   return {
     kind: 'row',
     id: blockId,
     depth: 0,
-    mark: from.isUnderKind
-      ? null
-      : { text: isIssue ? '!' : '✦', tone: isIssue ? 'issue' : 'opportunity', isRunning: false },
+    mark: { text: mark, tone, isRunning: false },
     title: row.finding.title,
     age: clock.ageOf(row.finding.at),
-    ...(from.source ? { source: from.source } : {}),
-    ...(from.opens === null ? {} : { opens: from.opens }),
+    opens: row.sessionKey,
     feedback: rowFeedbackOf(blockId, row.finding.id, entry, ui.pressErrors, undefined, row.finding.feedback),
     settled: null,
     isDim: false,
     isSelectable: true,
-    isSelected: from.isSelected,
+    isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
-    body: isOpen && row.finding.detail ? [{ part: 'detail', text: row.finding.detail, tone: null }] : [],
+    body,
     buttons,
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
   }

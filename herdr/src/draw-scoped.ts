@@ -1,4 +1,4 @@
-import { groupScopedAsks, groupScopedFindings, scopedRowSource } from '../../core/view/scoped-groups'
+import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { PrPress } from '../../core/view/pr-press'
@@ -183,7 +183,6 @@ export function drawScopedScreen(o: {
       blocks.push({ ...heading.block, ...(group.sessionKey ? { opens: group.sessionKey } : {}) })
       for (const row of group.rows) {
         registerAskReply(row)
-        const source = scopedRowSource(row, group)
         blocks.push(
           askRowBlock(row, {
             ui: rowUi,
@@ -192,7 +191,6 @@ export function drawScopedScreen(o: {
             entry: lookup(row.sessionKey),
             opens: row.sessionKey,
             age: clock.ageOf(row.ask.at),
-            ...(source ? { source } : {}),
             context: row.goal,
           }),
         )
@@ -224,14 +222,7 @@ export function drawScopedScreen(o: {
         isNameCut: true,
       })
       for (const row of group.rows) {
-        blocks.push(
-          findingRowBlock(row, rows, {
-            isSelected: `scoped:${row.key}` === effectiveSelected,
-            source: scopedRowSource(row, group),
-            opens: row.sessionKey,
-            isUnderKind: false,
-          }),
-        )
+        blocks.push(findingRowBlock(row, rows, `scoped:${row.key}` === effectiveSelected))
       }
     }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }

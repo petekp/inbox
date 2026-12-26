@@ -1,11 +1,13 @@
 import {
   partitionStatusNodes,
   scopedRowOrigin,
+  sessionShortName,
   type LiveTerminal,
   type ScopedAskRow,
   type ScopedStatusNode,
   type ScopedView,
 } from './scoped-view'
+import type { RowFrom } from './scoped-from'
 import { compareAsksOwnFirst } from './scoped-groups'
 import { scopedAskId, TERMINAL_WAIT_MARK } from './scoped-plan'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
@@ -29,7 +31,7 @@ export type BlockedAgent = {
   title: string
   mark: typeof TERMINAL_WAIT_MARK
   /** The session that started it, with its machine when it is not this one, or null when none did. */
-  startedBy: { sessionKey: SessionKey; name: string } | null
+  startedBy: { sessionKey: SessionKey; name: string; from: RowFrom } | null
   summary: string | null
   /** Its own session, or the one that started it when All lists no session of its own. */
   opens: SessionKey
@@ -147,6 +149,7 @@ export function blockedAgentsOf(
       : {
           sessionKey: n.sessionKey,
           name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(' · '),
+          from: { name: sessionShortName(n.sessionName, n.head), origin: scopedRowOrigin(n.host, null) },
         }
   const mark = TERMINAL_WAIT_MARK
 

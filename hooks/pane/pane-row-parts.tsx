@@ -274,13 +274,13 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       <Box key={`settled-${r.id}`} flexDirection="column" paddingY={space.settledPad}>
         {treeRow(
           pos,
-          r.type === 'finding' ? null : <Text> </Text>,
+          <Text> </Text>,
           settledContent(
-            terminalSettledTitle(rowTitle(r, look), listColumns, r.type !== 'finding'),
+            terminalSettledTitle(rowTitle(r, look), listColumns),
             state,
             undo,
             mark,
-            terminalSettledCells(listColumns, r.type !== 'finding'),
+            terminalSettledCells(listColumns),
             closedTitleColor(r.id, state),
           ),
         )}

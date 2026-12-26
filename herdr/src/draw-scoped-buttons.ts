@@ -3,8 +3,9 @@ import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { PrPress } from '../../core/view/pr-press'
+import { rowFromText, type RowFrom } from '../../core/view/scoped-from'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
-import type { Button } from './blocks'
+import type { BodyLine, Button } from './blocks'
 import { button, GO_THERE } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { outAction } from './out'
@@ -91,6 +92,29 @@ export function plannedButtons(
       ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
     }
   })
+}
+
+/**
+ * The "From" line an open row draws above its buttons. Its name goes to `terminal`, the terminal of session
+ * `sessionKey`, and takes no press without one.
+ */
+export function fromLines(
+  from: RowFrom,
+  o: {
+    id: string
+    sessionKey: SessionKey
+    terminal: string | null
+    actions: Map<string, ScopedActionTarget>
+  },
+): BodyLine[] {
+  const text = rowFromText(from)
+  if (text === null) return []
+  const { id, sessionKey, terminal } = o
+  const hasPress = from.name !== null && terminal !== null
+  if (hasPress) o.actions.set(id, { id, sessionKey, label: GO_THERE, preconditions: [], focusTerminal: terminal })
+  const press = hasPress ? button(id, GO_THERE, 'quiet', { is: 'focusTerminal' }) : null
+
+  return [{ part: 'from', text, tone: 'muted', from: { ...from, press } }]
 }
 
 export function rowPreconditions(

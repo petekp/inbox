@@ -1,7 +1,8 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { shortAgo } from '../../core/view/rows'
-import { scopedRowSource, type ScopedGroup } from '../../core/view/scoped-groups'
+import { rowFrom, rowFromText } from '../../core/view/scoped-from'
+import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
@@ -190,6 +191,21 @@ function makeScopedButton(o: {
   }
 }
 
+/**
+ * The words of an open row's "From" line, or none. They leave out the name of a session that the row's heading or its
+ * page names.
+ */
+function fromTextOf(
+  row: ScopedAskRow | ScopedFindingRow,
+  { group, localHost }: { group?: ScopedGroup; localHost?: string | null } = {},
+): string {
+  if (group === undefined) return ''
+  const isNamedAbove = group.direct === true || group.sessionKey === row.sessionKey
+  const from = rowFrom(row, localHost)
+
+  return rowFromText(isNamedAbove ? { ...from, name: null } : from) ?? ''
+}
+
 export function askRowToInboxRow(
   row: ScopedAskRow,
   catalogId: string,
@@ -235,7 +251,6 @@ export function askRowToInboxRow(
   const optionButtons = buttons.slice(0, orderedOptions.length)
 
   const { text: mark, tone } = scopedAskMark(row)
-  const sourceAttribution = opts?.group ? (scopedRowSource(row, opts.group, opts.localHost) ?? '') : ''
   const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
   const builtOptions = orderedOptions.map((opt, idx) => ({
     id: `${idx}:${opt}`,
@@ -275,7 +290,7 @@ export function askRowToInboxRow(
     replyHint: `Reply to ${sessionDisplayName(row.sessionName)}…`,
     fileLabel: '',
     fileName: '',
-    source: sourceAttribution,
+    source: fromTextOf(row, opts),
     age: ageText,
     markTone: tone,
     markColor: toneColor(tone),
@@ -304,7 +319,7 @@ export function findingRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['finding', scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
   const isRemote = f.host !== '' && f.host !== 'local'
-  const buttons = scopedFindingButtons(f, false).map(planned =>
+  const buttons = scopedFindingButtons(f).map(planned =>
     makeScopedButton({
       scopeId,
       sessionKey: f.sessionKey,
@@ -325,7 +340,6 @@ export function findingRowToInboxRow(
       actions,
     }),
   )
-  const sourceText = opts?.group ? (scopedRowSource(f, opts.group, opts.localHost) ?? '') : ''
   const groupInfo = FINDING_GROUPS[f.finding.kind]
   return {
     id: `scoped:${f.key}`,
@@ -357,7 +371,7 @@ export function findingRowToInboxRow(
     replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
     fileLabel: '',
     fileName: '',
-    source: sourceText,
+    source: fromTextOf(f, opts),
     age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
     markTone: groupInfo.tone,
     markColor: toneColor(groupInfo.tone),

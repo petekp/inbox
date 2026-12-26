@@ -118,12 +118,10 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
     tab === 'needsYou'
       ? NEEDS_YOU_GROUPS.map(g => ({
           title: g.title,
-          isRowLed: true,
           rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, ui.shownSince)),
         }))
       : (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
           title: FINDING_GROUPS[kind].title,
-          isRowLed: false,
           rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince)),
         }))
   const stops = tab === 'needsYou' ? stopEntries(screen, ui) : []
