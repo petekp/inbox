@@ -84,6 +84,7 @@ export function createDesktopHandlers({
   isGhMissing: () => boolean
   log: (text: string) => void
 }) {
+  let stopped = false
   const deliveries = new Map<string, ReturnType<typeof desktopDelivery<AgyState>>>()
   const inFlightSends = new Map<string, Promise<unknown>>()
   const waking = new Map<string, Promise<void>>()
@@ -145,6 +146,7 @@ export function createDesktopHandlers({
   const sendKey = (id: string, deliveryId: string) => `${id}\0${deliveryId}`
 
   function deliveryOf(id: string) {
+    if (stopped) throw new Error('The Inbox server stopped.')
     const known = deliveries.get(id)
     if (known) return known
     const made = desktopDelivery<AgyState>({
@@ -158,10 +160,11 @@ export function createDesktopHandlers({
   }
 
   function wakeInBackground(id: string): Promise<void> {
+    if (stopped) return Promise.resolve()
     const existing = waking.get(id)
     if (existing) return existing
     const started = recoverOnce(id)
-      .then(() => wake(id))
+      .then(() => (stopped ? undefined : wake(id)))
       .catch(() => undefined)
       .finally(() => {
         if (waking.get(id) === started) waking.delete(id)
@@ -220,19 +223,30 @@ export function createDesktopHandlers({
     })
   }
 
+  async function endIfCurrent(id: string, seen: AgyState) {
+    await storeOf(id).update(s => {
+      const sameTurn =
+        s.presence.isTurnRunning &&
+        s.turnProcess === seen.turnProcess &&
+        s.presence.turnsStarted === seen.presence.turnsStarted &&
+        s.presence.turnStartedAt === seen.presence.turnStartedAt
+      return sameTurn
+        ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
+        : s
+    })
+  }
+
+  async function endOwnTurn(id: string) {
+    const s = await storeOf(id).read()
+    if (s.presence.isTurnRunning && s.turnProcess === desktop.process) await endIfCurrent(id, s)
+  }
+
   async function reconcileTurn(id: string): Promise<void> {
-    if (id === '') return
+    if (id === '' || stopped) return
     await recoverOnce(id)
     const s = await storeOf(id).read()
-    if (!s.presence.isTurnRunning) return
-    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) {
-      await storeOf(id).update(x =>
-        x.presence.isTurnRunning && x.turnProcess === s.turnProcess
-          ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-          : x,
-      )
-      return
-    }
+    if (stopped || !s.presence.isTurnRunning) return
+    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) return endIfCurrent(id, s)
     if (!s.transcriptPath) return
     const info = await stat(s.transcriptPath).catch(() => null)
     if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return
@@ -240,11 +254,7 @@ export function createDesktopHandlers({
     if (!steps) return
     const minStep = s.turnStartStep ?? s.lastStepCount ?? 0
     if (!isTranscriptTurnEnded(steps, minStep)) return
-    await storeOf(id).update(x =>
-      x.presence.isTurnRunning && x.presence.turnsStarted === s.presence.turnsStarted
-        ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-        : x,
-    )
+    if (!stopped) await endIfCurrent(id, s)
   }
 
   async function onView(
@@ -437,14 +447,18 @@ export function createDesktopHandlers({
     deliveryOf,
     wakeInBackground,
     reconcileTurn,
+    endOwnTurn,
     onSaved: (id: string, s: AgyState) => deliveries.get(id)?.onSaved(s),
     onAfterUpdate,
     onView,
     onPress,
     onDelivery,
     stop: () => {
+      stopped = true
       for (const delivery of deliveries.values()) delivery.stop()
       for (const done of [...stopListeners]) done()
+      deliveries.clear()
+      recovered.clear()
       stopListeners.clear()
       afterUpdateListeners.clear()
     },

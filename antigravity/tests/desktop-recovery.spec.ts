@@ -266,6 +266,20 @@ test('desktop recovers a turn left running by quit, crash, or lost Stop without 
   expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
 })
 
+test('the retiring desktop server leaves a replacement process’s live turn alone', async () => {
+  const old = await makeDesktopServer(folders)
+  await old.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
+  await agyStore.updateState(old.dir, CONV_A, s => ({
+    ...s,
+    turnProcess: '99999-new',
+    presence: { ...s.presence, isTurnRunning: true, turnsStarted: 2, turnStartedAt: old.clock() },
+  }))
+  await old.server.end()
+  const next = await agyStore.readState(old.dir, CONV_A)
+  expect(next.presence.isTurnRunning).toBe(true)
+  expect(next.turnProcess).toBe('99999-new')
+})
+
 test('a restarted desktop server marks a crashed process attempt unconfirmed instead of leaving it queued', async () => {
   const s1 = await makeDesktopServer(folders)
   const fire = (payload: Record<string, unknown>) =>

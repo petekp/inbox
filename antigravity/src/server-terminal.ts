@@ -42,6 +42,7 @@ export function followTerminal(f: TerminalFollow): () => void {
         if (!hasPrinted) {
           hasPrinted = true
           await f.started(hc)
+          if (isStopped) break
         }
         const status = readStatusEvent(line, f.terminal)
         if (status) await f.status(status)

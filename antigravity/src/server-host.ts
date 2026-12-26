@@ -106,6 +106,8 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const settleWindowMs = isDesktop ? DESKTOP_SETTLE_WINDOW_MS : SETTLED_MS
   const gh = ghFinder(run)
   const glab = ghFinder(run, 'glab')
+  const pendingWakes = new Set<() => void>()
+  let stopped = false
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
   const sends = orderedKeys()
   const isHerdrCheckDue = herdrCheckGate()
@@ -148,6 +150,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     : null
 
   function deliveryOf(id: string) {
+    if (stopped) throw new Error(LEFT_REASON)
     const known = deliveries.get(id)
     if (known) return known
     if (target.mode !== 'herdr') throw new Error('Herdr delivery used in desktop mode.')
@@ -253,11 +256,14 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const wake = (id: string) => wakeAfterSettle(hostFor(id))
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
-    if (!outcome.wakesAfterSettle) return
-    deps.after(settleWindowMs, () => {
+    if (stopped || !outcome.wakesAfterSettle) return
+    const cancel = deps.after(settleWindowMs, () => {
+      pendingWakes.delete(cancel)
+      if (stopped) return
       if (isDesktop && desktopHost) void desktopHost.wakeInBackground(id)
       else work.track(wake(id))
     })
+    pendingWakes.add(cancel)
   }
 
   const onDesktopView: NonNullable<typeof desktopHost>['onView'] = (id, opts) => {
@@ -309,9 +315,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    * session is heard too, and writes nothing.
    */
   const heard = coalesced(async id => {
+    if (stopped) return
     const isDeleted = (await files.stat(statePath(dir, id))) === null
-    if (isDeleted) return
+    if (isDeleted || stopped) return
     const s = await agyStore.readState(dir, id)
+    if (stopped) return
     if (isDesktop) {
       desktopHost?.onSaved(id, s)
       const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
@@ -360,7 +368,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   }
 
   const stopDeliveries = () => {
+    stopped = true
+    for (const cancel of pendingWakes) cancel()
+    pendingWakes.clear()
     for (const delivery of deliveries.values()) delivery.stop()
+    deliveries.clear()
     desktopHost?.stop()
   }
 
@@ -375,6 +387,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     onDesktopPress,
     onDesktopDelivery,
     reconcileDesktopTurn,
+    endDesktopTurn: (id: string) => desktopHost?.endOwnTurn(id) ?? Promise.resolve(),
     heard,
     changed,
     ended,

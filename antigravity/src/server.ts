@@ -94,10 +94,10 @@ type Server = ((m: Message) => Promise<Record<string, unknown> | null>) & {
 }
 
 export function makeServer(given: ServerDeps): Server {
-  const { onWrite } = given
-  const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => void onWrite(s).catch(() => undefined)) }
-  const { dir, now } = deps
   const work = makeBackground()
+  const { onWrite } = given
+  const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => work.track(onWrite(s))) }
+  const { dir, now } = deps
   const tracked = <T>(p: Promise<T>): Promise<T> => {
     work.track(p)
     return p
@@ -128,7 +128,7 @@ export function makeServer(given: ServerDeps): Server {
   }
 
   function prepare(r: Running, id: string): void {
-    if (prepared.has(id)) return
+    if (ending || prepared.has(id)) return
     prepared.add(id)
     work.track(reconcileUpdateStatus(r.sessions.storeOf(id)))
     if (r.mode === 'desktop') work.track(r.sessions.reconcileDesktopTurn(id))
@@ -325,7 +325,7 @@ export function makeServer(given: ServerDeps): Server {
     let isUnseenAsk = false
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        deps.delegate?.(id).catch(() => null) ?? null,
+        name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
         name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
@@ -420,6 +420,7 @@ export function makeServer(given: ServerDeps): Server {
 
   async function endSession(): Promise<void> {
     stopRetry?.()
+    pane.stop()
     for (const stop of stops.splice(0)) stop()
     const r = await ready
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -428,18 +429,7 @@ export function makeServer(given: ServerDeps): Server {
     clearTimeout(timer)
     if (!r) return
     if (r.mode === 'desktop') {
-      for (const id of prepared) {
-        const store = r.sessions.storeOf(id)
-        const saved = await store.read().catch(() => null)
-        if (saved?.presence.isTurnRunning !== true) continue
-        await store
-          .update(s =>
-            s.presence.isTurnRunning
-              ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-              : s,
-          )
-          .catch(() => undefined)
-      }
+      for (const id of prepared) await r.sessions.endDesktopTurn(id).catch(error => deps.log(message(error)))
       return
     }
     const id = await currentRoot(r)
@@ -450,7 +440,8 @@ export function makeServer(given: ServerDeps): Server {
     await deps.removeSummary?.(id)
   }
 
-  return Object.assign(handle, {
+  const receive = (m: Message) => (ending ? Promise.resolve(null) : tracked(handle(m)))
+  return Object.assign(receive, {
     ready: ready.then(r => r !== null),
     end: () => (ending ??= endSession()),
   })
