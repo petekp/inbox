@@ -104,9 +104,9 @@ function* linesOfTurn(lines: string[], turnId: string | undefined) {
   for (let at = end - 1; at >= 0; at--) {
     const line = lines[at]
     if (!line?.includes('"task_started"')) continue
-    const row = jsonRecord(line) as TranscriptLine
-    if (row.type !== 'event_msg' || row.payload?.type !== 'task_started' || !row.payload.turn_id) continue
-    const id = row.payload.turn_id
+    const event = turnEventOfRow(jsonRecord(line) as RolloutRow)
+    if (event?.kind !== 'started' || !event.id) continue
+    const id = event.id
     wanted ??= id
     if (id === wanted) spans.push({ start: at + 1, end })
     end = at
