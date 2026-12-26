@@ -169,33 +169,37 @@ test('a turn counts as the person’s when Codex says they started it, and not w
   assert.equal((await personTurns()).length, 1)
 })
 
-test('a PR the person dismissed comes back when they ask, though another message of theirs joins the turn', async () => {
-  const dir = tempDir()
-  const deps = hookDeps(dir)
-  const transcript_path = join(tempDir(), 'rollout.jsonl')
-  const payload = {
-    type: 'task_started',
-    turn_id: 't1',
-    turn_attribution: { turn_trigger: 'composer', parent_turn_id: null },
-  }
-  writeFileSync(transcript_path, JSON.stringify({ type: 'event_msg', payload }))
+test('a PR the person dismissed comes back when they ask, though another message of theirs joins or cuts off the turn, and not when a schedule asked', async () => {
   const mark = 'pr:acme/app#31'
+  const typed = { turn_trigger: 'composer', parent_turn_id: null }
+  const scheduled = { turn_trigger: 'automation_heartbeat_scheduled', parent_turn_id: null }
+  const after = async (attributions: Record<string, unknown>, nextTurn: string) => {
+    const dir = tempDir()
+    const deps = hookDeps(dir)
+    const transcript_path = join(tempDir(), 'rollout.jsonl')
+    const started = Object.entries(attributions).map(([turn_id, turn_attribution]) =>
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id, turn_attribution } }),
+    )
+    writeFileSync(transcript_path, started.join('\n'))
+    await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
+    await updateState(dir, 's1', s => ({
+      ...s,
+      lastActions: { [mark]: { kind: 'mark', action: 'pr-dismiss', text: 'Dismissed', at: 1, turnsStarted: 0 } },
+    }))
+    const prompt = 'Put https://github.com/acme/app/pull/31 back'
+    await handleHook(input('UserPromptSubmit', { prompt, turn_id: 't1', transcript_path }), deps)
+    await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: nextTurn, transcript_path }), deps)
+    const last_assistant_message = 'https://github.com/acme/app/pull/31 is back.'
+    await handleHook(input('Stop', { last_assistant_message, turn_id: nextTurn, transcript_path }), deps)
+    const { ledger, lastActions } = await readState(dir, 's1')
 
-  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
-  await updateState(dir, 's1', s => ({
-    ...s,
-    lastActions: { [mark]: { kind: 'mark', action: 'pr-dismiss', text: 'Dismissed', at: 1, turnsStarted: 0 } },
-  }))
-  const prompt = 'Put https://github.com/acme/app/pull/31 back'
-  await handleHook(input('UserPromptSubmit', { prompt, turn_id: 't1', transcript_path }), deps)
-  await handleHook(input('UserPromptSubmit', { prompt: 'And run the tests', turn_id: 't1', transcript_path }), deps)
-  const last_assistant_message = 'https://github.com/acme/app/pull/31 is back.'
-  await handleHook(input('Stop', { last_assistant_message, turn_id: 't1', transcript_path }), deps)
+    return { prs: ledger.prs, isDismissed: mark in lastActions, personTurns: ledger.personTurns.length }
+  }
 
-  const { ledger, lastActions } = await readState(dir, 's1')
-  assert.deepEqual(ledger.prs, ['acme/app#31'])
-  assert.equal(lastActions[mark], undefined)
-  assert.equal(ledger.personTurns.length, 2)
+  const isBack = { prs: ['acme/app#31'], isDismissed: false, personTurns: 2 }
+  assert.deepEqual(await after({ t1: typed }, 't1'), isBack)
+  assert.deepEqual(await after({ t1: typed, t2: typed }, 't2'), isBack)
+  assert.deepEqual(await after({ t1: scheduled, t2: typed }, 't2'), { prs: [], isDismissed: true, personTurns: 1 })
 })
 
 test('each hook records that it ran, with the turn UserPromptSubmit saw, and the tab reads the session as heard', async () => {

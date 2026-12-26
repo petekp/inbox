@@ -104,16 +104,17 @@ export function toolAnswer(
 }
 
 /**
- * Whether a `record` call asks a question or task: by its kind, or by an id that names an open one or one the user
- * dismissed, which the call would open again, whatever kind it gives. By the id of a finding, only a dismissed one can
- * be asked as a question or task.
+ * Whether a `record` call asks a question or task: by its kind, by the id of an open one, whatever kind it gives, or by
+ * the id of one the user dismissed, which it opens again unless it notes a finding in its place. By the id of a finding,
+ * only a dismissed one can be asked as a question or task.
  */
 function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
   const id = trimmed(input.id).replace(/^\[|\]$/g, '')
   const isAskKind = input.kind === 'question' || input.kind === 'task'
   if (id === '') return isAskKind
   const isDismissed = (c: Closed | ClosedFinding) => c.id === id && c.how === 'dismissed'
-  const isAskById = ledger.items.some(i => i.id === id) || ledger.closed.some(isDismissed)
+  const isReopenedAsk = input.kind !== 'finding' && ledger.closed.some(isDismissed)
+  const isAskById = ledger.items.some(i => i.id === id) || isReopenedAsk
 
   return isAskById || (isAskKind && ledger.closedFindings.some(isDismissed))
 }

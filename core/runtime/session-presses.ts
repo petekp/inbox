@@ -292,7 +292,9 @@ export function recorded<S extends Session>(
     foundPaths,
   )
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
-  const state = linkDialogs({ ...s, ledger }, now)
+  const isOpen = (id: string) => ledger.items.some(i => i.id === id)
+  const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }
+  const state = linkDialogs({ ...s, ledger, told }, now)
   const answered = ledger.items.find(i => !state.ledger.items.some(o => o.id === i.id))
   if (!answered) return { state, result: r.result, personLine: r.personLine }
   const outcome = state.ledger.closed.findLast(c => c.id === answered.id)?.outcome ?? ''

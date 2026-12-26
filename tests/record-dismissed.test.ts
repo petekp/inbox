@@ -4,9 +4,12 @@ import { test } from './test-with-timeout'
 import type { AskBelow } from '../core/domain/ask-match'
 import { EMPTY } from '../core/domain/ledger'
 import { closeFinding, closeItem } from '../core/domain/ledger-close'
+import { promptNotes, TOLD_NOTHING } from '../core/domain/inbox-text'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { recorded } from '../core/runtime/session-presses'
 import { toolAnswer } from '../core/runtime/tools'
+import { emptySession } from '../core/view/session-files'
 import type { Ledger, ToolFields } from '../types'
 
 const record = (
@@ -132,7 +135,7 @@ describe('a record of a row the user dismissed', () => {
     expect(record(ledger, { ...asQuestion, id: 'f1' }, { parent: 't5' }).ledger).toBe(ledger)
   })
 
-  test('takes back the finding it had replaced, which the user dismissed too', () => {
+  test('opens again with a new ask while the finding it had replaced, dismissed too, stays dismissed for good', () => {
     const found = record({ ...EMPTY, turn: 1 }, logs).ledger
     const fix = {
       ...license,
@@ -143,10 +146,16 @@ describe('a record of a row the user dismissed', () => {
     const asked = record(found, fix).ledger
     expect(asked.closedFindings).toMatchObject([{ id: 'f1', askedAs: 'i2' }])
     const both = closeFinding(closeItem(asked, 'i2', DISMISSED, 2000), 'f1', DISMISSED, 3000)
-    const r = record(both, { id: 'i2', ask: 'Fix log rotation, which never deletes old files, now?' })
-    expect(r.result).toStartWith('Reopened.')
-    expect(r.ledger.items.map(i => i.id)).toEqual(['i2'])
-    expect(r.ledger.closedFindings).toMatchObject([{ id: 'f1', askedAs: 'i2' }])
+    const { result, ledger } = record(both, { id: 'i2', ask: 'Fix log rotation, which never deletes old files, now?' })
+    expect(result).toStartWith('Reopened.')
+
+    const overtaken = { how: 'claude', outcome: 'closed by Claude: no longer applies' } as const
+    const closedAgain = [DISMISSED, overtaken].map(closing => closeItem(ledger, 'i2', closing, 4000))
+    expect(ledger.items.map(i => i.id)).toEqual(['i2'])
+    for (const l of [ledger, ...closedAgain]) {
+      expect(l.findings).toEqual([])
+      expect(l.closedFindings).toMatchObject([{ id: 'f1', how: 'dismissed' }])
+    }
   })
 
   test('is refused with no id to a session whose record takes none', () => {
@@ -157,10 +166,25 @@ describe('a record of a row the user dismissed', () => {
       )
   })
 
+  test('is told to the agent again when the user dismisses it again before their next message', () => {
+    const notes = (ledger: Ledger, told = TOLD_NOTHING) =>
+      promptNotes(CLAUDE_CODE, ledger, { text: 'go on', isPress: false, isOpen: false }, told)
+    const ledger = dismissed(license)
+    const s = { ...emptySession(), ledger, told: notes(ledger).told }
+    const { state } = recorded(CLAUDE_CODE, s, 'record', { id: 'i1' }, 3000, TOOL_FIELDS, null)
+    const again = closeItem(state.ledger, 'i1', DISMISSED, 4000)
+    expect(notes(again, state.told).notes.join('\n')).toContain(`"${license.ask}" → dismissed`)
+  })
+
   test('is not opened again by a delegate, whose questions go to its coordinator', () => {
     const ledger = dismissed(license)
     const r = record(ledger, { id: 'i1' }, { parent: 't5' })
     expect(r.ledger).toBe(ledger)
     expect(r.result).toContain('t5')
+  })
+
+  test('is noted as a finding in its place by a delegate too', () => {
+    const r = record(dismissed(license), { ...logs, id: 'i1' }, { parent: 't5' })
+    expect(r.ledger.findings).toMatchObject([{ title: logs.title }])
   })
 })

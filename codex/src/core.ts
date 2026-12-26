@@ -1,6 +1,6 @@
 import { isTabOpen as isMcpTabOpen, lookOnView as mcpLookOnView } from '../../core/runtime/mcp-tab'
 import type { HeardState, McpTabView } from '../../core/view/mcp-tab'
-import { withPersonTurn } from '../../core/domain/ledger-expiry'
+import { KEPT_PERSON_TURNS, withPersonTurn } from '../../core/domain/ledger-expiry'
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
 import { withShownDialogRow } from '../../core/view/dialog-row'
 import { sessionView } from '../../core/view/session-view'
@@ -39,7 +39,7 @@ export function lookOnView(
 
 /**
  * `delegate` names the session that started this one, or is null when this is not a delegate session. A prompt's hook
- * does not say who sent it, so only a press's message counts as the person's here. `withTypedTurn` counts the rest.
+ * does not say who sent it, so only a press's message counts as the person's here. `withTypedPrompts` counts the rest.
  */
 export function notePrompt(
   s: SessionState,
@@ -55,23 +55,24 @@ const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
 
 /** `s` with its current ledger turn noted as a prompt of the turn `turnId` that no press and no other agent sent. */
 export function withUntaggedPrompt(s: SessionState, turnId: string): SessionState {
-  const earlier = s.typedTurn === turnId ? (s.typedLedgerTurns ?? []) : []
+  const untaggedPrompts = [...s.untaggedPrompts, { turnId, ledgerTurn: s.ledger.turn }].slice(-KEPT_PERSON_TURNS)
 
-  return { ...s, typedTurn: turnId, typedLedgerTurns: [...earlier, s.ledger.turn] }
+  return { ...s, untaggedPrompts }
 }
 
 /**
- * The session with each prompt `withUntaggedPrompt` noted for the turn `turnId` counted as the person's, when the
- * rollout's `trigger` says the person started it. A scheduled wake and a queued message name other triggers.
+ * The session at a Stop, with each prompt `withUntaggedPrompt` noted since the last one counted as the person's when its
+ * own turn's trigger in `triggers` says the person started that turn. A scheduled wake and a queued message name other
+ * triggers.
  */
-export function withTypedTurn(s: SessionState, turnId: string | undefined, trigger: string | null): SessionState {
-  const isTyped = turnId !== undefined && s.typedTurn === turnId
-  const isPersonTurn = isTyped && trigger !== null && PERSON_TRIGGERS.has(trigger)
+export function withTypedPrompts(s: SessionState, triggers: ReadonlyMap<string, string | null>): SessionState {
+  const typed = s.untaggedPrompts.filter(({ turnId }) => PERSON_TRIGGERS.has(triggers.get(turnId) ?? ''))
 
-  if (!isPersonTurn) return s
-  const typed = s.typedLedgerTurns ?? [s.ledger.turn]
-
-  return { ...s, ledger: typed.reduce((ledger, turn) => withPersonTurn(ledger, turn), s.ledger) }
+  return {
+    ...s,
+    untaggedPrompts: [],
+    ledger: typed.reduce((ledger, { ledgerTurn }) => withPersonTurn(ledger, ledgerTurn), s.ledger),
+  }
 }
 
 export function patchFiles(patch: string): string[] {
