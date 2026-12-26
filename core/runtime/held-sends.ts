@@ -122,8 +122,17 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current: S): Promise<S> {
   const due = await dueNow(host, current)
-  for (const rows of due) await releaseRows(host, rows, false).done
-  return due.length ? host.read() : current
+  if (!due.length) return current
+  const pending: Promise<void>[] = []
+  for (const rows of due) {
+    const release = releaseRows(host, rows, false)
+    if (due.length > 1 && waitsUntilDelivered(host)) {
+      await Promise.race([release.delivered, release.done])
+      pending.push(release.done)
+    } else await release.done
+  }
+  if (pending.length) await Promise.all(pending)
+  return host.read()
 }
 
 /**

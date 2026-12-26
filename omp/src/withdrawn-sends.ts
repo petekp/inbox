@@ -33,9 +33,10 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
     const rest = withoutEntry(unmatched, send.text)
     if (rest !== null) unmatched = rest
     else {
-      // Escape restores the queue before the existing draft. A person can keep typing before agent_end.
-      if (!send.text || !unmatched.startsWith(send.text)) continue
-      unmatched = unmatched.slice(send.text.length)
+      // A person can edit around a restored entry before agent_end. Only whole entries leave the editor.
+      const at = send.text ? unmatched.indexOf(send.text) : -1
+      if (at < 0) continue
+      unmatched = unmatched.slice(0, at) + unmatched.slice(at + send.text.length)
     }
     withdrawn.add(send)
   }

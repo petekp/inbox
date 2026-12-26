@@ -116,8 +116,6 @@ async function undoKeyAfterPress(
     : null
 }
 
-const HELD_RECHECK_MS = 100
-
 let sendWake: { timer: Timer; owner: Owner; at: number } | null = null
 
 export function cancelSendWake() {
@@ -132,14 +130,14 @@ export function scheduleSendWake(m: PressRunCalls, owner: Owner) {
     .catch(() => undefined)
 }
 
-function wakeAt(m: PressRunCalls, owner: Owner, now: number, at: number, previousDue = Infinity) {
+function wakeAt(m: PressRunCalls, owner: Owner, now: number, at: number) {
   if (!mod.isOn || !isCurrent(owner)) return
   if (sendWake?.owner === owner && sendWake.at <= at) return
   cancelSendWake()
   const timer = m.clock.after(at - now, () => {
     if (sendWake?.timer !== timer) return
     sendWake = null
-    if (mod.isOn && isCurrent(owner)) void wakeForHeldSends(m, previousDue).catch(() => undefined)
+    if (mod.isOn && isCurrent(owner)) void wakeForHeldSends(m).catch(() => undefined)
   })
   sendWake = { timer, owner, at }
 }
@@ -158,7 +156,7 @@ export async function wakeAfterSettle(m: PressRunCalls) {
  * it, since the timer a press started does not survive a reload. A held answer waits for the others, so a message can
  * stay held after its own time.
  */
-export async function wakeForHeldSends(m: PressRunCalls, previousDue = Infinity) {
+export async function wakeForHeldSends(m: PressRunCalls) {
   if (!mod.isOn) return
   const owner = currentOwner()
   const host = m.hostOf(owner)
@@ -166,19 +164,13 @@ export async function wakeForHeldSends(m: PressRunCalls, previousDue = Infinity)
   if (!mod.isOn || !isCurrent(owner)) return
 
   let next = Infinity
-  let due = 0
-  for (const { delivery } of Object.values(session.lastActions)) {
-    if (delivery?.state !== 'held') continue
-    if (delivery.until > now) next = Math.min(next, delivery.until)
-    else due++
-  }
+  for (const { delivery } of Object.values(session.lastActions))
+    if (delivery?.state === 'held' && delivery.until > now) next = Math.min(next, delivery.until)
   const { ledger } = session
   for (const row of ledger.closed)
     if (isDoneNoticeDue(row, ledger.turn) && row.at + SETTLED_MS > now) next = Math.min(next, row.at + SETTLED_MS)
 
   // Claude can hold the first submit until a turn ends. Arm the next deadline before waiting for that submit.
-  const recheck = due > 1 && due < previousDue && now + HELD_RECHECK_MS < next
-  if (recheck) wakeAt(m, owner, now, now + HELD_RECHECK_MS, due)
-  else if (next < Infinity) wakeAt(m, owner, now, next)
+  if (next < Infinity) wakeAt(m, owner, now, next)
   if (sessionState.promptHooksRunning === 0) await wakeSessionAfterSettle(host, session)
 }
