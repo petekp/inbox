@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { AGE_END_BEARING_PT, CONTROL_REACH_PT, LINE_LEADING_PT } from '../../core/view/layout'
+import { TEXT_END_BEARING_PT, CONTROL_REACH_PT, LINE_LEADING_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -16,7 +16,7 @@ import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { fillOf, isOnCards } from './paint-frame'
+import { fillOf, hoverOf, isOnCards } from './paint-frame'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
@@ -101,7 +101,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .rounded(fill.radius)
     .when(isPressable, e =>
       e
-        .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
+        .when(!r.isSelected, h => h.hover(s => s.bg(hoverOf(p))))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => {
           // The second click of a double-click would press what the first one moved under the pointer.
@@ -213,7 +213,7 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
     .id(`age ${r.id}`)
     .flex_none()
     .when(!isUnderTitle, a => a.ml(INSET))
-    .when(isOnCards(p), a => a.mr(-AGE_END_BEARING_PT))
+    .when(isOnCards(p), a => a.mr(-TEXT_END_BEARING_PT))
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
 

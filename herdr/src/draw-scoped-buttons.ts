@@ -25,6 +25,9 @@ function pressKindOf(press: RowPress | PrPress): 'handoff' | 'local' | 'mark' | 
   return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
 }
 
+/** The id of the button of a scoped row's answer `n`, in the plan's order. */
+export const answerButtonId = (rowKey: string, n: number): string => `${rowKey} opt-${n}`
+
 /**
  * Draws a scoped row's planned buttons, in the plan's order with the plan's keys, and registers what each one does.
  * `rowId` is the row's id in its own session, which a press's feedback is read by.
@@ -42,12 +45,14 @@ export function plannedButtons(
     actions: Map<string, ScopedActionTarget>
     openUrl?: string
     prNumber?: number
+    /** Whether the row draws its answers on a tree, in place of its line of buttons. */
+    isTreeDrawn?: boolean
   },
 ): Button[] {
   const { rowKey, entry, actions } = o
   let answers = 0
   const idOf = (press: RowPress | PrPress): string =>
-    press.action === 'answer' ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`
+    press.action === 'answer' ? answerButtonId(rowKey, answers++) : `${rowKey} ${press.action}`
 
   return planned.map((step): Button => {
     const hotkey = step.hotkey ?? undefined
@@ -61,6 +66,11 @@ export function plannedButtons(
           hotkey,
         ),
       }
+    if (step.is === 'all-options')
+      return button(`${rowKey} all-options`, step.label, step.emphasis, {
+        is: 'view',
+        change: { showOptions: o.blockId },
+      })
     if (step.is === 'go-to-session') {
       const id = `${rowKey} session`
       actions.set(id, {
@@ -89,6 +99,7 @@ export function plannedButtons(
     return {
       ...button(id, label, emphasis, { is: 'press', press, effects: opens, kind: pressKindOf(press) }, hotkey),
       isOut: step.pending || isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
+      ...(press.action === 'answer' && o.isTreeDrawn ? { isOption: true as const } : {}),
       ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
     }
   })

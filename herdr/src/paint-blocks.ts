@@ -22,6 +22,7 @@ import { fillPadOf } from './paint-frame'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
 import { cardEl, cardMoreEl } from './paint-card'
+import { underwayEl } from './paint-underway'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId } from './box-heights'
@@ -258,6 +259,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'row') return rowEl(b, p)
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
   if (b.kind === 'card') return cardEl(b, p, isInert)
+  if (b.kind === 'underway') return underwayEl(b, p, isInert)
   if (b.kind === 'cardMore') return cardMoreEl(b, p, isInert)
   if (b.kind === 'cardEnd') return div().h(CARD_BORDER_PT)
   if (b.kind === 'pr') return prEl(b, p, isInert)

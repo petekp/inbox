@@ -295,7 +295,7 @@ test('a list that only scrolled shows what a page worked out whole shows there',
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
   measure(panel)
-  const places = [150, 700, 1_400, 2_100, 1_400, 700, 0]
+  const places = [150, 600, 1_000, 1_400, 1_000, 600, 0]
   const shown = places.map(y => {
     const { scroll, windowPointer } = listOn(panel)
     const { heights } = panel.panel.drawn

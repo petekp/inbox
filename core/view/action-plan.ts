@@ -18,7 +18,7 @@ import {
   sessionKeyOf,
   type OutsideSession,
 } from './rows'
-import type { RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
+import type { AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
 import { pressOutAction, outAction, isAgain, fixLabel } from './feedback'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -161,14 +161,13 @@ export function actionsOf(
       action({ action: 'discuss', id }, 'Discuss', 'talk'),
       action({ action: 'dismiss', id }, 'Dismiss', 'mark'),
     ]
-  const isFolding = item.options.length > OPTIONS_FOLD_AT
   if (item.kind === 'task')
     return [
       ...stepActions,
       ...(item.options.length > 0
         ? item.options.map((option, n) =>
             action({ action: 'answer', id, option }, option, 'mark', {
-              isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
+              isFolded: isOptionFolded(n, item.options.length),
             }),
           )
         : [action({ action: 'done', id }, 'Done', 'mark')]),
@@ -183,7 +182,7 @@ export function actionsOf(
     ...options.map((option, n) =>
       action({ action: 'answer', id, option }, option, 'mark', {
         isPrimary: option === item.rec,
-        isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
+        isFolded: isOptionFolded(n, item.options.length),
       }),
     ),
     ...(item.previewPage ? [action({ action: 'previews', id }, previewsLabel(row.otherMachine), 'local')] : []),
@@ -314,6 +313,9 @@ export function rowsIn<R>(entries: DrawnEntry<R>[]): R[] {
   return entries.flatMap(x => ('row' in x ? [x.row] : []))
 }
 
+/** Whether option `n` of `count` waits behind "All N options". */
+export const isOptionFolded = (n: number, count: number): boolean => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1
+
 type ActionKey = { slot: 'action'; action: ActionView; hotkey: string }
 
 export type PlannedKey =
@@ -390,7 +392,9 @@ export function rowKeyPlan(
   const refusal = r.feedback?.is === 'notSent' ? r.feedback.reason : null
   const sessionKey = sessionKeyOf(refusal, outside)
 
-  return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey }
+  const described = options.map(o => r.optionDescriptions.find(d => d.option === o.action.press.option))
+
+  return { options, keys, more, answerRow: answerRowOf(described), sessionKey }
 }
 
 /** Widths in a look's own unit. `separator` is the extra room a look draws between the buttons and the follow-ups when they share a line. */
@@ -404,10 +408,9 @@ type ActionSpacing = { width: number; gap: number; separator: number }
  */
 export type AnswerRow = { recLine: string | null }
 
-function answerRowOf(r: RowView, options: PlannedOption[]): AnswerRow | null {
-  const described = options.map(o => r.optionDescriptions.find(d => d.option === o.action.press.option))
-  const hasDescription = described.some(d => d !== undefined && d.description !== null)
-  if (options.length < 2 || hasDescription) return null
+export function answerRowOf(described: readonly (AnswerDescription | null | undefined)[]): AnswerRow | null {
+  const hasDescription = described.some(d => d != null && d.description !== null)
+  if (described.length < 2 || hasDescription) return null
 
   return { recLine: described.map(d => (d ? optionReasonLine(d) : null)).find(l => l !== null) ?? null }
 }
