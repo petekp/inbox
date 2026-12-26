@@ -23,15 +23,23 @@ async function namesIn(dir: string, pattern: RegExp): Promise<string[]> {
 const ROLLOUT_NAME = canReadZstd ? /^rollout-.+\.jsonl(\.zst)?$/ : /^rollout-.+\.jsonl$/
 const plainName = (name: string) => name.replace(/\.zst$/, '')
 
-/**
- * The rollouts in `folder` whose name, read without `.zst`, `isWanted` accepts, newest first. A plain file comes before
- * a compressed one of the same name.
- */
-async function rolloutsIn(folder: string, isWanted: (name: string) => boolean): Promise<string[]> {
-  const names = (await namesIn(folder, ROLLOUT_NAME)).filter(n => isWanted(plainName(n)))
-  const byNewest = (a: string, b: string) => plainName(b).localeCompare(plainName(a)) || a.length - b.length
+/** A plain rollout wins over its compressed copy. */
+async function newestRolloutIn(folder: string, isWanted: (name: string) => boolean): Promise<string | null> {
+  const names = await readdir(folder).catch(() => [])
+  let newest: string | null = null
+  for (const name of names) {
+    if (!ROLLOUT_NAME.test(name)) continue
+    const plain = plainName(name)
+    if (!isWanted(plain)) continue
+    if (newest === null) {
+      newest = name
+      continue
+    }
+    const order = plain.localeCompare(plainName(newest)) || newest.length - name.length
+    if (order > 0 || (order === 0 && name > newest)) newest = name
+  }
 
-  return names.sort(byNewest)
+  return newest === null ? null : join(folder, newest)
 }
 
 /**
@@ -44,14 +52,11 @@ async function newestRollout(codexHome: string, isWanted: (name: string) => bool
   for (const year of await namesIn(sessions, /^\d{4}$/))
     for (const month of await namesIn(join(sessions, year), /^\d{2}$/))
       for (const day of await namesIn(join(sessions, year, month), /^\d{2}$/)) {
-        const folder = join(sessions, year, month, day)
-        const [name] = await rolloutsIn(folder, isWanted)
-        if (name !== undefined) return join(folder, name)
+        const found = await newestRolloutIn(join(sessions, year, month, day), isWanted)
+        if (found !== null) return found
       }
-  const archive = join(codexHome, 'archived_sessions')
-  const [archived] = await rolloutsIn(archive, isWanted)
 
-  return archived === undefined ? null : join(archive, archived)
+  return newestRolloutIn(join(codexHome, 'archived_sessions'), isWanted)
 }
 
 /** The Codex home a rollout sits in, from its path under `sessions/YYYY/MM/DD/` or `archived_sessions/`. */
