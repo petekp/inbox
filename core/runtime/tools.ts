@@ -10,7 +10,8 @@ import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
-import { closeIdText, closedHow, recordById, recordItem, repeatedBelowRefusal } from './record-tool'
+import { recordById } from './record-by-id'
+import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { unsentAnswers } from '../domain/last-actions'
 import { NO_FOUND_PATHS } from '../domain/record-input'
 import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
@@ -102,10 +103,14 @@ export function toolAnswer(
   }
 }
 
-/** Whether a `record` call asks a question or task: by its kind, or by an id that names an open one, whatever kind it gives. */
+/**
+ * Whether a `record` call asks a question or task: by its kind, or by an id that names an open one or one the user
+ * dismissed, which the call would open again, whatever kind it gives.
+ */
 function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
   const id = trimmed(input.id).replace(/^\[|\]$/g, '')
-  if (id !== '') return ledger.items.some(i => i.id === id)
+  if (id !== '')
+    return ledger.items.some(i => i.id === id) || ledger.closed.some(c => c.id === id && c.how === 'dismissed')
 
   return input.kind === 'question' || input.kind === 'task'
 }

@@ -31,33 +31,28 @@ function named(some: string[], order: string[]): string {
 }
 
 /**
- * How the tab lost a PR the order keeps off it. Only the person's Dismiss leaves a Closed line with Reopen, and the
- * Closed list keeps every such line. A PR a fetch found merged or closed never offers Reopen, and a PR an earlier order
- * dropped with no Dismiss saved has no line.
+ * How the tab lost a PR the order keeps off it. A reply brings back one the person dismissed, once they ask for it, as
+ * `core/view/pr-asked-back.ts` says.
  */
-type KeptOffHow = 'dismissed' | 'merged' | 'closed' | 'unmarked'
+type KeptOffHow = 'dismissed' | 'merged' | 'closed'
 
 function keptOffHow(lastActions: Record<string, LastAction>, ref: string): KeptOffHow {
   const mark = dismissal(lastActions, ref)
-  if (mark === null) return 'unmarked'
+  if (mark === null) return 'dismissed'
   const { how } = prCloseOf(mark)
 
   return how === 'update' ? 'merged' : how === 'expired' ? 'closed' : 'dismissed'
 }
 
 /** The answer's sentence for the PRs in `some`, which the order keeps off the tab for the same reason, `how`. */
-function keptOffText(host: Host, some: string[], order: string[], how: KeptOffHow): string {
+function keptOffText(some: string[], order: string[], how: KeptOffHow): string {
   if (some.length === 0) return ''
   const isOne = some.length === 1
   const subject = named(some, order)
   if (how === 'dismissed')
     return isOne
-      ? ` ${subject} was dismissed from the tab and stays off it. Its line in the Closed list at the end of ${host.prsIn} has Reopen, which brings it back if the user wants it, so it needs no task.`
-      : ` ${subject} were dismissed from the tab and stay off it. Their lines in the Closed list at the end of ${host.prsIn} have Reopen, which brings them back if the user wants them, so they need no task.`
-  if (how === 'unmarked')
-    return isOne
-      ? ` ${subject} was dismissed from the tab and stays off it.`
-      : ` ${subject} were dismissed from the tab and stay off it.`
+      ? ` ${subject} was dismissed from the tab and stays off it. If the user asks for it back, name it in your reply.`
+      : ` ${subject} were dismissed from the tab and stay off it. If the user asks for one back, name it in your reply.`
   const state = how === 'merged' ? 'merged' : 'closed without a merge'
 
   return isOne
@@ -129,11 +124,10 @@ export function orderPrs(
     leftOut.length === 0
       ? ''
       : ` ${named(leftOut, refs)} ${leftOut.length === 1 ? 'does not show in the tab, since it is' : 'do not show in the tab, since each is'} someone else's, or was already merged or closed.`
-  const keptOffHows: KeptOffHow[] = ['dismissed', 'merged', 'closed', 'unmarked']
+  const keptOffHows: KeptOffHow[] = ['dismissed', 'merged', 'closed']
   const keptOffTexts = keptOffHows
     .map(how =>
       keptOffText(
-        host,
         keptOff.filter(ref => keptOffHow(lastActions, ref) === how),
         refs,
         how,

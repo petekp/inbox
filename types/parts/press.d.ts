@@ -40,6 +40,8 @@ export type LastAction = {
    * the inbox kept it.
    */
   prTitle?: string
+  /** A PR's Dismiss: the ledger turn of the latest message since it that names the PR. Missing when none did. */
+  namedTurn?: number
   /**
    * The row's latest explanation, in Claude Code. `replyId` is the transcript row where its reply's text begins, which
    * Show explanation scrolls to, and a later press on the row keeps it. `isAwaitingReply` marks an Explain press whose

@@ -6,7 +6,7 @@ import { dismissal, isTracked } from './pr-views'
  * `ledger` with a dismissed PR back on the PRs tab: no longer dismissed from the agent's order, and linked when it was
  * linked or when the order no longer ranks it, so Undo brings back even a PR only an order since cleared ranked.
  */
-function withUndismissed(ledger: Ledger, ref: string, wasLinked: boolean): Ledger {
+export function withUndismissed(ledger: Ledger, ref: string, wasLinked: boolean): Ledger {
   const order = ledger.prOrder
   const isDismissedFromOrder = order?.dismissed.includes(ref) === true
   const isRanked = order?.refs.includes(ref) === true
