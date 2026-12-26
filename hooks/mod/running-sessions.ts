@@ -11,7 +11,7 @@ type SessionsFolder = {
   run: (
     argv: string[],
     init: { cwd: string; timeoutMs: number },
-  ) => Promise<{ stdout: string; isStdoutTruncated?: boolean }>
+  ) => Promise<{ exitCode: number; stdout: string; isStdoutTruncated?: boolean }>
 }
 
 type SessionFile = { pid: number; sessionId: string | null }
@@ -91,7 +91,7 @@ export async function livePids(f: Pick<SessionsFolder, 'run'>, pids: number[]): 
   try {
     const r = await f.run(['ps', '-p', pids.join(','), '-o', 'pid='], { cwd: '/', timeoutMs: PS_TIMEOUT_MS })
 
-    if (r.isStdoutTruncated) return null
+    if (r.exitCode !== 0 || r.isStdoutTruncated) return null
     return new Set(
       r.stdout
         .split('\n')
