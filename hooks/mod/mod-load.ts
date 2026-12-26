@@ -34,7 +34,7 @@ import { cutOffTurn } from '../../core/runtime/session-turns'
  * /clear, /resume or /branch, which switch conversations under a new session
  * id without a session.start.
  */
-export function loadConversation(m: Mod, id: string, by: LoadedBy, forkedFrom?: string): Promise<void> {
+function loadConversation(m: Mod, id: string, by: LoadedBy, forkedFrom?: string): Promise<void> {
   // A second load of the same conversation, such as the minute's tick while a prompt loads it, waits on the first
   // rather than stopping it, so the first caller never resumes with no conversation loaded. A load for another
   // reason, such as /clear while a start load runs, replaces it, since the reason decides how the rows load.

@@ -129,7 +129,7 @@ export function conversationOf(params: unknown): string | null {
 }
 
 /** Whether a tool call carries `root_conversation_id`, which Antigravity attaches to model calls and omits on pane calls. */
-export function isModelMeta(params: unknown): boolean {
+function isModelMeta(params: unknown): boolean {
   const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {}
 
   return ROOT_META in meta && meta[ROOT_META] !== undefined
