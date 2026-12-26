@@ -330,7 +330,7 @@ export function sessionCalls(context: HostContext) {
   }
 
   /** The host for an update, which catches up over the branch's conversation when the ledger may have missed turns. */
-  function updateHostFor(ctx: OmpContext, branch?: string): UpdateHost<OmpState> {
+  function updateHostFor(ctx: OmpContext, unseenBranch?: string): UpdateHost<OmpState> {
     const host = hostFor(ctx)
     const { id, isCurrent } = sessionOwner(ctx, memory)
 
@@ -343,15 +343,18 @@ export function sessionCalls(context: HostContext) {
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       ...withSessionPreviews(id),
-      catchUp: (s, canAsk) =>
-        askOverConversation(
+      catchUp: (s, canAsk) => {
+        const initial = s.presence.turnsStarted === 0 ? unseenBranch : undefined
+        const conversation = initial ?? (isCurrent() ? conversationText(ctx) : '')
+        return askOverConversation(
           host,
           OMP,
           s,
           screenText(OMP, openPanels.has(id), panelScreenTab(id)),
-          branch ?? (isCurrent() ? conversationText(ctx) : ''),
+          conversation,
           canAsk,
-        ),
+        )
+      },
     }
   }
 
