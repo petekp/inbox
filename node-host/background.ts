@@ -4,6 +4,8 @@ export type Background = {
   track(work: Promise<unknown>): void
   /** Resolves once no tracked work runs, including work that started while it waited. */
   settled(): Promise<void>
+  /** Whether no tracked work runs now. */
+  isIdle(): boolean
 }
 
 export function makeBackground(): Background {
@@ -21,5 +23,6 @@ export function makeBackground(): Background {
     async settled() {
       while (running.size > 0) await Promise.all([...running])
     },
+    isIdle: () => running.size === 0,
   }
 }

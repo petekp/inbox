@@ -21,6 +21,7 @@ import { pageName } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
 import { unreportedTurnEnded } from './desktop-turn'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
+import type { ServerAbout } from './desktop-view'
 import { appForkParent, withParent } from './fork'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
@@ -29,12 +30,13 @@ import { settleTranscriptArrivals } from './transcript-arrivals'
 
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
-function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
+/** Refuses the held messages of presses made before `startedAt`, whose server ended with the app. */
+function refuseEarlierHeld(s: AgyState, startedAt: number, reason: string): AgyState {
   let { ledger, told } = s
   let changed = false
   const lastActions: AgyState['lastActions'] = { ...s.lastActions }
   for (const [rowId, last] of Object.entries(s.lastActions)) {
-    if (last.delivery?.state !== 'held') continue
+    if (last.delivery?.state !== 'held' || last.at >= startedAt) continue
     changed = true
     lastActions[rowId] = { ...last, delivery: { state: 'failed', reason } }
     ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, rowId, last.at))
@@ -45,8 +47,8 @@ function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
 export type DesktopHostOptions = {
   currentPage: () => Promise<string>
   process: string
-  build?: string
-  isNextBuild?: boolean
+  startedAt: number
+  about: () => ServerAbout
 }
 
 export function createDesktopHandlers({
@@ -96,8 +98,7 @@ export function createDesktopHandlers({
     now,
     comparePage,
     currentPage: desktop.currentPage,
-    build: desktop.build,
-    isNextBuild: desktop.isNextBuild,
+    about: desktop.about,
   })
 
   function onAfterUpdate(id: string, saved: AgyState) {
@@ -194,7 +195,7 @@ export function createDesktopHandlers({
               x.deliveryId === null ||
               (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
           )
-          return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
+          return refuseEarlierHeld(unconfirmed, desktop.startedAt, PANE_CLOSED_BEFORE_SEND)
         }),
       )
       .then(() => {
@@ -215,15 +216,14 @@ export function createDesktopHandlers({
     offerMessages = true,
   ): Promise<McpTabView<AgyState>> {
     const devPage = pageName(await desktop.currentPage())
-    if (id === '') return blankDesktopView(now(), devPage, desktop.build, desktop.isNextBuild)
+    if (id === '') return blankDesktopView(now(), devPage, desktop.about())
     const delivery = deliveryOf(id)
     const saved = known && !delivery.hasQueued() ? known : await agyStore.readState(dir, id)
     const current = saved.presence.isUpdating ? await reconcileUpdateStatus(storeOf(id, 'existing')) : saved
     const pendingMessages = offerMessages ? delivery.pendingFor(current, now()) : []
 
     return buildDesktopView(current, id, now(), holds, false, {
-      build: desktop.build,
-      isNextBuild: desktop.isNextBuild,
+      about: desktop.about(),
       isFetchingPrs: isFetchingPrs(id),
       isGhMissing: isGhMissing(),
       devPage,
@@ -459,6 +459,7 @@ export function createDesktopHandlers({
     onView,
     onPress,
     onDelivery,
+    isAwaitingArrival: () => [...deliveries.values()].some(delivery => delivery.isAwaitingArrival()),
     stop: () => {
       stopped = true
       for (const delivery of deliveries.values()) delivery.stop()

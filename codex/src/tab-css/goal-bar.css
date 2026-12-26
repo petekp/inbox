@@ -1,5 +1,5 @@
 /* The goal's progress bar: one segment for each milestone, and a bar with every slot filled spans the line. A met goal's
-   head pads its right edge by what it slides, so the bar cancels that padding and takes the slide out of each segment
+   head gives up at its right what it slides, so the bar cancels that margin and takes the slide out of each segment
    instead. Its right end then holds still while the segments shrink. */
 .status-page .goal-bar {
   --segment-gap: var(--unit);
