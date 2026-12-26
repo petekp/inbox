@@ -118,13 +118,11 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
     tab === 'needsYou'
       ? NEEDS_YOU_GROUPS.map(g => ({
           title: g.title,
-          mark: { text: g.mark.mark, tone: g.mark.tone },
           isRowLed: true,
           rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, ui.shownSince)),
         }))
       : (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
           title: FINDING_GROUPS[kind].title,
-          mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone },
           isRowLed: false,
           rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince)),
         }))

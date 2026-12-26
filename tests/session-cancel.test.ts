@@ -10,6 +10,7 @@ import { drawnPreconditions } from '../core/view/press-preconditions'
 import { allRows } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { isDrawnInPlace, NO_HOLDS, SETTLED_MS } from '../core/view/timing'
+import type { Holds } from '../core/view/timing'
 import type { Closed, LastAction } from '../types'
 import { fakeHost } from './session-fake-host'
 import { finding, question, sessionWith, T0 } from './ui-controller-helpers'
@@ -26,6 +27,7 @@ const EXPLAINED: LastAction = {
 }
 
 const FIX: RowPress = { action: 'address', id: 'f1' }
+const ANSWER: RowPress = { action: 'answer', id: 'i1', option: 'Yes' }
 
 const REFUSED = 'Codex is not running'
 const PROMPT = { text: 'Go on', isPress: false, isOpen: false }
@@ -90,14 +92,31 @@ test('Cancel puts back what the row said before the held press', async () => {
   expect((await host.read()).lastActions).toEqual({ i1: EXPLAINED })
 })
 
-test('a row whose reply or Fix is held keeps its place and its Cancel on a tab shown after the press', async () => {
-  for (const p of [REPLY, FIX]) {
-    const { host } = await pressed(p)
-    const shownSince = T0 + 1000
-    const view = sessionView(await host.read(), T0 + 2000, SETTLED_MS, { ...NO_HOLDS, shownSince })
-    const drawn = allRows(view).filter(row => isDrawnInPlace(row, shownSince))
-    expect(drawn.find(row => row.id === p.id)?.actions.map(a => a.label)).toEqual(['Cancel'])
+test('a row whose answer, reply or Fix is held keeps its Cancel on a tab the person saw only after the press until Cancel ends, and its place until the message is taken', async () => {
+  type Sight = Pick<Holds, 'shownSince' | 'timesAway'>
+  const shownAfter: Sight = { shownSince: T0 + 1000 }
+  const awayAtPress: Sight = { shownSince: T0 - 9000, timesAway: [{ from: T0 - 500, to: T0 + 1000 }] }
+  type Host = Awaited<ReturnType<typeof pressed>>['host']
+  const cancelsAt = async (host: Host, sight: Sight, now: number, id: string) => {
+    const view = sessionView(await host.read(), now, SETTLED_MS, { ...NO_HOLDS, ...sight })
+    const row = allRows(view).find(r => r.id === id && isDrawnInPlace(r, sight.shownSince, sight.timesAway))
+    return row?.actions.map(a => a.label) ?? 'gone'
   }
+  for (const p of [ANSWER, REPLY, FIX])
+    for (const isClosedByAgent of [false, true]) {
+      const { host } = await pressed(p)
+      const closing = { how: 'claude', outcome: 'handled' } as const
+      if (isClosedByAgent)
+        await host.update(s => ({
+          ...s,
+          ledger: closeFinding(closeItem(s.ledger, p.id, closing, T0 + 500), p.id, closing, T0 + 500),
+        }))
+      const isClosed = p === ANSWER || isClosedByAgent
+      for (const sight of [shownAfter, awayAtPress]) {
+        expect(await cancelsAt(host, sight, T0 + SETTLED_MS - 1, p.id)).toEqual(['Cancel'])
+        if (isClosed) expect(await cancelsAt(host, sight, T0 + SETTLED_MS, p.id)).toEqual([])
+      }
+    }
 })
 
 async function drawnAfterRefusal(p: RowPress, closing: Pick<Closed, 'how' | 'outcome'>, askedAs?: string) {

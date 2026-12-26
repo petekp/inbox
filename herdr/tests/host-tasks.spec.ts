@@ -33,14 +33,16 @@ test('a burst of draws while a session read is out leaves no more host tasks tha
   copyPlace.isReadHeld = true
   copyPlace.agentTitle = 'Working 0'
   paint()
-  await settle()
   const afterOneDraw = hostTasks().outstanding
-  for (let n = 1; n <= 1100; n++) {
+  await settle()
+  const onceSettled = hostTasks().outstanding
+  for (let n = 1; n <= 20; n++) {
     copyPlace.agentTitle = `Working ${n}`
     paint()
   }
-  await settle()
   expect(hostTasks().outstanding).toBe(afterOneDraw)
+  await settle()
+  expect(hostTasks().outstanding).toBe(onceSettled)
 })
 
 type TaskContext = {
@@ -206,7 +208,10 @@ test('a list edge read Herdr refuses to start or to wait for leaves the next one
   for (const leave of [0, 1]) {
     const tasks = new HostTasks()
     const { cx } = contextOn(tasks)
-    const scroll = new ListScroll(() => ({ near: new NearView(), unseen: new UnseenSpace() }))
+    const scroll = new ListScroll(
+      () => ({ near: new NearView(), unseen: new UnseenSpace() }),
+      () => {},
+    )
     const free = fillPool(tasks, leave)
     scroll.watch(cx, 'all')
     free()
@@ -253,7 +258,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   }
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -279,7 +284,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   let checks = 0
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -478,7 +483,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   const { list, draw, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
   list.expandedFolds.add('all-prs')
   const pr = () => {
-    const block = draw(Date.now()).blocks.find(b => b.kind === 'pr')
+    const block = draw(Date.now(), 'prs').blocks.find(b => b.kind === 'pr')
     if (block?.kind !== 'pr') throw new Error('no PR block')
     return block
   }

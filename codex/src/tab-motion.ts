@@ -12,6 +12,7 @@ import { leaveWaitMs } from '../../core/view/leave-hold'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
+import { drawsAtRest } from './tab-sight'
 import { later } from './tab-host'
 import { fadeForms, formHoldMs, swapsForm, takenPartsShown, takenTitleShown } from './tab-form-swap'
 import { fadeGoalTextIn } from './tab-goal-text'
@@ -37,8 +38,6 @@ import { drawnKeys, showNewKeys } from './tab-new-keys'
 import { isCountMoving, moveCounts } from './tab-count-motion'
 import { moveLines } from './tab-line-move'
 import { NEW_END_LINE, showEndLines } from './tab-end-lines'
-
-export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
 /**
  * An element's height before a draw, its line's, and the top of the part it draws open, a row's panel or a PR block's
@@ -180,7 +179,7 @@ function fadeAway(el: HTMLElement, from: SpringState, slide: boolean, to = 0) {
  */
 export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepAt: number) {
   drawnAt = stepAt
-  if (reducedMotion.matches) {
+  if (drawsAtRest()) {
     entering.clear()
     return
   }
@@ -419,7 +418,7 @@ export function foldMove(motion: string, isOpening: boolean, isOpen: () => boole
     else entering.add(`closed-${motion}`)
     return () => undefined
   }
-  if (!el || reducedMotion.matches) return () => undefined
+  if (!el || drawsAtRest()) return () => undefined
   closingFolds.add(motion)
 
   return () => {

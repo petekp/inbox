@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT` and `FILL_RADIUS_PT`, and the gaps rise in this order, so space shows what belongs
+ * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT`, and a card's line, corner and age (`CARD_BORDER_PT`, `CARD_RADIUS_PT`, `AGE_END_BEARING_PT`), and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -74,7 +74,17 @@ export const TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT
  */
 export const FILL_INSET_PT = 2 * SPACE_UNIT
 
-/** The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. */
+/**
+ * From the edge of a fill on `FILL_INSET_PT` to the text in it, so the text sits `EDGE_PT` from the panel's edges, as text
+ * with no fill does. In the Herdr look, a text control whose fill starts or ends there takes this in place of
+ * `TEXT_PILL_PAD_X_PT`.
+ */
+export const FILL_PAD_X_PT = 2 * SPACE_UNIT
+
+/**
+ * The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. On All in
+ * the Herdr look, a row's or header's fill takes the corner of a card's frame.
+ */
 export const FILL_RADIUS_PT = 1.5 * SPACE_UNIT
 
 /**
@@ -95,7 +105,16 @@ export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 /** The width of the column marks hang in. Text after a mark starts at `EDGE_PT + MARK_PT`. */
 export const MARK_PT = 6 * SPACE_UNIT
 
-/** The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. */
+/**
+ * How far into the mark column an open task's checkbox, the widest row icon, starts in the looks that center their icons
+ * there. A section's title starts at the same place.
+ */
+export const CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2
+
+/**
+ * The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. A one-line
+ * coordinator on All shows what it does only in at least this much space.
+ */
 export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
 
 /** The smallest indent step, which still sets a child's mark to the right of its parent's. */
@@ -194,6 +213,45 @@ export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
  * `LINE_PT + 2 * ROW_PAD_PT` (32 pt) tall to click, and no space between two rows belongs to neither.
  */
 export const ROW_PAD_PT = ITEM_GAP_PT / 2
+
+/**
+ * About the empty space a line of text holds above its capitals. A pill or field that ends an open row takes this much
+ * under it, past the row's padding, so it sits as far from the fill's edge as the letters of the first line do.
+ */
+export const LINE_LEADING_PT = 5
+
+/** The line of a card's frame. The fills in the card reach it on both sides. */
+export const CARD_BORDER_PT = 1
+
+/** The corner of a card's frame. A fill inside its line takes `CARD_BORDER_PT` less. */
+export const CARD_RADIUS_PT = 2.5 * SPACE_UNIT
+
+/** From a card's frame to its text on the left, to its ages and arrows on the right, and to a button at its bottom. */
+export const CARD_PAD_X_PT = 3 * SPACE_UNIT
+
+/**
+ * From a card's frame to its header's first line, which holds about a `SPACE_UNIT` above its capitals, so the letters
+ * sit `CARD_PAD_X_PT` under the frame. The last row's padding leaves the same under its last line.
+ */
+export const CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT
+
+/**
+ * The space the font leaves after the h, m or d that ends an age. An age on All takes it back, so its ink ends level with
+ * the arrows.
+ */
+export const AGE_END_BEARING_PT = 1.5
+
+/** The space between two cards. */
+export const CARD_GAP_PT = 2 * SPACE_UNIT
+
+/** Above a coordinator inside another one's card when something in it needs the person. */
+export const CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT
+
+/** Above the first of the coordinators with nothing for the person, after a row. They take one line each, with no space between. */
+export const QUIET_COORDINATORS_GAP_PT = 2 * SPACE_UNIT
+
+/** Between the name of a coordinator that takes one line and what it does now. */
+export const NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT
 
 /** The padding above and below a banner's text. */
 export const BANNER_PAD_Y_PT = CONTROL_GAP_PT

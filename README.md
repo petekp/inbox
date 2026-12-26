@@ -155,8 +155,8 @@ Your provider bills each call at that model's rate.
 
 ### Antigravity
 
-Runs in `Antigravity.app`'s side pane (`+` -> **Inbox**) or, for `agy` CLI,
-in a Herdr pane. Needs `agy` 1.5.28+ signed in (checked with 1.5.30) for
+Runs in `Antigravity.app`'s side pane (`+` -> **Plugins** -> **Inbox**) or, for `agy` CLI,
+in a Herdr pane. Needs `agy` 1.5.30+ signed in (checked with 1.6.4 and the app 2.43.1) for
 inbox model calls, plus Git, Node.js 22+ and npm:
 
 ```sh
@@ -312,15 +312,15 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
-In agy, type `/inbox:open`, and in the Codex CLI send `$inbox:open`.
+In agy, type `/inbox` and press Enter twice, and in the Codex CLI send `$inbox:open`.
 [docs/herdr.md](docs/herdr.md) also says how to show what waits on you in
 Herdr's sidebar.
 
 ### Several agents at once
 
 A coordinator is a session that starts others to do parts of its work. Their
-questions and tasks show in its inbox. A supervisor runs other coordinators,
-and its Herdr pane opens on **Group**, with the asks of every session under it.
+questions and tasks show in its inbox. In Herdr, its page
+also has the questions, tasks, finds and PRs of every session under it.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets this up, and
 [docs/herdr.md](docs/herdr.md#several-agents-at-once) says how.
 

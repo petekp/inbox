@@ -46,7 +46,7 @@ async function setupCancelWorld() {
       (await s.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
         structuredContent: {
           pendingMessages: { deliveryId: string; text: string }[]
-          needsYou: { questions: { id: string }[] }
+          needsYou: { questions: { id: string; type: string; title: string; actions: unknown[] }[] }
         }
       }
     ).structuredContent
@@ -70,6 +70,25 @@ async function setupCancelWorld() {
   const qid = (await poll()).needsYou.questions[0]?.id ?? ''
   return { s, writeSteps, fire, poll, qid, updates }
 }
+
+test('a cancelled /inbox leaves nothing behind, and a request cancelled before it stays out of the next prompt', async () => {
+  const { s, fire } = await setupCancelWorld()
+  const prompt = (lastUserInput: string, initialNumSteps: number) =>
+    fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps, lastUserInput })
+  const read = () => agyStore.readState(s.dir, CONV_A)
+
+  await prompt('/inbox ', 3)
+  await prompt('fix the typo', 5)
+  expect((await read()).turn.person).toBe('fix the typo')
+  expect((await read()).presence.ledgerState).toBe('behind')
+
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+  await agyStore.updateState(s.dir, CONV_A, x => ({ ...x, presence: { ...x.presence, ledgerState: 'current' } }))
+  await prompt('/inbox ', 7)
+  await prompt('add a test', 9)
+  expect((await read()).presence.ledgerState).toBe('current')
+  await s.server.end()
+})
 
 test('desktop ends a turn after a tool CANCELED step settles, waits while the transcript still grows, and records turn cut off', async () => {
   const { s, writeSteps, poll, qid, updates } = await setupCancelWorld()
@@ -253,5 +272,47 @@ test('a CANCELED step followed by more steps stays running, and late hooks after
     lastUserInput: 'next turn',
   })
   expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+  await s.server.end()
+})
+
+test("the agent's own question dialog is Asks' first row, with no buttons, until it is answered or its turn is cancelled", async () => {
+  const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+  const toolCall = {
+    id: 'c1',
+    name: 'ask_question',
+    args: { questions: [{ question: 'Tea or coffee?', options: ['Tea', 'Coffee'], is_multi_select: false }] },
+  }
+  const ask = { hookEventName: 'PreToolUse', toolCall, stepIdx: 1 }
+  const rows = async () => (await poll()).needsYou.questions.map(row => row.title)
+
+  expect(await fire(ask)).toEqual({})
+  const [dialog, question] = (await poll()).needsYou.questions
+  expect(dialog).toMatchObject({ type: 'dialog', title: 'Tea or coffee?', actions: [] })
+  expect(question?.id).toBe(qid)
+
+  await fire({ ...ask, hookEventName: 'PostToolUse', result: 'A1: Tea', error: '' })
+  expect(await rows()).toEqual(['Deploy?'])
+
+  await fire(ask)
+  expect(await rows()).toEqual(['Tea or coffee?', 'Deploy?'])
+  await writeSteps(
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'run tests' },
+      { step_index: 1, source: 'MODEL', type: 'GENERIC', status: 'CANCELED', content: 'Step was canceled' },
+    ],
+    s.clock() - 6_000,
+  )
+  expect(await rows()).toEqual(['Deploy?'])
+
+  const typed = { hookEventName: 'PreInvocation', invocationNum: 0 }
+  await fire({ ...typed, initialNumSteps: 3, lastUserInput: 'try again' })
+  await fire(ask)
+  expect(await rows()).toEqual(['Tea or coffee?', 'Deploy?'])
+  await fire({ ...typed, initialNumSteps: 5, lastUserInput: 'leave it' })
+  expect(await rows()).toEqual(['Deploy?'])
+
+  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
+  await fire(ask)
+  expect(await rows()).toEqual(['Deploy?'])
   await s.server.end()
 })

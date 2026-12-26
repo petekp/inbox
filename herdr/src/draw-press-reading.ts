@@ -5,7 +5,7 @@ import { notTakingPressesBanner, resumeCommand, scopedNotTakingPressesBanners } 
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { LocalResult } from '../../types'
 import type { Block, Does } from './blocks'
-import { GO_TO_TERMINAL, button } from './blocks'
+import { GO_THERE, button } from './blocks'
 import { resultLine } from './out'
 import type { HeldRead } from './reads'
 import type { RowSession } from './row-inputs'
@@ -75,7 +75,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
         }),
       ]
     : []
-  const goToSession = button(`${BANNER_ID} session`, GO_TO_TERMINAL, 'quiet', { is: 'focusTerminal' })
+  const goToSession = button(`${BANNER_ID} session`, GO_THERE, 'quiet', { is: 'focusTerminal' })
   const copied = s.copied ? resultLine(s.copied, null) : null
 
   return [
@@ -90,7 +90,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
   ]
 }
 
-/** The banner Group and All draw while sessions they show are not reading presses, naming each one. */
+/** The banner All and a coordinator's page draw while sessions they show are not reading presses, naming each one. */
 export function notTakingPressesBanners(
   nodes: readonly ScopedStatusNode[],
   lookup: (key: SessionKey) => RowSession | undefined,
@@ -101,7 +101,7 @@ export function notTakingPressesBanners(
   })
 }
 
-/** Whether the session's last read says its host is not reading presses, which Group and All name in their banner. */
+/** Whether the session's last read says its host is not reading presses, which All and a coordinator's page name in their banner. */
 export function isHeldNotTakingPresses(entry: Pick<RowSession, 'held'>): boolean {
   const read = entry.held.read
   return read?.is === 'read' && read.isNotTakingPresses

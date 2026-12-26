@@ -8,15 +8,7 @@ import type { OtherMachine } from '../domain/other-machine'
 import type { EarlierLine } from '../domain/earlier-answers'
 import type { RowPress } from '../domain/presses'
 import { offersUndo } from './pressed'
-import {
-  RUNNING_MARK,
-  SUBJECT_MARKS,
-  CLOSED_MARKS,
-  QUESTION_MARK,
-  NEEDS_YOU_MARKS,
-  TASK_MARK,
-  WAITS_ON_YOU_MARK,
-} from './help'
+import { RUNNING_MARK, SUBJECT_MARKS, CLOSED_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { canUndoClose, isUndoLeft } from './timing'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -32,10 +24,9 @@ export const NEEDS_YOU_GROUPS: {
   kind: Item['kind']
   title: string
   list: 'questions' | 'tasks'
-  mark: { mark: string; tone: 'needsYou' | 'tasks' }
 }[] = [
-  { kind: 'question', title: 'Questions', list: 'questions', mark: NEEDS_YOU_MARKS.question },
-  { kind: 'task', title: 'Tasks', list: 'tasks', mark: NEEDS_YOU_MARKS.task },
+  { kind: 'question', title: 'Questions', list: 'questions' },
+  { kind: 'task', title: 'Tasks', list: 'tasks' },
 ]
 
 export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | null

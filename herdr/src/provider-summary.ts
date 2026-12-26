@@ -54,6 +54,7 @@ export function emptySummary(entry: {
     findings: [],
     prs: [],
     delegates: [],
+    ...(entry.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),
     unreachableSince: entry.unreachable?.since ?? null,
     unreachableWhy: entry.unreachable?.why ?? null,
     capabilities: { canFocus: true, remoteActions: [] },

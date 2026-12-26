@@ -18,7 +18,7 @@ import type { BannerLine } from './tab-line-steps'
 import type { CountLine } from './tab-count-motion'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 
-export type Tone = 'needsYou' | 'issue' | 'findings' | 'tasks' | 'done' | 'opportunity' | 'error'
+type Tone = 'needsYou' | 'issue' | 'findings' | 'tasks' | 'done' | 'opportunity' | 'error'
 
 type Emphasis = ActionEmphasis
 

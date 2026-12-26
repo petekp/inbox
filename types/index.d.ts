@@ -997,6 +997,8 @@ export type HostFacts = {
   /** Something in the Asks tab's place waits on the person: a stop, an unreadable conversation, a host not heard. */
   hasAsksBlocker: boolean
   lastTypedMessageAt: number | null
+  /** No read moves the person to another tab, as on a coordinator's page, whose tabs hold other sessions' rows too. */
+  keepsTab?: boolean
 }
 
 export type InputKind = 'click' | 'key'
@@ -1047,6 +1049,8 @@ export type UiState = {
   tab: Tab | PageTab
   isHelpShown: boolean
   shownSince: number | null
+  /** The times since `shownSince` when the person could not see the tab. The last one has no end while they cannot. */
+  timesAway: { from: number; to: number | null }[]
   isVisible: boolean
   isOpening: boolean
   opensOnAsks: boolean

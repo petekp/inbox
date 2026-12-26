@@ -6,6 +6,7 @@ import { collapsedOf } from '../../core/view/ui-controller-selection'
 import { withUnshownReplies } from '../../core/view/unshown-press'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
+import type { CoordinatorRows } from './draw-coordinator'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
@@ -17,9 +18,13 @@ import { withReadShown } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
-/** What `screenAt` reads of the look: what runs on its page's terminal, and the page's presses and machine. */
+/**
+ * What `screenAt` reads of the look: what runs on its page's terminal, the page's presses and machine, and the rows of
+ * the sessions its session runs.
+ */
 type Look = {
   followed: PageFollowed
+  under?: CoordinatorRows | null
   page: {
     queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
     unreachable: Unreachable | null
@@ -53,10 +58,13 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     queue: look.page.queue,
     pressNote: noticeOf(ui, now),
     unreachable: look.page.unreachable,
+    under: look.under,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
+  const isCursorElsewhere = look.under != null && look.under.selectedKey !== null
+  const shownUi = isCursorElsewhere ? { ...lookUi, selected: null } : lookUi
 
-  return screenOf(look.followed, read, lookUi, presses)
+  return screenOf(look.followed, read, shownUi, presses)
 }
 
 /** How the pane fits at `zoom`, and the screen it draws for `view`. */

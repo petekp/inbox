@@ -1,6 +1,6 @@
 import { isDoneResult } from '../../core/view/feedback'
 import { ROW_STATE_MS } from '../../core/view/row-motion'
-import { shownResultOf } from './blocks'
+import { shownResultOf } from './press-line'
 import type { Block, Button, PrBlock } from './blocks'
 import type { RowMotion } from './motion'
 import type { Paint } from './paint-theme'

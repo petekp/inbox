@@ -1,12 +1,12 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
-import { isOpenRow } from './blocks'
+import { isKeyStop, isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { padOf, spacesOf } from './paint-gaps'
+import { firstLineAt, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
 import type { ListPart } from './near-view'
 import type { PageRow, PageWork } from './paint-steps'
@@ -14,6 +14,7 @@ import { rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { workOutTitle } from './title-cut'
+import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
 import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
@@ -25,6 +26,7 @@ import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
+import { frameEls, frameEndEls, isCardStart } from './paint-frame'
 
 /** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
 const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>
@@ -98,6 +100,7 @@ function contentEl(
   fade: (e: Element, id?: string) => Element,
   isSelectionTaken: boolean,
   copy: Element | null,
+  frame: Element[],
 ): Element {
   const id = b.id
   const isRow = b.kind === 'row'
@@ -107,7 +110,8 @@ function contentEl(
 
   return highlight
     .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p)))
-    .when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, e => e.relative())
+    .when(frame.length + strokes.length + highlight.layers.length > 0 || copy !== null, e => e.relative())
+    .children(frame)
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
@@ -154,25 +158,33 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
 }
 
 /**
- * The boxes of a block that moves out of sight, with nothing in them, under the names `spacedRows` gives them, so the
- * blocks under it glide and its content can come back mid-move. `height` is how tall its content opens.
+ * The boxes of a block that moves out of sight, with only its connectors in them, under the names `spacedRows` gives
+ * them, so the blocks under it glide and its content can come back mid-move. A box passes through the window while the
+ * ones above it are still short, so a column that runs past it stays whole. `height` is how tall its content opens.
  */
-function emptyBoxEl(s: Space, height: number, p: Paint): Element {
+function emptyBoxEl(s: Space, height: number, p: Paint, columns: Element[], strokes: Element[]): Element {
   const b = s.block
   const m = p.motion.get(b.id)
 
   return v_flex()
     .id(`box ${m?.springId ?? b.id}`)
     .flex_none()
-    .child(spaceEl(s, p, []))
-    .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height, shutsAtOnce(b.id, p)))
+    .child(spaceEl(s, p, columns))
+    .child(
+      springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height, shutsAtOnce(b.id, p))
+        .when(strokes.length > 0, e => e.relative())
+        .children(strokes),
+    )
 }
 
 /** How many heights one part of a page's step reads. All of a long list's take a quarter of the step. */
 const HEIGHTS_PER_PART = 40
 
-/** A list's rows, and what gives them again for where the list is scrolled by then, with nothing else worked out anew. */
-type SpacedRows = { rows: PageRow[]; pick: (unseen: UnseenSpace) => PageWork<PageRow[]> }
+/**
+ * A list's rows, and what gives them again for where the list is scrolled by then and the sizes its blocks reported,
+ * with nothing else worked out anew.
+ */
+type SpacedRows = { rows: PageRow[]; pickAgain: (unseen: UnseenSpace) => PageWork<PageRow[]> }
 
 /**
  * Each block in a box that never shrinks, with its space above it. Every distance that can change is the height of a
@@ -210,12 +222,12 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     heights.push(fitHeight(b, p.motion.get(b.id), p))
   }
   yield
-  const aims = drawn.map((b, i) => {
+  const aimAt = (b: Block, height: number | undefined) => {
     const m = p.motion.get(b.id)
-    const height = heights[i]
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
     return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p))
-  })
+  }
+  const aims = drawn.map((b, i) => aimAt(b, heights[i]))
   yield
   p.reflow.settle(
     drawn.map((b, i) => {
@@ -254,8 +266,15 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   )
   yield
   const feeds = feedsOf(drawn, moves)
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
-  const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
+  const itemsBy = (isSettled: (id: string) => boolean) =>
+    spaces.map((s, i) => ({
+      ...s,
+      height: heights[i],
+      isSettled: isSettled(s.block.id),
+      isPanelLeftOut: p.motion.get(s.block.id)?.isPanelLeftOut ?? false,
+    }))
+  let items = itemsBy(id => p.heights.isSettled(id))
+  const isSelectionTaken = drawn.some(b => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   /** What draws a part. The function this gives runs in the row's own draw, and the rest here, in the page's step. */
   const drawOf = (part: ListPart): (() => Element) => {
@@ -266,16 +285,37 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const fades = strokeFades[i]
     if (!s || !look || !fades) throw new Error(`no look for block ${i}`)
     const b = s.block
-    if (part.is === 'box') {
-      return () => emptyBoxEl(s, heights[i] ?? part.height, p)
-    }
-    if (b.kind === 'row') workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights)
+    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights)
     const passes = passing[i] ?? []
     const fed = feeds[i] ?? []
     const f = workedOut(fades, b, passes, fed)
     const comesIn = runsIn(b)
     const { wasLeftOut } = p
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
+    const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
+    const lineAt = Math.round(firstLineAt(b))
+    const cardLook = b.card ? looks[drawn.findIndex(x => x.id === b.card?.id)] : undefined
+    const { fade: frameFade } = cardLook ?? look
+    const frame = b.card?.isFramed
+      ? (part: 'space' | 'content', key: string) =>
+          frameEls(b, part, key, p).map(e => frameFade(e, `frame ${part} ${key}`))
+      : () => []
+    const frameEnd = (key: string) => frameEndEls(b, key, p).map(e => frameFade(e, `frame end ${key}`))
+    const isStart = isCardStart(b)
+    const isEnd = b.kind === 'cardEnd'
+    /** What draws over the content: its connectors, and on a card's first header the top of the frame. */
+    const over = (key: string) => [
+      ...contentStrokeEls(key, b, lineAt, p, f, passes, fed),
+      ...(isStart ? frameEnd(key) : []),
+    ]
+    if (part.is === 'box') {
+      const key = look.m?.springId ?? b.id
+      const columns = () => [...frame('space', key), ...spaceColumns(key)]
+      return () => {
+        const box = emptyBoxEl(s, heights[i] ?? part.height, p, columns(), [...frame('content', key), ...over(key)])
+        return isEnd ? box.relative().children(frameEnd(key)) : box
+      }
+    }
     return () => {
       const own: Paint = {
         ...p,
@@ -298,28 +338,25 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
       const boxFadesAt = m?.box === 'open' && m.waitsForSpace ? (startsAt[i] ?? null) : undefined
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn)
 
-      return v_flex()
+      const box = v_flex()
         .id(`box ${key}`)
         .flex_none()
-        .child(
-          spaceEl(
-            s,
-            p,
-            intoSpace.map(c => spaceColumnEl(key, b, c, f, p)),
-          ),
-        )
+        .child(spaceEl(s, p, [...frame('space', key), ...spaceColumns(key)]))
         .child(
           contentEl(
             b,
             m,
             own,
             slide(drawing),
-            contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, fed),
+            over(key),
             fade,
             isSelectionTaken,
             reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p),
+            frame('content', key),
           ),
         )
+
+      return isEnd ? box.relative().children(frameEnd(key)) : box
     }
   }
   const keyOf = (part: ListPart): string => {
@@ -328,12 +365,12 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return `box ${p.motion.get(id)?.springId ?? id}`
   }
 
-  const blockIdOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index]?.id : undefined)
+  const blockOf = (part: ListPart) => (part.is === 'block' ? drawn[part.index] : undefined)
   const leftOutBy = (part: ListPart): readonly string[] =>
     part.is === 'space' ? part.ids : part.is === 'box' ? [drawn[part.index]?.id ?? ''] : []
 
   let last: ReadonlyMap<number, PageRow> = new Map()
-  const pick = function* (unseen: UnseenSpace): PageWork<PageRow[]> {
+  const pick = function* (unseen: UnseenSpace, isStale: (id: string) => boolean): PageWork<PageRow[]> {
     const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
     unseen.drew(items, parts)
     p.heights.leaveOut(parts.flatMap(leftOutBy))
@@ -341,11 +378,9 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const rows: PageRow[] = []
     for (const part of parts) {
       yield
-      const row = (part.is === 'block' && last.get(part.index)) || {
-        key: keyOf(part),
-        draw: drawOf(part),
-        blockId: blockIdOf(part),
-      }
+      const block = blockOf(part)
+      const kept = part.is === 'block' && block !== undefined && !isStale(block.id) ? last.get(part.index) : undefined
+      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) }
       if (part.is === 'block') blockRows.set(part.index, row)
       const item = part.is === 'block' ? items[part.index] : undefined
       if (item && item.block.id === p.selected) rows.push(rowMark(item, p.listRoom))
@@ -356,5 +391,19 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     return rows
   }
 
-  return { rows: yield* pick(p.unseen), pick }
+  const pickAgain = function* (unseen: UnseenSpace): PageWork<PageRow[]> {
+    const { newlySized } = p.heights
+    drawn.forEach((b, i) => {
+      if (!newlySized.has(b.id)) return
+      heights[i] = fitHeight(b, p.motion.get(b.id), p)
+      aimAt(b, heights[i])
+    })
+    items = itemsBy(id => !newlySized.has(id))
+    const rows = yield* pick(unseen, id => newlySized.has(id))
+    p.heights.settle()
+
+    return rows
+  }
+
+  return { rows: yield* pick(p.unseen, () => false), pickAgain }
 }

@@ -132,7 +132,8 @@ export function controlsOpening(
  * does. A leaving field keeps its buttons' fade toward shown, so buttons closed mid-fade go on from where they are while
  * the field fades out, instead of drawing at full opacity. A row's field that the row stops drawing, as when the row
  * closes, holds its fades where they show, so the row's fading panel fades it out from there instead of on toward full.
- * `place` names its fades: its row's id, unless another place draws a field for that row too.
+ * `place` names its fades: its row's id, unless another place draws a field for that row too. `radius` is the corner of
+ * the field's box.
  */
 export function fieldEl(
   f: Field,
@@ -141,6 +142,7 @@ export function fieldEl(
   isInert = false,
   opening: FieldOpening | null = null,
   place = f.rowId,
+  radius = BOX_RADIUS,
 ): Element {
   const { t } = p
   const state = p.input(f.rowId)
@@ -153,7 +155,7 @@ export function fieldEl(
         .min_h(BUTTON_H)
         .px(INSET)
         .py(SMALL_GAP)
-        .rounded(BOX_RADIUS)
+        .rounded(radius)
         .border_1()
         .border_color(t.input)
         .child(Textarea.new(state).w_full())

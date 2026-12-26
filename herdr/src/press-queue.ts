@@ -74,8 +74,8 @@ const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
- * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
- * leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
+ * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines
+ * the ended ones leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
  * the presses out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {

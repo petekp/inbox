@@ -1,26 +1,27 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import { CARD_BORDER_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
 import {
   BUTTON_H,
   CONTROL_GAP,
-  EDGE,
   FILL_RADIUS,
   INSET,
   INSIDE_GAP,
   LIST_GAP,
+  MARK_W,
   SEP,
-  TEXT_PILL_PAD_X,
-  TEXT_X,
   colorOf,
   faintOf,
   pressedFillOf,
 } from './paint-theme'
 import { fieldEl } from './paint-field'
+import { fillPadOf } from './paint-frame'
 import { emptyEl } from './paint-empty'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
+import { cardEl, cardMoreEl } from './paint-card'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId } from './box-heights'
@@ -64,8 +65,8 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))
 
   return v_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .child(sizeEl(prHeadId(b.id), p, title))
     .child(
       prStatusEl(b, p, l =>
@@ -82,8 +83,8 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
 
   return v_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .child(warningBoxEl(b.id, b.warning ?? null, p, text => lineEl(text, colorOf(t, 'error'), 0).pb(LIST_GAP)))
     .child(
       h_flex()
@@ -101,7 +102,7 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
             h_flex()
               .flex_none()
               .gap(CONTROL_GAP)
-              .children(b.buttons.map(x => buttonEl(x, p, isInert))),
+              .children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p))),
           ),
         ),
     )
@@ -122,7 +123,7 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
   return [fadeEl(el, name, fade.opacity, fade, p)]
 }
 
-/** A group's heading. A marked one hangs its mark in the mark column, with its text where its rows' text starts. One with no mark starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */
+/** A group's heading, which starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */
 function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
   if (b.isLabel) return labelEl(b, p, isInert)
   const { t } = p
@@ -130,14 +131,13 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .flex_none()
     .gap(CONTROL_GAP)
     .items_center()
-    .children(b.buttons.map(x => buttonEl(x, p, isInert)))
+    .children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)))
 
   return h_flex()
-    .pl(EDGE)
-    .pr(EDGE)
+    .pl(p.edge)
+    .pr(p.edge)
     .items_center()
     .when(b.result !== undefined, e => e.min_h(BUTTON_H))
-    .when(b.mark !== null, e => e.child(markEl(b.mark, t)))
     .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
     .child(div().flex_1())
@@ -234,8 +234,8 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .id(`fold press ${b.id}`)
     .min_w(0)
     .items_start()
-    .px(TEXT_PILL_PAD_X)
-    .mx(-TEXT_PILL_PAD_X)
+    .px(fillPadOf(b, p))
+    .mx(-fillPadOf(b, p))
     .rounded(FILL_RADIUS)
     .text_color(t.muted)
     .accessibility_label(b.text)
@@ -246,7 +246,11 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     )
     .child(text)
 
-  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p).pl(TEXT_X).py(padOf(b)).items_start().child(line)
+  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
+    .pl(p.edge + MARK_W)
+    .py(padOf(b))
+    .items_start()
+    .child(line)
 }
 
 /**
@@ -260,12 +264,15 @@ export function blockEl(b: Block, p: Paint): Element {
   const isInert = isLeaving || (m?.blockSwap?.isOut === true && m.blockSwap.parts === null)
   if (b.kind === 'row') return rowEl(b, p)
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
+  if (b.kind === 'card') return cardEl(b, p, isInert)
+  if (b.kind === 'cardMore') return cardMoreEl(b, p, isInert)
+  if (b.kind === 'cardEnd') return div().h(CARD_BORDER_PT)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
   if (b.kind === 'fold' || b.kind === 'more') return foldEl(b, p, isInert)
-  if (b.kind === 'rule') return ruleEl(b, t)
+  if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0
     const keepsButtonsFade = isLeaving ? { isOpen: true, startsAt: p.now } : null
@@ -274,7 +281,7 @@ export function blockEl(b: Block, p: Paint): Element {
     const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, startsAt } : keepsButtonsFade
 
     return nestedEl(div(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge))
-      .pl(EDGE)
+      .pl(p.edge)
       .child(fieldEl(b.field, p, 0, isLeaving, opening))
   }
   if (b.kind === 'note')
@@ -283,11 +290,11 @@ export function blockEl(b: Block, p: Paint): Element {
       p,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
     )
-  if (b.kind === 'caption') return div().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text)
+  if (b.kind === 'caption') return div().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text)
   if (b.kind === 'banner')
     return bannerEl(
       b.banner,
-      t,
+      p,
       b.buttons.map(x => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))),
       b.feedback ? feedbackEl(b.id, b.feedback, p) : null,
       b.after,

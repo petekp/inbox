@@ -92,10 +92,10 @@ closed it, such as "Done" or "Closed by Claude: fixed". It stays for
 `SETTLED_MS` after the close, then leaves the list. For that time it offers
 Undo where its press allows it, or Cancel where its press sends. It leaves sooner
 when the person switches tab, closes the inbox, or sends a message they typed
-once that button is gone. A message a press sent does not take it off.
+once that button is gone. A press's message does not take it off.
 While its message is on its way to the agent it stays, whichever tab shows. It
-stays past that time while a press is under way on a row of its tab. It also waits while the person is
-using the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
+stays past that time while a press is under way on a row of its tab. It waits while the person uses
+the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
 pointer move. An unconfirmed message does not hold it. When its message is
 refused, the row opens again and says why. Its title and mark take a tint that shows how it closed, from
 the press on. The tint is in the done tone once the row was handled (answered,
@@ -106,9 +106,9 @@ closed (`closedTitleClock`). After that its muted mark and label carry the state
 settled PR takes no tint.
 
 **Mark**:
-The glyph before a row or a group title that says where its work stands or what
-kind it is, such as ? for a question to you, □ for a step only you can do, or ◆, waits on your answer or approval
-for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
+The glyph before a row that says where its work stands or what kind it is, such
+as ? for a question to you, □ for a step only you can do, or ◆, waits on your
+answer or approval for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
 Help calls them Indicators.
 
 **Result mark**:
@@ -358,9 +358,11 @@ when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
 
 **Supervisor**:
-A session with a live descendant other than a delegate. In Herdr its page
-has a **Group** tab for its subtree, first and open by default. **All
-sessions** is the page above it, and includes unrelated sessions.
+A session with a live descendant other than a delegate.
+
+**Coordinator's page**:
+The Herdr page of a session that runs others. Its Status ends with them. The
+other tabs include theirs. **All sessions** is above it.
 
 ### Looks and hosts
 

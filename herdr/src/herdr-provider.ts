@@ -17,9 +17,11 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
+import type { LiveTerminal } from '../../core/view/scoped-view'
 import { CachedSession } from './cached-session'
 import { hearStored, isUnread, type ReadHooks } from './entry-reads'
 import { appHomeOf, hostOf, machineOf } from './machine'
+import { liveTerminalOf } from './terminal-records'
 import type { SendOptions, Sent } from './press-queue'
 import { readTarget, type NoTarget, type PressTarget } from './press-target'
 import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
@@ -87,6 +89,7 @@ function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTar
  */
 export class HerdrProvider {
   private readonly sessions = new Map<SessionKey, CachedSession>()
+  private terminals: readonly LiveTerminal[] = []
   private readonly homes: SessionHomes
   private readonly reads = new ReadGate()
   private refreshing: { done: Promise<boolean>; since: number } | null = null
@@ -104,12 +107,18 @@ export class HerdrProvider {
     this.homes = new SessionHomes(placeOn, hasPage)
   }
 
+  /** The sessions a refresh reads. */
+  get live(): CachedSession[] {
+    return [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+  }
+
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
   syncTerminals(
     rawTerminals: readonly HerdrTerminalRecord[],
     now: number,
     followed: string | null = null,
   ): SessionKey[] {
+    this.terminals = rawTerminals.map(liveTerminalOf)
     const labeled = oneTerminalPerSession(
       rawTerminals.filter(t => {
         const sid = t.labels?.[SESSION_LABEL]
@@ -259,7 +268,7 @@ export class HerdrProvider {
     }
     if (running !== null) this.pendingRefresh = null
     const work = async (): Promise<boolean> => {
-      const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+      const targets = this.live
       let hasChanged = false
       let index = 0
       const noted: ReadHooks = {
@@ -304,7 +313,18 @@ export class HerdrProvider {
   /** Drops what it read when the session left the list or moved meanwhile, or a newer read overtook it. */
   private async readUnder(lease: ReadLease, isCheck: boolean, clock: ReadClock, hooks: ReadHooks): Promise<void> {
     const entry = this.sessions.get(lease.key)
-    if (entry === undefined) return
+    const begunAt = Date.now()
+    if (entry !== undefined)
+      await this.readEntry(entry, lease, isCheck, clock, hooks).finally(() => hooks.ended?.(lease.key, begunAt))
+  }
+
+  private async readEntry(
+    entry: CachedSession,
+    lease: ReadLease,
+    isCheck: boolean,
+    clock: ReadClock,
+    hooks: ReadHooks,
+  ): Promise<void> {
     const { place, stored } = entry
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)
@@ -319,7 +339,12 @@ export class HerdrProvider {
    * `unread`: the sessions no read has reached yet. One on a machine found unreachable is in `degraded` instead, and so
    * is a live one whose file this build cannot read.
    */
-  list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[]; unread: SessionKey[] } {
+  list(_now: number): {
+    summaries: SessionSummary[]
+    degraded: DegradedSource[]
+    unread: SessionKey[]
+    terminals: readonly LiveTerminal[]
+  } {
     const summaries: SessionSummary[] = []
     const unread: SessionKey[] = []
     const degradedBySource = new Map<string, DegradedSource>()
@@ -344,7 +369,7 @@ export class HerdrProvider {
       else if (unreadable !== null && !entry.ended) addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey)
     }
 
-    return { summaries, degraded: [...degradedBySource.values()], unread }
+    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals }
   }
 
   entryOf(key: SessionKey): CachedSession | undefined {
@@ -384,7 +409,7 @@ export class HerdrProvider {
   }
 
   /**
-   * Sends a press from Group or All, whose host drops it after the 2-minute remote deadline, and gives whether
+   * Sends a press on a row of All or of a coordinator's page, whose host drops it after the 2-minute remote deadline, and gives whether
    * it was taken, was not, or can't be told.
    */
   async apply(

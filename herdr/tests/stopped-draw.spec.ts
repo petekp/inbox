@@ -174,6 +174,10 @@ for (const { name, on, idOf } of PAGES) {
 
   const onTwoRows = async () => {
     const panel = await openOn(on)
+    const session = sessionOf(panel)
+    const { overview: status } = session.ledger
+    const overview = status ? { ...status, children: [] } : status
+    await panel.publish({ ...session, ledger: { ...session.ledger, overview } })
     const { scroll } = nodeIn(panel.paint(), n => n.id === 'inbox-list', 'the list')
     if (scroll) Object.assign(scroll, { viewport: 2_000, content: 2_000 })
     panel.panel.scroll?.read()
@@ -195,16 +199,17 @@ for (const { name, on, idOf } of PAGES) {
     }
     settled()
     select('d13')
-    settled()
+    const other = settled()
     select('d11')
-    return { panel, settled, select, rowOf, answersOf, open: settled() }
+    const open = settled()
+    return { panel, settled, select, rowOf, answersOf, open, count: Math.min(other.count, open.count) }
   }
 
   test(`a row of ${name} closes at once in the draw after a stopped one, and the next row to close glides`, async () => {
     for (const share of SHARES_OF_PAGE) {
-      const { panel, settled, select, rowOf, answersOf, open } = await onTwoRows()
+      const { panel, settled, select, rowOf, answersOf, open, count } = await onTwoRows()
       expect(answersOf(open.root)).toEqual(['Flick'])
-      stopStep(panel, share, open.count, () => panel.click(rowOf(open.root, 'd13')))
+      stopStep(panel, share, count, () => panel.click(rowOf(open.root, 'd13')))
       expect(answersOf(drawnAgain(panel, later))).toEqual(['Yes'])
       expect(answersOf(settled().root)).toEqual(['Yes'])
       select('d12')
@@ -216,8 +221,8 @@ for (const { name, on, idOf } of PAGES) {
   test(`an answer pressed on ${name} as the draw after a stopped one shows it goes to its own question`, async () => {
     for (const share of SHARES_OF_PAGE) {
       writtenFiles.length = 0
-      const { panel, rowOf, open } = await onTwoRows()
-      stopStep(panel, share, open.count, () => panel.click(rowOf(open.root, 'd13')))
+      const { panel, rowOf, open, count } = await onTwoRows()
+      stopStep(panel, share, count, () => panel.click(rowOf(open.root, 'd13')))
       const retried = drawnAgain(panel, later)
       later(1_000)
       panel.click(buttonIn(retried, idOf('d13'), 'Yes'))
@@ -275,8 +280,6 @@ test('w opens the sections on screen, and no other, when the draw of one more se
     const panel = await openOn('all')
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
-    panel.paint()
-    later(SETTLED_MS)
     panel.paint()
     later(SETTLED_MS)
     const onScreen = drawn(panel)

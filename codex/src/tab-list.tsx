@@ -19,7 +19,7 @@ import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
-import { reducedMotion } from './tab-motion'
+import { drawsAtRest } from './tab-sight'
 import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from './tab-ui'
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
@@ -91,7 +91,7 @@ export function stepLists(v: View): {
           : id === openId
             ? 'open'
             : 'closed'
-      const moved = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
+      const moved = stepRow(before?.track, target, now, entering.has(id), drawsAtRest())
       const stepped = isPressedRow(id) ? enteredByPress(moved, now) : moved
       if (!stepped) continue
       const drawnRow = stepFormLeft(
@@ -121,7 +121,7 @@ export function stepLists(v: View): {
   }))
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
-  for (const id of [...drawnErrors.keys()]) if (!drawnRows.has(id)) drawnErrors.delete(id)
+  for (const id of [...drawnParts.keys()]) if (!drawnRows.has(id)) drawnParts.delete(id)
   for (const id of [...leftPanelLines.keys()]) if (!drawnRows.has(id)) leftPanelLines.delete(id)
   for (const id of heldAfterIds()) if (!drawnRows.has(id)) dropHeldAfter(id)
   return { lists, prs, status, banners, counts, changed, drawnAt: now }
@@ -353,29 +353,31 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
         </div>
       ) : null}
       {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} hasMotion={!kept} /> : null}
-      <RowActions
-        part={partAttrs(actionsAbove, actionsPart)}
-        keys={keys}
-        more={more}
-        followsAnswers={row.options.length > 0 && keys[0]?.emphasis !== 'quiet'}
-        reply={
-          isTyping && row.typing
-            ? {
-                id: row.id,
-                hint: row.typing.hint,
-                draft: () => tabState.ui.drafts[row.id]?.text ?? '',
-                onDraft: (text, isResized) =>
-                  dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: isResized }),
-                send: row.typing.send,
-                exit: row.view ? fieldExit(row.view) : 'cancel',
-                onExit: () =>
-                  dispatch([
-                    { type: 'close-field', id: row.id, isDiscard: !!row.view && fieldExit(row.view) === 'discard' },
-                  ]),
-              }
-            : null
-        }
-      />
+      {row.view?.type === 'dialog' ? null : (
+        <RowActions
+          part={partAttrs(actionsAbove, actionsPart)}
+          keys={keys}
+          more={more}
+          followsAnswers={row.options.length > 0 && keys[0]?.emphasis !== 'quiet'}
+          reply={
+            isTyping && row.typing
+              ? {
+                  id: row.id,
+                  hint: row.typing.hint,
+                  draft: () => tabState.ui.drafts[row.id]?.text ?? '',
+                  onDraft: (text, isResized) =>
+                    dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: isResized }),
+                  send: row.typing.send,
+                  exit: row.view ? fieldExit(row.view) : 'cancel',
+                  onExit: () =>
+                    dispatch([
+                      { type: 'close-field', id: row.id, isDiscard: !!row.view && fieldExit(row.view) === 'discard' },
+                    ]),
+                }
+              : null
+          }
+        />
+      )}
       {lines.map((l, n) => (
         <div
           key={l.id}
@@ -408,8 +410,8 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
   )
 }
 
-/** The error each settled row last drew. The form a settled row leaves keeps it while it fades. */
-const drawnErrors = new Map<string, string | null>()
+/** What each settled row last drew, kept while the row, or the form it leaves, fades. */
+const drawnParts = new Map<string, { error: string | null; start: number }>()
 
 function SettledView({
   settled: r,
@@ -423,12 +425,13 @@ function SettledView({
   const { state } = r
   if (state.is !== 'settled') return null
   const now = Date.now()
-  const start = tabState.ui.undoSeen[r.id] ?? now
   const tone = closedTitleTone(state)
   const seen = new Map(Object.entries(tabState.ui.closedSeen))
   const clock = tone === 'muted' ? undefined : closedTitleClock(seen, r.id, state.at, now)
-  const error = isLeft ? (drawnErrors.get(r.id) ?? null) : errorOf(r.id)
-  if (!isLeft) drawnErrors.set(r.id, error)
+  const last = drawnParts.get(r.id)
+  const start = tabState.ui.undoSeen[r.id] ?? last?.start ?? now
+  const error = isLeft ? (last?.error ?? null) : errorOf(r.id)
+  if (!isLeft) drawnParts.set(r.id, { error, start })
 
   return (
     <div class={wasOpen ? 'row settled was-open' : 'row settled'}>

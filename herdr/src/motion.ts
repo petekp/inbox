@@ -1,11 +1,11 @@
-import { LEAVE_FADE_MS, stepRow, withLeaving } from '../../core/view/row-motion'
+import { stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
 import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './heights'
 import type { Sizes } from './heights'
 import { NEXT_FRAME_MS, isShownAtOnce, leaveHoldUntil } from './block-glide'
-import { panelShownOf, panelShowsWhole, bringsStatusUnder } from './panel-steps'
+import { closeFadeMs, panelShownOf, panelShowsWhole, bringsStatusUnder } from './panel-steps'
 import { holdsShape } from './reshape-hold'
 import { movedOf } from './moved-blocks'
 import { closeAfterTurnBack, isTurnedBackOpen, stepSwap, swapWaitsUntil } from './form-swap'
@@ -111,7 +111,9 @@ export function* moveRows(
     stepping.flatMap(b => {
       const old = was.rows.get(b.id)
       const isClosing = b.kind === 'row' && !moved.has(b.id) && targetOf(b) === 'closed'
-      return old && isClosing && isPanelShown(old, b.id) ? [[b.id, now + panelFadeWaitMs(old) + LEAVE_FADE_MS]] : []
+      if (!old || !isClosing || !isPanelShown(old, b.id)) return []
+
+      return [[b.id, now + panelFadeWaitMs(old) + closeFadeMs(old, heightOf(panelId(b.id)) ?? 0, now)]]
     }),
   )
   const swaps = new Map<string, ReturnType<typeof stepSwap>>()

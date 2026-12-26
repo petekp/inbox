@@ -1,11 +1,9 @@
 import { agoText } from '../../core/domain/earlier-answers'
-import { statusSyncText } from '../../core/domain/status-freshness'
 import { ago } from '../../core/domain/text'
 import { rowAgeAt } from '../../core/view/feedback'
 import { allRows } from '../../core/view/rows'
-import type { ScopedView } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
-import { PR_FRESH_MS, type StatusSync } from '../../core/view/sync-state'
+import { PR_FRESH_MS } from '../../core/view/sync-state'
 import type { Session } from '../../types'
 
 type Times = readonly (number | null | undefined)[]
@@ -43,20 +41,6 @@ function agesOf({ ledger, stop }: Session, view: SessionView): [(ms: number) => 
 export const hasAgeTurned = (s: Session, view: SessionView, since: number, now: number): boolean =>
   agesOf(s, view).some(([read, times]) => times.some(at => at != null && read(now - at) !== read(since - at)))
 
-/** What a page of several sessions draws an age from. `rootSync` is its root session's, or null for a page with none. */
-type AgedPage = {
-  view: Pick<ScopedView, 'asks' | 'findings'>
-  areFindingsOpen: boolean
-  rootSync: StatusSync | null
-}
-
-/** Whether an age on the page reads differently at `now` than at `since`. */
-export function hasPageAgeTurned({ view, areFindingsOpen, rootSync }: AgedPage, since: number, now: number): boolean {
-  const times = [
-    ...view.asks.map(row => row.ask.at),
-    ...(areFindingsOpen ? view.findings.map(row => row.finding.at) : []),
-  ]
-  const hasRowTurned = times.some(at => ago(now - at) !== ago(since - at))
-
-  return hasRowTurned || (rootSync !== null && statusSyncText(rootSync, now) !== statusSyncText(rootSync, since))
-}
+/** Whether one of the times `times` reads differently as an age at `now` than at `since`. */
+export const hasRowAgeTurned = (times: readonly number[], since: number, now: number): boolean =>
+  times.some(at => ago(now - at) !== ago(since - at))

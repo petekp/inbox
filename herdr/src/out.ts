@@ -21,7 +21,7 @@ export const GIVE_UP_MS = 15_000
 export const START_BY_MS = 5_000
 
 /**
- * Which part of the look sent a press: the session's own page, or a row of Group or All. Each numbers its
+ * Which part of the look sent a press: the session's own page, or another session's row on All or a coordinator's page. Each numbers its
  * presses itself, so a press is told by both.
  */
 export type PressSender = 'session' | 'scoped'
@@ -284,6 +284,7 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
  * why it was not sent. A shown press draws as applied, so its row draws no press out.
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
+  if (outs.length === 0 && Object.keys(lines).length === 0) return blocks
   const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
   const lineOf = (id: string): RowLine | null => {
     const out = byRow.get(id)

@@ -9,12 +9,19 @@ import type { Tracked, Tracks } from './tracks'
 
 /**
  * A block of the list, the space above it, and its measured height, undefined until it measured. Until it is settled
- * (`Heights.isSettled`), it may rest at another height.
+ * (`Heights.isSettled`), it may rest at another height. With `isPanelLeftOut`, its height is less a panel its size still
+ * counts, and the next draw's height may count that panel.
  */
-export type ListItem = { block: Block; above: number; height: number | undefined; isSettled: boolean }
+export type ListItem = {
+  block: Block
+  above: number
+  height: number | undefined
+  isSettled: boolean
+  isPanelLeftOut: boolean
+}
 
 /**
- * What the list draws in order: the block at `index`; its boxes alone, whose content is `height` tall if it never
+ * What the list draws in order: the block at `index`; its boxes with only its connectors, whose content is `height` tall if it never
  * measured; or a space as tall as the blocks left out there, with their ids.
  */
 export type ListPart =
@@ -55,13 +62,13 @@ const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 const MEASURED_PER_DRAW = 12
 
 /**
- * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
+ * Chooses the blocks All and a coordinator's page draw: those within one screen of the view, and a space of the same height for the
  * rest. An open row is always drawn, so it keeps its field.
  *
  * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any
  * place they pass through is. A block that enters or leaves shows its content only while its box is nearly open
  * (`enterDelayMs`), so the ones that started with it count as open. One that shows nothing near the view draws its
- * boxes alone, so the blocks under it still glide. Any other block that moves is drawn whole.
+ * boxes and connectors alone, so the blocks under it still glide. Any other block that moves is drawn whole.
  *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height is an estimate
  * until the block has settled, and the block is drawn until then. After that it holds while the block reads the same at
@@ -117,7 +124,7 @@ export class NearView {
     let closedY = view.start
     const startedWith = new Map<string, number>()
     let isSettling = false
-    const placed = items.map(({ block, above, height, isSettled }) => {
+    const placed = items.map(({ block, above, height, isSettled: isSizeSettled, isPanelLeftOut }) => {
       const form = formOf(block)
       const old = was?.get(block.id)
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
@@ -127,10 +134,11 @@ export class NearView {
       const isMoving = !isStill(tracked, now)
       const slide = isMoving && tracked ? slideOf(block.id, tracked) : null
       const isMovingWhole = isMoving && slide === null
-      if (isMovingWhole) movingWhole.add(block.id)
+      if (isMovingWhole || isPanelLeftOut) movingWhole.add(block.id)
+      const isSettled = isSizeSettled && !isPanelLeftOut
       const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true
       const isMeasured = isFromLastDraw && isSettled && !hasJustStopped
-      isSettling ||= isFromLastDraw && (!isSettled || hasJustStopped)
+      isSettling ||= isFromLastDraw && (!isSizeSettled || hasJustStopped)
       const isRestingForm = isMeasured && (!isMoving || slide !== null)
       const estimate = isRewrapped ? { form, wrapsAt: '' } : { form: '', wrapsAt }
       const known = isFromLastDraw ? { ...(isRestingForm ? { form, wrapsAt } : estimate), height } : old

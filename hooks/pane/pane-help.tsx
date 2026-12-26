@@ -38,8 +38,8 @@ export function paneHelp({
     )
   }
   /**
-   * Help's one pair of columns, in cells: a key, a mark or a tab's symbol in the first, which starts one mark column under
-   * its section's title, and its words in the second. A tab's symbol takes two cells, so the column is the wider of that and the keys' column.
+   * Help's one pair of columns, in cells: a key, a mark or a tab's symbol in the first, and its words in the
+   * second. A tab's symbol takes two cells, so the column is the wider of that and the keys' column.
    */
   const helpColumn = Math.max(keyColumn, 4)
   const listIndent = TREE_LINE_AT + markWidth
@@ -60,7 +60,7 @@ export function paneHelp({
   /** Which inbox build this is, in the muted words of the legend. A build with no version, as in a test, draws none. */
   const versionText = mod.version ? helpVersionText(mod.version, mod.isNextBuild) : undefined
   const helpKeysSection = () =>
-    section([groupTitle(HELP_COPY.keys, 0, undefined, false, versionText), ...keyRows(keyList, 'help-key')])
+    section([groupTitle(HELP_COPY.keys, 0, false, versionText), ...keyRows(keyList, 'help-key')])
   const helpMarksSection = () =>
     section([
       groupTitle(HELP_COPY.indicators, 0),

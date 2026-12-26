@@ -1,5 +1,3 @@
-import type { SessionView } from '../../core/view/session-view'
-import type { ShownGroup } from './background'
 import type { Block } from './blocks'
 import { BoxAims } from './box-aims'
 import { NO_DRAW, type LastDraw } from './controller'
@@ -11,6 +9,7 @@ import { InsetWraps } from './inset-wraps'
 import { MessageLook } from './paint-message'
 import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
+import type { DrawnOn } from './page-rows'
 import type { PanePages } from './pane-pages'
 import { SpentLeaves } from './spent-leaves'
 import { UnseenSpace } from './unseen-space'
@@ -28,12 +27,12 @@ export type DrawMemory = {
   pages: PanePages
   /** The row whose field was open as the draw was worked out, or null. One opened since shows from the next draw. */
   typing: string | null
-  /** The view of its session the draw showed, or null for a draw that showed no session's view. */
-  view: SessionView | null
+  /** What presses and keys act on. */
+  on: DrawnOn
   /** The terminal the draw followed. */
   terminal: string | null
-  /** The Group tab drawn, or null. */
-  shownGroup: ShownGroup | null
+  /** When each row of the sessions a coordinator runs arrived, for those the draw showed. All waits for `AGE_TICK_MS`. */
+  runTimes: readonly number[]
   /** The blocks drawn, whose buttons give a key's press its label and effects. */
   blocks: Block[]
   /** The placeholder of each field the draw offered, by row. */
@@ -59,9 +58,9 @@ export type DrawMemory = {
 export const firstMemory = (pages: PanePages): DrawMemory => ({
   pages,
   typing: null,
-  view: null,
+  on: { page: pages.page, view: null, all: null, runs: null },
   terminal: null,
-  shownGroup: null,
+  runTimes: [],
   blocks: [],
   hints: {},
   lastDraw: NO_DRAW,

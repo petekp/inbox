@@ -10,17 +10,8 @@ export const FINDING_GROUPS: Record<Finding['kind'], { title: string; mark: stri
   opportunity: { title: 'Opportunities', mark: '✦', tone: 'opportunity' },
 }
 
-/**
- * The mark of an open question: on its Asks row, on the Questions group title and on the line under the work it holds
- * up on the Status.
- */
+/** The mark of an open question: on its Asks row and on the line under the work it holds up on the Status. */
 export const QUESTION_MARK: { mark: string; tone: 'needsYou' } = { mark: '?', tone: 'needsYou' }
-
-/** The mark a group title on the Asks tab leads with, as a Finds group title leads with its kind's mark. */
-export const NEEDS_YOU_MARKS = {
-  question: QUESTION_MARK,
-  task: { mark: '☑', tone: 'tasks' },
-} as const
 
 /** A mark's tone on the Status. Null draws it muted. */
 export type StatusTone = 'needsYou' | 'tasks' | 'success' | 'working' | null
@@ -85,7 +76,7 @@ export type LegendEntry = { mark: string; tone: ToneName | null; isRunning: bool
  */
 const stoppedWords = (what: string) => `Stopped before it finished: ${what}`
 
-/** Every mark a look draws on a row or a group title, once each, with what it means wherever it appears. */
+/** Every mark a look draws on a row, once each, with what it means wherever it appears. */
 export const MARK_LEGEND: readonly LegendEntry[] = [
   {
     mark: RUNNING_MARK,
@@ -117,12 +108,6 @@ export const MARK_LEGEND: readonly LegendEntry[] = [
     tone: TASK_MARK.tone,
     isRunning: false,
     words: 'A step only you can do. The work it holds up takes its color.',
-  },
-  {
-    mark: NEEDS_YOU_MARKS.task.mark,
-    tone: NEEDS_YOU_MARKS.task.tone,
-    isRunning: false,
-    words: 'The group of steps only you can do',
   },
   {
     mark: WAITS_ON_YOU_MARK.mark,
@@ -241,7 +226,7 @@ export function helpKeys(look: Look): HelpKey[] {
       return [
         { keys: '← →', does: 'Switch tabs' },
         { keys: 'j k', does: 'Select the next or previous row' },
-        { keys: '↵', does: "Open the selected row's session, on All and Group" },
+        { keys: '↵', does: 'Open the session the selected row names' },
         { keys: '⌫', does: 'Go back to the page above' },
         collapseKey,
         foldAllKey,

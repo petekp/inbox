@@ -1,8 +1,9 @@
 import type { Color } from 'gpui-kit'
 import { closedTitleClock, newRowIn, resultClock, steppedTitleTint } from '../../core/view/arrivals'
 import { SUBJECT_MARKS } from '../../core/view/help'
-import { shownResultOf } from './blocks'
-import type { PressLine, RowBlock } from './blocks'
+import type { RowBlock } from './blocks'
+import { shownResultOf } from './press-line'
+import type { PressLine } from './press-line'
 import { colorOf, mixInto } from './paint-theme'
 import type { Paint } from './paint-theme'
 

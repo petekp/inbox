@@ -4,7 +4,6 @@ import {
   type Scope,
   type SessionKey,
   type SessionTree,
-  type TreeNode,
 } from '../../core/domain/session-tree'
 import { unreadableOf } from '../../core/remote/unreadable'
 import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
@@ -27,7 +26,7 @@ export function sessionsAt(provider: HerdrProvider, followedKey: SessionKey | nu
   return { ...listed, tree: buildSessionTree(listed.summaries), followedKey, isUnreadable }
 }
 
-/** What All, or the Group of one session, shows of `sessions`. */
+/** What All, or the page of one coordinator, shows of `sessions`. */
 export const scopedViewOf = (sessions: Omit<Sessions, 'isUnreadable'>, scope: Scope): ScopedView =>
   buildScopedView(
     {
@@ -35,22 +34,12 @@ export const scopedViewOf = (sessions: Omit<Sessions, 'isUnreadable'>, scope: Sc
       scope,
       degradedSources: sessions.degraded,
       unreadSessionKeys: sessions.unread,
+      terminals: sessions.terminals,
       mode: 'desktop',
       focusedSessionKey: sessions.followedKey,
     },
     sessions.tree,
   )
-
-const asksAt = ({ summary }: TreeNode): number => (summary.state === 'ended' ? 0 : summary.asks.length)
-
-const subtreeAsks = (node: TreeNode): number =>
-  asksAt(node) + node.children.reduce((sum, child) => sum + subtreeAsks(child), 0)
-
-/** The asks of a session and of every session it runs. */
-export function groupAsks(tree: SessionTree, key: SessionKey): number {
-  const node = tree.byKey.get(key)
-  return node === undefined ? 0 : subtreeAsks(node)
-}
 
 /** A session's name as the look shows it, or null for one it does not list. */
 export function sessionNameOf(tree: SessionTree, key: SessionKey): string | null {

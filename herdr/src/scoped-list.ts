@@ -1,5 +1,6 @@
 import type { RowPress } from '../../core/domain/presses'
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
+import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -13,13 +14,13 @@ import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import { withSessionsOf, type RowInputs, type RowSession } from './row-inputs'
+import { withSessionsOf, type RowInputs, type RowSession, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 
-/** What the All and Group lists share: the sessions, one count of press ids, and what the look does as a list changes. */
+/** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
   readonly provider: HerdrProvider
   readonly presses: { nextId: number }
@@ -32,10 +33,14 @@ export type ListHost = {
   onRefused(blockId: string, reason: string): void
 }
 
-/** One All or Group list: its selection, folds, open field and drafts, and the presses made on it. */
+/** All's list, or that of the sessions one coordinator runs: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
+  /** The order All shows. */
+  private shownOrder: ShownOrder = []
+  /** Whether the person comes to the list with its next draw. */
+  isOpening = true
   readonly collapsedRows = new Set<string>()
   typing: string | null = null
   typingHint: string | null = null
@@ -64,9 +69,17 @@ export class ScopedList {
     this.moves += 1
   }
 
+  /** Gives the cursor and the open field to the page the rows are drawn on, as the person moves there. */
+  yieldCursor(): void {
+    this.selectedKey = null
+    this.typing = null
+    this.typingHint = null
+    this.moves += 1
+  }
+
   /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
   rest(): void {
-    if (this.lastRows !== null) this.lastRows = { ...this.lastRows, read: null }
+    this.lastRows = null
   }
 
   private moved(isPress = false): void {
@@ -252,7 +265,6 @@ export class ScopedList {
       return
     }
     this.clearTyping()
-    this.moved()
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId)
       this.selectedKey = blockId
@@ -261,14 +273,15 @@ export class ScopedList {
     } else {
       this.selectedKey = blockId
     }
+    this.moved()
     cx.notify()
   }
 
   selectRow(blockId: string, cx: ScopeContext): void {
     if (this.typing !== blockId) this.clearTyping()
-    this.moved()
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
+    this.moved()
     cx.notify()
   }
 
@@ -388,19 +401,24 @@ export class ScopedList {
     }
   }
 
-  /** What the rows of `scope` are built from now. */
-  inputsFor(sessions: Sessions, scope: Scope): RowInputs {
+  /**
+   * What the rows of `scope` are built from now, on the tab of a coordinator's page. An open reply keeps the order,
+   * whatever `isSortedAfresh` says.
+   */
+  inputsFor(sessions: Sessions, scope: Scope, at: TabRows, isSortedAfresh = false): RowInputs {
     const { provider } = this.host
-    const { summaries, degraded, unread, tree, followedKey } = sessions
+    const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
     const entries = new Map<SessionKey, RowSession>()
     for (const { sessionKey } of summaries) {
       const entry = provider.entryOf(sessionKey)
       if (entry) entries.set(sessionKey, entry)
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this
+    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder } = this
+    const { pressErrors, localResults, drafts } = this
     return {
       scope,
-      listed: { summaries, degraded, unread },
+      ...at,
+      listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
       followedKey,
@@ -408,6 +426,8 @@ export class ScopedList {
       typing,
       collapsedRows,
       expandedFolds,
+      shownOrder,
+      isOpening: this.isOpening || (isSortedAfresh && typing === null),
       pressErrors,
       localResults,
       drafts,
@@ -417,13 +437,20 @@ export class ScopedList {
   }
 
   /**
-   * Works out the list's rows, with `isAfterCut` from the sessions the last try had. Presses act on them once `drew` says
-   * they are in place.
+   * Works out the list's rows, with `isAfterCut` from the sessions the last try had, and with `isSortedAfresh` in the
+   * order they have as the person comes to the list. Presses act on them once `drew` says they are in place.
    */
-  draw(sessions: Sessions, scope: Scope, now: number, isAfterCut: boolean): RowsDraw {
+  draw(
+    sessions: Sessions,
+    scope: Scope,
+    at: TabRows,
+    now: number,
+    isAfterCut: boolean,
+    isSortedAfresh = false,
+  ): RowsDraw {
     this.dropStrayDrafts()
-    const inputs = this.inputsFor(sessions, scope)
-    const last = this.lastRows?.read?.inputs
+    const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh)
+    const last = this.lastRows?.read.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
 
@@ -438,6 +465,8 @@ export class ScopedList {
     if (this.selectedKey === selectedKey) this.selectedKey = drawn.selectedKey
     if (this.typing === typing) this.typing = drawn.typing
     if (this.typing === null) this.typingHint = null
+    this.shownOrder = drawn.shownOrder
+    if (rows === this.lastRows) this.isOpening = false
     this.resumeAll.drew(drawn.resume)
   }
 }

@@ -26,7 +26,7 @@ export const ANTIGRAVITY: Client = {
     'open-dialog-asks': {
       kind: 'different',
       reason:
-        'Shown in agy CLI via Herdr terminal status, but not in Antigravity.app, where no hook or API exposes an open dialog while a turn runs.',
+        "A question dialog shows in both. An open permission prompt shows in agy CLI, from Herdr's terminal status, but not in Antigravity.app, where no hook runs for it.",
     },
     'tool-output-urls': { kind: 'full' },
     'pr-link-from-output': { kind: 'full' },
@@ -36,18 +36,19 @@ export const ANTIGRAVITY: Client = {
     'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': {
-      kind: 'unsupported',
-      reason: 'agy 1.5.28 has no fork. Its help lists continue and resume only.',
+      kind: 'different',
+      reason:
+        "agy runs no hook when a conversation is forked. In Antigravity.app, a fork takes its parent's ledger when its side pane opens Inbox, or at its first message. A fork made there from an earlier reply starts empty. In agy CLI, a fork takes the ledger at its first message.",
     },
     'band-and-stop-rows': {
       kind: 'different',
       reason:
-        'Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, the native side pane opens from the + menu. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI).',
+        'Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, Inbox opens in the side pane when the agent records a question or task, until it has shown once, or from +, then Plugins. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI).',
     },
     'exchange-trigger': {
       kind: 'different',
       reason:
-        'No agy hook names where a prompt came from. A turn that continues after a subagent repeats the earlier prompt, and a first PreInvocation that repeats a paused prompt after the session went idle reads as unknown.',
+        "No agy hook names where a prompt came from. A turn agy starts itself, when a background command or a subagent finishes, repeats the last message. The transcript shows a reply after that message, so the host reads the turn's trigger as unknown.",
     },
     'settle-window': { kind: 'full' },
     'fold-on-typed-message': { kind: 'full' },
@@ -62,12 +63,13 @@ export const ANTIGRAVITY: Client = {
     'host-task-list': { kind: 'full' },
     'hooks-need-trust': {
       kind: 'unsupported',
-      reason: "agy runs a plugin's hooks without asking anyone to trust them.",
+      reason:
+        "The installer copies the plugin into agy's plugin folder, and agy 1.6.4 runs such a plugin's hooks without asking anyone to trust them.",
     },
     'compare-in-background': {
       kind: 'different',
       reason:
-        "agy keeps the parent's turn open while a subagent runs, and the turn goes on when the subagent ends. So the comparison comes back in the same turn, not a later one.",
+        'The Compare message asks the agent to compare in its own turn, as in Codex. When the agent hands it to a subagent anyway, agy starts a turn of its own with the result.',
     },
     'compare-page': { kind: 'full' },
     'running-marks': {
@@ -100,16 +102,17 @@ export const ANTIGRAVITY: Client = {
     'herdr-open': {
       kind: 'different',
       reason:
-        'In agy CLI, `/inbox:open` opens the Herdr pane and ends the turn before the model call. In Antigravity.app, `/inbox:open` ends the turn and tells the person to open Inbox from the side pane + menu.',
+        'In agy CLI, `/inbox` opens the Herdr pane and ends the turn before the model call. In Antigravity.app, only the answer of a tool can open the side pane, so `/inbox` runs a turn in which the agent calls `open_inbox`.',
     },
     'herdr-palette-open': {
       kind: 'different',
-      reason: 'Used in agy CLI inside Herdr. Antigravity.app opens Inbox from its side pane + menu.',
+      reason:
+        'Used in agy CLI inside Herdr. Antigravity.app opens Inbox from its side pane: +, then Plugins, then Inbox.',
     },
     'herdr-first-ask-open': {
       kind: 'different',
       reason:
-        'Used in agy CLI inside Herdr. Antigravity.app has no automatic side-pane open from the server; the person opens Inbox from the + menu.',
+        "In Antigravity.app, Inbox opens in the app's side pane instead, when the agent records a question or task, until the pane has shown once in that conversation. One a subagent records, or the inbox model adds after a reply, opens nothing, since the app opens a pane only as a tool call of that conversation answers.",
     },
     'herdr-install': {
       kind: 'different',

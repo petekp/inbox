@@ -197,11 +197,27 @@ export const isPanelFaint = (t: Pick<Tracked, 'track' | 'panelSteps'>, now: numb
  */
 function isPanelFaintShort(t: Pick<Tracked, 'track' | 'panelSteps' | 'panelSpace'>, height: number, now: number) {
   if (isPanelFaint(t, now)) return true
-  const isShort = t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0
 
   return (
-    t.track.state === 'opening' && t.panelSteps !== null && isShort && opacityAt(t.panelSteps, now) <= FAINT_OPACITY
+    t.track.state === 'opening' &&
+    t.panelSteps !== null &&
+    isSpaceShort(t, height, now) &&
+    opacityAt(t.panelSteps, now) <= FAINT_OPACITY
   )
+}
+
+const isSpaceShort = (t: Pick<Tracked, 'panelSpace'>, height: number, now: number): boolean =>
+  t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0
+
+/**
+ * How long the panel of a row that closes at `now` fades out, after its last draw, `t`: `LEAVE_FADE_MS`, or for a panel
+ * that turned back and still eases in while its space is short of open, the share of it that the panel shows. So a
+ * panel at a quarter of its opacity is gone in a quarter of the time, while the edge of its space still cuts its lines.
+ */
+export function closeFadeMs(t: Tracked, height: number, now: number): number {
+  const isEasingIn = t.track.state === 'opening' && t.panelSteps?.findLast(s => s.at <= now)?.isEasedIn === true
+
+  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS
 }
 
 /**
@@ -368,7 +384,7 @@ export function stepPanel(
   const isClosingWhileFadingIn = isStart && track.state === 'closing' && last?.track.state === 'opening' && isShown
   if (isClosingWhileFadingIn && last) {
     const shown = panelShownOf(last, height ?? 0, now)
-    return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false }
+    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false }
   }
 
   const isPressed = last?.isPanelPressed ?? false

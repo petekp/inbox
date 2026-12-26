@@ -54,6 +54,7 @@ for (const press of [
     const read = await call('inbox_view', {}, { thread_id: 's1' })
     const before = read.result.structuredContent as unknown as TabView
     assert.ok(before.source, 'the server sent no session with its view')
+    assert.ok(before.needsYou.questions.every(row => row.type !== 'dialog'))
     const pressedAt = at
     at += 400
     const reply = await call('inbox_press', { press, thread: 's1', pressedAt }, { thread_id: 's1' })

@@ -51,7 +51,7 @@
   height: 8px;
   overflow: visible;
 }
-/* An open task's box, as large as the Tasks heading's checked box. */
+/* An open task's box, as large as a question's ?. */
 .task-shape {
   width: 13px;
   height: 13px;

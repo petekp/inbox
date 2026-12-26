@@ -79,6 +79,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     tab,
     isHelpShown: false,
     shownSince: null,
+    timesAway: [],
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,

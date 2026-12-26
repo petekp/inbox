@@ -4,7 +4,6 @@ import { ago } from '../../core/domain/text'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { emptyTab } from '../../core/view/empty-tab'
 import { entryId } from '../../core/view/action-plan'
-import { FINDING_GROUPS } from '../../core/view/help'
 import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
 import { drawnRows } from './tab-state'
@@ -24,13 +23,13 @@ const isEmptying = (groups: Entry[][]): boolean => groups.every(entries => stayi
 type ItemGroupProps = { group: NeedsYouGroup; entries: Entry[]; isTabEmptying: boolean; now: number }
 
 function ItemGroup({ group, entries, isTabEmptying, now }: ItemGroupProps) {
-  const { kind, title, mark } = group
+  const { kind, title } = group
   const rest = staying(entries)
   const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
 
   return (
     <section>
-      <GroupTitle title={title} count={waitingCount(rows.map(r => r.view))} mark={mark} />
+      <GroupTitle title={title} count={waitingCount(rows.map(r => r.view))} />
       <Entries entries={entries} now={now} />
       <GroupEnd group={kind} empty={groupEmpty(title, entries, isTabEmptying)} />
     </section>
@@ -136,7 +135,7 @@ export function NeedsYou({ v, lists, now }: TabProps) {
       <StopBannerSection v={v} now={now} />
       {notHeard ? (
         <section>
-          <div class="group-title unmarked">
+          <div class="group-title">
             {notHeard[0]}
             {notHeard[1] ? <div class="muted">{notHeard[1]}</div> : null}
           </div>
@@ -166,7 +165,7 @@ export function Findings({ v, lists, now }: TabProps) {
         const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))
         return (
           <section>
-            <GroupTitle title={g.title} count={waitingCount(rows.map(r => r.view))} mark={FINDING_GROUPS[g.kind]} />
+            <GroupTitle title={g.title} count={waitingCount(rows.map(r => r.view))} />
             <Entries entries={g.entries} now={now} />
             <GroupEnd group={g.kind} empty={groupEmpty(g.title, g.entries, isTabEmptying)} />
           </section>

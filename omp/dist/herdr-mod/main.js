@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T10:37:56.522Z. 875775 characters follow.
+// Built at 2026-12-26T02:34:02.139Z. 946644 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -283,7 +283,8 @@ function closedRecord(item, closing, now) {
   return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
 }
 function closedFindingRecord(finding, closing, now, askedAs) {
-  return { ...finding, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
+  const { askedAs: _earlier, ...rest } = finding;
+  return { ...rest, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
 }
 function closeItem(ledger, id, closing, now) {
   const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
@@ -433,6 +434,7 @@ function cutAtPhrase(text, fits) {
   const heads = [...text.matchAll(PHRASE_END)].map((m) => `${text.slice(0, m.index).replace(/[\s.,;:]+$/, "")}…`);
   return heads.findLast(fits) ?? heads[0] ?? text;
 }
+var CUT = "…[cut]";
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
 var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
@@ -1280,10 +1282,6 @@ var FINDING_GROUPS = {
   opportunity: { title: "Opportunities", mark: "✦", tone: "opportunity" }
 };
 var QUESTION_MARK = { mark: "?", tone: "needsYou" };
-var NEEDS_YOU_MARKS = {
-  question: QUESTION_MARK,
-  task: { mark: "☑", tone: "tasks" }
-};
 var SUBJECT_MARKS = {
   working: { mark: "●", tone: "working" },
   queued: { mark: "○", tone: null },
@@ -1344,12 +1342,6 @@ var MARK_LEGEND = [
     words: "A step only you can do. The work it holds up takes its color."
   },
   {
-    mark: NEEDS_YOU_MARKS.task.mark,
-    tone: NEEDS_YOU_MARKS.task.tone,
-    isRunning: false,
-    words: "The group of steps only you can do"
-  },
-  {
     mark: WAITS_ON_YOU_MARK.mark,
     tone: WAITS_ON_YOU_MARK.tone,
     isRunning: false,
@@ -1395,7 +1387,7 @@ var PR_TAB_HELP_KEYS = [
 function helpKeys(look) {
   const tabKeys = shownTabs().map((t) => t.hotkey).join(" ");
   const switchTabs = { keys: tabKeys, does: "Switch tabs" };
-  const undoKey = { keys: UNDO_KEY, does: "Undo the last close" };
+  const undoKey = { keys: UNDO_KEY, does: "Undo the last close, or cancel the last send" };
   const collapseKey = { keys: COLLAPSE_KEY, does: "Collapse or expand the selected row" };
   const foldAllKey = { keys: FOLD_ALL_KEY, does: "Fold every fold on the tab, or open them all" };
   switch (look) {
@@ -1440,7 +1432,7 @@ function helpKeys(look) {
       return [
         { keys: "← →", does: "Switch tabs" },
         { keys: "j k", does: "Select the next or previous row" },
-        { keys: "↵", does: "Open the selected row's session, on All and Group" },
+        { keys: "↵", does: "Open the session the selected row names" },
         { keys: "⌫", does: "Go back to the page above" },
         collapseKey,
         foldAllKey,
@@ -1556,9 +1548,10 @@ var textLevelOf = (row) => isSettled(row) ? "faint" : "muted";
 var foldLevelOf = (row) => isSettled(row) ? "faint" : "muted";
 var WAS_LEVEL = "faint";
 var nameLevelOf = (row, otherwise) => isSettled(row) ? "faint" : otherwise;
+var isSameName = (a, b) => comparableName(a) === comparableName(b);
 var textBeyondName = (name, text) => text && comparableName(text) !== comparableName(name) ? text : null;
 function isNamedLikeSubject(x, under) {
-  return under.length === 1 && comparableName(under[0].name) === comparableName(x.name);
+  return under.length === 1 && isSameName(under[0].name, x.name);
 }
 function carriedByChild(c, isHeld) {
   if (c.delegateState === "blocked")
@@ -1641,14 +1634,17 @@ function partRows(shown, c, depth) {
     if (lone === null)
       rows.push(...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1)));
     const hidden = under.slice(CHILD_ROWS);
-    const isEveryHiddenRunning = hidden.every((ch) => ch.delegateState !== "finished");
+    const live = hidden.filter((ch) => ch.delegateState !== "finished");
+    const isEveryHiddenRunning = live.length === hidden.length;
     if (isMore)
       rows.push({
         kind: "more",
         id: `${x.id}-more`,
         depth: depth + 1,
         text: `+ ${hidden.length} more${isEveryHiddenRunning ? " running" : ""}`,
-        branch: "last"
+        branch: "last",
+        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? "last" : "mid", depth + 1)),
+        finishedCount: hidden.length - live.length
       });
   }
   return rows;
@@ -1836,12 +1832,24 @@ function recordPress(kind, action, text, ctx, previous) {
     ...keptExplanation(previous)
   };
 }
-function held(last, message, by, ctx) {
-  return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by } };
+function isOver(last) {
+  const hasArrived = last.delivery === undefined || last.delivery.state === "arrived";
+  return last.kind !== "local" && hasArrived && !last.explanation?.isAwaitingReply;
+}
+function held(last, message, by, ctx, previous) {
+  const kept = previous && isOver(previous) ? { previous } : {};
+  return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by, ...kept } };
+}
+function lastBeforeHeld(last) {
+  const previous = last.delivery?.state === "held" ? last.delivery.previous : undefined;
+  return previous ? { last: previous } : { dropLast: true };
 }
 var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
+}
+function isHeldHandoff(last) {
+  return last?.kind === "handoff" && isHeldSend(last);
 }
 var SAVES_LAST_ACTION = new Set([
   "answer",
@@ -1865,20 +1873,15 @@ function pressed(ledger, last, p, ctx) {
     return goalPressed(ledger, p, record, ctx.now);
   if (p.action === "undo") {
     const isOpenFinding = ledger.findings.some((f) => f.id === p.id);
-    if (isOpenFinding && last?.action === "address" && isHeldSend(last)) {
-      const asker = ledger.closed.findLast((c) => c.outcome === fixSentOutcome(p.id) && c.at === last.at);
-      if (!asker)
-        return { ...unchanged, dropLast: true };
-      return { ...unchanged, ledger: reopenItem(ledger, asker.id), reopenedId: asker.id, dropLast: true };
+    if (last && isHeldSend(last)) {
+      const isClosedByPress = (c) => c.at === last.at && (c.id === p.id ? c.how === "answered" : c.outcome === fixSentOutcome(p.id));
+      const closedByPress = ledger.closed.findLast(isClosedByPress);
+      const takenBack = { ...unchanged, ...lastBeforeHeld(last) };
+      return closedByPress ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id } : takenBack;
     }
-    if (isOpenFinding && last?.action === "address" && !last.isKept)
-      return { ...unchanged, last: { ...last, isKept: true } };
     if (ledger.items.some((i) => i.id === p.id) || isOpenFinding)
       return stale;
     const closed = ledger.closed.findLast((c) => c.id === p.id);
-    const isHeldAnswer = closed?.how === "answered" && isHeldSend(last) && last?.at === closed.at;
-    if (closed?.item && isHeldAnswer)
-      return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id, dropLast: true };
     if (closed?.item && isUndoable(closed))
       return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id };
     const closedFinding = ledger.closedFindings.findLast((f) => f.id === p.id);
@@ -1894,17 +1897,21 @@ function pressed(ledger, last, p, ctx) {
     const pressedAs = { action: actionId(p), text: pressText(p) };
     return { ledger, last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)), effects };
   }
+  const handOff = (text, by = null) => ({
+    ledger,
+    last: held(record("handoff"), text, by, ctx, last),
+    effects: []
+  });
   const finding = ledger.findings.find((f) => f.id === p.id);
   if (finding) {
-    const sendFinding = (kind, text) => ({
+    const askAbout = (action) => ({
       ledger,
-      last: record(kind),
-      effects: [{ kind: "send", text, by: null }]
+      last: record("talk"),
+      effects: [{ kind: "send", text: messages.finding(finding, action), by: null }]
     });
     switch (p.action) {
       case "address": {
-        const text = messages.finding(finding, "address");
-        const sent = { ledger, last: held(record("handoff"), text, null, ctx), effects: [] };
+        const sent = handOff(messages.finding(finding, "address"));
         const asker = ledger.items.find((i) => i.id === finding.askedAs);
         return asker ? {
           ...sent,
@@ -1912,14 +1919,13 @@ function pressed(ledger, last, p, ctx) {
         } : sent;
       }
       case "issue":
-        return sendFinding("handoff", messages.finding(finding, "issue"));
+        return handOff(messages.finding(finding, "issue"));
       case "explain":
-        return sendFinding("talk", messages.finding(finding, "explain"));
       case "discuss":
-        return sendFinding("talk", messages.finding(finding, "discuss"));
+        return askAbout(p.action);
       case "type": {
         const words = p.text.trim();
-        return words ? sendFinding("handoff", messages.finding(finding, "typed", words)) : unchanged;
+        return words ? handOff(messages.finding(finding, "typed", words)) : unchanged;
       }
       case "dismiss":
         return {
@@ -1932,11 +1938,15 @@ function pressed(ledger, last, p, ctx) {
     }
   }
   const item = ledger.items.find((i) => i.id === p.id);
-  if (!item)
-    return p.action === "type" ? replyToClosed(ledger, p, record("handoff"), answerMessage) : stale;
+  if (!item) {
+    const text = p.action === "type" ? replyToClosed(ledger, p, answerMessage) : null;
+    if (p.action !== "type" || text === null)
+      return stale;
+    return p.text.trim() ? handOff(text) : unchanged;
+  }
   const answered = (answer) => ({
     ledger: closeItem(ledger, item.id, { how: "answered", outcome: answer }, ctx.now),
-    last: held(record("mark"), answerMessage(item, answer), { id: item.id, action: "answer" }, ctx),
+    last: held(record("mark"), answerMessage(item, answer), { id: item.id, action: "answer" }, ctx, last),
     effects: []
   });
   switch (p.action) {
@@ -1946,8 +1956,7 @@ function pressed(ledger, last, p, ctx) {
       const words = p.text.trim();
       if (!words)
         return unchanged;
-      const text = item.kind === "question" ? answerMessage(item, words) : messages.taskReply(item, words);
-      return { ledger, last: record("handoff"), effects: [{ kind: "send", text, by: null }] };
+      return handOff(item.kind === "question" ? answerMessage(item, words) : messages.taskReply(item, words));
     }
     case "explain":
       return {
@@ -1974,8 +1983,9 @@ function pressed(ledger, last, p, ctx) {
       if (!step || step.label !== p.label)
         return stale;
       const effects = stepEffects(item, step);
-      if (effects.some((e) => e.kind === "send"))
-        return { ledger, last: record("handoff"), effects };
+      const send = effects.find((e) => e.kind === "send");
+      if (send)
+        return { ...handOff(send.text, send.by), effects: effects.filter((e) => e.kind !== "send") };
       return {
         ledger,
         last: localLast(last, { action: actionId(p), text: pressText(p) }, pendingResult(effects, ctx.now, ctx.localPressId)),
@@ -1993,16 +2003,13 @@ function pressed(ledger, last, p, ctx) {
       return stale;
   }
 }
-function replyToClosed(ledger, p, last, answerMessage) {
+function replyToClosed(ledger, p, answerMessage) {
   const words = p.text.trim();
   const closed = ledger.closed.findLast((c) => c.id === p.id)?.item;
   const record = ledger.closedFindings.findLast((f) => f.id === p.id);
-  const text = closed ? closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words) : record ? messages.finding(record, "typed", words) : null;
-  if (text === null)
-    return { stale: true };
-  if (!words)
-    return { ledger, last: null, effects: [] };
-  return { ledger, last, effects: [{ kind: "send", text, by: null }] };
+  if (closed)
+    return closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words);
+  return record ? messages.finding(record, "typed", words) : null;
 }
 
 // ../core/domain/presses.ts
@@ -2047,9 +2054,19 @@ function withListInput(input, at) {
 function isListInUseSince(input, at, now) {
   return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at;
 }
+function isUnseenAt(at, timesAway) {
+  return timesAway?.some(({ from, to }) => at >= from && (to === null || at < to)) ?? false;
+}
 var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null };
 function isShownSince(at, shownSince) {
   return shownSince !== null && at >= shownSince;
+}
+function isSeenAt(at, { shownSince, timesAway }) {
+  return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+}
+function isTabShownFor({ at, canUndo, delivery }, sight, now) {
+  const isCancelLeft = delivery === "held" && canUndo && isUndoLeft(at, now, SETTLED_MS);
+  return isSeenAt(at, sight) || isCancelLeft && sight.shownSince !== null;
 }
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
@@ -2066,11 +2083,11 @@ function earliestOf(times) {
 function isSendOnItsWay(delivery) {
   return delivery === "held" || delivery === "sending" || delivery === "queued";
 }
-function isSettledInPlace(state, { shownSince, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }, id) {
+function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }, id) {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id);
   const isWaiting = now < dueAt || isUndoShown || isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
-  return isShownSince(state.at, shownSince) && isWaiting;
+  return isTabShownFor(state, { shownSince, timesAway }, now) && isWaiting;
 }
 function nextFoldAt(settled, {
   lastTypedMessageAt,
@@ -2088,8 +2105,9 @@ function nextFoldAt(settled, {
   });
   return times.length > 0 ? Math.min(...times) : null;
 }
-function isDrawnInPlace(row, shownSince) {
-  return row.state.is !== "settled" || isShownSince(row.state.at, shownSince);
+function isDrawnInPlace({ state }, shownSince, now, timesAway) {
+  const isKept = state.is !== "settled" || state.isStillOpen || isTabShownFor(state, { shownSince, timesAway }, now);
+  return isKept;
 }
 function keptDiscards(discarded, shownSince) {
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)));
@@ -2117,8 +2135,8 @@ function hasRunningMark(page) {
 var OPTIONS_FOLD_AT = 5;
 var DOT = " · ";
 var NEEDS_YOU_GROUPS = [
-  { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
-  { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
+  { kind: "question", title: "Questions", list: "questions" },
+  { kind: "task", title: "Tasks", list: "tasks" }
 ];
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
@@ -2128,6 +2146,7 @@ function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnsw
     at,
     canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
     offersUndo: isPressedAnswer || offersUndo(closed),
+    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery
   };
@@ -2254,7 +2273,9 @@ function shortAgo(ms) {
   return age === "just now" ? "now" : age.replace(/ ago$/, "");
 }
 function sendStepOf(delivery) {
-  return delivery === "queued" || delivery === "unconfirmed" ? delivery : delivery === "sending" ? "sending" : "arrived";
+  if (delivery === "held")
+    return "sending";
+  return delivery === "queued" || delivery === "unconfirmed" || delivery === "sending" ? delivery : "arrived";
 }
 function replyLine(words) {
   return words.replace(/\s+/g, " ").trim();
@@ -2274,6 +2295,8 @@ function deliveryLabel(step, label, reply) {
     }
   }
   switch (step) {
+    case "sending":
+      return `Sending: ${label}`;
     case "queued":
       return `Queued: ${label}`;
     case "unconfirmed":
@@ -2286,7 +2309,7 @@ function settledMark(state) {
   return closedMark(state.closedAs, state.delivery);
 }
 function closedMark(state, delivery) {
-  if (delivery === "sending")
+  if (sendStepOf(delivery) === "sending")
     return RUNNING_RESULT;
   if (delivery === "queued")
     return QUEUED_RESULT;
@@ -2716,14 +2739,15 @@ function threadMark(isSent, last, now) {
       return { ...PR_MARKS.sent, isDone: true, isRunning: false };
   }
 }
-function checkRowText(pr, c) {
+function checkRowText(pr, c, actions) {
   const sibling = failedSibling(pr, c);
+  const isFixOut = actions.some((a) => a.press.action === "check-fix" && a.isOut);
   return {
     mark: { ...c.bucket === "cancelled" ? PR_MARKS.cancelled : PR_MARKS.failing, isDone: false, isRunning: false },
     lead: c.workflow || null,
     title: c.name,
     meta: checkRunText(c),
-    fold: sibling ? { note: `Stopped when ${checkKey(sibling)} failed. Fixing that one runs this again.` } : null
+    fold: sibling ? { note: `Stopped when ${checkKey(sibling)} failed. Fixing that one runs this again.` } : isFixOut ? {} : null
   };
 }
 var PR_QUOTE_CHARS = 1200;
@@ -2888,6 +2912,40 @@ function drawnPrIds(drawn) {
   return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
 }
 
+// ../core/domain/ask-subject.ts
+var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
+
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+
+// ../core/domain/reply-parse.ts
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
+}
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
+
 // ../core/view/press-reducer.ts
 var STALE_TEXT = "This changed before your press. Nothing was sent.";
 function noteText() {
@@ -2904,6 +2962,7 @@ function withQueued(last, effects) {
   const send = effects.find((e) => e.kind === "send");
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
+var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
 
 // ../core/view/feedback.ts
 function markedFeedbackText(f, isMarkDone, look) {
@@ -3892,11 +3951,6 @@ var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
-// ../core/domain/reply-parse.ts
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
-
 // ../core/domain/inbox-text.ts
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn);
@@ -4015,7 +4069,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
     };
   };
   if (state.is === "settled")
-    return state.canUndo || state.offersUndo && isUndoOut ? [action({ action: "undo", id }, ROW_COPY.undo, "view")] : [];
+    return state.canUndo || state.offersUndo && isUndoOut ? [action({ action: "undo", id }, state.undoLabel, "view")] : [];
   if (state.is === "held")
     return [
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
@@ -4249,6 +4303,7 @@ function inboxView({
   drafted = [],
   discarded,
   shownSince,
+  timesAway,
   lastTypedMessageAt,
   listInput,
   undoShown,
@@ -4263,6 +4318,7 @@ function inboxView({
   const pressOutSinceWhere = (isOnTab) => earliestOf(Object.entries(lastActions).map(([id, last]) => isOnTab(id) ? pressUnderWaySince(feedbackOf(id, last, undefined, turns, now, reportedAtOf(id))) : null));
   const placingOn = (pressOutSince) => ({
     shownSince,
+    timesAway,
     lastTypedMessageAt,
     listInput,
     now,
@@ -4300,20 +4356,42 @@ function inboxView({
     return since !== undefined && since <= closedAt(c) && !isOwnClose(c);
   };
   const isDiscarded = (c) => (discarded[c.id] ?? -Infinity) >= closedAt(c);
+  const isHeldPressPlaced = (id) => {
+    const last = lastActions[id];
+    return last !== undefined && isHeldHandoff(last) && isInPlace(id, last.at, true, last);
+  };
   const isPlaced = (c) => {
     const at = closedAt(c);
-    return replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at, isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs), pressedSend(c), doneSentAt(c)));
+    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at, isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs), pressedSend(c), doneSentAt(c)));
   };
   const placedItems = new Map(ledger.closed.filter((d) => d.item && !isOpen(d.id) && isPlaced(d)).map((d) => [d.id, d]));
   const isFixSettled = (id) => {
     const last = lastActions[id];
-    return isFixSent(last) && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
+    const hasLeft = isFixSent(last) && !isHeldSend(last);
+    return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
   };
   const placedFindings = new Map(ledger.closedFindings.filter((f) => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f]));
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks } = needsYouOrder(placed);
   const numbers = questionNumbers(ledger, ledger.turn + 1);
+  const handOffState = (id, last, label) => ({
+    is: "settled",
+    label,
+    at: last.at,
+    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    offersUndo: true,
+    undoLabel: ROW_COPY.cancel,
+    delivery: pendingDeliveryAt(last, now),
+    closedAs: "handled",
+    ...isHeldSend(last) && isOpen(id) ? { isStillOpen: true } : {},
+    ...last.reply !== undefined ? { reply: last.reply } : {}
+  });
   const stateOf = (id) => {
+    const last = lastActions[id];
+    const finding = placed.findings.find((f) => f.id === id);
+    const pressedLabel = finding && last?.action === "address" ? fixLabel(finding) : last?.text;
+    if (last && pressedLabel !== undefined && isHeldHandoff(last))
+      return handOffState(id, last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at = closedAt(closed);
@@ -4324,7 +4402,8 @@ function inboxView({
           label: doneLabel(reply),
           at: reply.at,
           canUndo: false,
-          offersUndo: false,
+          offersUndo: true,
+          undoLabel: ROW_COPY.cancel,
           delivery: pendingDeliveryAt(reply, now),
           closedAs: closedState(closed),
           ...reply.reply !== undefined ? { reply: reply.reply } : {}
@@ -4335,18 +4414,8 @@ function inboxView({
       const state = closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(send, now), isPressedAnswer(closed));
       return withSentAt(state, send);
     }
-    const last = lastActions[id];
-    const sent = ledger.findings.find((f) => f.id === id);
-    if (sent && isFixSent(last))
-      return withSentAt({
-        is: "settled",
-        label: fixLabel(sent),
-        at: last.at,
-        canUndo: isUndoLeft(last.at, now, settleWindowMs),
-        offersUndo: true,
-        delivery: pendingDeliveryAt(last, now),
-        closedAs: "handled"
-      }, last);
+    if (finding && isFixSent(last))
+      return withSentAt(handOffState(id, last, fixLabel(finding)), last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
@@ -4421,7 +4490,7 @@ function inboxView({
       canRestore: true,
       how: "answered",
       outcome,
-      outcomeLabel: outcomeLabel({ ...f, outcome }),
+      outcomeLabel: outcomeLabel({ outcome }),
       closedAt: lastActions[f.id].at,
       delivery,
       mark: closedMark(closedState({ how: "answered", outcome }), delivery)
@@ -5113,10 +5182,11 @@ function showsRunningMark(v, shown, isHelpShown, isUnfolded, now) {
   }
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === "checking";
 }
-function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOut }, settleWindowMs, gh) {
+function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoShown, undoOut }, settleWindowMs, gh) {
   const pressOutSince = earliestOf(Object.entries(lastActions).map(([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, s.presence, now)) : null));
   const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
     shownSince,
+    timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     listInput,
     now,
@@ -5208,6 +5278,7 @@ function freshUi(config, tab = "needsYou") {
     tab,
     isHelpShown: false,
     shownSince: null,
+    timesAway: [],
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,
@@ -5515,13 +5586,17 @@ function selectRestored(ui, view, now) {
   const tab = ROW_TAB_IDS.find((t) => tabWaits(ui, view, t).some((r) => r.id === restoring.id && r.isWaiting));
   if (tab === undefined)
     return withCommands(ui);
-  const cleared = { ...ui, restoring: null };
-  if (ui.typing !== null && ui.typing !== restoring.id)
+  const { id, reply } = restoring;
+  const drafts = reply === undefined || ui.drafts[id] ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
+  const cleared = { ...ui, drafts, restoring: null };
+  if (ui.typing !== null && ui.typing !== id)
     return withCommands(cleared);
-  const index = tabWaits(ui, view, tab).findIndex((r) => r.id === restoring.id);
+  const index = tabWaits(ui, view, tab).findIndex((r) => r.id === id);
   const guard = restoring.by === "click" ? { by: "click", at: now } : null;
-  const moved = withCursor(cleared, tab, { id: restoring.id, index, guard });
-  return withCommands(moved, ...ui.tab === tab ? [{ kind: "reveal", tab, id: restoring.id, closedId: null }] : []);
+  const typing = reply === undefined ? ui.typing : id;
+  const moved = withCursor({ ...cleared, typing }, tab, { id, index, guard });
+  const focus = reply === undefined ? [] : [{ kind: "focus-field", id }];
+  return withCommands(moved, ...ui.tab === tab ? [{ kind: "reveal", tab, id, closedId: null }] : [], ...focus);
 }
 
 // ../core/view/ui-controller-reply.ts
@@ -5533,6 +5608,7 @@ function holdsOf(ui, now) {
     drafted: draftedRows(ui.drafts),
     discarded: keptDiscards(ui.discarded, ui.shownSince),
     shownSince: ui.shownSince,
+    timesAway: ui.timesAway,
     listInput: ui.listInput,
     ...undoShown === undefined ? {} : { undoShown },
     undoOut
@@ -5559,6 +5635,20 @@ function closeField(ui, view, id, isDiscard, now) {
   const discarded = { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now };
   return withCommands({ ...ui, typing, drafts, sentReplies, discarded });
 }
+function heldReplyOf(view, id) {
+  const last = view.lastActions[id];
+  return last?.reply !== undefined && isHeldHandoff(last) ? { reply: last.reply } : {};
+}
+function undoEnded(ui, id, isConfirmed, now) {
+  const isRestoring = ui.restoring?.id === id;
+  if (isConfirmed) {
+    const { [id]: _sent, ...sentReplies } = ui.sentReplies;
+    return { ...ui, sentReplies, restoring: ui.restoring && isRestoring ? { ...ui.restoring, at: now } : ui.restoring };
+  }
+  const isSentDraft = ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
+  const typing = ui.typing === id && isSentDraft ? null : ui.typing;
+  return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
+}
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
@@ -5582,7 +5672,7 @@ function press(ui, view, p, by, now) {
     pressesOut: { ...ui.pressesOut, [pressId]: out },
     errors,
     notes,
-    ...p.action === "undo" ? { restoring: { id: rowId, at: now, by } } : {}
+    ...p.action === "undo" ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
   };
   if (isReply) {
     const text = p.text.trim();
@@ -5657,8 +5747,8 @@ function pressSettled(ui, view, pressId, outcome, now) {
     const { [row]: _sent, ...rest } = next.sentReplies;
     next = { ...next, sentReplies: isRefused ? rest : { ...rest, [row]: { ...sent, isConfirmed } } };
   }
-  if (out.action === "undo" && next.restoring?.id === row)
-    next = { ...next, restoring: isConfirmed ? { ...next.restoring, at: now } : null };
+  if (out.action === "undo")
+    next = undoEnded(next, row, isConfirmed, now);
   const restored = selectRestored(next, view, now);
   next = restored.ui;
   if (outcome.isDemoSent)
@@ -5707,6 +5797,9 @@ function replyFate(sent, last, isOut) {
 function releasedDrafts(ui, view) {
   let next = ui;
   for (const row of Object.keys(ui.sentReplies)) {
+    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
+    if (isTakingBack || ui.restoring?.id === row)
+      continue;
     const fate = sentFate(next, view, row);
     if (fate === "wait" || fate === "release" && next.typing === row)
       continue;
@@ -5736,14 +5829,27 @@ function moveTo(ui, tab, now) {
   const selection = isRowTab(tab) ? { ...ui.selection, [tab]: NO_UI_CURSOR } : ui.selection;
   return withCommands(shownTab({ ...ui, selection }, tab, now), { kind: "tab-shown", tab, startsOver: true });
 }
+var MOST_TIMES_AWAY = 8;
+var firstTimesAway = (isSeen, now) => isSeen ? [] : [{ from: now, to: null }];
+function outOfSight(ui, now) {
+  const isAway = ui.timesAway.at(-1)?.to === null;
+  if (isAway || ui.shownSince === null)
+    return ui;
+  const [oldest, ...newer] = ui.timesAway;
+  const isFull = ui.timesAway.length >= MOST_TIMES_AWAY;
+  const kept = isFull ? { shownSince: oldest?.to ?? ui.shownSince, timesAway: newer } : ui;
+  return { ...ui, shownSince: kept.shownSince, timesAway: [...kept.timesAway, { from: now, to: null }] };
+}
 function shownTab(ui, tab, now) {
+  if (ui.isHelpShown)
+    return shownTab(helpShown(ui, false, now), tab, now);
   const isChanged = tab !== ui.tab;
   const newRows = ui.isVisible && isRowTab(tab) ? asRecord(showNewRows(newRowsOf(ui), tab, now)) : ui.newRows;
   return {
     ...ui,
     tab,
-    isHelpShown: false,
     shownSince: isChanged && ui.shownSince !== null ? now : ui.shownSince,
+    timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
@@ -5754,6 +5860,7 @@ function opened(ui, now, isFirst = false) {
   return {
     ...ui,
     shownSince: now,
+    timesAway: firstTimesAway(ui.isVisible && !ui.isHelpShown, now),
     isOpening: true,
     opensOnAsks: true,
     isFirstOpen: isFirst,
@@ -5768,6 +5875,7 @@ function closed(ui) {
   return {
     ...ui,
     shownSince: null,
+    timesAway: [],
     typing: null,
     isHelpShown: false,
     isOpening: false,
@@ -5777,13 +5885,24 @@ function closed(ui) {
     heldClose: {}
   };
 }
-function helpShown(ui, isShown, now) {
-  const isTabShown = !isShown && ui.isVisible && ui.shownSince !== null && isRowTab(ui.tab);
-  const newRows = isTabShown ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows;
-  return { ...ui, isHelpShown: isShown, newRows };
+var isTabSeen = (ui) => ui.isVisible && !ui.isHelpShown && ui.shownSince !== null;
+function backInSight(ui, now) {
+  if (!isTabSeen(ui))
+    return ui;
+  const newRows = isRowTab(ui.tab) ? asRecord(showNewRows(newRowsOf(ui), ui.tab, now)) : ui.newRows;
+  return { ...ui, timesAway: ui.timesAway.map((time) => ({ from: time.from, to: time.to ?? now })), newRows };
 }
-function visible(ui, isVisible) {
-  return { ...ui, isVisible, opensOnAsks: ui.opensOnAsks || isVisible && !ui.isVisible };
+function helpShown(ui, isShown, now) {
+  if (ui.isHelpShown === isShown)
+    return ui;
+  const next = { ...ui, isHelpShown: isShown };
+  return isShown ? outOfSight(next, now) : backInSight(next, now);
+}
+function visible(ui, isVisible, now) {
+  if (ui.isVisible === isVisible)
+    return ui;
+  const next = { ...ui, isVisible };
+  return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now);
 }
 function seenClosed(ui, view, now) {
   const seen = {};
@@ -5791,12 +5910,18 @@ function seenClosed(ui, view, now) {
     if (r.state.is !== "settled")
       continue;
     const key = `${r.id}:${r.state.at}`;
-    const at = ui.closedSeen[key] ?? (ui.isVisible && now - r.state.at < TINT_MS ? now : undefined);
+    const isSeenNow = isTabSeen(ui) && isDrawnInPlace(r, ui.shownSince, now, ui.timesAway);
+    const isSeen = isSeenAt(r.state.at, ui) || isSeenNow;
+    const at = ui.closedSeen[key] ?? (isSeen && now - r.state.at < TINT_MS ? now : undefined);
     if (at !== undefined && now - at < TINT_MS)
       seen[key] = at;
   }
   return seen;
 }
+var withSeenClosed = (ui, view, now) => ({
+  ...ui,
+  closedSeen: { ...ui.closedSeen, ...seenClosed(ui, view, now) }
+});
 function resultsIn(view, now) {
   const rows = allRows(view).map((r) => ({ id: r.id, f: r.feedback }));
   const prs = Object.entries(view.lastActions).filter(([id]) => isPrRowId(id)).map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }));
@@ -5809,16 +5934,16 @@ function resultsIn(view, now) {
 }
 function seenTints(ui, view, now) {
   const was = { seen: new Map(Object.entries(ui.closedSeen)), pending: ui.pendingResults };
-  const results = seenResults(was, resultsIn(view, now), ui.isVisible, now);
+  const results = seenResults(was, resultsIn(view, now), isTabSeen(ui), now);
   return { closedSeen: { ...seenClosed(ui, view, now), ...results.seen }, pendingResults: results.pending };
 }
 function recordTabs(ui, view, host, now) {
   const listed = { ...listedRowIds(view), prs: host.isFetchingPrs ? null : prRowIds(view.prs.drawn) };
   const seen = Object.fromEntries(Object.entries(ui.rowsSeen).map(([t, ids]) => [t, new Set(ids)]));
   const recorded = recordRows(seen, listed);
-  const isTinting = ui.isVisible && ui.shownSince !== null;
-  const added = addNewRows(newRowsOf(ui), isTinting ? recorded.added : {});
-  const newRows = isTinting && isRowTab(ui.tab) && !ui.isHelpShown ? showNewRows(added, ui.tab, now) : added;
+  const isOpen = ui.shownSince !== null;
+  const added = addNewRows(newRowsOf(ui), isOpen ? recorded.added : {});
+  const newRows = isTabSeen(ui) && isRowTab(ui.tab) ? showNewRows(added, ui.tab, now) : added;
   const rowsSeen = Object.fromEntries(Object.entries(recorded.seen).map(([t, ids]) => [t, [...ids ?? []]]));
   return {
     ui: { ...ui, host, rowsSeen, newRows: asRecord(newRows), ...seenTints(ui, view, now) },
@@ -5855,6 +5980,8 @@ function follow(ui, view, added, now) {
   return to === null ? withCommands(cleared) : moveTo(cleared, to, now);
 }
 function readTabs(ui, view, added, now) {
+  if (ui.host.keepsTab)
+    return withCommands({ ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false, heldArrivals: {} });
   if (!ui.isOpening && !ui.opensOnAsks)
     return follow(ui, view, added, now);
   const opening = openingMove(ui, view, now);
@@ -5872,7 +5999,8 @@ function settledStates(view) {
 function seenSettled(ui, view, now) {
   if (ui.config.undoClock !== "first-read")
     return {};
-  return Object.fromEntries(settledStates(view).map(({ id }) => [id, ui.undoSeen[id] ?? now]));
+  const firstSeenAt = ({ at }) => isSeenAt(at, ui) ? now : at;
+  return Object.fromEntries(settledStates(view).map(({ id, state }) => [id, ui.undoSeen[id] ?? firstSeenAt(state)]));
 }
 var nextBoundary = (now, step) => (Math.floor(now / step) + 1) * step;
 function tintWakeAt(ui, view, now) {
@@ -5994,7 +6122,7 @@ function read(ui, view, host, now) {
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
 function due(step, view, now) {
-  return chain({ ...step, ui: expired(expirePresses(step.ui, view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
+  return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
 }
 var heldKeys = (ui, now) => {
   const holds = holdsOf(ui, now);
@@ -6041,7 +6169,7 @@ function handle(ui, view, e, now) {
     case "read":
       return read(ui, view, e.host, now);
     case "visible":
-      return withCommands(visible(ui, e.isVisible));
+      return withCommands(visible(ui, e.isVisible, now));
     case "show-tab":
       return withCommands(shownTab(ui, e.tab, now), { kind: "tab-shown", tab: e.tab, startsOver: false });
     case "show-help":
@@ -6173,19 +6301,19 @@ var styledWordsOf = (spans) => cutAtSpaces(spans).map(styledWord);
 
 // src/blocks.ts
 var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
-var GO_TO_TERMINAL = "Go to terminal";
-var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: "focusTerminal" })] : [];
+var GO_THERE = "Go there";
+var BACK_TO_ALL = "All";
+var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: "focusTerminal" })] : [];
 function spansOf(text) {
   const spans = drawnSpans(text);
   const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
   return isStyled ? { words: styledWordsOf(spans) } : {};
 }
-var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
 var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
 var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
+var isKeyStop = (b) => b.kind === "card" || isSelectableRow(b);
 var selectedIn = (blocks) => blocks.find((b) => ("isSelected" in b) && b.isSelected)?.id ?? null;
 var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
 function emptyBlock(tab, empty, parts = null) {
   return {
     kind: "empty",
@@ -6319,6 +6447,8 @@ function isButtonOut(outs, press) {
 }
 var withOutButtons = (buttons, outs) => buttons.map((b) => b.does.is === "press" && isButtonOut(outs, b.does.press) ? { ...b, isOut: true } : b);
 function drawOuts(blocks, outs, lines) {
+  if (outs.length === 0 && Object.keys(lines).length === 0)
+    return blocks;
   const byRow = new Map(outs.flatMap((o) => o.shown ? [] : [[o.rowId, o]]));
   const lineOf = (id) => {
     const out = byRow.get(id);
@@ -6361,9 +6491,6 @@ function hasLiveSession(node) {
   if (node.summary.state !== "ended")
     return true;
   return node.children.some(hasLiveSession);
-}
-function hasLiveNonDelegateChild(node) {
-  return node.children.some((child) => child.summary.state !== "ended" && child.summary.role !== "delegate" || hasLiveNonDelegateChild(child));
 }
 function liveAncestorsOf(tree, sessionKey) {
   if (!sessionKey)
@@ -6933,6 +7060,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     orphanedUnder: node.orphanedUnder,
     isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
+    hasCoordinatorLabel: node.summary.hasCoordinatorLabel,
     asks: node.summary.state === "ended" ? [] : node.summary.asks.map((ask) => toScopedAsk(node.summary, ask)),
     children: node.children.filter((c) => hasLiveSession(c) || c.summary.counts.needsYou > 0).map((child) => buildStatusNode(child, depth + 1))
   });
@@ -7023,6 +7151,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
     unreadSessions,
+    terminals: input.terminals ?? [],
     counts: {
       asks: asks.length,
       findings: findings.length,
@@ -7077,28 +7206,10 @@ function isQuietStatusNode(node) {
     return false;
   return node.children.every(isQuietStatusNode);
 }
-function shiftStatusDepth(node, delta) {
-  return {
-    ...node,
-    depth: Math.max(0, node.depth + delta),
-    children: node.children.map((child) => shiftStatusDepth(child, delta))
-  };
-}
-function unwrapFleetRoot(nodes, scope) {
-  if (scope?.kind !== "fleet" || nodes.length !== 1)
-    return nodes;
-  const root = nodes[0];
-  if (!root)
-    return nodes;
-  if (root.sessionKey !== scope.rootKey || root.isUnread || root.children.length === 0 || root.state === "unreachable" || root.state === "stopped" || root.delegates.length > 0 || !root.children.some((child) => child.role !== "delegate")) {
-    return nodes;
-  }
-  return root.children.map((child) => shiftStatusDepth(child, -1));
-}
-function partitionStatusNodes(nodes, scope) {
+function partitionStatusNodes(nodes) {
   const active = [];
   const quiet = [];
-  for (const node of unwrapFleetRoot(nodes, scope)) {
+  for (const node of nodes) {
     if (isQuietStatusNode(node))
       quiet.push(node);
     else
@@ -7460,17 +7571,20 @@ function dialogRow(dialog, agent) {
   };
 }
 function withDialogRow(view, dialog, agent) {
-  if (!dialog)
+  return dialog ? withFirstQuestions(view, [dialogRow(dialog, agent)]) : view;
+}
+function withFirstQuestions(view, rows) {
+  if (rows.length === 0)
     return view;
-  return { ...view, needsYou: { ...view.needsYou, questions: [dialogRow(dialog, agent), ...view.needsYou.questions] } };
+  return { ...view, needsYou: { ...view.needsYou, questions: [...rows, ...view.needsYou.questions] } };
 }
 
 // ../core/view/unshown-press.ts
 var SENDING = "Sending…";
 var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
 function unshownReplyFeedback(pressesOut, view, id) {
-  const out = Object.values(pressesOut).filter((p) => p.rowId === id && p.isReply).pop();
-  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && (p.isReply || p.action === "undo")).pop();
+  return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
 }
 function withUnshownReplies(view, pressesOut) {
   const sending = (r) => {
@@ -7654,7 +7768,7 @@ function pressReadingBlocks(s) {
       name: "the command"
     })
   ] : [];
-  const goToSession = button(`${BANNER_ID} session`, GO_TO_TERMINAL, "quiet", { is: "focusTerminal" });
+  const goToSession = button(`${BANNER_ID} session`, GO_THERE, "quiet", { is: "focusTerminal" });
   const copied = s.copied ? resultLine(s.copied, null) : null;
   return [
     {
@@ -7790,615 +7904,666 @@ function closedFoldBlocks(kind, closed, settled, ui, now) {
   ];
 }
 
-// src/draw-prs.ts
-var LOOK = "herdr";
-var PLACE = "session";
-var PR_TONE = {
-  needsYou: "needsYou",
-  success: "success",
-  findings: "findings",
-  error: "error"
-};
-var outsideOf = (screen) => ({ isSendHeld: screen.isSendHeld });
-function prButton(pr, a, id) {
-  const effect = prPressEffect(pr, a.press);
-  const does = { is: "press", press: a.press, effects: effect ? [effect] : [], kind: a.kind };
-  const b = button(id, a.label, a.emphasis, does, a.hotkey);
-  return { ...b, isOut: a.isOut };
-}
-function prFeedback(screen, id) {
-  const { view, now } = screen;
-  const f = feedbackOf(id, view.lastActions[id], undefined, view.turns, now);
-  if (!f)
-    return null;
-  const tone = feedbackTone(f);
-  if (!hasAge(f))
-    return { text: feedbackText(f, LOOK), tone, source: f };
-  const aged = { lead: markedFeedbackText(f, false, LOOK), at: f.at };
-  return { text: agedText(aged, now), tone, source: f, aged };
-}
-var markOf2 = (m) => ({
-  text: m.text,
-  tone: m.tone,
-  isRunning: m.isRunning
-});
-function threadRow(screen, pr, t, presses) {
-  const id = prThreadId(pr, t);
-  const text = threadRowText(pr, t, screen.view.lastActions, screen.now);
-  const { rest } = commentParts(t.body);
-  const plan = threadActions(pr, t, presses, outsideOf(screen));
-  const { keys, more } = splitFollowUps(plan.actions);
-  const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null;
-  const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : "";
-  const feedback = prFeedback(screen, id);
-  return {
-    kind: "row",
-    id,
-    depth: 0,
-    mark: markOf2(text.mark),
-    title: text.title,
-    age: t.at === null ? null : shortAgo(screen.now - t.at),
-    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
-    settled: null,
-    isDim: text.mark.isDone,
-    isSelectable: text.fold === null,
-    body: [
-      ...quote ? [{ part: "prText", text: quote, ...spansOf(quote), tone: null }] : [],
-      { part: "prText", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
-      ...reply ? [{ part: "prText", text: reply, ...spansOf(reply), tone: null }] : []
-    ],
-    buttons: [
-      ...sessionButtons(id, plan.sessionKey),
-      ...[...keys, ...more].map((a, n) => prButton(pr, a, `${id} ${n}`))
-    ],
-    field: null,
-    warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
-  };
-}
-function checkRow(screen, pr, c, presses) {
-  const id = prCheckId(pr, c);
-  const text = checkRowText(pr, c);
-  const plan = checkActions(pr, c, presses, outsideOf(screen));
-  const feedback = prFeedback(screen, id);
-  return {
-    kind: "row",
-    id,
-    depth: 0,
-    mark: markOf2(text.mark),
-    title: text.lead ? `${text.lead} / ${text.title}` : text.title,
-    age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: feedback ?? (text.fold ? { text: text.fold.note, tone: "muted", source: null } : null),
-    settled: null,
-    isDim: false,
-    isSelectable: text.fold === null,
-    body: [{ part: "prText", text: text.meta, tone: "muted" }],
-    buttons: [
-      ...sessionButtons(id, plan.sessionKey),
-      ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`))
-    ],
-    field: null,
-    warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
-  };
-}
-function settledPr(d) {
-  const { pr, state } = d;
-  const id = prMarkId(pr.ref);
-  const undo = state.canUndo ? [
-    {
-      ...button(`${id} undo`, ROW_COPY.undo, "quiet", {
-        is: "press",
-        press: { action: "pr-undo", ref: pr.ref },
-        effects: [],
-        kind: null
-      }),
-      runsOutAt: state.at + SETTLED_MS
-    }
-  ] : [];
-  const mark = settledMark(state).text;
-  const label = settledLabel(state.label, state.delivery, state.reply);
-  return {
-    kind: "row",
-    id,
-    depth: 0,
-    mark: null,
-    isAtEdge: true,
-    title: pr.title,
-    age: prNumberText(pr.ref, pr.number),
-    feedback: null,
-    settled: { label: mark ? `${mark} ${label}` : label, tint: null, at: state.at },
-    isDim: true,
-    isSelectable: false,
-    isSelected: false,
-    body: [],
-    buttons: undo,
-    field: null
-  };
-}
-function prBlocks(screen, d, presses, selected) {
-  if (d.state.is === "settled")
-    return [settledPr({ ...d, state: d.state })];
-  const { pr } = d;
-  const { lastActions } = screen.view;
-  const isSent = threadSentIn(lastActions);
-  const sync = prSyncOf(screen.view.sync, pr.ref);
-  const shown = shownReadiness(pr, sync, isSent, screen.agent);
-  const tone = shown ? PR_TONES[shown.status] : null;
-  const isLastShown = !isDismissed(lastActions, pr.ref) && isBlockPressShown(pr, lastActions);
-  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, outsideOf(screen));
-  const feedback = isLastShown ? prFeedback(screen, prMarkId(pr.ref)) : null;
-  const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null);
-  const groups = prBlockRows(pr, false, {
-    thread: (t) => threadRow(screen, pr, t, presses),
-    check: (c) => checkRow(screen, pr, c, presses)
+// ../core/view/scoped-resume.ts
+var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
+var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
+var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
+function resumeAllPress(rows, keys) {
+  const sessions = keys.flatMap((sessionKey) => {
+    const row = stopRowOf(rows, sessionKey);
+    if (!row)
+      return [];
+    return [
+      {
+        sessionKey,
+        stopAt: row.ask.at,
+        lastResumeAt: row.ask.lastResume?.at ?? null,
+        rowVersion: row.ask.rowVersion ?? null
+      }
+    ];
   });
-  const rowsOf = (title, rows, key) => rows.length === 0 ? [] : [
-    {
-      kind: "heading",
-      id: `${pr.ref} ${key}`,
-      text: title,
-      count: rows.length,
-      mark: null,
-      buttons: [],
-      isLabel: false
-    },
-    ...rows.map((r) => {
-      const isSelected = r.isSelectable && r.id === selected;
-      const isCollapsed = screen.view.collapsed.includes(r.id);
-      const isOpen = isSelected && !isCollapsed;
-      const { warning, ...row } = r;
+  return { sessions, resultShownAt: null };
+}
+function outcomeOf(rows, s, look) {
+  const key = s.sessionKey;
+  const row = stopRowOf(rows, key);
+  if (!row)
+    return look.isLive(key) ? "resumed" : "unconfirmed";
+  if (row.ask.at !== s.stopAt)
+    return "resumed";
+  const last = row.ask.lastResume;
+  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
+  if (isRecordedSincePress && last.failure !== null)
+    return { failed: last.failure };
+  if (isRecordedSincePress && last.isUnconfirmed)
+    return "unconfirmed";
+  if (!isRecordedSincePress && look.isUnconfirmed(key))
+    return "unconfirmed";
+  const lookFailure = isRecordedSincePress ? null : look.failure(key);
+  if (lookFailure !== null)
+    return { failed: lookFailure };
+  if (!isRecordedSincePress && !look.isOut(key))
+    return { failed: null };
+  return look.isLive(key) ? "out" : "unconfirmed";
+}
+var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
+var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
+function resultOf(outcomes) {
+  const resumed = outcomes.filter((o) => o === "resumed").length;
+  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
+  const failed = outcomes.length - resumed - unconfirmed;
+  return [
+    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
+    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
+  ];
+}
+function resumeAllHeading(rows, press, look, now) {
+  if (press && press.sessions.length > 0) {
+    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
+    if (outcomes.includes("out"))
       return {
-        ...row,
-        isSelected,
-        ...isCollapsed && { isCollapsed },
-        body: isOpen ? r.body : [],
-        buttons: isOpen ? r.buttons : [],
-        ...isOpen && warning && { warning }
-      };
-    })
-  ];
-  return [
-    {
-      kind: "pr",
-      id: prMarkId(pr.ref),
-      number: prNumberText(pr.ref, pr.number),
-      title: pr.title,
-      status: shown && { text: shown.head, tone: tone ? PR_TONE[tone] : "muted" },
-      unlisted: shown?.unlisted ?? [],
-      error: pr.error ? prRefreshFailedText(pr.error) : null,
-      warning,
-      buttons: [
-        ...sessionButtons(pr.ref, plan.sessionKey),
-        ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${n}`))
-      ],
-      feedback
-    },
-    ...rowsOf(PR_GROUP_TITLES.threads, groups.threads, "threads"),
-    ...rowsOf(PR_GROUP_TITLES.checks, groups.checks, "checks"),
-    ...rowsOf(PR_GROUP_TITLES.cancelled, groups.cancelled, "cancelled")
-  ];
-}
-var note = (id, text, tone) => ({
-  kind: "note",
-  id,
-  text,
-  tone,
-  isHead: true,
-  isAtEdge: true,
-  isStrong: false,
-  depth: 0
-});
-function refreshParts(screen, refresh = screen.view.prs.refresh) {
-  if (!refresh)
-    return null;
-  const buttons = refresh.actions.map((a, n) => prButton(null, a, `refresh ${n}`));
-  const feedback = refresh.showsPress ? prFeedback(screen, PR_REFRESH_ID) : null;
-  return { text: refresh.text, buttons, feedback };
-}
-var refreshLine = (screen) => {
-  const refresh = refreshParts(screen);
-  return refresh ? [{ kind: "line", id: PR_REFRESH_ID, under: null, ...refresh }] : [];
-};
-function noticeBlocks(screen, notice) {
-  if (!notice)
-    return refreshLine(screen);
-  const banner = bannerOf(notice.kind, notice.text);
-  const refresh = refreshParts(screen);
-  if (!refresh || refresh.text !== null)
-    return [{ kind: "banner", id: "gh notice", banner, buttons: [], feedback: null }, ...refreshLine(screen)];
-  return [{ kind: "banner", id: PR_REFRESH_ID, banner, buttons: refresh.buttons, feedback: refresh.feedback }];
-}
-function orderLines(screen, presses) {
-  const order = screen.view.prs.order;
-  if (!order)
-    return [];
-  const changed = order.changed;
-  const lines = [
-    { kind: "line", id: "pr order", text: order.title, under: order.why, buttons: [], feedback: null }
-  ];
-  if (!changed)
-    return lines;
-  const plan = rankAgainPlan(changed.actions, presses, outsideOf(screen));
-  const buttons = [
-    ...sessionButtons(RANK_AGAIN_ID, plan.sessionKey),
-    ...plan.actions.map((a, n) => prButton(null, a, `order ${n}`))
-  ];
-  const feedback = changed.showsPress ? prFeedback(screen, RANK_AGAIN_ID) : null;
-  const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null);
-  const line = { kind: "line", id: RANK_AGAIN_ID, text: changed.text, under: null, buttons, feedback };
-  return [...lines, warning ? { ...line, warning } : line];
-}
-function clearLine(screen) {
-  const buttons = screen.view.prs.clear.map((a, n) => prButton(null, a, `clear ${n}`));
-  return buttons.length === 0 ? [] : [{ kind: "line", id: CLEAR_FINISHED_ID, text: null, under: null, buttons, feedback: null }];
-}
-var ruleBetween = (ref) => ({ kind: "rule", id: `rule ${ref}`, text: null });
-function prTabBlocks(screen, ui) {
-  const { view } = screen;
-  const { selected } = ui;
-  const prs = view.prs;
-  const drawnIds = drawnPrIds(prs.drawn);
-  const empty = emptyTab(view, {
-    tab: "prs",
-    place: PLACE,
-    drawn: prs.drawn.length + closedTotal(prs.closed, drawnIds),
-    isFetchingPrs: screen.isFetchingPrs
-  });
-  if (empty) {
-    const refresh = empty.under?.is === "pr-refresh" ? refreshParts(screen, empty.under.refresh) : null;
-    return [emptyBlock("prs", empty, refresh && { id: PR_REFRESH_ID, ...refresh, field: null })];
-  }
-  const presses = { lastActions: view.lastActions, turns: view.turns, now: screen.now };
-  const notice = ghNoticeOf(prs.gh);
-  const othersStart = otherPrsStart(prs.drawn);
-  const caption = { kind: "caption", id: "other prs", text: OTHER_PRS_TEXT };
-  const above = (d, n) => [
-    ...n > 0 ? [ruleBetween(d.pr.ref)] : [],
-    ...d === othersStart ? [caption] : []
-  ];
-  return [
-    ...noticeBlocks(screen, notice),
-    ...clearLine(screen),
-    ...orderLines(screen, presses),
-    ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-    ...prs.olderText ? [...prs.drawn.length > 0 ? [ruleBetween("older prs")] : [], note("older prs", prs.olderText, "muted")] : [],
-    ...prs.drawn.length === 0 ? [note("no open prs", noOpenPrsText(screen.isFetchingPrs), "muted")] : [],
-    ...closedFoldBlocks("pr", prs.closed.map((d) => closedLineView(d)), drawnIds, ui, screen.now)
-  ];
-}
-
-// ../core/view/layout.ts
-var SPACE_UNIT = 4;
-var LINE_PT = 5 * SPACE_UNIT;
-var INSIDE_GAP_PT = 0;
-var LIST_GAP_PT = SPACE_UNIT;
-var ITEM_GAP_PT = 3 * SPACE_UNIT;
-var CHILD_GAP_PT = 2 * SPACE_UNIT;
-var HEAD_GAP_PT = 2 * SPACE_UNIT;
-var LIST_MARGIN_PT = SPACE_UNIT;
-var CONTROL_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
-var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
-var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
-var BUTTON_BORDER_PT = 1;
-var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
-var FILL_INSET_PT = 2 * SPACE_UNIT;
-var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
-var SECTION_GAP_PT = 6 * SPACE_UNIT;
-var EDGE_PT = 4 * SPACE_UNIT;
-var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
-var MARK_PT = 6 * SPACE_UNIT;
-var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
-var MIN_STEP_PT = 3 * SPACE_UNIT;
-var STATUS_DEEPEST_DEPTH = 2;
-var STATUS_INDENT_PT = {
-  edge: EDGE_PT,
-  mark: MARK_PT,
-  minStep: MIN_STEP_PT,
-  minText: MIN_TEXT_COLUMN_PT,
-  deepest: STATUS_DEEPEST_DEPTH
-};
-function indentStep(width, s, inset = 0) {
-  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
-  return Math.min(s.mark, Math.max(s.minStep, room));
-}
-var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
-function pointNesting(width, s, isGoalMet) {
-  const metInset = statusRowsInsetPt(isGoalMet);
-  const step = indentStep(width, s, metInset);
-  if (step > s.minStep)
-    return { step, inset: metInset };
-  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText;
-  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 };
-}
-function actionsOutdent(step, s) {
-  return s.mark * (s.mark - step) / (s.mark - s.minStep);
-}
-var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
-var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
-var BANNER_GAP_PT = CONTROL_GAP_PT;
-var REPLY_FIELD_LINES = 6;
-var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
-
-// ../core/view/status-gaps.ts
-function isOneLineStatusRow(r) {
-  if (r.kind === "ask" || r.kind === "link")
-    return false;
-  if (r.kind !== "subject")
-    return true;
-  return !r.text && !r.merged && !r.was && statusKeyPlan(r).length === 0;
-}
-function statusGaps(rows) {
-  return rows.map((r, n) => {
-    const prev = rows[n - 1];
-    if (prev === undefined || prev.kind === "part" || r.kind === "part")
-      return null;
-    const isPairOneLine = isOneLineStatusRow(prev) && isOneLineStatusRow(r);
-    if (r.depth > 0)
-      return isPairOneLine ? LIST_GAP_PT : CHILD_GAP_PT;
-    const itemStart = rows.findLastIndex((p, k) => k < n && p.depth === 0);
-    return isPairOneLine && itemStart === n - 1 ? LIST_GAP_PT : ITEM_GAP_PT;
-  });
-}
-var LATER_PAD_PT = LIST_GAP_PT / 2;
-
-// src/draw-status.ts
-var MERGED_CELLS = 150;
-var toneOf = (t) => t ?? "muted";
-var markOf3 = (mark, tone, isRunning) => ({
-  text: mark,
-  tone: toneOf(tone),
-  isRunning
-});
-function doesOf(k) {
-  const p = k.press;
-  if (p.action === "show-row")
-    return { is: "view", change: { showRow: { tab: p.tab, id: p.id } } };
-  if (p.action === "toggle-fold")
-    return { is: "view", change: { toggleFold: p.foldId } };
-  if (p.action === "toggle-collapse")
-    return { is: "nothing" };
-  if (p.action === "type-goal")
-    return { is: "type", rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder };
-  return { is: "press", press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind };
-}
-function keyButtons(id, keys) {
-  return keys.map((k, n) => button(`${id} ${n}`, k.label, k.emphasis, doesOf(k)));
-}
-function foldOf(p, isCollapsed) {
-  if (p.foldCount === 0)
-    return {};
-  const isFolded = isParentCollapsed(p, isCollapsed);
-  const toggle = button(`${p.id} fold`, isFolded ? "Unfold" : "Fold", "quiet", {
-    is: "collapse",
-    id: p.id,
-    isCollapsed: !isFolded
-  });
-  return { fold: { isFolded, count: p.foldCount, level: foldLevelOf(p), toggle } };
-}
-function underLines(text, merged) {
-  const muted = (t) => t === null ? [] : [{ text: t, level: "muted" }];
-  return [...text ? [text] : [], ...muted(merged ? mergedLine(merged, (t) => cellWidth(t) <= MERGED_CELLS) : null)];
-}
-var wasLine = (was) => was ? `${WAS_PREFIX}${was}` : null;
-function rowBlocks(row, isUnfolded, isCollapsed) {
-  if (row.kind === "subject") {
-    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged);
-    return [
-      {
-        kind: "status",
-        id: row.id,
-        depth: row.depth,
-        mark: markOf3(row.mark, row.tone, row.isRunning),
-        name: row.name,
-        isBold: false,
-        nameLevel: nameLevelOf(row, "plain"),
-        stall: row.stall,
-        under,
-        was: wasLine(row.was),
-        buttons: keyButtons(row.id, statusKeyPlan(row)),
-        ...foldOf(row, isCollapsed),
-        ...hasTreeDown(row, isCollapsed) ? { tree: [{ depth: row.depth, is: "down" }] } : {}
-      }
-    ];
-  }
-  if (row.kind === "ask" || row.kind === "link")
-    return [
-      {
-        kind: "status",
-        id: row.id,
-        depth: row.depth,
-        mark: row.mark ? { text: row.mark, tone: row.tone, isRunning: false } : null,
-        name: row.text,
-        isBold: false,
-        ...row.kind === "ask" ? { nameLevel: "plain", nameTone: row.tone } : { nameLevel: "muted" },
-        stall: row.kind === "link" ? row.state : null,
-        under: [],
-        buttons: keyButtons(row.id, statusKeyPlan(row)),
-        ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
-      }
-    ];
-  if (row.kind === "child")
-    return [
-      {
-        kind: "status",
-        id: row.id,
-        depth: row.depth,
-        mark: markOf3(row.mark, row.tone, row.isRunning),
-        name: row.name,
-        isBold: false,
-        nameLevel: nameLevelOf(row, "muted"),
-        stall: null,
-        under: underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, null),
-        buttons: [],
-        ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
-      }
-    ];
-  if (row.kind === "more")
-    return [
-      {
-        ...note2(row.id, row.text, "muted"),
-        depth: row.depth,
-        ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
-      }
-    ];
-  if (row.kind === "part")
-    return [
-      { kind: "gap", id: `gap ${row.id}` },
-      { kind: "rule", id: row.id, text: row.text, ...row.isTitle && row.text ? { isTitle: true } : {} },
-      ...row.description ? [{ ...note2(`${row.id} description`, row.description, "muted"), isAtEdge: true }] : []
-    ];
-  if (row.kind === "counts")
-    return [
-      {
-        kind: "fold",
-        id: row.id,
-        depth: row.depth,
-        text: countsText(row.counts),
-        counts: {
-          label: COUNTS_LABEL,
-          items: row.counts.map((c) => ({ mark: markOf3(c.mark, c.tone, false), text: c.text }))
+        button: {
+          label: `Resuming ${press.sessions.length}…`,
+          labels: labelsOf(press.sessions.length),
+          isOut: true,
+          sessionKeys: []
         },
-        isOpen: isUnfolded(row.id),
-        change: { toggleFold: row.id }
-      }
-    ];
+        result: null,
+        isResultShown: false
+      };
+    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+      return { button: null, result: resultOf(outcomes), isResultShown: true };
+  }
+  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
+  return {
+    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
+    result: null,
+    isResultShown: false
+  };
+}
+function stopResumeLine(row) {
+  const last = row.ask.lastResume;
+  if (!last)
+    return null;
+  if (last.failure !== null)
+    return { text: `Not sent: ${last.failure}`, tone: "error" };
+  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
+}
+
+// ../core/view/scoped-groups.ts
+var NEEDS_YOU_NOW = { id: "urgent", title: "Needs you now" };
+function scopedSubLineage(row, group) {
+  if (group?.direct || group?.sessionKey === row.sessionKey)
+    return [];
+  const parent = group?.sessionKey;
+  const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
+  return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
+}
+function scopedRowSource(row, group, localHost) {
+  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent, localHost)].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+function scopedGroupKey(row, scope, directLabel) {
+  const fullNames = [...row.lineage, row.sessionName];
+  const fullKeys = row.lineageKeys && row.lineageKeys.length === row.lineage.length ? [...row.lineageKeys, row.sessionKey] : null;
+  if (scope?.kind === "fleet") {
+    const rootIdx = fullKeys ? fullKeys.indexOf(scope.rootKey) : row.sessionKey === scope.rootKey ? row.lineage.length : -1;
+    const relStart = rootIdx >= 0 ? rootIdx + 1 : 0;
+    const relNames = fullNames.slice(relStart);
+    if (relNames.length === 0)
+      return { id: "direct", label: directLabel, direct: true };
+    const label = sessionDisplayName(relNames[0] ?? row.sessionName);
+    const childKey = fullKeys?.[relStart];
+    const sessionKey = childKey ?? (relNames.length === 1 ? row.sessionKey : undefined);
+    return { id: childKey ? `child:${childKey}` : `child:${label.toLowerCase()}`, label, direct: false, sessionKey };
+  }
+  const label = sessionDisplayName(fullNames[0] ?? row.sessionName);
+  const rootKey = fullKeys?.[0];
+  const sessionKey = rootKey ?? (fullNames.length === 1 ? row.sessionKey : undefined);
+  return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey };
+}
+var askKindRank = (kind) => kind === "task" ? 1 : 0;
+function compareAskRecency(a, b) {
+  const aUnknown = a.ask.at <= 0;
+  const bUnknown = b.ask.at <= 0;
+  if (aUnknown !== bUnknown)
+    return aUnknown ? -1 : 1;
+  if (a.ask.at !== b.ask.at)
+    return b.ask.at - a.ask.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+}
+function compareGroupedAsks(a, b) {
+  const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind);
+  if (kindDiff !== 0)
+    return kindDiff;
+  if (a.tier !== b.tier)
+    return a.tier - b.tier;
+  return compareAskRecency(a, b);
+}
+function compareAsksOwnFirst(own) {
+  const otherRank = (row) => row.sessionKey === own ? 0 : 1;
+  return (a, b) => {
+    const placeDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind) || otherRank(a) - otherRank(b);
+    const areBothOwn = otherRank(a) === 0 && otherRank(b) === 0;
+    return placeDiff !== 0 || areBothOwn ? placeDiff : compareGroupedAsks(a, b);
+  };
+}
+function compareUrgentAsks(a, b) {
+  return compareAskRecency(a, b);
+}
+function compareGroupedFindings(a, b) {
+  const kindDiff = (a.finding.kind === "issue" ? 0 : 1) - (b.finding.kind === "issue" ? 0 : 1);
+  if (kindDiff !== 0)
+    return kindDiff;
+  if (a.finding.at !== b.finding.at)
+    return b.finding.at - a.finding.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.finding.id.localeCompare(b.finding.id);
+}
+function groupScopedAsks(asks, scope, showsResumeResult = false) {
+  const isMultiSession = scope !== undefined && scope.kind !== "session";
+  const apiErrorStops = [];
+  const urgent = [];
+  const byDomain = new Map;
+  for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row);
+      continue;
+    }
+    if (row.tier === 1) {
+      urgent.push(row);
+      continue;
+    }
+    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Asks");
+    let entry = byDomain.get(id);
+    if (!entry) {
+      entry = {
+        label,
+        direct,
+        sessionKey,
+        hasQuestion: false,
+        hasTier2: false,
+        latestQuestionAt: 0,
+        latestAt: 0,
+        rows: []
+      };
+      byDomain.set(id, entry);
+    }
+    if (row.ask.kind === "question") {
+      entry.hasQuestion = true;
+      if (row.ask.at > entry.latestQuestionAt)
+        entry.latestQuestionAt = row.ask.at;
+    }
+    if (row.tier === 2)
+      entry.hasTier2 = true;
+    if (row.ask.at > entry.latestAt)
+      entry.latestAt = row.ask.at;
+    entry.rows.push(row);
+  }
+  const groups = [];
+  if (apiErrorStops.length > 0 || isMultiSession && showsResumeResult)
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops });
+  if (urgent.length > 0) {
+    groups.push({ ...NEEDS_YOU_NOW, urgent: true, rows: [...urgent].sort(compareUrgentAsks) });
+  }
+  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.direct !== b.direct)
+      return a.direct ? -1 : 1;
+    if (a.hasQuestion !== b.hasQuestion)
+      return a.hasQuestion ? -1 : 1;
+    if (a.hasTier2 !== b.hasTier2)
+      return a.hasTier2 ? -1 : 1;
+    const recencyDiff = (b.hasQuestion ? b.latestQuestionAt : b.latestAt) - (a.hasQuestion ? a.latestQuestionAt : a.latestAt);
+    if (recencyDiff !== 0)
+      return recencyDiff;
+    return a.label.localeCompare(b.label);
+  });
+  const singleSession = scope?.kind === "session" && domainGroups.length === 1;
+  for (const [id, entry] of domainGroups) {
+    const direct = singleSession || entry.direct;
+    groups.push({
+      id,
+      title: singleSession ? "Asks" : entry.label,
+      urgent: false,
+      direct,
+      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
+      rows: [...entry.rows].sort(compareGroupedAsks)
+    });
+  }
+  return groups;
+}
+function groupScopedFindings(findings, scope) {
+  const byDomain = new Map;
+  for (const row of findings) {
+    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Findings");
+    let entry = byDomain.get(id);
+    if (!entry) {
+      entry = { label, direct, sessionKey, hasIssue: false, latestIssueAt: 0, latestAt: 0, rows: [] };
+      byDomain.set(id, entry);
+    }
+    if (row.finding.kind === "issue") {
+      entry.hasIssue = true;
+      if (row.finding.at > entry.latestIssueAt)
+        entry.latestIssueAt = row.finding.at;
+    }
+    if (row.finding.at > entry.latestAt)
+      entry.latestAt = row.finding.at;
+    entry.rows.push(row);
+  }
+  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.direct !== b.direct)
+      return a.direct ? -1 : 1;
+    if (a.hasIssue !== b.hasIssue)
+      return a.hasIssue ? -1 : 1;
+    const recencyDiff = (b.hasIssue ? b.latestIssueAt : b.latestAt) - (a.hasIssue ? a.latestIssueAt : a.latestAt);
+    if (recencyDiff !== 0)
+      return recencyDiff;
+    return a.label.localeCompare(b.label);
+  });
+  const singleSession = scope?.kind === "session" && sorted.length === 1;
+  return sorted.map(([id, entry]) => {
+    const direct = singleSession || entry.direct;
+    return {
+      id,
+      title: singleSession ? "Findings" : entry.label,
+      direct,
+      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
+      rows: [...entry.rows].sort(compareGroupedFindings)
+    };
+  });
+}
+
+// ../core/view/scoped-plan.ts
+var scopedAskId = (row) => `scoped:${row.key}`;
+var TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false
+};
+function scopedAskMark({ ask }) {
+  if (ask.kind === "stop")
+    return { text: "!", tone: "error", isRunning: false };
+  if (ask.kind === "permission" || ask.kind === "dialog")
+    return TERMINAL_WAIT_MARK;
+  if (ask.kind === "task")
+    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
+  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
+}
+function explainButtons(id, actions, feedback) {
+  if (!actions?.includes("explain"))
+    return [];
   return [
     {
-      kind: "status",
-      id: row.id,
-      depth: row.depth,
-      mark: markOf3(row.mark, row.tone, false),
-      name: row.text,
-      isBold: false,
-      nameLevel: nameLevelOf(row, "muted"),
-      stall: null,
-      under: [],
-      buttons: []
+      is: "press",
+      press: { action: "explain", id },
+      label: feedback?.explained ? "Explain again" : "Explain",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.explain ?? null,
+      pending: feedback?.isExplaining ?? false
     }
   ];
 }
-var withGap = (b, gap) => gap != null && (b.kind === "status" || b.kind === "note" || b.kind === "fold") ? { ...b, gapAbove: gap } : b;
-function listBlocks(rows, isUnfolded, isCollapsed) {
-  const gaps = statusGaps(rows);
-  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => k === 0 ? withGap(b, gaps[n]) : b));
+function scopedAskButtons(row, canGoToSession) {
+  const { ask } = row;
+  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
+  if (ask.kind === "stop") {
+    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
+    return [...resume, ...goToSession];
+  }
+  const options = scopedAskOptions(row);
+  const answers = options.map((option, i) => {
+    const isRecommended = option === ask.rec;
+    return {
+      is: "press",
+      press: { action: "answer", id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? "primary" : "normal",
+      hotkey: CHOICE_KEYS[i] ?? null,
+      ...isRecommended ? { unmarkedLabel: option } : {}
+    };
+  });
+  if (ask.kind === "dialog" || ask.kind === "permission")
+    return canGoToSession ? goToSession : answers;
+  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: "press",
+      press: { action: "done", id: ask.id },
+      label: "Done",
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.done ?? null
+    });
+  const hasDirectAnswer = answers.length > 0;
+  return [
+    ...answers,
+    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
+    ...goToSession,
+    {
+      is: "press",
+      press: { action: "dismiss", id: ask.id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
 }
-function milestoneBlock(m, lineAbove, hasWork, isCollapsed) {
-  const x = m.subject;
-  const mark = markOf3(m.mark, m.tone, x?.isRunning ?? false);
-  const path = { is: "milestone", above: lineAbove, below: m.line };
-  const tree = hasWork && m.line === null ? { tree: [{ depth: 0, is: "down" }] } : {};
-  return {
-    kind: "status",
-    id: m.id,
-    depth: 0,
-    mark,
-    name: m.name,
-    isBold: m.isBold,
-    nameLevel: nameLevelOf(m, m.isMuted ? "muted" : "plain"),
-    stall: x?.stall ?? null,
-    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null),
-    was: wasLine(m.was),
-    buttons: [],
-    ...foldOf(m, isCollapsed),
-    path,
-    ...tree
-  };
+function scopedAskOptions(row) {
+  const { options, rec } = row.ask;
+  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
 }
-function jointStroke({ arm, beside }) {
-  if (arm === "elbow")
-    return { depth: 0, is: "last" };
-  if (beside === "connector")
-    return { depth: 0, is: arm === "tee" ? "mid" : "past" };
-  return arm === null ? null : { depth: 0, is: "arm" };
+var GO_TO_SESSION = {
+  is: "go-to-session",
+  label: "Go to session",
+  emphasis: "normal",
+  hotkey: null
+};
+function scopedFindingButtons(row, canGoToSession) {
+  const { id } = row.finding;
+  return [
+    {
+      is: "press",
+      press: { action: "address", id },
+      label: fixLabel(row.finding),
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.address ?? null
+    },
+    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(id, row.remoteActions, row.finding.feedback),
+    ...canGoToSession ? [GO_TO_SESSION] : [],
+    {
+      is: "press",
+      press: { action: "dismiss", id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
 }
-function besidePath(b, line, joint) {
-  if (b.kind !== "status" && b.kind !== "note")
-    return b;
-  const stroke = joint ? jointStroke(joint) : null;
-  return {
-    ...b,
-    ...line === null ? {} : { path: { is: "work", line } },
-    ...stroke ? { tree: [stroke, ...b.tree ?? []] } : {}
-  };
+function scopedPrButtons(row, hasPage) {
+  const { ref } = row.pr;
+  return [
+    ...hasPage ? [
+      {
+        is: "press",
+        press: { action: "pr-open", ref },
+        label: openPrLabel(ref),
+        emphasis: "normal",
+        hotkey: null
+      }
+    ] : [],
+    ...row.pr.isBranchOwner ? [] : [
+      {
+        is: "press",
+        press: { action: "pr-dismiss", ref },
+        label: "Dismiss",
+        emphasis: "quiet",
+        hotkey: null
+      }
+    ]
+  ];
 }
-var note2 = (id, text, tone) => ({
-  kind: "note",
-  id,
-  text,
-  tone,
-  isHead: false,
-  isAtEdge: false,
-  isStrong: false,
-  depth: 0
+
+// ../core/view/scoped-cards.ts
+var CARD_ROWS_MAX = 3;
+var SESSION_CARD_COPY = {
+  open: "Open",
+  moreForYou: (count) => `${count} more for you`,
+  waitsInTerminal: (name) => `${name} waits in its terminal`,
+  isBlocked: (name) => `${name} is blocked`
+};
+var needsPerson = (card) => card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson);
+var TOP_PLACE = { depth: 0, branch: null, ancestorHasMore: [] };
+var placeUnder = ({ depth, branch, ancestorHasMore }, hasMore) => ({
+  depth: depth + 1,
+  branch: hasMore ? "mid" : "last",
+  ancestorHasMore: branch === null ? [] : [...ancestorHasMore, branch === "mid"]
 });
-var headNote = (id, text, tone) => ({
-  ...note2(id, text, tone),
-  isHead: true,
-  isAtEdge: true
-});
-var headTitle = (id, text) => ({
-  ...note2(id, text, null),
-  isHead: true,
-  isAtEdge: true,
-  isStrong: true
-});
-function goalBlocks(page, ui) {
-  const { isUnfolded, isCollapsed, goalField } = ui;
-  const g = page.goal;
-  const heading = {
-    kind: "heading",
-    id: "goal heading",
-    text: g?.label ?? GOAL_HEADING,
-    count: null,
-    mark: g?.mark ? { text: g.mark.mark, tone: "success", isRunning: false } : null,
-    buttons: keyButtons(GOAL_KEYS_ID, goalKeyPlan(page)),
-    isLabel: true
+var everyUnder = (node) => [node, ...node.children.flatMap(everyUnder)];
+var runsOthers = (node) => node.children.some((child) => child.state !== "ended" || runsOthers(child));
+var isCoordinator = (node) => runsOthers(node) || node.hasCoordinatorLabel === true && node.state !== "ended";
+var heldBy = (node) => [
+  node,
+  ...node.children.filter((child) => !isCoordinator(child)).flatMap(heldBy)
+];
+var coordinatorsUnder = (node) => node.children.flatMap((child) => isCoordinator(child) ? [child] : coordinatorsUnder(child));
+var holdsUp = ({ ask }) => ask.kind !== "question" && ask.kind !== "task";
+function sessionSentence({ head, goal }) {
+  return head?.description || head?.title || goal || null;
+}
+function blockedAgentsOf(nodes, terminals, pageKey = null) {
+  const live = [...nodes.values()].filter((n) => n.state !== "ended");
+  const helperOf = (n, t) => n.delegates.find((d) => d.status !== "finished" && n.host === t.host && d.ref === t.ref);
+  const startedBy = (n) => n.sessionKey === pageKey ? null : {
+    sessionKey: n.sessionKey,
+    name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(" · ")
   };
-  const field = goalField ? [{ kind: "field", id: "goal field", field: goalField, isAtEdge: g?.mark == null }] : [];
-  if (g === null)
-    return [heading, ...goalField ? field : [headNote("goal text", NO_GOAL_TEXT, "muted")]];
-  const atText = (b) => g.mark && b.kind === "note" ? { ...b, isAtEdge: false } : b;
-  const lines = goalField ? field : [
-    headTitle("goal text", g.text),
-    ...g.bar ? [{ ...headNote("goal progress", g.bar.label, "muted"), bar: g.bar }] : [],
-    ...goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"))
-  ].map(atText);
-  const milestonesLine = g.milestonesLine === null ? [] : [note2("goal milestones", g.milestonesLine, "muted")];
-  const shown = shownMilestones(g);
-  const path = shown.flatMap((m, n) => {
-    const rows = milestoneRows(m, isCollapsed);
-    const joints = workJoints(rows, m.line);
+  const mark = TERMINAL_WAIT_MARK;
+  const listed = terminals.flatMap((t) => {
+    const own = t.sessionKey === null ? undefined : nodes.get(t.sessionKey);
+    if (!t.isBlocked || own?.asks.some(holdsUp))
+      return [];
+    const starter = live.find((n) => n.children.some((c) => c === own)) ?? live.find((n) => helperOf(n, t));
+    if (!starter && !(own && isCoordinator(own)))
+      return [];
+    const helper = starter && helperOf(starter, t);
+    const name = own ? sessionDisplayName(own.sessionName) : helper?.name;
+    const opens = own ?? starter;
+    if (name === undefined || !opens)
+      return [];
     return [
-      ...isSpacedAbove(shown, n, isCollapsed) ? [{ kind: "gap", id: `gap ${m.id}`, ...n > 0 ? { isMilestoneStep: true } : {} }] : [],
-      ...m.startsLater ? [{ kind: "rule", id: "goal later", text: LATER_TEXT }] : [],
-      milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isCollapsed),
-      ...listBlocks(rows, isUnfolded, isCollapsed).map((bs, k) => bs.map((b) => besidePath(b, m.line, joints[k]))).flat()
+      {
+        id: `scoped-blocked ${t.address}`,
+        title: SESSION_CARD_COPY.waitsInTerminal(name),
+        mark,
+        startedBy: starter ? startedBy(starter) : null,
+        summary: helper?.summary ?? null,
+        opens: opens.sessionKey,
+        terminal: t.address
+      }
     ];
   });
-  const milestones = g.mark ? path.map((b) => ({ ...b, isAtText: true })) : path;
-  return [heading, ...lines, ...milestonesLine, ...milestones];
+  const unlisted = live.flatMap((n) => n.delegates.filter((d) => d.status === "blocked" && !terminals.some((t) => t.host === n.host && t.ref === d.ref)).map((d) => ({
+    id: `scoped-blocked ${n.sessionKey} ${d.ref ?? d.name}`,
+    title: SESSION_CARD_COPY.isBlocked(d.name),
+    mark,
+    startedBy: startedBy(n),
+    summary: d.summary,
+    opens: n.sessionKey,
+    terminal: null
+  })));
+  return [...listed, ...unlisted];
 }
-function statusBlocks(view, ui) {
-  const page = view.statusPage;
-  const { isUnfolded, isCollapsed } = ui;
-  const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: ui.goalField !== null });
-  if (empty) {
-    const setGoal = empty.under?.is === "set-goal" ? empty.under : null;
-    const parts = setGoal && {
-      id: GOAL_KEYS_ID,
-      text: null,
-      buttons: setGoal.isFieldOpen ? [] : keyButtons(GOAL_KEYS_ID, setGoal.keys),
-      feedback: null,
-      field: setGoal.isFieldOpen ? ui.goalField : null
+function originOf({ host, orphanedUnder }) {
+  const lostParent = orphanedUnder && `Parent ${sessionDisplayName(orphanedUnder.name)} (${orphanedUnder.reason})`;
+  return [scopedRowOrigin(host, null), lostParent].filter(Boolean).join(" · ") || null;
+}
+var byName = (a, b) => sessionDisplayName(a.sessionName).localeCompare(sessionDisplayName(b.sessionName)) || a.sessionKey.localeCompare(b.sessionKey);
+function unreadNoteOf(nodes, unreadable) {
+  if (nodes.some((n) => n.state === "unreachable"))
+    return "unreachable";
+  if (nodes.some((n) => unreadable.has(n.sessionKey)))
+    return "can't be read";
+  return nodes.some((n) => n.isUnread) ? "reading" : null;
+}
+var compareRows = (own) => {
+  const compareAsks = compareAsksOwnFirst(own);
+  const rankOf = (r) => r.is === "agent" ? 0 : holdsUp(r.row) ? 1 : 2;
+  return (a, b) => rankOf(a) - rankOf(b) || (a.is === "ask" && b.is === "ask" ? compareAsks(a.row, b.row) : 0);
+};
+var shownIn = (cards) => cards.flatMap((c) => [c.sessionKey, ...c.rows.map((r) => r.id), ...shownIn(c.cards)]);
+function withPlacesHeld(order, shown) {
+  const isShown = new Set(shown);
+  const held = [...shown];
+  order.forEach((id, n) => {
+    const before = order[n - 1];
+    if (!isShown.has(id))
+      held.splice(before === undefined ? 0 : held.indexOf(before) + 1, 0, id);
+  });
+  return held;
+}
+function keepsShownOrder(order, { unreadSessions }, isOpening = false) {
+  const kept = isOpening ? [] : order;
+  const places = new Map(kept.map((id, place) => [id, place]));
+  const inShownOrder = (items, idOf) => {
+    const placeOf = (item) => places.get(idOf(item)) ?? places.size;
+    return [...items].sort((a, b) => placeOf(a) - placeOf(b));
+  };
+  const isKept = unreadSessions === 0 || order.length > 0;
+  const orderWith = (shown) => isKept ? withPlacesHeld(kept, shown) : order;
+  return { orderWith, inShownOrder };
+}
+function sessionsPage(view, order, alwaysShown = new Set, isOpening = false) {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
+  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
+  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
+  const blockedAgents = blockedAgentsOf(nodes, view.terminals);
+  const holders = new Set(blockedAgents.map((a) => a.opens));
+  const isWaiting = (node) => everyUnder(node).some((n) => n.asks.length > 0 || holders.has(n.sessionKey));
+  const groups = new Map([...nodes.values()].map((n) => [n, (isWaiting(n) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]));
+  const groupOf = (n) => groups.get(n) ?? groups.size;
+  const byNeed = (a, b) => groupOf(a) - groupOf(b) || byName(a, b);
+  const cardsOf = (nodes) => inShownOrder([...nodes].sort(byNeed), (n) => n.sessionKey).map(cardOf);
+  const cardOf = (node) => {
+    const held = isCoordinator(node) ? heldBy(node) : everyUnder(node);
+    const heldKeys = new Set(held.map((n) => n.sessionKey));
+    const waiting = [
+      ...blockedAgents.filter((a) => heldKeys.has(a.opens)).map((agent) => ({ is: "agent", id: agent.id, agent })),
+      ...held.flatMap((n) => n.asks).map((row) => ({ is: "ask", id: scopedAskId(row), row }))
+    ];
+    const sorted = inShownOrder(waiting.sort(compareRows(node.sessionKey)), (r) => r.id);
+    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || alwaysShown.has(r.id));
+    return {
+      kind: isCoordinator(node) ? "coordinator" : "session",
+      sessionKey: node.sessionKey,
+      name: sessionDisplayName(node.sessionName),
+      origin: originOf(node),
+      sentence: sessionSentence(node),
+      unread: unreadNoteOf(held, unreadable),
+      rows,
+      moreCount: sorted.length - rows.length,
+      cards: cardsOf(coordinatorsUnder(node))
     };
-    return [emptyBlock("overview", empty, parts)];
-  }
-  const top = goalBlocks(page, ui);
-  const rows = listBlocks(unfoldedRows(page.rows, isUnfolded, isCollapsed), isUnfolded, isCollapsed).flat();
-  const isGapNeeded = rows.length > 0 && page.rows[0]?.kind !== "part";
-  return isGapNeeded ? [...top, { kind: "gap", id: "gap rows" }, ...rows] : [...top, ...rows];
+  };
+  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter((n) => !isCoordinator(n) && !isWaiting(n)));
+  const shown = view.status.nodes.filter((n) => isCoordinator(n) || isWaiting(n));
+  const cards = cardsOf([...shown, ...active]);
+  return { cards, quiet, order: orderWith(shownIn(cards)) };
+}
+
+// ../core/view/coordinator-page.ts
+function hasCoordinatorPage(tree, key) {
+  const node = tree.byKey.get(key);
+  if (node === undefined)
+    return false;
+  const isLabelled = node.summary.hasCoordinatorLabel === true && node.summary.state !== "ended";
+  return isLabelled || node.children.some(hasLiveSession);
+}
+var RUN_SESSIONS_TITLE = "Sessions";
+function waitMarkOf(asks, isHelperBlocked) {
+  const leading = asks.find((row) => row.ask.kind === "stop") ?? asks.find(holdsUp);
+  if (leading)
+    return scopedAskMark(leading);
+  if (isHelperBlocked)
+    return TERMINAL_WAIT_MARK;
+  const listed = asks.find((row) => row.ask.kind === "question") ?? asks[0];
+  return listed ? scopedAskMark(listed) : null;
+}
+var everyRunSession = (s) => [s, ...s.under.flatMap(everyRunSession)];
+var scopedFindingId = (row) => `scoped:${row.key}`;
+var runBy = (node) => node.children.flatMap((child) => [child, ...child.state === "ended" ? runBy(child) : []]);
+var fromSession = (row) => ({
+  ...row,
+  shownAgent: null,
+  lineage: [],
+  lineageKeys: []
+});
+function coordinatorPage(view, rootKey, order, isOpening = false) {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
+  const roots = view.status.nodes;
+  const nodes = new Map(roots.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
+  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
+  const isUnder = (row) => row.sessionKey !== rootKey;
+  const asks = view.asks.filter(isUnder).map(fromSession);
+  const findings = view.findings.filter(isUnder).map(fromSession);
+  const blocked = blockedAgentsOf(nodes, view.terminals, rootKey);
+  const holders = new Set(blocked.map((a) => a.opens));
+  const listedAsks = inShownOrder(asks.filter((row) => !holdsUp(row)).sort(compareGroupedAsks), scopedAskId);
+  const listedFindings = inShownOrder(findings.sort(compareGroupedFindings), scopedFindingId);
+  const blockedAgents = inShownOrder(blocked, (a) => a.id).map((a) => ({
+    ...a,
+    opens: a.opens === rootKey ? null : a.opens
+  }));
+  const byNeed = (a, b) => Number(a.isEnded) - Number(b.isEnded) || Number(b.isWaiting) - Number(a.isWaiting) || a.name.localeCompare(b.name) || a.sessionKey.localeCompare(b.sessionKey);
+  const ordered = (lines) => inShownOrder(lines.sort(byNeed), (s) => s.sessionKey);
+  const lineOf = (node) => {
+    const held = everyUnder(node);
+    const isHelperBlocked = held.some((n) => holders.has(n.sessionKey));
+    const waitMark = waitMarkOf(held.flatMap((n) => n.asks), isHelperBlocked);
+    const isReached = node.state !== "unreachable";
+    const isEnded = node.state === "ended";
+    return {
+      sessionKey: node.sessionKey,
+      name: sessionDisplayName(node.sessionName),
+      mark: isReached && waitMark ? waitMark : sessionMark(node),
+      isWaiting: waitMark !== null,
+      isEnded,
+      unread: unreadNoteOf([node], unreadable),
+      under: isEnded ? [] : ordered(runBy(node).map(lineOf))
+    };
+  };
+  const sessions = ordered(roots.flatMap(runBy).map(lineOf));
+  const isRootUnread = roots.some((n) => n.sessionKey === rootKey && n.isUnread && n.state !== "ended");
+  return {
+    stops: asks.filter(holdsUp),
+    apiErrorStops: view.asks.filter(isApiErrorStop),
+    blockedAgents,
+    questions: listedAsks.filter((row) => row.ask.kind === "question"),
+    tasks: listedAsks.filter((row) => row.ask.kind === "task"),
+    issues: listedFindings.filter((row) => row.finding.kind === "issue"),
+    opportunities: listedFindings.filter((row) => row.finding.kind !== "issue"),
+    prs: view.prs,
+    sessions,
+    counts: { needsYou: listedAsks.length, findings: findings.length },
+    unreadSessions: view.unreadSessions - Number(isRootUnread),
+    order: orderWith([
+      ...blockedAgents.map((a) => a.id),
+      ...listedAsks.map(scopedAskId),
+      ...listedFindings.map(scopedFindingId),
+      ...sessions.flatMap(everyRunSession).map((s) => s.sessionKey)
+    ])
+  };
+}
+function prSessionNames(row, rootKey) {
+  const owner = row.owningSessionKey === rootKey ? [] : [row.owningSessionName];
+  const others = row.alsoMentionedNames.filter((_, i) => row.alsoMentionedIn[i] !== rootKey);
+  return [...owner, ...others].map((name) => sessionDisplayName(name));
+}
+function helperSessions(children, host, terminals) {
+  return new Map(children.flatMap((child) => {
+    const isHelper = child.kind === "delegate" && child.endedAt === null;
+    const key = isHelper && terminals.find((t) => t.host === host && t.ref === child.ref)?.sessionKey;
+    return key ? [[child.id, key]] : [];
+  }));
+}
+function helperNames(helpers, sessions) {
+  const nameOf = new Map(sessions.flatMap(everyRunSession).map((s) => [s.sessionKey, s.name]));
+  return new Map([...helpers].flatMap(([id, key]) => [nameOf.get(key)].flatMap((name) => name ? [[id, name]] : [])));
+}
+function withoutLooseHelpers(page, helperIds) {
+  const isLooseHelper = (row) => row.kind === "child" && row.branch === null && helperIds.has(row.id);
+  const kept = page.rows.filter((row) => !isLooseHelper(row));
+  if (kept.length === page.rows.length)
+    return page;
+  return {
+    ...page,
+    rows: kept.filter((row, n) => {
+      const next = kept[n + 1];
+      const hasRows = next !== undefined && next.kind !== "part";
+      const saysWhatItIsFor = page.goal === null && row.kind === "part" && row.description !== null;
+      return row.kind !== "part" || hasRows || saysWhatItIsFor;
+    })
+  };
 }
 
 // ../core/view/field-buttons.ts
@@ -8406,4117 +8571,221 @@ var FIELD_ORDER = ["leave", "submit"];
 var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
 var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
 
-// src/draw.ts
-var LOOK2 = "herdr";
-var markOf4 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
-function rowDoes(row, press, kind, agent) {
-  if (press.action === "type")
-    return { is: "type", rowId: row.id, text: "", hint: replyHint(row, agent) };
-  if (press.action === "discard")
-    return { is: "leave", rowId: row.id, isDiscard: true };
-  const effects = kind === "local" ? localEffects(row, press) : [];
-  return { is: "press", press, effects, kind };
+// src/draw-scoped-buttons.ts
+function isPressOut2(rowId, press, entry) {
+  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
 }
-function rowButtons(row, isAllShown, agent, outside) {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, outside);
-  const answers = options.map((o, n) => ({
-    ...button(`${row.id} ${n}`, actionLabel(o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, agent), o.hotkey ?? null),
-    isOut: o.action.isOut,
-    isOption: true,
-    ...o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}
-  }));
-  return [
-    ...answers,
-    ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].map((k, n) => {
-      const id = `${row.id} ${options.length + n}`;
-      if (k.slot === "allOptions")
-        return button(id, k.label, k.emphasis, { is: "view", change: { showOptions: row.id } });
-      if (k.slot === "retry")
-        return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent));
-      const { action } = k;
-      const does = rowDoes(row, action.press, action.kind, agent);
+var HANDOFF_PRESSES = new Set(["resume", "address"]);
+function pressKindOf(press) {
+  if (press.action === "explain")
+    return "talk";
+  if (press.action === "pr-open")
+    return "local";
+  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
+}
+function plannedButtons(planned, o) {
+  const { rowKey, entry, actions } = o;
+  let answers = 0;
+  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
+  return planned.map((step) => {
+    const hotkey = step.hotkey ?? undefined;
+    if (step.is === "reply")
       return {
-        ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
-        isOut: action.isOut,
-        ...action.isFollowUp ? { isFollowUp: true } : {}
+        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
       };
-    })
-  ];
+    if (step.is === "go-to-session") {
+      const id = `${rowKey} session`;
+      actions.set(id, {
+        id,
+        sessionKey: o.sessionKey,
+        label: GO_THERE,
+        preconditions: [],
+        focusTerminal: entry?.terminal
+      });
+      return button(id, GO_THERE, step.emphasis, { is: "focusTerminal" }, hotkey);
+    }
+    const { press, label, emphasis } = step;
+    const id = idOf(press);
+    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
+    actions.set(id, {
+      id,
+      sessionKey: o.sessionKey,
+      press,
+      label,
+      preconditions: o.preconditions,
+      ...opens.length > 0 ? { opens } : {}
+    });
+    return {
+      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
+      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
+      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
+    };
+  });
 }
-function undoButtons(row, agent, now) {
-  if (row.state.is !== "settled")
-    return [];
-  const id = `${row.id} undo`;
-  const runsOutAt = row.state.at + SETTLED_MS;
-  const undo = row.actions.find((a) => a.press.action === "undo");
-  if (undo)
-    return [
-      {
-        ...button(id, actionLabel(undo), undo.emphasis, rowDoes(row, undo.press, undo.kind, agent)),
-        isOut: undo.isOut,
-        runsOutAt
-      }
-    ];
-  if (!row.state.offersUndo)
-    return [];
-  const leftAt = row.state.delivery === "queued" ? undoPlaceEndsAt(row.state) : null;
-  const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {};
-  return [{ ...button(id, ROW_COPY.undo, "quiet"), isSpent: true, ...leaving, runsOutAt }];
+function rowPreconditions(rowId, rowVersion, entry) {
+  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
+  return version ? [{ kind: "row-version", row: rowId, version }] : [];
 }
-function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
+
+// src/draw-scoped-ask.ts
+function scopedFieldOf(rowId, isDiscard) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
   return {
     rowId,
     buttons: inFieldOrder({
-      submit: button(`${rowId} send`, send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
       leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
     })
   };
 }
-function plannedKinds(row, isAllShown, outside) {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown, outside);
-  return [
-    ...options.map((o) => ({ kind: o.action.kind })),
-    ...[...keys, ...more].flatMap((k) => ("action" in k) ? [{ kind: k.action.kind }] : ("kind" in k) ? [{ kind: k.kind }] : [])
-  ];
+function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
+  const reason = pressErrors.get(blockId);
+  const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
+  if (local && failed === null)
+    return resultLine(local, entry?.machine ?? null);
+  const line = entry?.queue.lines[rowId];
+  if (failed && line?.unsent)
+    return besideUnsent(failed, { ...line, text: line.unsent });
+  if (failed)
+    return failed;
+  if (line)
+    return line;
+  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
+  if (activeOut?.pending) {
+    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
+  }
+  if (feedback?.text) {
+    const tone = feedback.tone === "error" || feedback.tone === "done" ? feedback.tone : "muted";
+    return { text: feedback.text, tone, source: null };
+  }
+  return null;
 }
-function rowBody(row, isAllShown) {
-  const options = rowKeyPlan(row, isAllShown).options.map((o, n) => [
-    { part: "answer", optionId: `${row.id} ${n}`, text: "", tone: "muted" },
-    ...o.note ? [{ part: "note", text: o.note, tone: "muted", isOptionNote: true }] : []
-  ]);
-  const holdsUp = row.holdsUpLine ? [[{ part: "holdsUp", text: row.holdsUpLine, tone: "muted" }]] : [];
-  const branches = [...holdsUp, ...options];
-  const lastBranch = branches.length - 1;
-  const isTrunkAfterHoldsUp = options.length > 0;
-  const tree = (branch, line) => line > 0 ? branch === lastBranch ? undefined : "trunk" : branch === lastBranch ? "last" : "tee";
-  const branchLines = (branch) => (branches[branch] ?? []).map((l, line) => {
-    const placed = tree(branch, line);
-    return placed ? { ...l, tree: placed } : l;
-  });
-  const contextTree = isTrunkAfterHoldsUp ? { tree: "trunk" } : {};
-  const lines = [
-    ...holdsUp.flatMap((_, branch) => branchLines(branch)),
-    { part: "context", text: row.contextLine ?? "", tone: "muted", ...contextTree },
-    { part: "earlier", text: row.earlierLine ? earlierLineText(row.earlierLine) : "", tone: "muted", ...contextTree },
-    { part: "detail", text: row.detail ?? "", ...spansOf(row.detail ?? ""), tone: null },
-    { part: "file", text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : "", tone: "muted" },
-    ...options.flatMap((_, n) => branchLines(holdsUp.length + n))
-  ];
-  return lines.filter((l) => l.text || l.lead || l.optionId);
+function stopLineOf(row) {
+  const line = stopResumeLine(row);
+  return line ? { ...line, source: null } : null;
 }
-function sideBySideOf(row, isAllShown) {
-  const { options, answerRow } = rowKeyPlan(row, isAllShown);
-  return answerRow ? { sideBySide: { optionIds: options.map((_, n) => `${row.id} ${n}`), recLine: answerRow.recLine } } : {};
-}
-function rowAge(row, now) {
-  if (row.state.is === "settled")
-    return null;
-  const at = rowAgeAt(row.feedback, row.at);
-  return at === null ? null : shortAgo(now - at);
-}
-function rowBlock(row, ui, selected, screen) {
-  const { state, feedback: f } = row;
-  const isSettled = state.is === "settled";
-  const isAllShown = ui.optionsShown.includes(row.id);
-  const text = rowFeedbackText(row, LOOK2);
-  const isSelected = !isSettled && row.id === selected;
-  const isCollapsed = screen.view.collapsed.includes(row.id);
+function askRowBlock(row, o) {
+  const { ui, isSelected, entry } = o;
+  const blockId = scopedAskId(row);
+  const isCollapsed = ui.collapsedRows.has(blockId);
   const isOpen = isSelected && !isCollapsed;
-  const isTyping = ui.typing === row.id;
-  const warning = isOpen ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown, outsideOf(screen)), text) : null;
+  const isTyping = isOpen && ui.typing === blockId;
+  const needsTerminal = row.ask.kind === "dialog" || row.ask.kind === "permission" || row.ask.kind === "stop";
+  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || row.sessionKey !== ui.followedKey);
+  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const body = isOpen ? [
+    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
+    ...row.ask.context ? [{ part: "context", text: row.ask.context, tone: "muted" }] : [],
+    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
+  ] : [];
   return {
     kind: "row",
-    id: row.id,
-    depth: 0,
-    mark: markOf4(rowMark(row)),
-    title: rowTitle(row, LOOK2),
-    age: rowAge(row, screen.now),
-    feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
-    settled: isSettled ? {
-      label: settledLabel(state.label, state.delivery, state.reply),
-      tint: closedTitleTone(state) === "muted" ? null : closedTitleTone(state),
-      at: state.at
-    } : null,
-    isDim: isSettled,
-    isSelectable: !isSettled,
+    id: blockId,
+    depth: o.depth ?? 0,
+    ...o.tree ? { tree: o.tree } : {},
+    mark: scopedAskMark(row),
+    title: row.ask.title,
+    age: o.age,
+    ...o.source ? { source: o.source } : {},
+    ...o.opens ? { opens: o.opens } : {},
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
     isSelected,
-    ...isCollapsed && { isCollapsed },
-    body: isOpen ? rowBody(row, isAllShown) : [],
-    ...isOpen ? sideBySideOf(row, isAllShown) : {},
-    buttons: isSettled ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)] : isOpen ? rowButtons(row, isAllShown, screen.agent, outsideOf(screen)).filter((b) => !isTyping || b.isOption) : [],
-    field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === "discard") : null,
-    ...warning && { warning }
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body,
+    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, canGoToSession), {
+      rowKey: row.key,
+      blockId,
+      rowId: row.ask.id,
+      sessionKey: row.sessionKey,
+      sessionName: row.sessionName,
+      entry,
+      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
+      actions: o.actions
+    }) : [],
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
-function groupBlocks(g, ui, selected, screen) {
-  const settled = new Set(g.rows.filter((r) => r.state.is === "settled").map((r) => r.id));
-  const count = waitingCount(g.rows);
-  const out = [
-    {
-      kind: "heading",
-      id: `group ${g.kind}`,
-      text: g.title,
-      count: count > 0 ? count : null,
-      mark: g.mark,
-      buttons: [],
-      isLabel: false
-    },
-    ...g.rows.map((r) => rowBlock(r, ui, selected, screen))
-  ];
-  if (g.rows.length === 0)
-    out.push({
-      kind: "note",
-      id: `empty ${g.kind}`,
-      text: groupEmptyText(g.title),
-      tone: "muted",
-      isHead: false,
-      isAtEdge: false,
-      isStrong: false,
-      depth: 0
-    });
-  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)];
-}
-function groupsOf(view, tab, shownSince, outside) {
-  if (tab === "needsYou")
-    return NEEDS_YOU_GROUPS.map((g) => ({
-      kind: g.kind,
-      title: g.title,
-      mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
-      rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince)),
-      closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, outside))
-    }));
-  return Object.keys(FINDING_GROUPS).map((kind) => ({
-    kind,
-    title: FINDING_GROUPS[kind].title,
-    mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
-    rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
-    closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f, outside))
-  }));
-}
-var waitsOf = (groups, collapsed) => groups.flatMap((g) => g.rows).map((r) => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }));
-function rowWaits(screen, tab) {
-  const { view, shownSince } = screen;
-  if (tab === "prs")
-    return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed);
-  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed);
-}
-function rowTabBlocks(screen, ui, tab) {
-  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen));
-  const stop = tab === "needsYou" ? stopBlocks(screen.stop, screen.now) : [];
-  const drawn = groups.filter((g) => g.rows.length > 0 || g.closed.length > 0).length;
-  const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 });
-  if (empty)
-    return [emptyBlock(tab, empty)];
-  if (drawn === 0)
-    return stop;
-  return [
-    ...stop,
-    ...groups.flatMap((g, n) => [
-      ...n > 0 ? [{ kind: "rule", id: `rule ${g.kind}`, text: null }] : [],
-      ...groupBlocks(g, ui, ui.selected, screen)
-    ])
-  ];
-}
-function tabCells(screen, tab) {
-  const { view } = screen;
-  const counts = { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count };
-  return shownTabs().map((t) => ({
-    id: t.id,
-    label: t.label,
-    symbol: t.symbol,
-    badge: tabBadge(t.id, counts),
-    isSelected: t.id === tab
-  }));
-}
-function chrome(screen, tab) {
-  const error = footerError(tab, screen.view.status, screen.view.statusPage);
-  const host = screen.hooksTrust ? [bannerOf("hooks-trust", HOOKS_TRUST_TEXT[screen.hooksTrust])] : [];
-  return { banners: tabBarBanners(screen.signIn, host, error, screen.pressNote) };
-}
-function tabBlocks(screen, ui) {
-  return [...pressReadingBlocks(screen.pressReading), ...tabListBlocks(screen, ui)];
-}
-function tabListBlocks(screen, ui) {
-  if (ui.tab === "overview") {
-    const goalField = ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null;
-    return statusBlocks(screen.view, {
-      isUnfolded: (id) => ui.statusUnfolded.includes(id),
-      isCollapsed: (id) => screen.view.collapsed.includes(id),
-      goalField
-    });
-  }
-  if (ui.tab === "prs")
-    return prTabBlocks(screen, ui);
-  return rowTabBlocks(screen, ui, ui.tab);
-}
 
-// ../core/remote/unreadable.ts
-function unreadableOf(read) {
-  switch (read?.is) {
-    case "too-large":
-      return { cause: "too-large", why: "over the size Herdr reads" };
-    case "newer":
-      return { cause: "newer", why: `format ${read.format}` };
-    case "refused":
-      return { cause: "damaged", why: read.reason };
-    case "torn":
-      return { cause: "damaged", why: "not valid JSON" };
-    case "read-failed":
-      return { cause: "read-failed", why: read.reason };
-    case "unsupported":
-      return { cause: "unsupported", why: "a Windows machine" };
-    default:
-      return null;
-  }
-}
-
-// src/screen.ts
-var showsMetGoal = (screen, ui) => screen?.is === "inbox" && ui.tab === "overview" && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true;
-var CODEX_ON_SHARED_DAEMON = "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here.";
-var UNREACHABLE_HINT = "Herdr gets no answer from the machine this agent runs on. The panel keeps trying.";
-var unreachableBanner = (u) => ({
-  kind: "update-failed",
-  tone: "warning",
-  lead: `Can't reach ${u.machine}.`,
-  body: "This is what its agent last published. The panel keeps trying."
-});
-var message = (title, hint, isError = false) => ({
-  is: "message",
-  message: { title, hint, isError }
-});
-function noInboxHint(followed) {
-  if (followed.isCodexOnSharedDaemon)
-    return CODEX_ON_SHARED_DAEMON;
-  if (followed.program)
-    return `${followed.program} runs here without the inbox.`;
-  return "Start an agent with the inbox here to see its questions and findings.";
-}
-function unreadableMessage(cause, agent) {
-  const openThere = opensOwnInbox(agent) ? `In the agent's terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : "To see what the agent needs, read its terminal.";
-  switch (cause) {
-    case "too-large":
-      return message("This inbox is too large to show here", `${HERDR_SIZE_TEXT}. ${openThere}`, true);
-    case "newer":
-      return message("This panel is out of date", `The agent runs a newer inbox. ${UPDATE_PANEL_TEXT}`, true);
-    case "damaged":
-      return message("This inbox's file is damaged", "Send the agent a message, and it writes a new file after it replies.", true);
-    case "read-failed":
-      return message("Herdr couldn't read this inbox", `The panel keeps trying. ${openThere}`, true);
-    case "unsupported":
-      return message("Can't read this inbox from here", `${WINDOWS_TEXT} ${openThere}`);
-  }
-}
-function messageOf(followed, read, unreachable) {
-  if (followed.is === "no-terminal")
-    return message("No terminal in this tab", "Open an agent with the inbox in this tab to see it here.");
-  if (followed.is === "no-inbox" && followed.isCodexOnSharedDaemon === null)
-    return message(READING_TEXT, null);
-  if (followed.is === "no-inbox")
-    return message("No inbox in this terminal", noInboxHint(followed));
-  if (followed.is === "gone")
-    return message("This session closed", "Herdr no longer lists it.");
-  if (followed.is === "ended")
-    return message("The session ended", "This terminal is back at its shell.");
-  if (unreachable !== null && read?.is !== "read")
-    return message(`Can't reach ${unreachable.machine}`, UNREACHABLE_HINT, true);
-  if (read === null)
-    return message(READING_TEXT, null);
-  if (read.is === "missing")
-    return message("Waiting for the inbox", "The agent publishes its inbox here after its next reply.");
-  const cause = unreadableOf(read)?.cause ?? null;
-  if (cause !== null)
-    return unreadableMessage(cause, followed.agent);
-  return null;
-}
-var readView = (...[read, ...rest]) => drawableReadView(read, undrawableReadView(read, ...rest));
-var undrawableReadView = (read, now, holds, notes, machine) => undrawableView(read.session, now, SETTLED_MS, holds, notes, false, {
-  ...NO_SYNC_INPUTS,
-  isReadFailed: read.isReadFailed,
-  isFetchingPrs: read.isFetchingPrs,
-  turnReadFailedAt: read.turnReadFailedAt
-}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published);
-var drawableReadView = (read, undrawable) => withDialogRow(drawableView(undrawable), read.openDialog, read.envelope.agent);
-var helpVersionOf = (read) => read?.envelope.version ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true) : null;
-function screenOf(followed, read, ui, o) {
-  const unreachable = o.unreachable ?? null;
-  const shown = messageOf(followed, read, unreachable);
-  const raw = o.view;
-  if (shown !== null || read?.is !== "read" || raw === null)
-    return shown ?? message(READING_TEXT, null);
-  const view = o.collapsed ? { ...raw, collapsed: o.collapsed(raw) } : raw;
-  const screen = {
-    view,
-    agent: read.envelope.agent,
-    now: o.now,
-    shownSince: o.shownSince ?? o.now,
-    isGhMissing: read.session.prViews.isGhMissing === true,
-    isFetchingPrs: read.isFetchingPrs,
-    isSendHeld: read.isSendHeld,
-    stop: stopScreenOf(read),
-    signIn: signInBanner(read.session.stop, read.signInHost),
-    hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
-    pressNote: o.pressNote ?? null,
-    pressReading: pressReadingOf(read, o.queue.copies)
-  };
-  const parts = chrome(screen, ui.tab);
+// src/draw-scoped-rows.ts
+function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, from) {
+  const { drafts, typing } = ui;
+  const blockId = `scoped:${row.key}`;
+  const isCollapsed = ui.collapsedRows.has(blockId);
+  const entry = lookup(row.sessionKey);
+  const preconditions = rowPreconditions(row.finding.id, row.finding.rowVersion, entry);
+  replyTargets.set(blockId, {
+    blockId,
+    sessionKey: row.sessionKey,
+    rowId: row.finding.id,
+    preconditions,
+    label: ROW_COPY.send
+  });
+  const isOpen = from.isSelected && !isCollapsed;
+  const isTyping = isOpen && typing === blockId;
+  const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const canGoToTerminal = Boolean(entry?.terminal) && row.sessionKey !== ui.followedKey;
+  const buttons = isOpen && !isTyping ? plannedButtons(scopedFindingButtons(row, canGoToTerminal), {
+    rowKey: row.key,
+    blockId,
+    rowId: row.finding.id,
+    sessionKey: row.sessionKey,
+    sessionName: row.sessionName,
+    entry,
+    preconditions,
+    actions
+  }) : [];
+  const isIssue = row.finding.kind === "issue";
   return {
-    is: "inbox",
-    view,
-    tabs: tabCells(screen, ui.tab),
-    ...parts,
-    banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
-    trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
-    blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines),
-    waits: rowWaits(screen, ui.tab)
+    kind: "row",
+    id: blockId,
+    depth: 0,
+    mark: from.isUnderKind ? null : { text: isIssue ? "!" : "✦", tone: isIssue ? "issue" : "opportunity", isRunning: false },
+    title: row.finding.title,
+    age: clock.ageOf(row.finding.at),
+    ...from.source ? { source: from.source } : {},
+    ...from.opens === null ? {} : { opens: from.opens },
+    feedback: rowFeedbackOf(blockId, row.finding.id, entry, ui.pressErrors, undefined, row.finding.feedback),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected: from.isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body: isOpen && row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : [],
+    buttons,
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
-
-// ../core/view/tones.ts
-var DARK_ORANGE = "#ffae42";
-var DARK_TONES = {
-  needsYou: DARK_ORANGE,
-  issue: "#ff6b80",
-  findings: "#cab0ff",
-  tasks: "#b48cff",
-  prs: "#8cc8c0",
-  done: "#82c1ff",
-  success: "#7ecd8f",
-  opportunity: "#7ecd8f",
-  working: "#ffffff",
-  error: "#ffa3b0",
-  errorMark: "#ff6b80",
-  key: "#b1b9f9"
-};
-var LIGHT_ORANGE = "#844100";
-var LIGHT_TONES = {
-  needsYou: LIGHT_ORANGE,
-  issue: "#a5293d",
-  findings: "#7b00e8",
-  tasks: "#6a14d9",
-  prs: "#006363",
-  done: "#0a54a0",
-  success: "#25652f",
-  opportunity: "#25652f",
-  working: "#1a1a1a",
-  error: "#a5293d",
-  errorMark: "#a5293d",
-  key: "#243bf5"
-};
-var THEME_BACKGROUND = { dark: "#1e1e1e", light: "#ffffff" };
-var THEME_TEXT = { dark: "#ececec", light: "#1b1b1b" };
-var MUTED_TEXT = { dark: "#bdbdbd", light: "#595959" };
-function contrastRatio(a, b) {
-  const luminance = (hex) => {
-    const [r = 0, g = 0, bl = 0] = [0, 1, 2].map((i) => {
-      const c = Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [lighter = 0, darker = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-var FAINT_TEXT_CONTRAST = 3;
-function faintAtContrast(muted, under, minContrast) {
-  if (contrastRatio(muted, under) <= minContrast)
-    return muted;
-  let [weaker, stronger] = [0, 1];
-  for (let step = 0;step < 16; step++) {
-    const share = (weaker + stronger) / 2;
-    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast)
-      stronger = share;
-    else
-      weaker = share;
-  }
-  return fadedOver(muted, under, stronger);
-}
-function faintOver(muted, under) {
-  return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST);
-}
-function fadedOver(hex, under, share) {
-  const channel = (c, i) => Number.parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16);
-  const mixed = [0, 1, 2].map((i) => Math.round(channel(hex, i) * share + channel(under, i) * (1 - share)));
-  return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
-}
-var SUPPORTING_TEXT_SHARE = 0.45;
-var supportingOver = (muted, text) => fadedOver(text, muted, SUPPORTING_TEXT_SHARE);
-var PRESSED_STEPS = 2;
-var FILLED_HOVER_STEP = 0.18;
-function pressedOf(hover) {
-  const deeper = (alpha) => Math.min(1, alpha * PRESSED_STEPS);
-  const rgba = /^rgba\((.+),\s*([\d.]+)\)$/.exec(hover);
-  if (rgba)
-    return `rgba(${rgba[1]}, ${Number(deeper(Number(rgba[2])).toFixed(3))})`;
-  if (!/^#[0-9a-f]{8}$/i.test(hover))
-    return hover;
-  const alpha = deeper(Number.parseInt(hover.slice(7), 16) / 255);
-  return `${hover.slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
-}
-var SUPPORTING_TEXT = {
-  dark: supportingOver(MUTED_TEXT.dark, THEME_TEXT.dark),
-  light: supportingOver(MUTED_TEXT.light, THEME_TEXT.light)
-};
-var FAINT_TEXT = {
-  dark: faintOver(MUTED_TEXT.dark, THEME_BACKGROUND.dark),
-  light: faintOver(MUTED_TEXT.light, THEME_BACKGROUND.light)
-};
-
-// ../core/view/row-parts.ts
-var SUPPORTING_PARTS = ["holdsUp", "context", "detail", "note", "reason"];
-var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
-var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
-var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
-var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
-var TITLE_PARTS = ["title", "titleStatus"];
-var gap = (step, rows = 0) => ({ step, rows });
-var UNDER_TITLE = gap("inside");
-var UNDER_TEXT = gap("control", 1);
-var GAP_ABOVE = {
-  titleStatus: () => UNDER_TITLE,
-  holdsUp: () => UNDER_TITLE,
-  context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
-  earlier: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
-  detail: () => gap("list"),
-  prText: () => UNDER_TITLE,
-  file: (above) => above === "detail" ? gap("list") : UNDER_TITLE,
-  answer: (above) => TITLE_PARTS.includes(above) ? gap("control") : above === "answer" || above === "note" ? gap("item") : gap("child"),
-  note: () => gap("list"),
-  answers: (above) => TITLE_PARTS.includes(above) ? gap("control") : gap("child"),
-  reason: () => gap("list"),
-  status: () => UNDER_TEXT,
-  buttons: (above) => above === "status" ? gap("list") : UNDER_TEXT,
-  field: (above) => above === "status" ? gap("list") : UNDER_TEXT,
-  result: () => gap("list"),
-  copy: () => gap("control")
-};
-function partGap(above, below) {
-  return GAP_ABOVE[below](above);
-}
-function partPt(above, below) {
-  return STEP_PT[partGap(above, below).step];
-}
-var COLLAPSED_TITLE_LINES = 2;
-
-// src/paint-theme.ts
-var TONE_COLORS = {
-  issue: "ansi1",
-  notice: "ansi4",
-  warning: "ansi3",
-  findings: "ansi5",
-  prs: "ansi6",
-  done: "done",
-  success: "ansi2",
-  opportunity: "ansi2",
-  working: "foreground",
-  error: "ansi1",
-  muted: "muted"
-};
-var isLightTheme = (t) => {
-  const [r, g, b] = [1, 3, 5].map((at) => parseInt(t.background.slice(at, at + 2), 16));
-  return (r * 299 + g * 587 + b * 114) / 1000 > 128;
-};
-var colorOf = (t, tone) => tone === "tasks" || tone === "needsYou" ? (isLightTheme(t) ? LIGHT_TONES : DARK_TONES)[tone] : t[tone === null ? "foreground" : TONE_COLORS[tone]];
-function faintOf(t, under = t.background) {
-  const page = flatten(under, t.background);
-  const muted = flatten(t.muted, page);
-  const key = `${muted} ${page}`;
-  const known = faintKnown.get(key);
-  if (known !== undefined)
-    return known;
-  if (faintKnown.size >= FAINT_KNOWN_MAX)
-    faintKnown.clear();
-  const faint = faintOver(muted, page);
-  faintKnown.set(key, faint);
-  return faint;
-}
-var faintKnown = new Map;
-var FAINT_KNOWN_MAX = 32;
-function supportingOf(t, under = t.background) {
-  const page = flatten(under, t.background);
-  return supportingOver(flatten(t.muted, page), flatten(t.foreground, page));
-}
-var bodyTextColor = (t, l, under) => l.part && isSupportingPart(l.part) ? supportingOf(t, under) : colorOf(t, l.tone);
-var tint = (c, share) => `${c.slice(0, 7)}${Math.round(share * 255).toString(16).padStart(2, "0")}`;
-var TIME_LEFT_DARK_SHARE = 0.12;
-var TIME_LEFT_LIGHT_SHARE = 0.2;
-var timeLeftFillOf = (t) => tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE);
-var pressedFillOf = (t) => pressedOf(t.hover);
-var pressedOverOf = (t, fill) => flatten(pressedFillOf(t), flatten(fill, t.background));
-var filledHoverOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP);
-var filledPressedOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS);
-function flatten(c, under) {
-  const alpha = c.length > 7 ? parseInt(c.slice(7, 9), 16) / 255 : 1;
-  return alpha === 1 ? c.slice(0, 7) : mixInto(c.slice(0, 7), under, alpha);
-}
-function mixInto(c, under, share) {
-  const name = `${c} ${under} ${share}`;
-  const mixed = MIXED.get(name) ?? mix(c, under, share);
-  MIXED.set(name, mixed);
-  return mixed;
-}
-var MIXED = new Map;
-function mix(c, under, share) {
-  const channel = (at) => Math.round(parseInt(c.slice(at, at + 2), 16) * share + parseInt(under.slice(at, at + 2), 16) * (1 - share));
-  return `#${[1, 3, 5].map((at) => channel(at).toString(16).padStart(2, "0")).join("")}`;
-}
-var TEXT = 13;
-var LINE_HEIGHT = LINE_PT;
-var LINE = `${LINE_HEIGHT}px`;
-var HEAD_TEXT = 15;
-var HEAD_LINE = "24px";
-var INSIDE_GAP = INSIDE_GAP_PT;
-var LIST_GAP = LIST_GAP_PT;
-var CHILD_GAP = CHILD_GAP_PT;
-var ITEM_GAP = ITEM_GAP_PT;
-var HEAD_GAP = HEAD_GAP_PT;
-var LIST_MARGIN = LIST_MARGIN_PT;
-var CONTROL_GAP = CONTROL_GAP_PT;
-var BANNER_GAP = BANNER_GAP_PT;
-var SECTION_GAP = SECTION_GAP_PT;
-var EDGE = EDGE_PT;
-var SMALL_GAP = SPACE_UNIT;
-var LINK_PAD = SMALL_GAP;
-var INSET = 3 * SPACE_UNIT;
-var BUTTON_PAD_X = BUTTON_PAD_X_PT;
-var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
-var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
-var FILL_INSET = FILL_INSET_PT;
-var FILL_RADIUS = FILL_RADIUS_PT;
-var END_SPACE = 2 * EDGE;
-var MARK_W = MARK_PT;
-var TEXT_X = EDGE + MARK_W;
-var statusNesting = (paneWidth, isGoalMet = false) => pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet);
-var nestedButtonsX = (step) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT);
-var NARROW_PANE = 280;
-var SOURCE_SHARE = 1 / 3;
-var BUTTON_H = 7 * SPACE_UNIT;
-var BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT;
-var BOX_RADIUS = 10;
-var HELP_INDENT = MARK_W;
-var HELP_KEY_W = 32;
-var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
-var helpNameKey = (id) => `help name ${id}`;
-var helpWordKey = (id) => `help word ${id}`;
-var helpColumnOf = (widths) => Math.max(HELP_KEY_W, ...widths.map((w) => w ?? 0)) + CONTROL_GAP;
-var HELP_ICON = 14;
-var HELP_ICON_TEXT = 10;
-var SEP = " · ";
-var scopedId = (id, p) => p.idScope === "" ? id : `${p.idScope} ${id}`;
-var paneFit = (reported, zoom, isGoalMet) => {
-  const width = reported.paneWidth / zoom;
-  const nesting = statusNesting(width, isGoalMet);
+function prRowBlock(row, { ui, actions, lookup }, localResults, unlisted) {
+  const blockId = `scoped:${row.key}`;
+  const rowId = `pr:${row.pr.ref}`;
+  const entry = lookup(row.owningSessionKey);
+  const url = prPageOf(row.pr.url, row.pr.ref);
   return {
-    isNarrow: width < NARROW_PANE,
-    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
-    step: nesting.step,
-    statusInset: nesting.inset,
-    tabRowRoom: Math.max(0, width - 2 * EDGE)
+    kind: "pr",
+    id: blockId,
+    number: prNumberText(row.pr.ref, row.pr.number),
+    title: row.pr.title,
+    status: { text: row.pr.status, tone: row.pr.tone },
+    unlisted,
+    error: null,
+    warning: null,
+    buttons: plannedButtons(scopedPrButtons(row, Boolean(url)), {
+      rowKey: row.key,
+      blockId,
+      rowId,
+      sessionKey: row.owningSessionKey,
+      sessionName: row.owningSessionName,
+      entry,
+      preconditions: [],
+      actions,
+      ...url ? { openUrl: url } : {},
+      prNumber: row.pr.number
+    }),
+    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, localResults?.get(blockId))
   };
-};
-var onSize = (view, key, read) => (size, cx) => {
-  const value = read(size);
-  if (value === view[key])
-    return;
-  view[key] = value;
-  cx.notify();
-};
-
-// ../core/view/shown-press.ts
-var NO_COMPARE = { comparePage: "", compareInBackground: false };
-var isShownAtPress = (press, kind) => !isPrPress(press) && press.id !== GOAL_KEYS_ID && (kind === "mark" || press.action === "undo");
-function withPressesShown(s, shown, host) {
-  return shown.reduce((acc, { press, at }) => {
-    const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted };
-    const r = applyPress(acc.ledger, acc.lastActions[press.id], press, { ...ctx, sessionPrs: sessionPrs(acc) });
-    if ("stale" in r)
-      return acc;
-    const lasts = r.last ? { [press.id]: r.last } : {};
-    return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) };
-  }, s);
-}
-
-// src/shown-press.ts
-var withReadShown = (read, shown) => shown.length === 0 ? read : {
-  ...read,
-  session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }),
-  published: withPressesShown(read.published, shown, { holdMs: SETTLED_MS })
-};
-
-// src/fetched.ts
-var LONGEST_WAIT_MS = 1000;
-function screenAt(look, read, ui, sessionView, now) {
-  const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut);
-  const collapsed = (v) => collapsedOf(ui, v);
-  const presses = {
-    now,
-    view,
-    shownSince: ui.shownSince,
-    collapsed,
-    queue: look.page.queue,
-    pressNote: noticeOf(ui, now),
-    unreachable: look.page.unreachable
-  };
-  const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
-  return screenOf(look.followed, read, lookUi, presses);
-}
-function fittedScreen(look, ui, view, now, zoom) {
-  const fit = paneFit(look, zoom, showsMetGoal(view && { is: "inbox", view }, ui));
-  return { fit, screen: screenAt(look, look.page.read, ui, view, now) };
-}
-var NONE_FETCHED = new Set;
-function notedRead({ followed, page }, read, ui, now, since = now) {
-  const { unreachable, machine, queue } = page;
-  const { outs, lines, copies, shown } = queue;
-  const look = { followed, page: { queue: { outs, lines, copies, shown }, unreachable, machine } };
-  return { look, read, ui, now, since, compared: { views: new Map, texts: new Map } };
-}
-function comparedView(read, { look, ui, now }) {
-  const { queue, machine } = look.page;
-  const { undrawable } = undrawableReadView(withReadShown(read, queue.shown), now, holdsOf(ui, now), notesOf(ui), machine);
-  return withDialogRow(undrawable, read.openDialog, read.envelope.agent);
-}
-function blockTexts(read, view, { look, ui, now }) {
-  const screen = screenAt(look, read, ui, view, now);
-  const blocks = screen.is === "inbox" ? screen.blocks : [];
-  return new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
-}
-var isLate = ({ since }, now) => now - since > LONGEST_WAIT_MS;
-function comparePart(from, noted) {
-  if (from === null || noted.read === null || from === noted.read)
-    return false;
-  const { views, texts } = noted.compared;
-  const read = [from, noted.read].find((r) => !texts.has(r));
-  if (read === undefined)
-    return false;
-  const view = views.get(read);
-  if (view === undefined)
-    views.set(read, comparedView(read, noted));
-  else
-    texts.set(read, blockTexts(read, view, noted));
-  return true;
-}
-function* fetchedIds(from, noted, now = noted.now) {
-  while (!isLate(noted, now) && comparePart(from, noted))
-    yield;
-  const { texts } = noted.compared;
-  const before = from && texts.get(from);
-  const after = noted.read && texts.get(noted.read);
-  if (!before || !after)
-    return NONE_FETCHED;
-  return new Set([...after].flatMap(([id, text]) => before.get(id) === text ? [] : [id]));
-}
-
-class FetchedReads {
-  drawn = { read: null, at: 0, before: null };
-  noted = null;
-  note(look, read, ui, now) {
-    this.noted = notedRead(look, read, ui, now, this.noted?.since);
-  }
-  preparePart(now) {
-    const { drawn, noted } = this;
-    return noted !== null && !isLate(noted, now) && comparePart(drawn.read, noted);
-  }
-  *drew(read, isAnswer, now) {
-    const { drawn, noted } = this;
-    const before = drawn.at === now ? drawn.before : drawn.read;
-    this.drawn = { read, at: now, before };
-    this.noted = null;
-    return isAnswer || noted === null ? NONE_FETCHED : yield* fetchedIds(before, noted, now);
-  }
-}
-
-// ../core/view/easing.ts
-function bezier(ax, ay, bx, by, x) {
-  if (x <= 0)
-    return 0;
-  if (x >= 1)
-    return 1;
-  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0;i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (at(mid, ax, bx) < x)
-      lo = mid;
-    else
-      hi = mid;
-  }
-  return at((lo + hi) / 2, ay, by);
-}
-var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
-var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
-
-// ../core/view/turn-back-cut.ts
-var TURN_BACK_FADE = "turn-back";
-
-// ../core/view/row-fade.ts
-var FADE_MS = 200;
-var LEAVE_FADE_MS = 120;
-var ENTER_FADE_MS = 150;
-var SLIDE_PX = 8;
-var enterDelays = new Map;
-var ENTER_DELAYS_KEPT = 2000;
-function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
-  const key = `${height} ${from.x} ${from.v} ${slackPx}`;
-  const known = enterDelays.get(key);
-  if (known !== undefined)
-    return known;
-  const at = springFrames(from, height).findLastIndex((x) => height - x > slackPx) + 1;
-  const delay = Math.min(at * FRAME_MS, HEIGHT_SETTLE_MS - ENTER_FADE_MS);
-  if (enterDelays.size >= ENTER_DELAYS_KEPT)
-    enterDelays.clear();
-  enterDelays.set(key, delay);
-  return delay;
-}
-var CUT_OPACITY = 0.2;
-var FAINT_OPACITY = CUT_OPACITY / 2;
-var FAINT_FADE_MS = ENTER_FADE_MS * FAINT_OPACITY;
-function leaveFaintMs(shown) {
-  if (shown <= FAINT_OPACITY)
-    return 0;
-  const done = 1 - FAINT_OPACITY / shown;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0;i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (easeOut(mid) < done)
-      lo = mid;
-    else
-      hi = mid;
-  }
-  return Math.ceil(hi * LEAVE_FADE_MS);
-}
-var LEAVE_FAINT_MS = leaveFaintMs(1);
-var spaceRestMs = (height, from) => (springFrames(from, height).length - 1) * FRAME_MS;
-function turnBackFades(height, from, opacity) {
-  if (enterDelayMs(height, from) === 0)
-    return [{ to: 1, ms: ENTER_FADE_MS }];
-  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
-  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }];
-}
-function faintWhileGrowingFades(height, from, slackPx = SLIDE_PX / 2) {
-  const dimMs = enterDelayMs(height, from, slackPx);
-  const full = { to: 1, ms: ENTER_FADE_MS };
-  const faintMs = Math.min(dimMs, FAINT_FADE_MS);
-  const holdMs = dimMs - faintMs;
-  const hold = holdMs > 0 ? [{ to: FAINT_OPACITY, ms: holdMs }] : [];
-  return dimMs > 0 ? [{ to: FAINT_OPACITY, ms: faintMs }, ...hold, full] : [full];
-}
-function faintCloseFades(opacity) {
-  const out = { to: 0, ms: LEAVE_FADE_MS };
-  return opacity > FAINT_OPACITY ? [{ to: FAINT_OPACITY, ms: 0 }, out] : [out];
-}
-var titleSwapMs = spaceRestMs;
-function titleFades(isOpening) {
-  const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
-  return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
-}
-var slideOffset = (opacity, slidePx = SLIDE_PX) => -slidePx * (1 - Math.min(1, Math.max(0, opacity)));
-
-// ../core/view/row-motion.ts
-var drawsPanel = (track) => track.hasOpenForm && track.state !== "settling";
-var swapsForm = (track) => track.state === "settling" || track.leavesSettled === true;
-var ROW_FADE_MS = {
-  entering: ENTER_FADE_MS,
-  opening: ENTER_FADE_MS,
-  closing: LEAVE_FADE_MS,
-  settling: FADE_MS,
-  leaving: LEAVE_FADE_MS,
-  closed: 0,
-  open: 0,
-  settled: 0,
-  undoing: 0
-};
-var ROW_STATE_MS = Object.fromEntries(Object.entries(ROW_FADE_MS).map(([state, fadeMs]) => {
-  const springStarts = state === "leaving" || state === "closing" ? LEAVE_FADE_MS : 0;
-  return [state, fadeMs > 0 ? Math.max(fadeMs, springStarts + HEIGHT_SETTLE_MS) : 0];
-}));
-function isMoving(state) {
-  return ROW_STATE_MS[state] > 0;
-}
-var moveMs = (track) => ROW_STATE_MS[track.state] + (isMoving(track.state) && swapsForm(track) ? LEAVE_FADE_MS : 0);
-function stepRow(track, target, now, isNew = false, isReduced = false) {
-  const form = target === "undoing" ? "settled" : target;
-  if (!track) {
-    if (isNew && !isReduced && form !== "gone")
-      return entering(form, now);
-    return rest(undefined, form, target, now);
-  }
-  const next = formOf(track) === form ? track : moveToward(track, form, now);
-  if (isMoving(next.state) && !isReduced && now - next.since < moveMs(next))
-    return next;
-  return rest(next, form, target, now);
-}
-function entering(form, now) {
-  const track = { state: "entering", since: now, hasOpenForm: form === "open" };
-  return form === "settled" ? { ...track, entersSettled: true } : track;
-}
-function formOf({ state, hasOpenForm, entersSettled }) {
-  switch (state) {
-    case "entering":
-      return entersSettled ? "settled" : hasOpenForm ? "open" : "closed";
-    case "opening":
-    case "open":
-      return "open";
-    case "closing":
-    case "closed":
-      return "closed";
-    case "settling":
-    case "settled":
-    case "undoing":
-      return "settled";
-    case "leaving":
-      return "gone";
-  }
-}
-var isSettledFormFading = (track, now) => track.leavesSettled === true && now - track.since < LEAVE_FAINT_MS;
-function moveToward(track, form, now) {
-  const leaves = formOf(track) === "settled" ? { leavesSettled: true } : {};
-  switch (form) {
-    case "open":
-      if (isSettledFormFading(track, now))
-        return { ...track, state: "opening", hasOpenForm: true };
-      return { state: "opening", since: now, hasOpenForm: true, ...leaves };
-    case "closed":
-      if (isSettledFormFading(track, now))
-        return { ...track, state: "closing" };
-      return track.state === "leaving" ? entering("closed", now) : { state: "closing", since: now, hasOpenForm: track.hasOpenForm, ...leaves };
-    case "settled":
-      return { state: "settling", since: now, hasOpenForm: track.hasOpenForm };
-    case "gone":
-      return { state: "leaving", since: now, hasOpenForm: track.hasOpenForm };
-  }
-}
-function withLeaving(listed, last, idOf, isLeaving) {
-  const listedIds = new Set(listed.map(idOf));
-  const leavingAtTop = [];
-  const leavingUnder = new Map;
-  let leavingHere = leavingAtTop;
-  for (const row of last) {
-    const id = idOf(row);
-    if (listedIds.has(id)) {
-      leavingHere = [];
-      leavingUnder.set(id, leavingHere);
-    } else if (isLeaving(row))
-      leavingHere.push(row);
-  }
-  return [...leavingAtTop, ...listed.flatMap((row) => [row, ...leavingUnder.get(idOf(row)) ?? []])];
-}
-function rest(track, form, target, now) {
-  if (form === "gone")
-    return null;
-  const state = target === "undoing" ? "undoing" : form;
-  return track?.state === state ? track : { state, since: now, hasOpenForm: state === "open" };
-}
-
-// ../core/view/leave-hold.ts
-function leaveWaitMs(tracks, now, frameDelayMs = 0) {
-  let wait = 0;
-  for (const t of tracks) {
-    if (t.state === "leaving")
-      wait = Math.max(wait, t.since + frameDelayMs + LEAVE_FADE_MS - now);
-  }
-  return wait;
-}
-
-// src/block-glide.ts
-var NEXT_FRAME_MS = 16;
-var HOLD_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
-var restAt = (now, fadeMs) => now + Math.max(fadeMs, HEIGHT_SETTLE_MS) + NEXT_FRAME_MS;
-function glideOf(track, isStart, last, now, holdsUntil, isPressed, isReplaced, height) {
-  const { state } = track;
-  const isLive = last !== null && now < last.endsAt;
-  if (state === "leaving") {
-    if (!isStart && last !== null) {
-      const box = last.shutAt !== null && now >= last.shutAt ? "shut" : last.box;
-      return { ...last, box, isShown: false };
-    }
-    const isTurned = isShownAtOnce(last, now, height);
-    const fadeMs = isReplaced || isTurned ? 0 : LEAVE_FADE_MS;
-    const shutAt = now + (isLive ? 0 : NEXT_FRAME_MS) + fadeMs;
-    const from = isTurned ? { box: "shut", isShown: false } : isLive || isReplaced ? { box: shutAt <= now ? "shut" : last?.box ?? "open", isShown: false } : { box: "open", isShown: true };
-    const glide = {
-      ...from,
-      fadeMs,
-      waitsForSpace: false,
-      shutForMs: null,
-      opensAt: null,
-      shutAt,
-      fadeStopsUntil: null
-    };
-    return { ...glide, endsAt: restAt(shutAt, 0) };
-  }
-  if (state === "entering") {
-    if (!isStart && last !== null)
-      return openedAt(last, now);
-    if (isLive) {
-      const isShutting = last.shutAt !== null && now > last.shutAt;
-      const waitsForSpace = isShutting || last.box !== "open";
-      const opensAt = waitsForSpace && !isPressed && holdsUntil > now ? holdsUntil : null;
-      const startsAt = opensAt ?? now;
-      const shutForMs = isShutting && last.shutAt !== null ? startsAt - last.shutAt : null;
-      const isOpen = opensAt === null;
-      const box = isOpen ? "open" : "shut";
-      const glide = { box, isShown: isOpen, fadeMs: ENTER_FADE_MS, waitsForSpace, shutForMs };
-      return { ...glide, opensAt, shutAt: null, endsAt: restAt(startsAt, ENTER_FADE_MS), fadeStopsUntil: null };
-    }
-    const opensAt = !isPressed && holdsUntil > now ? holdsUntil : now + NEXT_FRAME_MS;
-    const glide = { box: "shut", isShown: isPressed, fadeMs: isPressed ? 0 : ENTER_FADE_MS };
-    return {
-      ...glide,
-      waitsForSpace: !isPressed,
-      shutForMs: null,
-      opensAt,
-      shutAt: null,
-      endsAt: restAt(opensAt, glide.fadeMs),
-      fadeStopsUntil: null
-    };
-  }
-  if (!isLive || last.box !== "open" && last.opensAt === null)
-    return null;
-  const glide = openedAt(last, now);
-  return isStart ? { ...glide, endsAt: Math.max(glide.endsAt, restAt(now, glide.fadeMs)) } : glide;
-}
-var isShownAtOnce = (g, now, height) => g !== null && g.box === "open" && g.shutAt === null && g.fadeMs === 0 && g.opensAt !== null && (height === undefined || now < g.opensAt + enterDelayMs(height));
-function openedAt(g, now) {
-  const isOpen = g.opensAt === null || now >= g.opensAt;
-  return { ...g, box: isOpen ? "open" : "shut", isShown: isOpen || g.fadeMs === 0 };
-}
-function stopFade(g, until, now) {
-  if (g === null)
-    return null;
-  if (until === null)
-    return g.fadeStopsUntil === null ? g : { ...g, fadeStopsUntil: null };
-  if (g.fadeStopsUntil === until || until <= now)
-    return g;
-  return { ...g, fadeStopsUntil: until, endsAt: Math.max(g.endsAt, restAt(until, g.fadeMs)) };
-}
-var shutTo = (height, ms) => ms === null ? { x: 0, v: 0 } : springStep({ x: height, v: 0 }, 0, ms, HEIGHT_SPRING);
-function leaveHoldUntil(wasRows, isDrawn, startsLeave, isFieldPressed, now) {
-  const holdingTracks = [];
-  for (const [id, old] of wasRows) {
-    if (old.track.state === "leaving" && !isDrawn.has(id) && old.glide !== null && old.glide.fadeMs > 0 && old.glide.box === "open") {
-      holdingTracks.push(old.track);
-    }
-  }
-  if (startsLeave && !isFieldPressed)
-    holdingTracks.push({ state: "leaving", since: now, hasOpenForm: false });
-  const wait = leaveWaitMs(holdingTracks, now, NEXT_FRAME_MS);
-  return wait > 0 ? now + wait : 0;
-}
-
-// src/held-fades.ts
-var shownAt = (h, now) => easedFrom(h.from, h.handed, h.since, now);
-
-class HeldFades {
-  held = new Map;
-  joined = new Map;
-  draw = 0;
-  midwayAt = null;
-  fade(name, opacity, ms, startsAt, now, isStopped = false, isEasedIn = false) {
-    const was = this.held.get(name);
-    if (isStopped) {
-      const isWaiting = was?.waiting != null && now < was.waiting.at;
-      const at = was === undefined ? opacity : shownAt(was, now);
-      const held = was !== undefined && (was.isStopped || isWaiting) ? was : { handed: { opacity: at, ms: 0 }, waiting: null, since: now, from: at };
-      this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true });
-      return held.handed;
-    }
-    const asked = nextHeld(was, isEasedIn ? { opacity, ms, isEasedIn } : { opacity, ms }, startsAt, now);
-    const isInterrupting = was !== undefined && asked.handed !== was.handed && now < was.since + was.handed.ms;
-    const next = isEasedIn && isInterrupting ? {
-      handed: { opacity: shownAt(was, now), ms: 0 },
-      waiting: { opacity, ms, isEasedIn, at: now + NEXT_FRAME_MS }
-    } : asked;
-    const isStarted = was === undefined || next.handed !== was.handed;
-    const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from;
-    const since = isStarted ? now : was?.since ?? now;
-    this.held.set(name, { ...next, drawnIn: this.draw, since, from, isStopped: false });
-    return next.handed;
-  }
-  isAtRest(now, except) {
-    const isOver = ({ since, handed }, shown) => now >= since + handed.ms || shown === handed.opacity;
-    const isHeldOver = (h) => h.waiting === null && !h.isStopped && isOver(h, shownAt(h, now));
-    return [...this.held].every(([name, h]) => except.includes(name) || isHeldOver(h)) && [...this.joined.values()].every((j) => isOver(j, j.shownAt(now)));
-  }
-  shownOf(name, now) {
-    const h = this.held.get(name);
-    return h === undefined ? null : shownAt(h, now);
-  }
-  elementShownOf(id, now) {
-    return this.joined.get(id)?.shownAt(now) ?? null;
-  }
-  elementHandedOf(id) {
-    const j = this.joined.get(id);
-    return j?.drawnIn === this.draw ? j.handed : null;
-  }
-  handedOf(name) {
-    const h = this.held.get(name);
-    return h?.drawnIn === this.draw ? h.handed.opacity : null;
-  }
-  join(id, name, now) {
-    const fade = this.held.get(name);
-    if (!fade)
-      throw new Error(`no fade named ${name} in this draw`);
-    const was = this.joined.get(id);
-    if (was?.drawnIn === this.draw)
-      return was.handed;
-    const isHidden = was !== undefined && was.handed.opacity === 0 && now >= was.since + was.handed.ms;
-    const isNew = !was || was.name !== name && isHidden;
-    const isMidway = isNew || was.isJoinedMidway && was.name === name;
-    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { ...fade.handed, ms: midwayMs(fade, was.since, now) };
-    const since = was && handed === was.handed ? was.since : now;
-    const from = was?.shownAt(now) ?? handed.opacity;
-    const isKept = was !== undefined && handed === was.handed;
-    const isOnFade = handed === fade.handed && was?.name === name;
-    const shown = isKept ? was.shownAt : isOnFade ? (t) => shownAt(fade, t) : (t) => easedFrom(from, handed, since, t);
-    this.joined.set(id, {
-      handed,
-      drawnIn: this.draw,
-      name,
-      since,
-      isJoinedMidway: isMidway,
-      isFollowing: false,
-      shownAt: shown
-    });
-    if (isNew && handed.opacity !== fade.handed.opacity)
-      this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS);
-    return handed;
-  }
-  still(id, opacity, now) {
-    const was = this.joined.get(id);
-    if (was?.drawnIn === this.draw)
-      return was.handed;
-    const isEasing = was !== undefined && was.handed.opacity === opacity && now < was.since + was.handed.ms;
-    const shown = was?.shownAt(now) ?? opacity;
-    const wasFading = was !== undefined && (was.name !== null || isEasing);
-    const handed = isEasing ? was.handed : wasFading && shown !== opacity ? { opacity, ms: Math.max(was.handed.ms, NEXT_FRAME_MS) } : { opacity, ms: 0 };
-    const since = isEasing ? was.since : now;
-    const from = handed.ms > 0 && !isEasing ? shown : was?.shownAt(since) ?? opacity;
-    const eased = (t) => easedFrom(from, handed, since, t);
-    this.joined.set(id, {
-      handed,
-      drawnIn: this.draw,
-      name: null,
-      since,
-      isJoinedMidway: false,
-      isFollowing: false,
-      shownAt: eased
-    });
-    return handed;
-  }
-  goes(id, now, takes) {
-    const was = this.joined.get(id);
-    if (was === undefined)
-      return null;
-    if (was.drawnIn === this.draw)
-      return was.handed;
-    const isAtRest = was.name === null && now >= was.since + was.handed.ms;
-    const isGoing = was.name === null && was.handed.opacity === 0;
-    const mayFollow = was.isFollowing || isAtRest && !isGoing;
-    if (mayFollow && takes !== undefined) {
-      const shownNow = was.shownAt(now);
-      const taken = takes();
-      const followed = this.joined.get(id);
-      if (taken.opacity <= shownNow && followed !== undefined) {
-        this.joined.set(id, { ...followed, isFollowing: true });
-        return taken;
-      }
-      this.joined.set(id, was);
-      if (was.isFollowing)
-        return this.still(id, shownNow, now);
-    }
-    if (isAtRest || isGoing)
-      return this.still(id, was.handed.opacity, now);
-    const from = was.shownAt(now);
-    const handed = { opacity: 0, ms: from === 0 ? 0 : Math.max(was.handed.ms, NEXT_FRAME_MS) };
-    const shown = (t) => easedFrom(from, handed, now, t);
-    this.joined.set(id, {
-      handed,
-      drawnIn: this.draw,
-      name: null,
-      since: now,
-      isJoinedMidway: false,
-      isFollowing: false,
-      shownAt: shown
-    });
-    return handed;
-  }
-  begin() {
-    this.draw += 1;
-  }
-  drew() {
-    for (const [name, h] of this.held)
-      if (h.drawnIn !== this.draw)
-        this.held.delete(name);
-    for (const [id, j] of this.joined)
-      if (j.drawnIn !== this.draw)
-        this.joined.delete(id);
-    const starts = [...this.held.values()].flatMap((h) => h.waiting && !h.isStopped ? [h.waiting.at] : []);
-    if (this.midwayAt !== null)
-      starts.push(this.midwayAt);
-    this.midwayAt = null;
-    return starts.length === 0 ? null : Math.min(...starts);
-  }
-}
-var midwayMs = (fade, joinedAt, now) => Math.min(fade.handed.ms, Math.max(0, fade.since + fade.handed.ms - Math.min(now, joinedAt + NEXT_FRAME_MS)));
-var easedFrom = (from, to, since, now) => from + (to.opacity - from) * eased(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1, to.isEasedIn);
-function nextHeld(was, to, startsAt, now) {
-  if (!was)
-    return { handed: to, waiting: null };
-  if (to.opacity === was.handed.opacity)
-    return { handed: was.handed, waiting: null };
-  const waiting = was.waiting;
-  const at = waiting && to.opacity === waiting.opacity ? Math.max(waiting.at, startsAt) : startsAt;
-  if (now >= at)
-    return { handed: to, waiting: null };
-  return { handed: was.handed, waiting: { ...to, at } };
-}
-
-// src/heights.ts
-var MOVED_FROM = "~from ";
-var MOVED_TO = "~to ";
-var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
-var COPY_END = new RegExp(`${MOVED_FROM}\\d+$`);
-var originalKey = (key) => key.includes(MOVED_FROM) ? key.replace(COPY_END, "") : key;
-var isCopyId = (id) => originalKey(id) !== id;
-function zoomOf(settings) {
-  const zoom = settings.zoom;
-  return typeof zoom === "number" && zoom > 0 ? zoom : 1;
-}
-var NO_SIZES = { get: () => {
-  return;
-}, widthOf: () => {
-  return;
-}, once: (_, work) => work() };
-
-class Heights {
-  sizes = new Map;
-  resized = new Set;
-  isChanged = false;
-  formingSince = null;
-  wasForming = false;
-  zoom = null;
-  drawnKeys = new Set;
-  leftOut = new Set;
-  changed = new Set;
-  unsettled = new Set;
-  worked = new Map;
-  drawn(key) {
-    if (this.drawnKeys.has(key))
-      return;
-    this.drawnKeys.add(key);
-    this.drawnKeys.add(originalKey(key));
-  }
-  leaveOut(ids) {
-    this.leftOut = new Set(ids);
-  }
-  startDraw() {
-    this.unsettled = this.changed;
-    this.changed = new Set;
-    for (const [key, { blockId }] of this.sizes) {
-      const isLeftOut = blockId !== undefined && this.leftOut.has(blockId);
-      if (!isLeftOut && !this.drawnKeys.has(key))
-        this.sizes.delete(key);
-    }
-    this.drawnKeys = new Set;
-    this.leftOut = new Set;
-    this.worked = new Map;
-  }
-  isSettled(id) {
-    return !this.unsettled.has(id);
-  }
-  get(key) {
-    this.drawn(key);
-    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.height;
-  }
-  once(name, work) {
-    if (!this.worked.has(name))
-      this.worked.set(name, work());
-    return this.worked.get(name);
-  }
-  widthOf(key) {
-    this.drawn(key);
-    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width;
-  }
-  measure(key, reported, zoom, isWidthDrawn = false, blockId) {
-    const size = { width: reported.width / zoom, height: reported.height / zoom };
-    const isZoomChanged = this.zoom !== null && this.zoom !== zoom;
-    this.zoom = zoom;
-    const was = this.sizes.get(key);
-    this.sizes.set(key, { ...size, blockId });
-    this.worked = new Map;
-    const isRewrapped = was !== undefined && was.width !== size.width && was.height !== size.height;
-    if (isRewrapped)
-      this.resized.add(key);
-    if (was?.height !== size.height)
-      this.isChanged = true;
-    const isDrawDue = was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
-    if (isDrawDue && blockId !== undefined)
-      this.changed.add(blockId);
-    return isDrawDue;
-  }
-  takeResized() {
-    const resized = this.resized;
-    this.resized = new Set;
-    return resized;
-  }
-  isForming(isFirst, now, isInput = false) {
-    const isChanged = this.isChanged;
-    this.isChanged = false;
-    const since = this.formingSince;
-    this.wasForming = since !== null;
-    const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS;
-    this.formingSince = isFirst ? now : isStillForming ? since : null;
-    return this.formingSince !== null;
-  }
-}
-var PAGE_FORMS_MS = 100;
-var titleId = (id) => `title ${id}`;
-var restId = (id) => `rest ${id}`;
-var prHeadId = (id) => `head ${id}`;
-var addedStatusId = (id, n) => `status above ${id} ${n}`;
-var statusLineId = (id, n) => `status above ${id} line ${n}`;
-var aboveId = (id) => `above ${id}`;
-var aboveLineId = (id) => `above line ${id}`;
-var addedId = (id) => `added ${id}`;
-var addedLinesId = (id) => `added lines ${id}`;
-var droppedId = (id) => `dropped ${id}`;
-var droppedLinesId = (id) => `dropped lines ${id}`;
-var addedAboveId = (id, n) => `added above ${id} ${n}`;
-var addedAboveLineId = (id, n) => `added above line ${id} ${n}`;
-var panelId = (id) => `panel ${id}`;
-var widestAgeKey = (id) => `widest age ${id}`;
-var widestWordKey = (id) => `widest word ${id}`;
-
-// ../core/view/held-line.ts
-var isPressUnderWay = (f) => pressUnderWaySince(f) !== null;
-function stepHeldLine(kept, place, now, leaveMs) {
-  if (place.own !== null) {
-    const line = place.own;
-    return { kept: { line, isFailure: place.isOwnFailure, isHidden: false, leftAt: null }, drawn: null };
-  }
-  if (!kept)
-    return { kept: undefined, drawn: null };
-  const drawn = (k) => ({ kept: k, drawn: { line: k.line, isHidden: k.isHidden, leftAt: k.leftAt } });
-  if (kept.leftAt !== null)
-    return now < kept.leftAt + leaveMs ? drawn(kept) : { kept: undefined, drawn: null };
-  if (place.isPressUnderWay)
-    return drawn({ ...kept, isHidden: kept.isFailure });
-  if (place.isUnder && !kept.isFailure)
-    return drawn(kept);
-  return drawn({ ...kept, leftAt: now });
-}
-var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftAt + leaveMs;
-
-// src/body-lines.ts
-var LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS;
-var DROPPED_MS = HOLD_MS + HEIGHT_SETTLE_MS;
-var hasActions = (r) => r.buttons.length > 0 || r.field !== null;
-var bodyKey = (l) => `${l.part} ${l.optionId ?? l.text}`;
-function addedAt(keys, added) {
-  const isThere = added.keys.length > 0 && added.keys.every((k, i) => keys[added.at + i] === k);
-  return isThere ? added.at : -1;
-}
-function stepAdded(was, last, keys, now, isAtOnce) {
-  if (isAtOnce)
-    return null;
-  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0)
-    return was;
-  if (last === undefined || keys.length <= last.length)
-    return null;
-  let head = 0;
-  while (head < last.length && keys[head] === last[head])
-    head++;
-  let tail = 0;
-  while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail])
-    tail++;
-  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now };
-}
-function stepDropped(was, last, keys, now, isAtOnce) {
-  if (isAtOnce)
-    return null;
-  if (was && now < was.leftAt + DROPPED_MS && was.keys.join(`
-`) === keys.join(`
-`))
-    return was;
-  if (last === undefined || keys.length >= last.length)
-    return null;
-  const lastKeys = last.map(bodyKey);
-  let head = 0;
-  while (head < keys.length && keys[head] === lastKeys[head])
-    head++;
-  let tail = 0;
-  while (tail < keys.length - head && keys[keys.length - 1 - tail] === lastKeys[lastKeys.length - 1 - tail])
-    tail++;
-  const lines = last.slice(head, last.length - tail);
-  const isPlain = lines.every((l) => l.optionId === undefined && !l.isOptionNote);
-  return head + tail < keys.length || !isPlain ? null : { lines, at: head, keys, leftAt: now };
-}
-function stepBodies(blocks, last, now, isAtOnce) {
-  const bodies = new Map;
-  const added = new Map;
-  const dropped = new Map;
-  const shown = blocks.map((b) => {
-    if (b.kind !== "row" || !isOpenRow(b) || !hasActions(b))
-      return b;
-    const keys = b.body.map(bodyKey);
-    const lastLines = last.bodies.get(b.id);
-    bodies.set(b.id, b.body);
-    const d = stepDropped(last.dropped.get(b.id), lastLines, keys, now, isAtOnce);
-    if (d)
-      return dropped.set(b.id, d), { ...b, droppedLines: d };
-    const a = stepAdded(last.added.get(b.id), lastLines?.map(bodyKey), keys, now, isAtOnce);
-    if (a)
-      added.set(b.id, a);
-    return a ? { ...b, addedLines: a } : b;
-  });
-  const ends = [
-    ...[...added.values()].flatMap((a) => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS]),
-    ...[...dropped.values()].flatMap((d) => [d.leftAt + NEXT_FRAME_MS, d.leftAt + HOLD_MS, d.leftAt + DROPPED_MS])
-  ];
-  return { blocks: shown, bodies, added, dropped, ends: ends.filter((at) => at > now) };
-}
-var addedRise = (r, now, heights) => r.addedLines === undefined || now === r.addedLines.cameAt ? 0 : Math.max(0, (heights.get(addedLinesId(r.id)) ?? 0) - (heights.get(addedId(r.id)) ?? 0));
-var droppedDrop = (r, now, heights) => r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? heights.get(droppedId(r.id)) ?? 0 : 0;
-function withDropped(r, lines) {
-  const d = r.droppedLines;
-  const isThere = d !== undefined && lines.map(bodyKey).join(`
-`) === d.keys.join(`
-`);
-  if (!isThere)
-    return lines;
-  const isTreeEnd = d.lines.some((l) => l.tree === "last");
-  const leaving = isTreeEnd ? d.lines.map(({ tree: _, ...l }) => l) : d.lines;
-  return [...lines.slice(0, d.at), ...leaving, ...lines.slice(d.at)];
-}
-
-// src/held-line.ts
-var statusKindOf = (l) => l.source?.is === "local" ? `local ${l.source.result.state}` : l.source?.is === "sending" ? `sending ${l.source.label}` : l.source?.is;
-var NO_LINES_ABOVE = {
-  held: new Map,
-  lineless: new Set,
-  bare: new Set,
-  comes: new Map,
-  afterTitle: new Map,
-  goes: new Map,
-  bodies: new Map,
-  added: new Map,
-  dropped: new Map
-};
-var HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS;
-var heldKey = (r) => r.settled ? `settled ${r.id}` : r.id;
-var isStatusUnder = (r) => r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)));
-var lineOf = (f, cameAt, isAgain, isSwapped = false) => ({
-  text: f.text,
-  tone: f.tone,
-  source: f.source,
-  kind: statusKindOf(f),
-  ...f.ran ? { ran: f.ran } : {},
-  ...f.aged ? { aged: f.aged } : {},
-  ...cameAt === undefined ? {} : { cameAt },
-  ...isAgain ? { isAgain: true } : {},
-  ...isSwapped ? { isSwapped: true } : {}
-});
-var comingRow = (b, l) => ({
-  ...b,
-  lineCameAt: l.cameAt,
-  ...l.isAgain ? { isLineAgain: true } : {},
-  ...l.isSwapped ? { isLineSwapped: true } : {}
-});
-var isOtherLine = (l, f) => l.kind !== statusKindOf(f) && l.text !== f.text;
-var lettingGo = (line, now) => ({
-  line,
-  isFailure: false,
-  isHidden: false,
-  leftAt: now
-});
-var isFadingOut = (k, now) => k?.leftAt != null && !k.isHidden && now < k.leftAt + HOLD_MS;
-var isLetGo = (k, now) => k?.leftAt != null && now < k.leftAt + HELD_LEAVE_MS;
-var isLineComeInClose = (state, wasCome, b) => state === "closing" && (wasCome || b.kind === "row" && b.lineCameAt !== undefined);
-var heldLineOf = (d, now) => ({
-  text: d.line.aged ? agedText(d.line.aged, now) : d.line.text,
-  tone: d.line.tone,
-  source: d.line.source,
-  ...d.line.ran ? { ran: d.line.ran } : {},
-  isHidden: d.isHidden,
-  ...d.leftAt === null ? {} : { leftAt: d.leftAt }
-});
-var isComing = (l, now) => l?.cameAt !== undefined && now < l.cameAt + LINE_COMES_MS;
-function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fades) {
-  const next = new Map;
-  const lineless = new Set;
-  const bare = new Set;
-  const comes = new Map;
-  const afterTitle = new Map;
-  const goes = new Map;
-  const isEased = !isAtOnce && !isInput;
-  const waiting = (b, k) => ({
-    ...b,
-    heldLine: heldLineOf(k, now),
-    isLineWaiting: true
-  });
-  const bareRow = (b, key) => {
-    const own = b.feedback !== null && !isStatusUnder(b) ? b.feedback : null;
-    const was = last.afterTitle.get(key);
-    const n = b.settled ? 1 : 0;
-    const previousOpacity = fades?.shownOf(statusLineId(b.id, n), now) ?? fades?.shownOf(addedStatusId(b.id, n), now) ?? 1;
-    const isGone = isEased && was !== undefined && (own === null || isOtherLine(was, own) && previousOpacity > 0);
-    const going = isGone ? lettingGo(was, now) : last.goes.get(key);
-    const letGo = isLetGo(going, now) ? going : undefined;
-    if (letGo && (own === null || isFadingOut(letGo, now))) {
-      goes.set(key, letGo);
-      return own === null ? { ...b, heldLine: heldLineOf(letGo, now) } : waiting(b, letGo);
-    }
-    if (own === null)
-      return bare.add(key), b;
-    const prior = last.comes.get(key);
-    const isNewKind = !isAtOnce && was !== undefined && isOtherLine(was, own);
-    const come = letGo ? { at: now, isAgain: true, isSwapped: true } : isNewKind ? { at: now, isAgain: true, isSwapped: false } : prior !== undefined && now < prior.at + LINE_COMES_MS ? prior : !isAtOnce && last.bare.has(key) ? { at: now, isAgain: false, isSwapped: false } : undefined;
-    afterTitle.set(key, lineOf(own, come?.at, come?.isAgain === true));
-    if (come === undefined)
-      return b;
-    comes.set(key, come);
-    return comingRow(b, { cameAt: come.at, isAgain: come.isAgain, isSwapped: come.isSwapped });
-  };
-  const shown = blocks.map((b) => {
-    if (b.kind !== "row")
-      return b;
-    const key = heldKey(b);
-    const f = b.feedback;
-    const source = f?.source ?? null;
-    const isUnderWay = isPressUnderWay(source);
-    if (!hasActions(b)) {
-      const held = last.held.get(key);
-      if (held !== undefined && isUnderWay)
-        next.set(key, held);
-      return bareRow(b, key);
-    }
-    const isUnder = isStatusUnder(b);
-    const ownStatus = f !== null && !isUnder ? f : null;
-    const wasAfter = last.afterTitle.get(key);
-    const goingAfter = last.goes.get(key);
-    const held = last.held.get(key);
-    const kept = held !== undefined ? held : !isAtOnce && wasAfter !== undefined && ownStatus === null ? lettingGo(wasAfter, now) : isLetGo(goingAfter, now) ? goingAfter : undefined;
-    const isStarting = kept === undefined && f !== null && isUnder && (isUnderWay || source?.is === "queued");
-    if (kept === null || isStarting) {
-      next.set(key, null);
-      lineless.add(key);
-      const isAfterTitleGone = kept === null && !isAtOnce && wasAfter !== undefined;
-      const going = isAfterTitleGone ? lettingGo(wasAfter, now) : goingAfter;
-      const row = kept === null && f !== null && !isUnder ? { ...b, isStatusHeldUnder: true } : b;
-      if (kept !== null || !isLetGo(going, now))
-        return row;
-      goes.set(key, going);
-      return { ...row, heldLine: heldLineOf(going, now) };
-    }
-    const isOtherKind = ownStatus !== null && kept?.leftAt === null && isOtherLine(kept.line, ownStatus);
-    const letGo = isEased && isOtherKind && !kept.isHidden ? lettingGo(kept.line, now) : kept;
-    if (ownStatus !== null && isEased && isFadingOut(letGo, now)) {
-      next.set(key, letGo);
-      return waiting(b, letGo);
-    }
-    const isAfterLeave = ownStatus !== null && isEased && isLetGo(kept, now);
-    const isNewLine = kept === undefined && !isAtOnce && (last.lineless.has(key) || last.bare.has(key));
-    const isDrawn = kept?.leftAt === null;
-    const isNewKind = !isAtOnce && isDrawn && isOtherKind;
-    const isComeAgain = isNewKind || isAfterLeave;
-    const isKeptComing = isDrawn && !isNewLine && !isComeAgain;
-    const cameAt = isNewLine || isComeAgain ? now : isDrawn ? kept.line.cameAt : undefined;
-    const isAgain = isComeAgain || isKeptComing && kept.line.isAgain === true;
-    const isSwapped = isAfterLeave || isKeptComing && kept.line.isSwapped === true;
-    const own = ownStatus !== null ? lineOf(ownStatus, cameAt, isAgain, isSwapped) : null;
-    const isOwnFailure = f !== null && isFailure(f.source);
-    const step = stepHeldLine(kept, { own, isOwnFailure, isUnder: f !== null && isUnder, isPressUnderWay: isUnderWay }, now, HELD_LEAVE_MS);
-    if (step.kept)
-      next.set(key, step.kept);
-    const d = step.drawn;
-    if (!d && !own)
-      lineless.add(key);
-    if (!d)
-      return own && isComing(own, now) ? comingRow(b, own) : b;
-    const withHeld = { ...b, heldLine: heldLineOf(d, now) };
-    const line = d.line;
-    const isHeldOnly = d.leftAt !== null || d.isHidden;
-    return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld;
-  });
-  const withAdded = stepBodies(shown, last, now, isAtOnce);
-  const ends = [...next.values()].flatMap((k) => isComing(k?.line, now) ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter((at) => at > now) : leaveEnds(k, now));
-  for (const { at } of comes.values())
-    ends.push(...[at + NEXT_FRAME_MS, at + LINE_COMES_MS].filter((t) => t > now));
-  for (const k of goes.values())
-    ends.push(...leaveEnds(k, now));
-  ends.push(...withAdded.ends);
-  const { bodies, added, dropped } = withAdded;
-  const held = { held: next, lineless, bare, comes, afterTitle, goes, bodies, added, dropped };
-  return { blocks: withAdded.blocks, held, nextAt: ends.length === 0 ? null : Math.min(...ends) };
-}
-function leaveEnds(k, now) {
-  const end = heldLineEndsAt(k, HELD_LEAVE_MS);
-  return end === null || k?.leftAt == null ? [] : [k.leftAt + NEXT_FRAME_MS, k.leftAt + HOLD_MS, end].filter((at) => at > now);
-}
-var isHeldLineShutting = (r, now) => r.heldLine?.leftAt !== undefined && now >= r.heldLine.leftAt + HOLD_MS;
-var heldLineDrop = (r, now, heights) => isHeldLineShutting(r, now) ? heights.get(aboveId(r.id)) ?? 0 : 0;
-function lineRise(r, now, heights) {
-  if (r.lineCameAt === undefined || now === r.lineCameAt)
-    return 0;
-  const rise = (heights.get(aboveLineId(r.id)) ?? 0) - (heights.get(aboveId(r.id)) ?? 0);
-  return r.isLineAgain ? rise : Math.max(0, rise);
-}
-
-// src/inset-wraps.ts
-class InsetWraps {
-  lines = new Map;
-  draw = 0;
-  nextAt = null;
-  wrapOf(id, inset, now) {
-    const was = this.lines.get(id);
-    const isMoved = was !== undefined && was.inset !== inset;
-    const line = was === undefined ? { inset, kept: inset, until: now, drawnIn: this.draw } : isMoved ? { inset, kept: Math.max(inset, keptAt(was, now)), until: now + HEIGHT_SETTLE_MS, drawnIn: this.draw } : { ...was, drawnIn: this.draw };
-    this.lines.set(id, line);
-    return keptAt(line, now);
-  }
-  peeking() {
-    const view = {
-      wrapOf: (id, inset, now) => {
-        const was = this.lines.get(id);
-        if (was === undefined)
-          return inset;
-        return was.inset === inset ? keptAt(was, now) : Math.max(inset, keptAt(was, now));
-      },
-      peeking: () => view
-    };
-    return view;
-  }
-  begin() {
-    this.draw += 1;
-  }
-  drew(now) {
-    const ends = [];
-    for (const [id, line] of this.lines)
-      if (line.drawnIn !== this.draw)
-        this.lines.delete(id);
-      else if (keptAt(line, now) !== line.inset)
-        ends.push(line.until);
-    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
-  }
-}
-var keptAt = (line, now) => now < line.until ? line.kept : line.inset;
-
-// src/paint-message.ts
-import { div as div11 } from "gpui-kit";
-import { v_flex as v_flex5 } from "gpui-base";
-
-// src/block-swap.ts
-var isParted = (b) => b.kind === "status" || b.kind === "heading" && b.isLabel;
-var PART_KEYS = {
-  mark: (s) => s.mark ? `${s.mark.text} ${s.mark.tone}` : "",
-  name: (s) => s.kind === "heading" ? s.text : `${s.name} ${s.nameTone ?? ""}`,
-  under: (s) => s.kind === "heading" ? "" : s.under.map((l) => l.text).join(`
-`),
-  was: (s) => s.kind === "heading" ? "" : s.was ?? "",
-  buttons: (s) => s.buttons.map((b) => b.label).join(`
-`)
-};
-var STATUS_PARTS = Object.keys(PART_KEYS);
-var changedParts = (was, b) => STATUS_PARTS.filter((part) => PART_KEYS[part](was) !== PART_KEYS[part](b));
-var endsAt = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS;
-var wordsOf = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
-${b.under ?? ""}` : b.kind === "banner" ? b.cause ?? `${b.banner.lead}
-${b.banner.body ?? ""}` : null;
-function partsOf(was, b) {
-  if (was.kind !== b.kind)
-    return null;
-  if (isParted(was) && isParted(b))
-    return changedParts(was, b);
-  return wordsOf(was) !== wordsOf(b) ? null : [];
-}
-var isFormOf = (s, b) => partsOf(s.from, b)?.length === 0;
-var isOtherForm = (was, b) => partsOf(was, b)?.length !== 0;
-function startSwap(was, b, parts, now, isInput, height) {
-  const isAdded = isParted(was) && parts !== null && parts.every((part) => PART_KEYS[part](was) === "");
-  return {
-    from: was,
-    to: b,
-    parts,
-    since: now,
-    outUntil: now + NEXT_FRAME_MS + LEAVE_FADE_MS,
-    inAt: isAdded || isInput ? now : null,
-    isBack: false,
-    isInput,
-    fromHeight: height
-  };
-}
-var isSwapStartable = (last, now, isInput) => last !== undefined && (last.glide === null || now >= last.glide.endsAt || isInput && last.glide.isShown && last.track.state !== "leaving");
-function stepBlockSwap(last, was, b, now, isStartable, isInput, height) {
-  const live = last !== null && now < endsAt(last) ? last : null;
-  if (live?.inAt === null) {
-    if (isFormOf(live, b))
-      return { ...live, to: b, inAt: now, isBack: true };
-    if (isInput && isOtherForm(live.to, b)) {
-      return partsOf(live.from, b) === null ? startSwap(live.from, b, null, now, true, live.fromHeight) : null;
-    }
-    const more = live.from.kind === b.kind && isParted(live.from) && isParted(b) ? changedParts(live.from, b) : null;
-    const added = live.parts && more ? more.filter((part) => !live.parts?.includes(part)) : [];
-    const parts = live.parts && more && [...live.parts, ...added];
-    const outUntil = added.length > 0 ? Math.max(live.outUntil, now + LEAVE_FADE_MS) : live.outUntil;
-    return { ...live, to: b, parts, outUntil, inAt: now >= outUntil ? now : null };
-  }
-  const parts = was === undefined ? [] : partsOf(was, b);
-  if (was === undefined || !isStartable || parts?.length === 0)
-    return live;
-  if (isInput && parts !== null)
-    return live;
-  return startSwap(was, b, parts, now, isInput, height);
-}
-var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0;
-function withPartsOf(b, from, parts) {
-  const held = (part) => parts.includes(part);
-  if (b.kind === "heading" || from.kind === "heading") {
-    if (b.kind !== "heading" || from.kind !== "heading")
-      return from;
-    return {
-      ...b,
-      mark: held("mark") ? from.mark : b.mark,
-      text: held("name") ? from.text : b.text,
-      buttons: held("buttons") ? from.buttons : b.buttons
-    };
-  }
-  return {
-    ...b,
-    mark: held("mark") ? from.mark : b.mark,
-    name: held("name") ? from.name : b.name,
-    nameTone: held("name") ? from.nameTone : b.nameTone,
-    under: held("under") ? from.under : b.under,
-    was: held("was") ? from.was : b.was,
-    buttons: held("buttons") ? from.buttons : b.buttons
-  };
-}
-function swapDrawn(s, b) {
-  if (s === null || s.inAt !== null)
-    return b;
-  return s.parts !== null && isParted(s.from) && isParted(b) ? withPartsOf(b, s.from, s.parts) : s.from;
-}
-var formKeyOf = (s) => s.inAt !== null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null;
-function blockSwapMotion(s, now, heightOf) {
-  if (!s)
-    return null;
-  const formKey = formKeyOf(s);
-  const height = heightOf(formKey ?? s.to.id);
-  const isWaiting = s.inAt === null || !s.isBack && now === s.inAt;
-  return {
-    from: s.from,
-    formKey,
-    parts: s.parts,
-    isOut: s.inAt === null,
-    isFirst: s.since === now,
-    isInput: s.isInput,
-    fromHeight: s.fromHeight,
-    inWaitMs: isWaiting ? null : s.isBack ? 0 : height === undefined ? null : enterDelayMs(height, { x: s.fromHeight ?? height, v: 0 })
-  };
-}
-var blockSwapTimes = (s) => s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)];
-var swapPartFade = (m, inAt) => m.isOut ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS } : inAt === null ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt: inAt };
-
-// src/message-swap.ts
-var enterDelayOf = (height, from) => enterDelayMs(height, { x: height - Math.abs(height - from), v: 0 });
-var isSame = (a, b) => a.title === b.title && a.hint === b.hint && a.isError === b.isError;
-var liveSwap = (state, now) => state.swap && now < endsAt(state.swap) ? state.swap : null;
-function stepMessage(last, m, now, sizes, newKey) {
-  if (last === null)
-    return { shown: { message: m, key: newKey() }, swap: null };
-  const s = liveSwap(last, now);
-  if (s?.inAt === null) {
-    if (isSame(m, s.from.message))
-      return { shown: s.from, swap: { ...s, inAt: now, isBack: true } };
-    return { shown: { ...last.shown, message: m }, swap: { ...s, inAt: now >= s.outUntil ? now : null } };
-  }
-  if (isSame(m, last.shown.message))
-    return { shown: last.shown, swap: s };
-  const shownHeight = sizes.get(last.shown.key);
-  const fromHeight = shownHeight ?? s?.fromHeight;
-  const outUntil = now + NEXT_FRAME_MS + LEAVE_FADE_MS;
-  return {
-    shown: { message: m, key: newKey() },
-    swap: {
-      from: last.shown,
-      since: now,
-      outUntil,
-      inAt: null,
-      isBack: false,
-      isFromHidden: s !== null && !s.isBack && shownHeight === undefined,
-      ...fromHeight === undefined ? {} : { fromHeight }
-    }
-  };
-}
-function messageDrawn(state, now, sizes, isAtOnce, aimedAt) {
-  const s = liveSwap(state, now);
-  const form = s?.inAt === null ? s.from : state.shown;
-  const measured = sizes.get(form.key);
-  const held = s?.inAt === null ? s.fromHeight ?? measured : measured ?? s?.fromHeight;
-  const height = isAtOnce(form.key) ? undefined : held;
-  const drawn = { message: form.message, key: form.key, height };
-  const boxAt = aimedAt(height);
-  if (s === null)
-    return { ...drawn, fade: { opacity: 1, duration: 0 } };
-  if (s.inAt === null)
-    return {
-      ...drawn,
-      fade: swapPartFade({ isOut: true, isFirst: s.since === now && !s.isFromHidden, isInput: false }, null)
-    };
-  const inAt = s.isBack ? now : measured === undefined ? null : boxAt + enterDelayOf(measured, s.fromHeight ?? measured);
-  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, inAt) };
-}
-function messageNextAt(state, now) {
-  const next = blockSwapTimes(liveSwap(state, now)).filter((at) => at > now);
-  return next.length === 0 ? null : Math.min(...next);
-}
-
-// src/paint-chrome.ts
-import { Background, PathBuilder as PathBuilder2, div as div6 } from "gpui-kit";
-import { h_flex as h_flex4, v_flex as v_flex3 } from "gpui-base";
-
-// src/paint-parts.ts
-import { div as div4 } from "gpui-kit";
-import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
-
-// src/paint-checkbox.ts
-import { PathBuilder, div } from "gpui-kit";
-var CHECKBOX_PX = 11;
-var CHECK_PATH = PathBuilder.stroke(1.5).move_to("27%", "53%").line_to("43%", "69%").line_to("74%", "31%").build();
-var checkboxEl = (color, isChecked = true) => div().relative().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3).when(isChecked, (e) => e.child(window.paint_path(CHECK_PATH, color).absolute().top(0).left(0).size(`${CHECKBOX_PX - 2}px`)));
-
-// src/paint-guard.ts
-import { div as div2 } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
-  cx.stop_propagation();
-  p.takeKeys(cx);
-});
-var guardEl = (el, p, isInert) => isInert ? el : ownPressEl(el, p);
-var guardBox = (box, el, reach, p, isInert) => guardEl(box, p, isInert).pl(reach.left).ml(-reach.left).pr(reach.right).mr(-reach.right).py(reach.y).my(-reach.y).child(el);
-var sideReach = (first, last = first) => ({
-  left: CONTROL_REACH_PT + (first.emphasis === "quiet" ? TEXT_PILL_PAD_X_PT : 0),
-  right: last.emphasis === "quiet" ? Math.max(0, CONTROL_REACH_PT - TEXT_PILL_PAD_X_PT) : CONTROL_REACH_PT
-});
-var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT) => {
-  const box = isWrapping ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none();
-  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert);
-};
-var answerGuardEl = (el, b, p, isInert, isWrapping) => buttonGuardEl(el, b, p, isInert, isWrapping, ANSWER_REACH_PT);
-var edgeGuardEls = (buttons, p, isInert) => {
-  const [first] = buttons;
-  if (first === undefined)
-    return [];
-  const { left, right } = sideReach(first, buttons.at(-1));
-  const strip = () => guardEl(div2().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
-  return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
-};
-var fieldGuardEl = (el, p, isInert) => {
-  const reach = CONTROL_REACH_PT;
-  return guardBox(v_flex(), el, { left: reach, right: reach, y: reach }, p, isInert);
-};
-
-// src/paint-timer.ts
-import { div as div3 } from "gpui-kit";
-
-// src/time-left.ts
-function timeLeftShare(runsOutAt, now) {
-  return Math.min(1, Math.max(0, (runsOutAt - now) / SETTLED_MS));
-}
-var TIME_LEFT_STEP_MS = 250;
-function timeLeftOf(b, drawn, now) {
-  if (b.runsOutAt === undefined || b.isSpent)
-    return null;
-  const was = drawn.get(b.id);
-  if (b.isOut)
-    return { is: "paused", share: was?.is === "paused" ? was.share : timeLeftShare(b.runsOutAt, now) };
-  return b.runsOutAt > now ? { is: "emptying" } : null;
-}
-var timedButtons = (blocks) => blocks.flatMap((b) => b.kind === "row" ? b.buttons : []).filter((b) => b.runsOutAt !== undefined);
-function timeLeftDraws(blocks, drawn, now) {
-  return new Map(timedButtons(blocks).flatMap((b) => {
-    const left = timeLeftOf(b, drawn, now);
-    return left ? [[b.id, left]] : [];
-  }));
-}
-function timeLeftNextAt(blocks, now) {
-  const timed = timedButtons(blocks);
-  const leaves = timed.flatMap((b) => b.leftAt === undefined ? [] : [b.leftAt + HOLD_MS]);
-  const running = timed.filter((b) => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now);
-  const ends = [
-    ...running.map((b) => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS)),
-    ...leaves.filter((at) => at > now)
-  ];
-  return ends.length > 0 ? Math.min(...ends) : null;
-}
-
-// src/paint-timer.ts
-var TIMED_W = 64;
-var BORDER_PT = 1;
-var FILL_W = TIMED_W - 2 * BORDER_PT;
-var FILL_H = BUTTON_H - 2 * BORDER_PT;
-function withShare(fill, widthOf, left, runsOutAt, now) {
-  if (left.is === "paused")
-    return fill.w(widthOf(left.share));
-  const step = Math.min(TIME_LEFT_STEP_MS, Math.max(0, runsOutAt - now));
-  return fill.w(widthOf(timeLeftShare(runsOutAt, now + step))).transition("width", { duration: step, easing: "linear" });
-}
-function timeLeftEl(id, left, runsOutAt, now, t) {
-  const cut = div3().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div3().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
-  return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
-}
-var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
-function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div3().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
-  return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
-}
-
-// src/paint-parts.ts
-function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
-  const { t } = p;
-  const label = shownLabel(b, p, room);
-  const isPill = b.emphasis !== "quiet";
-  const runsOutAt = b.runsOutAt;
-  const left = p.timeLeft.get(b.id);
-  const isWrapping = canWrap && runsOutAt === undefined;
-  const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
-  const base = h_flex2().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
-    if (!left)
-      return e;
-    const at = runsOutAt ?? 0;
-    return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
-  }).child(isWrapping ? div4().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
-  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(BUTTON_H / 2).border_1();
-  if (b.isSpent) {
-    const spent = shaped.text_color(t.muted).disabled(true);
-    if (b.leftAt === undefined)
-      return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p);
-    const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now));
-    return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p);
-  }
-  if (b.isOut && under)
-    return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true);
-  if (b.isOut)
-    return shaped.border_color(CLEAR).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true);
-  const styled = b.emphasis === "primary" ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground) : b.emphasis === "normal" ? shaped.border_color(t.input).text_color(t.foreground) : shaped.text_color(t.muted);
-  if (isInert)
-    return styled;
-  const live = b.emphasis === "primary" ? styled.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? styled.hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))) : styled.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
-  return live.on_click((e, cx) => {
-    cx.stop_propagation();
-    const isSecondClick = e.click_count > 1;
-    if (!isSecondClick)
-      p.press(b, cx, e.modifiers.alt);
-  });
-}
-var markedKey = (b) => `marked ${b.id} ${b.label}`;
-var markedLabelEls = (buttons, p) => buttons.flatMap((b) => b.unmarkedLabel === undefined ? [] : [
-  h_flex2().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().px(BUTTON_PAD_X).border_1().child(b.label).on_size_change(p.sizeReport(markedKey(b), true))
-]);
-function shownLabel(b, p, room) {
-  if (b.unmarkedLabel === undefined || room === undefined)
-    return b.label;
-  const width = p.heights.widthOf(markedKey(b));
-  return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
-}
-var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div4().invisible().h(0).child(l))) : b.label;
-var CLEAR = "#00000000";
-var SPENT_OPACITY = 0.5;
-var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width) => {
-  const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
-  const outdent = followsAnswers ? BUTTON_LABEL_X : 0;
-  const followUps = buttons.filter((b) => b.isFollowUp);
-  const others = buttons.filter((b) => !b.isFollowUp);
-  const recommended = others.filter((b) => b.unmarkedLabel !== undefined);
-  const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent));
-  const otherEl = (b) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room);
-    return shown(b, buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined));
-  };
-  const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0));
-  return h_flex2().flex_wrap().items_center().gap(CONTROL_GAP).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map(otherEl)).when(followUps.length > 0, (e) => e.child(h_flex2().relative().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)))));
-};
-var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex2().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div4().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
-var lineEl = (text, color, indent = MARK_W) => div4().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
-function nestedEl(el, id, depth, p, inset = 0) {
-  const at = depth * p.step + inset;
-  return el.id(scopedId(id, p)).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
-}
-var slidEl = (el, id, x, p) => div4().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
-var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
-function handedEl(el, handed) {
-  if (handed.ms > 0)
-    return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
-  return handed.opacity === 1 ? el : el.opacity(handed.opacity);
-}
-var stillEl = (el, id, opacity, p) => handedEl(el, p.fades.still(id, opacity, p.now));
-function goingEl(el, id, p, otherwise, isFollowing) {
-  const taken = { el: null, handed: null };
-  const takes = () => {
-    taken.el = otherwise(el);
-    taken.handed = p.fades.elementHandedOf(id) ?? { opacity: 1, ms: 0 };
-    return taken.handed;
-  };
-  const handed = p.fades.goes(id, p.now, isFollowing ? takes : undefined);
-  if (handed === null)
-    return otherwise(el);
-  return taken.el !== null && taken.handed === handed ? taken.el : handedEl(el, handed);
-}
-var boxOpensAt = (p, box, to, waitMs) => p.boxes.aimedAt(box, to, p.now) + waitMs;
-function fadeEl(el, name, opacity, glide, p, id) {
-  const startsAt = glide.startsAt ?? p.now;
-  const fade = p.fades.fade(name, opacity, glide.duration, startsAt, p.now, glide.isStopped, glide.isEasedIn);
-  const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
-  return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
-}
-function fadedLabel(el, name, motion, p) {
-  return fadeEl(el.id(name), name, motion.opacity ?? 1, { duration: motion.fadeMs, startsAt: motion.startsAt ?? p.now }, p);
-}
-
-// src/paint-tab-count.ts
-import { div as div5 } from "gpui-kit";
-import { h_flex as h_flex3 } from "gpui-base";
-function countEl(tab, tone, p) {
-  const key = `count ${tab.id}`;
-  const width = p.heights.widthOf(key);
-  const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count];
-  const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
-  const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
-  const text = div5().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
-  return h_flex3().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div5().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
-}
-
-// src/paint-chrome.ts
-function tabsEl(tabs, p) {
-  const { t } = p;
-  const wordsWidth = p.heights.widthOf(TAB_WORDS);
-  const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
-  const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
-  return h_flex4().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
-    const isTabSelected = tab.isSelected;
-    const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex4().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
-  })).child(tabWordsEl(tabs, p));
-}
-var tabToneOf = (tab) => tab === "overview" ? null : tab === "group" ? "needsYou" : tab;
-var TAB_WORDS = "tab words";
-function tabWordsEl(tabs, p) {
-  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div6().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
-}
-var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
-var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
-var toneOf2 = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
-var bannerFillOf = (b, t) => tint(toneOf2(b, t), 0.09);
-function bannerEl(b, t, buttons = [], under = null, after, areButtonsUnder = false) {
-  const tone = toneOf2(b, t);
-  const lead = div6().font_semibold().text_color(tone).child(b.lead);
-  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex4().child(lead).child(div6().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div6().child(withWholeCommand(b.body ?? ""))));
-  const row = (areButtonsUnder ? v_flex3().items_start() : h_flex4().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex4().flex_none().gap(CONTROL_GAP).children(buttons)));
-  return v_flex3().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
-}
-var sessionNoteEl = (text, t) => div6().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
-var FILL = PathBuilder2.fill().add_polygon([
-  [0, 0],
-  ["100%", 0],
-  ["100%", "100%"],
-  [0, "100%"]
-], true).build();
-var SCROLL_FADES = { top: "scroll fade top", bottom: "scroll fade bottom" };
-function scrollFadeEl(p, edge, isShown) {
-  const isTop = edge === "top";
-  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
-  const name = SCROLL_FADES[edge];
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS };
-  const path = window.paint_path(FILL, fade).id(name);
-  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
-}
-
-// src/paint-space.ts
-import { div as div10 } from "gpui-kit";
-import { v_flex as v_flex4 } from "gpui-base";
-
-// src/paint-gaps.ts
-var isClosedFold = (b) => b.kind === "fold" && ("closedFold" in b.change);
-var isSettledPr = (b) => b.kind === "row" && b.settled !== null && b.id.startsWith("pr:");
-var isMilestone = (b) => ("path" in b) && b.path?.is === "milestone";
-function padOf(b) {
-  if (isClosedFold(b))
-    return LIST_MARGIN;
-  if (isSettledPr(b) || isMilestone(b))
-    return 0;
-  if (b.kind === "heading" && b.opens !== undefined)
-    return LINK_PAD;
-  return b.kind === "row" || b.kind === "fold" || b.kind === "more" ? ROW_PAD_PT : 0;
-}
-var LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT;
-var isTitle = (b) => b.kind === "heading" && !b.isLabel || b.kind === "caption";
-var isOneLineRow = (r) => !r.isSelected && r.body.length === 0 && r.settled === null && r.feedback === null && r.heldLine === undefined;
-function isOneLine(b) {
-  if (b.kind === "status")
-    return b.under.length === 0 && !b.was && b.buttons.length === 0;
-  if (b.kind === "row")
-    return isOneLineRow(b);
-  return b.kind === "note" || b.kind === "fold" || b.kind === "more";
-}
-var depthOf = (b) => ("depth" in b) ? b.depth : 0;
-function itemGap(prev, b) {
-  if (isOneLine(prev) && isOneLine(b))
-    return LIST_GAP;
-  return depthOf(b) > 0 ? CHILD_GAP : ITEM_GAP;
-}
-function gapBetween(prev, b) {
-  if ("gapAbove" in b && b.gapAbove !== undefined)
-    return b.gapAbove;
-  if (isMilestone(prev))
-    return isMilestone(b) ? LIST_GAP : HEAD_GAP;
-  if (isTitle(prev) || isClosedFold(b))
-    return LIST_MARGIN_TO_TEXT;
-  const isLabelled = prev.kind === "heading" || prev.kind === "rule" && prev.text !== null;
-  if (isLabelled)
-    return HEAD_GAP;
-  if (prev.kind === "rule" || b.kind === "rule")
-    return SECTION_GAP / 2;
-  if (prev.kind === "note" && prev.isHead && b.kind === "note" && b.isHead)
-    return INSIDE_GAP;
-  if (prev.kind === "line" && b.kind === "line")
-    return CONTROL_GAP;
-  if (prev.kind === "banner" && b.kind === "banner")
-    return BANNER_GAP;
-  if (prev.kind === "line" || prev.kind === "banner" || b.kind === "heading")
-    return SECTION_GAP;
-  return itemGap(prev, b);
-}
-function aboveOf(prev, b, section) {
-  if (prev === null)
-    return 0;
-  const gap = section ?? gapBetween(prev, b);
-  return Math.max(0, gap - padOf(prev) - padOf(b));
-}
-function spacesOf(blocks, isShut, formOf = (b) => b) {
-  const out = [];
-  let prev = null;
-  let section = null;
-  for (const b of blocks) {
-    if (b.kind === "gap") {
-      if (isShut(b))
-        continue;
-      section = prev === null ? null : b.isMilestoneStep ? ITEM_GAP : SECTION_GAP;
-      continue;
-    }
-    if (isShut(b)) {
-      out.push({ block: b, above: 0 });
-      continue;
-    }
-    const form = formOf(b);
-    out.push({ block: b, above: aboveOf(prev, form, section) });
-    prev = form;
-    section = null;
-  }
-  return out;
-}
-
-// src/paint-row-mark.ts
-import { div as div7 } from "gpui-kit";
-var MARK = "selected row mark";
-var ROUNDING = 1;
-function rowMark2({ above, height = 0, isSettled }, room) {
-  const shown = room === null ? height : Math.max(0, Math.min(height, Math.floor(room) - ROUNDING));
-  const top = above - EDGE;
-  const tall = EDGE + shown + END_SPACE;
-  return {
-    key: MARK,
-    isMeasured: isSettled && height > 0,
-    draw: () => div7().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
-  };
-}
-var isMark = (row) => row.key === MARK;
-
-// src/panel-space.ts
-var spaceNow = (s, now) => aimNow(s, now);
-var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
-var aimSpace = (last, to, now) => reAimSpring(last, to, now);
-var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
-
-// src/under-line.ts
-var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
-var restsAfter = (u) => u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS;
-var lineOf2 = (b) => {
-  if (b.kind === "row")
-    return isStatusUnder(b) ? b.feedback : null;
-  const feedback = b.kind === "empty" ? b.under?.feedback ?? null : null;
-  return feedback && { ...feedback, source: feedback.source ?? null };
-};
-var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf2(b), b.kind === "empty" || b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
-function stepRowLabel(last, was, b, now) {
-  if (was?.kind !== "row" || b.kind !== "row")
-    return null;
-  const labelOf = b.settled ? (r) => r.settled?.label : (r) => r.field?.buttons.find((b) => b.does.is === "leave")?.label;
-  const before = labelOf(was);
-  const after = labelOf(b);
-  if (before === undefined || after === undefined || !last && before === after)
-    return null;
-  const previous = last ?? { line: before, since: -Infinity, isLeaving: false, isInput: false };
-  const changed = stepLine(previous, after, true, now, false, (x, y) => x === y);
-  return underMotion(changed, now)?.opacity == null ? null : changed;
-}
-function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true, height, isAnswer = false) {
-  const isPress = isInput && !isAnswer;
-  const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isPress;
-  if (last?.next !== undefined || isReplaced && (last.isLeaving || isShown(last, now, height)))
-    return replaced(last, line, isSameForm, now, isInput, isSameLine, isPress);
-  if (line && last?.isLeaving)
-    return cameBack(line, now, isInput);
-  if (!line)
-    return leaving(last, isSameForm, now, isInput);
-  if (!last)
-    return { line, since: now, isLeaving: false, isInput };
-  if (isSameLine(last.line, line))
-    return { ...last, line };
-  const waitMs = last.waitMs === undefined ? 0 : last.since + last.waitMs - now;
-  const isEntering = now < last.since + restsAfter(last);
-  return {
-    line,
-    since: now,
-    isLeaving: false,
-    isInput: isInput || isEntering && last.isInput,
-    ...isEntering && waitMs > 0 ? { waitMs } : {}
-  };
-}
-function isShown(u, now, height) {
-  const fadesInAt = u.waitMs === undefined && height !== undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height) : u.since + (u.waitMs ?? restsAfter(u));
-  return u.isBack === true || now >= u.since + restsAfter(u) || now > fadesInAt;
-}
-function replaced(last, line, isSameForm, now, isInput, isSameLine, isPress) {
-  const { next: _, ...old } = last;
-  if (!line)
-    return leaving(old, isSameForm, now, isInput);
-  if (isSameLine(old.line, line))
-    return old.isLeaving ? cameBack(line, now, isInput) : { ...old, line };
-  if (isPress || !isSameForm)
-    return { line, since: now, isLeaving: false, isInput };
-  if (!old.isLeaving)
-    return { ...old, since: now, isLeaving: true, next: line };
-  if (now < old.since + LEAVE_ENDS_MS)
-    return { ...old, next: line };
-  return { line, since: now, isLeaving: false, isInput: false, keepsSpace: true };
-}
-var cameBack = (line, now, isInput) => isInput ? { line, since: now, isLeaving: false, isInput, waitMs: NEXT_FRAME_MS } : { line, since: now, isLeaving: false, isInput, isBack: true };
-function leaving(last, isSameForm, now, isInput) {
-  if (!last || !isSameForm || isInput)
-    return null;
-  if (!last.isLeaving)
-    return { ...last, since: now, isLeaving: true };
-  return now < last.since + LEAVE_ENDS_MS ? last : null;
-}
-function underMotion(u, now) {
-  if (!u)
-    return null;
-  const isStart = now === u.since;
-  const at = (opacity, fadeMs, startsAt = now, isNew = false) => ({
-    line: u.line,
-    opacity,
-    fadeMs,
-    startsAt,
-    isNew
-  });
-  if (u.isLeaving)
-    return at(isStart ? 1 : 0, LEAVE_FADE_MS);
-  if (now >= u.since + restsAfter(u))
-    return at(null, 0);
-  if (u.isBack)
-    return at(1, ENTER_FADE_MS);
-  if (isStart)
-    return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined && !u.keepsSpace);
-  return at(1, ENTER_FADE_MS, u.waitMs === undefined ? null : u.since + u.waitMs);
-}
-function underPushMs(last, b, space) {
-  if (b.kind === "empty" && last?.block.kind === "empty")
-    return b.under?.field != null && last.block.under?.field == null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null;
-  if (!last || b.kind !== "row" || last.block.kind !== "row")
-    return null;
-  if (isGrowingFrom(last.restSpace, space))
-    return enterDelayMs(space.to, space.from);
-  return b.field !== null && last.block.field === null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null;
-}
-function pushUnder(u, waitMs, now) {
-  if (!u || u.isLeaving || waitMs === null)
-    return u;
-  const isHidden = now < u.since + restsAfter(u) && !u.isInput && !u.isBack;
-  return { line: u.line, since: now, isLeaving: false, isInput: !isHidden, waitMs };
-}
-function underFadesAt(u, height) {
-  if (!u || u.isLeaving || u.isBack)
-    return null;
-  return u.waitMs === undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height ?? 0) : u.since + u.waitMs;
-}
-var underTimes = (u) => !u ? [] : u.isLeaving ? [u.since + NEXT_FRAME_MS, u.since + LEAVE_ENDS_MS] : [u.since + NEXT_FRAME_MS, u.since + restsAfter(u)];
-var underId = (id) => `status ${id}`;
-
-// src/pr-status.ts
-var lineOf3 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
-function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine, isAnswer = false) {
-  if (isFirst)
-    return line && { line, since: -Infinity, isLeaving: false, isInput: false };
-  return stepLine(last, line, b.kind === "pr", now, isInput, isSameLine, undefined, isAnswer);
-}
-var isDone = (r) => isDoneResult(shownResultOf(r));
-var isSameResult = (a, b) => a.tone === b.tone && isDone(a) === isDone(b);
-var partsOf2 = (l) => [...l.status ? [l.status.text] : [], ...l.unlisted];
-var isSameStatus = (a, b) => partsOf2(b).length >= partsOf2(a).length;
-var doesOf2 = (b) => JSON.stringify(b.does);
-var isSameButtons = (a, b) => a.length <= b.length && a.every((x, i) => b[i] !== undefined && doesOf2(x) === doesOf2(b[i]));
-function stepAdded2(last, buttons, now) {
-  const was = last?.buttons ?? null;
-  const isKept = buttons !== null && was !== null && buttons.since === was.since && !buttons.isLeaving;
-  if (!isKept || buttons.next !== undefined || was.next !== undefined)
-    return [];
-  const has = buttons.line.map(doesOf2);
-  const had = was.line.map(doesOf2);
-  const still = (last?.added ?? []).filter((u) => has.includes(u.line) && now < u.since + ROW_STATE_MS.entering);
-  const came = has.filter((does) => !had.includes(does));
-  return [...still, ...came.map((line) => ({ line, since: now, isLeaving: false, isInput: false }))];
-}
-var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf3(b), b, now, isFirst, false, isSameStatus);
-function stepPrTail(last, b, now, isFirst, isInput, isAnswer = false) {
-  const pr = b.kind === "pr" ? b : null;
-  const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null;
-  const line = stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons);
-  return {
-    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput, undefined, isAnswer),
-    buttons: line,
-    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult, isAnswer),
-    added: isFirst ? [] : stepAdded2(last, line, now)
-  };
-}
-var prTailId = (part, id) => `status ${part} ${id}`;
-var PR_TAIL_PARTS = ["error", "buttons", "result"];
-var prTailMotion = (t, now) => ({
-  error: underMotion(t.error, now),
-  buttons: underMotion(t.buttons, now),
-  result: underMotion(t.result, now),
-  added: (t.added ?? []).flatMap((u) => underMotion(u, now) ?? [])
-});
-var prTailTimes = (t) => t ? [
-  ...underTimes(t.error),
-  ...underTimes(t.buttons),
-  ...underTimes(t.result),
-  ...(t.added ?? []).flatMap(underTimes)
-] : [];
-function lineHeight(key, s, m, p, wasLeftOut = false) {
-  if (!m || p.isAtOnce(key))
-    return;
-  return s === null || s.isNew ? 0 : p.heights.get(key) ?? (wasLeftOut ? undefined : 0);
-}
-var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p, p.wasLeftOut(b.id));
-var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p, p.wasLeftOut(b.id));
-
-// src/title-cut.ts
-var CLIPPED_HEIGHT = COLLAPSED_TITLE_LINES * LINE_PT;
-var CUT_ROOM = CLIPPED_HEIGHT + 0.5;
-var LINE_ROOM = LINE_PT + 0.5;
-var END_PUNCTUATION = /[^\p{L}\p{N}\s]+$/u;
-var wholeId = (id) => `whole title ${id}`;
-var cutId = (id, cut) => `title cut "${cut}" ${id}`;
-var bareOf = (title) => title.replace(END_PUNCTUATION, "");
-var bareId = (id, bare) => `bare title "${bare}" ${id}`;
-function isBareMeasured(r, sizes) {
-  const width = sizes.widthOf(wholeId(r.id));
-  return width !== undefined && sizes.widthOf(bareId(r.id, bareOf(r.title))) === width;
-}
-function lastWordAt(title) {
-  const lastSpace = title.lastIndexOf(" ");
-  if (lastSpace > 0)
-    return lastSpace + 1;
-  const bare = bareOf(title);
-  const chars = [...bare];
-  const lastChar = chars[chars.length - 1] ?? "";
-  return bare.length > lastChar.length ? bare.length - lastChar.length : -1;
-}
-var wrappedTitleOf = (r, sizes) => sizes.once(`wrapped ${r.id} ${r.title}`, () => wrapTitle(r, sizes));
-function wrapTitle(r, sizes) {
-  const whole = sizes.get(wholeId(r.id));
-  const bare = sizes.get(bareId(r.id, bareOf(r.title)));
-  const at = lastWordAt(r.title);
-  const isEndAlone = whole !== undefined && bare !== undefined && isBareMeasured(r, sizes) && whole > bare + 0.5 && at > 0;
-  if (!isEndAlone)
-    return r.title;
-  const lineEnd = r.title[at - 1] === " " ? at - 1 : at;
-  return `${r.title.slice(0, lineEnd)}
-${r.title.slice(at)}`;
-}
-var isOneLineRow2 = (r) => r.settled !== null || r.depth > 0 && !r.isSelectable;
-function isCutMeasured(r, sizes) {
-  const width = sizes.widthOf(wholeId(r.id));
-  return width !== undefined && wordCuts(r.title).every((cut) => sizes.widthOf(cutId(r.id, cut)) === width);
-}
-var cutTitleOf = (r, sizes) => sizes.once(`cut ${r.id} ${r.title}`, () => cutTitle(r, sizes));
-function cutTitle(r, sizes) {
-  const whole = sizes.get(wholeId(r.id));
-  if (whole !== undefined && whole <= CUT_ROOM)
-    return { text: wrappedTitleOf(r, sizes), isOneLine: false, isClipped: false, height: whole };
-  if (whole === undefined || !isCutMeasured(r, sizes))
-    return {
-      text: wrappedTitleOf(r, sizes),
-      isOneLine: false,
-      isClipped: true,
-      height: whole === undefined ? undefined : CLIPPED_HEIGHT
-    };
-  const heightOf = (cut) => sizes.get(cutId(r.id, cut)) ?? Infinity;
-  const head = cutAtWord(r.title, (cut) => heightOf(cut) <= CUT_ROOM);
-  if (head === null)
-    return { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT };
-  const height = heightOf(`${head}…`);
-  const lineEnd = r.title.indexOf(" ", head.length);
-  if (height <= LINE_PT + 0.5 && lineEnd > 0)
-    return {
-      text: r.title.slice(0, lineEnd),
-      secondLine: r.title.slice(lineEnd + 1),
-      isOneLine: false,
-      isClipped: false,
-      height: CLIPPED_HEIGHT
-    };
-  return { text: `${head}…`, isOneLine: false, isClipped: false, height };
-}
-var oneLineTitleOf = (r, sizes) => sizes.once(`one line ${r.id} ${r.title}`, () => oneLineTitle(r, sizes));
-function oneLineTitle(r, sizes) {
-  const whole = sizes.get(wholeId(r.id));
-  const isCutKnown = wordCuts(r.title).every((cut) => sizes.get(cutId(r.id, cut)) !== undefined);
-  const isCut = whole !== undefined && whole > LINE_ROOM && isCutKnown;
-  const head = isCut ? cutAtWord(r.title, (cut) => (sizes.get(cutId(r.id, cut)) ?? Infinity) <= LINE_ROOM) : null;
-  return { text: head === null ? r.title : `${head}…`, isOneLine: true, isClipped: false, height: LINE_PT };
-}
-function shortTitleOf(r, fromShown, sizes) {
-  const isOneLine = isOneLineRow2(r) || fromShown !== null && isOneLineRow2(fromShown);
-  return isOneLine ? oneLineTitleOf(r, sizes) : cutTitleOf(r, sizes);
-}
-var fromShownOf = (s) => s !== null && s.inAt === null ? s.from : null;
-function titleRestOf(b, swap, sizes) {
-  if (b?.kind !== "row")
-    return null;
-  const short = shortTitleOf(b, fromShownOf(swap), sizes);
-  return { isOpen: isOpenRow(b), isOneLine: short.isOneLine, height: short.height ?? LINE_PT };
-}
-var titleCopiesOf = (r, sizes) => sizes.once(`copies ${r.id} ${r.title}`, () => copyTitle(r, sizes));
-function copyTitle(r, sizes) {
-  const whole = sizes.get(wholeId(r.id));
-  const mayWrap = whole === undefined || whole > LINE_ROOM;
-  const bare = bareOf(r.title);
-  const isBareDrawn = mayWrap && bare !== r.title && !isBareMeasured(r, sizes);
-  const bareCopy = isBareDrawn ? [{ key: bareId(r.id, bare), text: bare }] : [];
-  const isCutDrawn = whole !== undefined && whole > LINE_ROOM && !isCutMeasured(r, sizes);
-  const cuts = isCutDrawn ? wordCuts(r.title).map((cut) => ({ key: cutId(r.id, cut), text: cut })) : [];
-  return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts];
-}
-function workOutTitle(r, fromShown, sizes) {
-  shortTitleOf(r, fromShown, sizes);
-  wrappedTitleOf(r, sizes);
-  titleCopiesOf(r, sizes);
-}
-
-// src/warning-line.ts
-var warningOf2 = (b) => b.kind === "row" || b.kind === "pr" || b.kind === "line" ? b.warning ?? null : null;
-var keepsForm = (b) => b.kind === "row" ? isOpenRow(b) && !b.settled : b.kind === "pr" || b.kind === "line";
-function stepWarning(last, was, b, now, isFirst, isInput, isAnswer = false) {
-  const line = warningOf2(b);
-  const isNewForm = was === undefined || b.kind === "row" && !(was.kind === "row" && isOpenRow(was));
-  if (line !== null && (isFirst || isNewForm))
-    return { line, since: -Infinity, isLeaving: false, isInput: false };
-  return stepLine(last, line, keepsForm(b), now, isInput, undefined, undefined, isAnswer);
-}
-var warningId = (id) => `warning ${id}`;
-var warningBoxId = (id) => `warning box ${id}`;
-var isWarningAtRest = (b, m) => b.kind === "row" && (m?.closing ?? m?.swap?.from ?? b) !== b;
-var warningHeight = (id, m, p, isAtRest) => isAtRest || m?.warning?.opacity === null ? undefined : lineHeight(warningId(id), m?.warning ?? null, m, p);
-function warningRise(b, m, p) {
-  const isDrawn = b.kind === "pr" || b.kind === "line" || b.kind === "row" && isOpenRow(b) && !b.settled;
-  const to = isDrawn ? warningHeight(b.id, m, p, isWarningAtRest(b, m)) : undefined;
-  return to === undefined ? 0 : to - (p.heights.get(warningBoxId(b.id)) ?? 0);
-}
-
-// src/box-heights.ts
-var titleHeightOf = (r, p) => {
-  const m = p.motion.get(r.id);
-  const rest = shortTitleOf(r, m?.swap?.from ?? null, p.heights).height;
-  const measured = p.heights.get(titleId(r.id));
-  if (!isOpenRow(r) && m?.isHeightHeld !== true)
-    return p.heights.wasForming ? measured ?? rest : rest;
-  return measured === undefined || rest === undefined ? measured : Math.max(measured, rest);
-};
-function fitHeight(b, m, p) {
-  const id = b.id;
-  const panel = m?.isPanelLeftOut ? p.heights.get(panelId(id)) ?? 0 : 0;
-  const former = () => m?.former ? fitHeight(m.former, undefined, p) : undefined;
-  if (b.kind === "pr") {
-    const head = p.heights.get(prHeadId(id));
-    const status = p.heights.get(underId(id));
-    const tail = PR_TAIL_PARTS.map((part) => prTailHeight(b, part, m, p) ?? p.heights.get(prTailId(part, id)));
-    const warning = p.heights.get(warningBoxId(id));
-    if (head === undefined || status === undefined || warning === undefined || tail.some((h) => h === undefined))
-      return former();
-    const lines = tail.reduce((sum, h) => sum + (h ?? 0), warning + warningRise(b, m, p));
-    return head + (prStatusHeight(b, m, p) ?? status) + lines;
-  }
-  if (b.kind !== "row") {
-    const formKey = m?.blockSwap?.formKey ?? null;
-    const measured = p.heights.get(formKey ?? id) ?? (formKey !== null ? m?.blockSwap?.fromHeight : undefined);
-    return measured === undefined ? former() : measured - panel + warningRise(b, m, p);
-  }
-  const title = titleHeightOf(b, p);
-  const rest = p.heights.get(restId(id));
-  if (title === undefined || rest === undefined)
-    return former();
-  const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p);
-  const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights);
-  return 2 * padOf(b) + title + rest - panel - drop + rise;
-}
-var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
-function contentBoxHeight(b, m, measured, p) {
-  const isAtOnce = b.kind === "row" ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id);
-  const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
-  const isOpeningFromNone = m?.box === "open" && !isAtOnce && !p.wasLeftOut(b.id);
-  const height = m?.box === "shut" ? 0 : isOpeningFromNone ? measured ?? 0 : atRest;
-  const floor = m?.box === "shut" ? undefined : p.reflow.floorOf(b.id, p);
-  return height === undefined || floor === undefined ? height : Math.max(height, floor);
-}
-var BANNER_SLACK_PX = 0.5;
-function kindSizeOf(b, m, s, p) {
-  const height = s.isOut ? undefined : s.formKey !== null ? p.heights.get(s.formKey) : fitHeight(b, { ...m, former: null }, p);
-  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
-  const slackPx = b.kind === "banner" ? BANNER_SLACK_PX : undefined;
-  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx };
-}
-
-// src/stroke-columns.ts
-var pathColumn = (line) => line === null ? [] : [{ depth: 0, isDashed: line === "to-next" }];
-function sideOf(b, by) {
-  const path = "path" in b ? b.path : undefined;
-  const tree = "tree" in b ? b.tree ?? [] : [];
-  const line = path === undefined ? null : path.is === "work" ? path.line : by === 1 ? path.below : path.above;
-  const isRun = (is) => is === "past" || is === "mid" || (by === 1 ? is === "down" : is === "last");
-  return { line, depths: tree.filter((s) => isRun(s.is)).map((s) => s.depth) };
-}
-var columnsOf = (b, by) => {
-  const { line, depths } = sideOf(b, by);
-  return [...pathColumn(line), ...depths.map((depth) => ({ depth, isDashed: false }))];
-};
-var runsIn = (b) => columnsOf(b, -1);
-var runsOn = (b) => columnsOf(b, 1);
-var stepOf = (b, depth) => ("depth" in b) ? b.depth - depth : depth;
-function losesAt(b, next, depth, by) {
-  const was = sideOf(b, by);
-  const now = sideOf(next, by);
-  const isPathLost = depth === 0 && was.line !== null && now.line === null;
-  const steps = new Set(now.depths.map((d) => stepOf(next, d)));
-  return isPathLost || was.depths.some((d) => d === depth && !steps.has(stepOf(b, d)));
-}
-var depthOf2 = (b) => ("depth" in b) ? b.depth : 0;
-function meetsAt(b, depth) {
-  const tree = "tree" in b ? b.tree ?? [] : [];
-  const isMilestone = "path" in b && b.path?.is === "milestone";
-  return isMilestone && depth === 0 || tree.some((s) => s.depth === depth && s.is !== "past");
-}
-function nearestAround(is) {
-  const above = [];
-  const below = [];
-  let last;
-  for (const [j, isHere] of is.entries()) {
-    above.push(last);
-    if (isHere)
-      last = j;
-  }
-  last = undefined;
-  for (let j = is.length - 1;j >= 0; j--) {
-    below[j] = last;
-    if (is[j])
-      last = j;
-  }
-  return { above, below };
-}
-function passingOf(blocks, isShut) {
-  const ins = blocks.map(runsIn);
-  const ons = blocks.map(runsOn);
-  const depths = [...new Set([...ins, ...ons].flat().map((c) => c.depth))];
-  const out = [];
-  const has = (cs, depth) => cs?.some((c) => c.depth === depth) === true;
-  const isNearest = (j, depth) => {
-    const b = blocks[j];
-    if (!b || b.kind === "gap" || isShut(b))
-      return false;
-    return depthOf2(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth);
-  };
-  const isShutAt = blocks.map(isShut);
-  const nearest = depths.map((depth) => nearestAround(blocks.map((_, j) => isNearest(j, depth))));
-  for (const i of blocks.keys()) {
-    out.push(depths.flatMap((depth, d) => {
-      const from = nearest[d]?.above[i];
-      const into = nearest[d]?.below[i];
-      const isStartOnly = isShutAt[i] === true && !has(ins[i], depth);
-      const isOwnLine = has(ons[i], depth) && !isStartOnly;
-      if (isOwnLine || from === undefined || into === undefined || !has(ins[into], depth))
-        return [];
-      const c = [...ons[from] ?? [], ...out[from] ?? []].find((o) => o.depth === depth);
-      return c ? [c] : [];
-    }));
-  }
-  return out;
-}
-
-// src/paint-stroke-fades.ts
-var strokeMovesOf = (blocks, motion) => blocks.map((b) => {
-  const m = motion.get(b.id);
-  const isMoving = m?.box != null;
-  const isLeaving = m?.state === "leaving";
-  return {
-    isMoving,
-    isLeaving: isMoving && isLeaving,
-    isShut: m?.box === "shut",
-    isGone: isMoving && isLeaving && m.box === "shut",
-    isHiding: isMoving && (isLeaving || m.waitsForSpace),
-    was: m?.reshapedFrom ?? null,
-    reshapesTo: m?.reshapesTo ?? null
-  };
-});
-function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
-  const none = still(1);
-  const hidden = still(0);
-  const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
-  const ins = blocks.map((b, i) => depths(runsIn(b), i));
-  const ons = blocks.map((b, i) => depths(runsOn(b), i));
-  const isPassed = (j, depth) => {
-    const b = blocks[j];
-    return b !== undefined && ins[j]?.has(depth) === true && ons[j]?.has(depth) === true && !meetsAt(b, depth);
-  };
-  const isGainedAt = (j, depth, by) => {
-    const b = blocks[j];
-    const was = moves[j]?.was;
-    return b !== undefined && was != null && losesAt(b, was, depth, by);
-  };
-  const isLostAt = (j, depth, by) => {
-    const b = blocks[j];
-    const next = moves[j]?.reshapesTo;
-    return b !== undefined && next != null && losesAt(b, next, depth, by);
-  };
-  const takesRoom = (i) => !moves[i]?.isShut || moves[i]?.isGone === true;
-  const walk = (i, depth, by) => {
-    let first = null;
-    let shut = null;
-    let isCut = false;
-    let isLeftBehind = false;
-    for (let j = i + by;j >= 0 && j < blocks.length; j += by) {
-      const move = moves[j];
-      if (move?.isGone) {
-        isLeftBehind ||= (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
-        continue;
-      }
-      const isRunInto = (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
-      if (move?.isShut && takesRoom(i)) {
-        if (isRunInto)
-          shut ??= j;
-        continue;
-      }
-      if (!isRunInto)
-        break;
-      isCut ||= isLostAt(j, depth, by === 1 ? -1 : 1);
-      if (!move?.isMoving && !isPassed(j, depth)) {
-        const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1);
-        const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone;
-        const comesWith = first ?? (isShownHere ? i : null);
-        return isGained && comesWith !== null ? { stays: false, first, end: comesWith, isCut, meets: j, isOnlyLeft: false } : { stays: true, first, end: null, isCut, meets: j, isOnlyLeft: false };
-      }
-      if (!move?.isMoving)
-        continue;
-      first ??= j;
-      if (!(by === 1 ? ons[j] : ins[j])?.has(depth))
-        return { stays: false, first, end: j, isCut, meets: j, isOnlyLeft: false };
-    }
-    return first === null && shut !== null ? { stays: false, first: shut, end: shut, isCut, meets: shut, isOnlyLeft: false } : { stays: false, first, end: null, isCut, meets: null, isOnlyLeft: first === null && isLeftBehind };
-  };
-  const reaches = blocks.map(() => new Map);
-  const reach = (i, depth, by) => {
-    const column = by * (depth + 1);
-    const found = reaches[i]?.get(column) ?? walk(i, depth, by);
-    reaches[i]?.set(column, found);
-    return found;
-  };
-  const shownLast = (ends) => {
-    const moving = ends.filter((j) => j !== null);
-    const end = moving.find((j) => moves[j]?.isHiding) ?? moving[0];
-    return end === undefined ? none : fades[end] ?? none;
-  };
-  const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving));
-  const fadesOut = (fade) => leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, false);
-  const joinedFade = (up, down, depth) => {
-    const upAt = up?.meets ?? null;
-    const downAt = down?.meets ?? null;
-    const ends = [
-      upAt !== null ? { j: upAt, fade: () => base[upAt]?.below(depth) } : null,
-      downAt !== null ? { j: downAt, fade: () => base[downAt]?.above(depth) } : null
-    ].filter((e) => e !== null);
-    const end = ends.find((e) => moves[e.j]?.isHiding) ?? ends[0];
-    const fade = end?.fade();
-    if (fade === undefined)
-      return null;
-    return leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, true);
-  };
-  const base = blocks.map((_, i) => {
-    const own = fades[i] ?? none;
-    if (moves[i]?.isMoving) {
-      const off = moves[i]?.isGone ? hidden : own;
-      const endOf = (r) => r.isOnlyLeft ? i : r.stays ? null : r.end ?? r.first ?? undefined;
-      const sideOf = (by) => (depth) => {
-        const hasIn = ins[i]?.has(depth) === true;
-        const hasOn = ons[i]?.has(depth) === true;
-        const isThrough = hasIn && hasOn;
-        if (moves[i]?.isGone && !isThrough)
-          return off;
-        const up = hasIn ? reach(i, depth, -1) : null;
-        const down = hasOn ? reach(i, depth, 1) : null;
-        if ((by === -1 ? up : down)?.isOnlyLeft)
-          return hidden;
-        const above = up ? endOf(up) : i;
-        const below = down ? endOf(down) : i;
-        const fade = above === undefined || below === undefined ? off : shownLast([above, below]);
-        const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
-        return isLost || up?.isCut || down?.isCut ? fadesOut(fade) : fade;
-      };
-      return { own, above: sideOf(-1), below: sideOf(1), none };
-    }
-    const endOf = (depth, by) => {
-      const { stays, first, end } = reach(i, depth, by);
-      return stays ? null : end ?? first;
-    };
-    const side = (by) => (depth) => isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)]);
-    const isCut = (depth, by) => isLostAt(i, depth, by) || reach(i, depth, by).isCut || isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut;
-    const kept = (by) => (depth) => reach(i, depth, by).isOnlyLeft ? hidden : isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth);
-    return { own, above: kept(-1), below: kept(1), none };
-  });
-  const columnFades = base.map((fadesHere, i) => {
-    if (!moves[i]?.isMoving || moves[i]?.isGone)
-      return fadesHere;
-    const side = (part) => (depth) => {
-      const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
-      if (!isLost)
-        return fadesHere[part](depth);
-      const up = ins[i]?.has(depth) ? reach(i, depth, -1) : null;
-      const down = ons[i]?.has(depth) ? reach(i, depth, 1) : null;
-      return joinedFade(up, down, depth) ?? fadesHere[part](depth);
-    };
-    return { ...fadesHere, above: side("above"), below: side("below") };
-  });
-  return columnFades.map((f, i) => {
-    const isWaitingForSpace = moves[i]?.isShut === true && !moves[i]?.isLeaving;
-    if (moves[i]?.isGone)
-      return { ...f, arm: () => hidden };
-    return { ...f, arm: (depth) => isWaitingForSpace || f.above(depth) === none ? f.own : f.above(depth) };
-  });
-}
-function workedOut(f, b, passes, feeds) {
-  const tree = "tree" in b ? b.tree ?? [] : [];
-  const depths = new Set([...runsIn(b), ...runsOn(b), ...tree, ...passes, ...feeds].map((c) => c.depth).concat(0));
-  const at = (part) => {
-    const found = new Map([...depths].map((depth) => [depth, f[part](depth)]));
-    return (depth) => {
-      const fade = found.get(depth);
-      if (fade === undefined)
-        throw new Error(`no fade worked out at depth ${depth}`);
-      return fade;
-    };
-  };
-  return { ...f, above: at("above"), below: at("below"), arm: at("arm") };
-}
-function feedsOf(blocks, moves) {
-  return blocks.map((b, i) => {
-    if (moves[i]?.isMoving || moves[i]?.isGone)
-      return [];
-    let next = i + 1;
-    while (moves[next]?.isGone === true)
-      next++;
-    const below = blocks[next];
-    if (!below || !moves[next]?.isMoving)
-      return [];
-    const depth = depthOf2(b);
-    const own = new Set(runsOn(b).map((c) => c.depth));
-    return runsIn(below).filter((c) => c.depth === depth && !c.isDashed && !own.has(c.depth));
-  });
-}
-
-// src/paint-strokes.ts
-import { div as div8 } from "gpui-kit";
-var TREE_LINE_SHARE = 0.2;
-var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
-var PATH_X = EDGE + 4;
-var insetOf = (b, p) => b.isAtText ? p.statusInset : 0;
-function lineEl2(id, c, top, height, p, fade, inset) {
-  const el = div8().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
-  const sized = height === null ? el.bottom(0) : el.h(height);
-  return fade(c.isDashed ? sized.border_dashed() : sized, id);
-}
-var PATH = { depth: 0, isDashed: false };
-function joinedStarts(blocks, passing, starts, hasLeft) {
-  const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
-  const isJoined = (j, i) => {
-    const above = blocks[j];
-    const b = blocks[i];
-    if (!above || !b || starts[j] == null || starts[i] == null)
-      return false;
-    const ons = depths(runsOn(above), j);
-    return [...depths(runsIn(b), i)].some((d) => ons.has(d));
-  };
-  const out = blocks.map(() => null);
-  let run = [];
-  const endRun = () => {
-    const lastStart = Math.max(...run.map((j) => starts[j] ?? -Infinity));
-    for (const j of run)
-      out[j] = starts[j] == null ? null : lastStart;
-    run = [];
-  };
-  for (const i of blocks.keys()) {
-    if (hasLeft[i])
-      continue;
-    const last = run.at(-1);
-    if (last === undefined || !isJoined(last, i))
-      endRun();
-    run.push(i);
-  }
-  endRun();
-  return out;
-}
-var spaceColumnEl = (key, b, c, f, p) => {
-  const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
-  const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
-  return lineEl2(id, c, 0, null, p, f.above(c.depth), insetOf(b, p));
-};
-function contentStrokeEls(key, b, top, p, f, passes, feeds) {
-  const path = "path" in b ? b.path : undefined;
-  const tree = "tree" in b ? b.tree ?? [] : [];
-  const armAt = Math.round(top + LINE_HEIGHT / 2);
-  const downFrom = path?.is === "milestone" ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT;
-  const inset = insetOf(b, p);
-  const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
-  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, p, f.above(c.depth), inset);
-  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, p, f.below(c.depth), inset);
-  const whole = (c, name) => {
-    const isSplit = f.above(c.depth) !== f.below(c.depth);
-    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, p, f.above(c.depth), inset);
-    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, p, f.below(c.depth), inset);
-    return [abovePart, belowPart];
-  };
-  const below = (c, name) => lower(c, name, downFrom);
-  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, p, part === "top" ? f.above(0) : f.below(0), inset);
-  const pathEls = (side) => {
-    if (side.is === "work") {
-      const [line] = pathColumn(side.line);
-      return line ? whole(line, "path") : [lacking("top"), lacking("bottom")];
-    }
-    const [above] = pathColumn(side.above);
-    const [under] = pathColumn(side.below);
-    return [
-      above ? upper(above, "path", armAt - PATH_MARK_CLEAR_PT) : lacking("top"),
-      under ? below(under, "path") : lacking("bottom")
-    ];
-  };
-  const reaches = new Map;
-  const reachOf = (c) => {
-    const r = reaches.get(c.depth) ?? { isDashed: true, toEnd: false, toArm: false, lowerFrom: null };
-    r.isDashed &&= c.isDashed;
-    reaches.set(c.depth, r);
-    return r;
-  };
-  const reachWhole = (c) => void (reachOf(c).toEnd = true);
-  const reachBelow = (c) => {
-    const r = reachOf(c);
-    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, downFrom);
-  };
-  const arms = tree.flatMap(({ depth, is }) => {
-    const c = { depth, isDashed: false };
-    if (is === "down")
-      reachBelow(c);
-    else if (is === "last")
-      reachOf(c).toArm = true;
-    else if (is !== "arm")
-      reachWhole(c);
-    if (is === "down" || is === "past")
-      return [];
-    const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div8().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
-    return [f.arm(depth)(arm, id)];
-  });
-  passes.forEach(reachWhole);
-  feeds.forEach(reachBelow);
-  const columnEls = [...reaches].flatMap(([depth, r]) => {
-    const c = { depth, isDashed: r.isDashed };
-    const isSplit = f.above(depth) !== f.below(depth);
-    const hasUpper = r.toEnd || r.toArm;
-    const upperHeight = r.toEnd && !isSplit ? null : hasUpper ? armAt + 1 : 0;
-    const lowerFrom = r.toEnd ? armAt + 1 : r.lowerFrom ?? armAt + 1;
-    const lowerHeight = r.toEnd ? isSplit ? null : 0 : r.lowerFrom === null ? 0 : null;
-    const id = (part) => `stroke ${key} column ${stepOf(b, depth)} ${part}`;
-    return [
-      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, p, f.above(depth), inset),
-      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, p, f.below(depth), inset)
-    ];
-  });
-  return [...path ? pathEls(path) : [], ...columnEls, ...arms];
-}
-
-// src/unseen-space.ts
-var AT_ONCE_SPRING = { response: 1, damping: 1, epsilon: 0.5 };
-var EMPTY_SHARE = 1 / 4;
-
-class UnseenSpace {
-  window = null;
-  spans = new Map;
-  listEnd = 0;
-  leftOut = new Set;
-  shut = new Set;
-  atOnce = new Set;
-  look(window2) {
-    this.window = window2 !== null && window2.height > 0 ? window2 : null;
-  }
-  close(shut) {
-    const starting = [...shut].filter((id) => !this.shut.has(id));
-    const kept = [...this.atOnce].filter((id) => shut.has(id));
-    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)]);
-    this.shut = new Set(shut);
-  }
-  isAtOnce(id) {
-    return this.atOnce.has(id);
-  }
-  drew(items, parts) {
-    this.spans = new Map;
-    this.leftOut = new Set(parts.flatMap((part) => part.is === "space" ? part.ids : []));
-    let y = EDGE;
-    for (const part of parts) {
-      const item = part.is === "space" ? undefined : items[part.index];
-      const ids = part.is === "space" ? part.ids : item ? [item.block.id] : [];
-      const height = part.is === "block" ? item?.height ?? 0 : part.height;
-      const isShut = ids.every((id) => this.shut.has(id));
-      const top = y + (item?.above ?? 0);
-      y = isShut ? y : top + height;
-      for (const id of ids)
-        this.spans.set(id, { top, bottom: y });
-    }
-    this.listEnd = y + END_SPACE;
-  }
-  isInWindow(id, { y, height }) {
-    const span = this.leftOut.has(id) ? undefined : this.spans.get(id);
-    if (span === undefined)
-      return false;
-    const isRoomForLine = height - EDGE - END_SPACE >= LINE_PT;
-    const [from, to] = isRoomForLine ? [y + EDGE, y + height - END_SPACE] : [y, y + height];
-    const seen = Math.min(span.bottom, to) - Math.max(span.top, from);
-    return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0;
-  }
-  unseenOf(starting, shut) {
-    if (this.window === null || starting.length === 0)
-      return [];
-    const from = this.window.y;
-    const to = from + this.window.height;
-    const isRowKeptInWindow = [...this.spans].some(([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE);
-    const isAtEnd = this.listEnd - to < 1;
-    const closesAbove = isRowKeptInWindow ? isAtEnd ? from : -Infinity : from + this.window.height * EMPTY_SHARE;
-    return starting.filter((id) => {
-      const span = this.spans.get(id);
-      return span !== undefined && (span.bottom <= closesAbove || span.top >= to);
-    });
-  }
-}
-
-// src/paint-box-fade.ts
-var LEADING_PX = (LINE_HEIGHT - TEXT) / 2;
-var slidePxOf = (b) => Math.min(SLIDE_PX, padOf(b) + LEADING_PX);
-function boxFadeOf(b, m, isMeasured, startsAt, p) {
-  const isTakenAtOnce = !isMeasured && p.wasLeftOut(b.id);
-  const isShown = m?.box === "open" && m.isShown && (isMeasured || isTakenAtOnce);
-  const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil;
-  const key = m?.springId ?? b.id;
-  const isCopyLeaving = m?.state === "leaving" && m.isStart && isShown && isCopyId(b.id);
-  const previousKindOpacity = isCopyLeaving ? p.fades.shownOf(`kind ${key}`, p.now) : null;
-  const startAt = startsAt ?? p.now;
-  const glide = { duration: isTakenAtOnce ? 0 : m?.fadeMs ?? 0, startsAt: startAt, isStopped };
-  const slideGlide = { duration: glide.duration, delay: Math.max(0, startAt - p.now), easing: "ease-out" };
-  const name = `box ${key}`;
-  const opacity = previousKindOpacity ?? (isShown ? 1 : 0);
-  const fade = (e, id) => m?.box ? fadeEl(e, name, opacity, previousKindOpacity === null ? glide : { ...glide, duration: 0 }, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
-  const slide = (e) => {
-    if (!m?.box)
-      return e;
-    const stoppedAt = isStopped ? p.fades.handedOf(name) : null;
-    const top = slideOffset(stoppedAt ?? (isShown ? 1 : 0), slidePxOf(b));
-    return e.relative().top(top).transition("top", stoppedAt !== null ? { ...slideGlide, duration: 0 } : slideGlide);
-  };
-  return { m, isShown, fade, slide };
-}
-
-// src/paint-kind-fade.ts
-function kindFadeEl(el, key, s, size, boxFadesAt, p) {
-  const { height, from, boxAt, slackPx } = size;
-  const swapInAt = height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }, slackPx);
-  const boxOpenAt = boxFadesAt === undefined ? swapInAt : boxFadesAt;
-  const inAt = swapInAt === null || boxOpenAt === null ? null : Math.max(swapInAt, boxOpenAt);
-  const fade = swapPartFade(s, inAt);
-  return fadeEl(el, `kind ${key}`, fade.opacity, fade, p);
-}
-
-// src/paint-highlight.ts
-import { div as div9 } from "gpui-kit";
-var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
-function highlightOf(b, m, p, name, fade, isSelectionTaken) {
-  const isSelected = b.kind === "row" && b.isSelected;
-  const isHeld = isSelected && m?.state !== "leaving";
-  const isGliding = m?.box != null;
-  const fadeName = `highlight ${b.id}`;
-  const id = `highlight ${name}`;
-  const isLayerHidden = p.fades.elementShownOf(id, p.now) === 0;
-  const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0;
-  if (b.kind === "row")
-    p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
-  const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
-  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
-  const layer = () => div9().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
-  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
-  const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
-  return { box: (e) => e, layers };
-}
-
-// src/paint-space.ts
-var springHeight = (el, isAtOnce) => el.spring("height", isAtOnce ? AT_ONCE_SPRING : HEIGHT_SPRING);
-var shutsAtOnce = (id, p) => p.motion.get(id)?.box === "shut" && p.unseen.isAtOnce(id);
-var springBox = (id, height, isAtOnce = false) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)), isAtOnce);
-var sizeEl = (key, p, el, name = key) => div10().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
-function fitEl(key, p, el, isPaneSized = false) {
-  const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
-  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
-}
-function titleEl(r, p, el) {
-  const key = titleId(r.id);
-  const isTitleMoving = (p.motion.get(r.id)?.title ?? null) !== null;
-  const isTakenAtOnce = p.isAtOnce(key) && (isOpenRow(r) || !isTitleMoving);
-  const height = isTakenAtOnce ? undefined : titleHeightOf(r, p);
-  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
-}
-function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy) {
-  const id = b.id;
-  const isRow = b.kind === "row";
-  const formKey = m?.blockSwap?.formKey ?? null;
-  const sizeName = isCopyId(id) ? id : m?.springId ?? id;
-  const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
-}
-var OUT_OF_SIGHT = -1e5;
-function reflowCopyEl(b, drawing, el, p) {
-  const copy = p.reflow.copyOf(b);
-  if (copy === null)
-    return null;
-  return div10().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex4().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
-}
-function spaceEl(s, p, columns) {
-  const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
-  const box = springHeight(div10().id(id).flex_none(), shutsAtOnce(s.block.id, p)).when(columns.length > 0, (e) => e.relative()).children(columns);
-  return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
-}
-function emptyBoxEl(s, height, p) {
-  const b = s.block;
-  const m = p.motion.get(b.id);
-  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height, shutsAtOnce(b.id, p)));
-}
-var HEIGHTS_PER_PART = 40;
-function* spacedRows(shown, paint, el) {
-  const { blocks, p } = paint.reflow.begin(shown, paint);
-  const targets = new Map(shown.map((b) => [b.id, b]));
-  const isShut = (b) => p.motion.get(b.id)?.box === "shut";
-  const heldForm = (b) => {
-    const m = p.motion.get(b.id);
-    if (!m?.former)
-      return b;
-    const isNewFormUnmeasured = fitHeight(b, { ...m, former: null }, p) === undefined;
-    return isNewFormUnmeasured ? m.former : b;
-  };
-  const spaces = spacesOf(blocks, isShut, heldForm);
-  const drawn = spaces.map((s) => s.block);
-  const passing = passingOf(drawn, isShut);
-  yield;
-  p.unseen.close(new Set([...p.motion].flatMap(([id, m]) => m.state === "leaving" && m.box === "shut" ? [id] : [])));
-  const heights = [];
-  for (const b of drawn) {
-    if (heights.length % HEIGHTS_PER_PART === 0)
-      yield;
-    heights.push(fitHeight(b, p.motion.get(b.id), p));
-  }
-  yield;
-  const aims = drawn.map((b, i) => {
-    const m = p.motion.get(b.id);
-    const height = heights[i];
-    const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p));
-  });
-  yield;
-  p.reflow.settle(drawn.map((b, i) => {
-    const m = p.motion.get(b.id);
-    return { block: b, fit: heights[i], box: contentBoxId(b.id, m), isShut: m?.box === "shut" };
-  }), p);
-  const starts = drawn.map((b, i) => {
-    const m = p.motion.get(b.id);
-    const height = heights[i];
-    if (!m?.waitsForSpace || height === undefined)
-      return null;
-    const opensNextDraw = m.state === "entering" && m.isStart && m.box === "shut";
-    const opensAt = opensNextDraw ? p.now + NEXT_FRAME_MS : m.box === "shut" ? p.now : aims[i] ?? p.now;
-    const from = m.box === "open" ? p.boxes.fromOf(contentBoxId(b.id, m)) : undefined;
-    return opensAt + enterDelayMs(height, from ?? shutTo(height, m.shutForMs));
-  });
-  yield;
-  const moves = strokeMovesOf(drawn, p.motion);
-  const startsAt = joinedStarts(drawn, passing, starts, moves.map((move) => move.isGone));
-  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, startsAt[i] ?? null, p));
-  yield;
-  const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise, isFollowing) => goingEl(e, id, p, (x) => otherwise(x, id), isFollowing));
-  yield;
-  const feeds = feedsOf(drawn, moves);
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }));
-  const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
-  const drawOf = (part) => {
-    if (part.is === "space")
-      return () => div10().id(`left out ${part.ids[0]}`).flex_none().h(part.height);
-    const i = part.index;
-    const s = spaces[i];
-    const look = looks[i];
-    const fades = strokeFades[i];
-    if (!s || !look || !fades)
-      throw new Error(`no look for block ${i}`);
-    const b = s.block;
-    if (part.is === "box") {
-      return () => emptyBoxEl(s, heights[i] ?? part.height, p);
-    }
-    if (b.kind === "row")
-      workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights);
-    const passes = passing[i] ?? [];
-    const fed = feeds[i] ?? [];
-    const f = workedOut(fades, b, passes, fed);
-    const comesIn = runsIn(b);
-    const { wasLeftOut } = p;
-    const intoSpace = [...comesIn, ...passes.filter((c) => !comesIn.some((o) => o.depth === c.depth))];
-    return () => {
-      const own = {
-        ...p,
-        wasLeftOut,
-        sizeReport: (sizeKey, isWidthDrawn) => p.sizeReport(sizeKey, isWidthDrawn, b.id)
-      };
-      const { m, fade, slide } = look;
-      const key = m?.springId ?? b.id;
-      const inset = insetOf(b, p);
-      const drawn = v_flex4().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, own));
-      const swap = m?.blockSwap ?? null;
-      const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
-      const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
-      const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-      return v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, own, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, fed), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
-    };
-  };
-  const keyOf = (part) => {
-    if (part.is === "space")
-      return `left out ${part.ids[0]}`;
-    const id = drawn[part.index]?.id ?? "";
-    return `box ${p.motion.get(id)?.springId ?? id}`;
-  };
-  const blockIdOf = (part) => part.is === "block" ? drawn[part.index]?.id : undefined;
-  const leftOutBy = (part) => part.is === "space" ? part.ids : part.is === "box" ? [drawn[part.index]?.id ?? ""] : [];
-  let last = new Map;
-  const pick = function* (unseen) {
-    const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
-    unseen.drew(items, parts);
-    p.heights.leaveOut(parts.flatMap(leftOutBy));
-    const blockRows = new Map;
-    const rows = [];
-    for (const part of parts) {
-      yield;
-      const row = part.is === "block" && last.get(part.index) || {
-        key: keyOf(part),
-        draw: drawOf(part),
-        blockId: blockIdOf(part)
-      };
-      if (part.is === "block")
-        blockRows.set(part.index, row);
-      const item = part.is === "block" ? items[part.index] : undefined;
-      if (item && item.block.id === p.selected)
-        rows.push(rowMark2(item, p.listRoom));
-      rows.push(row);
-    }
-    last = blockRows;
-    return rows;
-  };
-  return { rows: yield* pick(p.unseen), pick };
-}
-
-// src/paint-message.ts
-var BOX = "fit message";
-function messageEl(d, p) {
-  const { t } = p;
-  const m = d.message;
-  const text = v_flex5().w_full().items_center().gap(INSIDE_GAP).child(div11().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div11().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
-  const faded = fadeEl(v_flex5().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
-  return v_flex5().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
-}
-
-class MessageLook {
-  state = null;
-  made = 0;
-  forget() {
-    this.state = null;
-  }
-  draw(m, p, isResized) {
-    const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`);
-    this.state = state;
-    const drawn = messageDrawn(state, p.now, p.heights, isResized, (h) => p.boxes.aimedAt(BOX, h, p.now));
-    return { draw: () => messageEl(drawn, p), nextAt: messageNextAt(state, p.now) };
-  }
-}
-
-// src/block-text.ts
-function readOnce(read) {
-  const known = new WeakMap;
-  return (b) => {
-    const text = known.get(b) ?? read(b);
-    known.set(b, text);
-    return text;
-  };
-}
-var blockText = readOnce((b) => JSON.stringify(b));
-var formOf2 = readOnce((b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value));
-
-// src/count-left.ts
-var endsAt2 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
-function countOf(b) {
-  if (b.kind === "heading")
-    return b.count;
-  if (b.kind === "status")
-    return b.fold?.isFolded === true ? b.fold.count : null;
-  return;
-}
-var foldLeftOf = (was, b) => b.kind === "status" && b.fold === undefined && was?.kind === "status" && was.fold !== undefined ? { isOpen: !was.fold.isFolded, level: was.fold.level } : null;
-function stepCountLeft(last, was, b, now) {
-  const count = countOf(b);
-  if (count === undefined)
-    return null;
-  const isLive = last !== null && now < endsAt2(last);
-  const fading = isLive && last.backAt === null ? last : null;
-  const fold = foldLeftOf(was, b);
-  const wasCount = was?.kind === b.kind ? countOf(was) : null;
-  if (fold)
-    return { count: wasCount ?? fading?.count ?? null, fold, leftAt: now, backAt: null };
-  if (b.kind === "status" && b.fold !== undefined && last?.fold != null)
-    return null;
-  if (count !== null)
-    return isLive ? { ...last, backAt: last.backAt ?? now } : null;
-  if (wasCount != null)
-    return { count: wasCount, fold: null, leftAt: now, backAt: null };
-  return fading;
-}
-var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt2(c)];
-var leaveFade = (left, now) => ({
-  opacity: now !== left.leftAt ? 0 : 1,
-  duration: LEAVE_FADE_MS
-});
-function countFade(shown, left, now) {
-  const count = shown ?? left?.count ?? null;
-  if (count === null)
-    return null;
-  const isGoing = shown === null && left !== null;
-  const isBack = shown !== null && left?.backAt != null;
-  if (isGoing)
-    return { count, ...leaveFade(left, now) };
-  return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
-}
-
-// src/field-wait.ts
-var MAX_WAIT_MS = HEIGHT_SETTLE_MS - ENTER_FADE_MS;
-function stepFieldWait(last, b, space, now) {
-  if (b.kind !== "row" || !last)
-    return null;
-  const wait = last.fieldWait;
-  if (b.field === null)
-    return wait === null || wait.goneShown !== null ? wait : goneWait(wait, now);
-  if (last.block.kind !== "row" || last.block.field === null)
-    return { since: now, waitMs: null, goneShown: null };
-  if (wait === null || wait.waitMs !== null)
-    return wait;
-  return isGrowingFrom(last.restSpace, space) ? { ...wait, waitMs: now - wait.since + enterDelayMs(space.to, space.from) } : wait;
-}
-function goneWait(w, now) {
-  const opening = fieldOpening(w, now);
-  return opening === null ? null : { ...w, goneShown: opening.isOpen && now >= opening.startsAt };
-}
-function fieldOpening(w, now) {
-  if (w === null)
-    return null;
-  if (w.goneShown !== null)
-    return { isOpen: w.goneShown, startsAt: now, isStopped: true };
-  const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS);
-  if (now >= fadesAt + ENTER_FADE_MS)
-    return null;
-  const isOpen = now > w.since && (w.waitMs !== null || now >= fadesAt);
-  return { isOpen, startsAt: fadesAt };
-}
-var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
-
-// src/form-back.ts
-var panelLinesOf = (r) => JSON.stringify([
-  r.body.map((l) => [l.part, l.lead, l.text, l.tree, l.optionId]),
-  r.buttons.map((b) => [b.id, b.label]),
-  r.field !== null,
-  r.warning ?? null,
-  r.sideBySide ?? null
-]);
-var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow(s.from) === isOpenRow(b) && (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b));
-
-// src/panel-steps.ts
-function timed(now, from, fades) {
-  let at = now;
-  let opacity = from;
-  return fades.map((step) => {
-    const started = { ...step, at, from: opacity };
-    at += Math.max(step.ms, NEXT_FRAME_MS);
-    opacity = step.to;
-    return started;
-  });
-}
-var turnBackSteps = (now, space, height, opacity) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity));
-function stepsBackFromLeave(now, glide, space, steps, height) {
-  const shutAt = glide?.shutAt ?? null;
-  const isShutting = shutAt !== null && now > shutAt;
-  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
-  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
-}
-function closingShownOf(track, heldUntil, now) {
-  if (heldUntil <= track.since)
-    return 0;
-  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
-}
-var faintCloseSteps = (now, steps) => {
-  const opacity = opacityAt(steps, now);
-  return timed(now, opacity, faintCloseFades(opacity));
-};
-function opacityAt(steps, now) {
-  const step = steps.findLast((s) => s.at <= now) ?? steps[0];
-  if (!step)
-    return 0;
-  const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
-  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
-}
-function panelShownOf(t, height, now) {
-  if (t.track.state !== "opening")
-    return 1;
-  if (t.panelSteps)
-    return opacityAt(t.panelSteps, now);
-  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
-}
-function closingFormOf(state, block, opened) {
-  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
-  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
-}
-function panelOf(state, isStart, last, closing, b) {
-  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
-  const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
-  const isFrom = isStart && !wasPanelFolding;
-  if (state === "opening")
-    return isFrom ? 0 : 1;
-  if (closing)
-    return state === "closing" && isFrom ? 1 : 0;
-  return null;
-}
-function panelFadeFromOf(track, last, space, height, drawnAt) {
-  if (track.state !== "opening" || height <= 0)
-    return null;
-  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
-  if (was !== null && was !== undefined && was <= drawnAt)
-    return was;
-  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
-}
-function panelShowsWhole(t, height, contentHeight, now) {
-  if (height <= 0)
-    return false;
-  if (t.track.state === "entering") {
-    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
-    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
-  }
-  if (t.track.state !== "open" && t.track.state !== "opening")
-    return false;
-  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
-  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
-}
-var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
-var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
-function isPanelFaintShort(t, height, now) {
-  if (isPanelFaint(t, now))
-    return true;
-  const isShort = t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
-  return t.track.state === "opening" && t.panelSteps !== null && isShort && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
-}
-var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
-var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
-function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
-  if (!isInput)
-    return null;
-  if (track.state === "closing")
-    return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
-  const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
-  const isTurnedBack = last?.track.state === "closing";
-  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && last?.isPanelPressed !== true ? "open" : null;
-}
-function pressedSteps(now, press, heldUntil, track, height) {
-  const outAt = now + NEXT_FRAME_MS;
-  if (press === "close")
-    return [
-      { at: now, from: 1, to: FAINT_OPACITY, ms: 0 },
-      { at: outAt, from: FAINT_OPACITY, to: 0, ms: Math.max(0, heldUntil - outAt) }
-    ];
-  const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height);
-  const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay);
-  const openAt = track.since + moveMs(track);
-  return [
-    { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
-    { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
-  ];
-}
-function fadeWithUnder(steps, track, underAt, now) {
-  const fade = steps?.at(-1);
-  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
-    return steps;
-  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS);
-  if (at <= fade.at)
-    return steps;
-  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
-}
-var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
-function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true) {
-  const isStart = track.since === now;
-  const lastSteps = last?.panelSteps ?? null;
-  const none = { steps: null, isPressed: false };
-  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
-  if (isLeavingWhileOpening && last) {
-    const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
-  }
-  if (track.state === "leaving")
-    return isStart ? none : { steps: lastSteps, isPressed: false };
-  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
-  if (isClosingUnshown)
-    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
-  if (track.state !== "opening" && track.state !== "closing")
-    return none;
-  if (press)
-    return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
-  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
-  if (isListedAgain)
-    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
-  if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
-    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
-    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from), isPressed: false };
-  }
-  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
-    const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
-    return { steps, isPressed: false };
-  }
-  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
-  if (isClosingWhileFadingIn && last) {
-    const shown = panelShownOf(last, height ?? 0, now);
-    return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false };
-  }
-  const isPressed = last?.isPanelPressed ?? false;
-  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
-  if (isPressedOpenClosing && lastSteps)
-    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
-  const isTurnedBack = last?.track.state !== track.state && !isPressed;
-  if (isStart || isTurnedBack)
-    return none;
-  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
-}
-
-// src/form-swap.ts
-var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
-var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
-function linesShownOf(s, now) {
-  const isFaintBy = (at) => at >= faintFrom(s);
-  if (s.inWait === null)
-    return isFaintBy(now) ? FAINT_OPACITY : 0;
-  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
-  if (s.inWait.isPressed)
-    return 1;
-  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
-}
-var endsAt3 = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
-var MEASURE_WAIT_MS = 100;
-var isAgeChanged = (a, b) => a.age !== b.age || a.source !== b.source;
-function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
-  if (b.kind !== "row" || was?.kind !== "row")
-    return null;
-  const live = last !== null && now < endsAt3(last) ? last : null;
-  const isSettled = isSettledRow(b);
-  const replacesSettledOutcome = was.settled !== null && b.settled !== null && was.settled.label !== b.settled.label && was.buttons.length > 0 && b.buttons.length === 0;
-  if (!replacesSettledOutcome && isSettled === (live ? live.isSettled : isSettledRow(was)))
-    return live;
-  if (live?.inAt === null) {
-    if (isBackTo(live, b))
-      return {
-        ...live,
-        isSettled,
-        showsAt: now,
-        inAt: now - NEXT_FRAME_MS,
-        isOpenForm: isOpenRow(b),
-        inWait: { from: now, ms: 0 },
-        isBack: true
-      };
-    return {
-      ...live,
-      isSettled,
-      isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
-      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
-      isFaint: live.isFaint || isInput
-    };
-  }
-  const isMarkFaded = was.mark === null !== (b.mark === null);
-  const isAgeSwapped = isAgeChanged(was, b);
-  const fromShown = live === null ? 1 : linesShownOf(live, now);
-  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
-  const swap = {
-    from: was,
-    isSettled,
-    isMarkFaded,
-    isAgeSwapped,
-    since: now,
-    showsAt,
-    leftAt: null,
-    inAt: null,
-    isOpenForm: false,
-    fromShown,
-    panelShown,
-    isUnderAtRest,
-    isFaint: isInput
-  };
-  return { ...swap, restIn: undefined, inWait: null };
-}
-var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
-var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
-function closeAfterTurnBack(track, last, now) {
-  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
-  const isShownWhole = isBackWhole(last?.swap ?? null);
-  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
-}
-var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
-function takeSwap(last, drawn, now, rest) {
-  const s = leaveSwap(last, now);
-  const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
-  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow(drawn) } : s;
-}
-function waitSwap(s, space, rest, now) {
-  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt)
-    return s;
-  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
-  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
-  if (!isMeasured)
-    return s;
-  return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
-}
-function pressSwap(s, isPressed, now) {
-  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
-  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
-}
-var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
-var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
-var WAIT_OPACITY = 0.001;
-function swapMotion(s, now) {
-  if (s === null)
-    return null;
-  const { from, isMarkFaded, isAgeSwapped } = s;
-  if (s.inAt === null) {
-    const panel = s.panelShown < 1 ? s.panelShown : null;
-    return {
-      from,
-      isMarkFaded,
-      isAgeSwapped,
-      opacity: now === s.since ? s.fromShown : 0,
-      fadeMs: LEAVE_FADE_MS,
-      panel,
-      isUnderAtRest: s.isUnderAtRest,
-      isWaiting: false
-    };
-  }
-  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
-  const isFaint = now >= faintFrom(s);
-  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS;
-  return {
-    from: null,
-    isMarkFaded,
-    isAgeSwapped,
-    opacity: isWaiting ? waitShownOf(s, now) : 1,
-    fadeMs,
-    panel: null,
-    isUnderAtRest: false,
-    isWaiting
-  };
-}
-var swapTimes = (s) => s === null ? [] : [
-  s.since + NEXT_FRAME_MS,
-  s.showsAt,
-  ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
-  ...s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt3(s)]
-];
-function swapPanelSteps(track, swap, now) {
-  const isOpen = track.state === "opening" || track.state === "open";
-  if (!isOpen || swap === null || swap.isSettled)
-    return null;
-  if (isBackWhole(swap))
-    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
-  if (swap.isBack === true)
-    return null;
-  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
-    return null;
-  const wait = swap.inWait;
-  const faintAt = faintFrom(swap);
-  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
-  const waited = isFaint ? FAINT_OPACITY : 0;
-  const held = [
-    { at: swap.inAt, from: 0, to: 0, ms: 0 },
-    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
-  ];
-  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
-  return { steps, isWithLines: true };
-}
-
-// src/title-motion.ts
-var AT_ONCE = { delayMs: 0, ms: 0 };
-var isAbove = (height, low) => height !== undefined && height > low + 0.5;
-var boxNow = (g, now) => springStep(g.box, g.boxTo, now - g.boxAt);
-function aimed(g, to, now) {
-  if (to === g.boxTo && (g.swapsAt !== null || !g.isTaller))
-    return g;
-  const box = boxNow(g, now);
-  const restsAt = now + titleSwapMs(to, box);
-  const swapsAt = !g.isTaller ? g.swapsAt : isAbove(to, g.low) ? restsAt : null;
-  const fadesUntil = g.isTaller ? restsAt + ENTER_FADE_MS : restsAt;
-  return { ...g, box, boxAt: now, boxTo: to, swapsAt, endsAt: Math.max(g.endsAt, fadesUntil + FRAME_MS) };
-}
-function growing({ live, tallForm, low, to, now }, from) {
-  const box = live ? boxNow(live, now) : { x: from, v: 0 };
-  const endsAt = now + 2 * FRAME_MS + HEIGHT_SETTLE_MS;
-  return aimed({
-    isTaller: true,
-    tallForm,
-    low,
-    isFaded: true,
-    since: now,
-    swapsAt: null,
-    swapDrawnAt: null,
-    box,
-    boxAt: now,
-    boxTo: live?.boxTo ?? from,
-    endsAt
-  }, to, now);
-}
-function shrinking({ live, tallForm, low, to, now }, height, heldMs) {
-  const box = live ? boxNow(live, now) : { x: height, v: 0 };
-  const endsAt = now + HEIGHT_SETTLE_MS + FRAME_MS;
-  const isFaded = heldMs >= LEAVE_FADE_MS;
-  const swapsAt = isFaded ? now + FRAME_MS : now;
-  return aimed({
-    isTaller: false,
-    tallForm,
-    low,
-    isFaded,
-    since: now,
-    swapsAt,
-    swapDrawnAt: null,
-    box,
-    boxAt: now,
-    boxTo: live?.boxTo ?? height,
-    endsAt
-  }, to, now);
-}
-function stepTitle(...args) {
-  const g = stepGlide(...args);
-  const now = args[3];
-  if (g === null)
-    return null;
-  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt;
-  return { ...g, swapDrawnAt: hasSwapped ? g.swapDrawnAt ?? now : null };
-}
-function stepGlide(last, was, is, now, height, heldMs = 0) {
-  if (is === null)
-    return null;
-  const live = last !== null && now < last.endsAt ? last : null;
-  const rest = is.height;
-  const to = (is.isOpen || heldMs > 0) && isAbove(height, rest) ? height : rest;
-  const wasOpen = was?.isOpen ?? false;
-  const whole = { live, tallForm: "whole", low: rest, to, now };
-  const from = was?.height ?? rest;
-  if (is.isOpen && !wasOpen)
-    return growing({ ...whole, low: Math.min(from, live?.low ?? from) }, from);
-  if (!is.isOpen && wasOpen)
-    return isAbove(height, rest) ? shrinking(whole, height, heldMs) : null;
-  const cut = { live, tallForm: "cut", low: LINE_PT, to, now };
-  const isLineChange = !is.isOpen && was !== null && was.isOneLine !== is.isOneLine;
-  if (isLineChange && !is.isOneLine)
-    return isAbove(rest, LINE_PT) ? growing(cut, LINE_PT) : null;
-  if (isLineChange)
-    return isAbove(height, LINE_PT) ? shrinking(cut, height, heldMs) : null;
-  if (!live)
-    return null;
-  if (live.isTaller && live.swapsAt === null && now !== live.since && !isAbove(height, live.low))
-    return null;
-  return aimed(live, to, now);
-}
-function titleMotion(g, now) {
-  if (g === null)
-    return null;
-  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt;
-  const fades = g.isFaded ? titleFades(g.isTaller) : { taken: AT_ONCE, left: AT_ONCE };
-  const swappedAt = g.swapDrawnAt ?? now;
-  const fromSwap = (f) => ({ startsAt: swappedAt + f.delayMs, ms: f.ms });
-  return {
-    tallForm: g.tallForm,
-    isShortOneLine: !isAbove(g.low, LINE_PT),
-    isTallShown: g.isTaller === hasSwapped,
-    tall: fromSwap(g.isTaller ? fades.taken : fades.left),
-    short: fromSwap(g.isTaller ? fades.left : fades.taken)
-  };
-}
-var titleTimes = (g) => g === null ? [] : [g.swapsAt ?? 0, g.endsAt];
-
-// src/tracked-times.ts
-var trackedTimes = (t) => [
-  ...isMoving(t.track.state) ? [t.track.since + moveMs(t.track)] : [],
-  ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
-  ...titleTimes(t.title),
-  ...underTimes(t.under),
-  ...underTimes(t.status),
-  ...underTimes(t.label),
-  ...prTailTimes(t.prTail),
-  ...underTimes(t.warning),
-  ...swapTimes(t.swap),
-  ...fieldTimes(t.fieldWait),
-  ...blockSwapTimes(t.blockSwap),
-  ...countLeftTimes(t.countLeft),
-  t.panelHeldUntil,
-  ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
-];
-
-// src/near-view.ts
-var UNMEASURED = LINE_PT + 2 * ROW_PAD_PT;
-var MEASURED_PER_DRAW = 12;
-
-class NearView {
-  kept = new Map;
-  last = null;
-  drawn = { from: -Infinity, to: Infinity };
-  view = { y: 0, height: 0 };
-  nextAt = null;
-  get lastDrawn() {
-    return this.last?.forms ?? null;
-  }
-  isShortAt(place, y, height) {
-    if (this.last?.place !== place || this.isAt(y, height))
-      return false;
-    return y - height / 2 < this.drawn.from || y + height * 1.5 > this.drawn.to;
-  }
-  isAt(y, height) {
-    return this.view.y === y && this.view.height === height;
-  }
-  forget() {
-    this.last = null;
-    this.nextAt = null;
-  }
-  partsOf(items, view, tracks, now, isFirst) {
-    const { place, wrapsAt } = view;
-    const lastDraw = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last : null;
-    const last = lastDraw?.forms ?? null;
-    const was = this.kept.get(place);
-    const isOnlyView = isFirst || last === null;
-    const forms = new Map;
-    const movingWhole = new Set;
-    const kept = new Map;
-    let y = view.start;
-    let closedY = view.start;
-    const startedWith = new Map;
-    let isSettling = false;
-    const placed = items.map(({ block, above, height, isSettled }) => {
-      const form = formOf2(block);
-      const old = was?.get(block.id);
-      const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt;
-      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt;
-      const isFromLastDraw = height !== undefined && last?.get(block.id) === form;
-      const tracked = tracks.rows.get(block.id);
-      const isMoving = !isStill(tracked, now);
-      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null;
-      const isMovingWhole = isMoving && slide === null;
-      if (isMovingWhole)
-        movingWhole.add(block.id);
-      const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true;
-      const isMeasured = isFromLastDraw && isSettled && !hasJustStopped;
-      isSettling ||= isFromLastDraw && (!isSettled || hasJustStopped);
-      const isRestingForm = isMeasured && (!isMoving || slide !== null);
-      const estimate = isRewrapped ? { form, wrapsAt: "" } : { form: "", wrapsAt };
-      const known = isFromLastDraw ? { ...isRestingForm ? { form, wrapsAt } : estimate, height } : old;
-      if (known)
-        kept.set(block.id, known);
-      const isGuessed = isOnlyView && !isFromLastDraw && !isKept && !isRewrapped;
-      const top = y;
-      const content = known?.height ?? UNMEASURED;
-      const openAbove = slide === null ? 0 : startedWith.get(slide) ?? 0;
-      const showsFrom = closedY + openAbove;
-      y += above + content;
-      if (!isMoving)
-        closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content);
-      if (slide !== null)
-        startedWith.set(slide, openAbove + above + content);
-      return {
-        block,
-        form,
-        content,
-        top,
-        showsFrom,
-        bottom: y,
-        isMoving,
-        isSliding: slide !== null,
-        isMeasured: isMeasured || isKept && !hasJustStopped,
-        isRewrapped
-      };
-    });
-    this.kept.set(place, kept);
-    const aimed = placed.find(({ block }) => block.id === view.aim);
-    const shownY = aimed ? Math.min(aimed.top - view.start, Math.max(view.y, aimed.bottom + view.end - view.height)) : view.y;
-    this.view = { y: shownY, height: view.height };
-    const topmostIn = (listEnd) => Math.min(shownY, Math.max(0, listEnd + view.end - view.height));
-    const from = topmostIn(y);
-    const closedFrom = topmostIn(closedY);
-    const to = shownY + view.height;
-    const reach = isOnlyView ? 0 : view.height;
-    let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW;
-    let isLeftUnmeasured = false;
-    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
-      const isNear = bottom > closedFrom - reach && showsFrom < to + reach;
-      const isOpen = block.kind === "row" && isOpenRow(block);
-      if (isNear || isOpen || isMoving && !isSliding)
-        return true;
-      if (isMeasured)
-        return false;
-      if (top < from && !isRewrapped)
-        return true;
-      if (isMoving)
-        return false;
-      if (toMeasure > 0)
-        return toMeasure-- > 0;
-      isLeftUnmeasured = true;
-      return false;
-    });
-    const parts = [];
-    this.drawn = { from: -Infinity, to: Infinity };
-    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
-      if (isDrawn[index]) {
-        forms.set(block.id, form);
-        parts.push({ is: "block", index });
-        return;
-      }
-      if (bottom <= from)
-        this.drawn.from = bottom;
-      else
-        this.drawn.to = Math.min(this.drawn.to, showsFrom);
-      if (isMoving) {
-        parts.push({ is: "box", index, height: content });
-        return;
-      }
-      const space = parts.at(-1);
-      if (space?.is === "space") {
-        space.height += bottom - top;
-        space.ids.push(block.id);
-      } else
-        parts.push({ is: "space", ids: [block.id], height: bottom - top });
-    });
-    this.last = { place, wrapsAt, forms, movingWhole };
-    const isMoreDue = isLeftUnmeasured || isSettling || isOnlyView && forms.size < items.length;
-    this.nextAt = isMoreDue ? now + NEXT_FRAME_MS : null;
-    return parts;
-  }
-}
-var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
-function slideOf(id, { track, glide, blockSwap }) {
-  if (glide === null || blockSwap !== null)
-    return null;
-  const { state, since } = track;
-  const isLeaving = state === "leaving";
-  const isOpening = state === "entering" || !isMoving(state);
-  if (!isLeaving && !(isOpening && glide.waitsForSpace))
-    return null;
-  const isTurnedBack = isLeaving ? glide.shutAt === null || glide.shutAt < since + HOLD_MS : glide.opensAt === null || glide.shutForMs !== null;
-  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`;
-}
-
-// src/reflow-hold.ts
-var PAGE_KEY = "reflow page";
-var OPEN_SLACK_PX = 0.5;
-var STEP_EPSILON = 0.01;
-var geometryOf = (blocks, p) => ({
-  step: p.step,
-  room: p.rowTextRoom,
-  inset: p.statusInset,
-  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true]))
-});
-var hasAtText = (g) => [...g.atText.values()].some((at) => at);
-var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || Math.abs(from.inset - to.inset) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
-var isReflowed = (b) => b.kind !== "pr" && (b.kind !== "row" || b.tree !== undefined && b.depth > 0);
-function heldAt(b, isAtText) {
-  if (b.isAtText === true === isAtText)
-    return b;
-  if (isAtText)
-    return { ...b, isAtText: true };
-  const own = { ...b };
-  delete own.isAtText;
-  return own;
-}
-var openMs = (from, to) => Math.max(0, springFrames(from, to).findIndex((x) => Math.abs(to - x) <= OPEN_SLACK_PX)) * FRAME_MS;
-var noop = () => {};
-
-class ReflowHold {
-  shown = null;
-  waiting = null;
-  round = 0;
-  floor = null;
-  copyPaint = null;
-  nextAt = null;
-  begin(blocks, p) {
-    const to = geometryOf(blocks, p);
-    if (this.floor !== null && p.now >= this.floor.until)
-      this.floor = null;
-    const shown = this.shown;
-    const w = this.waiting;
-    const isMovedAtOnce = shown === null || p.isAtOnce(PAGE_KEY) || shown.room !== to.room;
-    const isDue = w !== null && !movesLines(w.to, to) && w.movesAt !== null && p.now >= w.movesAt;
-    if (isMovedAtOnce)
-      this.floor = null;
-    else if (isDue)
-      this.floor = { heights: this.copyHeights(blocks, w.round, p), until: p.now + HEIGHT_SETTLE_MS };
-    if (isMovedAtOnce || isDue || !movesLines(shown, to)) {
-      this.shown = to;
-      this.waiting = null;
-      this.copyPaint = null;
-      return { blocks, p };
-    }
-    if (w === null || movesLines(w.to, to))
-      this.waiting = { to, round: ++this.round, since: p.now, movesAt: null };
-    this.copyPaint = {
-      ...p,
-      ...{ press: noop, select: noop, collapse: noop, pick: noop, sizeReport: () => noop },
-      insets: p.insets.peeking(),
-      fades: new HeldFades,
-      boxes: new BoxAims,
-      idScope: `reflow ${this.round}`
-    };
-    return {
-      blocks: blocks.map((b) => heldAt(b, shown.atText.get(b.id) ?? b.isAtText === true)),
-      p: {
-        ...p,
-        step: shown.step,
-        statusInset: hasAtText(shown) ? shown.inset : to.inset
-      }
-    };
-  }
-  copyOf(b) {
-    const paint = this.copyPaint;
-    const w = this.waiting;
-    return paint === null || w === null || !isReflowed(b) ? null : { key: copyKeyOf(w.round, b.id), paint };
-  }
-  floorOf(id, p) {
-    const w = this.waiting;
-    if (w !== null)
-      return p.heights.get(copyKeyOf(w.round, id));
-    return this.floor?.heights.get(id);
-  }
-  settle(drawn, p) {
-    const w = this.waiting;
-    if (w !== null) {
-      const copies = drawn.filter((d) => isReflowed(d.block) && !d.isShut);
-      const heights = copies.map((d) => p.heights.get(copyKeyOf(w.round, d.block.id)));
-      const opensAt = copies.flatMap((d, i) => {
-        const to = heights[i];
-        if (to === undefined || to <= (d.fit ?? 0) + OPEN_SLACK_PX)
-          return [];
-        const from = p.boxes.fromOf(d.box) ?? { x: d.fit ?? 0, v: 0 };
-        return [(p.boxes.at(d.box) ?? p.now) + openMs(from, to)];
-      });
-      const isMeasured = heights.every((h) => h !== undefined);
-      const movesAt = isMeasured ? Math.max(p.now, ...opensAt) : w.since + HEIGHT_SETTLE_MS;
-      this.waiting = { ...w, movesAt };
-    }
-    const ends = [this.waiting?.movesAt ?? null, this.floor?.until ?? null].filter((at) => at !== null);
-    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
-  }
-  copyHeights(blocks, round, p) {
-    return new Map(blocks.flatMap((b) => {
-      const height = p.heights.get(copyKeyOf(round, b.id));
-      return height === undefined ? [] : [[b.id, height]];
-    }));
-  }
-}
-var copyKeyOf = (round, id) => `reflow ${round} ${id}`;
-
-// src/spent-leaves.ts
-class SpentLeaves {
-  firstDrawn = new Map;
-  drew(blocks, now, isFirst) {
-    if (isFirst)
-      this.firstDrawn = new Map;
-    const seen = new Map;
-    const timed = (b) => {
-      const firstAt = b.isSpent ? this.firstDrawn.get(b.id) ?? (b.leftAt === undefined ? undefined : now) : undefined;
-      if (firstAt === undefined)
-        return [b];
-      seen.set(b.id, firstAt);
-      return now >= firstAt + HOLD_MS ? [] : [{ ...b, leftAt: firstAt }];
-    };
-    const drawn = blocks.map((b) => {
-      if (b.kind !== "row" || !b.buttons.some((x) => x.isSpent))
-        return b;
-      return { ...b, buttons: b.buttons.flatMap(timed) };
-    });
-    this.firstDrawn = seen;
-    return drawn;
-  }
-}
-
-// src/reshape-hold.ts
-var isTreeKind = (b) => b.kind === "status" || b.kind === "note";
-var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify([was.tree, was.path]) !== JSON.stringify([b.tree, b.path]));
-var holdsShape = (was, b, isHolding) => isHolding && isReshaped(was, b);
-
-// src/held-form.ts
-function heldForm(b, was, motion) {
-  const last = was.rows.get(b.id)?.block;
-  const m = motion.get(b.id);
-  const isSwappedIn = (m?.blockSwap?.formKey ?? null) !== null;
-  const isHeld = last !== undefined && b.kind !== "row" && b.kind !== "empty" && m !== undefined && !isMoving(m.state) && !isSwappedIn && !isReshaped(last, b);
-  return isHeld && JSON.stringify(last) !== JSON.stringify(b) ? last : b;
-}
-function heldTabs(tabs, last, motion) {
-  if (![...motion.values()].some((m) => m.isStart))
-    return tabs;
-  return tabs.map((t) => {
-    const was = last.find((l) => l.id === t.id);
-    return was ? { ...t, badge: was.badge } : t;
-  });
-}
-
-// src/tab-counts.ts
-class TabCounts {
-  last = [];
-  changes = new Map;
-  nextAt = null;
-  draw(tabs, motion, now, isFirst) {
-    const shown = heldTabs(tabs, this.last, motion);
-    if (isFirst)
-      this.changes.clear();
-    for (const t of shown) {
-      const was = isFirst ? undefined : this.last.find((l) => l.id === t.id);
-      if (was?.badge && t.badge === null)
-        this.changes.set(t.id, { is: "leaving", since: now, badge: was.badge });
-      if (was && was.badge === null && t.badge !== null) {
-        const change = this.changes.get(t.id);
-        const isFadingOut = change !== undefined && formAt(change, now)?.count === "fading";
-        if (isFadingOut)
-          this.changes.delete(t.id);
-        else
-          this.changes.set(t.id, { is: "opening", since: now, badge: t.badge });
-      }
-    }
-    this.last = shown;
-    const ends = [];
-    const drawn = shown.map((t) => {
-      const change = this.changes.get(t.id);
-      const form = change ? formAt(change, now) : null;
-      if (!change || !form) {
-        this.changes.delete(t.id);
-        return { ...t, count: "rest" };
-      }
-      ends.push(change.since + form.untilMs);
-      return { ...t, badge: t.badge ?? change.badge, count: form.count };
-    });
-    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
-    return drawn;
-  }
-}
-var FORMS = {
-  opening: [{ count: "opening", untilMs: HEIGHT_SETTLE_MS }],
-  leaving: [
-    { count: "fading", untilMs: LEAVE_FADE_MS },
-    { count: "closing", untilMs: LEAVE_FADE_MS + HEIGHT_SETTLE_MS }
-  ]
-};
-var formAt = (change, now) => FORMS[change.is].find((f) => now - change.since < f.untilMs) ?? null;
-
-// src/tracks.ts
-var NO_TRACKS = { rows: new Map, order: [], drawnAt: 0, resting: new Map };
-
-// src/draw-memory.ts
-var firstMemory = (pages) => ({
-  pages,
-  typing: null,
-  view: null,
-  terminal: null,
-  shownGroup: null,
-  blocks: [],
-  hints: {},
-  lastDraw: NO_DRAW,
-  tracks: NO_TRACKS,
-  tracksOf: "",
-  timeLeft: new Map,
-  linesAbove: NO_LINES_ABOVE,
-  tabCounts: new TabCounts,
-  heights: new Heights,
-  fetched: new FetchedReads,
-  message: new MessageLook,
-  fades: new HeldFades,
-  boxes: new BoxAims,
-  insets: new InsetWraps,
-  reflow: new ReflowHold,
-  near: new NearView,
-  unseen: new UnseenSpace,
-  spentLeaves: new SpentLeaves
-});
-var nextMemory = (last) => ({
-  ...last,
-  tabCounts: copied(last.tabCounts),
-  heights: copied(last.heights),
-  fetched: copied(last.fetched),
-  message: copied(last.message),
-  fades: begun(last.fades),
-  boxes: begun(last.boxes),
-  insets: begun(last.insets),
-  reflow: copied(last.reflow),
-  near: copied(last.near),
-  unseen: copied(last.unseen),
-  spentLeaves: copied(last.spentLeaves)
-});
-function begun(from) {
-  const next = copied(from);
-  next.begin();
-  return next;
-}
-function copied(from) {
-  const own = Object.entries(from).map(([key, value]) => [
-    key,
-    value instanceof Map ? new Map(value) : value instanceof Set ? new Set(value) : value
-  ]);
-  return Object.assign(Object.create(Object.getPrototypeOf(from)), Object.fromEntries(own));
-}
-
-// src/drawn-facts.ts
-var FACTS = ["props", "focused", "panes", "terminals", "spaces", "settings", "theme"];
-function drawnFacts(herdr, isFocused) {
-  const { width } = window.viewport_size();
-  return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), width, isFocused]);
 }
 
 // ../core/domain/status-upgrade-goal.ts
@@ -13066,6 +9335,5889 @@ function savedAnswer(saved) {
   return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
+// src/draw-scoped-tree.ts
+var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
+var treeStrokes = ({ depth, branch, ancestorHasMore }, hasUnder) => [
+  ...pastStrokes(ancestorHasMore),
+  ...branch === null ? [] : [{ depth: depth - 1, is: branch }],
+  ...hasUnder ? [{ depth, is: "down" }] : []
+];
+var bannerBlocks = (banners) => banners.map((banner) => ({
+  kind: "banner",
+  id: `page-banner-${banner.id}`,
+  banner,
+  ...banner.cause !== undefined && { cause: banner.cause },
+  buttons: [],
+  feedback: null
+}));
+function degradedBanners(view) {
+  return degradedNotices(view.degradedSources).map((notice) => ({ kind: "update-failed", tone: "warning", ...notice }));
+}
+var onlyOfItsKind = (banner) => ({ ...banner, id: banner.kind });
+function emptyScopedSessionView(view, now) {
+  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
+  return {
+    ...base,
+    sync: {
+      ...base.sync,
+      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
+    },
+    statusPage: {
+      ...base.statusPage,
+      isEmpty: view.status.nodes.length === 0
+    }
+  };
+}
+function emptyTabBlock(view, tab, now) {
+  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
+    tab: "prs",
+    place: "scope",
+    drawn: view.prs.length,
+    isFetchingPrs: false,
+    unreadSessions: view.unreadSessions
+  } : {
+    tab,
+    agent: null,
+    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
+    hasBlocker: false,
+    unreadSessions: view.unreadSessions
+  };
+  const empty = emptyTab(emptyScopedSessionView(view, now), look);
+  if (!empty)
+    return null;
+  return emptyBlock(tab, empty);
+}
+function drawScopedStatus(view, showQuietStatus, asks) {
+  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
+  return rows.map((row) => {
+    if (row.kind === "quiet") {
+      return {
+        kind: "heading",
+        id: SCOPED_QUIET_FOLD_ID,
+        text: "Quiet",
+        count: row.count,
+        mark: null,
+        buttons: [
+          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
+            is: "view",
+            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
+          })
+        ],
+        isLabel: true
+      };
+    }
+    const { depth, branch, ancestorHasMore } = row;
+    const tree = pastStrokes(ancestorHasMore);
+    if (branch !== null)
+      tree.push({ depth: depth - 1, is: branch });
+    if (row.kind === "ask") {
+      const { askRow } = row;
+      return askRowBlock(askRow, {
+        ui: asks.ui,
+        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
+        actions: asks.actions,
+        entry: asks.lookup(askRow.sessionKey),
+        age: asks.clock.ageOf(askRow.ask.at),
+        context: null,
+        depth,
+        tree
+      });
+    }
+    if (row.kind === "delegate") {
+      const { delegate } = row;
+      return {
+        kind: "status",
+        id: row.id,
+        depth,
+        mark: row.mark,
+        name: delegate.name,
+        isBold: false,
+        nameLevel: "muted",
+        stall: null,
+        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
+        buttons: [],
+        tree
+      };
+    }
+    const { node } = row;
+    if (row.childCount > 0)
+      tree.push({ depth, is: "down" });
+    const under = [];
+    if (node.orphanedUnder) {
+      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
+    }
+    if (node.goal)
+      under.push({ text: node.goal, level: "muted" });
+    else if (node.head?.title)
+      under.push({ text: node.head.title, level: "muted" });
+    return {
+      kind: "status",
+      id: row.id,
+      depth: node.depth,
+      mark: row.mark,
+      name: scopedNodeTitle(node, view.scope),
+      isBold: row.bold,
+      nameLevel: node.state === "ended" ? "faint" : "plain",
+      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
+      under,
+      buttons: [],
+      ...asks.section ? { opens: node.sessionKey } : {},
+      ...tree.length > 0 ? { tree } : {}
+    };
+  });
+}
+
+// src/press-start.ts
+class PressStart {
+  isTaken = false;
+  isEnded = false;
+  constructor(sent, cx, checked) {
+    const { queue, ...of } = sent;
+    const newestBefore = queue?.newestLike(of.press);
+    const check = (later) => {
+      this.isEnded = !this.isTaken;
+      const { isTaken } = this;
+      const endHere = isTaken ? "went-out" : "not-sent";
+      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere);
+    };
+    try {
+      cx.timer.after(START_BY_MS, check);
+    } catch {}
+  }
+  taken = () => {
+    this.isTaken = true;
+  };
+  get isOver() {
+    return this.isEnded;
+  }
+}
+
+// src/resume-all.ts
+var RESUME_ALL_ID = "scoped-resume-all";
+var RESUME = { action: "resume", id: "session" };
+var errorKeyOf = (key) => `scoped:${key}/session`;
+var isResumeResultDue = (resumeAll, clock) => resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now());
+var resumeHeadingOf = (rows, { press, look }, clock) => resumeAllHeading(rows, press, look, press === null ? 0 : clock.now());
+var NO_RESUME = { offered: null, press: null };
+function resumeAfter(press, offered, isResultShown, clock) {
+  if (press !== null && isResultShown) {
+    const resultShownAt = press.resultShownAt ?? clock.now();
+    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS };
+  }
+  return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null };
+}
+
+class ResumeAll {
+  drawn = NO_RESUME;
+  workedOutWith = null;
+  sending = new Set;
+  unconfirmed = new Set;
+  lineAtSend = new Map;
+  drawInput(lookup, errors) {
+    const look = {
+      isOut: (key) => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
+      failure: (key) => {
+        if (this.sending.has(key))
+          return null;
+        const line = lookup(key)?.queue.lines.session;
+        return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      },
+      isUnconfirmed: (key) => {
+        const line = lookup(key)?.queue.lines.session;
+        const isGivenUpSinceSent = line?.source.is === "unconfirmed" && line !== this.lineAtSend.get(key);
+        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent);
+      },
+      isLive: (key) => {
+        const entry = lookup(key);
+        return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
+      }
+    };
+    const { press } = this.drawn;
+    this.workedOutWith = press;
+    return { press, look, isIdle: press === null && this.sending.size === 0 };
+  }
+  drew(drawn) {
+    if (this.drawn.press === this.workedOutWith)
+      this.drawn = drawn;
+  }
+  send(press, provider, errors, nextPressId, afterSend, cx) {
+    if (!press || press.sessions.length === 0 || this.drawn.offered === null)
+      return;
+    const keys = press.sessions.map((s) => s.sessionKey);
+    const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
+    const starts = keys.map((key) => {
+      const uiPressId = nextPressId();
+      const queue = provider.entryOf(key)?.queue;
+      const checked = (later, end) => {
+        this.sending.delete(key);
+        if (end !== "went-out")
+          queue?.forget("scoped", uiPressId);
+        if (end === "not-sent")
+          errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text);
+        later.notify();
+      };
+      const sent = { queue, sender: "scoped", uiPressId, press: RESUME };
+      return { key, uiPressId, start: new PressStart(sent, cx, checked) };
+    });
+    for (const key of keys) {
+      errors.delete(errorKeyOf(key));
+      this.unconfirmed.delete(key);
+      this.sending.add(key);
+    }
+    this.drawn = { press, offered: null };
+    this.lineAtSend.clear();
+    for (const key of keys)
+      this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session);
+    const sendOne = async ({ key, uiPressId, start }) => {
+      if (start.isOver)
+        return;
+      const outcome = await provider.apply(key, RESUME, {
+        preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
+        label: "Resume",
+        uiPressId,
+        now: Date.now(),
+        onTaken: start.taken
+      }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
+      if (outcome.is === "not-taken" || outcome.is === "unknown")
+        errors.set(errorKeyOf(key), outcome.reason);
+      if (outcome.is === "unknown")
+        this.unconfirmed.add(key);
+      this.sending.delete(key);
+    };
+    const sendAll = async (runCx) => {
+      await Promise.all(starts.map(sendOne));
+      await afterSend(runCx);
+    };
+    cx.startTask(sendAll, (reason, later) => {
+      for (const { key, start } of starts) {
+        start.taken();
+        errors.set(errorKeyOf(key), notAppliedText(reason).text);
+        this.sending.delete(key);
+      }
+      later?.notify();
+    });
+    cx.notify();
+  }
+}
+
+// src/draw-scoped.ts
+function addReplyTarget(targets, row, entry) {
+  if (row.ask.kind !== "question" && row.ask.kind !== "task")
+    return;
+  const blockId = scopedAskId(row);
+  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
+  const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
+  targets.set(blockId, {
+    blockId,
+    sessionKey: row.sessionKey,
+    rowId: row.ask.id,
+    preconditions,
+    label: ROW_COPY.send
+  });
+}
+function askGroupHeading(group, draw, clock, stops = group.rows) {
+  const heading = group.id === API_ERROR_STOPS.id && draw ? resumeHeadingOf(stops, draw, clock) : null;
+  const resume = heading?.button;
+  const offered = resume && !resume.isOut ? resumeAllPress(stops, resume.sessionKeys) : null;
+  return {
+    block: {
+      kind: "heading",
+      id: `scoped-group-${group.id}`,
+      text: group.title,
+      count: group.rows.length > 0 ? group.rows.length : null,
+      mark: null,
+      buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
+      ...heading?.result ? { result: heading.result } : {},
+      isLabel: !group.urgent,
+      isNameCut: true
+    },
+    resumeAll: heading ? { offered, isResultShown: heading.isResultShown } : undefined
+  };
+}
+function drawScopedScreen(o) {
+  const { view, tab, selectedKey, clock, lookup } = o;
+  const collapsedRows = o.collapsedRows ?? new Set;
+  const showQuietStatus = o.showQuietStatus ?? false;
+  const pressErrors = o.pressErrors ?? new Map;
+  const typing = o.typing ?? null;
+  const drafts = o.drafts;
+  const followedKey = o.followedKey ?? null;
+  const rowUi = { selectedKey, followedKey, collapsedRows, typing, drafts, pressErrors };
+  const actions = o.section?.actions ?? new Map;
+  const replyTargets = o.section?.replyTargets ?? new Map;
+  const rows = { ui: rowUi, actions, replyTargets, lookup, clock };
+  const registerAskReply = (row) => addReplyTarget(replyTargets, row, lookup(row.sessionKey));
+  const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs };
+  const tabs = shownTabs().map((t) => ({
+    id: t.id,
+    label: t.label,
+    symbol: t.symbol,
+    badge: tabBadge(t.id, counts),
+    isSelected: t.id === tab
+  }));
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
+  if (tab === "overview") {
+    for (const row of view.asks)
+      registerAskReply(row);
+    if (view.status.nodes.length === 0) {
+      const block = emptyTabBlock(view, tab, clock.now());
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+    }
+    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, clock });
+    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
+  }
+  if (tab === "needsYou") {
+    const isResultDue = isResumeResultDue(o.resumeAll, clock);
+    if (view.asks.length === 0 && !isResultDue) {
+      const block = emptyTabBlock(view, tab, clock.now());
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+    }
+    const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
+    const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
+    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
+    const blocks = [];
+    let resumeAll;
+    for (const group of groups) {
+      const heading = askGroupHeading(group, o.resumeAll, clock, o.apiErrorStops);
+      resumeAll ??= heading.resumeAll;
+      blocks.push({ ...heading.block, ...group.sessionKey ? { opens: group.sessionKey } : {} });
+      for (const row of group.rows) {
+        registerAskReply(row);
+        const source = scopedRowSource(row, group);
+        blocks.push(askRowBlock(row, {
+          ui: rowUi,
+          isSelected: scopedAskId(row) === effectiveSelected,
+          actions,
+          entry: lookup(row.sessionKey),
+          opens: row.sessionKey,
+          age: clock.ageOf(row.ask.at),
+          ...source ? { source } : {},
+          context: row.goal
+        }));
+      }
+    }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll };
+  }
+  if (tab === "findings") {
+    if (view.findings.length === 0) {
+      const block = emptyTabBlock(view, tab, clock.now());
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+    }
+    const groups = groupScopedFindings(view.findings, view.scope);
+    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
+    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
+    const blocks = [];
+    for (const group of groups) {
+      blocks.push({
+        kind: "heading",
+        id: `scoped-finding-group-${group.id}`,
+        text: group.title,
+        count: group.rows.length,
+        mark: null,
+        buttons: [],
+        ...group.sessionKey ? { opens: group.sessionKey } : {},
+        isLabel: true,
+        isNameCut: true
+      });
+      for (const row of group.rows) {
+        blocks.push(findingRowBlock(row, rows, {
+          isSelected: `scoped:${row.key}` === effectiveSelected,
+          source: scopedRowSource(row, group),
+          opens: row.sessionKey,
+          isUnderKind: false
+        }));
+      }
+    }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
+  }
+  if (view.prs.length === 0) {
+    const block = emptyTabBlock(view, tab, clock.now());
+    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
+  }
+  const blocks = view.prs.map((row) => prRowBlock(row, rows, o.localResults, [
+    sessionDisplayName(row.owningSessionName),
+    ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
+  ]));
+  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
+}
+
+// src/draw-cards.ts
+var headerIdOf = ({ kind, sessionKey }) => `${kind === "coordinator" ? "card" : "scoped-node"} ${sessionKey}`;
+var cardStopIds = (cards) => cards.flatMap((c) => [headerIdOf(c), ...c.rows.map((r) => r.id), ...cardStopIds(c.cards)]);
+var firstCardRowId = (cards) => cards.flatMap((c) => [c.rows[0]?.id ?? firstCardRowId(c.cards)]).find((id) => id !== null) ?? null;
+function blockedAgentBlock(agent, holderKey, { depth, tree }, o) {
+  const { id, startedBy } = agent;
+  const sessionKey = agent.opens ?? holderKey;
+  const isSelected = id === o.ui.selectedKey;
+  const isCollapsed = o.ui.collapsedRows.has(id);
+  const isOpen = isSelected && !isCollapsed;
+  const terminal = agent.terminal ?? o.lookup(sessionKey)?.terminal;
+  const buttonId = `${id} session`;
+  if (isOpen && terminal)
+    o.actions.set(buttonId, {
+      id: buttonId,
+      sessionKey,
+      label: GO_THERE,
+      preconditions: [],
+      focusTerminal: terminal
+    });
+  const source = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy.name;
+  return {
+    kind: "row",
+    id,
+    depth,
+    tree,
+    mark: agent.mark,
+    title: agent.title,
+    age: null,
+    ...source === null ? {} : { source, isSourceUnder: true },
+    ...agent.opens === null ? {} : { opens: agent.opens },
+    feedback: null,
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body: isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
+    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [],
+    field: null
+  };
+}
+function rowBlock(r, card, place, o) {
+  if (r.is === "agent")
+    return blockedAgentBlock(r.agent, card.sessionKey, place, o);
+  const { row } = r;
+  const entry = o.lookup(row.sessionKey);
+  const isOwn = row.sessionKey === card.sessionKey;
+  const source = scopedRowSource({ ...row, shownAgent: null }, { id: card.sessionKey, title: card.name, sessionKey: card.sessionKey });
+  addReplyTarget(o.replyTargets, row, entry);
+  return {
+    ...askRowBlock(row, {
+      ui: o.ui,
+      isSelected: r.id === o.ui.selectedKey,
+      actions: o.actions,
+      entry,
+      opens: row.sessionKey,
+      age: o.clock.ageOf(row.ask.at),
+      ...source ? { source } : {},
+      context: isOwn ? null : row.goal,
+      depth: place.depth,
+      tree: place.tree
+    }),
+    ...source ? { isSourceUnder: true } : {}
+  };
+}
+function cardBlocks(card, { depth, tree, past }, o) {
+  const id = headerIdOf(card);
+  const items = [
+    ...card.rows.map((r) => (place) => [rowBlock(r, card, place, o)]),
+    ...card.moreCount > 0 ? [
+      (place) => [
+        {
+          kind: "cardMore",
+          id: `more ${id}`,
+          opens: card.sessionKey,
+          header: id,
+          depth: place.depth,
+          tree: place.tree,
+          text: SESSION_CARD_COPY.moreForYou(card.moreCount)
+        }
+      ]
+    ] : [],
+    ...card.cards.map((c) => (place) => cardBlocks(c, place, o))
+  ];
+  const header = {
+    kind: "card",
+    id,
+    opens: card.sessionKey,
+    depth,
+    tree,
+    name: card.name,
+    origin: card.origin,
+    sentence: card.sentence,
+    note: card.unread,
+    isSelected: id === o.ui.selectedKey,
+    isInside: depth > 0,
+    isOneLine: depth > 0 && !needsPerson(card)
+  };
+  return [
+    header,
+    ...items.flatMap((blocksAt, i) => {
+      const isLast = i === items.length - 1;
+      return blocksAt({
+        depth: depth + 1,
+        tree: [...past, { depth, is: isLast ? "last" : "mid" }],
+        past: isLast ? past : [...past, { depth, is: "past" }]
+      });
+    })
+  ];
+}
+function sessionsPageBlocks(cards, o) {
+  return cards.flatMap((card) => {
+    const id = headerIdOf(card);
+    const isFramed = card.kind === "coordinator";
+    const end = isFramed ? [{ kind: "cardEnd", id: `end ${id}` }] : [];
+    return [...cardBlocks(card, { depth: 0, tree: [], past: [] }, o), ...end].map((b) => ({
+      ...b,
+      card: { id, isFramed }
+    }));
+  });
+}
+
+// ../core/view/coordinator-status.ts
+var onTreeLine = (rows) => rows.map((r, n) => {
+  const hasBranch = (r.kind === "child" || r.kind === "ask" || r.kind === "link") && r.branch !== null;
+  return hasBranch ? { ...r, branch: n === rows.length - 1 ? "last" : "mid" } : r;
+});
+var withLiveChildren = (rows, { names }) => rows.flatMap((r) => {
+  if (r.kind !== "more")
+    return [r];
+  const finished = { ...r, text: `+ ${r.finishedCount} more`, live: [] };
+  const live = r.live.map((c) => r.branch === null ? { ...c, branch: null } : c);
+  return [...live, ...r.finishedCount > 0 ? [finished] : []];
+}).map((r) => r.kind === "child" ? { ...r, name: names.get(r.id) ?? r.name } : r);
+function namedSubject(x, shownName, under, helpers, branch) {
+  const rows = withLiveChildren(under, helpers);
+  const childOf = (id) => helpers.children.find((c) => c.id === id);
+  const carriedChild = childOf(x.standsFor);
+  const carriedName = x.standsFor === null ? undefined : helpers.names.get(x.standsFor);
+  if (carriedChild && carriedName !== undefined && !isSameName(carriedName, shownName)) {
+    const own = childRow({ ...carriedChild, name: carriedName }, branch, x.depth + 1);
+    return { row: { ...x, standsFor: null, hasChildren: true, foldCount: 1 }, under: onTreeLine([...rows, own]) };
+  }
+  const only = x.foldCount === 1 ? rows.find((r) => r.kind === "child") : undefined;
+  const onlyChild = only && helpers.names.has(only.id) ? childOf(only.id) : undefined;
+  const isDone = x.mark === SUBJECT_MARKS.done.mark;
+  if (only?.kind !== "child" || !onlyChild || isDone || !isSameName(only.name, shownName))
+    return { row: x, under: onTreeLine(rows) };
+  const rest = rows.filter((r) => r !== only);
+  const carried = carriedByChild(onlyChild, x.ask !== null);
+  const row = {
+    ...x,
+    ...carried,
+    stall: carried ? null : x.stall,
+    standsFor: only.id,
+    hasChildren: rest.some((r) => r.kind === "link"),
+    foldCount: 0
+  };
+  return { row, under: onTreeLine(rest) };
+}
+function namedRows(rows, helpers) {
+  const named = [];
+  for (let n = 0;n < rows.length; ) {
+    const row = rows[n];
+    if (row === undefined)
+      break;
+    const next = rows.findIndex((r, k) => k > n && r.depth <= row.depth);
+    const end = row.kind !== "subject" ? n + 1 : next === -1 ? rows.length : next;
+    if (row.kind === "subject") {
+      const subject = namedSubject(row, row.name, rows.slice(n + 1, end), helpers, "last");
+      named.push(subject.row, ...subject.under);
+    } else if (row.kind === "counts")
+      named.push({ ...row, rows: namedRows(row.rows, helpers) });
+    else
+      named.push(...withLiveChildren([row], helpers));
+    n = end;
+  }
+  return named;
+}
+function namedMilestone(m, helpers) {
+  const x = m.subject;
+  if (!x)
+    return { ...m, rows: namedRows(m.rows, helpers) };
+  const ownIds = new Set(helpers.children.filter((c) => c.subjectId === x.id).map((c) => c.id));
+  const isOwn = (r) => r.kind === "ask" || r.kind === "link" || r.kind === "more" || ownIds.has(r.id);
+  const restStart = m.rows.findIndex((r) => !isOwn(r));
+  const ownEnd = restStart === -1 ? m.rows.length : restStart;
+  const { row, under } = namedSubject(x, m.name, m.rows.slice(0, ownEnd), helpers, null);
+  const rows = [...under, ...namedRows(m.rows.slice(ownEnd), helpers)];
+  return { ...m, subject: row, rows, foldCount: rows.length === 0 ? 0 : m.foldCount - x.foldCount + row.foldCount };
+}
+function withHelperNames(page, children, names) {
+  const helpers = { children, names };
+  const goal = page.goal && { ...page.goal, milestones: page.goal.milestones.map((m) => namedMilestone(m, helpers)) };
+  return { ...page, goal, rows: namedRows(page.rows, helpers) };
+}
+
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var LIST_MARGIN_PT = SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_PAD_X_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var STATUS_DEEPEST_DEPTH = 2;
+var STATUS_INDENT_PT = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH
+};
+function indentStep(width, s, inset = 0) {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
+  return Math.min(s.mark, Math.max(s.minStep, room));
+}
+var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
+function pointNesting(width, s, isGoalMet) {
+  const metInset = statusRowsInsetPt(isGoalMet);
+  const step = indentStep(width, s, metInset);
+  if (step > s.minStep)
+    return { step, inset: metInset };
+  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText;
+  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 };
+}
+function actionsOutdent(step, s) {
+  return s.mark * (s.mark - step) / (s.mark - s.minStep);
+}
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var LINE_LEADING_PT = 5;
+var CARD_BORDER_PT = 1;
+var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
+var CARD_PAD_X_PT = 3 * SPACE_UNIT;
+var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
+var AGE_END_BEARING_PT = 1.5;
+var CARD_GAP_PT = 2 * SPACE_UNIT;
+var CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT;
+var QUIET_COORDINATORS_GAP_PT = 2 * SPACE_UNIT;
+var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
+var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
+var BANNER_GAP_PT = CONTROL_GAP_PT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
+// src/draw-run-sessions.ts
+var noteOf = ({ isEnded, unread }) => unread ?? (isEnded ? "ended" : null);
+function sessionLines(s, place) {
+  const note = noteOf(s);
+  const tree = treeStrokes(place, s.under.length > 0);
+  const line = {
+    kind: "status",
+    id: `run ${s.sessionKey}`,
+    depth: place.depth,
+    mark: s.mark,
+    name: s.name,
+    isBold: false,
+    nameLevel: s.isEnded ? "muted" : "supporting",
+    stall: note === null ? null : { text: note, tone: "muted" },
+    under: [],
+    buttons: [],
+    opens: s.sessionKey,
+    ...tree.length > 0 ? { tree } : {}
+  };
+  return [line, ...linesUnder(s.under, place)];
+}
+var linesUnder = (sessions, parent) => sessions.flatMap((s, n) => sessionLines(s, placeUnder(parent, n < sessions.length - 1)));
+function coordinatorStatus(view, children, { sessions, host, terminals }) {
+  const run = new Set(sessions.flatMap(everyRunSession).map((s) => s.sessionKey));
+  const helpers = helperSessions(children, host, terminals);
+  const listed = new Set([...helpers].flatMap(([id, key]) => run.has(key) ? [id] : []));
+  const page = withHelperNames(view.statusPage, children, helperNames(helpers, sessions));
+  return { ...view, statusPage: withoutLooseHelpers(page, listed) };
+}
+function sessionsInStatus(blocks, view, children, { sessions, host, terminals }) {
+  const drawn = new Map(blocks.map((b) => [b.id, b]));
+  const every = new Map(sessions.flatMap(everyRunSession).map((s) => [s.sessionKey, s]));
+  const placeOf = new Map((view.statusPage.goal?.milestones ?? []).flatMap((m) => m.subject ? [[m.subject.id, m.id]] : []));
+  const helpers = helperSessions(children, host, terminals);
+  return new Map(children.flatMap((child) => {
+    const key = helpers.get(child.id);
+    const session = key === undefined ? undefined : every.get(key);
+    if (session === undefined)
+      return [];
+    if (drawn.has(child.id))
+      return [[child.id, session]];
+    const subject = child.subjectId === null ? undefined : drawn.get(placeOf.get(child.subjectId) ?? child.subjectId);
+    const isAlone = children.filter((c) => c.subjectId === child.subjectId).length === 1;
+    const isSubjectItsRow = isAlone && subject?.kind === "status" && subject.fold === undefined;
+    return isSubjectItsRow ? [[subject.id, session]] : [];
+  }));
+}
+var withoutShown = (sessions, shown) => sessions.filter((s) => !shown.has(s.sessionKey)).map((s) => ({ ...s, under: withoutShown(s.under, shown) }));
+function placeIn({ depth, tree = [] }) {
+  if (depth === 0)
+    return TOP_PLACE;
+  const goesOn = (at) => tree.some((s) => s.depth === at && (s.is === "mid" || s.is === "past"));
+  return {
+    depth,
+    branch: goesOn(depth - 1) ? "mid" : "last",
+    ancestorHasMore: Array.from({ length: depth - 1 }, (_, at) => goesOn(at))
+  };
+}
+var besidePath = (tree) => tree.flatMap((s) => s.depth > 0 ? [s] : s.is === "past" ? [] : [{ depth: 0, is: "arm" }]);
+function withLinesUnder(blocks, id, sessions) {
+  const at = blocks.findIndex((b) => b.id === id);
+  const parent = blocks[at];
+  if (parent?.kind !== "status" || sessions.length === 0)
+    return blocks;
+  const { depth, path } = parent;
+  const isUnder = (b) => (b.kind === "status" || b.kind === "note") && b.depth > depth;
+  const next = blocks.findIndex((b, n) => n > at && !isUnder(b));
+  const end = next === -1 ? blocks.length : next;
+  const pathLine = path === undefined ? null : path.is === "work" ? path.line : path.below;
+  const isOnPath = depth === 0 && pathLine !== null;
+  const lines = linesUnder(sessions, placeIn(parent)).map((line) => ({
+    ...line,
+    gapAbove: LIST_GAP_PT,
+    ...pathLine === null ? {} : { path: { is: "work", line: pathLine } },
+    ...parent.isAtText ? { isAtText: true } : {},
+    ...isOnPath ? { tree: besidePath(line.tree ?? []) } : {}
+  }));
+  const isDownDrawn = isOnPath || parent.tree?.some((s) => s.depth === depth && s.is === "down") === true;
+  const above = isDownDrawn ? parent : { ...parent, tree: [...parent.tree ?? [], { depth, is: "down" }] };
+  const between = blocks.slice(at + 1, end).map((b) => {
+    if (b.kind !== "status" && b.kind !== "note" || b.tree === undefined)
+      return b;
+    return { ...b, tree: b.tree.map((s) => s.depth === depth && s.is === "last" ? { depth, is: "mid" } : s) };
+  });
+  return [...blocks.slice(0, at), above, ...between, ...lines, ...blocks.slice(end)];
+}
+function withRunSessions(blocks, view, children, under) {
+  const listed = view === null ? new Map : sessionsInStatus(blocks, view, children, under);
+  const shown = new Set([...listed.values()].map((s) => s.sessionKey));
+  const linked = blocks.map((b) => {
+    const session = listed.get(b.id);
+    if (session === undefined || b.kind !== "status")
+      return b;
+    const note = noteOf(session);
+    const isMarkedWaiting = b.mark?.tone === "needsYou";
+    return {
+      ...b,
+      opens: session.sessionKey,
+      mark: session.isWaiting && !isMarkedWaiting ? session.mark : b.mark,
+      stall: b.stall ?? (note === null ? null : { text: note, tone: "muted" })
+    };
+  });
+  const drawn = [...listed].reduce((bs, [id, s]) => withLinesUnder(bs, id, withoutShown(s.under, shown)), linked);
+  const others = withoutShown(under.sessions, shown);
+  if (others.length === 0)
+    return drawn;
+  return [
+    ...drawn,
+    { kind: "gap", id: "gap run sessions" },
+    { kind: "rule", id: "run sessions", text: RUN_SESSIONS_TITLE },
+    ...others.flatMap((s) => sessionLines(s, TOP_PLACE))
+  ];
+}
+
+// src/row-groups.ts
+var ASK_GROUPS = NEEDS_YOU_GROUPS;
+var FIND_GROUPS = Object.keys(FINDING_GROUPS).map((kind) => ({
+  kind,
+  title: FINDING_GROUPS[kind].title
+}));
+var groupHeading = ({ kind, title }, count) => ({
+  kind: "heading",
+  id: `group ${kind}`,
+  text: title,
+  count: count > 0 ? count : null,
+  mark: null,
+  buttons: [],
+  isLabel: false
+});
+
+// src/draw-coordinator.ts
+var idsIn = (block) => [
+  block.id,
+  ...("buttons" in block ? block.buttons ?? [] : []).map((b) => b.id),
+  ...(block.kind === "row" ? block.field?.buttons ?? [] : []).map((b) => b.id)
+];
+function withBlockedAgents(blocks, agents) {
+  if (agents.length === 0)
+    return blocks;
+  const title = `scoped-group-${NEEDS_YOU_NOW.id}`;
+  if (blocks.some((b) => b.id === title)) {
+    const counted = blocks.map((b) => b.kind === "heading" && b.id === title ? { ...b, count: (b.count ?? 0) + agents.length } : b);
+    return [...counted, ...agents];
+  }
+  const heading = {
+    kind: "heading",
+    id: title,
+    text: NEEDS_YOU_NOW.title,
+    count: agents.length,
+    mark: null,
+    buttons: [],
+    isLabel: false
+  };
+  return [...blocks, heading, ...agents];
+}
+function drawCoordinatorRows(o, rootKey, tab) {
+  const { view, selectedKey, clock, lookup, localResults, resumeAll } = o;
+  const page = coordinatorPage(view, rootKey, o.shownOrder ?? [], o.isOpening);
+  const actions = new Map;
+  const replyTargets = new Map;
+  const rowIdsByTab = [
+    [
+      ...page.stops.map(scopedAskId),
+      ...page.blockedAgents.map((a) => a.id),
+      ...[...page.questions, ...page.tasks].map(scopedAskId)
+    ],
+    [...page.issues, ...page.opportunities].map(scopedFindingId)
+  ];
+  const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey);
+  const firstId = (tab === "needsYou" ? rowIdsByTab[0] : tab === "findings" ? rowIdsByTab[1] : undefined)?.[0] ?? null;
+  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId;
+  const ui = {
+    selectedKey: selected,
+    followedKey: o.followedKey ?? null,
+    collapsedRows: o.collapsedRows ?? new Set,
+    typing: o.typing ?? null,
+    drafts: o.drafts,
+    pressErrors: o.pressErrors ?? new Map
+  };
+  const rows = { ui, actions, replyTargets, lookup, clock };
+  const here = { id: rootKey, title: "" };
+  const askBlock = (row) => {
+    const entry = lookup(row.sessionKey);
+    addReplyTarget(replyTargets, row, entry);
+    const source = scopedRowSource(row, here);
+    return askRowBlock(row, {
+      ui,
+      isSelected: scopedAskId(row) === selected,
+      actions,
+      entry,
+      opens: row.sessionKey,
+      age: clock.ageOf(row.ask.at),
+      ...source ? { source } : {},
+      context: row.goal
+    });
+  };
+  const findingBlock = (row) => findingRowBlock(row, rows, {
+    isSelected: scopedFindingId(row) === selected,
+    source: scopedRowSource(row, here),
+    opens: row.sessionKey,
+    isUnderKind: true
+  });
+  const areStopsShown = page.stops.length > 0 || isResumeResultDue(resumeAll, clock);
+  const stops = areStopsShown ? drawScopedScreen({
+    ...ui,
+    view: { ...view, asks: page.stops },
+    apiErrorStops: page.apiErrorStops,
+    tab: "needsYou",
+    clock,
+    lookup,
+    section: { actions, replyTargets },
+    resumeAll,
+    localResults
+  }) : null;
+  const sources = view.degradedSources.filter((d) => d.affectedSessionKeys.some((key) => key !== rootKey));
+  const runNodes = view.status.nodes.flatMap((n) => n.children);
+  const banners = [
+    ...degradedBanners({ ...view, degradedSources: sources }),
+    ...notTakingPressesBanners(runNodes, lookup).map(onlyOfItsKind)
+  ];
+  const top = withBlockedAgents(stops?.blocks ?? [], page.blockedAgents.map((a) => blockedAgentBlock(a, rootKey, { depth: 0, tree: [] }, rows)));
+  const groups = {
+    ...tab === "needsYou" && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) },
+    ...tab === "findings" && {
+      issue: page.issues.map(findingBlock),
+      opportunity: page.opportunities.map(findingBlock)
+    }
+  };
+  const prs = page.prs.flatMap((row) => {
+    const names = prSessionNames(row, rootKey);
+    if (names.length === 0)
+      return [];
+    const block = tab === "prs" ? prRowBlock(row, rows, localResults, names) : null;
+    return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }];
+  });
+  const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap((pr) => pr.block ?? [])];
+  const under = {
+    selectedKey: selected,
+    times: [
+      ...tab === "needsYou" ? [...page.stops, ...page.questions, ...page.tasks].map((r) => r.ask.at) : [],
+      ...tab === "findings" ? [...page.issues, ...page.opportunities].map((r) => r.finding.at) : []
+    ],
+    rowIdsByTab,
+    ids: new Set(blocks.flatMap(idsIn)),
+    notices: bannerBlocks(banners),
+    top,
+    groups,
+    prs,
+    sessions: page.sessions,
+    counts: page.counts,
+    unreadSessions: page.unreadSessions,
+    isMissingSome: sources.length > 0,
+    host: view.status.nodes[0]?.host ?? "",
+    terminals: view.terminals,
+    order: page.order
+  };
+  return {
+    tabs: [],
+    banners,
+    blocks,
+    actions,
+    replyTargets,
+    selectedKey: selected,
+    resumeAll: stops?.resumeAll,
+    under
+  };
+}
+function runPrs(under, ownRefs) {
+  const own = new Set(ownRefs.map((ref) => ref.toLowerCase()));
+  return under?.prs.filter((pr) => !own.has(pr.ref)) ?? [];
+}
+function withPrSessions(blocks, under, ownRefs) {
+  const named = new Map(ownRefs.map((ref) => [prMarkId(ref), under?.prs.find((pr) => pr.ref === ref.toLowerCase())?.names ?? []]));
+  return blocks.map((b) => {
+    const names = b.kind === "pr" ? named.get(b.id) ?? [] : [];
+    return b.kind === "pr" && names.length > 0 ? { ...b, unlisted: [...b.unlisted, `Also in ${names.join(", ")}`] } : b;
+  });
+}
+var lineOf = (id, text, isStrong) => ({
+  kind: "note",
+  id,
+  text,
+  tone: isStrong ? null : "muted",
+  isHead: false,
+  isAtEdge: true,
+  isStrong,
+  depth: 0
+});
+function messagePageBlocks(message, under, tab) {
+  const said = [
+    lineOf("message title", message.title, true),
+    ...message.hint === null ? [] : [lineOf("message hint", message.hint, false)],
+    ...under.notices
+  ];
+  if (tab === "overview")
+    return withRunSessions(said, null, [], under);
+  if (tab === "prs")
+    return [
+      ...said,
+      ...under.prs.flatMap(({ ref, block }, n) => [
+        ...n > 0 ? [{ kind: "rule", id: `rule ${ref}`, text: null }] : [],
+        ...block ? [block] : []
+      ])
+    ];
+  const groups = (tab === "needsYou" ? ASK_GROUPS : FIND_GROUPS).flatMap((g) => {
+    const rows = under.groups[g.kind] ?? [];
+    return rows.length === 0 ? [] : [groupHeading(g, rows.length), ...rows];
+  });
+  return [...said, ...tab === "needsYou" ? under.top : [], ...groups];
+}
+
+// src/press-line.ts
+var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+
+// src/draw-prs.ts
+var LOOK = "herdr";
+var PLACE = "session";
+var PR_TONE = {
+  needsYou: "needsYou",
+  success: "success",
+  findings: "findings",
+  error: "error"
+};
+var outsideOf = (screen) => ({ isSendHeld: screen.isSendHeld });
+function prButton(pr, a, id) {
+  const effect = prPressEffect(pr, a.press);
+  const does = { is: "press", press: a.press, effects: effect ? [effect] : [], kind: a.kind };
+  const b = button(id, a.label, a.emphasis, does, a.hotkey);
+  return { ...b, isOut: a.isOut };
+}
+function prFeedback(screen, id) {
+  const { view, now } = screen;
+  const f = feedbackOf(id, view.lastActions[id], undefined, view.turns, now);
+  if (!f)
+    return null;
+  const tone = feedbackTone(f);
+  if (!hasAge(f))
+    return { text: feedbackText(f, LOOK), tone, source: f };
+  const aged = { lead: markedFeedbackText(f, false, LOOK), at: f.at };
+  return { text: agedText(aged, now), tone, source: f, aged };
+}
+var markOf2 = (m) => ({
+  text: m.text,
+  tone: m.tone,
+  isRunning: m.isRunning
+});
+function threadRow(screen, pr, t, presses) {
+  const id = prThreadId(pr, t);
+  const text = threadRowText(pr, t, screen.view.lastActions, screen.now);
+  const { rest } = commentParts(t.body);
+  const plan = threadActions(pr, t, presses, outsideOf(screen));
+  const { keys, more } = splitFollowUps(plan.actions);
+  const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null;
+  const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : "";
+  const feedback = prFeedback(screen, id);
+  return {
+    kind: "row",
+    id,
+    depth: 0,
+    mark: markOf2(text.mark),
+    title: text.title,
+    age: t.at === null ? null : shortAgo(screen.now - t.at),
+    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
+    settled: null,
+    isDim: text.mark.isDone,
+    isSelectable: text.fold === null,
+    body: [
+      ...quote ? [{ part: "prText", text: quote, ...spansOf(quote), tone: null }] : [],
+      { part: "prText", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
+      ...reply ? [{ part: "prText", text: reply, ...spansOf(reply), tone: null }] : []
+    ],
+    buttons: [
+      ...sessionButtons(id, plan.sessionKey),
+      ...[...keys, ...more].map((a, n) => prButton(pr, a, `${id} ${n}`))
+    ],
+    field: null,
+    warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
+  };
+}
+function checkRow(screen, pr, c, presses) {
+  const id = prCheckId(pr, c);
+  const plan = checkActions(pr, c, presses, outsideOf(screen));
+  const text = checkRowText(pr, c, plan.actions);
+  const feedback = prFeedback(screen, id);
+  return {
+    kind: "row",
+    id,
+    depth: 0,
+    mark: markOf2(text.mark),
+    title: text.lead ? `${text.lead} / ${text.title}` : text.title,
+    age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
+    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
+    settled: null,
+    isDim: false,
+    isSelectable: text.fold === null,
+    body: [{ part: "prText", text: text.meta, tone: "muted" }],
+    buttons: [
+      ...sessionButtons(id, plan.sessionKey),
+      ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`))
+    ],
+    field: null,
+    warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
+  };
+}
+function settledPr(d) {
+  const { pr, state } = d;
+  const id = prMarkId(pr.ref);
+  const undo = state.canUndo ? [
+    {
+      ...button(`${id} undo`, ROW_COPY.undo, "quiet", {
+        is: "press",
+        press: { action: "pr-undo", ref: pr.ref },
+        effects: [],
+        kind: null
+      }),
+      runsOutAt: state.at + SETTLED_MS
+    }
+  ] : [];
+  const mark = settledMark(state).text;
+  const label = settledLabel(state.label, state.delivery, state.reply);
+  return {
+    kind: "row",
+    id,
+    depth: 0,
+    mark: null,
+    isAtEdge: true,
+    title: pr.title,
+    age: prNumberText(pr.ref, pr.number),
+    feedback: null,
+    settled: { label: mark ? `${mark} ${label}` : label, tint: null, at: state.at },
+    isDim: true,
+    isSelectable: false,
+    isSelected: false,
+    body: [],
+    buttons: undo,
+    field: null
+  };
+}
+function prBlocks(screen, d, presses, selected) {
+  if (d.state.is === "settled")
+    return [settledPr({ ...d, state: d.state })];
+  const { pr } = d;
+  const { lastActions } = screen.view;
+  const isSent = threadSentIn(lastActions);
+  const sync = prSyncOf(screen.view.sync, pr.ref);
+  const shown = shownReadiness(pr, sync, isSent, screen.agent);
+  const tone = shown ? PR_TONES[shown.status] : null;
+  const isLastShown = !isDismissed(lastActions, pr.ref) && isBlockPressShown(pr, lastActions);
+  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, outsideOf(screen));
+  const feedback = isLastShown ? prFeedback(screen, prMarkId(pr.ref)) : null;
+  const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null);
+  const groups = prBlockRows(pr, false, {
+    thread: (t) => threadRow(screen, pr, t, presses),
+    check: (c) => checkRow(screen, pr, c, presses)
+  });
+  const rowsOf = (title, rows, key) => rows.length === 0 ? [] : [
+    {
+      kind: "heading",
+      id: `${pr.ref} ${key}`,
+      text: title,
+      count: rows.length,
+      mark: null,
+      buttons: [],
+      isLabel: false
+    },
+    ...rows.map((r) => {
+      const isSelected = r.isSelectable && r.id === selected;
+      const isCollapsed = screen.view.collapsed.includes(r.id);
+      const isOpen = isSelected && !isCollapsed;
+      const { warning, ...row } = r;
+      return {
+        ...row,
+        isSelected,
+        ...isCollapsed && { isCollapsed },
+        body: isOpen ? r.body : [],
+        buttons: isOpen ? r.buttons : [],
+        ...isOpen && warning && { warning }
+      };
+    })
+  ];
+  return [
+    {
+      kind: "pr",
+      id: prMarkId(pr.ref),
+      number: prNumberText(pr.ref, pr.number),
+      title: pr.title,
+      status: shown && { text: shown.head, tone: tone ? PR_TONE[tone] : "muted" },
+      unlisted: shown?.unlisted ?? [],
+      error: pr.error ? prRefreshFailedText(pr.error) : null,
+      warning,
+      buttons: [
+        ...sessionButtons(pr.ref, plan.sessionKey),
+        ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${n}`))
+      ],
+      feedback
+    },
+    ...rowsOf(PR_GROUP_TITLES.threads, groups.threads, "threads"),
+    ...rowsOf(PR_GROUP_TITLES.checks, groups.checks, "checks"),
+    ...rowsOf(PR_GROUP_TITLES.cancelled, groups.cancelled, "cancelled")
+  ];
+}
+var prInputs = ({ view, agent, isSendHeld }, selected) => [
+  view.lastActions,
+  view.turns,
+  view.sync,
+  view.prs.branchRef,
+  agent,
+  isSendHeld,
+  selected,
+  ...view.collapsed
+];
+var built = new WeakMap;
+function drawnPrBlocks(screen, drawn, presses, selected) {
+  const inputs = prInputs(screen, selected);
+  const last = built.get(drawn);
+  const isSame = last?.inputs.length === inputs.length && last.inputs.every((input, i) => input === inputs[i]);
+  if (last && isSame)
+    return last.blocks;
+  const othersStart = otherPrsStart(drawn);
+  const caption = { kind: "caption", id: "other prs", text: OTHER_PRS_TEXT };
+  const blocks = drawn.flatMap((d, n) => [
+    ...n > 0 ? [ruleBetween(d.pr.ref)] : [],
+    ...d === othersStart ? [caption] : [],
+    ...prBlocks(screen, d, presses, selected)
+  ]);
+  built.set(drawn, { inputs, blocks });
+  return blocks;
+}
+var note = (id, text, tone) => ({
+  kind: "note",
+  id,
+  text,
+  tone,
+  isHead: true,
+  isAtEdge: true,
+  isStrong: false,
+  depth: 0
+});
+function refreshParts(screen, refresh = screen.view.prs.refresh) {
+  if (!refresh)
+    return null;
+  const buttons = refresh.actions.map((a, n) => prButton(null, a, `refresh ${n}`));
+  const feedback = refresh.showsPress ? prFeedback(screen, PR_REFRESH_ID) : null;
+  return { text: refresh.text, buttons, feedback };
+}
+var refreshLine = (screen) => {
+  const refresh = refreshParts(screen);
+  return refresh ? [{ kind: "line", id: PR_REFRESH_ID, under: null, ...refresh }] : [];
+};
+function noticeBlocks(screen, notice) {
+  if (!notice)
+    return refreshLine(screen);
+  const banner = bannerOf(notice.kind, notice.text);
+  const refresh = refreshParts(screen);
+  if (!refresh || refresh.text !== null)
+    return [{ kind: "banner", id: "gh notice", banner, buttons: [], feedback: null }, ...refreshLine(screen)];
+  return [{ kind: "banner", id: PR_REFRESH_ID, banner, buttons: refresh.buttons, feedback: refresh.feedback }];
+}
+function orderLines(screen, presses) {
+  const order = screen.view.prs.order;
+  if (!order)
+    return [];
+  const changed = order.changed;
+  const lines = [
+    { kind: "line", id: "pr order", text: order.title, under: order.why, buttons: [], feedback: null }
+  ];
+  if (!changed)
+    return lines;
+  const plan = rankAgainPlan(changed.actions, presses, outsideOf(screen));
+  const buttons = [
+    ...sessionButtons(RANK_AGAIN_ID, plan.sessionKey),
+    ...plan.actions.map((a, n) => prButton(null, a, `order ${n}`))
+  ];
+  const feedback = changed.showsPress ? prFeedback(screen, RANK_AGAIN_ID) : null;
+  const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null);
+  const line = { kind: "line", id: RANK_AGAIN_ID, text: changed.text, under: null, buttons, feedback };
+  return [...lines, warning ? { ...line, warning } : line];
+}
+function clearLine(screen) {
+  const buttons = screen.view.prs.clear.map((a, n) => prButton(null, a, `clear ${n}`));
+  return buttons.length === 0 ? [] : [{ kind: "line", id: CLEAR_FINISHED_ID, text: null, under: null, buttons, feedback: null }];
+}
+var ruleBetween = (ref) => ({ kind: "rule", id: `rule ${ref}`, text: null });
+function prTabBlocks(screen, ui) {
+  const { view } = screen;
+  const { selected } = ui;
+  const prs = view.prs;
+  const drawnIds = drawnPrIds(prs.drawn);
+  const { under } = screen;
+  const ownRefs = prs.drawn.map((d) => d.pr.ref);
+  const runs = runPrs(under, ownRefs);
+  const shownCount = prs.drawn.length + runs.length;
+  const empty = emptyTab(view, {
+    tab: "prs",
+    place: PLACE,
+    drawn: shownCount + closedTotal(prs.closed, drawnIds),
+    isFetchingPrs: screen.isFetchingPrs,
+    unreadSessions: under?.unreadSessions ?? 0
+  });
+  if (empty) {
+    const refresh = empty.under?.is === "pr-refresh" ? refreshParts(screen, empty.under.refresh) : null;
+    return [emptyBlock("prs", empty, refresh && { id: PR_REFRESH_ID, ...refresh, field: null })];
+  }
+  const presses = { lastActions: view.lastActions, turns: view.turns, now: screen.now };
+  const notice = ghNoticeOf(prs.gh);
+  return [
+    ...noticeBlocks(screen, notice),
+    ...clearLine(screen),
+    ...orderLines(screen, presses),
+    ...withPrSessions(drawnPrBlocks(screen, prs.drawn, presses, selected), under, ownRefs),
+    ...runs.flatMap(({ ref, block }, n) => [
+      ...prs.drawn.length + n > 0 ? [ruleBetween(ref)] : [],
+      ...block ? [block] : []
+    ]),
+    ...prs.olderText ? [...shownCount > 0 ? [ruleBetween("older prs")] : [], note("older prs", prs.olderText, "muted")] : [],
+    ...shownCount === 0 ? [note("no open prs", noOpenPrsText(screen.isFetchingPrs), "muted")] : [],
+    ...closedFoldBlocks("pr", prs.closed.map((d) => closedLineView(d)), drawnIds, ui, screen.now)
+  ];
+}
+
+// ../core/view/status-gaps.ts
+function isOneLineStatusRow(r) {
+  if (r.kind === "ask" || r.kind === "link")
+    return false;
+  if (r.kind !== "subject")
+    return true;
+  return !r.text && !r.merged && !r.was && statusKeyPlan(r).length === 0;
+}
+function statusGaps(rows) {
+  return rows.map((r, n) => {
+    const prev = rows[n - 1];
+    if (prev === undefined || prev.kind === "part" || r.kind === "part")
+      return null;
+    const isPairOneLine = isOneLineStatusRow(prev) && isOneLineStatusRow(r);
+    if (r.depth > 0)
+      return isPairOneLine ? LIST_GAP_PT : CHILD_GAP_PT;
+    const itemStart = rows.findLastIndex((p, k) => k < n && p.depth === 0);
+    return isPairOneLine && itemStart === n - 1 ? LIST_GAP_PT : ITEM_GAP_PT;
+  });
+}
+var LATER_PAD_PT = LIST_GAP_PT / 2;
+
+// src/draw-status.ts
+var MERGED_CELLS = 150;
+var toneOf = (t) => t ?? "muted";
+var markOf3 = (mark, tone, isRunning) => ({
+  text: mark,
+  tone: toneOf(tone),
+  isRunning
+});
+function doesOf(k) {
+  const p = k.press;
+  if (p.action === "show-row")
+    return { is: "view", change: { showRow: { tab: p.tab, id: p.id } } };
+  if (p.action === "toggle-fold")
+    return { is: "view", change: { toggleFold: p.foldId } };
+  if (p.action === "toggle-collapse")
+    return { is: "nothing" };
+  if (p.action === "type-goal")
+    return { is: "type", rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder };
+  return { is: "press", press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind };
+}
+function keyButtons(id, keys) {
+  return keys.map((k, n) => button(`${id} ${n}`, k.label, k.emphasis, doesOf(k)));
+}
+function foldOf(p, isCollapsed) {
+  if (p.foldCount === 0)
+    return {};
+  const isFolded = isParentCollapsed(p, isCollapsed);
+  const toggle = button(`${p.id} fold`, isFolded ? "Unfold" : "Fold", "quiet", {
+    is: "collapse",
+    id: p.id,
+    isCollapsed: !isFolded
+  });
+  return { fold: { isFolded, count: p.foldCount, level: foldLevelOf(p), toggle } };
+}
+function underLines(text, merged) {
+  const muted = (t) => t === null ? [] : [{ text: t, level: "muted" }];
+  return [...text ? [text] : [], ...muted(merged ? mergedLine(merged, (t) => cellWidth(t) <= MERGED_CELLS) : null)];
+}
+var wasLine = (was) => was ? `${WAS_PREFIX}${was}` : null;
+function rowBlocks(row, isUnfolded, isCollapsed) {
+  if (row.kind === "subject") {
+    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged);
+    return [
+      {
+        kind: "status",
+        id: row.id,
+        depth: row.depth,
+        mark: markOf3(row.mark, row.tone, row.isRunning),
+        name: row.name,
+        isBold: false,
+        nameLevel: nameLevelOf(row, "plain"),
+        stall: row.stall,
+        under,
+        was: wasLine(row.was),
+        buttons: keyButtons(row.id, statusKeyPlan(row)),
+        ...foldOf(row, isCollapsed),
+        ...hasTreeDown(row, isCollapsed) ? { tree: [{ depth: row.depth, is: "down" }] } : {}
+      }
+    ];
+  }
+  if (row.kind === "ask" || row.kind === "link")
+    return [
+      {
+        kind: "status",
+        id: row.id,
+        depth: row.depth,
+        mark: row.mark ? { text: row.mark, tone: row.tone, isRunning: false } : null,
+        name: row.text,
+        isBold: false,
+        ...row.kind === "ask" ? { nameLevel: "plain", nameTone: row.tone } : { nameLevel: "muted" },
+        stall: row.kind === "link" ? row.state : null,
+        under: [],
+        buttons: keyButtons(row.id, statusKeyPlan(row)),
+        ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
+      }
+    ];
+  if (row.kind === "child")
+    return [
+      {
+        kind: "status",
+        id: row.id,
+        depth: row.depth,
+        mark: markOf3(row.mark, row.tone, row.isRunning),
+        name: row.name,
+        isBold: false,
+        nameLevel: nameLevelOf(row, "muted"),
+        stall: null,
+        under: underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, null),
+        buttons: [],
+        ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
+      }
+    ];
+  if (row.kind === "more")
+    return [
+      {
+        ...note2(row.id, row.text, "muted"),
+        depth: row.depth,
+        ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
+      }
+    ];
+  if (row.kind === "part")
+    return [
+      { kind: "gap", id: `gap ${row.id}` },
+      { kind: "rule", id: row.id, text: row.text, ...row.isTitle && row.text ? { isTitle: true } : {} },
+      ...row.description ? [{ ...note2(`${row.id} description`, row.description, "muted"), isAtEdge: true }] : []
+    ];
+  if (row.kind === "counts")
+    return [
+      {
+        kind: "fold",
+        id: row.id,
+        depth: row.depth,
+        text: countsText(row.counts),
+        counts: {
+          label: COUNTS_LABEL,
+          items: row.counts.map((c) => ({ mark: markOf3(c.mark, c.tone, false), text: c.text }))
+        },
+        isOpen: isUnfolded(row.id),
+        change: { toggleFold: row.id }
+      }
+    ];
+  return [
+    {
+      kind: "status",
+      id: row.id,
+      depth: row.depth,
+      mark: markOf3(row.mark, row.tone, false),
+      name: row.text,
+      isBold: false,
+      nameLevel: nameLevelOf(row, "muted"),
+      stall: null,
+      under: [],
+      buttons: []
+    }
+  ];
+}
+var withGap = (b, gap) => gap != null && (b.kind === "status" || b.kind === "note" || b.kind === "fold") ? { ...b, gapAbove: gap } : b;
+function listBlocks(rows, isUnfolded, isCollapsed) {
+  const gaps = statusGaps(rows);
+  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => k === 0 ? withGap(b, gaps[n]) : b));
+}
+function milestoneBlock(m, lineAbove, hasWork, isCollapsed) {
+  const x = m.subject;
+  const mark = markOf3(m.mark, m.tone, x?.isRunning ?? false);
+  const path = { is: "milestone", above: lineAbove, below: m.line };
+  const tree = hasWork && m.line === null ? { tree: [{ depth: 0, is: "down" }] } : {};
+  return {
+    kind: "status",
+    id: m.id,
+    depth: 0,
+    mark,
+    name: m.name,
+    isBold: m.isBold,
+    nameLevel: nameLevelOf(m, m.isMuted ? "muted" : "plain"),
+    stall: x?.stall ?? null,
+    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null),
+    was: wasLine(m.was),
+    buttons: [],
+    ...foldOf(m, isCollapsed),
+    path,
+    ...tree
+  };
+}
+function jointStroke({ arm, beside }) {
+  if (arm === "elbow")
+    return { depth: 0, is: "last" };
+  if (beside === "connector")
+    return { depth: 0, is: arm === "tee" ? "mid" : "past" };
+  return arm === null ? null : { depth: 0, is: "arm" };
+}
+function besidePath2(b, line, joint) {
+  if (b.kind !== "status" && b.kind !== "note")
+    return b;
+  const stroke = joint ? jointStroke(joint) : null;
+  return {
+    ...b,
+    ...line === null ? {} : { path: { is: "work", line } },
+    ...stroke ? { tree: [stroke, ...b.tree ?? []] } : {}
+  };
+}
+var note2 = (id, text, tone) => ({
+  kind: "note",
+  id,
+  text,
+  tone,
+  isHead: false,
+  isAtEdge: false,
+  isStrong: false,
+  depth: 0
+});
+var headNote = (id, text, tone) => ({
+  ...note2(id, text, tone),
+  isHead: true,
+  isAtEdge: true
+});
+var headTitle = (id, text) => ({
+  ...note2(id, text, null),
+  isHead: true,
+  isAtEdge: true,
+  isStrong: true
+});
+function goalBlocks(page, ui) {
+  const { isUnfolded, isCollapsed, goalField } = ui;
+  const g = page.goal;
+  const heading = {
+    kind: "heading",
+    id: "goal heading",
+    text: g?.label ?? GOAL_HEADING,
+    count: null,
+    mark: g?.mark ? { text: g.mark.mark, tone: "success", isRunning: false } : null,
+    buttons: keyButtons(GOAL_KEYS_ID, goalKeyPlan(page)),
+    isLabel: true
+  };
+  const field = goalField ? [{ kind: "field", id: "goal field", field: goalField, isAtEdge: g?.mark == null }] : [];
+  if (g === null)
+    return [heading, ...goalField ? field : [headNote("goal text", NO_GOAL_TEXT, "muted")]];
+  const atText = (b) => g.mark && b.kind === "note" ? { ...b, isAtEdge: false } : b;
+  const lines = goalField ? field : [
+    headTitle("goal text", g.text),
+    ...g.bar ? [{ ...headNote("goal progress", g.bar.label, "muted"), bar: g.bar }] : [],
+    ...goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"))
+  ].map(atText);
+  const milestonesLine = g.milestonesLine === null ? [] : [note2("goal milestones", g.milestonesLine, "muted")];
+  const shown = shownMilestones(g);
+  const path = shown.flatMap((m, n) => {
+    const rows = milestoneRows(m, isCollapsed);
+    const joints = workJoints(rows, m.line);
+    return [
+      ...isSpacedAbove(shown, n, isCollapsed) ? [{ kind: "gap", id: `gap ${m.id}`, ...n > 0 ? { isMilestoneStep: true } : {} }] : [],
+      ...m.startsLater ? [{ kind: "rule", id: "goal later", text: LATER_TEXT }] : [],
+      milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isCollapsed),
+      ...listBlocks(rows, isUnfolded, isCollapsed).map((bs, k) => bs.map((b) => besidePath2(b, m.line, joints[k]))).flat()
+    ];
+  });
+  const milestones = g.mark ? path.map((b) => ({ ...b, isAtText: true })) : path;
+  return [heading, ...lines, ...milestonesLine, ...milestones];
+}
+function statusBlocks(view, ui) {
+  const page = view.statusPage;
+  const { isUnfolded, isCollapsed } = ui;
+  const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: ui.goalField !== null });
+  if (empty && !ui.hasMoreUnder) {
+    const setGoal = empty.under?.is === "set-goal" ? empty.under : null;
+    const parts = setGoal && {
+      id: GOAL_KEYS_ID,
+      text: null,
+      buttons: setGoal.isFieldOpen ? [] : keyButtons(GOAL_KEYS_ID, setGoal.keys),
+      feedback: null,
+      field: setGoal.isFieldOpen ? ui.goalField : null
+    };
+    return [emptyBlock("overview", empty, parts)];
+  }
+  const top = goalBlocks(page, ui);
+  const rows = listBlocks(unfoldedRows(page.rows, isUnfolded, isCollapsed), isUnfolded, isCollapsed).flat();
+  const isGapNeeded = rows.length > 0 && page.rows[0]?.kind !== "part";
+  return isGapNeeded ? [...top, { kind: "gap", id: "gap rows" }, ...rows] : [...top, ...rows];
+}
+
+// src/draw.ts
+var LOOK2 = "herdr";
+var markOf4 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
+function rowDoes(row, press, kind, agent) {
+  if (press.action === "type")
+    return { is: "type", rowId: row.id, text: "", hint: replyHint(row, agent) };
+  if (press.action === "discard")
+    return { is: "leave", rowId: row.id, isDiscard: true };
+  const effects = kind === "local" ? localEffects(row, press) : [];
+  return { is: "press", press, effects, kind };
+}
+function rowButtons(row, isAllShown, agent, outside) {
+  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, outside);
+  const answers = options.map((o, n) => ({
+    ...button(`${row.id} ${n}`, actionLabel(o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, agent), o.hotkey ?? null),
+    isOut: o.action.isOut,
+    isOption: true,
+    ...o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}
+  }));
+  return [
+    ...answers,
+    ...sessionButtons(row.id, sessionKey),
+    ...[...keys, ...more].map((k, n) => {
+      const id = `${row.id} ${options.length + n}`;
+      if (k.slot === "allOptions")
+        return button(id, k.label, k.emphasis, { is: "view", change: { showOptions: row.id } });
+      if (k.slot === "retry")
+        return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent));
+      const { action } = k;
+      const does = rowDoes(row, action.press, action.kind, agent);
+      return {
+        ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
+        isOut: action.isOut,
+        ...action.isFollowUp ? { isFollowUp: true } : {}
+      };
+    })
+  ];
+}
+function undoButtons(row, agent, now) {
+  if (row.state.is !== "settled")
+    return [];
+  const id = `${row.id} undo`;
+  const runsOutAt = row.state.at + SETTLED_MS;
+  const undo = row.actions.find((a) => a.press.action === "undo");
+  if (undo)
+    return [
+      {
+        ...button(id, actionLabel(undo), undo.emphasis, rowDoes(row, undo.press, undo.kind, agent)),
+        isOut: undo.isOut,
+        runsOutAt
+      }
+    ];
+  if (!row.state.offersUndo)
+    return [];
+  const leftAt = row.state.delivery === "queued" ? undoPlaceEndsAt(row.state) : null;
+  const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {};
+  return [{ ...button(id, row.state.undoLabel, "normal"), isSpent: true, ...leaving, runsOutAt }];
+}
+function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
+function plannedKinds(row, isAllShown, outside) {
+  const { options, keys, more } = rowKeyPlan(row, isAllShown, outside);
+  return [
+    ...options.map((o) => ({ kind: o.action.kind })),
+    ...[...keys, ...more].flatMap((k) => ("action" in k) ? [{ kind: k.action.kind }] : ("kind" in k) ? [{ kind: k.kind }] : [])
+  ];
+}
+function rowBody(row, isAllShown) {
+  const options = rowKeyPlan(row, isAllShown).options.map((o, n) => [
+    { part: "answer", optionId: `${row.id} ${n}`, text: "", tone: "muted" },
+    ...o.note ? [{ part: "note", text: o.note, tone: "muted", isOptionNote: true }] : []
+  ]);
+  const holdsUp = row.holdsUpLine ? [[{ part: "holdsUp", text: row.holdsUpLine, tone: "muted" }]] : [];
+  const branches = [...holdsUp, ...options];
+  const lastBranch = branches.length - 1;
+  const isTrunkAfterHoldsUp = options.length > 0;
+  const tree = (branch, line) => line > 0 ? branch === lastBranch ? undefined : "trunk" : branch === lastBranch ? "last" : "tee";
+  const branchLines = (branch) => (branches[branch] ?? []).map((l, line) => {
+    const placed = tree(branch, line);
+    return placed ? { ...l, tree: placed } : l;
+  });
+  const contextTree = isTrunkAfterHoldsUp ? { tree: "trunk" } : {};
+  const lines = [
+    ...holdsUp.flatMap((_, branch) => branchLines(branch)),
+    { part: "context", text: row.contextLine ?? "", tone: "muted", ...contextTree },
+    { part: "earlier", text: row.earlierLine ? earlierLineText(row.earlierLine) : "", tone: "muted", ...contextTree },
+    { part: "detail", text: row.detail ?? "", ...spansOf(row.detail ?? ""), tone: null },
+    { part: "file", text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : "", tone: "muted" },
+    ...options.flatMap((_, n) => branchLines(holdsUp.length + n))
+  ];
+  return lines.filter((l) => l.text || l.lead || l.optionId);
+}
+function sideBySideOf(row, isAllShown) {
+  const { options, answerRow } = rowKeyPlan(row, isAllShown);
+  return answerRow ? { sideBySide: { optionIds: options.map((_, n) => `${row.id} ${n}`), recLine: answerRow.recLine } } : {};
+}
+function rowAge(row, now) {
+  if (row.state.is === "settled")
+    return null;
+  const at = rowAgeAt(row.feedback, row.at);
+  return at === null ? null : shortAgo(now - at);
+}
+function rowBlock2(row, ui, selected, screen) {
+  const { state, feedback: f } = row;
+  const isSettled = state.is === "settled";
+  const isAllShown = ui.optionsShown.includes(row.id);
+  const text = rowFeedbackText(row, LOOK2);
+  const isSelected = !isSettled && row.id === selected;
+  const isCollapsed = screen.view.collapsed.includes(row.id);
+  const isOpen = isSelected && !isCollapsed;
+  const isTyping = ui.typing === row.id;
+  const warning = isOpen ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown, outsideOf(screen)), text) : null;
+  return {
+    kind: "row",
+    id: row.id,
+    depth: 0,
+    mark: markOf4(rowMark(row)),
+    title: rowTitle(row, LOOK2),
+    age: rowAge(row, screen.now),
+    feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
+    settled: isSettled ? {
+      label: settledLabel(state.label, state.delivery, state.reply),
+      tint: closedTitleTone(state) === "muted" ? null : closedTitleTone(state),
+      at: state.at
+    } : null,
+    isDim: isSettled,
+    isSelectable: !isSettled,
+    isSelected,
+    ...isCollapsed && { isCollapsed },
+    body: isOpen ? rowBody(row, isAllShown) : [],
+    ...isOpen ? sideBySideOf(row, isAllShown) : {},
+    buttons: isSettled ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)] : isOpen ? rowButtons(row, isAllShown, screen.agent, outsideOf(screen)).filter((b) => !isTyping || b.isOption) : [],
+    field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === "discard") : null,
+    ...warning && { warning }
+  };
+}
+function groupBlocks(g, ui, selected, screen) {
+  const settled = new Set(g.rows.filter((r) => r.state.is === "settled").map((r) => r.id));
+  const runRows = screen.under?.groups[g.kind] ?? [];
+  const unread = screen.under?.unreadSessions ?? 0;
+  const out = [
+    groupHeading(g, waitingCount(g.rows) + runRows.length),
+    ...g.rows.map((r) => rowBlock2(r, ui, selected, screen)),
+    ...runRows
+  ];
+  if (g.rows.length + runRows.length === 0)
+    out.push({
+      kind: "note",
+      id: `empty ${g.kind}`,
+      text: unread > 0 ? readingSessionsText(unread) : groupEmptyText(g.title),
+      tone: "muted",
+      isHead: false,
+      isAtEdge: false,
+      isStrong: false,
+      depth: 0
+    });
+  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)];
+}
+function groupsOf(view, tab, shownSince, outside, now) {
+  if (tab === "needsYou")
+    return ASK_GROUPS.map((g) => ({
+      ...g,
+      rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince, now)),
+      closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, outside))
+    }));
+  return FIND_GROUPS.map((g) => ({
+    ...g,
+    rows: view.findings.rows.filter((r) => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince, now)),
+    closed: view.findings.closed.filter((f) => f.kind === g.kind).map((f) => closedLineView(f, outside))
+  }));
+}
+var waitsOf = (groups, collapsed) => groups.flatMap((g) => g.rows).map((r) => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }));
+function rowWaits(screen, tab) {
+  const { view, shownSince } = screen;
+  if (tab === "prs")
+    return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed);
+  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen), screen.now), view.collapsed);
+}
+function rowTabBlocks(screen, ui, tab) {
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen), screen.now);
+  const { under } = screen;
+  const top = tab === "needsYou" ? [...stopBlocks(screen.stop, screen.now), ...under?.top ?? []] : [];
+  const drawn = groups.filter((g) => g.rows.length + g.closed.length > 0 || (under?.groups[g.kind] ?? []).length > 0).length;
+  const empty = emptyTab(screen.view, {
+    tab,
+    agent: screen.agent,
+    drawn,
+    hasBlocker: top.length > 0 || under?.isMissingSome === true,
+    unreadSessions: under?.unreadSessions ?? 0
+  });
+  if (empty)
+    return [emptyBlock(tab, empty)];
+  if (drawn === 0)
+    return top;
+  return [
+    ...top,
+    ...groups.flatMap((g, n) => [
+      ...n > 0 ? [{ kind: "rule", id: `rule ${g.kind}`, text: null }] : [],
+      ...groupBlocks(g, ui, ui.selected, screen)
+    ])
+  ];
+}
+function tabCells(view, under, tab) {
+  const ownRefs = view?.prs.drawn.map((d) => d.pr.ref) ?? [];
+  const counts = {
+    needsYou: (view?.needsYou.count ?? 0) + (under?.counts.needsYou ?? 0),
+    findings: (view?.findings.count ?? 0) + (under?.counts.findings ?? 0),
+    prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).filter((pr) => pr.needsYou).length
+  };
+  return shownTabs().map((t) => ({
+    id: t.id,
+    label: t.label,
+    symbol: t.symbol,
+    badge: tabBadge(t.id, counts),
+    isSelected: t.id === tab
+  }));
+}
+function chrome(screen, tab) {
+  const error = footerError(tab, screen.view.status, screen.view.statusPage);
+  const host = screen.hooksTrust ? [bannerOf("hooks-trust", HOOKS_TRUST_TEXT[screen.hooksTrust])] : [];
+  return { banners: tabBarBanners(screen.signIn, host, error, screen.pressNote) };
+}
+function tabBlocks(screen, ui) {
+  return [...pressReadingBlocks(screen.pressReading), ...screen.under?.notices ?? [], ...tabListBlocks(screen, ui)];
+}
+function tabListBlocks(screen, ui) {
+  if (ui.tab === "overview") {
+    const goalField = ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null;
+    const { under } = screen;
+    const view = under === null ? screen.view : coordinatorStatus(screen.view, screen.helpers, under);
+    const own = statusBlocks(view, {
+      isUnfolded: (id) => ui.statusUnfolded.includes(id),
+      isCollapsed: (id) => screen.view.collapsed.includes(id),
+      goalField,
+      hasMoreUnder: (under?.sessions.length ?? 0) > 0
+    });
+    return under === null ? own : withRunSessions(own, view, screen.helpers, under);
+  }
+  if (ui.tab === "prs")
+    return prTabBlocks(screen, ui);
+  return rowTabBlocks(screen, ui, ui.tab);
+}
+
+// ../core/remote/unreadable.ts
+function unreadableOf(read) {
+  switch (read?.is) {
+    case "too-large":
+      return { cause: "too-large", why: "over the size Herdr reads" };
+    case "newer":
+      return { cause: "newer", why: `format ${read.format}` };
+    case "refused":
+      return { cause: "damaged", why: read.reason };
+    case "torn":
+      return { cause: "damaged", why: "not valid JSON" };
+    case "read-failed":
+      return { cause: "read-failed", why: read.reason };
+    case "unsupported":
+      return { cause: "unsupported", why: "a Windows machine" };
+    default:
+      return null;
+  }
+}
+
+// src/screen.ts
+var showsMetGoal = (screen, ui) => screen?.is === "inbox" && ui.tab === "overview" && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true;
+var CODEX_ON_SHARED_DAEMON = "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here.";
+var UNREACHABLE_HINT = "Herdr gets no answer from the machine this agent runs on. The panel keeps trying.";
+var unreachableBanner = (u) => ({
+  kind: "update-failed",
+  tone: "warning",
+  lead: `Can't reach ${u.machine}.`,
+  body: "This is what its agent last published. The panel keeps trying."
+});
+var message = (title, hint, isError = false) => ({
+  is: "message",
+  message: { title, hint, isError }
+});
+function noInboxHint(followed) {
+  if (followed.isCodexOnSharedDaemon)
+    return CODEX_ON_SHARED_DAEMON;
+  if (followed.program)
+    return `${followed.program} runs here without the inbox.`;
+  return "Start an agent with the inbox here to see its questions and findings.";
+}
+function unreadableMessage(cause, agent) {
+  const openThere = opensOwnInbox(agent) ? `In the agent's terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : "To see what the agent needs, read its terminal.";
+  switch (cause) {
+    case "too-large":
+      return message("This inbox is too large to show here", `${HERDR_SIZE_TEXT}. ${openThere}`, true);
+    case "newer":
+      return message("This panel is out of date", `The agent runs a newer inbox. ${UPDATE_PANEL_TEXT}`, true);
+    case "damaged":
+      return message("This inbox's file is damaged", "Send the agent a message, and it writes a new file after it replies.", true);
+    case "read-failed":
+      return message("Herdr couldn't read this inbox", `The panel keeps trying. ${openThere}`, true);
+    case "unsupported":
+      return message("Can't read this inbox from here", `${WINDOWS_TEXT} ${openThere}`);
+  }
+}
+function messageOf(followed, read, unreachable) {
+  if (followed.is === "no-terminal")
+    return message("No terminal in this tab", "Open an agent with the inbox in this tab to see it here.");
+  if (followed.is === "no-inbox" && followed.isCodexOnSharedDaemon === null)
+    return message(READING_TEXT, null);
+  if (followed.is === "no-inbox")
+    return message("No inbox in this terminal", noInboxHint(followed));
+  if (followed.is === "gone")
+    return message("This session closed", "Herdr no longer lists it.");
+  if (followed.is === "ended")
+    return message("The session ended", "This terminal is back at its shell.");
+  if (unreachable !== null && read?.is !== "read")
+    return message(`Can't reach ${unreachable.machine}`, UNREACHABLE_HINT, true);
+  if (read === null)
+    return message(READING_TEXT, null);
+  if (read.is === "missing")
+    return message("Waiting for the inbox", "The agent publishes its inbox here after its next reply.");
+  const cause = unreadableOf(read)?.cause ?? null;
+  if (cause !== null)
+    return unreadableMessage(cause, followed.agent);
+  return null;
+}
+var readView = (...[read, ...rest]) => drawableReadView(read, undrawableReadView(read, ...rest));
+var undrawableReadView = (read, now, holds, notes, machine) => undrawableView(read.session, now, SETTLED_MS, holds, notes, false, {
+  ...NO_SYNC_INPUTS,
+  isReadFailed: read.isReadFailed,
+  isFetchingPrs: read.isFetchingPrs,
+  turnReadFailedAt: read.turnReadFailedAt
+}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published);
+var drawableReadView = (read, undrawable) => withDialogRow(drawableView(undrawable), read.openDialog, read.envelope.agent);
+var helpVersionOf = (read) => read?.envelope.version ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true) : null;
+function screenOf(followed, read, ui, o) {
+  const unreachable = o.unreachable ?? null;
+  const shown = messageOf(followed, read, unreachable);
+  const raw = o.view;
+  if (shown !== null || read?.is !== "read" || raw === null)
+    return shown ?? message(READING_TEXT, null);
+  const view = o.collapsed ? { ...raw, collapsed: o.collapsed(raw) } : raw;
+  const under = o.under ?? null;
+  const screen = {
+    view,
+    agent: read.envelope.agent,
+    now: o.now,
+    shownSince: o.shownSince ?? o.now,
+    isGhMissing: read.session.prViews.isGhMissing === true,
+    isFetchingPrs: read.isFetchingPrs,
+    isSendHeld: read.isSendHeld,
+    stop: stopScreenOf(read),
+    signIn: signInBanner(read.session.stop, read.signInHost),
+    hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
+    pressNote: o.pressNote ?? null,
+    pressReading: pressReadingOf(read, o.queue.copies),
+    helpers: read.session.ledger.overview?.children ?? [],
+    under
+  };
+  const parts = chrome(screen, ui.tab);
+  return {
+    is: "inbox",
+    view,
+    tabs: tabCells(view, under, ui.tab),
+    ...parts,
+    banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
+    trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
+    blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines),
+    waits: rowWaits(screen, ui.tab)
+  };
+}
+
+// ../core/view/tones.ts
+var DARK_ORANGE = "#ffae42";
+var DARK_TONES = {
+  needsYou: DARK_ORANGE,
+  issue: "#ff6b80",
+  findings: "#cab0ff",
+  tasks: "#b48cff",
+  prs: "#8cc8c0",
+  done: "#82c1ff",
+  success: "#7ecd8f",
+  opportunity: "#7ecd8f",
+  working: "#ffffff",
+  error: "#ffa3b0",
+  errorMark: "#ff6b80",
+  key: "#b1b9f9"
+};
+var LIGHT_ORANGE = "#844100";
+var LIGHT_TONES = {
+  needsYou: LIGHT_ORANGE,
+  issue: "#a5293d",
+  findings: "#7b00e8",
+  tasks: "#6a14d9",
+  prs: "#006363",
+  done: "#0a54a0",
+  success: "#25652f",
+  opportunity: "#25652f",
+  working: "#1a1a1a",
+  error: "#a5293d",
+  errorMark: "#a5293d",
+  key: "#243bf5"
+};
+var THEME_BACKGROUND = { dark: "#1e1e1e", light: "#ffffff" };
+var THEME_TEXT = { dark: "#ececec", light: "#1b1b1b" };
+var MUTED_TEXT = { dark: "#bdbdbd", light: "#595959" };
+function contrastRatio(a, b) {
+  const luminance = (hex) => {
+    const [r = 0, g = 0, bl = 0] = [0, 1, 2].map((i) => {
+      const c = Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [lighter = 0, darker = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+var FAINT_TEXT_CONTRAST = 3;
+function faintAtContrast(muted, under, minContrast) {
+  if (contrastRatio(muted, under) <= minContrast)
+    return muted;
+  let [weaker, stronger] = [0, 1];
+  for (let step = 0;step < 16; step++) {
+    const share = (weaker + stronger) / 2;
+    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast)
+      stronger = share;
+    else
+      weaker = share;
+  }
+  return fadedOver(muted, under, stronger);
+}
+function faintOver(muted, under) {
+  return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST);
+}
+function fadedOver(hex, under, share) {
+  const channel = (c, i) => Number.parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16);
+  const mixed = [0, 1, 2].map((i) => Math.round(channel(hex, i) * share + channel(under, i) * (1 - share)));
+  return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+var SUPPORTING_TEXT_SHARE = 0.45;
+var supportingOver = (muted, text) => fadedOver(text, muted, SUPPORTING_TEXT_SHARE);
+var PRESSED_STEPS = 2;
+var FILLED_HOVER_STEP = 0.18;
+function pressedOf(hover) {
+  const deeper = (alpha) => Math.min(1, alpha * PRESSED_STEPS);
+  const rgba = /^rgba\((.+),\s*([\d.]+)\)$/.exec(hover);
+  if (rgba)
+    return `rgba(${rgba[1]}, ${Number(deeper(Number(rgba[2])).toFixed(3))})`;
+  if (!/^#[0-9a-f]{8}$/i.test(hover))
+    return hover;
+  const alpha = deeper(Number.parseInt(hover.slice(7), 16) / 255);
+  return `${hover.slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+}
+var SUPPORTING_TEXT = {
+  dark: supportingOver(MUTED_TEXT.dark, THEME_TEXT.dark),
+  light: supportingOver(MUTED_TEXT.light, THEME_TEXT.light)
+};
+var FAINT_TEXT = {
+  dark: faintOver(MUTED_TEXT.dark, THEME_BACKGROUND.dark),
+  light: faintOver(MUTED_TEXT.light, THEME_BACKGROUND.light)
+};
+
+// ../core/view/row-parts.ts
+var SUPPORTING_PARTS = ["holdsUp", "context", "detail", "note", "reason"];
+var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
+var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
+var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
+var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
+var TITLE_PARTS = ["title", "titleStatus"];
+var gap = (step, rows = 0) => ({ step, rows });
+var UNDER_TITLE = gap("inside");
+var UNDER_TEXT = gap("control", 1);
+var GAP_ABOVE = {
+  titleStatus: () => UNDER_TITLE,
+  holdsUp: () => UNDER_TITLE,
+  context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
+  earlier: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
+  detail: () => gap("list"),
+  prText: () => UNDER_TITLE,
+  file: (above) => above === "detail" ? gap("list") : UNDER_TITLE,
+  answer: (above) => TITLE_PARTS.includes(above) ? gap("control") : above === "answer" || above === "note" ? gap("item") : gap("child"),
+  note: () => gap("list"),
+  answers: (above) => TITLE_PARTS.includes(above) ? gap("control") : gap("child"),
+  reason: () => gap("list"),
+  status: () => UNDER_TEXT,
+  buttons: (above) => above === "status" ? gap("list") : UNDER_TEXT,
+  field: (above) => above === "status" ? gap("list") : UNDER_TEXT,
+  result: () => gap("list"),
+  copy: () => gap("control")
+};
+function partGap(above, below) {
+  return GAP_ABOVE[below](above);
+}
+function partPt(above, below) {
+  return STEP_PT[partGap(above, below).step];
+}
+var COLLAPSED_TITLE_LINES = 2;
+
+// src/paint-theme.ts
+var TONE_COLORS = {
+  issue: "ansi1",
+  notice: "ansi4",
+  warning: "ansi3",
+  findings: "ansi5",
+  prs: "ansi6",
+  done: "done",
+  success: "ansi2",
+  opportunity: "ansi2",
+  working: "foreground",
+  error: "ansi1",
+  muted: "muted"
+};
+var isLightTheme = (t) => {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(t.background.slice(at, at + 2), 16));
+  return (r * 299 + g * 587 + b * 114) / 1000 > 128;
+};
+var colorOf = (t, tone) => tone === "tasks" || tone === "needsYou" ? (isLightTheme(t) ? LIGHT_TONES : DARK_TONES)[tone] : t[tone === null ? "foreground" : TONE_COLORS[tone]];
+function faintOf(t, under = t.background) {
+  const page = flatten(under, t.background);
+  const muted = flatten(t.muted, page);
+  const key = `${muted} ${page}`;
+  const known = faintKnown.get(key);
+  if (known !== undefined)
+    return known;
+  if (faintKnown.size >= FAINT_KNOWN_MAX)
+    faintKnown.clear();
+  const faint = faintOver(muted, page);
+  faintKnown.set(key, faint);
+  return faint;
+}
+var faintKnown = new Map;
+var FAINT_KNOWN_MAX = 32;
+function supportingOf(t, under = t.background) {
+  const page = flatten(under, t.background);
+  return supportingOver(flatten(t.muted, page), flatten(t.foreground, page));
+}
+var bodyTextColor = (t, l, under) => l.part && isSupportingPart(l.part) ? supportingOf(t, under) : colorOf(t, l.tone);
+var tint = (c, share) => `${c.slice(0, 7)}${Math.round(share * 255).toString(16).padStart(2, "0")}`;
+var TIME_LEFT_DARK_SHARE = 0.12;
+var TIME_LEFT_LIGHT_SHARE = 0.2;
+var timeLeftFillOf = (t) => tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE);
+var pressedFillOf = (t) => pressedOf(t.hover);
+var pressedOverOf = (t, fill) => flatten(pressedFillOf(t), flatten(fill, t.background));
+var filledHoverOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP);
+var filledPressedOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS);
+function flatten(c, under) {
+  const alpha = c.length > 7 ? parseInt(c.slice(7, 9), 16) / 255 : 1;
+  return alpha === 1 ? c.slice(0, 7) : mixInto(c.slice(0, 7), under, alpha);
+}
+function mixInto(c, under, share) {
+  const name = `${c} ${under} ${share}`;
+  const mixed = MIXED.get(name) ?? mix(c, under, share);
+  MIXED.set(name, mixed);
+  return mixed;
+}
+var MIXED = new Map;
+function mix(c, under, share) {
+  const channel = (at) => Math.round(parseInt(c.slice(at, at + 2), 16) * share + parseInt(under.slice(at, at + 2), 16) * (1 - share));
+  return `#${[1, 3, 5].map((at) => channel(at).toString(16).padStart(2, "0")).join("")}`;
+}
+var TEXT = 13;
+var LINE_HEIGHT = LINE_PT;
+var LINE = `${LINE_HEIGHT}px`;
+var HEAD_TEXT = 15;
+var HEAD_LINE = "24px";
+var INSIDE_GAP = INSIDE_GAP_PT;
+var LIST_GAP = LIST_GAP_PT;
+var CHILD_GAP = CHILD_GAP_PT;
+var ITEM_GAP = ITEM_GAP_PT;
+var HEAD_GAP = HEAD_GAP_PT;
+var LIST_MARGIN = LIST_MARGIN_PT;
+var CONTROL_GAP = CONTROL_GAP_PT;
+var BANNER_GAP = BANNER_GAP_PT;
+var SECTION_GAP = SECTION_GAP_PT;
+var EDGE = EDGE_PT;
+var SMALL_GAP = SPACE_UNIT;
+var LINK_PAD = SMALL_GAP;
+var INSET = 3 * SPACE_UNIT;
+var BUTTON_PAD_X = BUTTON_PAD_X_PT;
+var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
+var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
+var FILL_INSET = FILL_INSET_PT;
+var CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT;
+var FILL_RADIUS = FILL_RADIUS_PT;
+var END_SPACE = 2 * EDGE;
+var MARK_W = MARK_PT;
+var TEXT_X = EDGE + MARK_W;
+var statusNesting = (paneWidth, isGoalMet = false) => pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet);
+var nestedButtonsX = (step) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT);
+var NARROW_PANE = 280;
+var SOURCE_SHARE = 1 / 3;
+var BUTTON_H = 7 * SPACE_UNIT;
+var BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT;
+var BOX_RADIUS = 10;
+var HELP_INDENT = MARK_W;
+var HELP_KEY_W = 32;
+var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
+var helpWordKey = (id) => `help word ${id}`;
+var HELP_ICON = 14;
+var HELP_ICON_TEXT = 10;
+var SEP = " · ";
+var scopedId = (id, p) => p.idScope === "" ? id : `${p.idScope} ${id}`;
+var paneFit = (reported, zoom, isGoalMet, edge = EDGE) => {
+  const width = reported.paneWidth / zoom;
+  const nesting = statusNesting(width, isGoalMet);
+  return {
+    isNarrow: width < NARROW_PANE,
+    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
+    edge,
+    step: nesting.step,
+    statusInset: nesting.inset,
+    tabRowRoom: Math.max(0, width - 2 * FILL_INSET)
+  };
+};
+var onSize = (view, key, read) => (size, cx) => {
+  const value = read(size);
+  if (value === view[key])
+    return;
+  view[key] = value;
+  cx.notify();
+};
+
+// ../core/view/shown-press.ts
+var NO_COMPARE = { comparePage: "", compareInBackground: false };
+var isShownAtPress = (press, kind) => {
+  if (isPrPress(press) || press.id === GOAL_KEYS_ID || press.action === "resume")
+    return false;
+  return kind === "mark" || kind === "handoff" || press.action === "type" || press.action === "undo";
+};
+function withPressesShown(s, shown, host) {
+  return shown.reduce((acc, { press, at }) => {
+    const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted };
+    const r = applyPress(acc.ledger, acc.lastActions[press.id], press, { ...ctx, sessionPrs: sessionPrs(acc) });
+    if ("stale" in r)
+      return acc;
+    const lasts = r.last ? { [press.id]: r.last } : {};
+    return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) };
+  }, s);
+}
+
+// src/shown-press.ts
+var withReadShown = (read, shown) => shown.length === 0 ? read : {
+  ...read,
+  session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }),
+  published: withPressesShown(read.published, shown, { holdMs: SETTLED_MS })
+};
+
+// src/fetched.ts
+var LONGEST_WAIT_MS = 1000;
+function screenAt(look, read, ui, sessionView, now) {
+  const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut);
+  const collapsed = (v) => collapsedOf(ui, v);
+  const presses = {
+    now,
+    view,
+    shownSince: ui.shownSince,
+    collapsed,
+    queue: look.page.queue,
+    pressNote: noticeOf(ui, now),
+    unreachable: look.page.unreachable,
+    under: look.under
+  };
+  const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
+  const isCursorElsewhere = look.under != null && look.under.selectedKey !== null;
+  const shownUi = isCursorElsewhere ? { ...lookUi, selected: null } : lookUi;
+  return screenOf(look.followed, read, shownUi, presses);
+}
+function fittedScreen(look, ui, view, now, zoom) {
+  const fit = paneFit(look, zoom, showsMetGoal(view && { is: "inbox", view }, ui));
+  return { fit, screen: screenAt(look, look.page.read, ui, view, now) };
+}
+var NONE_FETCHED = new Set;
+function notedRead({ followed, page }, read, ui, now, since = now) {
+  const { unreachable, machine, queue } = page;
+  const { outs, lines, copies, shown } = queue;
+  const look = { followed, page: { queue: { outs, lines, copies, shown }, unreachable, machine } };
+  return { look, read, ui, now, since, compared: { views: new Map, texts: new Map } };
+}
+function comparedView(read, { look, ui, now }) {
+  const { queue, machine } = look.page;
+  const { undrawable } = undrawableReadView(withReadShown(read, queue.shown), now, holdsOf(ui, now), notesOf(ui), machine);
+  return withDialogRow(undrawable, read.openDialog, read.envelope.agent);
+}
+function blockTexts(read, view, { look, ui, now }) {
+  const screen = screenAt(look, read, ui, view, now);
+  const blocks = screen.is === "inbox" ? screen.blocks : [];
+  return new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
+}
+var isLate = ({ since }, now) => now - since > LONGEST_WAIT_MS;
+function comparePart(from, noted) {
+  if (from === null || noted.read === null || from === noted.read)
+    return false;
+  const { views, texts } = noted.compared;
+  const read = [from, noted.read].find((r) => !texts.has(r));
+  if (read === undefined)
+    return false;
+  const view = views.get(read);
+  if (view === undefined)
+    views.set(read, comparedView(read, noted));
+  else
+    texts.set(read, blockTexts(read, view, noted));
+  return true;
+}
+function* fetchedIds(from, noted, now = noted.now) {
+  while (!isLate(noted, now) && comparePart(from, noted))
+    yield;
+  const { texts } = noted.compared;
+  const before = from && texts.get(from);
+  const after = noted.read && texts.get(noted.read);
+  if (!before || !after)
+    return NONE_FETCHED;
+  return new Set([...after].flatMap(([id, text]) => before.get(id) === text ? [] : [id]));
+}
+
+class FetchedReads {
+  drawn = { read: null, at: 0, before: null };
+  noted = null;
+  note(look, read, ui, now) {
+    this.noted = notedRead(look, read, ui, now, this.noted?.since);
+  }
+  preparePart(now) {
+    const { drawn, noted } = this;
+    return noted !== null && !isLate(noted, now) && comparePart(drawn.read, noted);
+  }
+  *drew(read, isAnswer, now) {
+    const { drawn, noted } = this;
+    const before = drawn.at === now ? drawn.before : drawn.read;
+    this.drawn = { read, at: now, before };
+    this.noted = null;
+    return isAnswer || noted === null ? NONE_FETCHED : yield* fetchedIds(before, noted, now);
+  }
+}
+
+// ../core/view/easing.ts
+function bezier(ax, ay, bx, by, x) {
+  if (x <= 0)
+    return 0;
+  if (x >= 1)
+    return 1;
+  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0;i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid, ax, bx) < x)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return at((lo + hi) / 2, ay, by);
+}
+var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
+var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
+
+// ../core/view/turn-back-cut.ts
+var TURN_BACK_FADE = "turn-back";
+
+// ../core/view/row-fade.ts
+var FADE_MS = 200;
+var LEAVE_FADE_MS = 120;
+var ENTER_FADE_MS = 150;
+var SLIDE_PX = 8;
+var enterDelays = new Map;
+var ENTER_DELAYS_KEPT = 2000;
+function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
+  const key = `${height} ${from.x} ${from.v} ${slackPx}`;
+  const known = enterDelays.get(key);
+  if (known !== undefined)
+    return known;
+  const at = springFrames(from, height).findLastIndex((x) => height - x > slackPx) + 1;
+  const delay = Math.min(at * FRAME_MS, HEIGHT_SETTLE_MS - ENTER_FADE_MS);
+  if (enterDelays.size >= ENTER_DELAYS_KEPT)
+    enterDelays.clear();
+  enterDelays.set(key, delay);
+  return delay;
+}
+var CUT_OPACITY = 0.2;
+var FAINT_OPACITY = CUT_OPACITY / 2;
+var FAINT_FADE_MS = ENTER_FADE_MS * FAINT_OPACITY;
+function leaveFaintMs(shown) {
+  if (shown <= FAINT_OPACITY)
+    return 0;
+  const done = 1 - FAINT_OPACITY / shown;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0;i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (easeOut(mid) < done)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return Math.ceil(hi * LEAVE_FADE_MS);
+}
+var LEAVE_FAINT_MS = leaveFaintMs(1);
+var spaceRestMs = (height, from) => (springFrames(from, height).length - 1) * FRAME_MS;
+function turnBackFades(height, from, opacity) {
+  if (enterDelayMs(height, from) === 0)
+    return [{ to: 1, ms: ENTER_FADE_MS }];
+  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }];
+}
+function faintWhileGrowingFades(height, from, slackPx = SLIDE_PX / 2) {
+  const dimMs = enterDelayMs(height, from, slackPx);
+  const full = { to: 1, ms: ENTER_FADE_MS };
+  const faintMs = Math.min(dimMs, FAINT_FADE_MS);
+  const holdMs = dimMs - faintMs;
+  const hold = holdMs > 0 ? [{ to: FAINT_OPACITY, ms: holdMs }] : [];
+  return dimMs > 0 ? [{ to: FAINT_OPACITY, ms: faintMs }, ...hold, full] : [full];
+}
+function faintCloseFades(opacity) {
+  const out = { to: 0, ms: LEAVE_FADE_MS };
+  return opacity > FAINT_OPACITY ? [{ to: FAINT_OPACITY, ms: 0 }, out] : [out];
+}
+var titleSwapMs = spaceRestMs;
+function titleFades(isOpening) {
+  const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
+  return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
+}
+var slideOffset = (opacity, slidePx = SLIDE_PX) => -slidePx * (1 - Math.min(1, Math.max(0, opacity)));
+
+// ../core/view/row-motion.ts
+var drawsPanel = (track) => track.hasOpenForm && track.state !== "settling";
+var swapsForm = (track) => track.state === "settling" || track.leavesSettled === true;
+var ROW_FADE_MS = {
+  entering: ENTER_FADE_MS,
+  opening: ENTER_FADE_MS,
+  closing: LEAVE_FADE_MS,
+  settling: FADE_MS,
+  leaving: LEAVE_FADE_MS,
+  closed: 0,
+  open: 0,
+  settled: 0,
+  undoing: 0
+};
+var ROW_STATE_MS = Object.fromEntries(Object.entries(ROW_FADE_MS).map(([state, fadeMs]) => {
+  const springStarts = state === "leaving" || state === "closing" ? LEAVE_FADE_MS : 0;
+  return [state, fadeMs > 0 ? Math.max(fadeMs, springStarts + HEIGHT_SETTLE_MS) : 0];
+}));
+function isMoving(state) {
+  return ROW_STATE_MS[state] > 0;
+}
+var moveMs = (track) => ROW_STATE_MS[track.state] + (isMoving(track.state) && swapsForm(track) ? LEAVE_FADE_MS : 0);
+function stepRow(track, target, now, isNew = false, isReduced = false) {
+  const form = target === "undoing" ? "settled" : target;
+  if (!track) {
+    if (isNew && !isReduced && form !== "gone")
+      return entering(form, now);
+    return rest(undefined, form, target, now);
+  }
+  const next = formOf(track) === form ? track : moveToward(track, form, now);
+  if (isMoving(next.state) && !isReduced && now - next.since < moveMs(next))
+    return next;
+  return rest(next, form, target, now);
+}
+function entering(form, now) {
+  const track = { state: "entering", since: now, hasOpenForm: form === "open" };
+  return form === "settled" ? { ...track, entersSettled: true } : track;
+}
+function formOf({ state, hasOpenForm, entersSettled }) {
+  switch (state) {
+    case "entering":
+      return entersSettled ? "settled" : hasOpenForm ? "open" : "closed";
+    case "opening":
+    case "open":
+      return "open";
+    case "closing":
+    case "closed":
+      return "closed";
+    case "settling":
+    case "settled":
+    case "undoing":
+      return "settled";
+    case "leaving":
+      return "gone";
+  }
+}
+var isSettledFormFading = (track, now) => track.leavesSettled === true && now - track.since < LEAVE_FAINT_MS;
+function moveToward(track, form, now) {
+  const leaves = formOf(track) === "settled" ? { leavesSettled: true } : {};
+  switch (form) {
+    case "open":
+      if (isSettledFormFading(track, now))
+        return { ...track, state: "opening", hasOpenForm: true };
+      return { state: "opening", since: now, hasOpenForm: true, ...leaves };
+    case "closed":
+      if (isSettledFormFading(track, now))
+        return { ...track, state: "closing" };
+      return track.state === "leaving" ? entering("closed", now) : { state: "closing", since: now, hasOpenForm: track.hasOpenForm, ...leaves };
+    case "settled":
+      return { state: "settling", since: now, hasOpenForm: track.hasOpenForm };
+    case "gone":
+      return { state: "leaving", since: now, hasOpenForm: track.hasOpenForm };
+  }
+}
+function withLeaving(listed, last, idOf, isLeaving) {
+  const listedIds = new Set(listed.map(idOf));
+  const leavingAtTop = [];
+  const leavingUnder = new Map;
+  let leavingHere = leavingAtTop;
+  for (const row of last) {
+    const id = idOf(row);
+    if (listedIds.has(id)) {
+      leavingHere = [];
+      leavingUnder.set(id, leavingHere);
+    } else if (isLeaving(row))
+      leavingHere.push(row);
+  }
+  return [...leavingAtTop, ...listed.flatMap((row) => [row, ...leavingUnder.get(idOf(row)) ?? []])];
+}
+function rest(track, form, target, now) {
+  if (form === "gone")
+    return null;
+  const state = target === "undoing" ? "undoing" : form;
+  return track?.state === state ? track : { state, since: now, hasOpenForm: state === "open" };
+}
+
+// ../core/view/leave-hold.ts
+function leaveWaitMs(tracks, now, frameDelayMs = 0) {
+  let wait = 0;
+  for (const t of tracks) {
+    if (t.state === "leaving")
+      wait = Math.max(wait, t.since + frameDelayMs + LEAVE_FADE_MS - now);
+  }
+  return wait;
+}
+
+// src/block-glide.ts
+var NEXT_FRAME_MS = 16;
+var HOLD_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
+var restAt = (now, fadeMs) => now + Math.max(fadeMs, HEIGHT_SETTLE_MS) + NEXT_FRAME_MS;
+function glideOf(track, isStart, last, now, holdsUntil, isPressed, isReplaced, height) {
+  const { state } = track;
+  const isLive = last !== null && now < last.endsAt;
+  if (state === "leaving") {
+    if (!isStart && last !== null) {
+      const box = last.shutAt !== null && now >= last.shutAt ? "shut" : last.box;
+      return { ...last, box, isShown: false };
+    }
+    const isTurned = isShownAtOnce(last, now, height);
+    const fadeMs = isReplaced || isTurned ? 0 : LEAVE_FADE_MS;
+    const shutAt = now + (isLive ? 0 : NEXT_FRAME_MS) + fadeMs;
+    const from = isTurned ? { box: "shut", isShown: false } : isLive || isReplaced ? { box: shutAt <= now ? "shut" : last?.box ?? "open", isShown: false } : { box: "open", isShown: true };
+    const glide = {
+      ...from,
+      fadeMs,
+      waitsForSpace: false,
+      shutForMs: null,
+      opensAt: null,
+      shutAt,
+      fadeStopsUntil: null
+    };
+    return { ...glide, endsAt: restAt(shutAt, 0) };
+  }
+  if (state === "entering") {
+    if (!isStart && last !== null)
+      return openedAt(last, now);
+    if (isLive) {
+      const isShutting = last.shutAt !== null && now > last.shutAt;
+      const waitsForSpace = isShutting || last.box !== "open";
+      const opensAt = waitsForSpace && !isPressed && holdsUntil > now ? holdsUntil : null;
+      const startsAt = opensAt ?? now;
+      const shutForMs = isShutting && last.shutAt !== null ? startsAt - last.shutAt : null;
+      const isOpen = opensAt === null;
+      const box = isOpen ? "open" : "shut";
+      const glide = { box, isShown: isOpen, fadeMs: ENTER_FADE_MS, waitsForSpace, shutForMs };
+      return { ...glide, opensAt, shutAt: null, endsAt: restAt(startsAt, ENTER_FADE_MS), fadeStopsUntil: null };
+    }
+    const opensAt = !isPressed && holdsUntil > now ? holdsUntil : now + NEXT_FRAME_MS;
+    const glide = { box: "shut", isShown: isPressed, fadeMs: isPressed ? 0 : ENTER_FADE_MS };
+    return {
+      ...glide,
+      waitsForSpace: !isPressed,
+      shutForMs: null,
+      opensAt,
+      shutAt: null,
+      endsAt: restAt(opensAt, glide.fadeMs),
+      fadeStopsUntil: null
+    };
+  }
+  if (!isLive || last.box !== "open" && last.opensAt === null)
+    return null;
+  const glide = openedAt(last, now);
+  return isStart ? { ...glide, endsAt: Math.max(glide.endsAt, restAt(now, glide.fadeMs)) } : glide;
+}
+var isShownAtOnce = (g, now, height) => g !== null && g.box === "open" && g.shutAt === null && g.fadeMs === 0 && g.opensAt !== null && (height === undefined || now < g.opensAt + enterDelayMs(height));
+function openedAt(g, now) {
+  const isOpen = g.opensAt === null || now >= g.opensAt;
+  return { ...g, box: isOpen ? "open" : "shut", isShown: isOpen || g.fadeMs === 0 };
+}
+function stopFade(g, until, now) {
+  if (g === null)
+    return null;
+  if (until === null)
+    return g.fadeStopsUntil === null ? g : { ...g, fadeStopsUntil: null };
+  if (g.fadeStopsUntil === until || until <= now)
+    return g;
+  return { ...g, fadeStopsUntil: until, endsAt: Math.max(g.endsAt, restAt(until, g.fadeMs)) };
+}
+var shutTo = (height, ms) => ms === null ? { x: 0, v: 0 } : springStep({ x: height, v: 0 }, 0, ms, HEIGHT_SPRING);
+function leaveHoldUntil(wasRows, isDrawn, startsLeave, isFieldPressed, now) {
+  const holdingTracks = [];
+  for (const [id, old] of wasRows) {
+    if (old.track.state === "leaving" && !isDrawn.has(id) && old.glide !== null && old.glide.fadeMs > 0 && old.glide.box === "open") {
+      holdingTracks.push(old.track);
+    }
+  }
+  if (startsLeave && !isFieldPressed)
+    holdingTracks.push({ state: "leaving", since: now, hasOpenForm: false });
+  const wait = leaveWaitMs(holdingTracks, now, NEXT_FRAME_MS);
+  return wait > 0 ? now + wait : 0;
+}
+
+// src/held-fades.ts
+var shownAt = (h, now) => easedFrom(h.from, h.handed, h.since, now);
+
+class HeldFades {
+  held = new Map;
+  joined = new Map;
+  draw = 0;
+  midwayAt = null;
+  fade(name, opacity, ms, startsAt, now, isStopped = false, isEasedIn = false) {
+    const was = this.held.get(name);
+    if (isStopped) {
+      const isWaiting = was?.waiting != null && now < was.waiting.at;
+      const at = was === undefined ? opacity : shownAt(was, now);
+      const held = was !== undefined && (was.isStopped || isWaiting) ? was : { handed: { opacity: at, ms: 0 }, waiting: null, since: now, from: at };
+      this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true });
+      return held.handed;
+    }
+    const asked = nextHeld(was, isEasedIn ? { opacity, ms, isEasedIn } : { opacity, ms }, startsAt, now);
+    const isInterrupting = was !== undefined && asked.handed !== was.handed && now < was.since + was.handed.ms;
+    const next = isEasedIn && isInterrupting ? {
+      handed: { opacity: shownAt(was, now), ms: 0 },
+      waiting: { opacity, ms, isEasedIn, at: now + NEXT_FRAME_MS }
+    } : asked;
+    const isStarted = was === undefined || next.handed !== was.handed;
+    const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from;
+    const since = isStarted ? now : was?.since ?? now;
+    this.held.set(name, { ...next, drawnIn: this.draw, since, from, isStopped: false });
+    return next.handed;
+  }
+  isAtRest(now, except) {
+    const isOver = ({ since, handed }, shown) => now >= since + handed.ms || shown === handed.opacity;
+    const isHeldOver = (h) => h.waiting === null && !h.isStopped && isOver(h, shownAt(h, now));
+    return [...this.held].every(([name, h]) => except.includes(name) || isHeldOver(h)) && [...this.joined.values()].every((j) => isOver(j, j.shownAt(now)));
+  }
+  shownOf(name, now) {
+    const h = this.held.get(name);
+    return h === undefined ? null : shownAt(h, now);
+  }
+  elementShownOf(id, now) {
+    return this.joined.get(id)?.shownAt(now) ?? null;
+  }
+  elementHandedOf(id) {
+    const j = this.joined.get(id);
+    return j?.drawnIn === this.draw ? j.handed : null;
+  }
+  handedOf(name) {
+    const h = this.held.get(name);
+    return h?.drawnIn === this.draw ? h.handed.opacity : null;
+  }
+  join(id, name, now) {
+    const fade = this.held.get(name);
+    if (!fade)
+      throw new Error(`no fade named ${name} in this draw`);
+    const was = this.joined.get(id);
+    if (was?.drawnIn === this.draw)
+      return was.handed;
+    const isHidden = was !== undefined && was.handed.opacity === 0 && now >= was.since + was.handed.ms;
+    const isNew = !was || was.name !== name && isHidden;
+    const isMidway = isNew || was.isJoinedMidway && was.name === name;
+    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { ...fade.handed, ms: midwayMs(fade, was.since, now) };
+    const since = was && handed === was.handed ? was.since : now;
+    const from = was?.shownAt(now) ?? handed.opacity;
+    const isKept = was !== undefined && handed === was.handed;
+    const isOnFade = handed === fade.handed && was?.name === name;
+    const shown = isKept ? was.shownAt : isOnFade ? (t) => shownAt(fade, t) : (t) => easedFrom(from, handed, since, t);
+    this.joined.set(id, {
+      handed,
+      drawnIn: this.draw,
+      name,
+      since,
+      isJoinedMidway: isMidway,
+      isFollowing: false,
+      shownAt: shown
+    });
+    if (isNew && handed.opacity !== fade.handed.opacity)
+      this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS);
+    return handed;
+  }
+  still(id, opacity, now) {
+    const was = this.joined.get(id);
+    if (was?.drawnIn === this.draw)
+      return was.handed;
+    const isEasing = was !== undefined && was.handed.opacity === opacity && now < was.since + was.handed.ms;
+    const shown = was?.shownAt(now) ?? opacity;
+    const wasFading = was !== undefined && (was.name !== null || isEasing);
+    const handed = isEasing ? was.handed : wasFading && shown !== opacity ? { opacity, ms: Math.max(was.handed.ms, NEXT_FRAME_MS) } : { opacity, ms: 0 };
+    const since = isEasing ? was.since : now;
+    const from = handed.ms > 0 && !isEasing ? shown : was?.shownAt(since) ?? opacity;
+    const eased = (t) => easedFrom(from, handed, since, t);
+    this.joined.set(id, {
+      handed,
+      drawnIn: this.draw,
+      name: null,
+      since,
+      isJoinedMidway: false,
+      isFollowing: false,
+      shownAt: eased
+    });
+    return handed;
+  }
+  goes(id, now, takes) {
+    const was = this.joined.get(id);
+    if (was === undefined)
+      return null;
+    if (was.drawnIn === this.draw)
+      return was.handed;
+    const isAtRest = was.name === null && now >= was.since + was.handed.ms;
+    const isGoing = was.name === null && was.handed.opacity === 0;
+    const mayFollow = was.isFollowing || isAtRest && !isGoing;
+    if (mayFollow && takes !== undefined) {
+      const shownNow = was.shownAt(now);
+      const taken = takes();
+      const followed = this.joined.get(id);
+      if (taken.opacity <= shownNow && followed !== undefined) {
+        this.joined.set(id, { ...followed, isFollowing: true });
+        return taken;
+      }
+      this.joined.set(id, was);
+      if (was.isFollowing)
+        return this.still(id, shownNow, now);
+    }
+    if (isAtRest || isGoing)
+      return this.still(id, was.handed.opacity, now);
+    const from = was.shownAt(now);
+    const handed = { opacity: 0, ms: from === 0 ? 0 : Math.max(was.handed.ms, NEXT_FRAME_MS) };
+    const shown = (t) => easedFrom(from, handed, now, t);
+    this.joined.set(id, {
+      handed,
+      drawnIn: this.draw,
+      name: null,
+      since: now,
+      isJoinedMidway: false,
+      isFollowing: false,
+      shownAt: shown
+    });
+    return handed;
+  }
+  begin() {
+    this.draw += 1;
+  }
+  drew() {
+    for (const [name, h] of this.held)
+      if (h.drawnIn !== this.draw)
+        this.held.delete(name);
+    for (const [id, j] of this.joined)
+      if (j.drawnIn !== this.draw)
+        this.joined.delete(id);
+    const starts = [...this.held.values()].flatMap((h) => h.waiting && !h.isStopped ? [h.waiting.at] : []);
+    if (this.midwayAt !== null)
+      starts.push(this.midwayAt);
+    this.midwayAt = null;
+    return starts.length === 0 ? null : Math.min(...starts);
+  }
+}
+var midwayMs = (fade, joinedAt, now) => Math.min(fade.handed.ms, Math.max(0, fade.since + fade.handed.ms - Math.min(now, joinedAt + NEXT_FRAME_MS)));
+var easedFrom = (from, to, since, now) => from + (to.opacity - from) * eased(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1, to.isEasedIn);
+function nextHeld(was, to, startsAt, now) {
+  if (!was)
+    return { handed: to, waiting: null };
+  if (to.opacity === was.handed.opacity)
+    return { handed: was.handed, waiting: null };
+  const waiting = was.waiting;
+  const at = waiting && to.opacity === waiting.opacity ? Math.max(waiting.at, startsAt) : startsAt;
+  if (now >= at)
+    return { handed: to, waiting: null };
+  return { handed: was.handed, waiting: { ...to, at } };
+}
+
+// src/heights.ts
+var MOVED_FROM = "~from ";
+var MOVED_TO = "~to ";
+var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
+var COPY_END = new RegExp(`${MOVED_FROM}\\d+$`);
+var originalKey = (key) => key.includes(MOVED_FROM) ? key.replace(COPY_END, "") : key;
+var isCopyId = (id) => originalKey(id) !== id;
+function zoomOf(settings) {
+  const zoom = settings.zoom;
+  return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+}
+var NO_SIZES = { get: () => {
+  return;
+}, widthOf: () => {
+  return;
+}, once: (_, work) => work() };
+
+class Heights {
+  sizes = new Map;
+  resized = new Set;
+  isChanged = false;
+  formingSince = null;
+  wasForming = false;
+  zoom = null;
+  drawnKeys = new Set;
+  leftOut = new Set;
+  changed = new Set;
+  unsettled = new Set;
+  sizedBefore = new Set;
+  isPageDue = false;
+  worked = new Map;
+  drawn(key) {
+    if (this.drawnKeys.has(key))
+      return;
+    this.drawnKeys.add(key);
+    this.drawnKeys.add(originalKey(key));
+  }
+  leaveOut(ids) {
+    this.leftOut = new Set(ids);
+  }
+  startDraw() {
+    this.settle();
+    this.isPageDue = false;
+    for (const [key, { blockId }] of this.sizes) {
+      const isLeftOut = blockId !== undefined && this.leftOut.has(blockId);
+      if (!isLeftOut && !this.drawnKeys.has(key))
+        this.sizes.delete(key);
+    }
+    this.sizedBefore = new Set([...this.sizes.values()].flatMap(({ blockId }) => blockId ?? []));
+    this.drawnKeys = new Set;
+    this.leftOut = new Set;
+    this.worked = new Map;
+  }
+  get newlySized() {
+    return this.changed;
+  }
+  settle() {
+    this.unsettled = this.changed;
+    this.changed = new Set;
+  }
+  isSettled(id) {
+    return !this.unsettled.has(id);
+  }
+  get(key) {
+    this.drawn(key);
+    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.height;
+  }
+  once(name, work) {
+    if (!this.worked.has(name))
+      this.worked.set(name, work());
+    return this.worked.get(name);
+  }
+  widthOf(key) {
+    this.drawn(key);
+    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width;
+  }
+  measure(key, reported, zoom, isWidthDrawn = false, blockId) {
+    const size = { width: reported.width / zoom, height: reported.height / zoom };
+    const isZoomChanged = this.zoom !== null && this.zoom !== zoom;
+    this.zoom = zoom;
+    const was = this.sizes.get(key);
+    this.sizes.set(key, { ...size, blockId });
+    this.worked = new Map;
+    const isRewrapped = was !== undefined && was.width !== size.width && was.height !== size.height;
+    if (isRewrapped)
+      this.resized.add(key);
+    if (was?.height !== size.height)
+      this.isChanged = true;
+    const isDrawDue = was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
+    if (isDrawDue && blockId !== undefined)
+      this.changed.add(blockId);
+    const isOfNewBlock = blockId !== undefined && !this.sizedBefore.has(blockId);
+    if (isDrawDue && (!isOfNewBlock || isRewrapped || isZoomChanged))
+      this.isPageDue = true;
+    return isDrawDue;
+  }
+  takeResized() {
+    const resized = this.resized;
+    this.resized = new Set;
+    return resized;
+  }
+  isForming(isFirst, now, isInput = false) {
+    const isChanged = this.isChanged;
+    this.isChanged = false;
+    const since = this.formingSince;
+    this.wasForming = since !== null;
+    const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS;
+    this.formingSince = isFirst ? now : isStillForming ? since : null;
+    return this.formingSince !== null;
+  }
+}
+var PAGE_FORMS_MS = 100;
+var titleId = (id) => `title ${id}`;
+var restId = (id) => `rest ${id}`;
+var prHeadId = (id) => `head ${id}`;
+var addedStatusId = (id, n) => `status above ${id} ${n}`;
+var statusLineId = (id, n) => `status above ${id} line ${n}`;
+var aboveId = (id) => `above ${id}`;
+var aboveLineId = (id) => `above line ${id}`;
+var addedId = (id) => `added ${id}`;
+var addedLinesId = (id) => `added lines ${id}`;
+var droppedId = (id) => `dropped ${id}`;
+var droppedLinesId = (id) => `dropped lines ${id}`;
+var addedAboveId = (id, n) => `added above ${id} ${n}`;
+var addedAboveLineId = (id, n) => `added above line ${id} ${n}`;
+var panelId = (id) => `panel ${id}`;
+var widestAgeKey = (id) => `widest age ${id}`;
+var widestWordKey = (id) => `widest word ${id}`;
+
+// ../core/view/held-line.ts
+var isPressUnderWay = (f) => pressUnderWaySince(f) !== null;
+function stepHeldLine(kept, place, now, leaveMs) {
+  if (place.own !== null) {
+    const line = place.own;
+    return { kept: { line, isFailure: place.isOwnFailure, isHidden: false, leftAt: null }, drawn: null };
+  }
+  if (!kept)
+    return { kept: undefined, drawn: null };
+  const drawn = (k) => ({ kept: k, drawn: { line: k.line, isHidden: k.isHidden, leftAt: k.leftAt } });
+  if (kept.leftAt !== null)
+    return now < kept.leftAt + leaveMs ? drawn(kept) : { kept: undefined, drawn: null };
+  if (place.isPressUnderWay)
+    return drawn({ ...kept, isHidden: kept.isFailure });
+  if (place.isUnder && !kept.isFailure)
+    return drawn(kept);
+  return drawn({ ...kept, leftAt: now });
+}
+var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftAt + leaveMs;
+
+// src/body-lines.ts
+var LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS;
+var DROPPED_MS = HOLD_MS + HEIGHT_SETTLE_MS;
+var hasActions = (r) => r.buttons.length > 0 || r.field !== null;
+var bodyKey = (l) => `${l.part} ${l.optionId ?? l.text}`;
+function addedAt(keys, added) {
+  const isThere = added.keys.length > 0 && added.keys.every((k, i) => keys[added.at + i] === k);
+  return isThere ? added.at : -1;
+}
+function stepAdded(was, last, keys, now, isAtOnce) {
+  if (isAtOnce)
+    return null;
+  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0)
+    return was;
+  if (last === undefined || keys.length <= last.length)
+    return null;
+  let head = 0;
+  while (head < last.length && keys[head] === last[head])
+    head++;
+  let tail = 0;
+  while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail])
+    tail++;
+  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now };
+}
+function stepDropped(was, last, keys, now, isAtOnce) {
+  if (isAtOnce)
+    return null;
+  if (was && now < was.leftAt + DROPPED_MS && was.keys.join(`
+`) === keys.join(`
+`))
+    return was;
+  if (last === undefined || keys.length >= last.length)
+    return null;
+  const lastKeys = last.map(bodyKey);
+  let head = 0;
+  while (head < keys.length && keys[head] === lastKeys[head])
+    head++;
+  let tail = 0;
+  while (tail < keys.length - head && keys[keys.length - 1 - tail] === lastKeys[lastKeys.length - 1 - tail])
+    tail++;
+  const lines = last.slice(head, last.length - tail);
+  const isPlain = lines.every((l) => l.optionId === undefined && !l.isOptionNote);
+  return head + tail < keys.length || !isPlain ? null : { lines, at: head, keys, leftAt: now };
+}
+function stepBodies(blocks, last, now, isAtOnce) {
+  const bodies = new Map;
+  const added = new Map;
+  const dropped = new Map;
+  const shown = blocks.map((b) => {
+    if (b.kind !== "row" || !isOpenRow(b) || !hasActions(b))
+      return b;
+    const keys = b.body.map(bodyKey);
+    const lastLines = last.bodies.get(b.id);
+    bodies.set(b.id, b.body);
+    const d = stepDropped(last.dropped.get(b.id), lastLines, keys, now, isAtOnce);
+    if (d)
+      return dropped.set(b.id, d), { ...b, droppedLines: d };
+    const a = stepAdded(last.added.get(b.id), lastLines?.map(bodyKey), keys, now, isAtOnce);
+    if (a)
+      added.set(b.id, a);
+    return a ? { ...b, addedLines: a } : b;
+  });
+  const ends = [
+    ...[...added.values()].flatMap((a) => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS]),
+    ...[...dropped.values()].flatMap((d) => [d.leftAt + NEXT_FRAME_MS, d.leftAt + HOLD_MS, d.leftAt + DROPPED_MS])
+  ];
+  return { blocks: shown, bodies, added, dropped, ends: ends.filter((at) => at > now) };
+}
+var addedRise = (r, now, heights) => r.addedLines === undefined || now === r.addedLines.cameAt ? 0 : Math.max(0, (heights.get(addedLinesId(r.id)) ?? 0) - (heights.get(addedId(r.id)) ?? 0));
+var droppedDrop = (r, now, heights) => r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? heights.get(droppedId(r.id)) ?? 0 : 0;
+function withDropped(r, lines) {
+  const d = r.droppedLines;
+  const isThere = d !== undefined && lines.map(bodyKey).join(`
+`) === d.keys.join(`
+`);
+  if (!isThere)
+    return lines;
+  const isTreeEnd = d.lines.some((l) => l.tree === "last");
+  const leaving = isTreeEnd ? d.lines.map(({ tree: _, ...l }) => l) : d.lines;
+  return [...lines.slice(0, d.at), ...leaving, ...lines.slice(d.at)];
+}
+
+// src/held-line.ts
+var statusKindOf = (l) => l.source?.is === "local" ? `local ${l.source.result.state}` : l.source?.is === "sending" ? `sending ${l.source.label}` : l.source?.is;
+var NO_LINES_ABOVE = {
+  held: new Map,
+  lineless: new Set,
+  bare: new Set,
+  comes: new Map,
+  afterTitle: new Map,
+  goes: new Map,
+  bodies: new Map,
+  added: new Map,
+  dropped: new Map
+};
+var HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS;
+var heldKey = (r) => r.settled ? `settled ${r.id}` : r.id;
+var isStatusUnder = (r) => r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)));
+var lineOf2 = (f, cameAt, isAgain, isSwapped = false) => ({
+  text: f.text,
+  tone: f.tone,
+  source: f.source,
+  kind: statusKindOf(f),
+  ...f.ran ? { ran: f.ran } : {},
+  ...f.aged ? { aged: f.aged } : {},
+  ...cameAt === undefined ? {} : { cameAt },
+  ...isAgain ? { isAgain: true } : {},
+  ...isSwapped ? { isSwapped: true } : {}
+});
+var comingRow = (b, l) => ({
+  ...b,
+  lineCameAt: l.cameAt,
+  ...l.isAgain ? { isLineAgain: true } : {},
+  ...l.isSwapped ? { isLineSwapped: true } : {}
+});
+var isOtherLine = (l, f) => l.kind !== statusKindOf(f) && l.text !== f.text;
+var lettingGo = (line, now) => ({
+  line,
+  isFailure: false,
+  isHidden: false,
+  leftAt: now
+});
+var isFadingOut = (k, now) => k?.leftAt != null && !k.isHidden && now < k.leftAt + HOLD_MS;
+var isLetGo = (k, now) => k?.leftAt != null && now < k.leftAt + HELD_LEAVE_MS;
+var isLineComeInClose = (state, wasCome, b) => state === "closing" && (wasCome || b.kind === "row" && b.lineCameAt !== undefined);
+var heldLineOf = (d, now) => ({
+  text: d.line.aged ? agedText(d.line.aged, now) : d.line.text,
+  tone: d.line.tone,
+  source: d.line.source,
+  ...d.line.ran ? { ran: d.line.ran } : {},
+  isHidden: d.isHidden,
+  ...d.leftAt === null ? {} : { leftAt: d.leftAt }
+});
+var isComing = (l, now) => l?.cameAt !== undefined && now < l.cameAt + LINE_COMES_MS;
+function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fades) {
+  const next = new Map;
+  const lineless = new Set;
+  const bare = new Set;
+  const comes = new Map;
+  const afterTitle = new Map;
+  const goes = new Map;
+  const isEased = !isAtOnce && !isInput;
+  const waiting = (b, k) => ({
+    ...b,
+    heldLine: heldLineOf(k, now),
+    isLineWaiting: true
+  });
+  const bareRow = (b, key) => {
+    const own = b.feedback !== null && !isStatusUnder(b) ? b.feedback : null;
+    const was = last.afterTitle.get(key);
+    const n = b.settled ? 1 : 0;
+    const previousOpacity = fades?.shownOf(statusLineId(b.id, n), now) ?? fades?.shownOf(addedStatusId(b.id, n), now) ?? 1;
+    const isGone = isEased && was !== undefined && (own === null || isOtherLine(was, own) && previousOpacity > 0);
+    const going = isGone ? lettingGo(was, now) : last.goes.get(key);
+    const letGo = isLetGo(going, now) ? going : undefined;
+    if (letGo && (own === null || isFadingOut(letGo, now))) {
+      goes.set(key, letGo);
+      return own === null ? { ...b, heldLine: heldLineOf(letGo, now) } : waiting(b, letGo);
+    }
+    if (own === null)
+      return bare.add(key), b;
+    const prior = last.comes.get(key);
+    const isNewKind = !isAtOnce && was !== undefined && isOtherLine(was, own);
+    const come = letGo ? { at: now, isAgain: true, isSwapped: true } : isNewKind ? { at: now, isAgain: true, isSwapped: false } : prior !== undefined && now < prior.at + LINE_COMES_MS ? prior : !isAtOnce && last.bare.has(key) ? { at: now, isAgain: false, isSwapped: false } : undefined;
+    afterTitle.set(key, lineOf2(own, come?.at, come?.isAgain === true));
+    if (come === undefined)
+      return b;
+    comes.set(key, come);
+    return comingRow(b, { cameAt: come.at, isAgain: come.isAgain, isSwapped: come.isSwapped });
+  };
+  const shown = blocks.map((b) => {
+    if (b.kind !== "row")
+      return b;
+    const key = heldKey(b);
+    const f = b.feedback;
+    const source = f?.source ?? null;
+    const isUnderWay = isPressUnderWay(source);
+    if (!hasActions(b)) {
+      const held = last.held.get(key);
+      if (held !== undefined && isUnderWay)
+        next.set(key, held);
+      return bareRow(b, key);
+    }
+    const isUnder = isStatusUnder(b);
+    const ownStatus = f !== null && !isUnder ? f : null;
+    const wasAfter = last.afterTitle.get(key);
+    const goingAfter = last.goes.get(key);
+    const held = last.held.get(key);
+    const kept = held !== undefined ? held : !isAtOnce && wasAfter !== undefined && ownStatus === null ? lettingGo(wasAfter, now) : isLetGo(goingAfter, now) ? goingAfter : undefined;
+    const isStarting = kept === undefined && f !== null && isUnder && (isUnderWay || source?.is === "queued");
+    if (kept === null || isStarting) {
+      next.set(key, null);
+      lineless.add(key);
+      const isAfterTitleGone = kept === null && !isAtOnce && wasAfter !== undefined;
+      const going = isAfterTitleGone ? lettingGo(wasAfter, now) : goingAfter;
+      const row = kept === null && f !== null && !isUnder ? { ...b, isStatusHeldUnder: true } : b;
+      if (kept !== null || !isLetGo(going, now))
+        return row;
+      goes.set(key, going);
+      return { ...row, heldLine: heldLineOf(going, now) };
+    }
+    const isOtherKind = ownStatus !== null && kept?.leftAt === null && isOtherLine(kept.line, ownStatus);
+    const letGo = isEased && isOtherKind && !kept.isHidden ? lettingGo(kept.line, now) : kept;
+    if (ownStatus !== null && isEased && isFadingOut(letGo, now)) {
+      next.set(key, letGo);
+      return waiting(b, letGo);
+    }
+    const isAfterLeave = ownStatus !== null && isEased && isLetGo(kept, now);
+    const isNewLine = kept === undefined && !isAtOnce && (last.lineless.has(key) || last.bare.has(key));
+    const isDrawn = kept?.leftAt === null;
+    const isNewKind = !isAtOnce && isDrawn && isOtherKind;
+    const isComeAgain = isNewKind || isAfterLeave;
+    const isKeptComing = isDrawn && !isNewLine && !isComeAgain;
+    const cameAt = isNewLine || isComeAgain ? now : isDrawn ? kept.line.cameAt : undefined;
+    const isAgain = isComeAgain || isKeptComing && kept.line.isAgain === true;
+    const isSwapped = isAfterLeave || isKeptComing && kept.line.isSwapped === true;
+    const own = ownStatus !== null ? lineOf2(ownStatus, cameAt, isAgain, isSwapped) : null;
+    const isOwnFailure = f !== null && isFailure(f.source);
+    const step = stepHeldLine(kept, { own, isOwnFailure, isUnder: f !== null && isUnder, isPressUnderWay: isUnderWay }, now, HELD_LEAVE_MS);
+    if (step.kept)
+      next.set(key, step.kept);
+    const d = step.drawn;
+    if (!d && !own)
+      lineless.add(key);
+    if (!d)
+      return own && isComing(own, now) ? comingRow(b, own) : b;
+    const withHeld = { ...b, heldLine: heldLineOf(d, now) };
+    const line = d.line;
+    const isHeldOnly = d.leftAt !== null || d.isHidden;
+    return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld;
+  });
+  const withAdded = stepBodies(shown, last, now, isAtOnce);
+  const ends = [...next.values()].flatMap((k) => isComing(k?.line, now) ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter((at) => at > now) : leaveEnds(k, now));
+  for (const { at } of comes.values())
+    ends.push(...[at + NEXT_FRAME_MS, at + LINE_COMES_MS].filter((t) => t > now));
+  for (const k of goes.values())
+    ends.push(...leaveEnds(k, now));
+  ends.push(...withAdded.ends);
+  const { bodies, added, dropped } = withAdded;
+  const held = { held: next, lineless, bare, comes, afterTitle, goes, bodies, added, dropped };
+  return { blocks: withAdded.blocks, held, nextAt: ends.length === 0 ? null : Math.min(...ends) };
+}
+function leaveEnds(k, now) {
+  const end = heldLineEndsAt(k, HELD_LEAVE_MS);
+  return end === null || k?.leftAt == null ? [] : [k.leftAt + NEXT_FRAME_MS, k.leftAt + HOLD_MS, end].filter((at) => at > now);
+}
+var isHeldLineShutting = (r, now) => r.heldLine?.leftAt !== undefined && now >= r.heldLine.leftAt + HOLD_MS;
+var heldLineDrop = (r, now, heights) => isHeldLineShutting(r, now) ? heights.get(aboveId(r.id)) ?? 0 : 0;
+function lineRise(r, now, heights) {
+  if (r.lineCameAt === undefined || now === r.lineCameAt)
+    return 0;
+  const rise = (heights.get(aboveLineId(r.id)) ?? 0) - (heights.get(aboveId(r.id)) ?? 0);
+  return r.isLineAgain ? rise : Math.max(0, rise);
+}
+
+// src/inset-wraps.ts
+class InsetWraps {
+  lines = new Map;
+  draw = 0;
+  nextAt = null;
+  wrapOf(id, inset, now) {
+    const was = this.lines.get(id);
+    const isMoved = was !== undefined && was.inset !== inset;
+    const line = was === undefined ? { inset, kept: inset, until: now, drawnIn: this.draw } : isMoved ? { inset, kept: Math.max(inset, keptAt(was, now)), until: now + HEIGHT_SETTLE_MS, drawnIn: this.draw } : { ...was, drawnIn: this.draw };
+    this.lines.set(id, line);
+    return keptAt(line, now);
+  }
+  peeking() {
+    const view = {
+      wrapOf: (id, inset, now) => {
+        const was = this.lines.get(id);
+        if (was === undefined)
+          return inset;
+        return was.inset === inset ? keptAt(was, now) : Math.max(inset, keptAt(was, now));
+      },
+      peeking: () => view
+    };
+    return view;
+  }
+  begin() {
+    this.draw += 1;
+  }
+  drew(now) {
+    const ends = [];
+    for (const [id, line] of this.lines)
+      if (line.drawnIn !== this.draw)
+        this.lines.delete(id);
+      else if (keptAt(line, now) !== line.inset)
+        ends.push(line.until);
+    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
+  }
+}
+var keptAt = (line, now) => now < line.until ? line.kept : line.inset;
+
+// src/paint-message.ts
+import { div as div12 } from "gpui-kit";
+import { v_flex as v_flex5 } from "gpui-base";
+
+// src/block-swap.ts
+var isParted = (b) => b.kind === "status" || b.kind === "card" || b.kind === "heading" && b.isLabel;
+var PART_KEYS = {
+  mark: (s) => s.kind !== "card" && s.mark ? `${s.mark.text} ${s.mark.tone}` : "",
+  name: (s) => s.kind === "heading" ? s.text : s.kind === "card" ? `${s.name} ${s.isInside ? "inside" : ""}` : `${s.name} ${s.nameTone ?? ""}`,
+  note: (s) => s.kind === "card" ? s.note ?? "" : "",
+  under: (s) => s.kind === "heading" ? "" : s.kind === "card" ? `${s.origin ?? ""}
+${s.sentence ?? ""}
+${s.isOneLine ? `one line after ${s.note ?? ""}` : ""}` : s.under.map((l) => l.text).join(`
+`),
+  was: (s) => s.kind === "status" ? s.was ?? "" : "",
+  buttons: (s) => s.kind === "card" ? "" : s.buttons.map((b) => b.label).join(`
+`)
+};
+var STATUS_PARTS = Object.keys(PART_KEYS);
+var changedParts = (was, b) => STATUS_PARTS.filter((part) => PART_KEYS[part](was) !== PART_KEYS[part](b));
+var endsAt = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS;
+var wordsOf = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
+${b.under ?? ""}` : b.kind === "banner" ? b.cause ?? `${b.banner.lead}
+${b.banner.body ?? ""}` : null;
+function partsOf(was, b) {
+  if (was.kind !== b.kind)
+    return null;
+  if (isParted(was) && isParted(b))
+    return changedParts(was, b);
+  return wordsOf(was) !== wordsOf(b) ? null : [];
+}
+var isFormOf = (s, b) => partsOf(s.from, b)?.length === 0;
+var isOtherForm = (was, b) => partsOf(was, b)?.length !== 0;
+function startSwap(was, b, parts, now, isInput, height) {
+  const isAdded = isParted(was) && parts !== null && parts.every((part) => PART_KEYS[part](was) === "");
+  return {
+    from: was,
+    to: b,
+    parts,
+    since: now,
+    outUntil: now + NEXT_FRAME_MS + LEAVE_FADE_MS,
+    inAt: isAdded || isInput ? now : null,
+    isBack: false,
+    isInput,
+    fromHeight: height
+  };
+}
+var isSwapStartable = (last, now, isInput) => last !== undefined && (last.glide === null || now >= last.glide.endsAt || isInput && last.glide.isShown && last.track.state !== "leaving");
+function stepBlockSwap(last, was, b, now, isStartable, isInput, height) {
+  const live = last !== null && now < endsAt(last) ? last : null;
+  if (live?.inAt === null) {
+    if (isFormOf(live, b))
+      return { ...live, to: b, inAt: now, isBack: true };
+    if (isInput && isOtherForm(live.to, b)) {
+      return partsOf(live.from, b) === null ? startSwap(live.from, b, null, now, true, live.fromHeight) : null;
+    }
+    const more = live.from.kind === b.kind && isParted(live.from) && isParted(b) ? changedParts(live.from, b) : null;
+    const added = live.parts && more ? more.filter((part) => !live.parts?.includes(part)) : [];
+    const parts = live.parts && more && [...live.parts, ...added];
+    const outUntil = added.length > 0 ? Math.max(live.outUntil, now + LEAVE_FADE_MS) : live.outUntil;
+    return { ...live, to: b, parts, outUntil, inAt: now >= outUntil ? now : null };
+  }
+  const parts = was === undefined ? [] : partsOf(was, b);
+  if (was === undefined || !isStartable || parts?.length === 0)
+    return live;
+  if (isInput && parts !== null)
+    return live;
+  return startSwap(was, b, parts, now, isInput, height);
+}
+var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0;
+function withPartsOf(b, from, parts) {
+  const held = (part) => parts.includes(part);
+  if (b.kind === "card" || from.kind === "card") {
+    if (b.kind !== "card" || from.kind !== "card")
+      return from;
+    return {
+      ...b,
+      name: held("name") ? from.name : b.name,
+      isInside: held("name") ? from.isInside : b.isInside,
+      note: held("note") ? from.note : b.note,
+      origin: held("under") ? from.origin : b.origin,
+      sentence: held("under") ? from.sentence : b.sentence,
+      isOneLine: held("under") ? from.isOneLine : b.isOneLine
+    };
+  }
+  if (b.kind === "heading" || from.kind === "heading") {
+    if (b.kind !== "heading" || from.kind !== "heading")
+      return from;
+    return {
+      ...b,
+      mark: held("mark") ? from.mark : b.mark,
+      text: held("name") ? from.text : b.text,
+      buttons: held("buttons") ? from.buttons : b.buttons
+    };
+  }
+  return {
+    ...b,
+    mark: held("mark") ? from.mark : b.mark,
+    name: held("name") ? from.name : b.name,
+    nameTone: held("name") ? from.nameTone : b.nameTone,
+    under: held("under") ? from.under : b.under,
+    was: held("was") ? from.was : b.was,
+    buttons: held("buttons") ? from.buttons : b.buttons
+  };
+}
+function swapDrawn(s, b) {
+  if (s === null || s.inAt !== null)
+    return b;
+  return s.parts !== null && isParted(s.from) && isParted(b) ? withPartsOf(b, s.from, s.parts) : s.from;
+}
+var formKeyOf = (s) => s.inAt !== null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null;
+function blockSwapMotion(s, now, heightOf) {
+  if (!s)
+    return null;
+  const formKey = formKeyOf(s);
+  const height = heightOf(formKey ?? s.to.id);
+  const isWaiting = s.inAt === null || !s.isBack && now === s.inAt;
+  return {
+    from: s.from,
+    formKey,
+    parts: s.parts,
+    isOut: s.inAt === null,
+    isFirst: s.since === now,
+    isInput: s.isInput,
+    fromHeight: s.fromHeight,
+    inWaitMs: isWaiting ? null : s.isBack ? 0 : height === undefined ? null : enterDelayMs(height, { x: s.fromHeight ?? height, v: 0 })
+  };
+}
+var blockSwapTimes = (s) => s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)];
+var swapPartFade = (m, inAt) => m.isOut ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS } : inAt === null ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt: inAt };
+
+// src/message-swap.ts
+var enterDelayOf = (height, from) => enterDelayMs(height, { x: height - Math.abs(height - from), v: 0 });
+var isSame = (a, b) => a.title === b.title && a.hint === b.hint && a.isError === b.isError;
+var liveSwap = (state, now) => state.swap && now < endsAt(state.swap) ? state.swap : null;
+function stepMessage(last, m, now, sizes, newKey) {
+  if (last === null)
+    return { shown: { message: m, key: newKey() }, swap: null };
+  const s = liveSwap(last, now);
+  if (s?.inAt === null) {
+    if (isSame(m, s.from.message))
+      return { shown: s.from, swap: { ...s, inAt: now, isBack: true } };
+    return { shown: { ...last.shown, message: m }, swap: { ...s, inAt: now >= s.outUntil ? now : null } };
+  }
+  if (isSame(m, last.shown.message))
+    return { shown: last.shown, swap: s };
+  const shownHeight = sizes.get(last.shown.key);
+  const fromHeight = shownHeight ?? s?.fromHeight;
+  const outUntil = now + NEXT_FRAME_MS + LEAVE_FADE_MS;
+  return {
+    shown: { message: m, key: newKey() },
+    swap: {
+      from: last.shown,
+      since: now,
+      outUntil,
+      inAt: null,
+      isBack: false,
+      isFromHidden: s !== null && !s.isBack && shownHeight === undefined,
+      ...fromHeight === undefined ? {} : { fromHeight }
+    }
+  };
+}
+function messageDrawn(state, now, sizes, isAtOnce, aimedAt) {
+  const s = liveSwap(state, now);
+  const form = s?.inAt === null ? s.from : state.shown;
+  const measured = sizes.get(form.key);
+  const held = s?.inAt === null ? s.fromHeight ?? measured : measured ?? s?.fromHeight;
+  const height = isAtOnce(form.key) ? undefined : held;
+  const drawn = { message: form.message, key: form.key, height };
+  const boxAt = aimedAt(height);
+  if (s === null)
+    return { ...drawn, fade: { opacity: 1, duration: 0 } };
+  if (s.inAt === null)
+    return {
+      ...drawn,
+      fade: swapPartFade({ isOut: true, isFirst: s.since === now && !s.isFromHidden, isInput: false }, null)
+    };
+  const inAt = s.isBack ? now : measured === undefined ? null : boxAt + enterDelayOf(measured, s.fromHeight ?? measured);
+  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, inAt) };
+}
+function messageNextAt(state, now) {
+  const next = blockSwapTimes(liveSwap(state, now)).filter((at) => at > now);
+  return next.length === 0 ? null : Math.min(...next);
+}
+
+// src/paint-chrome.ts
+import { Background, PathBuilder, div as div7 } from "gpui-kit";
+import { h_flex as h_flex4, v_flex as v_flex3 } from "gpui-base";
+
+// src/paint-frame.ts
+import { div } from "gpui-kit";
+var FILL_SHARE = 0.03;
+var surfaceOf = (t) => mixInto(t.foreground, t.background, FILL_SHARE);
+var isCardStart = (b) => b.card !== undefined && b.card.id === b.id;
+var isOnCards = (p) => p.edge === CARD_EDGE;
+function fillOf(b, p) {
+  if (!isOnCards(p))
+    return { left: FILL_INSET, right: FILL_INSET, top: 0, radius: FILL_RADIUS };
+  const inset = FILL_INSET + CARD_BORDER_PT;
+  return {
+    left: inset,
+    right: inset,
+    top: isCardStart(b) ? CARD_BORDER_PT : 0,
+    radius: b.card?.isFramed ? 0 : CARD_RADIUS_PT - CARD_BORDER_PT
+  };
+}
+var fillPadOf = (b, p) => p.edge - fillOf(b, p).left;
+function frameEls(b, part, key, p) {
+  if (!b.card?.isFramed || part === "space" && isCardStart(b))
+    return [];
+  return [
+    div().id(`frame ${part} ${key}`).absolute().left(FILL_INSET).right(FILL_INSET).top(0).bottom(0).bg(surfaceOf(p.t)).border_l_1().border_r_1().border_color(flatten(p.t.border, surfaceOf(p.t)))
+  ];
+}
+var CLIPPED = 2 * CARD_RADIUS_PT;
+function frameEndEls(b, key, p) {
+  const isTop = isCardStart(b);
+  if (!b.card?.isFramed || !(isTop || b.kind === "cardEnd"))
+    return [];
+  const { t } = p;
+  const end = (reach) => div().absolute().left(FILL_INSET - reach).right(FILL_INSET - reach).top(isTop ? -reach : -CLIPPED).bottom(isTop ? -CLIPPED : -reach).rounded(CARD_RADIUS_PT + reach);
+  const box = div().id(`frame end ${key}`).absolute().left(0).right(0).h(CARD_RADIUS_PT).overflow_hidden();
+  return [
+    (isTop ? box.top(0) : box.bottom(0)).child(end(FILL_INSET).border(FILL_INSET).border_color(t.background)).child(end(0).border(CARD_BORDER_PT).border_color(flatten(t.border, surfaceOf(t))))
+  ];
+}
+
+// src/paint-parts.ts
+import { div as div5 } from "gpui-kit";
+import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
+
+// src/paint-checkbox.ts
+import { div as div2 } from "gpui-kit";
+var CHECKBOX_PX = 11;
+var checkboxEl = (color) => div2().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3);
+
+// src/button-widths.ts
+var buttonWidthKey = (b) => `width ${b.id} ${b.label}`;
+function besidePillCount(buttons, lastPill, p, room) {
+  const widths = buttons.flatMap((b) => p.heights.widthOf(buttonWidthKey(b)) ?? []);
+  if (widths.length < buttons.length)
+    return null;
+  let lineWidth = 0;
+  for (const [n, width] of widths.entries()) {
+    const isOnLine = lineWidth === 0 || lineWidth + CONTROL_GAP + width <= room;
+    if (!isOnLine && n > lastPill)
+      return n - lastPill - 1;
+    lineWidth = isOnLine && lineWidth > 0 ? lineWidth + CONTROL_GAP + width : width;
+  }
+  return buttons.length - 1 - lastPill;
+}
+
+// src/paint-guard.ts
+import { div as div3 } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
+  cx.stop_propagation();
+  p.takeKeys(cx);
+});
+var guardEl = (el, p, isInert) => isInert ? el : ownPressEl(el, p);
+var guardBox = (box, el, reach, p, isInert) => guardEl(box, p, isInert).pl(reach.left).ml(-reach.left).pr(reach.right).mr(-reach.right).py(reach.y).my(-reach.y).child(el);
+var sideReach = (first) => ({
+  left: CONTROL_REACH_PT + (first.emphasis === "quiet" ? TEXT_PILL_PAD_X_PT : 0),
+  right: CONTROL_REACH_PT
+});
+var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT, moreLeft = 0) => {
+  const box = isWrapping ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none();
+  const { left, right } = sideReach(b);
+  return guardBox(box, el, { left: left + moreLeft, right, y: reachY }, p, isInert);
+};
+var answerGuardEl = (el, b, p, isInert, isWrapping) => buttonGuardEl(el, b, p, isInert, isWrapping, ANSWER_REACH_PT);
+var edgeGuardEls = (buttons, p, isInert) => {
+  const [first] = buttons;
+  if (first === undefined)
+    return [];
+  const { left, right } = sideReach(first);
+  const strip = () => guardEl(div3().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
+  return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
+};
+var fieldGuardEl = (el, p, isInert) => {
+  const reach = CONTROL_REACH_PT;
+  return guardBox(v_flex(), el, { left: reach, right: reach, y: reach }, p, isInert);
+};
+
+// src/paint-timer.ts
+import { div as div4 } from "gpui-kit";
+
+// src/time-left.ts
+function timeLeftShare(runsOutAt, now) {
+  return Math.min(1, Math.max(0, (runsOutAt - now) / SETTLED_MS));
+}
+var TIME_LEFT_STEP_MS = 250;
+function timeLeftOf(b, drawn, now) {
+  if (b.runsOutAt === undefined || b.isSpent)
+    return null;
+  const was = drawn.get(b.id);
+  if (b.isOut)
+    return { is: "paused", share: was?.is === "paused" ? was.share : timeLeftShare(b.runsOutAt, now) };
+  return b.runsOutAt > now ? { is: "emptying" } : null;
+}
+var timedButtons = (blocks) => blocks.flatMap((b) => b.kind === "row" ? b.buttons : []).filter((b) => b.runsOutAt !== undefined);
+var timeEndsAt = (block) => timedButtons(block ? [block] : []).find((b) => !b.isOut && !b.isSpent)?.runsOutAt;
+function timeLeftDraws(blocks, drawn, now) {
+  return new Map(timedButtons(blocks).flatMap((b) => {
+    const left = timeLeftOf(b, drawn, now);
+    return left ? [[b.id, left]] : [];
+  }));
+}
+function timeLeftNextAt(blocks, now) {
+  const timed = timedButtons(blocks);
+  const leaves = timed.flatMap((b) => b.leftAt === undefined ? [] : [b.leftAt + HOLD_MS]);
+  const running = timed.filter((b) => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now);
+  const ends = [
+    ...running.map((b) => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS)),
+    ...leaves.filter((at) => at > now)
+  ];
+  return ends.length > 0 ? Math.min(...ends) : null;
+}
+
+// src/paint-timer.ts
+var TIMED_W = 64;
+var TIMED_H = LINE_HEIGHT;
+var BORDER_PT = 1;
+var FILL_W = TIMED_W - 2 * BORDER_PT;
+var FILL_H = TIMED_H - 2 * BORDER_PT;
+function withShare(fill, widthOf, left, runsOutAt, now) {
+  if (left.is === "paused")
+    return fill.w(widthOf(left.share));
+  const step = Math.min(TIME_LEFT_STEP_MS, Math.max(0, runsOutAt - now));
+  return fill.w(widthOf(timeLeftShare(runsOutAt, now + step))).transition("width", { duration: step, easing: "linear" });
+}
+function timeLeftEl(id, left, runsOutAt, now, t) {
+  const cut = div4().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div4().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
+  return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
+}
+var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
+function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
+  const fill = div4().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
+  return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
+}
+
+// src/paint-parts.ts
+function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
+  const { t } = p;
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt();
+  const b = isTimeOver ? { ...planned, isSpent: true } : planned;
+  const label = shownLabel(b, p, room);
+  const isPill = b.emphasis !== "quiet";
+  const runsOutAt = b.runsOutAt;
+  const left = b.isSpent ? undefined : p.timeLeft.get(b.id);
+  const isWrapping = canWrap && runsOutAt === undefined;
+  const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
+  const base = h_flex2().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
+    if (!left)
+      return e;
+    const at = runsOutAt ?? 0;
+    return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
+  }).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
+  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(TIMED_H / 2).when(!b.isSpent, (e) => e.border_1());
+  if (b.isSpent) {
+    const spent = shaped.text_color(t.muted).disabled(true);
+    if (b.leftAt === undefined)
+      return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p);
+    const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now));
+    return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p);
+  }
+  if (b.isOut && under)
+    return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true);
+  if (b.isOut)
+    return shaped.border_color(t.input).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true);
+  const styled = b.emphasis === "primary" ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground) : b.emphasis === "normal" ? shaped.border_color(t.input).text_color(t.foreground) : shaped.text_color(t.muted);
+  if (isInert)
+    return styled;
+  const live = b.emphasis === "primary" ? styled.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? styled.hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))) : styled.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
+  return live.on_click((e, cx) => {
+    cx.stop_propagation();
+    const isSecondClick = e.click_count > 1;
+    if (!isSecondClick)
+      p.press(b, cx, e.modifiers.alt);
+  });
+}
+var lineEndButtonEls = (buttons, p, isInert, fillPad) => buttons.map((b, i) => {
+  const el = buttonEl(b, p, isInert);
+  const isLastQuiet = b.emphasis === "quiet" && i === buttons.length - 1;
+  const before = buttons[i - 1];
+  const isBesidePill = before !== undefined && before.emphasis !== "quiet";
+  return isLastQuiet ? el.px(fillPad).ml(isBesidePill ? 0 : -fillPad).mr(-fillPad) : el;
+});
+var markedKey = (b) => `marked ${b.id} ${b.label}`;
+var markedLabelEls = (buttons, p) => buttons.flatMap((b) => b.unmarkedLabel === undefined ? [] : [
+  h_flex2().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().px(BUTTON_PAD_X).border_1().child(b.label).on_size_change(p.sizeReport(markedKey(b), true))
+]);
+function shownLabel(b, p, room) {
+  if (b.unmarkedLabel === undefined || room === undefined)
+    return b.label;
+  const width = p.heights.widthOf(markedKey(b));
+  return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
+}
+var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div5().invisible().h(0).child(l))) : b.label;
+var SPENT_OPACITY = 0.5;
+var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width, endGap) => {
+  const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
+  const outdent = followsAnswers ? BUTTON_LABEL_X : 0;
+  const followUps = buttons.filter((b) => b.isFollowUp);
+  const others = buttons.filter((b) => !b.isFollowUp);
+  const lastPill = others.findLastIndex((b) => b.emphasis !== "quiet");
+  const upToLastPill = others.slice(0, lastPill + 1);
+  const recommended = others.filter((b) => b.unmarkedLabel !== undefined);
+  const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent));
+  const quietCount = others.length - upToLastPill.length;
+  const isGroupOneButton = quietCount + followUps.length === 1;
+  const canSplitGroup = lastPill >= 0 && quietCount > 0 && !isGroupOneButton;
+  const isAnyTimed = others.some((b) => b.runsOutAt !== undefined);
+  const areWidthsRead = canSplitGroup && !isAnyTimed && room !== undefined;
+  const fitCount = areWidthsRead ? besidePillCount(others, lastPill, p, room) : null;
+  const besidePill = canSplitGroup ? fitCount ?? quietCount : 0;
+  const isPlaceUnknown = areWidthsRead && fitCount === null && outdent > 0;
+  const firstLines = others.slice(0, upToLastPill.length + besidePill);
+  const quietAtEnd = others.slice(firstLines.length);
+  const firstInGroup = quietAtEnd[0] ?? followUps[0];
+  const outdentOf = (b) => b === firstInGroup ? outdent : 0;
+  const otherEl = (b) => {
+    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, (e) => e.on_size_change(p.sizeReport(buttonWidthKey(b), true)));
+    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined, undefined, outdentOf(b));
+  };
+  const firstLinesEl = (b) => {
+    const isUnseen = isPlaceUnknown && !upToLastPill.includes(b);
+    return shown(b, otherEl(b).pb(CONTROL_GAP).mb(0)).when(isUnseen, (e) => e.opacity(0));
+  };
+  const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0, outdentOf(b)));
+  const followUpsEl = h_flex2().relative().flex_wrap().items_center().gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)));
+  return h_flex2().flex_wrap().items_start().gap_x(CONTROL_GAP).pt(above).pl(indent - outdent).mb((endGap ?? 0) - CONTROL_GAP).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(firstLines.map(firstLinesEl)).when(quietAtEnd.length + followUps.length > 0, (e) => e.child(h_flex2().flex_wrap().items_start().min_w(0).ml(outdent).gap(CONTROL_GAP).pb(endGap === undefined ? CONTROL_GAP : 0).children(quietAtEnd.map((b) => shown(b, otherEl(b)))).when(followUps.length > 0, (x) => x.child(followUpsEl))));
+};
+var isCheckbox = (m) => m?.text === TASK_MARK.mark;
+function markGlyphEl(m, t, tint = null) {
+  const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone));
+  if (isCheckbox(m))
+    return checkboxEl(color);
+  return div5().flex_none().text_color(color).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
+}
+var markEl = (m, t, tint = null) => isCheckbox(m) ? h_flex2().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(markGlyphEl(m, t, tint)) : markGlyphEl(m, t, tint).w(MARK_W);
+var lineEl = (text, color, indent = MARK_W) => div5().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
+function nestedEl(el, id, depth, p, inset = 0) {
+  const at = depth * p.step + inset;
+  return el.id(scopedId(id, p)).relative().left(at).spring("left", HEIGHT_SPRING).pr(p.edge + p.insets.wrapOf(id, at, p.now));
+}
+var slidEl = (el, id, x, p) => div5().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
+var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
+function handedEl(el, handed) {
+  if (handed.ms > 0)
+    return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
+  return handed.opacity === 1 ? el : el.opacity(handed.opacity);
+}
+var stillEl = (el, id, opacity, p) => handedEl(el, p.fades.still(id, opacity, p.now));
+function goingEl(el, id, p, otherwise, isFollowing) {
+  const taken = { el: null, handed: null };
+  const takes = () => {
+    taken.el = otherwise(el);
+    taken.handed = p.fades.elementHandedOf(id) ?? { opacity: 1, ms: 0 };
+    return taken.handed;
+  };
+  const handed = p.fades.goes(id, p.now, isFollowing ? takes : undefined);
+  if (handed === null)
+    return otherwise(el);
+  return taken.el !== null && taken.handed === handed ? taken.el : handedEl(el, handed);
+}
+var boxOpensAt = (p, box, to, waitMs) => p.boxes.aimedAt(box, to, p.now) + waitMs;
+function fadeEl(el, name, opacity, glide, p, id) {
+  const startsAt = glide.startsAt ?? p.now;
+  const fade = p.fades.fade(name, opacity, glide.duration, startsAt, p.now, glide.isStopped, glide.isEasedIn);
+  const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
+  return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
+}
+function fadedLabel(el, name, motion, p) {
+  return fadeEl(el.id(name), name, motion.opacity ?? 1, { duration: motion.fadeMs, startsAt: motion.startsAt ?? p.now }, p);
+}
+
+// src/paint-tab-count.ts
+import { div as div6 } from "gpui-kit";
+import { h_flex as h_flex3 } from "gpui-base";
+function countEl(tab, tone, p) {
+  const key = `count ${tab.id}`;
+  const width = p.heights.widthOf(key);
+  const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count];
+  const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
+  const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
+  const text = div6().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
+  return h_flex3().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div6().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
+}
+
+// src/paint-chrome.ts
+function tabsEl(tabs, p) {
+  const { t } = p;
+  const wordsWidth = p.heights.widthOf(TAB_WORDS);
+  const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
+  const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
+  return h_flex4().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
+    const isTabSelected = tab.isSelected;
+    const isCountGone = tab.count === "fading" || tab.count === "closing";
+    return h_flex4().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
+  })).child(tabWordsEl(tabs, p));
+}
+var tabToneOf = (tab) => tab === "overview" ? null : tab;
+var TAB_WORDS = "tab words";
+function tabWordsEl(tabs, p) {
+  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(FILL_PAD_X_PT).child(tab.label).when(tab.badge !== null, (e) => e.child(div7().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
+}
+var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
+var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
+var toneOf2 = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
+var bannerFillOf = (b, t) => tint(toneOf2(b, t), 0.09);
+function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = false) {
+  const { t } = p;
+  const tone = toneOf2(b, t);
+  const lead = div7().font_semibold().text_color(tone).child(b.lead);
+  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex4().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div7().child(withWholeCommand(b.body ?? ""))));
+  const row = (areButtonsUnder ? v_flex3().items_start() : h_flex4().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex4().flex_none().gap(CONTROL_GAP).children(buttons)));
+  return v_flex3().mx(FILL_INSET).px((isOnCards(p) ? CARD_PAD_X_PT : FILL_PAD_X_PT) - CARD_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
+}
+var sessionNoteEl = (text, p) => div7().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text);
+var FILL = PathBuilder.fill().add_polygon([
+  [0, 0],
+  ["100%", 0],
+  ["100%", "100%"],
+  [0, "100%"]
+], true).build();
+var SCROLL_FADES = { top: "scroll fade top", bottom: "scroll fade bottom" };
+function scrollFadeEl(p, edge, isShown) {
+  const isTop = edge === "top";
+  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
+  const name = SCROLL_FADES[edge];
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS };
+  const path = window.paint_path(FILL, fade).id(name);
+  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
+}
+
+// src/paint-space.ts
+import { div as div11 } from "gpui-kit";
+import { v_flex as v_flex4 } from "gpui-base";
+
+// src/paint-gaps.ts
+var isClosedFold = (b) => b.kind === "fold" && ("closedFold" in b.change);
+var isSettledPr = (b) => b.kind === "row" && b.settled !== null && b.id.startsWith("pr:");
+var isMilestone = (b) => ("path" in b) && b.path?.is === "milestone";
+function padOf(b) {
+  if (isClosedFold(b))
+    return LIST_MARGIN;
+  if (isSettledPr(b) || isMilestone(b))
+    return 0;
+  if (b.kind === "heading" && b.opens !== undefined)
+    return LINK_PAD;
+  if (b.kind === "card")
+    return b.isInside ? ROW_PAD_PT : CARD_PAD_TOP_PT - CARD_BORDER_PT;
+  return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0;
+}
+var PADDED_KINDS = new Set(["row", "fold", "more", "cardMore"]);
+var firstLineAt = (b) => padOf(b) + (isCardStart(b) ? CARD_BORDER_PT : 0);
+var LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT;
+var isTitle = (b) => b.kind === "heading" && !b.isLabel || b.kind === "caption";
+var isOneLineRow = (r) => !r.isSelected && r.body.length === 0 && r.settled === null && r.feedback === null && r.heldLine === undefined;
+function isOneLine(b) {
+  if (b.kind === "status")
+    return b.under.length === 0 && !b.was && b.buttons.length === 0;
+  if (b.kind === "row")
+    return isOneLineRow(b);
+  return b.kind === "note" || b.kind === "fold" || b.kind === "more";
+}
+var depthOf = (b) => ("depth" in b) ? b.depth : 0;
+function itemGap(prev, b) {
+  if (isOneLine(prev) && isOneLine(b))
+    return LIST_GAP;
+  return depthOf(b) > 0 ? CHILD_GAP : ITEM_GAP;
+}
+function gapBetween(prev, b) {
+  if ("gapAbove" in b && b.gapAbove !== undefined)
+    return b.gapAbove;
+  if (isMilestone(prev))
+    return isMilestone(b) ? LIST_GAP : HEAD_GAP;
+  if (isTitle(prev) || isClosedFold(b))
+    return LIST_MARGIN_TO_TEXT;
+  const isLabelled = prev.kind === "heading" || prev.kind === "rule" && prev.text !== null;
+  if (isLabelled)
+    return HEAD_GAP;
+  if (prev.kind === "rule" || b.kind === "rule")
+    return SECTION_GAP / 2;
+  if (prev.kind === "note" && prev.isHead && b.kind === "note" && b.isHead)
+    return INSIDE_GAP;
+  if (prev.kind === "line" && b.kind === "line")
+    return CONTROL_GAP;
+  if (prev.kind === "banner" && b.kind === "banner")
+    return BANNER_GAP;
+  if (prev.kind === "line" || prev.kind === "banner" || b.kind === "heading")
+    return SECTION_GAP;
+  return itemGap(prev, b);
+}
+function gapInCard(prev, b) {
+  if (b.kind !== "card")
+    return 0;
+  if (!b.isOneLine)
+    return CARD_COORDINATOR_GAP_PT;
+  return prev.kind === "card" ? 0 : QUIET_COORDINATORS_GAP_PT;
+}
+function aboveOf(prev, b, section) {
+  if (prev === null)
+    return 0;
+  if (b.card !== undefined && prev.card?.id === b.card.id)
+    return gapInCard(prev, b);
+  if (b.card !== undefined && prev.card !== undefined)
+    return CARD_GAP_PT;
+  const gap = section ?? gapBetween(prev, b);
+  return Math.max(0, gap - padOf(prev) - (b.card?.isFramed ? 0 : firstLineAt(b)));
+}
+function spacesOf(blocks, isShut, formOf = (b) => b) {
+  const out = [];
+  let prev = null;
+  let section = null;
+  for (const b of blocks) {
+    if (b.kind === "gap") {
+      if (isShut(b))
+        continue;
+      section = prev === null ? null : b.isMilestoneStep ? ITEM_GAP : SECTION_GAP;
+      continue;
+    }
+    if (isShut(b)) {
+      out.push({ block: b, above: 0 });
+      continue;
+    }
+    const form = formOf(b);
+    out.push({ block: b, above: aboveOf(prev, form, section) });
+    prev = form;
+    section = null;
+  }
+  return out;
+}
+
+// src/paint-row-mark.ts
+import { div as div8 } from "gpui-kit";
+var MARK = "selected row mark";
+var ROUNDING = 1;
+function rowMark2({ above, height = 0, isSettled }, room) {
+  const shown = room === null ? height : Math.max(0, Math.min(height, Math.floor(room) - ROUNDING));
+  const top = above - EDGE;
+  const tall = EDGE + shown + END_SPACE;
+  return {
+    key: MARK,
+    isMeasured: isSettled && height > 0,
+    draw: () => div8().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
+  };
+}
+var isMark = (row) => row.key === MARK;
+
+// src/panel-space.ts
+var spaceNow = (s, now) => aimNow(s, now);
+var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
+var aimSpace = (last, to, now) => reAimSpring(last, to, now);
+var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
+
+// src/under-line.ts
+var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
+var restsAfter = (u) => u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS;
+var lineOf3 = (b) => {
+  if (b.kind === "row")
+    return isStatusUnder(b) ? b.feedback : null;
+  const feedback = b.kind === "empty" ? b.under?.feedback ?? null : null;
+  return feedback && { ...feedback, source: feedback.source ?? null };
+};
+var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf3(b), b.kind === "empty" || b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
+function stepRowLabel(last, was, b, now) {
+  if (was?.kind !== "row" || b.kind !== "row")
+    return null;
+  const labelOf = b.settled ? (r) => r.settled?.label : (r) => r.field?.buttons.find((b) => b.does.is === "leave")?.label;
+  const before = labelOf(was);
+  const after = labelOf(b);
+  if (before === undefined || after === undefined || !last && before === after)
+    return null;
+  const previous = last ?? { line: before, since: -Infinity, isLeaving: false, isInput: false };
+  const changed = stepLine(previous, after, true, now, false, (x, y) => x === y);
+  return underMotion(changed, now)?.opacity == null ? null : changed;
+}
+function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true, height, isAnswer = false) {
+  const isPress = isInput && !isAnswer;
+  const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isPress;
+  if (last?.next !== undefined || isReplaced && (last.isLeaving || isShown(last, now, height)))
+    return replaced(last, line, isSameForm, now, isInput, isSameLine, isPress);
+  if (line && last?.isLeaving)
+    return cameBack(line, now, isInput);
+  if (!line)
+    return leaving(last, isSameForm, now, isInput);
+  if (!last)
+    return { line, since: now, isLeaving: false, isInput };
+  if (isSameLine(last.line, line))
+    return { ...last, line };
+  const waitMs = last.waitMs === undefined ? 0 : last.since + last.waitMs - now;
+  const isEntering = now < last.since + restsAfter(last);
+  return {
+    line,
+    since: now,
+    isLeaving: false,
+    isInput: isInput || isEntering && last.isInput,
+    ...isEntering && waitMs > 0 ? { waitMs } : {}
+  };
+}
+function isShown(u, now, height) {
+  const fadesInAt = u.waitMs === undefined && height !== undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height) : u.since + (u.waitMs ?? restsAfter(u));
+  return u.isBack === true || now >= u.since + restsAfter(u) || now > fadesInAt;
+}
+function replaced(last, line, isSameForm, now, isInput, isSameLine, isPress) {
+  const { next: _, ...old } = last;
+  if (!line)
+    return leaving(old, isSameForm, now, isInput);
+  if (isSameLine(old.line, line))
+    return old.isLeaving ? cameBack(line, now, isInput) : { ...old, line };
+  if (isPress || !isSameForm)
+    return { line, since: now, isLeaving: false, isInput };
+  if (!old.isLeaving)
+    return { ...old, since: now, isLeaving: true, next: line };
+  if (now < old.since + LEAVE_ENDS_MS)
+    return { ...old, next: line };
+  return { line, since: now, isLeaving: false, isInput: false, keepsSpace: true };
+}
+var cameBack = (line, now, isInput) => isInput ? { line, since: now, isLeaving: false, isInput, waitMs: NEXT_FRAME_MS } : { line, since: now, isLeaving: false, isInput, isBack: true };
+function leaving(last, isSameForm, now, isInput) {
+  if (!last || !isSameForm || isInput)
+    return null;
+  if (!last.isLeaving)
+    return { ...last, since: now, isLeaving: true };
+  return now < last.since + LEAVE_ENDS_MS ? last : null;
+}
+function underMotion(u, now) {
+  if (!u)
+    return null;
+  const isStart = now === u.since;
+  const at = (opacity, fadeMs, startsAt = now, isNew = false) => ({
+    line: u.line,
+    opacity,
+    fadeMs,
+    startsAt,
+    isNew
+  });
+  if (u.isLeaving)
+    return at(isStart ? 1 : 0, LEAVE_FADE_MS);
+  if (now >= u.since + restsAfter(u))
+    return at(null, 0);
+  if (u.isBack)
+    return at(1, ENTER_FADE_MS);
+  if (isStart)
+    return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined && !u.keepsSpace);
+  return at(1, ENTER_FADE_MS, u.waitMs === undefined ? null : u.since + u.waitMs);
+}
+function underPushMs(last, b, space) {
+  if (b.kind === "empty" && last?.block.kind === "empty")
+    return b.under?.field != null && last.block.under?.field == null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null;
+  if (!last || b.kind !== "row" || last.block.kind !== "row")
+    return null;
+  if (isGrowingFrom(last.restSpace, space))
+    return enterDelayMs(space.to, space.from);
+  return b.field !== null && last.block.field === null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null;
+}
+function pushUnder(u, waitMs, now) {
+  if (!u || u.isLeaving || waitMs === null)
+    return u;
+  const isHidden = now < u.since + restsAfter(u) && !u.isInput && !u.isBack;
+  return { line: u.line, since: now, isLeaving: false, isInput: !isHidden, waitMs };
+}
+function underFadesAt(u, height) {
+  if (!u || u.isLeaving || u.isBack)
+    return null;
+  return u.waitMs === undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height ?? 0) : u.since + u.waitMs;
+}
+var underTimes = (u) => !u ? [] : u.isLeaving ? [u.since + NEXT_FRAME_MS, u.since + LEAVE_ENDS_MS] : [u.since + NEXT_FRAME_MS, u.since + restsAfter(u)];
+var underId = (id) => `status ${id}`;
+
+// src/pr-status.ts
+var lineOf4 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
+function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine, isAnswer = false) {
+  if (isFirst)
+    return line && { line, since: -Infinity, isLeaving: false, isInput: false };
+  return stepLine(last, line, b.kind === "pr", now, isInput, isSameLine, undefined, isAnswer);
+}
+var isDone = (r) => isDoneResult(shownResultOf(r));
+var isSameResult = (a, b) => a.tone === b.tone && isDone(a) === isDone(b);
+var partsOf2 = (l) => [...l.status ? [l.status.text] : [], ...l.unlisted];
+var isSameStatus = (a, b) => partsOf2(b).length >= partsOf2(a).length;
+var doesOf2 = (b) => JSON.stringify(b.does);
+var isSameButtons = (a, b) => a.length <= b.length && a.every((x, i) => b[i] !== undefined && doesOf2(x) === doesOf2(b[i]));
+function stepAdded2(last, buttons, now) {
+  const was = last?.buttons ?? null;
+  const isKept = buttons !== null && was !== null && buttons.since === was.since && !buttons.isLeaving;
+  if (!isKept || buttons.next !== undefined || was.next !== undefined)
+    return [];
+  const has = buttons.line.map(doesOf2);
+  const had = was.line.map(doesOf2);
+  const still = (last?.added ?? []).filter((u) => has.includes(u.line) && now < u.since + ROW_STATE_MS.entering);
+  const came = has.filter((does) => !had.includes(does));
+  return [...still, ...came.map((line) => ({ line, since: now, isLeaving: false, isInput: false }))];
+}
+var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf4(b), b, now, isFirst, false, isSameStatus);
+function stepPrTail(last, b, now, isFirst, isInput, isAnswer = false) {
+  const pr = b.kind === "pr" ? b : null;
+  const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null;
+  const line = stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons);
+  return {
+    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput, undefined, isAnswer),
+    buttons: line,
+    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult, isAnswer),
+    added: isFirst ? [] : stepAdded2(last, line, now)
+  };
+}
+var prTailId = (part, id) => `status ${part} ${id}`;
+var PR_TAIL_PARTS = ["error", "buttons", "result"];
+var prTailMotion = (t, now) => ({
+  error: underMotion(t.error, now),
+  buttons: underMotion(t.buttons, now),
+  result: underMotion(t.result, now),
+  added: (t.added ?? []).flatMap((u) => underMotion(u, now) ?? [])
+});
+var prTailTimes = (t) => t ? [
+  ...underTimes(t.error),
+  ...underTimes(t.buttons),
+  ...underTimes(t.result),
+  ...(t.added ?? []).flatMap(underTimes)
+] : [];
+function lineHeight(key, s, m, p, wasLeftOut = false) {
+  if (!m || p.isAtOnce(key))
+    return;
+  return s === null || s.isNew ? 0 : p.heights.get(key) ?? (wasLeftOut ? undefined : 0);
+}
+var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p, p.wasLeftOut(b.id));
+var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p, p.wasLeftOut(b.id));
+
+// src/title-cut.ts
+var CLIPPED_HEIGHT = COLLAPSED_TITLE_LINES * LINE_PT;
+var CUT_ROOM = CLIPPED_HEIGHT + 0.5;
+var LINE_ROOM = LINE_PT + 0.5;
+var END_PUNCTUATION = /[^\p{L}\p{N}\s]+$/u;
+var wholeId = (id) => `whole title ${id}`;
+var cutId = (id, cut) => `title cut "${cut}" ${id}`;
+var bareOf = (title) => title.replace(END_PUNCTUATION, "");
+var bareId = (id, bare) => `bare title "${bare}" ${id}`;
+function isBareMeasured(r, sizes) {
+  const width = sizes.widthOf(wholeId(r.id));
+  return width !== undefined && sizes.widthOf(bareId(r.id, bareOf(r.title))) === width;
+}
+function lastWordAt(title) {
+  const lastSpace = title.lastIndexOf(" ");
+  if (lastSpace > 0)
+    return lastSpace + 1;
+  const bare = bareOf(title);
+  const chars = [...bare];
+  const lastChar = chars[chars.length - 1] ?? "";
+  return bare.length > lastChar.length ? bare.length - lastChar.length : -1;
+}
+var wrappedTitleOf = (r, sizes) => sizes.once(`wrapped ${r.id} ${r.title}`, () => wrapTitle(r, sizes));
+function wrapTitle(r, sizes) {
+  const whole = sizes.get(wholeId(r.id));
+  const bare = sizes.get(bareId(r.id, bareOf(r.title)));
+  const at = lastWordAt(r.title);
+  const isEndAlone = whole !== undefined && bare !== undefined && isBareMeasured(r, sizes) && whole > bare + 0.5 && at > 0;
+  if (!isEndAlone)
+    return r.title;
+  const lineEnd = r.title[at - 1] === " " ? at - 1 : at;
+  return `${r.title.slice(0, lineEnd)}
+${r.title.slice(at)}`;
+}
+var isOneLineRow2 = (r) => r.settled !== null || r.depth > 0 && !r.isSelectable;
+function isCutMeasured(r, sizes) {
+  const width = sizes.widthOf(wholeId(r.id));
+  return width !== undefined && wordCuts(r.title).every((cut) => sizes.widthOf(cutId(r.id, cut)) === width);
+}
+var cutTitleOf = (r, sizes) => sizes.once(`cut ${r.id} ${r.title}`, () => cutTitle(r, sizes));
+function cutTitle(r, sizes) {
+  const whole = sizes.get(wholeId(r.id));
+  if (whole !== undefined && whole <= CUT_ROOM)
+    return { text: wrappedTitleOf(r, sizes), isOneLine: false, isClipped: false, height: whole };
+  if (whole === undefined || !isCutMeasured(r, sizes))
+    return {
+      text: wrappedTitleOf(r, sizes),
+      isOneLine: false,
+      isClipped: true,
+      height: whole === undefined ? undefined : CLIPPED_HEIGHT
+    };
+  const heightOf = (cut) => sizes.get(cutId(r.id, cut)) ?? Infinity;
+  const head = cutAtWord(r.title, (cut) => heightOf(cut) <= CUT_ROOM);
+  if (head === null)
+    return { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT };
+  const height = heightOf(`${head}…`);
+  const lineEnd = r.title.indexOf(" ", head.length);
+  if (height <= LINE_PT + 0.5 && lineEnd > 0)
+    return {
+      text: r.title.slice(0, lineEnd),
+      secondLine: r.title.slice(lineEnd + 1),
+      isOneLine: false,
+      isClipped: false,
+      height: CLIPPED_HEIGHT
+    };
+  return { text: `${head}…`, isOneLine: false, isClipped: false, height };
+}
+var oneLineTitleOf = (r, sizes) => sizes.once(`one line ${r.id} ${r.title}`, () => oneLineTitle(r, sizes));
+function oneLineTitle(r, sizes) {
+  const whole = sizes.get(wholeId(r.id));
+  const isCutKnown = wordCuts(r.title).every((cut) => sizes.get(cutId(r.id, cut)) !== undefined);
+  const isCut = whole !== undefined && whole > LINE_ROOM && isCutKnown;
+  const head = isCut ? cutAtWord(r.title, (cut) => (sizes.get(cutId(r.id, cut)) ?? Infinity) <= LINE_ROOM) : null;
+  return { text: head === null ? r.title : `${head}…`, isOneLine: true, isClipped: false, height: LINE_PT };
+}
+function shortTitleOf(r, fromShown, sizes) {
+  const isOneLine = isOneLineRow2(r) || fromShown !== null && isOneLineRow2(fromShown);
+  return isOneLine ? oneLineTitleOf(r, sizes) : cutTitleOf(r, sizes);
+}
+var fromShownOf = (s) => s !== null && s.inAt === null ? s.from : null;
+function titleRestOf(b, swap, sizes) {
+  if (b?.kind !== "row")
+    return null;
+  const short = shortTitleOf(b, fromShownOf(swap), sizes);
+  return { isOpen: isOpenRow(b), isOneLine: short.isOneLine, height: short.height ?? LINE_PT };
+}
+var titleCopiesOf = (r, sizes) => sizes.once(`copies ${r.id} ${r.title}`, () => copyTitle(r, sizes));
+function copyTitle(r, sizes) {
+  const whole = sizes.get(wholeId(r.id));
+  const mayWrap = whole === undefined || whole > LINE_ROOM;
+  const bare = bareOf(r.title);
+  const isBareDrawn = mayWrap && bare !== r.title && !isBareMeasured(r, sizes);
+  const bareCopy = isBareDrawn ? [{ key: bareId(r.id, bare), text: bare }] : [];
+  const isCutDrawn = whole !== undefined && whole > LINE_ROOM && !isCutMeasured(r, sizes);
+  const cuts = isCutDrawn ? wordCuts(r.title).map((cut) => ({ key: cutId(r.id, cut), text: cut })) : [];
+  return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts];
+}
+function workOutTitle(r, fromShown, sizes) {
+  shortTitleOf(r, fromShown, sizes);
+  wrappedTitleOf(r, sizes);
+  titleCopiesOf(r, sizes);
+}
+
+// src/warning-line.ts
+var warningOf2 = (b) => b.kind === "row" || b.kind === "pr" || b.kind === "line" ? b.warning ?? null : null;
+var keepsForm = (b) => b.kind === "row" ? isOpenRow(b) && !b.settled : b.kind === "pr" || b.kind === "line";
+function stepWarning(last, was, b, now, isFirst, isInput, isAnswer = false) {
+  const line = warningOf2(b);
+  const isNewForm = was === undefined || b.kind === "row" && !(was.kind === "row" && isOpenRow(was));
+  if (line !== null && (isFirst || isNewForm))
+    return { line, since: -Infinity, isLeaving: false, isInput: false };
+  return stepLine(last, line, keepsForm(b), now, isInput, undefined, undefined, isAnswer);
+}
+var warningId = (id) => `warning ${id}`;
+var warningBoxId = (id) => `warning box ${id}`;
+var isWarningAtRest = (b, m) => b.kind === "row" && (m?.closing ?? m?.swap?.from ?? b) !== b;
+var warningHeight = (id, m, p, isAtRest) => isAtRest || m?.warning?.opacity === null ? undefined : lineHeight(warningId(id), m?.warning ?? null, m, p);
+function warningRise(b, m, p) {
+  const isDrawn = b.kind === "pr" || b.kind === "line" || b.kind === "row" && isOpenRow(b) && !b.settled;
+  const to = isDrawn ? warningHeight(b.id, m, p, isWarningAtRest(b, m)) : undefined;
+  return to === undefined ? 0 : to - (p.heights.get(warningBoxId(b.id)) ?? 0);
+}
+
+// src/box-heights.ts
+var titleHeightOf = (r, p) => {
+  const m = p.motion.get(r.id);
+  const rest = shortTitleOf(r, m?.swap?.from ?? null, p.heights).height;
+  const measured = p.heights.get(titleId(r.id));
+  if (!isOpenRow(r) && m?.isHeightHeld !== true)
+    return p.heights.wasForming ? measured ?? rest : rest;
+  return measured === undefined || rest === undefined ? measured : Math.max(measured, rest);
+};
+function fitHeight(b, m, p) {
+  const id = b.id;
+  const panel = m?.isPanelLeftOut ? p.heights.get(panelId(id)) ?? 0 : 0;
+  const former = () => m?.former ? fitHeight(m.former, undefined, p) : undefined;
+  if (b.kind === "pr") {
+    const head = p.heights.get(prHeadId(id));
+    const status = p.heights.get(underId(id));
+    const tail = PR_TAIL_PARTS.map((part) => prTailHeight(b, part, m, p) ?? p.heights.get(prTailId(part, id)));
+    const warning = p.heights.get(warningBoxId(id));
+    if (head === undefined || status === undefined || warning === undefined || tail.some((h) => h === undefined))
+      return former();
+    const lines = tail.reduce((sum, h) => sum + (h ?? 0), warning + warningRise(b, m, p));
+    return head + (prStatusHeight(b, m, p) ?? status) + lines;
+  }
+  if (b.kind !== "row") {
+    const formKey = m?.blockSwap?.formKey ?? null;
+    const measured = p.heights.get(formKey ?? id) ?? (formKey !== null ? m?.blockSwap?.fromHeight : undefined);
+    return measured === undefined ? former() : measured - panel + warningRise(b, m, p);
+  }
+  const title = titleHeightOf(b, p);
+  const rest = p.heights.get(restId(id));
+  if (title === undefined || rest === undefined)
+    return former();
+  const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p);
+  const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights);
+  return 2 * padOf(b) + title + rest - panel - drop + rise;
+}
+var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
+function contentBoxHeight(b, m, measured, p) {
+  const isAtOnce = b.kind === "row" ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id);
+  const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
+  const isOpeningFromNone = m?.box === "open" && !isAtOnce && !p.wasLeftOut(b.id);
+  const height = m?.box === "shut" ? 0 : isOpeningFromNone ? measured ?? 0 : atRest;
+  const floor = m?.box === "shut" ? undefined : p.reflow.floorOf(b.id, p);
+  return height === undefined || floor === undefined ? height : Math.max(height, floor);
+}
+var BANNER_SLACK_PX = 0.5;
+function kindSizeOf(b, m, s, p) {
+  const height = s.isOut ? undefined : s.formKey !== null ? p.heights.get(s.formKey) : fitHeight(b, { ...m, former: null }, p);
+  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
+  const slackPx = b.kind === "banner" ? BANNER_SLACK_PX : undefined;
+  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx };
+}
+var takesSizes = (motion, { isPageDue, newlySized }) => !isPageDue && [...motion].every(([id, m]) => !m.isPanelLeftOut && !(m.box && newlySized.has(id)));
+
+// src/stroke-columns.ts
+var pathColumn = (line) => line === null ? [] : [{ depth: 0, isDashed: line === "to-next" }];
+function sideOf(b, by) {
+  const path = "path" in b ? b.path : undefined;
+  const tree = "tree" in b ? b.tree ?? [] : [];
+  const line = path === undefined ? null : path.is === "work" ? path.line : by === 1 ? path.below : path.above;
+  const isRun = (is) => is === "past" || is === "mid" || (by === 1 ? is === "down" : is === "last");
+  return { line, depths: tree.filter((s) => isRun(s.is)).map((s) => s.depth) };
+}
+var columnsOf = (b, by) => {
+  const { line, depths } = sideOf(b, by);
+  return [...pathColumn(line), ...depths.map((depth) => ({ depth, isDashed: false }))];
+};
+var runsIn = (b) => columnsOf(b, -1);
+var runsOn = (b) => columnsOf(b, 1);
+var stepOf = (b, depth) => ("depth" in b) ? b.depth - depth : depth;
+function losesAt(b, next, depth, by) {
+  const was = sideOf(b, by);
+  const now = sideOf(next, by);
+  const isPathLost = depth === 0 && was.line !== null && now.line === null;
+  const steps = new Set(now.depths.map((d) => stepOf(next, d)));
+  return isPathLost || was.depths.some((d) => d === depth && !steps.has(stepOf(b, d)));
+}
+var depthOf2 = (b) => ("depth" in b) ? b.depth : 0;
+function meetsAt(b, depth) {
+  const tree = "tree" in b ? b.tree ?? [] : [];
+  const isMilestone = "path" in b && b.path?.is === "milestone";
+  return isMilestone && depth === 0 || tree.some((s) => s.depth === depth && s.is !== "past");
+}
+function nearestAround(is) {
+  const above = [];
+  const below = [];
+  let last;
+  for (const [j, isHere] of is.entries()) {
+    above.push(last);
+    if (isHere)
+      last = j;
+  }
+  last = undefined;
+  for (let j = is.length - 1;j >= 0; j--) {
+    below[j] = last;
+    if (is[j])
+      last = j;
+  }
+  return { above, below };
+}
+function passingOf(blocks, isShut) {
+  const ins = blocks.map(runsIn);
+  const ons = blocks.map(runsOn);
+  const depths = [...new Set([...ins, ...ons].flat().map((c) => c.depth))];
+  const out = [];
+  const has = (cs, depth) => cs?.some((c) => c.depth === depth) === true;
+  const isNearest = (j, depth) => {
+    const b = blocks[j];
+    if (!b || b.kind === "gap" || isShut(b))
+      return false;
+    return depthOf2(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth);
+  };
+  const isShutAt = blocks.map(isShut);
+  const nearest = depths.map((depth) => nearestAround(blocks.map((_, j) => isNearest(j, depth))));
+  for (const i of blocks.keys()) {
+    out.push(depths.flatMap((depth, d) => {
+      const from = nearest[d]?.above[i];
+      const into = nearest[d]?.below[i];
+      const isStartOnly = isShutAt[i] === true && !has(ins[i], depth);
+      const isOwnLine = has(ons[i], depth) && !isStartOnly;
+      if (isOwnLine || from === undefined || into === undefined || !has(ins[into], depth))
+        return [];
+      const c = [...ons[from] ?? [], ...out[from] ?? []].find((o) => o.depth === depth);
+      return c ? [c] : [];
+    }));
+  }
+  return out;
+}
+
+// src/paint-stroke-fades.ts
+var strokeMovesOf = (blocks, motion) => blocks.map((b) => {
+  const m = motion.get(b.id);
+  const isMoving = m?.box != null;
+  const isLeaving = m?.state === "leaving";
+  return {
+    isMoving,
+    isLeaving: isMoving && isLeaving,
+    isShut: m?.box === "shut",
+    isGone: isMoving && isLeaving && m.box === "shut",
+    isHiding: isMoving && (isLeaving || m.waitsForSpace),
+    was: m?.reshapedFrom ?? null,
+    reshapesTo: m?.reshapesTo ?? null
+  };
+});
+function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
+  const none = still(1);
+  const hidden = still(0);
+  const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
+  const ins = blocks.map((b, i) => depths(runsIn(b), i));
+  const ons = blocks.map((b, i) => depths(runsOn(b), i));
+  const isPassed = (j, depth) => {
+    const b = blocks[j];
+    return b !== undefined && ins[j]?.has(depth) === true && ons[j]?.has(depth) === true && !meetsAt(b, depth);
+  };
+  const isGainedAt = (j, depth, by) => {
+    const b = blocks[j];
+    const was = moves[j]?.was;
+    return b !== undefined && was != null && losesAt(b, was, depth, by);
+  };
+  const isLostAt = (j, depth, by) => {
+    const b = blocks[j];
+    const next = moves[j]?.reshapesTo;
+    return b !== undefined && next != null && losesAt(b, next, depth, by);
+  };
+  const takesRoom = (i) => !moves[i]?.isShut || moves[i]?.isGone === true;
+  const walk = (i, depth, by) => {
+    let first = null;
+    let shut = null;
+    let isCut = false;
+    let isLeftBehind = false;
+    for (let j = i + by;j >= 0 && j < blocks.length; j += by) {
+      const move = moves[j];
+      if (move?.isGone) {
+        isLeftBehind ||= (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
+        continue;
+      }
+      const isRunInto = (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
+      if (move?.isShut && takesRoom(i)) {
+        if (isRunInto)
+          shut ??= j;
+        continue;
+      }
+      if (!isRunInto)
+        break;
+      isCut ||= isLostAt(j, depth, by === 1 ? -1 : 1);
+      if (!move?.isMoving && !isPassed(j, depth)) {
+        const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1);
+        const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone;
+        const comesWith = first ?? (isShownHere ? i : null);
+        return isGained && comesWith !== null ? { stays: false, first, end: comesWith, isCut, meets: j, isOnlyLeft: false } : { stays: true, first, end: null, isCut, meets: j, isOnlyLeft: false };
+      }
+      if (!move?.isMoving)
+        continue;
+      first ??= j;
+      if (!(by === 1 ? ons[j] : ins[j])?.has(depth))
+        return { stays: false, first, end: j, isCut, meets: j, isOnlyLeft: false };
+    }
+    return first === null && shut !== null ? { stays: false, first: shut, end: shut, isCut, meets: shut, isOnlyLeft: false } : { stays: false, first, end: null, isCut, meets: null, isOnlyLeft: first === null && isLeftBehind };
+  };
+  const reaches = blocks.map(() => new Map);
+  const reach = (i, depth, by) => {
+    const column = by * (depth + 1);
+    const found = reaches[i]?.get(column) ?? walk(i, depth, by);
+    reaches[i]?.set(column, found);
+    return found;
+  };
+  const shownLast = (ends) => {
+    const moving = ends.filter((j) => j !== null);
+    const end = moving.find((j) => moves[j]?.isHiding) ?? moving[0];
+    return end === undefined ? none : fades[end] ?? none;
+  };
+  const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving));
+  const fadesOut = (fade) => leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, false);
+  const joinedFade = (up, down, depth) => {
+    const upAt = up?.meets ?? null;
+    const downAt = down?.meets ?? null;
+    const ends = [
+      upAt !== null ? { j: upAt, fade: () => base[upAt]?.below(depth) } : null,
+      downAt !== null ? { j: downAt, fade: () => base[downAt]?.above(depth) } : null
+    ].filter((e) => e !== null);
+    const end = ends.find((e) => moves[e.j]?.isHiding) ?? ends[0];
+    const fade = end?.fade();
+    if (fade === undefined)
+      return null;
+    return leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, true);
+  };
+  const base = blocks.map((_, i) => {
+    const own = fades[i] ?? none;
+    if (moves[i]?.isMoving) {
+      const off = moves[i]?.isGone ? hidden : own;
+      const endOf = (r) => r.isOnlyLeft ? i : r.stays ? null : r.end ?? r.first ?? undefined;
+      const sideOf = (by) => (depth) => {
+        const hasIn = ins[i]?.has(depth) === true;
+        const hasOn = ons[i]?.has(depth) === true;
+        const isThrough = hasIn && hasOn;
+        if (moves[i]?.isGone && !isThrough)
+          return off;
+        const up = hasIn ? reach(i, depth, -1) : null;
+        const down = hasOn ? reach(i, depth, 1) : null;
+        if ((by === -1 ? up : down)?.isOnlyLeft)
+          return hidden;
+        const above = up ? endOf(up) : i;
+        const below = down ? endOf(down) : i;
+        const fade = above === undefined || below === undefined ? off : shownLast([above, below]);
+        const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
+        return isLost || up?.isCut || down?.isCut ? fadesOut(fade) : fade;
+      };
+      return { own, above: sideOf(-1), below: sideOf(1), none };
+    }
+    const endOf = (depth, by) => {
+      const { stays, first, end } = reach(i, depth, by);
+      return stays ? null : end ?? first;
+    };
+    const side = (by) => (depth) => isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)]);
+    const isCut = (depth, by) => isLostAt(i, depth, by) || reach(i, depth, by).isCut || isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut;
+    const kept = (by) => (depth) => reach(i, depth, by).isOnlyLeft ? hidden : isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth);
+    return { own, above: kept(-1), below: kept(1), none };
+  });
+  const columnFades = base.map((fadesHere, i) => {
+    if (!moves[i]?.isMoving || moves[i]?.isGone)
+      return fadesHere;
+    const side = (part) => (depth) => {
+      const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
+      if (!isLost)
+        return fadesHere[part](depth);
+      const up = ins[i]?.has(depth) ? reach(i, depth, -1) : null;
+      const down = ons[i]?.has(depth) ? reach(i, depth, 1) : null;
+      return joinedFade(up, down, depth) ?? fadesHere[part](depth);
+    };
+    return { ...fadesHere, above: side("above"), below: side("below") };
+  });
+  return columnFades.map((f, i) => {
+    const isWaitingForSpace = moves[i]?.isShut === true && !moves[i]?.isLeaving;
+    if (moves[i]?.isGone)
+      return { ...f, arm: () => hidden };
+    return { ...f, arm: (depth) => isWaitingForSpace || f.above(depth) === none ? f.own : f.above(depth) };
+  });
+}
+function workedOut(f, b, passes, feeds) {
+  const tree = "tree" in b ? b.tree ?? [] : [];
+  const depths = new Set([...runsIn(b), ...runsOn(b), ...tree, ...passes, ...feeds].map((c) => c.depth).concat(0));
+  const at = (part) => {
+    const found = new Map([...depths].map((depth) => [depth, f[part](depth)]));
+    return (depth) => {
+      const fade = found.get(depth);
+      if (fade === undefined)
+        throw new Error(`no fade worked out at depth ${depth}`);
+      return fade;
+    };
+  };
+  return { ...f, above: at("above"), below: at("below"), arm: at("arm") };
+}
+function feedsOf(blocks, moves) {
+  return blocks.map((b, i) => {
+    if (b.kind === "card" || moves[i]?.isMoving || moves[i]?.isGone)
+      return [];
+    let next = i + 1;
+    while (moves[next]?.isGone === true)
+      next++;
+    const below = blocks[next];
+    if (!below || !moves[next]?.isMoving)
+      return [];
+    const depth = depthOf2(b);
+    const own = new Set(runsOn(b).map((c) => c.depth));
+    return runsIn(below).filter((c) => c.depth === depth && !c.isDashed && !own.has(c.depth));
+  });
+}
+
+// src/paint-strokes.ts
+import { div as div9 } from "gpui-kit";
+var TREE_LINE_SHARE = 0.2;
+var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
+var PATH_X = EDGE + 4;
+var insetOf = (b, p) => b.isAtText ? p.statusInset : 0;
+var strokeInsetOf = (b, p) => insetOf(b, p) + p.edge - EDGE;
+function lineEl2(id, c, top, height, p, fade, inset) {
+  const el = div9().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t, p.under));
+  const sized = height === null ? el.bottom(0) : el.h(height);
+  return fade(c.isDashed ? sized.border_dashed() : sized, id);
+}
+var PATH = { depth: 0, isDashed: false };
+function joinedStarts(blocks, passing, starts, hasLeft) {
+  const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
+  const isJoined = (j, i) => {
+    const above = blocks[j];
+    const b = blocks[i];
+    if (!above || !b || starts[j] == null || starts[i] == null)
+      return false;
+    const ons = depths(runsOn(above), j);
+    return [...depths(runsIn(b), i)].some((d) => ons.has(d));
+  };
+  const out = blocks.map(() => null);
+  let run = [];
+  const endRun = () => {
+    const lastStart = Math.max(...run.map((j) => starts[j] ?? -Infinity));
+    for (const j of run)
+      out[j] = starts[j] == null ? null : lastStart;
+    run = [];
+  };
+  for (const i of blocks.keys()) {
+    if (hasLeft[i])
+      continue;
+    const last = run.at(-1);
+    if (last === undefined || !isJoined(last, i))
+      endRun();
+    run.push(i);
+  }
+  endRun();
+  return out;
+}
+var spaceColumnEl = (key, b, c, f, p) => {
+  const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
+  const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
+  return lineEl2(id, c, 0, null, p, f.above(c.depth), strokeInsetOf(b, p));
+};
+function contentStrokeEls(key, b, top, paint, f, passes, feeds) {
+  const path = "path" in b ? b.path : undefined;
+  const tree = "tree" in b ? b.tree ?? [] : [];
+  const armAt = Math.round(top + LINE_HEIGHT / 2);
+  const downFrom = path?.is === "milestone" ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT;
+  const isOnFill = isOnCards(paint) && "isSelected" in b && b.isSelected;
+  const p = isOnFill ? { ...paint, under: paint.t.selected } : paint;
+  const inset = strokeInsetOf(b, p);
+  const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
+  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, p, f.above(c.depth), inset);
+  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, p, f.below(c.depth), inset);
+  const whole = (c, name) => {
+    const isSplit = f.above(c.depth) !== f.below(c.depth);
+    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, p, f.above(c.depth), inset);
+    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, p, f.below(c.depth), inset);
+    return [abovePart, belowPart];
+  };
+  const below = (c, name) => lower(c, name, downFrom);
+  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, p, part === "top" ? f.above(0) : f.below(0), inset);
+  const pathEls = (side) => {
+    if (side.is === "work") {
+      const [line] = pathColumn(side.line);
+      return line ? whole(line, "path") : [lacking("top"), lacking("bottom")];
+    }
+    const [above] = pathColumn(side.above);
+    const [under] = pathColumn(side.below);
+    return [
+      above ? upper(above, "path", armAt - PATH_MARK_CLEAR_PT) : lacking("top"),
+      under ? below(under, "path") : lacking("bottom")
+    ];
+  };
+  const reaches = new Map;
+  const reachOf = (c) => {
+    const r = reaches.get(c.depth) ?? { isDashed: true, toEnd: false, toArm: false, lowerFrom: null };
+    r.isDashed &&= c.isDashed;
+    reaches.set(c.depth, r);
+    return r;
+  };
+  const reachWhole = (c) => void (reachOf(c).toEnd = true);
+  const reachBelow = (c) => {
+    const r = reachOf(c);
+    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, downFrom);
+  };
+  const arms = tree.flatMap(({ depth, is }) => {
+    const c = { depth, isDashed: false };
+    if (is === "down")
+      reachBelow(c);
+    else if (is === "last")
+      reachOf(c).toArm = true;
+    else if (is !== "arm")
+      reachWhole(c);
+    if (is === "down" || is === "past")
+      return [];
+    const id = `stroke ${key} arm ${stepOf(b, depth)}`;
+    const arm = div9().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t, p.under));
+    return [f.arm(depth)(arm, id)];
+  });
+  passes.forEach(reachWhole);
+  feeds.forEach(reachBelow);
+  const columnEls = [...reaches].flatMap(([depth, r]) => {
+    const c = { depth, isDashed: r.isDashed };
+    const isSplit = f.above(depth) !== f.below(depth);
+    const hasUpper = r.toEnd || r.toArm;
+    const upperHeight = r.toEnd && !isSplit ? null : hasUpper ? armAt + 1 : 0;
+    const lowerFrom = r.toEnd ? armAt + 1 : r.lowerFrom ?? armAt + 1;
+    const lowerHeight = r.toEnd ? isSplit ? null : 0 : r.lowerFrom === null ? 0 : null;
+    const id = (part) => `stroke ${key} column ${stepOf(b, depth)} ${part}`;
+    return [
+      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, p, f.above(depth), inset),
+      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, p, f.below(depth), inset)
+    ];
+  });
+  return [...path ? pathEls(path) : [], ...columnEls, ...arms];
+}
+
+// src/unseen-space.ts
+var AT_ONCE_SPRING = { response: 1, damping: 1, epsilon: 0.5 };
+var EMPTY_SHARE = 1 / 4;
+
+class UnseenSpace {
+  window = null;
+  spans = new Map;
+  listEnd = 0;
+  leftOut = new Set;
+  shut = new Set;
+  atOnce = new Set;
+  look(window2) {
+    this.window = window2 !== null && window2.height > 0 ? window2 : null;
+  }
+  close(shut) {
+    const starting = [...shut].filter((id) => !this.shut.has(id));
+    const kept = [...this.atOnce].filter((id) => shut.has(id));
+    this.atOnce = new Set([...kept, ...this.unseenOf(starting, shut)]);
+    this.shut = new Set(shut);
+  }
+  isAtOnce(id) {
+    return this.atOnce.has(id);
+  }
+  drew(items, parts) {
+    this.spans = new Map;
+    this.leftOut = new Set(parts.flatMap((part) => part.is === "space" ? part.ids : []));
+    let y = EDGE;
+    for (const part of parts) {
+      const item = part.is === "space" ? undefined : items[part.index];
+      const ids = part.is === "space" ? part.ids : item ? [item.block.id] : [];
+      const height = part.is === "block" ? item?.height ?? 0 : part.height;
+      const isShut = ids.every((id) => this.shut.has(id));
+      const top = y + (item?.above ?? 0);
+      y = isShut ? y : top + height;
+      for (const id of ids)
+        this.spans.set(id, { top, bottom: y });
+    }
+    this.listEnd = y + END_SPACE;
+  }
+  isInWindow(id, { y, height }) {
+    const span = this.leftOut.has(id) ? undefined : this.spans.get(id);
+    if (span === undefined)
+      return false;
+    const isRoomForLine = height - EDGE - END_SPACE >= LINE_PT;
+    const [from, to] = isRoomForLine ? [y + EDGE, y + height - END_SPACE] : [y, y + height];
+    const seen = Math.min(span.bottom, to) - Math.max(span.top, from);
+    return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0;
+  }
+  unseenOf(starting, shut) {
+    if (this.window === null || starting.length === 0)
+      return [];
+    const from = this.window.y;
+    const to = from + this.window.height;
+    const isRowKeptInWindow = [...this.spans].some(([id, { top, bottom }]) => !shut.has(id) && bottom > from + EDGE && top < to - END_SPACE);
+    const isAtEnd = this.listEnd - to < 1;
+    const closesAbove = isRowKeptInWindow ? isAtEnd ? from : -Infinity : from + this.window.height * EMPTY_SHARE;
+    return starting.filter((id) => {
+      const span = this.spans.get(id);
+      return span !== undefined && (span.bottom <= closesAbove || span.top >= to);
+    });
+  }
+}
+
+// src/paint-box-fade.ts
+var LEADING_PX = (LINE_HEIGHT - TEXT) / 2;
+var slidePxOf = (b) => Math.min(SLIDE_PX, padOf(b) + LEADING_PX);
+function boxFadeOf(b, m, isMeasured, startsAt, p) {
+  const isTakenAtOnce = !isMeasured && p.wasLeftOut(b.id);
+  const isShown = m?.box === "open" && m.isShown && (isMeasured || isTakenAtOnce);
+  const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil;
+  const key = m?.springId ?? b.id;
+  const isCopyLeaving = m?.state === "leaving" && m.isStart && isShown && isCopyId(b.id);
+  const previousKindOpacity = isCopyLeaving ? p.fades.shownOf(`kind ${key}`, p.now) : null;
+  const startAt = startsAt ?? p.now;
+  const glide = { duration: isTakenAtOnce ? 0 : m?.fadeMs ?? 0, startsAt: startAt, isStopped };
+  const slideGlide = { duration: glide.duration, delay: Math.max(0, startAt - p.now), easing: "ease-out" };
+  const name = `box ${key}`;
+  const opacity = previousKindOpacity ?? (isShown ? 1 : 0);
+  const fade = (e, id) => m?.box ? fadeEl(e, name, opacity, previousKindOpacity === null ? glide : { ...glide, duration: 0 }, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
+  const slide = (e) => {
+    if (!m?.box)
+      return e;
+    const stoppedAt = isStopped ? p.fades.handedOf(name) : null;
+    const top = slideOffset(stoppedAt ?? (isShown ? 1 : 0), slidePxOf(b));
+    return e.relative().top(top).transition("top", stoppedAt !== null ? { ...slideGlide, duration: 0 } : slideGlide);
+  };
+  return { m, isShown, fade, slide };
+}
+
+// src/paint-kind-fade.ts
+function kindFadeEl(el, key, s, size, boxFadesAt, p) {
+  const { height, from, boxAt, slackPx } = size;
+  const swapInAt = height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }, slackPx);
+  const boxOpenAt = boxFadesAt === undefined ? swapInAt : boxFadesAt;
+  const inAt = swapInAt === null || boxOpenAt === null ? null : Math.max(swapInAt, boxOpenAt);
+  const fade = swapPartFade(s, inAt);
+  return fadeEl(el, `kind ${key}`, fade.opacity, fade, p);
+}
+
+// src/paint-highlight.ts
+import { div as div10 } from "gpui-kit";
+var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
+function highlightOf(b, m, p, name, fade, isSelectionTaken) {
+  const isHighlightable = b.kind === "row" || b.kind === "card";
+  const isSelected = isHighlightable && b.isSelected;
+  const isHeld = isSelected && m?.state !== "leaving";
+  const isGliding = m?.box != null;
+  const fadeName = `highlight ${b.id}`;
+  const id = `highlight ${name}`;
+  const isLayerHidden = p.fades.elementShownOf(id, p.now) === 0;
+  const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0;
+  if (isHighlightable)
+    p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
+  const isGoing = isHighlightable && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
+  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
+  const fill = fillOf(b, p);
+  const layer = () => div10().id(id).absolute().top(fill.top).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius);
+  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
+  const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
+  return { box: (e) => e, layers };
+}
+
+// src/paint-space.ts
+var springHeight = (el, isAtOnce) => el.spring("height", isAtOnce ? AT_ONCE_SPRING : HEIGHT_SPRING);
+var shutsAtOnce = (id, p) => p.motion.get(id)?.box === "shut" && p.unseen.isAtOnce(id);
+var springBox = (id, height, isAtOnce = false) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)), isAtOnce);
+var sizeEl = (key, p, el, name = key) => div11().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
+function fitEl(key, p, el, isPaneSized = false) {
+  const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
+  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
+}
+function titleEl(r, p, el) {
+  const key = titleId(r.id);
+  const isTitleMoving = (p.motion.get(r.id)?.title ?? null) !== null;
+  const isTakenAtOnce = p.isAtOnce(key) && (isOpenRow(r) || !isTitleMoving);
+  const height = isTakenAtOnce ? undefined : titleHeightOf(r, p);
+  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
+}
+function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy, frame) {
+  const id = b.id;
+  const isRow = b.kind === "row";
+  const formKey = m?.blockSwap?.formKey ?? null;
+  const sizeName = isCopyId(id) ? id : m?.springId ?? id;
+  const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p))).when(frame.length + strokes.length + highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(frame).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
+}
+var OUT_OF_SIGHT = -1e5;
+function reflowCopyEl(b, drawing, el, p) {
+  const copy = p.reflow.copyOf(b);
+  if (copy === null)
+    return null;
+  return div11().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex4().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
+}
+function spaceEl(s, p, columns) {
+  const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
+  const box = springHeight(div11().id(id).flex_none(), shutsAtOnce(s.block.id, p)).when(columns.length > 0, (e) => e.relative()).children(columns);
+  return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
+}
+function emptyBoxEl(s, height, p, columns, strokes) {
+  const b = s.block;
+  const m = p.motion.get(b.id);
+  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, columns)).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height, shutsAtOnce(b.id, p)).when(strokes.length > 0, (e) => e.relative()).children(strokes));
+}
+var HEIGHTS_PER_PART = 40;
+function* spacedRows(shown, paint, el) {
+  const { blocks, p } = paint.reflow.begin(shown, paint);
+  const targets = new Map(shown.map((b) => [b.id, b]));
+  const isShut = (b) => p.motion.get(b.id)?.box === "shut";
+  const heldForm = (b) => {
+    const m = p.motion.get(b.id);
+    if (!m?.former)
+      return b;
+    const isNewFormUnmeasured = fitHeight(b, { ...m, former: null }, p) === undefined;
+    return isNewFormUnmeasured ? m.former : b;
+  };
+  const spaces = spacesOf(blocks, isShut, heldForm);
+  const drawn = spaces.map((s) => s.block);
+  const passing = passingOf(drawn, isShut);
+  yield;
+  p.unseen.close(new Set([...p.motion].flatMap(([id, m]) => m.state === "leaving" && m.box === "shut" ? [id] : [])));
+  const heights = [];
+  for (const b of drawn) {
+    if (heights.length % HEIGHTS_PER_PART === 0)
+      yield;
+    heights.push(fitHeight(b, p.motion.get(b.id), p));
+  }
+  yield;
+  const aimAt = (b, height) => {
+    const m = p.motion.get(b.id);
+    const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start, shutsAtOnce(b.id, p));
+  };
+  const aims = drawn.map((b, i) => aimAt(b, heights[i]));
+  yield;
+  p.reflow.settle(drawn.map((b, i) => {
+    const m = p.motion.get(b.id);
+    return { block: b, fit: heights[i], box: contentBoxId(b.id, m), isShut: m?.box === "shut" };
+  }), p);
+  const starts = drawn.map((b, i) => {
+    const m = p.motion.get(b.id);
+    const height = heights[i];
+    if (!m?.waitsForSpace || height === undefined)
+      return null;
+    const opensNextDraw = m.state === "entering" && m.isStart && m.box === "shut";
+    const opensAt = opensNextDraw ? p.now + NEXT_FRAME_MS : m.box === "shut" ? p.now : aims[i] ?? p.now;
+    const from = m.box === "open" ? p.boxes.fromOf(contentBoxId(b.id, m)) : undefined;
+    return opensAt + enterDelayMs(height, from ?? shutTo(height, m.shutForMs));
+  });
+  yield;
+  const moves = strokeMovesOf(drawn, p.motion);
+  const startsAt = joinedStarts(drawn, passing, starts, moves.map((move) => move.isGone));
+  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, startsAt[i] ?? null, p));
+  yield;
+  const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise, isFollowing) => goingEl(e, id, p, (x) => otherwise(x, id), isFollowing));
+  yield;
+  const feeds = feedsOf(drawn, moves);
+  const itemsBy = (isSettled) => spaces.map((s, i) => ({
+    ...s,
+    height: heights[i],
+    isSettled: isSettled(s.block.id),
+    isPanelLeftOut: p.motion.get(s.block.id)?.isPanelLeftOut ?? false
+  }));
+  let items = itemsBy((id) => p.heights.isSettled(id));
+  const isSelectionTaken = drawn.some((b) => isKeyStop(b) && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
+  const drawOf = (part) => {
+    if (part.is === "space")
+      return () => div11().id(`left out ${part.ids[0]}`).flex_none().h(part.height);
+    const i = part.index;
+    const s = spaces[i];
+    const look = looks[i];
+    const fades = strokeFades[i];
+    if (!s || !look || !fades)
+      throw new Error(`no look for block ${i}`);
+    const b = s.block;
+    if (b.kind === "row" && part.is === "block")
+      workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights);
+    const passes = passing[i] ?? [];
+    const fed = feeds[i] ?? [];
+    const f = workedOut(fades, b, passes, fed);
+    const comesIn = runsIn(b);
+    const { wasLeftOut } = p;
+    const intoSpace = [...comesIn, ...passes.filter((c) => !comesIn.some((o) => o.depth === c.depth))];
+    const spaceColumns = (key) => intoSpace.map((c) => spaceColumnEl(key, b, c, f, p));
+    const lineAt = Math.round(firstLineAt(b));
+    const cardLook = b.card ? looks[drawn.findIndex((x) => x.id === b.card?.id)] : undefined;
+    const { fade: frameFade } = cardLook ?? look;
+    const frame = b.card?.isFramed ? (part, key) => frameEls(b, part, key, p).map((e) => frameFade(e, `frame ${part} ${key}`)) : () => [];
+    const frameEnd = (key) => frameEndEls(b, key, p).map((e) => frameFade(e, `frame end ${key}`));
+    const isStart = isCardStart(b);
+    const isEnd = b.kind === "cardEnd";
+    const over = (key) => [
+      ...contentStrokeEls(key, b, lineAt, p, f, passes, fed),
+      ...isStart ? frameEnd(key) : []
+    ];
+    if (part.is === "box") {
+      const key = look.m?.springId ?? b.id;
+      const columns = () => [...frame("space", key), ...spaceColumns(key)];
+      return () => {
+        const box = emptyBoxEl(s, heights[i] ?? part.height, p, columns(), [...frame("content", key), ...over(key)]);
+        return isEnd ? box.relative().children(frameEnd(key)) : box;
+      };
+    }
+    return () => {
+      const own = {
+        ...p,
+        wasLeftOut,
+        sizeReport: (sizeKey, isWidthDrawn) => p.sizeReport(sizeKey, isWidthDrawn, b.id)
+      };
+      const { m, fade, slide } = look;
+      const key = m?.springId ?? b.id;
+      const inset = insetOf(b, p);
+      const drawn = v_flex4().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, own));
+      const swap = m?.blockSwap ?? null;
+      const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
+      const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
+      const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
+      const box = v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, [...frame("space", key), ...spaceColumns(key)])).child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p), frame("content", key)));
+      return isEnd ? box.relative().children(frameEnd(key)) : box;
+    };
+  };
+  const keyOf = (part) => {
+    if (part.is === "space")
+      return `left out ${part.ids[0]}`;
+    const id = drawn[part.index]?.id ?? "";
+    return `box ${p.motion.get(id)?.springId ?? id}`;
+  };
+  const blockOf = (part) => part.is === "block" ? drawn[part.index] : undefined;
+  const leftOutBy = (part) => part.is === "space" ? part.ids : part.is === "box" ? [drawn[part.index]?.id ?? ""] : [];
+  let last = new Map;
+  const pick = function* (unseen, isStale) {
+    const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
+    unseen.drew(items, parts);
+    p.heights.leaveOut(parts.flatMap(leftOutBy));
+    const blockRows = new Map;
+    const rows = [];
+    for (const part of parts) {
+      yield;
+      const block = blockOf(part);
+      const kept = part.is === "block" && block !== undefined && !isStale(block.id) ? last.get(part.index) : undefined;
+      const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) };
+      if (part.is === "block")
+        blockRows.set(part.index, row);
+      const item = part.is === "block" ? items[part.index] : undefined;
+      if (item && item.block.id === p.selected)
+        rows.push(rowMark2(item, p.listRoom));
+      rows.push(row);
+    }
+    last = blockRows;
+    return rows;
+  };
+  const pickAgain = function* (unseen) {
+    const { newlySized } = p.heights;
+    drawn.forEach((b, i) => {
+      if (!newlySized.has(b.id))
+        return;
+      heights[i] = fitHeight(b, p.motion.get(b.id), p);
+      aimAt(b, heights[i]);
+    });
+    items = itemsBy((id) => !newlySized.has(id));
+    const rows = yield* pick(unseen, (id) => newlySized.has(id));
+    p.heights.settle();
+    return rows;
+  };
+  return { rows: yield* pick(p.unseen, () => false), pickAgain };
+}
+
+// src/paint-message.ts
+var BOX = "fit message";
+function messageEl(d, p) {
+  const { t } = p;
+  const m = d.message;
+  const text = v_flex5().w_full().items_center().gap(INSIDE_GAP).child(div12().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div12().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
+  const faded = fadeEl(v_flex5().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
+  return v_flex5().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
+}
+
+class MessageLook {
+  state = null;
+  made = 0;
+  forget() {
+    this.state = null;
+  }
+  draw(m, p, isResized) {
+    const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`);
+    this.state = state;
+    const drawn = messageDrawn(state, p.now, p.heights, isResized, (h) => p.boxes.aimedAt(BOX, h, p.now));
+    return { draw: () => messageEl(drawn, p), nextAt: messageNextAt(state, p.now) };
+  }
+}
+
+// src/block-text.ts
+function readOnce(read) {
+  const known = new WeakMap;
+  return (b) => {
+    const text = known.get(b) ?? read(b);
+    known.set(b, text);
+    return text;
+  };
+}
+var blockText = readOnce((b) => JSON.stringify(b));
+var formOf2 = readOnce((b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value));
+
+// src/count-left.ts
+var endsAt2 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
+function countOf(b) {
+  if (b.kind === "heading")
+    return b.count;
+  if (b.kind === "status")
+    return b.fold?.isFolded === true ? b.fold.count : null;
+  return;
+}
+var foldLeftOf = (was, b) => b.kind === "status" && b.fold === undefined && was?.kind === "status" && was.fold !== undefined ? { isOpen: !was.fold.isFolded, level: was.fold.level } : null;
+function stepCountLeft(last, was, b, now) {
+  const count = countOf(b);
+  if (count === undefined)
+    return null;
+  const isLive = last !== null && now < endsAt2(last);
+  const fading = isLive && last.backAt === null ? last : null;
+  const fold = foldLeftOf(was, b);
+  const wasCount = was?.kind === b.kind ? countOf(was) : null;
+  if (fold)
+    return { count: wasCount ?? fading?.count ?? null, fold, leftAt: now, backAt: null };
+  if (b.kind === "status" && b.fold !== undefined && last?.fold != null)
+    return null;
+  if (count !== null)
+    return isLive ? { ...last, backAt: last.backAt ?? now } : null;
+  if (wasCount != null)
+    return { count: wasCount, fold: null, leftAt: now, backAt: null };
+  return fading;
+}
+var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt2(c)];
+var leaveFade = (left, now) => ({
+  opacity: now !== left.leftAt ? 0 : 1,
+  duration: LEAVE_FADE_MS
+});
+function countFade(shown, left, now) {
+  const count = shown ?? left?.count ?? null;
+  if (count === null)
+    return null;
+  const isGoing = shown === null && left !== null;
+  const isBack = shown !== null && left?.backAt != null;
+  if (isGoing)
+    return { count, ...leaveFade(left, now) };
+  return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
+}
+
+// src/field-wait.ts
+var MAX_WAIT_MS = HEIGHT_SETTLE_MS - ENTER_FADE_MS;
+function stepFieldWait(last, b, space, now) {
+  if (b.kind !== "row" || !last)
+    return null;
+  const wait = last.fieldWait;
+  if (b.field === null)
+    return wait === null || wait.goneShown !== null ? wait : goneWait(wait, now);
+  if (last.block.kind !== "row" || last.block.field === null)
+    return { since: now, waitMs: null, goneShown: null };
+  if (wait === null || wait.waitMs !== null)
+    return wait;
+  return isGrowingFrom(last.restSpace, space) ? { ...wait, waitMs: now - wait.since + enterDelayMs(space.to, space.from) } : wait;
+}
+function goneWait(w, now) {
+  const opening = fieldOpening(w, now);
+  return opening === null ? null : { ...w, goneShown: opening.isOpen && now >= opening.startsAt };
+}
+function fieldOpening(w, now) {
+  if (w === null)
+    return null;
+  if (w.goneShown !== null)
+    return { isOpen: w.goneShown, startsAt: now, isStopped: true };
+  const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS);
+  if (now >= fadesAt + ENTER_FADE_MS)
+    return null;
+  const isOpen = now > w.since && (w.waitMs !== null || now >= fadesAt);
+  return { isOpen, startsAt: fadesAt };
+}
+var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
+
+// src/form-back.ts
+var panelLinesOf = (r) => JSON.stringify([
+  r.body.map((l) => [l.part, l.lead, l.text, l.tree, l.optionId]),
+  r.buttons.map((b) => [b.id, b.label]),
+  r.field !== null,
+  r.warning ?? null,
+  r.sideBySide ?? null
+]);
+var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow(s.from) === isOpenRow(b) && (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b));
+
+// src/panel-steps.ts
+function timed(now, from, fades) {
+  let at = now;
+  let opacity = from;
+  return fades.map((step) => {
+    const started = { ...step, at, from: opacity };
+    at += Math.max(step.ms, NEXT_FRAME_MS);
+    opacity = step.to;
+    return started;
+  });
+}
+var turnBackSteps = (now, space, height, opacity) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity));
+function stepsBackFromLeave(now, glide, space, steps, height) {
+  const shutAt = glide?.shutAt ?? null;
+  const isShutting = shutAt !== null && now > shutAt;
+  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
+  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
+}
+function closingShownOf(track, heldUntil, now) {
+  if (heldUntil <= track.since)
+    return 0;
+  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
+}
+var faintCloseSteps = (now, steps) => {
+  const opacity = opacityAt(steps, now);
+  return timed(now, opacity, faintCloseFades(opacity));
+};
+function opacityAt(steps, now) {
+  const step = steps.findLast((s) => s.at <= now) ?? steps[0];
+  if (!step)
+    return 0;
+  const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
+  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
+}
+function panelShownOf(t, height, now) {
+  if (t.track.state !== "opening")
+    return 1;
+  if (t.panelSteps)
+    return opacityAt(t.panelSteps, now);
+  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
+}
+function closingFormOf(state, block, opened) {
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
+  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
+}
+function panelOf(state, isStart, last, closing, b) {
+  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
+  const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
+  const isFrom = isStart && !wasPanelFolding;
+  if (state === "opening")
+    return isFrom ? 0 : 1;
+  if (closing)
+    return state === "closing" && isFrom ? 1 : 0;
+  return null;
+}
+function panelFadeFromOf(track, last, space, height, drawnAt) {
+  if (track.state !== "opening" || height <= 0)
+    return null;
+  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
+  if (was !== null && was !== undefined && was <= drawnAt)
+    return was;
+  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
+}
+function panelShowsWhole(t, height, contentHeight, now) {
+  if (height <= 0)
+    return false;
+  if (t.track.state === "entering") {
+    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
+    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
+  }
+  if (t.track.state !== "open" && t.track.state !== "opening")
+    return false;
+  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
+  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
+}
+var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
+var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
+function isPanelFaintShort(t, height, now) {
+  if (isPanelFaint(t, now))
+    return true;
+  return t.track.state === "opening" && t.panelSteps !== null && isSpaceShort(t, height, now) && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
+}
+var isSpaceShort = (t, height, now) => t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
+function closeFadeMs(t, height, now) {
+  const isEasingIn = t.track.state === "opening" && t.panelSteps?.findLast((s) => s.at <= now)?.isEasedIn === true;
+  return isEasingIn && isSpaceShort(t, height, now) ? LEAVE_FADE_MS * panelShownOf(t, height, now) : LEAVE_FADE_MS;
+}
+var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
+var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
+function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
+  if (!isInput)
+    return null;
+  if (track.state === "closing")
+    return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
+  const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
+  const isTurnedBack = last?.track.state === "closing";
+  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && last?.isPanelPressed !== true ? "open" : null;
+}
+function pressedSteps(now, press, heldUntil, track, height) {
+  const outAt = now + NEXT_FRAME_MS;
+  if (press === "close")
+    return [
+      { at: now, from: 1, to: FAINT_OPACITY, ms: 0 },
+      { at: outAt, from: FAINT_OPACITY, to: 0, ms: Math.max(0, heldUntil - outAt) }
+    ];
+  const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height);
+  const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay);
+  const openAt = track.since + moveMs(track);
+  return [
+    { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
+    { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
+  ];
+}
+function fadeWithUnder(steps, track, underAt, now) {
+  const fade = steps?.at(-1);
+  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
+    return steps;
+  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS);
+  if (at <= fade.at)
+    return steps;
+  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
+}
+var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
+function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true) {
+  const isStart = track.since === now;
+  const lastSteps = last?.panelSteps ?? null;
+  const none = { steps: null, isPressed: false };
+  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
+  if (isLeavingWhileOpening && last) {
+    const shown = panelShownOf(last, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
+  }
+  if (track.state === "leaving")
+    return isStart ? none : { steps: lastSteps, isPressed: false };
+  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
+  if (isClosingUnshown)
+    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
+  if (track.state !== "opening" && track.state !== "closing")
+    return none;
+  if (press)
+    return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
+  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
+  if (isListedAgain)
+    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
+  if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
+    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from), isPressed: false };
+  }
+  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
+    const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
+    return { steps, isPressed: false };
+  }
+  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
+  if (isClosingWhileFadingIn && last) {
+    const shown = panelShownOf(last, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: 0, ms: closeFadeMs(last, height ?? 0, now) }]), isPressed: false };
+  }
+  const isPressed = last?.isPanelPressed ?? false;
+  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
+  if (isPressedOpenClosing && lastSteps)
+    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
+  const isTurnedBack = last?.track.state !== track.state && !isPressed;
+  if (isStart || isTurnedBack)
+    return none;
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
+}
+
+// src/form-swap.ts
+var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
+var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
+function linesShownOf(s, now) {
+  const isFaintBy = (at) => at >= faintFrom(s);
+  if (s.inWait === null)
+    return isFaintBy(now) ? FAINT_OPACITY : 0;
+  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
+  if (s.inWait.isPressed)
+    return 1;
+  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
+}
+var endsAt3 = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
+var MEASURE_WAIT_MS = 100;
+var isAgeChanged = (a, b) => a.age !== b.age || a.source !== b.source;
+function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
+  if (b.kind !== "row" || was?.kind !== "row")
+    return null;
+  const live = last !== null && now < endsAt3(last) ? last : null;
+  const isSettled = isSettledRow(b);
+  const replacesSettledOutcome = was.settled !== null && b.settled !== null && was.settled.label !== b.settled.label && was.buttons.length > 0 && b.buttons.length === 0;
+  if (!replacesSettledOutcome && isSettled === (live ? live.isSettled : isSettledRow(was)))
+    return live;
+  if (live?.inAt === null) {
+    if (isBackTo(live, b))
+      return {
+        ...live,
+        isSettled,
+        showsAt: now,
+        inAt: now - NEXT_FRAME_MS,
+        isOpenForm: isOpenRow(b),
+        inWait: { from: now, ms: 0 },
+        isBack: true
+      };
+    return {
+      ...live,
+      isSettled,
+      isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
+      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
+      isFaint: live.isFaint || isInput
+    };
+  }
+  const isMarkFaded = was.mark === null !== (b.mark === null);
+  const isAgeSwapped = isAgeChanged(was, b);
+  const fromShown = live === null ? 1 : linesShownOf(live, now);
+  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
+  const swap = {
+    from: was,
+    isSettled,
+    isMarkFaded,
+    isAgeSwapped,
+    since: now,
+    showsAt,
+    leftAt: null,
+    inAt: null,
+    isOpenForm: false,
+    fromShown,
+    panelShown,
+    isUnderAtRest,
+    isFaint: isInput
+  };
+  return { ...swap, restIn: undefined, inWait: null };
+}
+var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
+var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
+function closeAfterTurnBack(track, last, now) {
+  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
+  const isShownWhole = isBackWhole(last?.swap ?? null);
+  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
+}
+var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
+function takeSwap(last, drawn, now, rest) {
+  const s = leaveSwap(last, now);
+  const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
+  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow(drawn) } : s;
+}
+function waitSwap(s, space, rest, now) {
+  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt)
+    return s;
+  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
+  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
+  if (!isMeasured)
+    return s;
+  return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
+}
+function pressSwap(s, isPressed, now) {
+  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
+  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
+}
+var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
+var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
+var WAIT_OPACITY = 0.001;
+function swapMotion(s, now) {
+  if (s === null)
+    return null;
+  const { from, isMarkFaded, isAgeSwapped } = s;
+  if (s.inAt === null) {
+    const panel = s.panelShown < 1 ? s.panelShown : null;
+    return {
+      from,
+      isMarkFaded,
+      isAgeSwapped,
+      opacity: now === s.since ? s.fromShown : 0,
+      fadeMs: LEAVE_FADE_MS,
+      panel,
+      isUnderAtRest: s.isUnderAtRest,
+      isWaiting: false
+    };
+  }
+  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
+  const isFaint = now >= faintFrom(s);
+  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS;
+  return {
+    from: null,
+    isMarkFaded,
+    isAgeSwapped,
+    opacity: isWaiting ? waitShownOf(s, now) : 1,
+    fadeMs,
+    panel: null,
+    isUnderAtRest: false,
+    isWaiting
+  };
+}
+var swapTimes = (s) => s === null ? [] : [
+  s.since + NEXT_FRAME_MS,
+  s.showsAt,
+  ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
+  ...s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt3(s)]
+];
+function swapPanelSteps(track, swap, now) {
+  const isOpen = track.state === "opening" || track.state === "open";
+  if (!isOpen || swap === null || swap.isSettled)
+    return null;
+  if (isBackWhole(swap))
+    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
+  if (swap.isBack === true)
+    return null;
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
+    return null;
+  const wait = swap.inWait;
+  const faintAt = faintFrom(swap);
+  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
+  const waited = isFaint ? FAINT_OPACITY : 0;
+  const held = [
+    { at: swap.inAt, from: 0, to: 0, ms: 0 },
+    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
+  ];
+  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
+  return { steps, isWithLines: true };
+}
+
+// src/title-motion.ts
+var AT_ONCE = { delayMs: 0, ms: 0 };
+var isAbove = (height, low) => height !== undefined && height > low + 0.5;
+var boxNow = (g, now) => springStep(g.box, g.boxTo, now - g.boxAt);
+function aimed(g, to, now) {
+  if (to === g.boxTo && (g.swapsAt !== null || !g.isTaller))
+    return g;
+  const box = boxNow(g, now);
+  const restsAt = now + titleSwapMs(to, box);
+  const swapsAt = !g.isTaller ? g.swapsAt : isAbove(to, g.low) ? restsAt : null;
+  const fadesUntil = g.isTaller ? restsAt + ENTER_FADE_MS : restsAt;
+  return { ...g, box, boxAt: now, boxTo: to, swapsAt, endsAt: Math.max(g.endsAt, fadesUntil + FRAME_MS) };
+}
+function growing({ live, tallForm, low, to, now }, from) {
+  const box = live ? boxNow(live, now) : { x: from, v: 0 };
+  const endsAt = now + 2 * FRAME_MS + HEIGHT_SETTLE_MS;
+  return aimed({
+    isTaller: true,
+    tallForm,
+    low,
+    isFaded: true,
+    since: now,
+    swapsAt: null,
+    swapDrawnAt: null,
+    box,
+    boxAt: now,
+    boxTo: live?.boxTo ?? from,
+    endsAt
+  }, to, now);
+}
+function shrinking({ live, tallForm, low, to, now }, height, heldMs) {
+  const box = live ? boxNow(live, now) : { x: height, v: 0 };
+  const endsAt = now + HEIGHT_SETTLE_MS + FRAME_MS;
+  const isFaded = heldMs >= LEAVE_FADE_MS;
+  const swapsAt = isFaded ? now + FRAME_MS : now;
+  return aimed({
+    isTaller: false,
+    tallForm,
+    low,
+    isFaded,
+    since: now,
+    swapsAt,
+    swapDrawnAt: null,
+    box,
+    boxAt: now,
+    boxTo: live?.boxTo ?? height,
+    endsAt
+  }, to, now);
+}
+function stepTitle(...args) {
+  const g = stepGlide(...args);
+  const now = args[3];
+  if (g === null)
+    return null;
+  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt;
+  return { ...g, swapDrawnAt: hasSwapped ? g.swapDrawnAt ?? now : null };
+}
+function stepGlide(last, was, is, now, height, heldMs = 0) {
+  if (is === null)
+    return null;
+  const live = last !== null && now < last.endsAt ? last : null;
+  const rest = is.height;
+  const to = (is.isOpen || heldMs > 0) && isAbove(height, rest) ? height : rest;
+  const wasOpen = was?.isOpen ?? false;
+  const whole = { live, tallForm: "whole", low: rest, to, now };
+  const from = was?.height ?? rest;
+  if (is.isOpen && !wasOpen)
+    return growing({ ...whole, low: Math.min(from, live?.low ?? from) }, from);
+  if (!is.isOpen && wasOpen)
+    return isAbove(height, rest) ? shrinking(whole, height, heldMs) : null;
+  const cut = { live, tallForm: "cut", low: LINE_PT, to, now };
+  const isLineChange = !is.isOpen && was !== null && was.isOneLine !== is.isOneLine;
+  if (isLineChange && !is.isOneLine)
+    return isAbove(rest, LINE_PT) ? growing(cut, LINE_PT) : null;
+  if (isLineChange)
+    return isAbove(height, LINE_PT) ? shrinking(cut, height, heldMs) : null;
+  if (!live)
+    return null;
+  if (live.isTaller && live.swapsAt === null && now !== live.since && !isAbove(height, live.low))
+    return null;
+  return aimed(live, to, now);
+}
+function titleMotion(g, now) {
+  if (g === null)
+    return null;
+  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt;
+  const fades = g.isFaded ? titleFades(g.isTaller) : { taken: AT_ONCE, left: AT_ONCE };
+  const swappedAt = g.swapDrawnAt ?? now;
+  const fromSwap = (f) => ({ startsAt: swappedAt + f.delayMs, ms: f.ms });
+  return {
+    tallForm: g.tallForm,
+    isShortOneLine: !isAbove(g.low, LINE_PT),
+    isTallShown: g.isTaller === hasSwapped,
+    tall: fromSwap(g.isTaller ? fades.taken : fades.left),
+    short: fromSwap(g.isTaller ? fades.left : fades.taken)
+  };
+}
+var titleTimes = (g) => g === null ? [] : [g.swapsAt ?? 0, g.endsAt];
+
+// src/tracked-times.ts
+var trackedTimes = (t) => [
+  ...isMoving(t.track.state) ? [t.track.since + moveMs(t.track)] : [],
+  ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
+  ...titleTimes(t.title),
+  ...underTimes(t.under),
+  ...underTimes(t.status),
+  ...underTimes(t.label),
+  ...prTailTimes(t.prTail),
+  ...underTimes(t.warning),
+  ...swapTimes(t.swap),
+  ...fieldTimes(t.fieldWait),
+  ...blockSwapTimes(t.blockSwap),
+  ...countLeftTimes(t.countLeft),
+  t.panelHeldUntil,
+  ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
+];
+
+// src/near-view.ts
+var UNMEASURED = LINE_PT + 2 * ROW_PAD_PT;
+var MEASURED_PER_DRAW = 12;
+
+class NearView {
+  kept = new Map;
+  last = null;
+  drawn = { from: -Infinity, to: Infinity };
+  view = { y: 0, height: 0 };
+  nextAt = null;
+  get lastDrawn() {
+    return this.last?.forms ?? null;
+  }
+  isShortAt(place, y, height) {
+    if (this.last?.place !== place || this.isAt(y, height))
+      return false;
+    return y - height / 2 < this.drawn.from || y + height * 1.5 > this.drawn.to;
+  }
+  isAt(y, height) {
+    return this.view.y === y && this.view.height === height;
+  }
+  forget() {
+    this.last = null;
+    this.nextAt = null;
+  }
+  partsOf(items, view, tracks, now, isFirst) {
+    const { place, wrapsAt } = view;
+    const lastDraw = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last : null;
+    const last = lastDraw?.forms ?? null;
+    const was = this.kept.get(place);
+    const isOnlyView = isFirst || last === null;
+    const forms = new Map;
+    const movingWhole = new Set;
+    const kept = new Map;
+    let y = view.start;
+    let closedY = view.start;
+    const startedWith = new Map;
+    let isSettling = false;
+    const placed = items.map(({ block, above, height, isSettled: isSizeSettled, isPanelLeftOut }) => {
+      const form = formOf2(block);
+      const old = was?.get(block.id);
+      const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt;
+      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt;
+      const isFromLastDraw = height !== undefined && last?.get(block.id) === form;
+      const tracked = tracks.rows.get(block.id);
+      const isMoving = !isStill(tracked, now);
+      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null;
+      const isMovingWhole = isMoving && slide === null;
+      if (isMovingWhole || isPanelLeftOut)
+        movingWhole.add(block.id);
+      const isSettled = isSizeSettled && !isPanelLeftOut;
+      const hasJustStopped = !isMovingWhole && lastDraw?.movingWhole.has(block.id) === true;
+      const isMeasured = isFromLastDraw && isSettled && !hasJustStopped;
+      isSettling ||= isFromLastDraw && (!isSizeSettled || hasJustStopped);
+      const isRestingForm = isMeasured && (!isMoving || slide !== null);
+      const estimate = isRewrapped ? { form, wrapsAt: "" } : { form: "", wrapsAt };
+      const known = isFromLastDraw ? { ...isRestingForm ? { form, wrapsAt } : estimate, height } : old;
+      if (known)
+        kept.set(block.id, known);
+      const isGuessed = isOnlyView && !isFromLastDraw && !isKept && !isRewrapped;
+      const top = y;
+      const content = known?.height ?? UNMEASURED;
+      const openAbove = slide === null ? 0 : startedWith.get(slide) ?? 0;
+      const showsFrom = closedY + openAbove;
+      y += above + content;
+      if (!isMoving)
+        closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content);
+      if (slide !== null)
+        startedWith.set(slide, openAbove + above + content);
+      return {
+        block,
+        form,
+        content,
+        top,
+        showsFrom,
+        bottom: y,
+        isMoving,
+        isSliding: slide !== null,
+        isMeasured: isMeasured || isKept && !hasJustStopped,
+        isRewrapped
+      };
+    });
+    this.kept.set(place, kept);
+    const aimed = placed.find(({ block }) => block.id === view.aim);
+    const shownY = aimed ? Math.min(aimed.top - view.start, Math.max(view.y, aimed.bottom + view.end - view.height)) : view.y;
+    this.view = { y: shownY, height: view.height };
+    const topmostIn = (listEnd) => Math.min(shownY, Math.max(0, listEnd + view.end - view.height));
+    const from = topmostIn(y);
+    const closedFrom = topmostIn(closedY);
+    const to = shownY + view.height;
+    const reach = isOnlyView ? 0 : view.height;
+    let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW;
+    let isLeftUnmeasured = false;
+    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && showsFrom < to + reach;
+      const isOpen = block.kind === "row" && isOpenRow(block);
+      if (isNear || isOpen || isMoving && !isSliding)
+        return true;
+      if (isMeasured)
+        return false;
+      if (top < from && !isRewrapped)
+        return true;
+      if (isMoving)
+        return false;
+      if (toMeasure > 0)
+        return toMeasure-- > 0;
+      isLeftUnmeasured = true;
+      return false;
+    });
+    const parts = [];
+    this.drawn = { from: -Infinity, to: Infinity };
+    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
+      if (isDrawn[index]) {
+        forms.set(block.id, form);
+        parts.push({ is: "block", index });
+        return;
+      }
+      if (bottom <= from)
+        this.drawn.from = bottom;
+      else
+        this.drawn.to = Math.min(this.drawn.to, showsFrom);
+      if (isMoving) {
+        parts.push({ is: "box", index, height: content });
+        return;
+      }
+      const space = parts.at(-1);
+      if (space?.is === "space") {
+        space.height += bottom - top;
+        space.ids.push(block.id);
+      } else
+        parts.push({ is: "space", ids: [block.id], height: bottom - top });
+    });
+    this.last = { place, wrapsAt, forms, movingWhole };
+    const isMoreDue = isLeftUnmeasured || isSettling || isOnlyView && forms.size < items.length;
+    this.nextAt = isMoreDue ? now + NEXT_FRAME_MS : null;
+    return parts;
+  }
+}
+var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
+function slideOf(id, { track, glide, blockSwap }) {
+  if (glide === null || blockSwap !== null)
+    return null;
+  const { state, since } = track;
+  const isLeaving = state === "leaving";
+  const isOpening = state === "entering" || !isMoving(state);
+  if (!isLeaving && !(isOpening && glide.waitsForSpace))
+    return null;
+  const isTurnedBack = isLeaving ? glide.shutAt === null || glide.shutAt < since + HOLD_MS : glide.opensAt === null || glide.shutForMs !== null;
+  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`;
+}
+
+// src/reflow-hold.ts
+var PAGE_KEY = "reflow page";
+var OPEN_SLACK_PX = 0.5;
+var STEP_EPSILON = 0.01;
+var geometryOf = (blocks, p) => ({
+  step: p.step,
+  room: p.rowTextRoom,
+  inset: p.statusInset,
+  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true]))
+});
+var hasAtText = (g) => [...g.atText.values()].some((at) => at);
+var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || Math.abs(from.inset - to.inset) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
+var isReflowed = (b) => b.kind !== "pr" && (b.kind !== "row" || b.tree !== undefined && b.depth > 0);
+function heldAt(b, isAtText) {
+  if (b.isAtText === true === isAtText)
+    return b;
+  if (isAtText)
+    return { ...b, isAtText: true };
+  const own = { ...b };
+  delete own.isAtText;
+  return own;
+}
+var openMs = (from, to) => Math.max(0, springFrames(from, to).findIndex((x) => Math.abs(to - x) <= OPEN_SLACK_PX)) * FRAME_MS;
+var noop = () => {};
+
+class ReflowHold {
+  shown = null;
+  waiting = null;
+  round = 0;
+  floor = null;
+  copyPaint = null;
+  nextAt = null;
+  begin(blocks, p) {
+    const to = geometryOf(blocks, p);
+    if (this.floor !== null && p.now >= this.floor.until)
+      this.floor = null;
+    const shown = this.shown;
+    const w = this.waiting;
+    const isMovedAtOnce = shown === null || p.isAtOnce(PAGE_KEY) || shown.room !== to.room;
+    const isDue = w !== null && !movesLines(w.to, to) && w.movesAt !== null && p.now >= w.movesAt;
+    if (isMovedAtOnce)
+      this.floor = null;
+    else if (isDue)
+      this.floor = { heights: this.copyHeights(blocks, w.round, p), until: p.now + HEIGHT_SETTLE_MS };
+    if (isMovedAtOnce || isDue || !movesLines(shown, to)) {
+      this.shown = to;
+      this.waiting = null;
+      this.copyPaint = null;
+      return { blocks, p };
+    }
+    if (w === null || movesLines(w.to, to))
+      this.waiting = { to, round: ++this.round, since: p.now, movesAt: null };
+    this.copyPaint = {
+      ...p,
+      ...{ press: noop, select: noop, collapse: noop, pick: noop, sizeReport: () => noop },
+      insets: p.insets.peeking(),
+      fades: new HeldFades,
+      boxes: new BoxAims,
+      idScope: `reflow ${this.round}`
+    };
+    return {
+      blocks: blocks.map((b) => heldAt(b, shown.atText.get(b.id) ?? b.isAtText === true)),
+      p: {
+        ...p,
+        step: shown.step,
+        statusInset: hasAtText(shown) ? shown.inset : to.inset
+      }
+    };
+  }
+  copyOf(b) {
+    const paint = this.copyPaint;
+    const w = this.waiting;
+    return paint === null || w === null || !isReflowed(b) ? null : { key: copyKeyOf(w.round, b.id), paint };
+  }
+  floorOf(id, p) {
+    const w = this.waiting;
+    if (w !== null)
+      return p.heights.get(copyKeyOf(w.round, id));
+    return this.floor?.heights.get(id);
+  }
+  settle(drawn, p) {
+    const w = this.waiting;
+    if (w !== null) {
+      const copies = drawn.filter((d) => isReflowed(d.block) && !d.isShut);
+      const heights = copies.map((d) => p.heights.get(copyKeyOf(w.round, d.block.id)));
+      const opensAt = copies.flatMap((d, i) => {
+        const to = heights[i];
+        if (to === undefined || to <= (d.fit ?? 0) + OPEN_SLACK_PX)
+          return [];
+        const from = p.boxes.fromOf(d.box) ?? { x: d.fit ?? 0, v: 0 };
+        return [(p.boxes.at(d.box) ?? p.now) + openMs(from, to)];
+      });
+      const isMeasured = heights.every((h) => h !== undefined);
+      const movesAt = isMeasured ? Math.max(p.now, ...opensAt) : w.since + HEIGHT_SETTLE_MS;
+      this.waiting = { ...w, movesAt };
+    }
+    const ends = [this.waiting?.movesAt ?? null, this.floor?.until ?? null].filter((at) => at !== null);
+    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
+  }
+  copyHeights(blocks, round, p) {
+    return new Map(blocks.flatMap((b) => {
+      const height = p.heights.get(copyKeyOf(round, b.id));
+      return height === undefined ? [] : [[b.id, height]];
+    }));
+  }
+}
+var copyKeyOf = (round, id) => `reflow ${round} ${id}`;
+
+// src/spent-leaves.ts
+class SpentLeaves {
+  firstDrawn = new Map;
+  drew(blocks, now, isFirst) {
+    if (isFirst)
+      this.firstDrawn = new Map;
+    const seen = new Map;
+    const timed = (b) => {
+      const firstAt = b.isSpent ? this.firstDrawn.get(b.id) ?? (b.leftAt === undefined ? undefined : now) : undefined;
+      if (firstAt === undefined)
+        return [b];
+      seen.set(b.id, firstAt);
+      return now >= firstAt + HOLD_MS ? [] : [{ ...b, leftAt: firstAt }];
+    };
+    const drawn = blocks.map((b) => {
+      if (b.kind !== "row" || !b.buttons.some((x) => x.isSpent))
+        return b;
+      return { ...b, buttons: b.buttons.flatMap(timed) };
+    });
+    this.firstDrawn = seen;
+    return drawn;
+  }
+}
+
+// src/reshape-hold.ts
+var isTreeKind = (b) => b.kind === "status" || b.kind === "note" || b.kind === "card";
+var strokesOf = (b) => ["tree" in b ? b.tree : undefined, "path" in b ? b.path : undefined];
+var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify(strokesOf(was)) !== JSON.stringify(strokesOf(b)));
+var holdsShape = (was, b, isHolding) => isHolding && isReshaped(was, b);
+
+// src/held-form.ts
+function heldForm(b, was, motion) {
+  const last = was.rows.get(b.id)?.block;
+  const m = motion.get(b.id);
+  const isSwappedIn = (m?.blockSwap?.formKey ?? null) !== null;
+  const isHeld = last !== undefined && b.kind !== "row" && b.kind !== "empty" && m !== undefined && !isMoving(m.state) && !isSwappedIn && !isReshaped(last, b);
+  return isHeld && JSON.stringify(last) !== JSON.stringify(b) ? last : b;
+}
+function heldTabs(tabs, last, motion) {
+  if (![...motion.values()].some((m) => m.isStart))
+    return tabs;
+  return tabs.map((t) => {
+    const was = last.find((l) => l.id === t.id);
+    return was ? { ...t, badge: was.badge } : t;
+  });
+}
+
+// src/tab-counts.ts
+class TabCounts {
+  last = [];
+  changes = new Map;
+  nextAt = null;
+  draw(tabs, motion, now, isFirst) {
+    const shown = heldTabs(tabs, this.last, motion);
+    if (isFirst)
+      this.changes.clear();
+    for (const t of shown) {
+      const was = isFirst ? undefined : this.last.find((l) => l.id === t.id);
+      if (was?.badge && t.badge === null)
+        this.changes.set(t.id, { is: "leaving", since: now, badge: was.badge });
+      if (was && was.badge === null && t.badge !== null) {
+        const change = this.changes.get(t.id);
+        const isFadingOut = change !== undefined && formAt(change, now)?.count === "fading";
+        if (isFadingOut)
+          this.changes.delete(t.id);
+        else
+          this.changes.set(t.id, { is: "opening", since: now, badge: t.badge });
+      }
+    }
+    this.last = shown;
+    const ends = [];
+    const drawn = shown.map((t) => {
+      const change = this.changes.get(t.id);
+      const form = change ? formAt(change, now) : null;
+      if (!change || !form) {
+        this.changes.delete(t.id);
+        return { ...t, count: "rest" };
+      }
+      ends.push(change.since + form.untilMs);
+      return { ...t, badge: t.badge ?? change.badge, count: form.count };
+    });
+    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
+    return drawn;
+  }
+}
+var FORMS = {
+  opening: [{ count: "opening", untilMs: HEIGHT_SETTLE_MS }],
+  leaving: [
+    { count: "fading", untilMs: LEAVE_FADE_MS },
+    { count: "closing", untilMs: LEAVE_FADE_MS + HEIGHT_SETTLE_MS }
+  ]
+};
+var formAt = (change, now) => FORMS[change.is].find((f) => now - change.since < f.untilMs) ?? null;
+
+// src/tracks.ts
+var NO_TRACKS = { rows: new Map, order: [], drawnAt: 0, resting: new Map };
+
+// src/draw-memory.ts
+var firstMemory = (pages) => ({
+  pages,
+  typing: null,
+  on: { page: pages.page, view: null, all: null, runs: null },
+  terminal: null,
+  runTimes: [],
+  blocks: [],
+  hints: {},
+  lastDraw: NO_DRAW,
+  tracks: NO_TRACKS,
+  tracksOf: "",
+  timeLeft: new Map,
+  linesAbove: NO_LINES_ABOVE,
+  tabCounts: new TabCounts,
+  heights: new Heights,
+  fetched: new FetchedReads,
+  message: new MessageLook,
+  fades: new HeldFades,
+  boxes: new BoxAims,
+  insets: new InsetWraps,
+  reflow: new ReflowHold,
+  near: new NearView,
+  unseen: new UnseenSpace,
+  spentLeaves: new SpentLeaves
+});
+var nextMemory = (last) => ({
+  ...last,
+  tabCounts: copied(last.tabCounts),
+  heights: copied(last.heights),
+  fetched: copied(last.fetched),
+  message: copied(last.message),
+  fades: begun(last.fades),
+  boxes: begun(last.boxes),
+  insets: begun(last.insets),
+  reflow: copied(last.reflow),
+  near: copied(last.near),
+  unseen: copied(last.unseen),
+  spentLeaves: copied(last.spentLeaves)
+});
+function begun(from) {
+  const next = copied(from);
+  next.begin();
+  return next;
+}
+function copied(from) {
+  const own = Object.entries(from).map(([key, value]) => [
+    key,
+    value instanceof Map ? new Map(value) : value instanceof Set ? new Set(value) : value
+  ]);
+  return Object.assign(Object.create(Object.getPrototypeOf(from)), Object.fromEntries(own));
+}
+
+// src/drawn-facts.ts
+var FACTS = ["props", "focused", "panes", "terminals", "spaces", "settings", "theme"];
+function drawnFacts(herdr, isFocused) {
+  const { width } = window.viewport_size();
+  return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), width, isFocused]);
+}
+
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
 function agentsPerTab(terminals, runsAgent) {
@@ -13104,6 +15256,7 @@ function parentClaims(t) {
 function isAgentRunning(t) {
   return t.state === "live" && reportedApp(t) !== null;
 }
+var isBlockedState = (state) => state === "blocked" || state === "error";
 function reportedApp(t) {
   const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
   return typeof report?.app === "string" ? report.app : null;
@@ -13476,10 +15629,7 @@ class CodexDaemonAnswers {
 }
 
 // src/keys.ts
-var TAB_KEYS = new Map([
-  ...shownTabs().map((t) => [t.hotkey, t.id]),
-  [String(shownTabs().length + 1), "group"]
-]);
+var TAB_KEYS = new Map(shownTabs().map((t) => [t.hotkey, t.id]));
 var rowStepOf = (key) => key === "j" ? 1 : key === "k" ? -1 : null;
 function stepTab(tabs, by) {
   const at = tabs.findIndex((t) => t.isSelected);
@@ -13506,7 +15656,7 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
     return { is: "tab", tab: numbered.id };
   const rowStep = rowStepOf(key);
   if (rowStep !== null) {
-    const ids = blocks.filter(isSelectableRow).map((r) => r.id);
+    const ids = blocks.filter(isKeyStop).map((r) => r.id);
     return ids.length > 0 ? event({ type: "step", by: rowStep, ids }) : null;
   }
   if (key === FOLD_ALL_KEY)
@@ -13514,39 +15664,81 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
   if (key === UNDO_KEY)
     return isBehind() ? null : event({ type: "undo-key" });
   const selected = blocks.find((b) => b.kind === "row" && b.isSelected);
-  const onSelected = (move) => {
-    if (!selected || isBehind(selected.id))
+  const onShown = (stop, move) => {
+    if (isBehind(stop.id))
       return null;
-    return isOutOfView(selected.id) ? { is: "show-selected" } : move;
+    return isOutOfView(stop.id) ? { is: "show-selected" } : move;
   };
-  if (key === "enter")
-    return selected?.opens ? onSelected({ is: "open", key: selected.opens }) : null;
+  if (key === "enter") {
+    const stop = blocks.find((b) => isKeyStop(b) && b.isSelected);
+    return stop && "opens" in stop && stop.opens ? onShown(stop, { is: "open", key: stop.opens }) : null;
+  }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
-    return onSelected(event({ type: "collapse", id: selected.id, isCollapsed: !selected.isCollapsed }));
+    return onShown(selected, event({ type: "collapse", id: selected.id, isCollapsed: !selected.isCollapsed }));
   const lineButtons = (b) => b.kind === "line" || b.kind === "banner" ? b.buttons : b.kind === "empty" ? b.under?.buttons ?? [] : [];
   const pressedOf = (buttons) => buttons.find((b) => b.hotkey === key && !b.isOut);
   const pressed = pressedOf(selected?.buttons ?? []);
-  if (pressed)
-    return onSelected({ is: "press", button: pressed });
+  if (selected && pressed)
+    return onShown(selected, { is: "press", button: pressed });
   const line = blocks.find((b) => pressedOf(lineButtons(b)));
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined;
   return linePressed ? { is: "press", button: linePressed } : null;
+}
+
+// src/page-rows.ts
+var hasOwnRow = ({ ui, view }) => ui.typing !== null || view !== null && selectedOf(ui, view, ui.tab) !== null;
+var listOf = ({ all, runs }, id) => all ?? (runs?.ids.has(id) ? runs : null);
+function clickOwnTitle({ page, runs }, { id, isCollapsed, isAll }, cx) {
+  const isCursorElsewhere = runs !== null && runs.list.selectedKey !== null;
+  const view = page.view;
+  const isHeldOpen = view !== null && openRowOf(page.ui, view, page.ui.tab) === id;
+  if (isCursorElsewhere && isHeldOpen && !isAll) {
+    runs.list.yieldCursor();
+    return cx.notify();
+  }
+  page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll), cx);
+}
+var typingListOf = ({ all, runs }) => all ?? (runs !== null && runs.list.typing !== null ? runs : null);
+function applyKeyEvent(on, event, cx) {
+  if (event.type === "step")
+    return stepRows(on, event, cx);
+  const from = event.type === "collapse" ? listOf(on, event.id) : event.type === "close-field" ? typingListOf(on) : on.all;
+  if (from)
+    from.list.apply(event, cx);
+  else
+    on.page.apply([event], cx);
+}
+function stepRows({ page, all, runs }, event, cx) {
+  if (all)
+    return all.list.apply(event, cx);
+  if (runs === null)
+    return page.apply([event], cx);
+  const { ids, by } = event;
+  const view = page.view;
+  const from = runs.list.selectedKey ?? (view && selectedOf(page.ui, view, page.ui.tab));
+  const at = from === null ? -1 : ids.indexOf(from);
+  const to = ids[steppedIndex(at, by, ids.length)];
+  if (to === undefined)
+    return;
+  if (runs.ids.has(to))
+    return runs.list.stepRow([to], by, cx);
+  const isFromOwn = from !== null && at >= 0 && !runs.ids.has(from);
+  const own = ids.filter((id) => !runs.ids.has(id));
+  page.apply([isFromOwn ? { ...event, ids: own } : { type: "select", tab: page.ui.tab, id: to, by: "key" }], cx);
 }
 
 // src/key-moves.ts
 function tabsOf(pages) {
   if (pages.top.is !== "session")
     return [];
-  const shown = pages.list ? "group" : pages.page.ui.tab;
-  const ids = [...shownTabs().map((t) => t.id), ...pages.hasGroup ? ["group"] : []];
-  return ids.map((id) => ({ id, isSelected: id === shown }));
+  return shownTabs().map(({ id }) => ({ id, isSelected: id === pages.page.ui.tab }));
 }
-function apply(on, event, cx) {
-  if (on.list)
-    on.list.apply(event, cx);
-  else
-    on.page.apply([event], cx);
-}
+var aheadOn = ({ page, list }) => ({
+  page,
+  view: null,
+  all: list && { list, rows: list.drawn },
+  runs: null
+});
 
 class KeyMoves {
   pane;
@@ -13595,7 +15787,7 @@ class KeyMoves {
     else if (move.is === "press")
       pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx);
     else {
-      apply(typing === null && ahead ? ahead : drawn, move.event, cx);
+      applyKeyEvent(typing === null && ahead ? aheadOn(ahead) : drawn, move.event, cx);
       if (move.event.type === "step")
         showSelected();
     }
@@ -13606,12 +15798,12 @@ class KeyMoves {
       return;
     this.pane.steps.moved();
     cx.timer.after(0, (own) => {
-      const { pages, blocks } = this.pane;
-      const ids = blocks.filter(isSelectableRow).map((b) => b.id);
+      const { pages, blocks, drawn } = this.pane;
+      const ids = blocks.filter(isKeyStop).map((b) => b.id);
       const by = this.rowsAhead > 0 ? 1 : -1;
       const isOnRows = pages.typing === null && !pages.isHelpShown && ids.length > 0;
       for (let left = Math.abs(this.rowsAhead);isOnRows && left > 0; left -= 1)
-        apply(pages, { type: "step", by, ids }, own);
+        applyKeyEvent(drawn.on, { type: "step", by, ids }, own);
       if (isOnRows)
         this.pane.scroll?.showSelected();
       this.rowsAhead = 0;
@@ -13622,9 +15814,9 @@ class KeyMoves {
 
 // ../core/domain/children.ts
 var ENDED = new Set(["completed", "failed", "killed", "stopped"]);
+var delegateRef = (name) => `herdr:${name}`;
 
 // ../core/remote/hc-terminals.ts
-var HC_BLOCKED = new Set(["blocked", "error"]);
 var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 
 // ../core/remote/herdr.ts
@@ -13690,7 +15882,7 @@ async function writeCollapse(io, to, read, row, c) {
 }
 
 // src/paint-field.ts
-import { div as div12 } from "gpui-kit";
+import { div as div13 } from "gpui-kit";
 import { Textarea, TextareaState, v_flex as v_flex6 } from "gpui-base";
 
 // src/enter-edit.ts
@@ -13784,21 +15976,57 @@ function controlsOpening(key, opening, p, isInert = false, hasStatus = true) {
     return null;
   return { isOpen: opening?.isOpen ?? true, startsAt: Math.max(opening?.startsAt ?? 0, startsAt) };
 }
-function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
+function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId, radius = BOX_RADIUS) {
   const { t } = p;
   const state = p.input(f.rowId);
   const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false };
   const fieldKey = `text field ${place}`;
   const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
-  const box = state ? faded(div12()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full()) : null;
+  const box = state ? faded(div13()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(radius).border_1().border_color(t.input).child(Textarea.new(state).w_full()) : null;
   const input = box ? [fieldGuardEl(box, p, isInert)] : [];
   const key = `buttons ${place}`;
   const label = p.motion.get(place)?.label;
   const exit = f.buttons.find((b) => b.does.is === "leave");
   const isLeaving = label != null && exit != null && label.line !== exit.label;
   const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
-  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div12().child(el), `exit label ${place}`, label, p) : el);
+  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div13().child(el), `exit label ${place}`, label, p) : el);
   return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
+}
+
+// src/list-places.ts
+var SCROLLED_SESSIONS = 8;
+var TABS = shownTabs().map((t) => t.id);
+var placeIn2 = (slot, tab) => `${slot} ${tab}`;
+var LIST_PLACES = [
+  "all",
+  "help",
+  ...Array.from({ length: SCROLLED_SESSIONS }, (_, slot) => TABS.map((tab) => placeIn2(slot, tab))).flat()
+];
+
+class SessionPlaces {
+  homes = Array.from({ length: SCROLLED_SESSIONS }, () => null);
+  slots = this.homes.map((_, slot) => slot);
+  of(homeKey, tab) {
+    const own = this.homes.indexOf(homeKey);
+    const slot = own >= 0 ? own : this.slots.at(-1) ?? 0;
+    this.homes[slot] = homeKey;
+    this.slots = [slot, ...this.slots.filter((s) => s !== slot)];
+    return { place: placeIn2(slot, tab), taken: own >= 0 ? [] : this.placesIn(slot) };
+  }
+  allOf(homeKey) {
+    return TABS.map((tab) => this.of(homeKey, tab).place);
+  }
+  placesIn(slot) {
+    return TABS.map((tab) => placeIn2(slot, tab));
+  }
+}
+
+// src/kept-pages.ts
+function keptPages(pages, recent, isListed) {
+  const worthKeeping = keptUiStates(Object.fromEntries(pages), null);
+  const lastShown = [...pages.values()].filter(isListed).sort((a, b) => b.shownAt - a.shownAt).slice(0, SCROLLED_SESSIONS);
+  const awaitsPress = (p) => isListed(p) ? p.queue.holdsPresses("session") : p.queue.holdsLivePress();
+  return new Map([...pages].filter(([key, p]) => recent.includes(p) || lastShown.includes(p) || (key in worthKeeping) || awaitsPress(p)));
 }
 
 // src/nav-stack.ts
@@ -13854,10 +16082,6 @@ function followTerminal(stack, live) {
   const isAllChosen = stack.base === "all" && sessionsOf(stack, live).length === 0;
   return isAllChosen ? stack : HOME;
 }
-function isSupervisor(tree, key) {
-  const node = tree.byKey.get(key);
-  return node !== undefined && hasLiveNonDelegateChild(node);
-}
 
 // src/scope.ts
 function sessionsAt(provider, followedKey, now) {
@@ -13873,43 +16097,13 @@ var scopedViewOf = (sessions, scope) => buildScopedView({
   scope,
   degradedSources: sessions.degraded,
   unreadSessionKeys: sessions.unread,
+  terminals: sessions.terminals,
   mode: "desktop",
   focusedSessionKey: sessions.followedKey
 }, sessions.tree);
-var asksAt = ({ summary }) => summary.state === "ended" ? 0 : summary.asks.length;
-var subtreeAsks = (node) => asksAt(node) + node.children.reduce((sum, child) => sum + subtreeAsks(child), 0);
-function groupAsks(tree, key) {
-  const node = tree.byKey.get(key);
-  return node === undefined ? 0 : subtreeAsks(node);
-}
 function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? null : sessionDisplayName(node.summary.name);
-}
-
-// src/press-start.ts
-class PressStart {
-  isTaken = false;
-  isEnded = false;
-  constructor(sent, cx, checked) {
-    const { queue, ...of } = sent;
-    const newestBefore = queue?.newestLike(of.press);
-    const check = (later) => {
-      this.isEnded = !this.isTaken;
-      const { isTaken } = this;
-      const endHere = isTaken ? "went-out" : "not-sent";
-      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere);
-    };
-    try {
-      cx.timer.after(START_BY_MS, check);
-    } catch {}
-  }
-  taken = () => {
-    this.isTaken = true;
-  };
-  get isOver() {
-    return this.isEnded;
-  }
 }
 
 // src/run-here.ts
@@ -14074,7 +16268,8 @@ function toSummaryFinding(row, view, s) {
   };
 }
 function toSummaryPr(s, view, agent, d) {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const isSent = threadSentIn(view.lastActions);
+  const status = readiness(d.pr, isSent, agent);
   const hasDanger = status.status === "blocked";
   const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
   return {
@@ -14087,7 +16282,8 @@ function toSummaryPr(s, view, agent, d) {
     updatedAt: d.pr.fetchedAt ?? 0,
     actions: [],
     headSha: d.pr.headSha ?? null,
-    ...d.pr.url ? { url: d.pr.url } : {}
+    ...d.pr.url ? { url: d.pr.url } : {},
+    needsYou: prNeedsYou(d.pr, isSent)
   };
 }
 function latestOutcomes(outcomes, max = 16) {
@@ -14100,13 +16296,22 @@ function latestOutcomes(outcomes, max = 16) {
     return Object.fromEntries(entries);
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
 }
+var MAX_SUMMARY_DELEGATES = 12;
 function toSummaryDelegates(s) {
-  const children = s.ledger.overview?.children ?? [];
-  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+  const all = (s.ledger.overview?.children ?? []).filter((c) => c.kind === "delegate").map((c) => ({
     name: c.name,
-    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
-    summary: c.summary ? cutSummaryText(c.summary, 100) : null
+    status: c.endedAt !== null ? "finished" : c.delegateState ?? "working",
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null,
+    ref: c.ref
   }));
+  const inStatus = (is) => all.filter((d) => is(d.status));
+  const byNeed = [
+    ...inStatus((s) => s === "blocked"),
+    ...inStatus((s) => s !== "blocked" && s !== "finished"),
+    ...inStatus((s) => s === "finished")
+  ];
+  const kept = new Set(byNeed.slice(0, MAX_SUMMARY_DELEGATES));
+  return all.filter((d) => kept.has(d));
 }
 function withOpenDialog(view, openDialog, agent) {
   const hasDialogRow = view.needsYou.questions.some((r) => r.type === "dialog");
@@ -14184,6 +16389,7 @@ function sessionSummaryOf(input) {
     findings,
     prs,
     delegates,
+    ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
     unreachableSince: input.unreachableSince ?? null,
     unreachableWhy: input.unreachableWhy ?? null,
     capabilities: {
@@ -14222,6 +16428,7 @@ function emptySummary(entry) {
     findings: [],
     prs: [],
     delegates: [],
+    ...entry.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
     unreachableSince: entry.unreachable?.since ?? null,
     unreachableWhy: entry.unreachable?.why ?? null,
     capabilities: { canFocus: true, remoteActions: [] }
@@ -14323,14 +16530,7 @@ function agesOf({ ledger, stop }, view, unfolded) {
   ];
 }
 var hasAgeTurned = (s, view, unfolded, since, now) => agesOf(s, view, unfolded).some(([read, times]) => times.some((at) => at != null && read(now - at) !== read(since - at)));
-function hasPageAgeTurned({ view, areFindingsOpen, rootSync }, since, now) {
-  const times = [
-    ...view.asks.map((row) => row.ask.at),
-    ...areFindingsOpen ? view.findings.map((row) => row.finding.at) : []
-  ];
-  const hasRowTurned = times.some((at) => ago(now - at) !== ago(since - at));
-  return hasRowTurned || rootSync !== null && statusSyncText(rootSync, now) !== statusSyncText(rootSync, since);
-}
+var hasRowAgeTurned = (times, since, now) => times.some((at) => ago(now - at) !== ago(since - at));
 
 // src/own-step.ts
 async function ownStep(work, clock) {
@@ -14382,14 +16582,19 @@ class CutTries {
 // src/view-inputs.ts
 var viewInputsOf = (ui, now) => ({ holds: holdsOf(ui, now), notes: notesOf(ui) });
 var placingTimes = ({ ledger, lastActions }) => [
-  ...ledger.closed.map(closedAt),
-  ...ledger.closedFindings.map(closedAt),
-  ...Object.values(lastActions).map((last) => last.at)
+  ...[...ledger.closed, ...ledger.closedFindings].map((c) => ({ at: closedAt(c), isHeld: false })),
+  ...Object.values(lastActions).map((last) => ({ at: last.at, isHeld: isHeldSend(last) }))
 ];
 function viewInputsKey({ holds, notes }, times) {
-  const { shownSince, listInput, ...whole } = holds;
-  const placedSince = shownSince === null ? null : earliestOf(times.filter((at) => at >= shownSince));
-  return JSON.stringify([whole, notes, placedSince, placedSince === null ? null : listInput]);
+  const { shownSince, timesAway, listInput, ...whole } = holds;
+  const isSeen = (at) => isSeenAt(at, { shownSince, timesAway });
+  const shown = times.map((t) => t.at).filter((at) => isShownSince(at, shownSince));
+  const placedSince = earliestOf(shown.filter(isSeen));
+  const isCancelShown = shownSince !== null && times.some((t) => t.isHeld);
+  if (placedSince === null)
+    return JSON.stringify([whole, notes, isCancelShown]);
+  const unseen = shown.filter((at) => at > placedSince && !isSeen(at));
+  return JSON.stringify([whole, notes, isCancelShown, placedSince, unseen, listInput]);
 }
 
 // src/view-cache.ts
@@ -14517,34 +16722,6 @@ function start(s, now) {
   return { ...s, now, undrawable, times, inputsKey: viewInputsKey(inputs, times) };
 }
 
-// src/list-places.ts
-var SCROLLED_SESSIONS = 8;
-var TABS = ["group", ...shownTabs().map((t) => t.id)];
-var placeIn = (slot, tab) => `${slot} ${tab}`;
-var LIST_PLACES = [
-  "all",
-  "help",
-  ...Array.from({ length: SCROLLED_SESSIONS }, (_, slot) => TABS.map((tab) => placeIn(slot, tab))).flat()
-];
-
-class SessionPlaces {
-  homes = Array.from({ length: SCROLLED_SESSIONS }, () => null);
-  slots = this.homes.map((_, slot) => slot);
-  of(homeKey, tab) {
-    const own = this.homes.indexOf(homeKey);
-    const slot = own >= 0 ? own : this.slots.at(-1) ?? 0;
-    this.homes[slot] = homeKey;
-    this.slots = [slot, ...this.slots.filter((s) => s !== slot)];
-    return { place: placeIn(slot, tab), taken: own >= 0 ? [] : this.placesIn(slot) };
-  }
-  allOf(homeKey) {
-    return TABS.map((tab) => this.of(homeKey, tab).place);
-  }
-  placesIn(slot) {
-    return TABS.map((tab) => placeIn(slot, tab));
-  }
-}
-
 // src/wake.ts
 function nextDrawAt(now, moved, heldAt) {
   const isStarting = [...moved.motion.values()].some((m) => m.isStart);
@@ -14586,7 +16763,8 @@ class SessionPage {
   viewed = null;
   waitingSteps = [];
   shownRead = [];
-  isGroupPicked = null;
+  runsOthers = false;
+  isTabSettled = false;
   isOpened = false;
   isReturn = false;
   outTimer = null;
@@ -14625,14 +16803,17 @@ class SessionPage {
   get view() {
     return this.viewed !== null && this.viewed.read === this.read ? this.viewed.view : null;
   }
-  settleGroup(hasGroup, isEveryRead) {
-    const isTyping = this.ui.typing !== null;
-    if (this.isGroupPicked === null && (isTyping || isEveryRead && !hasGroup))
-      this.isGroupPicked = false;
-    else if (this.isGroupPicked === null)
-      this.isGroupPicked = hasGroup || null;
-    else if (!hasGroup)
-      this.isGroupPicked = false;
+  settleTab(runsOthers, isEveryRead) {
+    const { ui } = this;
+    if (runsOthers !== this.runsOthers) {
+      this.runsOthers = runsOthers;
+      this.ui = { ...ui, host: { ...ui.host, keepsTab: runsOthers } };
+    }
+    if (this.isTabSettled)
+      return;
+    if (runsOthers && ui.typing === null)
+      this.ui = { ...this.ui, tab: "overview", isOpening: false, opensOnAsks: false };
+    this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null;
   }
   isCurrent() {
     return this.pane.isCurrent(this);
@@ -14658,7 +16839,7 @@ class SessionPage {
       cx.timer.after(0, (cx) => this.isCurrent() && this.hearPresses(cx));
     else
       this.read = read;
-    this.load(cx, true);
+    this.pane.entered(this, cx);
   }
   adopted(read, ui, now) {
     const { entry, queue, machine } = this;
@@ -14666,11 +16847,11 @@ class SessionPage {
     return view && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, view, now) ? view : null;
   }
   openedUi() {
-    const ui = opened(this.ui, this.shownAt);
-    return this.isReturn ? { ...ui, isOpening: false, opensOnAsks: false } : ui;
+    const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen };
+    return this.isReturn || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui;
   }
   leave(now) {
-    this.ui = closed(this.ui);
+    this.ui = { ...closed(this.ui), isVisible: true };
     this.shownAt = now;
     this.isOpened = false;
     this.outTimer?.cancel();
@@ -14702,6 +16883,9 @@ class SessionPage {
       this.pane.tookRead(this, Date.now());
     }
     cx.notify();
+  }
+  hostFacts(read) {
+    return { ...hostFactsOf(read), keepsTab: this.runsOthers };
   }
   take(read, view, cx) {
     this.hear(read, cx, view);
@@ -14768,11 +16952,13 @@ class SessionPage {
     return true;
   }
   hear(read, cx, view) {
+    if (!this.isOpened)
+      this.ui = recordTabs(this.ui, view, this.hostFacts(read), Date.now()).ui;
     this.isOpened = true;
     this.read = read;
     this.viewed = { read, view };
     this.pane.tookRead(this, Date.now());
-    this.advance([{ type: "read", host: hostFactsOf(read) }], cx);
+    this.advance([{ type: "read", host: this.hostFacts(read) }], cx);
   }
   settled(cx) {
     if (this.comingRead === null)
@@ -14813,8 +16999,10 @@ class SessionPage {
     const isMove = events.some(isLookMove);
     if (events.some((e) => e.type === "read"))
       this.shownRead = this.queue.shown;
-    if (isMove)
+    if (isMove) {
+      this.isTabSettled = true;
       this.pane.moving(this, now);
+    }
     const applied = applyEvents(this.ui, view, events, now);
     this.ui = { ...this.ui, nextPressId: applied.ui.nextPressId };
     const sends = applied.commands.map((c) => {
@@ -14843,7 +17031,7 @@ class SessionPage {
     const read = this.readSession;
     if (read === null || !this.isShownNew)
       return false;
-    this.advance([{ type: "read", host: hostFactsOf(read) }], cx);
+    this.advance([{ type: "read", host: this.hostFacts(read) }], cx);
     return true;
   }
   hearEnds(cx) {
@@ -14878,12 +17066,6 @@ class SessionPage {
     this.pane.collapses.save({ io: place.io, sessionKey, to, read, row, collapse: { isCollapsed, at: Date.now() } }, cx);
   }
 }
-function keptPages(pages, recent, isListed) {
-  const worthKeeping = keptUiStates(Object.fromEntries(pages), null);
-  const lastShown = [...pages.values()].filter(isListed).sort((a, b) => b.shownAt - a.shownAt).slice(0, SCROLLED_SESSIONS);
-  const awaitsPress = (p) => isListed(p) ? p.queue.holdsPresses("session") : p.queue.holdsLivePress();
-  return new Map([...pages].filter(([key, p]) => recent.includes(p) || lastShown.includes(p) || (key in worthKeeping) || awaitsPress(p)));
-}
 
 // src/pane-pages.ts
 var EVERY_SESSION = { kind: "all" };
@@ -14897,9 +17079,9 @@ class PanePages {
   path = [{ is: "none" }];
   leftPage;
   entering = null;
+  pressedHeader = null;
   shown = null;
-  hasGroup = false;
-  heldGroup = null;
+  under = null;
   constructor(pane) {
     this.pane = pane;
     this.page = new SessionPage(null, pane);
@@ -14915,9 +17097,6 @@ class PanePages {
   get isInboxShown() {
     return !this.isHelpShown && this.shown === null;
   }
-  get groupAsks() {
-    return this.page.key === null ? 0 : groupAsks(this.sessions.tree, this.page.key);
-  }
   get list() {
     return this.shown?.list ?? null;
   }
@@ -14932,7 +17111,14 @@ class PanePages {
     this.kept = keptPages(this.kept, [this.page, this.pane.page, this.leftPage], (page) => this.listedOf(page) !== undefined);
   }
   get typing() {
-    return this.list ? this.list.typing : this.typingOn(this.page);
+    return this.fieldList ? this.fieldList.typing : this.typingOn(this.page);
+  }
+  get fieldList() {
+    const { list, under } = this;
+    return list ?? (under !== null && under.list.typing !== null ? under.list : null);
+  }
+  get fieldOwner() {
+    return this.fieldList ?? this.page;
   }
   get isReplyOpen() {
     return this.typing !== null;
@@ -14945,9 +17131,16 @@ class PanePages {
     if (this.typingOn(page) === null)
       page.ui = { ...page.ui, typing: null };
   }
+  dropOwnField() {
+    const { page, under } = this;
+    if (page.ui.typing === null || under === null || under.list.selectedKey === null)
+      return false;
+    page.ui = { ...page.ui, typing: null };
+    return true;
+  }
   closeField() {
-    if (this.list)
-      this.list.leave();
+    if (this.fieldList)
+      this.fieldList.leave();
     else
       this.page.ui = { ...this.page.ui, typing: null };
   }
@@ -14962,13 +17155,15 @@ class PanePages {
     this.stack = HOME;
     this.settle("follow", cx);
   }
-  open(key, cx) {
+  open(key, cx, header = null) {
     if (this.pane.scopes.provider.entryOf(key) === undefined)
       return;
+    this.pressedHeader = header;
     this.stack = openSession(this.stack, key, this.sessions);
     this.settle("open", cx);
   }
   back(cx) {
+    this.pressedHeader = null;
     this.stack = goBack(this.stack, this.sessions);
     this.settle("back", cx);
   }
@@ -14981,15 +17176,20 @@ class PanePages {
   moved() {
     this.stack = moved(this.stack);
   }
+  cameFrom(blocks) {
+    const { leftKey } = this.stack;
+    if (leftKey === null || this.top.is !== "all" || !this.list?.isOpening)
+      return null;
+    const above = liveAncestorsOf(this.sessions.tree, leftKey).map((node) => node.summary.sessionKey);
+    const shown = [...above, leftKey].map((key) => blocks.find((b) => ("opens" in b) && b.opens === key));
+    return shown.findLast((b) => b !== undefined)?.id ?? null;
+  }
   pick(tab, cx) {
     const { page } = this;
     this.moved();
-    page.isGroupPicked = tab === "group";
-    if (tab !== "group")
-      this.heldGroup = null;
+    page.isTabSettled = true;
+    this.under?.list.yieldCursor();
     this.settle("back", cx);
-    if (tab === "group")
-      return;
     if (page.view === null)
       page.ui = { ...page.ui, tab };
     else
@@ -15008,16 +17208,12 @@ class PanePages {
     this.show(this.top.is === "session" ? this.top.key : null, move, now);
     const { page, top } = this;
     const { key } = page;
-    const isReplying = key !== null && page.isGroupPicked === true && pane.scopes.groupOf(key).typing !== null;
-    const isRunningOthers = key !== null && isSupervisor(sessions.tree, key);
-    if (isRunningOthers || this.heldGroup !== page)
-      this.heldGroup = null;
-    if (isReplying && !isRunningOthers)
-      this.heldGroup = page;
-    this.hasGroup = isRunningOthers || this.heldGroup !== null;
-    page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0);
-    const shown = top.is === "all" ? { list: pane.scopes.all, scope: EVERY_SESSION } : key !== null && page.isGroupPicked === true ? { list: pane.scopes.groupOf(key), scope: { kind: "fleet", rootKey: key } } : null;
-    this.shown = shown;
+    const runs = key === null ? null : pane.scopes.runBy(key);
+    const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key);
+    const isReplying = runs !== null && runs.typing !== null;
+    this.under = key !== null && runs !== null && (runsOthers || isReplying) ? { list: runs, scope: { kind: "fleet", rootKey: key } } : null;
+    page.settleTab(runsOthers, sessions.unread.length === 0);
+    this.shown = top.is === "all" ? { list: pane.scopes.all, scope: EVERY_SESSION } : null;
     const isCovered = stack.isHelpShown || this.shown !== null;
     if (page.ui.isHelpShown !== isCovered)
       page.ui = helpShown(page.ui, isCovered, now);
@@ -15028,10 +17224,19 @@ class PanePages {
   }
   turned(from) {
     const isListLeft = from.list !== this.list;
-    if (isListLeft)
-      from.list?.leave();
+    if (isListLeft && from.list !== null) {
+      from.list.leave();
+      from.list.isOpening = true;
+      if (this.pressedHeader !== null)
+        from.list.selectedKey = this.pressedHeader;
+    }
+    this.pressedHeader = null;
     if (isListLeft && this.list !== null)
       this.page.ui = { ...this.page.ui, typing: null };
+    if (from.under !== null && from.under.list !== this.under?.list) {
+      from.under.list.leave();
+      from.under.list.isOpening = true;
+    }
     if (from.page === this.page)
       return;
     from.page.leave(Date.now());
@@ -15042,8 +17247,6 @@ class PanePages {
     const now = Date.now();
     if (coming.page !== page)
       coming.page.leave(now);
-    if (coming.list !== this.list)
-      page.isGroupPicked = this.list !== null;
     if (this.isInboxShown && page.ui.tab !== tab)
       page.ui = shownTab(page.ui, tab, now);
   }
@@ -15063,6 +17266,8 @@ class PanePages {
     const ui = move === "open" ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab);
     const page = known ?? new SessionPage(entry ?? null, pane, ui);
     page.shownAt = now;
+    if (move === "open")
+      page.isTabSettled = false;
     const { homeKey } = page;
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page);
@@ -15101,9 +17306,212 @@ class PanePages {
     const above = isHelpShown ? top : this.path.at(-2);
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === "all" ? "All" : this.nameOf(above) } : null
+      back: above ? { label: above.is === "all" ? BACK_TO_ALL : this.nameOf(above) } : null
     };
   }
+}
+
+// src/pane-sight.ts
+var HIDDEN_LOOKS = 2;
+var LATE_DRAW_MS = 250;
+var HIDDEN_PAGE_MS = 5000;
+var APP_HIDDEN_PAGE_MS = 2000;
+var UNUSED_TURN_MS = 4000;
+var LONGEST_READ_MS = 3000;
+var isPast = (at, ms, now) => Math.abs(now - at) >= ms;
+
+class PaneSight {
+  static hiddenPageAt = -Infinity;
+  static longestWaitFrom = Infinity;
+  state = "in";
+  drawDueSince = null;
+  isPageDue = false;
+  missedLooks = 0;
+  wasInFront = true;
+  isBehind = false;
+  pageAt = -Infinity;
+  awaited = new Map;
+  shows = null;
+  returns = { made: 0, shown: 0 };
+  cameAt = 0;
+  drawnAt = 0;
+  isAway = false;
+  isInUse = false;
+  get isOut() {
+    return this.state === "out";
+  }
+  drawAsked(now) {
+    this.drawDueSince ??= now;
+    this.isPageDue = true;
+  }
+  acted() {
+    const wasSortedAfresh = this.isSortedAfresh;
+    this.isInUse = true;
+    return wasSortedAfresh;
+  }
+  get isSortedAfresh() {
+    return this.state !== "in" && !this.isInUse;
+  }
+  used(now) {
+    this.acted();
+    this.missedLooks = 0;
+    if (!this.isOut)
+      this.drawnAt = now;
+  }
+  looked(isInFront) {
+    const isLeft = this.wasInFront && !isInFront;
+    this.wasInFront = isInFront;
+    this.isBehind ||= !isInFront;
+    const isDrawDue = this.drawDueSince !== null;
+    this.missedLooks = isDrawDue ? this.missedLooks + 1 : 0;
+    if (this.missedLooks >= (isInFront ? HIDDEN_LOOKS : 1) && !this.isOut) {
+      this.state = "out";
+      this.isInUse = false;
+    }
+    return !isDrawDue && (isLeft || this.isOut && isInFront);
+  }
+  wentAway(tab, focusedTab) {
+    const wasAway = this.isAway;
+    this.isAway = focusedTab !== tab;
+    return this.isAway && !wasAway;
+  }
+  drew(now) {
+    const isLate = this.drawDueSince !== null && isPast(this.drawDueSince, LATE_DRAW_MS, now);
+    const isBack = this.isOut || isLate && this.isBehind;
+    this.isBehind = false;
+    this.drawDueSince = null;
+    this.missedLooks = 0;
+    if (isBack) {
+      if (!this.isOut)
+        this.isInUse = false;
+      this.isPageDue = true;
+      this.came(now);
+    } else
+      this.drawnAt = now;
+    return isBack;
+  }
+  takesHiddenPage(now, isPlaced) {
+    if (this.pageAt > now)
+      this.pageAt = -Infinity;
+    if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now))
+      return false;
+    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt);
+    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now);
+    if (!isFirst || !isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now))
+      return false;
+    this.pageAt = now;
+    PaneSight.longestWaitFrom = Infinity;
+    if (!isPlaced())
+      return false;
+    PaneSight.hiddenPageAt = now;
+    return true;
+  }
+  readsStarted(keys, now) {
+    this.awaited = new Map([...this.awaited, ...keys.map((key) => [key, now])]);
+    if (!this.isOut)
+      this.came(now);
+  }
+  came(now) {
+    this.state = "back";
+    this.cameAt = now;
+    this.returns.made += 1;
+  }
+  readEnded(key, begunAt) {
+    const from = this.awaited.get(key);
+    if (from === undefined || begunAt < from)
+      return;
+    if (this.isPageDue)
+      this.returns.made += 1;
+    this.stopWaiting((other) => other === key);
+  }
+  stopWaiting(isOver) {
+    this.awaited = new Map([...this.awaited].filter(([key, from]) => !isOver(key, from)));
+    this.settle();
+  }
+  get isWaiting() {
+    const { shows } = this;
+    return shows === "list" ? this.awaited.size > 0 : shows !== null && this.awaited.has(shows);
+  }
+  settle() {
+    const isShown = this.returns.shown === this.returns.made;
+    if (this.state === "back" && isShown && !this.isPageDue && !this.isWaiting)
+      this.state = "in";
+  }
+  pageBegins(now, shows, isBehind = false) {
+    const { made } = this.returns;
+    this.isPageDue = false;
+    this.shows = shows;
+    this.stopWaiting((_, from) => isPast(from, LONGEST_READ_MS, now));
+    if (this.state === "in" && this.isWaiting)
+      this.state = "back";
+    const isNextAtRest = isBehind && this.state === "back" && !isPast(this.cameAt, LONGEST_READ_MS, now);
+    if (isNextAtRest)
+      this.returns.made += 1;
+    return {
+      isAtRest: this.state !== "in",
+      isSortedAfresh: this.isSortedAfresh,
+      isNextAtRest,
+      shown: () => {
+        this.returns.shown = Math.max(this.returns.shown, made);
+        this.settle();
+      }
+    };
+  }
+  hiddenUi(ui) {
+    const newRows = Object.fromEntries(Object.entries(ui.newRows).map(([id, row]) => {
+      const isUnseen = ui.isVisible && row.shownAt !== null && row.shownAt > this.drawnAt;
+      return [id, isUnseen ? { ...row, shownAt: null } : row];
+    }));
+    return visible({ ...ui, newRows }, false, this.drawnAt);
+  }
+}
+function hide({ sight, shownNext: { page } }) {
+  page.ui = sight.hiddenUi(page.ui);
+}
+function lookAtPane(look, focusedTab, cx) {
+  const { sight, tab } = look;
+  if (sight.looked(look.isInFront()))
+    cx.notify();
+  if (sight.isOut && look.shownNext.page.ui.isVisible)
+    hide(look);
+  if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab))
+    return;
+  look.nextPages().leaveTab(cx);
+  cx.notify();
+}
+function hearInSight(page, cx) {
+  cx.timer.after(0, (own) => page.isCurrent() && page.apply([{ type: "tick" }], own));
+}
+function readAtRest({ sight }, page, cx) {
+  if (page.key !== null && page.read !== null)
+    sight.readsStarted([page.key], Date.now());
+  page.load(cx, true);
+  hearInSight(page, cx);
+}
+function readAllAtRest(look, cx) {
+  const { sight, scopes } = look;
+  const from = Date.now();
+  look.track(cx);
+  sight.readsStarted(scopes.provider.live.map((session) => session.sessionKey), from);
+  if (look.shownNext.list === null)
+    readAtRest(look, look.shownNext.page, cx);
+  scopes.refresh(cx);
+}
+function cameBack2(look, cx) {
+  const { sight, shownNext } = look;
+  const { page } = shownNext;
+  const { opensOnAsks } = page.ui;
+  page.ui = { ...visible(sight.hiddenUi(page.ui), true, Date.now()), opensOnAsks };
+  cx.timer.after(0, (own) => readAllAtRest(look, own));
+}
+function readHooksOf(look, cx) {
+  const shownOf = (key) => [look.page, look.shownNext.page].find((page) => page.key === key);
+  return {
+    held: (key) => shownOf(key)?.took(cx),
+    settled: (key) => shownOf(key)?.settled(cx),
+    changed: () => cx.notify(),
+    ended: (key, begunAt) => look.sight.readEnded(key, begunAt)
+  };
 }
 
 // src/refusal-notice.ts
@@ -15511,7 +17919,7 @@ class PaneWidth {
 }
 
 // src/paint-list.ts
-import { div as div13 } from "gpui-kit";
+import { div as div14 } from "gpui-kit";
 import { ScrollHandle, Scrollbar, v_flex as v_flex7 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var BAR_LANE = 16;
@@ -15541,6 +17949,7 @@ function lastUnder(blocks, at) {
 
 class ListScroll {
   memory;
+  scrolled;
   handles;
   edges = new Map;
   lastReads = new Map;
@@ -15552,8 +17961,9 @@ class ListScroll {
   rowSteps = 0;
   shownSteps = 0;
   followed = null;
-  constructor(memory) {
+  constructor(memory, scrolled) {
     this.memory = memory;
+    this.scrolled = scrolled;
     this.handles = new Map(LIST_PLACES.map((place) => [place, ScrollHandle.new()]));
   }
   of(place) {
@@ -15582,6 +17992,7 @@ class ListScroll {
   stopFollowing() {
     this.shownSteps = this.rowSteps;
     this.followed = null;
+    this.scrolled();
   }
   aimIn(place, selected, rowSteps) {
     const isAsked = place === this.shown && rowSteps > this.shownSteps;
@@ -15698,13 +18109,13 @@ function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onCli
     moved(cx, true);
     onUse(own(cx));
   };
-  return div13().flex_1().min_h(0).relative().child(v_flex7().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change((size, cx) => onHeight(size, cx)).on_scroll_wheel((_e, cx) => {
+  return div14().flex_1().min_h(0).relative().child(v_flex7().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change((size, cx) => onHeight(size, cx)).on_scroll_wheel((_e, cx) => {
     scroll?.stopFollowing();
     used(cx);
   }).on_mouse_move((_e, cx) => used(cx)).on_click((_e, cx) => onClick(own(cx))).on_window_mouse_move((e, cx) => {
     if (e.pressed_button === "left")
       moved(cx, false);
-  }).child(div13().flex_none().h(EDGE)).children([...rows, div13().flex_none().h(END_SPACE)])).child(scrollFadeEl(edgePaint, "top", edges.isAbove)).child(scrollFadeEl(edgePaint, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0()).child(div13().absolute().top(0).right(0).size(0).on_mouse_down_out(({ local_position: at }) => {
+  }).child(div14().flex_none().h(EDGE)).children([...rows, div14().flex_none().h(END_SPACE)])).child(scrollFadeEl(edgePaint, "top", edges.isAbove)).child(scrollFadeEl(edgePaint, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0()).child(div14().absolute().top(0).right(0).size(0).on_mouse_down_out(({ local_position: at }) => {
     const height = handle?.viewport_size().height ?? 0;
     const isOnBar = at !== undefined && at.x >= -BAR_LANE && at.x <= 0 && at.y >= 0 && at.y <= height;
     if (isOnBar)
@@ -15712,8 +18123,14 @@ function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onCli
   }));
 }
 
+// src/paint-env.ts
+function paintEnvOf(theme, settings) {
+  const mono = theme.typography?.mono ?? "Menlo";
+  return { t: theme, mono, zoom: zoomOf(settings) };
+}
+
 // src/draw-help.ts
-function helpBlocks(version, hasGroup) {
+function helpBlocks(version) {
   const keys = helpKeys("herdr");
   const heading = (id, text, aside) => ({
     kind: "heading",
@@ -15727,9 +18144,8 @@ function helpBlocks(version, hasGroup) {
   });
   const keyIdOf = (k) => `key ${k.keys}`;
   const markIdOf = (m) => `mark ${m.mark}`;
-  const keysColumn = { lines: [...keys.map(keyIdOf), ...MARK_LEGEND.map(markIdOf)], fitsNames: false };
-  const tabsColumn = { lines: ["help tab Group"], fitsNames: true };
-  const line = (id, name, does, helpColumn) => ({
+  const helpColumn = [...keys.map(keyIdOf), ...MARK_LEGEND.map(markIdOf)];
+  const line = (id, name, does) => ({
     kind: "status",
     id,
     depth: 0,
@@ -15745,11 +18161,7 @@ function helpBlocks(version, hasGroup) {
   });
   return [
     heading("help keys", HELP_COPY.keys, version ?? undefined),
-    ...keys.map((k) => line(keyIdOf(k), k.keys, k.does, keysColumn)),
-    ...hasGroup ? [
-      heading("help tabs", "Tabs"),
-      line("help tab Group", "Group", "The sessions this one runs, with what waits in each", tabsColumn)
-    ] : [],
+    ...keys.map((k) => line(keyIdOf(k), k.keys, k.does)),
     heading("help indicators", HELP_COPY.indicators),
     ...MARK_LEGEND.map((m) => ({
       kind: "status",
@@ -15763,488 +18175,9 @@ function helpBlocks(version, hasGroup) {
       does: m.words,
       under: [],
       buttons: [],
-      helpColumn: keysColumn
+      helpColumn
     }))
   ];
-}
-
-// ../core/view/scoped-plan.ts
-var scopedAskId = (row) => `scoped:${row.key}`;
-function scopedAskMark({ ask }) {
-  if (ask.kind === "stop")
-    return { text: "!", tone: "error", isRunning: false };
-  if (ask.kind === "permission" || ask.kind === "dialog")
-    return { text: WAITS_ON_YOU_MARK.mark, tone: WAITS_ON_YOU_MARK.tone, isRunning: false };
-  if (ask.kind === "task")
-    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
-  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
-}
-function explainButtons(id, actions, feedback) {
-  if (!actions?.includes("explain"))
-    return [];
-  return [
-    {
-      is: "press",
-      press: { action: "explain", id },
-      label: feedback?.explained ? "Explain again" : "Explain",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.explain ?? null,
-      pending: feedback?.isExplaining ?? false
-    }
-  ];
-}
-function scopedAskButtons(row, canGoToSession) {
-  const { ask } = row;
-  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
-  if (ask.kind === "stop") {
-    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
-    return [...resume, ...goToSession];
-  }
-  const options = scopedAskOptions(row);
-  const answers = options.map((option, i) => {
-    const isRecommended = option === ask.rec;
-    return {
-      is: "press",
-      press: { action: "answer", id: ask.id, option },
-      label: actionLabel({ label: option, isPrimary: isRecommended }),
-      emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[i] ?? null,
-      ...isRecommended ? { unmarkedLabel: option } : {}
-    };
-  });
-  if (ask.kind === "dialog" || ask.kind === "permission")
-    return canGoToSession ? goToSession : answers;
-  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
-  if (isTaskWithoutOptions)
-    answers.push({
-      is: "press",
-      press: { action: "done", id: ask.id },
-      label: "Done",
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.done ?? null
-    });
-  const hasDirectAnswer = answers.length > 0;
-  return [
-    ...answers,
-    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
-    ...goToSession,
-    {
-      is: "press",
-      press: { action: "dismiss", id: ask.id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedAskOptions(row) {
-  const { options, rec } = row.ask;
-  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
-}
-var GO_TO_SESSION = {
-  is: "go-to-session",
-  label: "Go to session",
-  emphasis: "normal",
-  hotkey: null
-};
-function scopedFindingButtons(row, canGoToSession) {
-  const { id } = row.finding;
-  return [
-    {
-      is: "press",
-      press: { action: "address", id },
-      label: fixLabel(row.finding),
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.address ?? null
-    },
-    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(id, row.remoteActions, row.finding.feedback),
-    ...canGoToSession ? [GO_TO_SESSION] : [],
-    {
-      is: "press",
-      press: { action: "dismiss", id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedPrButtons(row, hasPage) {
-  const { ref } = row.pr;
-  return [
-    ...hasPage ? [
-      {
-        is: "press",
-        press: { action: "pr-open", ref },
-        label: openPrLabel(ref),
-        emphasis: "normal",
-        hotkey: null
-      }
-    ] : [],
-    ...row.pr.isBranchOwner ? [] : [
-      {
-        is: "press",
-        press: { action: "pr-dismiss", ref },
-        label: "Dismiss",
-        emphasis: "quiet",
-        hotkey: null
-      }
-    ]
-  ];
-}
-
-// ../core/view/scoped-resume.ts
-var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
-var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
-var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
-function resumeAllPress(rows, keys) {
-  const sessions = keys.flatMap((sessionKey) => {
-    const row = stopRowOf(rows, sessionKey);
-    if (!row)
-      return [];
-    return [
-      {
-        sessionKey,
-        stopAt: row.ask.at,
-        lastResumeAt: row.ask.lastResume?.at ?? null,
-        rowVersion: row.ask.rowVersion ?? null
-      }
-    ];
-  });
-  return { sessions, resultShownAt: null };
-}
-function outcomeOf(rows, s, look) {
-  const key = s.sessionKey;
-  const row = stopRowOf(rows, key);
-  if (!row)
-    return look.isLive(key) ? "resumed" : "unconfirmed";
-  if (row.ask.at !== s.stopAt)
-    return "resumed";
-  const last = row.ask.lastResume;
-  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
-  if (isRecordedSincePress && last.failure !== null)
-    return { failed: last.failure };
-  if (isRecordedSincePress && last.isUnconfirmed)
-    return "unconfirmed";
-  if (!isRecordedSincePress && look.isUnconfirmed(key))
-    return "unconfirmed";
-  const lookFailure = isRecordedSincePress ? null : look.failure(key);
-  if (lookFailure !== null)
-    return { failed: lookFailure };
-  if (!isRecordedSincePress && !look.isOut(key))
-    return { failed: null };
-  return look.isLive(key) ? "out" : "unconfirmed";
-}
-var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
-var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
-function resultOf(outcomes) {
-  const resumed = outcomes.filter((o) => o === "resumed").length;
-  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
-  const failed = outcomes.length - resumed - unconfirmed;
-  return [
-    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
-    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
-    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
-  ];
-}
-function resumeAllHeading(rows, press, look, now) {
-  if (press && press.sessions.length > 0) {
-    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
-    if (outcomes.includes("out"))
-      return {
-        button: {
-          label: `Resuming ${press.sessions.length}…`,
-          labels: labelsOf(press.sessions.length),
-          isOut: true,
-          sessionKeys: []
-        },
-        result: null,
-        isResultShown: false
-      };
-    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
-      return { button: null, result: resultOf(outcomes), isResultShown: true };
-  }
-  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
-  return {
-    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
-    result: null,
-    isResultShown: false
-  };
-}
-function stopResumeLine(row) {
-  const last = row.ask.lastResume;
-  if (!last)
-    return null;
-  if (last.failure !== null)
-    return { text: `Not sent: ${last.failure}`, tone: "error" };
-  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
-}
-
-// src/draw-scoped-buttons.ts
-function isPressOut2(rowId, press, entry) {
-  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
-}
-var HANDOFF_PRESSES = new Set(["resume", "address"]);
-function pressKindOf(press) {
-  if (press.action === "explain")
-    return "talk";
-  if (press.action === "pr-open")
-    return "local";
-  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
-}
-function plannedButtons(planned, o) {
-  const { rowKey, entry, actions } = o;
-  let answers = 0;
-  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
-  return planned.map((step) => {
-    const hotkey = step.hotkey ?? undefined;
-    if (step.is === "reply")
-      return {
-        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
-      };
-    if (step.is === "go-to-session") {
-      const id = `${rowKey} session`;
-      actions.set(id, {
-        id,
-        sessionKey: o.sessionKey,
-        label: GO_TO_TERMINAL,
-        preconditions: [],
-        focusTerminal: entry?.terminal
-      });
-      return button(id, GO_TO_TERMINAL, step.emphasis, { is: "focusTerminal" }, hotkey);
-    }
-    const { press, label, emphasis } = step;
-    const id = idOf(press);
-    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
-    actions.set(id, {
-      id,
-      sessionKey: o.sessionKey,
-      press,
-      label,
-      preconditions: o.preconditions,
-      ...opens.length > 0 ? { opens } : {}
-    });
-    return {
-      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
-      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
-      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
-    };
-  });
-}
-function rowPreconditions(rowId, rowVersion, entry) {
-  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
-  return version ? [{ kind: "row-version", row: rowId, version }] : [];
-}
-
-// src/draw-scoped-ask.ts
-function scopedFieldOf(rowId, isDiscard) {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
-    })
-  };
-}
-function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
-  const reason = pressErrors.get(blockId);
-  const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
-  if (local && failed === null)
-    return resultLine(local, entry?.machine ?? null);
-  const line = entry?.queue.lines[rowId];
-  if (failed && line?.unsent)
-    return besideUnsent(failed, { ...line, text: line.unsent });
-  if (failed)
-    return failed;
-  if (line)
-    return line;
-  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
-  }
-  if (feedback?.text) {
-    const tone = feedback.tone === "error" || feedback.tone === "done" ? feedback.tone : "muted";
-    return { text: feedback.text, tone, source: null };
-  }
-  return null;
-}
-function stopLineOf(row) {
-  const line = stopResumeLine(row);
-  return line ? { ...line, source: null } : null;
-}
-function askRowBlock(row, o) {
-  const { ui, isSelected, entry } = o;
-  const blockId = scopedAskId(row);
-  const isCollapsed = ui.collapsedRows.has(blockId);
-  const isOpen = isSelected && !isCollapsed;
-  const isTyping = isOpen && ui.typing === blockId;
-  const needsTerminal = row.ask.kind === "dialog" || row.ask.kind === "permission" || row.ask.kind === "stop";
-  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || row.sessionKey !== ui.followedKey);
-  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
-  const body = isOpen ? [
-    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
-    ...row.ask.context ? [{ part: "context", text: row.ask.context, tone: "muted" }] : [],
-    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
-  ] : [];
-  return {
-    kind: "row",
-    id: blockId,
-    depth: o.depth ?? 0,
-    ...o.tree ? { tree: o.tree } : {},
-    mark: scopedAskMark(row),
-    title: row.ask.title,
-    age: o.age,
-    ...o.source ? { source: o.source } : {},
-    ...o.opens ? { opens: o.opens } : {},
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
-    settled: null,
-    isDim: false,
-    isSelectable: true,
-    isSelected,
-    ...isCollapsed ? { isCollapsed: true } : {},
-    body,
-    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, canGoToSession), {
-      rowKey: row.key,
-      blockId,
-      rowId: row.ask.id,
-      sessionKey: row.sessionKey,
-      sessionName: row.sessionName,
-      entry,
-      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
-      actions: o.actions
-    }) : [],
-    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-  };
-}
-
-// src/draw-scoped-tree.ts
-var isRootOf = (scope, key) => scope.kind === "fleet" && scope.rootKey === key;
-var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-var bannerBlocks = (banners) => banners.map((banner) => ({
-  kind: "banner",
-  id: `page-banner-${banner.id}`,
-  banner,
-  ...banner.cause !== undefined && { cause: banner.cause },
-  buttons: [],
-  feedback: null
-}));
-function degradedBanners(view) {
-  return degradedNotices(view.degradedSources).map((notice) => ({ kind: "update-failed", tone: "warning", ...notice }));
-}
-var onlyOfItsKind = (banner) => ({ ...banner, id: banner.kind });
-function emptyScopedSessionView(view, now) {
-  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
-  return {
-    ...base,
-    sync: {
-      ...base.sync,
-      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
-    },
-    statusPage: {
-      ...base.statusPage,
-      isEmpty: view.status.nodes.length === 0
-    }
-  };
-}
-function emptyTabBlock(view, tab, now) {
-  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
-    tab: "prs",
-    place: "scope",
-    drawn: view.prs.length,
-    isFetchingPrs: false,
-    unreadSessions: view.unreadSessions
-  } : {
-    tab,
-    agent: null,
-    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
-    hasBlocker: false,
-    unreadSessions: view.unreadSessions
-  };
-  const empty = emptyTab(emptyScopedSessionView(view, now), look);
-  if (!empty)
-    return null;
-  return emptyBlock(tab, empty);
-}
-function drawScopedStatus(view, showQuietStatus, asks) {
-  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
-  return rows.map((row) => {
-    if (row.kind === "quiet") {
-      return {
-        kind: "heading",
-        id: SCOPED_QUIET_FOLD_ID,
-        text: "Quiet",
-        count: row.count,
-        mark: null,
-        buttons: [
-          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
-            is: "view",
-            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
-          })
-        ],
-        isLabel: true
-      };
-    }
-    const { depth, branch, ancestorHasMore } = row;
-    const tree = pastStrokes(ancestorHasMore);
-    if (branch !== null)
-      tree.push({ depth: depth - 1, is: branch });
-    if (row.kind === "ask") {
-      const { askRow } = row;
-      return askRowBlock(askRow, {
-        ui: asks.ui,
-        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
-        actions: asks.actions,
-        entry: asks.lookup(askRow.sessionKey),
-        age: asks.clock.ageOf(askRow.ask.at),
-        context: null,
-        depth,
-        tree
-      });
-    }
-    if (row.kind === "delegate") {
-      const { delegate } = row;
-      return {
-        kind: "status",
-        id: row.id,
-        depth,
-        mark: row.mark,
-        name: delegate.name,
-        isBold: false,
-        nameLevel: "muted",
-        stall: null,
-        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
-        buttons: [],
-        tree
-      };
-    }
-    const { node } = row;
-    if (row.childCount > 0)
-      tree.push({ depth, is: "down" });
-    const under = [];
-    if (node.orphanedUnder) {
-      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
-    }
-    if (node.goal)
-      under.push({ text: node.goal, level: "muted" });
-    else if (node.head?.title)
-      under.push({ text: node.head.title, level: "muted" });
-    return {
-      kind: "status",
-      id: row.id,
-      depth: node.depth,
-      mark: row.mark,
-      name: scopedNodeTitle(node, view.scope),
-      isBold: row.bold,
-      nameLevel: node.state === "ended" ? "faint" : "plain",
-      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
-      under,
-      buttons: [],
-      ...asks.section && !isRootOf(view.scope, node.sessionKey) ? { opens: node.sessionKey } : {},
-      ...tree.length > 0 ? { tree } : {}
-    };
-  });
 }
 
 // src/held-drawn.ts
@@ -16594,7 +18527,9 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
   const panelHolds = new Map(stepping.flatMap((b) => {
     const old = was.rows.get(b.id);
     const isClosing = b.kind === "row" && !moved.has(b.id) && targetOf(b) === "closed";
-    return old && isClosing && isPanelShown(old, b.id) ? [[b.id, now + panelFadeWaitMs(old) + LEAVE_FADE_MS]] : [];
+    if (!old || !isClosing || !isPanelShown(old, b.id))
+      return [];
+    return [[b.id, now + panelFadeWaitMs(old) + closeFadeMs(old, heightOf(panelId(b.id)) ?? 0, now)]];
   }));
   const swaps = new Map;
   for (const [i, b] of stepping.entries()) {
@@ -16744,51 +18679,38 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
 }
 
 // src/page-tabs.ts
-var ownTabCells = (view, ui) => view === null ? shownTabs().map(({ id, label, symbol }) => ({ id, label, symbol, badge: null, isSelected: id === ui.tab })) : tabCells({ view: withUnshownReplies(view, ui.pressesOut) }, ui.tab);
-var withGroupTab = (own, asks, isGroupShown) => [
-  {
-    id: "group",
-    label: "Group",
-    symbol: "\uD83D\uDC65",
-    badge: asks > 0 ? String(asks) : null,
-    isSelected: isGroupShown
-  },
-  ...own.map((cell) => isGroupShown ? { ...cell, isSelected: false } : cell)
-];
+var ownTabCells = (view, under, ui) => tabCells(view && withUnshownReplies(view, ui.pressesOut), under, ui.tab);
 
 // src/paint-bar.ts
-import { div as div14 } from "gpui-kit";
+import { div as div15 } from "gpui-kit";
 import { h_flex as h_flex5 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-function backEl(back, onBack, p) {
-  const { t } = p;
-  return h_flex5().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div14().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
+var barButtonEl = (id, onClick, { t }) => h_flex5().id(id).flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+function backEl(back, isBare, onBack, p) {
+  return barButtonEl("back", onBack, p).ml(-FILL_PAD_X_PT).mr(EDGE).accessibility_label(`Back to ${back.label}`).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
 }
 function barEl(parts, p) {
-  const { bar, isHelpShown, onBack, onHelp } = parts;
+  const { bar, isHelpShown, onBack, onHelp, onGo } = parts;
   const { t } = p;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div14().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
-}
-function otherTerminalEl(onGo, p) {
-  const { t } = p;
-  return h_flex5().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div14().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
+  const isBackBare = p.isNarrow && onGo !== null && bar.back?.label !== BACK_TO_ALL;
+  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, isBackBare, onBack, p)] : []).child(h_flex5().flex_1().min_w(0).items_center().gap_x(CONTROL_GAP).when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(div15().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).children(onGo ? [barButtonEl("go-there", onGo, p).child(GO_THERE)] : [])).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 
 // src/paint-screen.ts
-import { div as div15 } from "gpui-kit";
+import { div as div16 } from "gpui-kit";
 import { Textarea as Textarea2, v_flex as v_flex8 } from "gpui-base";
 function rootScreenEl(t, onWidth) {
   return v_flex8().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
 }
-var topEls = ({ bar, tabs, otherTerminal, banners, note }, p) => [
+var topEls = ({ bar, tabs, banners, note }, p) => [
   bar,
   ...tabs.length > 0 ? [fitEl("tabs", p, tabsEl(tabs, p))] : [],
-  fitEl("chrome", p, v_flex8().children(otherTerminal ? [otherTerminal] : []).children(banners.map((b) => bannerEl(b, p.t).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p.t))))
+  fitEl("chrome", p, v_flex8().children(banners.map((b) => bannerEl(b, p).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p))))
 ];
 var screenEl = ({ root, focus, top, paint, own, onKey }, body) => root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => onKey(event, own(cx))).children(topEls(top, paint)).children(body);
-var heldFieldEl = (field) => div15().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
+var heldFieldEl = (field) => div16().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
 var messageScreenEl = (args) => screenEl(args, [args.message]);
 function listScreenEl(args) {
   const { paint, scroll, listPlace, rows, heldField } = args;
@@ -16807,11 +18729,11 @@ function listScreenEl(args) {
 }
 
 // src/paint-blocks.ts
-import { div as div31 } from "gpui-kit";
-import { h_flex as h_flex17, v_flex as v_flex14 } from "gpui-base";
+import { div as div33 } from "gpui-kit";
+import { h_flex as h_flex19, v_flex as v_flex15 } from "gpui-base";
 
 // src/paint-empty.ts
-import { div as div16 } from "gpui-kit";
+import { div as div17 } from "gpui-kit";
 import { h_flex as h_flex6, v_flex as v_flex9 } from "gpui-base";
 
 // src/paint-title-tint.ts
@@ -16858,18 +18780,18 @@ function controlsEl(b, p, isInert, hasFeedback) {
     isOpen: height > 0 || p.isAtOnce(contentKey(b)),
     startsAt: boxOpensAt(p, key, height, enterDelayMs(height))
   };
-  const fieldBox = field ? div16().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div16();
+  const fieldBox = field ? div17().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div17();
   return v_flex9().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex6().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
 function titleWithMarkEl(title, isRunning, p) {
   const mark = { text: isRunning ? RUNNING_MARK : "", tone: null, isRunning };
-  return h_flex6().w_full().child(div16().flex_1().min_w(0)).child(div16().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div16().flex_1().min_w(CONTROL_GAP + MARK_W).child(div16().pl(CONTROL_GAP).child(markEl(mark, p.t))));
+  return h_flex6().w_full().child(div17().flex_1().min_w(0)).child(div17().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div17().flex_1().min_w(CONTROL_GAP + MARK_W).child(div17().pl(CONTROL_GAP).child(markEl(mark, p.t))));
 }
 function emptyContentEl(b, p, isInert) {
   const { t } = p;
   const { empty, under } = b;
   const feedback = feedbackEls(b, p);
-  const centred = (text, color = t.foreground) => div16().text_center().whitespace_normal().text_color(color).child(text);
+  const centred = (text, color = t.foreground) => div17().text_center().whitespace_normal().text_color(color).child(text);
   return v_flex9().items_center().max_w(EMPTY_STATE_MAX_WIDTH_PT).gap(INSIDE_GAP).child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold()).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).when((under?.buttons.length ?? 0) > 0 || under?.field != null, (e) => e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert, true)) : controlsEl(b, p, isInert, false))).children(feedback);
 }
 function feedbackEls(b, p) {
@@ -16883,12 +18805,16 @@ function feedbackEls(b, p) {
   const height = p.heights.get(key);
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
   return [
-    div16().id(key).text_center().whitespace_normal().text_color(resultTintOf(b.under?.id ?? b.id, u.line, p) ?? colorOf(p.t, u.line.tone)).pt(CONTROL_GAP).on_size_change(p.sizeReport(key)).child(u.line.text).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
+    div17().id(key).text_center().whitespace_normal().text_color(resultTintOf(b.under?.id ?? b.id, u.line, p) ?? colorOf(p.t, u.line.tone)).pt(CONTROL_GAP).on_size_change(p.sizeReport(key)).child(u.line.text).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
   ];
 }
 
+// src/paint-card.ts
+import { div as div24 } from "gpui-kit";
+import { h_flex as h_flex11, v_flex as v_flex12 } from "gpui-base";
+
 // src/paint-chevron.ts
-import { PathBuilder as PathBuilder3, div as div17 } from "gpui-kit";
+import { PathBuilder as PathBuilder2, div as div18 } from "gpui-kit";
 import { h_flex as h_flex7 } from "gpui-base";
 var SIZE_PX = 12;
 var STROKE_PX = 1;
@@ -16907,7 +18833,7 @@ var CORNERS = {
 };
 var pathOf2 = (isOpen) => {
   const [first, ...rest] = CORNERS[isOpen ? "open" : "folded"].map(([x, y]) => [`${x / GRID * 100}%`, `${y / GRID * 100}%`]);
-  const path = PathBuilder3.stroke(STROKE_PX).move_to(first[0], first[1]);
+  const path = PathBuilder2.stroke(STROKE_PX).move_to(first[0], first[1]);
   return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build();
 };
 var FOLDED_PATH = pathOf2(false);
@@ -16915,25 +18841,29 @@ var OPEN_PATH = pathOf2(true);
 function chevronEl(isOpen, t, isLive, color) {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH;
   const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
-  return div17().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div17().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
+  return div18().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div18().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
 }
 function foldChevronEl(t, fold) {
   const color = fold.level === "faint" ? faintOf(t) : t.muted;
   return h_flex7().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
-    fold.count.fade(div17().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
+    fold.count.fade(div18().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
   ]);
 }
+var PAGE_ARROW_W = SPACE_UNIT;
+var PAGE_ARROW_H = 3 * SPACE_UNIT;
+var PAGE_ARROW_PATH = PathBuilder2.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
+var pageArrowEl = (color) => h_flex7().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
 
 // src/paint-status-line.ts
-import { div as div22 } from "gpui-kit";
+import { div as div23 } from "gpui-kit";
 import { h_flex as h_flex10, v_flex as v_flex11 } from "gpui-base";
 
 // src/paint-notes.ts
-import { div as div19 } from "gpui-kit";
+import { div as div20 } from "gpui-kit";
 import { h_flex as h_flex8 } from "gpui-base";
 
 // src/paint-goal-bar.ts
-import { div as div18 } from "gpui-kit";
+import { div as div19 } from "gpui-kit";
 var SEGMENT_H = SMALL_GAP;
 var SEGMENT_GAP = SMALL_GAP;
 var startOf = (n, bar, room) => Math.round(n * (room + SEGMENT_GAP) / bar.slots);
@@ -16947,61 +18877,58 @@ function slotEl(s, n, bar, room, p) {
     const name = `goal segment ${n} ${part}`;
     return fadeEl(el.id(scopedId(name, p)), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
   };
-  const layer = () => div18().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
-  const toCome = div18().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
-  const fill = div18().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
-  return div18().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
+  const layer = () => div19().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
+  const toCome = div19().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
+  const fill = div19().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
+  return div19().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
 }
 function goalBarEl(bar, isAtEdge, p) {
   const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom;
-  return div18().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
+  return div19().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
 }
 
 // src/paint-notes.ts
-var ruleLine = (t) => div19().flex_1().border_t(1).border_color(t.border);
-function ruleEl(b, t) {
+var ruleLine = (t) => div20().flex_1().border_t(1).border_color(t.border);
+function ruleEl(b, p) {
+  const { t } = p;
   if (b.text === null)
-    return h_flex8().pl(EDGE).pr(EDGE).child(ruleLine(t));
-  return h_flex8().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(div19().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
+    return h_flex8().pl(p.edge).pr(p.edge).child(ruleLine(t));
+  return h_flex8().pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(div20().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
 }
 var lineInsetOf = (isAtEdge) => isAtEdge ? 0 : TEXT_X - EDGE;
 function noteEl(b, p, buttons = []) {
   const { t } = p;
-  const line = nestedEl(h_flex8(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE);
+  const line = nestedEl(h_flex8(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(p.edge);
   if (b.bar)
     return line.child(goalBarEl(b.bar, b.isAtEdge, p));
-  const text = div19().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
+  const text = div20().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
   return line.flex_wrap().gap_x(CONTROL_GAP).items_baseline().whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex8().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
 }
 
 // src/paint-help-line.ts
-import { div as div21 } from "gpui-kit";
+import { div as div22 } from "gpui-kit";
 import { h_flex as h_flex9, v_flex as v_flex10 } from "gpui-base";
 
 // src/paint-width-copy.ts
-import { div as div20 } from "gpui-kit";
-var widthCopyEl = (id, key, text, p) => div20().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change(p.sizeReport(key, true)).child(text);
+import { div as div21 } from "gpui-kit";
+var widthCopyEl = (id, key, text, p) => div21().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change(p.sizeReport(key, true)).child(text);
 
 // src/paint-help-line.ts
 function wordsFitOf(column, p) {
-  const names = column.fitsNames ? column.lines.map((id) => p.heights.widthOf(helpNameKey(id))) : [];
-  const words = column.lines.map((id) => p.heights.widthOf(helpWordKey(id)));
-  const keyWidth = column.fitsNames ? helpColumnOf(names) : HELP_COLUMN;
-  const isMeasured = [...names, ...words].every((w) => w !== undefined);
+  const words = column.map((id) => p.heights.widthOf(helpWordKey(id)));
+  const isMeasured = words.every((w) => w !== undefined);
   const widestWord = Math.max(0, ...words.map((w) => w ?? 0));
-  const fit = !isMeasured ? "measuring" : widestWord > p.rowTextRoom - keyWidth + 0.5 ? "under" : "beside";
-  return { keyWidth, fit };
+  if (!isMeasured)
+    return "measuring";
+  return widestWord > p.rowTextRoom - HELP_COLUMN + 0.5 ? "under" : "beside";
 }
 function helpLineEl(s, does, p) {
   const { t } = p;
-  const column = s.helpColumn ?? { lines: [s.id], fitsNames: false };
-  const { keyWidth, fit } = wordsFitOf(column, p);
+  const fit = wordsFitOf(s.helpColumn ?? [s.id], p);
   const isUnder = fit === "under";
   const isMeasuring = fit === "measuring";
-  const key = helpNameKey(s.id);
-  const name = column.fitsNames ? div21().id(key).flex_none().whitespace_nowrap().font_semibold().on_size_change(p.sizeReport(key, true)).child(s.name) : div21().font_semibold().child(s.name);
-  const words = div21().when(!isUnder, (e) => e.flex_1()).min_w(0).whitespace_normal().text_color(t.muted).when(isMeasuring, (e) => e.opacity(0)).child(does);
-  return (isUnder ? v_flex10() : h_flex9().items_start()).relative().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex9().flex_none().when(!isUnder, (e) => e.w(keyWidth)).when(isMeasuring, (e) => e.opacity(0)).child(s.mark ? markEl(s.mark, t) : name)).child(words).child(widthCopyEl(`help word ${s.id}`, helpWordKey(s.id), does.split(/\s+/).join(`
+  const words = div22().when(!isUnder, (e) => e.flex_1()).min_w(0).whitespace_normal().text_color(t.muted).when(isMeasuring, (e) => e.opacity(0)).child(does);
+  return (isUnder ? v_flex10() : h_flex9().items_start()).relative().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex9().flex_none().when(!isUnder, (e) => e.w(HELP_COLUMN)).when(isMeasuring, (e) => e.opacity(0)).child(s.mark ? markEl(s.mark, t) : div22().font_semibold().child(s.name))).child(words).child(widthCopyEl(`help word ${s.id}`, helpWordKey(s.id), does.split(/\s+/).join(`
 `), p));
 }
 
@@ -17009,9 +18936,10 @@ function helpLineEl(s, does, p) {
 var sessionLinkEl = (el, key, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.open(key, cx)));
 
 // src/paint-status-line.ts
-var statusPartEl = (text) => div22().min_w(0).max_w_full().whitespace_normal().child(text);
+var statusPartEl = (text) => div23().min_w(0).max_w_full().whitespace_normal().child(text);
 var lastWordEl = (word, after) => h_flex10().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
-var fillReachEl = (el) => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X);
+var fillReachEl = (el, pad) => el.px(pad).mx(-pad);
+var nameColorOf = (level, t) => level === "faint" ? faintOf(t) : level === "supporting" ? supportingOf(t) : t.muted;
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf3(prefix, id, mark, p) {
   const m = p.motion.get(id);
@@ -17029,18 +18957,19 @@ function partsOf3(prefix, id, mark, p) {
 function labelEl2(b, p, isInert) {
   const { t } = p;
   const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
-  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
+  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, fillPadOf(b, p)));
   if (b.opens !== undefined)
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`;
   const isNameCut = p.isNarrow && b.isNameCut === true;
-  const name = isNameCut ? div22().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
-  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
+  const name = isNameCut ? div23().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
+  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
-  const line = h_flex10().id(`open ${b.id}`).flex_1().min_w(0).px(EDGE - FILL_INSET).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(h_flex10().min_w(0).child(div22().min_w(0).truncate().child(b.text)).children(b.count === null ? [] : [div22().flex_none().child(`${SEP}${b.count}`)])).child(ruleLine(t).min_w(0)).child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }));
-  return h_flex10().mx(FILL_INSET).items_center().child(sessionLinkEl(line, opens, p, isInert)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
+  const fill = fillOf(b, p);
+  const line = h_flex10().id(`open ${b.id}`).flex_1().min_w(0).px(p.edge - fill.left).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(h_flex10().min_w(0).child(div23().min_w(0).truncate().child(b.text)).children(b.count === null ? [] : [div23().flex_none().child(`${SEP}${b.count}`)])).child(ruleLine(t).min_w(0)).child(pageArrowEl(t.muted));
+  return h_flex10().mx(fill.left).items_center().child(sessionLinkEl(line, opens, p, isInert).rounded(fill.radius)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
 }
 function foldLeftEls(id, left, p) {
   if (left?.fold == null)
@@ -17065,7 +18994,7 @@ function statusEl(s, p, isInert) {
     return helpLineEl(s, s.does, p);
   const { partEl, areButtonsLeaving } = partsOf3("status", s.id, s.mark, p);
   const words = nameWords(s.name).map((word) => word.replaceAll(" ", NO_BREAK_SPACE));
-  const nameWordEl = (text) => statusPartEl(text).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
+  const nameWordEl = (text) => statusPartEl(text).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(nameColorOf(s.nameLevel, t))).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : [];
   const toggle = s.fold?.toggle;
   const left = p.motion.get(s.id)?.countLeft ?? null;
@@ -17084,53 +19013,106 @@ function statusEl(s, p, isInert) {
     partEl("under", v_flex11().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted)))),
     partEl("was", v_flex11().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
   ];
-  const headEls = s.opens === undefined ? [fillReachEl(nameEl), ...textEls] : [
-    sessionLinkEl(fillReachEl(v_flex11().id(scopedId(`open ${s.id}`, p))).child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }))).children(textEls), s.opens, p, isInert)
+  const headEls = s.opens === undefined ? [fillReachEl(nameEl, fillPadOf(s, p)), ...textEls] : [
+    sessionLinkEl(fillReachEl(v_flex11().id(scopedId(`open ${s.id}`, p)), fillPadOf(s, p)).child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP))).children(textEls), s.opens, p, isInert).rounded(fillOf(s, p).radius)
   ];
-  return nestedEl(v_flex11(), `indent ${s.id}`, s.depth, p).pl(EDGE).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div22().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+  return nestedEl(v_flex11(), `indent ${s.id}`, s.depth, p).pl(p.edge).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div23().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+}
+
+// src/paint-card.ts
+var SESSION_NAME_TEXT = 14;
+function pressLayers({ b, label, opens, header, isSelected }, bright, p, isInert) {
+  const { t } = p;
+  const fill = fillOf(b, p);
+  const layer = () => div24().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right);
+  const under = layer().id(scopedId(`press ${b.id}`, p)).rounded(fill.radius).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+    const isSecondClick = e.click_count > 1;
+    if (isSecondClick)
+      return;
+    p.open(opens, cx, header);
+  }));
+  const over = layer().id(scopedId(`bright ${b.id}`, p)).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).children(bright.map((e) => e.absolute().top(firstLineAt(b) - fill.top)));
+  return { under, over };
+}
+var pressLabelOf = (b) => `${SESSION_CARD_COPY.open}: ${[b.name, ...b.isOneLine ? [b.note, b.origin, b.sentence] : []].filter((text) => text !== null).join(", ")}`;
+var nameSizeOf = (b) => b.isInside ? TEXT : b.card?.isFramed ? HEAD_TEXT : SESSION_NAME_TEXT;
+var noteEls = (b, t) => b.note === null ? [] : [div24().flex_none().ml(INSET).text_color(t.muted).child(b.note)];
+function twoLineEl(b, p) {
+  const { t } = p;
+  const { partEl } = partsOf3("card", b.id, null, p);
+  const name = div24().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(nameSizeOf(b)).child(b.name);
+  const under = v_flex12().text_color(t.muted).children([b.origin, b.sentence].filter((text) => text !== null).map((text) => div24().whitespace_normal().child(text)));
+  return v_flex12().child(h_flex11().items_start().child(partEl("name", name)).children(noteEls(b, t).map((note) => partEl("note", note))).child(div24().flex_1().min_w(INSET)).child(pageArrowEl(faintOf(t)))).child(div24().pr(PAGE_ARROW_W + INSET).child(partEl("under", under)));
+}
+var oneLineName = (b, color) => div24().min_w(0).truncate().font_semibold().text_color(color).child(b.name);
+function oneLineEl(b, p) {
+  const { t } = p;
+  const { partEl } = partsOf3("card", b.id, null, p);
+  const does = [b.origin, b.sentence].filter((text) => text !== null).join(SEP);
+  const named = h_flex11().min_w(0).max_w_full().child(partEl("name", oneLineName(b, supportingOf(t)))).children(noteEls(b, t).map((note) => partEl("note", note)));
+  const sentence = partEl("under", div24().flex_1().min_w(MIN_TEXT_COLUMN_PT).truncate().text_color(t.muted).child(does));
+  return h_flex11().items_start().child(h_flex11().flex_1().min_w(0).h(LINE_HEIGHT).overflow_hidden().flex_wrap().items_start().gap_x(NAME_TO_SENTENCE_PT).child(named).child(sentence)).child(pageArrowEl(faintOf(t)).ml(INSET));
+}
+function cardEl(b, p, isInert) {
+  const { t } = p;
+  const fill = fillOf(b, p);
+  const press = { b, label: pressLabelOf(b), opens: b.opens, header: b.id, isSelected: b.isSelected };
+  const brightArrow = pageArrowEl(t.foreground).right(p.edge - fill.right);
+  const brightEdge = { ...p, edge: p.edge - fill.right + PAGE_ARROW_W + INSET };
+  const brightName = div24().left(0).right(0).child(nestedEl(h_flex11(), `bright indent ${b.id}`, b.depth, brightEdge).pl(p.edge - fill.left).child(partsOf3("bright", b.id, null, p).partEl("name", oneLineName(b, t.foreground))).children(noteEls(b, t).map((note) => note.opacity(0))));
+  const layers = pressLayers(press, b.isOneLine ? [brightName, brightArrow] : [brightArrow], p, isInert);
+  return div24().relative().line_height(`${LINE_HEIGHT}px`).child(layers.under).child(nestedEl(v_flex12(), `indent ${b.id}`, b.depth, p).pl(p.edge).pt(firstLineAt(b)).pb(padOf(b)).child(b.isOneLine ? oneLineEl(b, p) : twoLineEl(b, p))).child(layers.over);
+}
+function cardMoreEl(b, p, isInert) {
+  const { t } = p;
+  const words = (color) => h_flex11().gap(SMALL_GAP).text_color(color).child(b.text).child(pageArrowEl(color));
+  const press = { b, label: b.text, opens: b.opens, header: b.header, isSelected: false };
+  const brightWords = words(t.foreground).left(p.edge + b.depth * p.step - fillOf(b, p).left);
+  const { under: fill, over } = pressLayers(press, [brightWords], p, isInert);
+  return div24().relative().child(fill).child(nestedEl(h_flex11(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).child(words(t.muted))).child(over);
 }
 
 // src/paint-row.ts
-import { div as div30 } from "gpui-kit";
-import { h_flex as h_flex16, v_flex as v_flex13 } from "gpui-base";
+import { div as div32 } from "gpui-kit";
+import { h_flex as h_flex18, v_flex as v_flex14 } from "gpui-base";
 
 // src/paint-title-text.ts
-import { div as div23 } from "gpui-kit";
+import { div as div25 } from "gpui-kit";
 function titleTextEl(r, p, color) {
   const m = p.motion.get(r.id);
   const g = m?.title ?? null;
   const short = shortTitleOf(r, m?.swap?.from ?? null, p.heights);
-  const text = div23().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
-  const whole = div23().child(wrappedTitleOf(r, p.heights));
+  const text = div25().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
+  const whole = div25().child(wrappedTitleOf(r, p.heights));
   if (g === null)
     return text.child(isOpenRow(r) ? whole : shortTitleEl(short));
-  const form = (id, isShown, fade) => fadeEl(div23().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
+  const form = (id, isShown, fade) => fadeEl(div25().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
   const isCutTall = g.tallForm === "cut";
   const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights)) : whole;
   const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short);
-  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div23().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
+  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div25().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
 }
-var copyEl = (key, text, p) => div23().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+var copyEl = (key, text, p) => div25().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
 function shortTitleEl(s) {
   if (s.isOneLine)
-    return div23().truncate().child(s.text);
+    return div25().truncate().child(s.text);
   if (s.secondLine !== undefined)
-    return div23().child(div23().child(s.text)).child(div23().truncate().child(s.secondLine));
-  return div23().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
+    return div25().child(div25().child(s.text)).child(div25().truncate().child(s.secondLine));
+  return div25().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
 }
 
 // src/paint-row-lines.ts
-import { div as div25 } from "gpui-kit";
-import { v_flex as v_flex12 } from "gpui-base";
+import { div as div27 } from "gpui-kit";
+import { h_flex as h_flex13, v_flex as v_flex13 } from "gpui-base";
 
 // src/paint-tree.ts
-import { div as div24 } from "gpui-kit";
-import { h_flex as h_flex11 } from "gpui-base";
+import { div as div26 } from "gpui-kit";
+import { h_flex as h_flex12 } from "gpui-base";
 var trunkEl = (top, height, t, isSelected) => {
-  const el = div24().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
+  const el = div26().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
   return height === null ? el.bottom(0) : el.h(height);
 };
-var armEl = (from, to, top, color) => div24().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
+var armEl = (from, to, top, color) => div26().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
 var ARM_END = MARK_W - SMALL_GAP;
 var answerKey = (buttonId) => `answer ${buttonId}`;
 function isSideBySide(r, p) {
@@ -17150,12 +19132,12 @@ var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
     const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(p.sizeReport(answerKey(b.id), true));
     return answerGuardEl(button, b, p, isInert, isAlone);
   });
-  return h_flex11().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex11().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
+  return h_flex12().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex12().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
 };
 
 // src/paint-row-lines.ts
 var linesOf = (r, p) => [
-  ...r.settled ? [{ text: r.settled.label, tone: "muted", color: settledLabelTintOf(r, p) }] : [],
+  ...r.settled ? [{ text: r.settled.label, tone: "muted", color: settledLabelTintOf(r, p), settled: r }] : [],
   ...r.feedback && !isStatusUnder(r) && !r.isLineWaiting ? [
     {
       ...r.feedback,
@@ -17177,12 +19159,23 @@ var linesOf = (r, p) => [
     }
   ] : []
 ];
-var withTrunk = (el, trunk) => trunk ? v_flex12().relative().child(el).child(trunk) : el;
+var isOnSettledLine = (b) => b.runsOutAt !== undefined;
+function settledLineEl(el, r, above, p, isInert) {
+  const buttons = r.buttons.filter(isOnSettledLine);
+  const hasRoomBeside = p.rowTextRoom >= MIN_TEXT_COLUMN_PT + INSET + TIMED_W;
+  if (buttons.length > 0 && !hasRoomBeside)
+    return v_flex13().child(el).child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0));
+  const line = h_flex13().items_start().child(div27().flex_shrink_1().min_w(0).child(el));
+  if (buttons.length === 0)
+    return line;
+  return line.child(div27().flex_none().ml(INSET).child(buttonsEl(buttons, p, 0, isInert, false, above)));
+}
+var withTrunk = (el, trunk) => trunk ? v_flex13().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null;
-    const line = lineEl(label ? { ...l, text: label.line } : l, n).id(statusLineId(r.id, n));
-    const el = label ? fadedLabel(div25().child(line), `settled label ${r.id}`, label, p) : line;
+    const fade = label ? (el) => fadedLabel(div27().child(el), `settled label ${r.id}`, label, p) : undefined;
+    const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n));
     return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped);
   };
   const closing = m?.closing ?? null;
@@ -17220,7 +19213,7 @@ function addedLineEl(r, m, el, n, p, trunk) {
   const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p);
   return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk);
 }
-var overEl = (els) => div25().relative().child(div25().absolute().top(0).left(0).w_full().child(v_flex12().children(els)));
+var overEl = (els) => div27().relative().child(div27().absolute().top(0).left(0).w_full().child(v_flex13().children(els)));
 function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
@@ -17264,7 +19257,7 @@ function droppedEls(r, lines, els, p, isLeft) {
   const name = droppedId(r.id);
   const isHolding = isLeft || p.now < d.leftAt + HOLD_MS;
   const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft };
-  const faded = fadeEl(v_flex12().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
+  const faded = fadeEl(v_flex13().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
   const isOnTrunk = d.lines.some((l) => l.tree === "tee" || l.tree === "trunk") && !d.lines.some((l) => l.tree === "last");
   const shown = withTrunk(faded, isOnTrunk ? trunkEl(0, null, p.t, r.isSelected) : null);
   const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0);
@@ -17290,7 +19283,7 @@ function addedLinesEls(r, lines, els, p, isLeft) {
   const boxTo = isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height;
   const opensAt = isStart ? p.now : boxOpensAt(p, `fit ${name}`, boxTo, enterDelayMs(height ?? 0));
   const fade = { duration: ENTER_FADE_MS, startsAt: opensAt, isStopped: isLeft };
-  const shown = fadeEl(v_flex12().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
+  const shown = fadeEl(v_flex13().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
   const box = springBox(`fit ${name}`, boxTo);
   return [
     ...els.slice(0, from).flat(),
@@ -17300,27 +19293,27 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 }
 
 // src/paint-body-line.ts
-import { h_flex as h_flex14 } from "gpui-base";
+import { h_flex as h_flex16 } from "gpui-base";
 
 // src/paint-text.ts
-import { div as div27 } from "gpui-kit";
-import { h_flex as h_flex13 } from "gpui-base";
+import { div as div29 } from "gpui-kit";
+import { h_flex as h_flex15 } from "gpui-base";
 
 // src/paint-parted.ts
-import { div as div26 } from "gpui-kit";
-import { h_flex as h_flex12 } from "gpui-base";
+import { div as div28 } from "gpui-kit";
+import { h_flex as h_flex14 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex12().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex12().items_start().min_w(0).max_w_full().child(slot(n)).child(div26().min_w(0).child(part)));
-  return div26().overflow_hidden().min_w(0).child(h_flex12().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex14().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex14().items_start().min_w(0).max_w_full().child(slot(n)).child(div28().min_w(0).child(part)));
+  return div28().overflow_hidden().min_w(0).child(h_flex14().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
 var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE}`).text_color(color));
 var CODE_FILL_SHARE = 0.12;
 function pieceEl(s, style) {
-  let piece = div27().min_w(0).max_w_full().child(s.text);
+  let piece = div29().min_w(0).max_w_full().child(s.text);
   if (s.isLinkAddress)
     piece = piece.text_color(style.mutedColor);
   if (s.bold)
@@ -17340,13 +19333,13 @@ function pieceEl(s, style) {
 function styledWordEl(parts, style) {
   const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
   const [only] = els;
-  return only && els.length === 1 ? only : h_flex13().min_w(0).max_w_full().items_baseline().children(els);
+  return only && els.length === 1 ? only : h_flex15().min_w(0).max_w_full().items_baseline().children(els);
 }
 function styledTextEl(words, color, mono, t) {
   const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
-  return h_flex13().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
+  return h_flex15().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
 }
-var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div27().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
+var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div29().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function feedbackEl(id, f, p) {
   const { t } = p;
   const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone);
@@ -17354,7 +19347,7 @@ function feedbackEl(id, f, p) {
   const cut = f.aged?.lead.length ?? f.text.length;
   if (isUnderWay || cut >= f.text.length)
     return partedTextEl(f.text, color, 0, t).pt(CONTROL_GAP);
-  return h_flex13().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  return h_flex15().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))]);
 }
 
 // src/paint-body-line.ts
@@ -17364,12 +19357,12 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
   const textColor = l.color ?? bodyTextColor(t, l, under);
   if (answers.length > 0 && p) {
     const trunk = l.tree === "tee" ? [trunkEl(0, null, t, isSelected)] : l.tree === "last" ? [trunkEl(0, above, t, isSelected)] : [];
-    return h_flex14().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
+    return h_flex16().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
   }
   const armAt = above + LINE_HEIGHT / 2;
   const arm = armEl(PATH_X - EDGE + 1, ARM_END, armAt, color);
   const strokes = l.tree === "trunk" ? [trunkEl(0, null, t, isSelected)] : l.tree === "tee" ? [trunkEl(0, null, t, isSelected), arm] : l.tree === "last" ? [trunkEl(0, armAt + 1, t, isSelected), arm] : [];
-  const line = l.words ? styledTextEl(l.words, textColor, p?.mono ?? null, t).pl(MARK_W).pt(above) : l.lead ? h_flex14().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
+  const line = l.words ? styledTextEl(l.words, textColor, p?.mono ?? null, t).pl(MARK_W).pt(above) : l.lead ? h_flex16().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
   return line.relative().children(strokes);
 };
 
@@ -17389,15 +19382,15 @@ function panelFadeEl(r, m, p, el) {
 }
 
 // src/paint-warning.ts
-import { div as div29 } from "gpui-kit";
+import { div as div31 } from "gpui-kit";
 
 // src/paint-pr-status.ts
-import { div as div28 } from "gpui-kit";
-import { h_flex as h_flex15 } from "gpui-base";
+import { div as div30 } from "gpui-kit";
+import { h_flex as h_flex17 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
-  const drawn = (line === null ? null : lineEl(line)) ?? div28();
+  const drawn = (line === null ? null : lineEl(line)) ?? div30();
   const faded = s === null || s.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, s.opacity, { duration: s.fadeMs, startsAt: startsAtOf(s) }, p);
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
@@ -17432,7 +19425,7 @@ function addedEl(b, el, added, name, height, p) {
     return el;
   const id = `status added ${name} ${b.id}`;
   const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
-  const box = b.runsOutAt === undefined ? h_flex15().flex_shrink_1().min_w(0) : h_flex15().flex_none();
+  const box = b.runsOutAt === undefined ? h_flex17().flex_shrink_1().min_w(0) : h_flex17().flex_none();
   return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p);
 }
 
@@ -17447,12 +19440,12 @@ function heldBoxEl(id, name, line, p, lineEl) {
   const key = warningId(id);
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
-  const drawn = (line === null ? div29() : lineEl(line)).id(name);
+  const drawn = (line === null ? div31() : lineEl(line)).id(name);
   const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p);
-  return div29().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
+  return div31().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
-var rowWarningEl = (box, gap, trunk) => div29().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+var rowWarningEl = (box, gap, trunk) => div31().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
 
 // src/paint-row.ts
 function rowEl(r, p) {
@@ -17467,30 +19460,37 @@ function rowEl(r, p) {
   const isPanelFadingOut = swap?.panel === 0;
   const isTrunkFadingWithForm = swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
-  const faint = faintOf(t, r.isSelected ? t.selected : t.background);
   const trunkFadeEl = (el) => isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
   const ageFit = ageFitOf(r, shown, p);
-  const isSourceUnder = p.isNarrow && shown.source !== undefined || ageFit === "under";
+  const isSourceUnder = shown.isSourceUnder === true && shown.source !== undefined;
+  const isAgeUnder = ageFit === "under" || p.isNarrow && shown.source !== undefined && !isSourceUnder;
+  const under = { source: isSourceUnder || isAgeUnder, age: isAgeUnder };
+  const beside = { source: !under.source, age: !under.age };
+  const hasLineUnder = under.source || under.age;
+  const fill = fillOf(r, p);
   const isMeasuring = ageFit === "measuring";
-  const line = h_flex16().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
-  const sourceLine = isSourceUnder ? h_flex16().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
-  const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
+  const line = h_flex18().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).children(sourceAgeEls(r, shown, swap, p, false, beside).map((a) => unseenWhile(isMeasuring, a)));
+  const sourceLine = hasLineUnder ? h_flex18().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, true, under)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
+  const { lines, over } = titleLineEls(r, shown, m, p, (l, n, fade = (el) => el) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
-    const el = bodyLineEl(line, partPt(n === 0 ? "title" : "titleStatus", "titleStatus"), t, r.isSelected);
+    const above = partPt(n === 0 ? "title" : "titleStatus", "titleStatus");
+    const el = fade(bodyLineEl(line, above, t, r.isSelected));
+    if (l.settled)
+      return settledLineEl(el, l.settled, above, p, isInert || l.settled !== r);
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex13().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * rowStep(r, p)).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex14().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
     if (e.click_count > 1)
       return;
     if (isOpen || r.isCollapsed)
       p.collapse(r.id, isOpen, cx, e.modifiers.alt);
     else
       p.select(r.id, cx);
-  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex13().children(sourceLine ? [sourceLine] : []).child(v_flex13().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
+  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex14().children(sourceLine ? [sourceLine] : []).child(v_flex14().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
 }
-var titleBoxEl = (r, text) => h_flex16().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
+var titleBoxEl = (r, text) => h_flex18().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var WIDEST_AGES = ["now", "00m"];
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
@@ -17498,7 +19498,8 @@ var widestAgeEl = (r, p) => widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id)
 `), p);
 var unseenWhile = (isUnseen, el) => isUnseen ? el.opacity(0) : el;
 function ageFitOf(r, shown, p) {
-  if (shown.source !== undefined || shown.age === null)
+  const hasSourceBeside = shown.source !== undefined && !shown.isSourceUnder;
+  if (hasSourceBeside || shown.age === null)
     return null;
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null;
   if (!isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine)
@@ -17510,19 +19511,20 @@ function ageFitOf(r, shown, p) {
   const titleRoom = contentWidth(r, p) - (r.isAtEdge ? 0 : MARK_W);
   return word > titleRoom - INSET - age + 0.5 ? "under" : "beside";
 }
-function sourceAgeEls(r, shown, swap, p, faint, isUnderTitle) {
+function sourceAgeEls(r, shown, swap, p, isUnderTitle, parts) {
+  const hasSource = shown.source !== undefined && parts.source;
   const swapped = (el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el;
   const { opens } = shown;
-  const source = shown.source === undefined ? [] : [
-    div30().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(faint).when(opens !== undefined, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
+  const source = !hasSource ? [] : [
+    div32().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(p.t.muted).when(opens !== undefined, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
       cx.stop_propagation();
       const isSecondClick = e.click_count > 1;
       if (!isSecondClick && opens !== undefined)
         p.open(opens, cx);
-    })).child(shown.source)
+    })).child(shown.source ?? "")
   ];
-  const age = shown.age === null ? [] : [
-    div30().id(`age ${r.id}`).flex_none().when(shown.source === undefined && !isUnderTitle, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
+  const age = shown.age === null || !parts.age ? [] : [
+    div32().id(`age ${r.id}`).flex_none().when(!hasSource && !isUnderTitle, (a) => a.ml(INSET)).when(isOnCards(p), (a) => a.mr(-AGE_END_BEARING_PT)).text_color(p.t.muted).child(!hasSource ? shown.age : `${DOT}${shown.age}`)
   ];
   return [...source, ...age].map(swapped);
 }
@@ -17565,7 +19567,7 @@ var trunkSwapOf = (swap, r, p) => swap && { ...swap, opacity: swap.opacity * (p.
 function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const from = m?.closing ?? shown;
   const isInert = isLeaving || from !== r;
-  const actions = from.buttons.filter((b) => !b.isOption);
+  const actions = from.buttons.filter((b) => !b.isOption && !(from.settled && isOnSettledLine(b)));
   const hasAnswers = from.buttons.some((b) => b.isOption);
   const followsAnswers = hasAnswers && actions[0]?.emphasis !== "quiet";
   const warn = (gap, gapBelow, isOnTree) => {
@@ -17586,22 +19588,29 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const firstControl = actions.length ? "buttons" : "field";
   const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
   const controlsX = from.isAtEdge ? 0 : MARK_W;
+  const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS;
+  const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
+  const actionsEndGap = from.field ? undefined : endGap;
   const controls = [
-    ...actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap("buttons"), undefined, contentWidth(r, p))] : [],
-    ...from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap("field"))] : []
+    ...actions.length > 0 ? [
+      buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
+    ] : [],
+    ...from.field ? [
+      fieldEl(from.field, p, controlsX, isInert, opening, r.id, fieldRadius).pt(innerGap("field")).mb(endGap ?? 0)
+    ] : []
   ];
   const parts = [
     ...body.els,
     ...warning ? [warning] : [],
     ...under.length && controls.length ? [
-      div30().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex13().children(controls)))
+      div32().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex14().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
     ] : controls,
     ...under
   ];
   if (parts.length === 0)
     return [];
   const key = panelId(r.id);
-  return [panelFadeEl(r, m, p, v_flex13().id(key).on_size_change(p.sizeReport(key)).children(parts))];
+  return [panelFadeEl(r, m, p, v_flex14().id(key).on_size_change(p.sizeReport(key)).children(parts))];
 }
 var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
 var rowStep = (r, p) => r.tree ? p.step : MARK_W;
@@ -17625,9 +19634,9 @@ function underEls(r, from, m, p, above) {
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex17().items_start().child(div31().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div31().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex19().items_start().child(div33().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div33().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
-    ...p.isNarrow ? [div31().flex_none().text_color(t.muted).child(b.number)] : [],
+    ...p.isNarrow ? [div33().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
     ...l.unlisted.map((u) => statusPartEl(u).text_color(t.muted))
   ];
@@ -17637,40 +19646,40 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex14().pl(EDGE).pr(EDGE).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div31().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex15().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div33().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex14().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex17().gap(CONTROL_GAP).items_center().child(div31().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex17().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex15().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex19().gap(CONTROL_GAP).items_center().child(div33().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex19().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
   if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const el = div31().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
+  const el = div33().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
   return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
     return labelEl2(b, p, isInert);
   const { t } = p;
-  const buttons = h_flex17().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
-  return h_flex17().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div31().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div31().flex_1()).when(b.aside !== undefined, (e) => e.child(div31().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div31().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div31().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  const buttons = h_flex19().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)));
+  return h_flex19().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div33().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div33().flex_1()).when(b.aside !== undefined, (e) => e.child(div33().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div33().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div33().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, chevron, t) => {
-  const items = counts.items.map((c, n) => h_flex17().flex_none().children([
-    div31().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
+  const items = counts.items.map((c, n) => h_flex19().flex_none().children([
+    div33().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
     statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
     ...n === counts.items.length - 1 ? [chevron] : []
   ]));
   const [first, ...rest] = items;
-  const head = h_flex17().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
+  const head = h_flex19().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
   return partedEl([head, ...rest], t.muted);
 };
 function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex17().flex_wrap().min_w(0).children([
+  return h_flex19().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), t.muted),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(t.muted), [chevron])
   ]);
@@ -17687,9 +19696,9 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: "muted" });
-  const text = fold === null ? div31().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
-  const line = h_flex17().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
-  return nestedEl(h_flex17(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
+  const text = fold === null ? div33().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
+  const line = h_flex19().id(`fold press ${b.id}`).min_w(0).items_start().px(fillPadOf(b, p)).mx(-fillPadOf(b, p)).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  return nestedEl(h_flex19(), `fold ${b.id}`, b.depth, p).pl(p.edge + (fold?.isAtEdge === true ? 0 : MARK_W)).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -17700,6 +19709,12 @@ function blockEl(b, p) {
     return rowEl(b, p);
   if (b.kind === "status")
     return statusEl(b, p, isLeaving);
+  if (b.kind === "card")
+    return cardEl(b, p, isInert);
+  if (b.kind === "cardMore")
+    return cardMoreEl(b, p, isInert);
+  if (b.kind === "cardEnd")
+    return div33().h(CARD_BORDER_PT);
   if (b.kind === "pr")
     return prEl(b, p, isInert);
   if (b.kind === "line")
@@ -17711,22 +19726,22 @@ function blockEl(b, p) {
   if (b.kind === "fold" || b.kind === "more")
     return foldEl(b, p, isInert);
   if (b.kind === "rule")
-    return ruleEl(b, t);
+    return ruleEl(b, p);
   if (b.kind === "field") {
     const isShownAsOpening = m?.state === "entering" && m.box !== null && m.fadeMs === 0;
     const keepsButtonsFade = isLeaving ? { isOpen: true, startsAt: p.now } : null;
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return nestedEl(div31(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div33(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
     return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)));
   if (b.kind === "caption")
-    return div31().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text);
+    return div33().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
-    return bannerEl(b.banner, t, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
-  return div31();
+    return bannerEl(b.banner, p, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
+  return div33();
 }
 
 // src/status-look.ts
@@ -17750,11 +19765,13 @@ function ownPaneId(knownPane, panes, tab, terminals, followed, { isBeside, curre
 }
 function isPaneShown(paneId, panes, spaces, window2, tabId) {
   const own = panes.find((p) => p.pane === paneId);
-  const shownTabId = own?.tab ?? (paneId === undefined ? tabId ?? undefined : undefined);
-  const tab = spaces.find((s) => s.active)?.tabs.find((t) => t.id === shownTabId);
-  if (!own)
-    return paneId === undefined && tabId != null && window2?.active === true && tab?.active === true;
-  return window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
+  const isTabShown = window2?.active === true && isTabInFront(paneId, panes, spaces, tabId);
+  const isTabZoomed = spaces.some((s) => s.active && s.tabs.some((t) => t.id === own?.tab && t.zoomed));
+  return isTabShown && (own === undefined || !isTabZoomed || own.zoomed);
+}
+function isTabInFront(paneId, panes, spaces, tabId) {
+  const ownTab = paneId === undefined ? tabId : panes.find((p) => p.pane === paneId)?.tab;
+  return spaces.some((s) => s.active && s.tabs.some((t) => t.id === ownTab && t.active));
 }
 function statusPlaced(blocks, heightOf, page, room) {
   const milestones = (page.goal?.milestones ?? []).map((m) => [m.id, seenMilestoneIds(m)]);
@@ -17852,10 +19869,6 @@ var bannersOf = (own, refusal) => refusal === null ? own : [bannerOf("press-fail
 var leftOutOf = ({ lastDrawn }) => {
   return (id) => lastDrawn !== null && !lastDrawn.has(id);
 };
-function paintEnvOf(theme, settings) {
-  const mono = theme.typography?.mono ?? "Menlo";
-  return { t: theme, mono, zoom: zoomOf(settings) };
-}
 function* workOutPage(host, env, cx, isShort) {
   const { t, mono, zoom } = env;
   const { steps } = host;
@@ -17866,42 +19879,57 @@ function* workOutPage(host, env, cx, isShort) {
   const pages = host.nextPages();
   const { page, isHelpShown, isInboxShown } = pages;
   const { ui } = page;
+  const { under } = pages;
   const shownList = isHelpShown ? null : pages.shown;
   const list = shownList?.list ?? null;
+  const sight = isInboxShown ? host.sight.pageBegins(now, under ? "list" : page.key, page.comingRead !== null || under !== null && isShort) : host.sight.pageBegins(now, list ? "list" : null, isShort);
   const last = host.drawn;
   const next = nextMemory(last);
   const status = copied(host.look.status);
   next.heights.startDraw();
   const view = page.viewCache.drawn(now, cx);
-  const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight };
-  const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
-  const fit = fitted?.fit ?? paneFit(host, zoom, false);
-  const screen = fitted?.screen ?? null;
-  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now, isShort) : null;
+  const at = { tab: ui.tab, hasOwnRow: hasOwnRow({ ui, view }) };
+  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null;
+  const runBlocks = runRows?.under ?? null;
   yield;
-  const scopedView = scoped?.view ?? null;
+  const look = {
+    page,
+    followed: pages.followed,
+    under: runBlocks,
+    paneWidth: host.paneWidth,
+    listHeight: host.listHeight
+  };
+  const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
+  const fit = fitted?.fit ?? paneFit(host, zoom, false, list && pages.top.is === "all" ? CARD_EDGE : EDGE);
+  const screen = fitted?.screen ?? null;
+  const inbox = screen?.is === "inbox" ? screen : null;
+  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isSortedAfresh) : null;
+  yield;
   const rows = scoped?.drawn ?? null;
   next.pages = pages;
   next.typing = pages.typing;
-  next.view = isInboxShown ? view : null;
+  next.on = {
+    page,
+    view: isInboxShown ? view : null,
+    all: list && rows ? { list, rows } : null,
+    runs: under && runRows && runBlocks ? { list: under.list, rows: runRows.drawn, ids: runBlocks.ids } : null
+  };
   next.terminal = host.atTerminal.is === "no-terminal" ? null : host.atTerminal.terminal;
-  next.shownGroup = scopedView && list && scopedView.scope.kind === "fleet" ? {
-    view: scopedView,
-    rootKey: scopedView.scope.rootKey,
-    areFindingsOpen: list.expandedFolds.has("all-finds")
-  } : null;
+  next.runTimes = runBlocks?.times ?? [];
   const activeTab = isInboxShown ? ui.tab : "overview";
   const pageName = page.homeKey ?? pages.top.is;
   const shownName = isHelpShown ? "help" : list ? "list" : ui.tab;
   const tracksOf = `${pageName} ${shownName}`;
-  const isFirst = tracksOf !== last.tracksOf || isShort;
+  const drawnList = list ?? (runRows ? under?.list : null);
+  const isNewPage = tracksOf !== last.tracksOf || isShort;
+  const isFirst = isNewPage || sight.isAtRest || drawnList?.isOpening === true;
   const resized = next.heights.takeResized();
   let isForming = false;
   const { place } = pages;
-  const drawnOn = { page, view: next.view, ...list && rows ? { list, rows } : { list: null, rows: null } };
-  const typing = isHelpShown ? null : rows ? rows.typing : pages.typingOn(page);
+  const drawnOn = next.on;
+  const typing = isHelpShown ? null : rows ? rows.typing : runRows?.drawn.typing ?? pages.typingOn(page);
   const drawnKeys = { ...drawnOn, isHelpShown, place, typing };
-  const listScroll = list ? host.scroll : null;
+  const listScroll = list || runBlocks ? host.scroll : null;
   const takeKeys = (keysCx) => {
     const field = isHelpShown ? null : host.input;
     if (field)
@@ -17912,10 +19940,22 @@ function* workOutPage(host, env, cx, isShort) {
   const eventsBy = (by) => ({
     takeKeys: (on) => by(on, takeKeys),
     press: (b, on, isAll) => by(on, (c) => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
-    collapse: (id, isCollapsed, on, isAll) => by(on, (c) => list ? list.toggleCollapse(id, c) : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), c)),
-    select: (id, on) => by(on, (c) => list ? list.selectRow(id, c) : page.apply(titleClickEvents(page.ui, id, false, false), c)),
+    collapse: (id, isCollapsed, on, isAll) => by(on, (c) => {
+      const from = listOf(drawnOn, id);
+      if (from)
+        from.list.toggleCollapse(id, c);
+      else
+        clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, c);
+    }),
+    select: (id, on) => by(on, (c) => {
+      const from = listOf(drawnOn, id);
+      if (from)
+        from.list.selectRow(id, c);
+      else
+        clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c);
+    }),
     pick: (tab, on) => by(on, (c) => host.movePage(place, (to) => to.pick(tab, c), c)),
-    open: (key, on) => by(on, (c) => host.movePage(place, (to) => to.open(key, c), c))
+    open: (key, on, header) => by(on, (c) => host.movePage(place, (to) => to.open(key, c, header), c))
   });
   const paint = {
     t,
@@ -17940,6 +19980,7 @@ function* workOutPage(host, env, cx, isShort) {
       };
     },
     now,
+    drawnAt: Date.now,
     newRows: newRowsOf(ui),
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
@@ -17964,29 +20005,31 @@ function* workOutPage(host, env, cx, isShort) {
     takeWidth(size, paneCx(sizeCx));
   });
   const topPaint = () => ({ ...paint, ...eventsBy((on, run) => run(inputCx(on))) });
-  const { bar, otherTerminal, hasGroup } = pages;
-  const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === "inbox");
-  const own = hasTabs ? ownTabCells(view, ui) : [];
-  const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own;
+  const { bar, otherTerminal } = pages;
+  const hasTabs = !isHelpShown && page.key !== null && (runBlocks !== null || inbox !== null);
+  const cells = hasTabs ? ownTabCells(view, runBlocks, ui) : [];
   const topOf = (tabs, refusal) => () => ({
     bar: barEl({
       bar,
       isHelpShown,
       onBack: (on) => host.movePage(place, (to) => to.back(inputCx(on)), inputCx(on)),
-      onHelp: (on) => host.movePage(place, (to) => to.toggleHelp(inputCx(on)), inputCx(on))
+      onHelp: (on) => host.movePage(place, (to) => to.toggleHelp(inputCx(on)), inputCx(on)),
+      onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null
     }, topPaint()),
     tabs,
-    otherTerminal: otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
-    banners: bannersOf(screen?.is === "inbox" ? screen.banners : [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : screen?.is === "inbox" ? screen.trimmedNote : null
+    banners: bannersOf(inbox?.banners ?? [], refusal),
+    note: host.isFieldLost ? FIELD_LOST : inbox?.trimmedNote ?? null
   });
   const showed = (shownCx) => {
     host.look.status = status;
     if (scoped)
       list?.drew(scoped);
+    if (runRows)
+      under?.list.drew(runRows);
     host.turned(shownCx);
+    sight.shown();
   };
-  if (screen?.is === "message") {
+  if (screen?.is === "message" && runBlocks === null) {
     next.timeLeft = new Map;
     next.tracksOf = "";
     next.blocks = [];
@@ -17999,7 +20042,8 @@ function* workOutPage(host, env, cx, isShort) {
       rows: [{ key: "message", draw: message.draw }],
       memory: next,
       isShort: false,
-      scrolled: () => null,
+      pickedAgain: () => null,
+      picksAgainAt: () => null,
       shown: (shownCx) => showed(paneCx(shownCx)),
       screen: ([messageView]) => {
         if (!messageView)
@@ -18023,15 +20067,15 @@ function* workOutPage(host, env, cx, isShort) {
     };
   }
   next.message.forget();
-  const sourceBlocks = isHelpShown ? helpBlocks(helpVersionOf(page.readSession), hasGroup) : scoped ? [
+  const sourceBlocks = isHelpShown ? helpBlocks(helpVersionOf(page.readSession)) : scoped ? [
     ...pages.top.is === "all" ? terminalNotes(host.atTerminal) : [],
     ...bannerBlocks(scoped.banners),
     ...scoped.blocks
-  ] : screen?.blocks ?? [];
+  ] : screen?.is === "message" && runBlocks !== null ? messagePageBlocks(screen.message, runBlocks, ui.tab) : inbox?.blocks ?? [];
   const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst);
   next.blocks = shown;
   next.hints = fieldHints(shown);
-  const thisDraw = drawOf(activeTab, screen?.waits ?? [], isInboxShown ? page.queue.outs : [], isInboxShown ? page.read : null);
+  const thisDraw = drawOf(activeTab, inbox?.waits ?? [], isInboxShown ? page.queue.outs : [], isInboxShown ? page.read : null);
   const isAnswer = isInboxShown && isAnswerDraw(last.lastDraw, thisDraw, page.entry?.view ?? null);
   next.lastDraw = thisDraw;
   const isOwnMove = host.movedAt > last.tracks.drawnAt;
@@ -18053,11 +20097,10 @@ function* workOutPage(host, env, cx, isShort) {
   const top = topOf(next.tabCounts.draw(cells, moved.motion, now, isFirst), refusal?.text ?? null);
   const read = ui.tab === "overview" ? page.readSession : null;
   const room = moved.nextAt === null ? paint.listRoom : null;
-  status.drew(screen ? statusDrawn(page.entry, read, screen.view, moved.blocks, next.heights, room) : null, now);
+  status.drew(inbox ? statusDrawn(page.entry, read, inbox.view, moved.blocks, next.heights, room) : null, now);
   next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now);
   paint.timeLeft = next.timeLeft;
-  const tabShown = list ? "group" : ui.tab;
-  const pagePlace = page.homeKey === null ? "all" : host.scroll?.placeOf(page.homeKey, tabShown) ?? "all";
+  const pagePlace = page.homeKey === null ? "all" : host.scroll?.placeOf(page.homeKey, ui.tab) ?? "all";
   paint.selected = selectedIn(shown);
   next.unseen.look(isHelpShown ? null : host.scroll?.readAt(pagePlace) ?? null);
   let { near } = next;
@@ -18071,13 +20114,16 @@ function* workOutPage(host, env, cx, isShort) {
       const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps);
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt };
       const isAgain = near !== next.near;
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isFirst && !isAgain);
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain);
     };
   } else
     next.near.forget();
   const listInput = (listCx) => {
+    steps.acted();
     if (list)
       return list.sentReplies.useList();
+    if (runRows)
+      under?.list.sentReplies.useList();
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS;
     if (isNew && isInboxShown)
       page.apply([{ type: "list-input" }], listCx);
@@ -18092,27 +20138,30 @@ function* workOutPage(host, env, cx, isShort) {
     const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt];
     return !isShort && nextDrawAt(now, moved, ownWakes) === null && next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES));
   };
+  const canTakeSizes = () => !isForming && !next.heights.wasForming && takesSizes(moved.motion, next.heights);
   const heldField = () => {
     const { input } = host;
-    const isForPage = input !== null && !isHelpShown && input.owner === (list ?? page);
+    const isForPage = input !== null && !isHelpShown && input.owner === pages.fieldOwner;
     return isForPage && !hasField(moved.blocks, input.rowId) ? input.state : null;
   };
   const pageOf = (rows, nearRows, unseen) => ({
     rows,
     memory: nearRows === next.near ? next : { ...next, near: nearRows, unseen },
-    isShort: leavesOutRows,
-    scrolled: () => listScroll && isAtRest() ? pickAgain(nearRows) : null,
+    isShort: leavesOutRows || isShort && sight.isNextAtRest,
+    pickedAgain: () => listScroll && isAtRest() && canTakeSizes() ? pickAgain(nearRows) : null,
+    picksAgainAt: () => leavesOutRows ? null : nearRows.nextAt,
     shown: (shownCx) => {
       const isPickedAgain = nearRows !== next.near;
       const { selected } = paint;
-      const isRevealed = isInboxShown && revealed?.tab === ui.tab && !isPickedAgain;
+      const isRevealed = isInboxShown && revealed?.tab === ui.tab;
+      const comesInto = isRevealed ? revealed.id : pages.cameFrom(moved.blocks);
       host.scroll?.drew(steps.scrollContextOf(shownCx), listPlace, {
         blocks: moved.blocks,
         rows,
         selected,
         rowSteps,
         isMoving: !isAtRest()
-      }, isRevealed ? revealed.id : null, isPickedAgain ? [] : startsOver);
+      }, isPickedAgain ? null : comesInto, isPickedAgain ? [] : startsOver);
       if (isPickedAgain)
         return;
       page.drew(isInboxShown ? revealed : null, paneCx(shownCx));
@@ -18143,8 +20192,8 @@ function* workOutPage(host, env, cx, isShort) {
         next.tabCounts.nextAt,
         next.insets.nextAt,
         next.reflow.nextAt,
-        leavesOutRows ? null : nearRows.nextAt,
         scoped?.wakeAt ?? null,
+        runRows?.wakeAt ?? null,
         refusal?.endsAt ?? null
       ]);
     }
@@ -18154,13 +20203,13 @@ function* workOutPage(host, env, cx, isShort) {
     paint.wasLeftOut = leftOutOf(near);
     const picked = near;
     const unseen = copied(next.unseen);
-    return pageOf(yield* spaced.pick(unseen), picked, unseen);
+    return pageOf(yield* spaced.pickAgain(unseen), picked, unseen);
   };
   return pageOf(spaced.rows, near, next.unseen);
 }
 
 // src/paint-steps.ts
-import { div as div32 } from "gpui-kit";
+import { div as div34 } from "gpui-kit";
 
 // src/paint-context.ts
 function paneContext(cx, ask, askLater = ask) {
@@ -18229,6 +20278,26 @@ function rowContext(cx, ask, hand) {
       }
     }
   });
+}
+
+// src/paint-row-ends.ts
+class RowEnds {
+  ends = new Map;
+  set({ key, endsAt }, view, cx) {
+    if (endsAt === undefined || endsAt <= Date.now() || this.ends.get(key) === endsAt)
+      return;
+    const drawAnew = (own) => {
+      if (this.ends.get(key) === endsAt)
+        this.ends.delete(key);
+      const shown = view();
+      if (shown)
+        own.notify(shown);
+    };
+    try {
+      cx.timer.after(endsAt - Date.now(), drawAnew);
+      this.ends.set(key, endsAt);
+    } catch {}
+  }
 }
 
 // src/paint-row-view.ts
@@ -18357,6 +20426,7 @@ class PaneSteps {
   dropped = 0;
   isAsked = true;
   isAnew = true;
+  isTimerForRows = false;
   nextStep = null;
   factsOfStep = "";
   moves = { made: 0, toPage: 0, inStep: 0, onScreen: 0 };
@@ -18368,6 +20438,7 @@ class PaneSteps {
   isDrawAgainSet = false;
   stuck = new Set;
   replaced = [];
+  ends = new RowEnds;
   isInRow = false;
   constructor(work) {
     this.work = work;
@@ -18379,8 +20450,10 @@ class PaneSteps {
     return this.latest !== null && !this.latest.isDrawn;
   }
   init(cx) {
-    if (!this.work.isChecking())
+    if (!this.work.isChecking()) {
       this.wakeOnAsk(cx);
+      cx.timer.every(LOOK_TICK_MS, (own) => this.stepHidden(own));
+    }
     if (!this.work.isPlaced())
       return;
     this.tries.starts("prepare", cx);
@@ -18396,11 +20469,22 @@ class PaneSteps {
       }
     });
   }
+  stepHidden(cx) {
+    const isPageDue = this.isAsked && this.half === null;
+    if (!isPageDue || !this.work.sight.takesHiddenPage(Date.now(), () => this.work.isPlaced()))
+      return;
+    this.work.hide();
+    this.setStep(cx);
+  }
   contextOf(cx) {
-    return paneContext(cx, () => this.askAnew());
+    return paneContext(cx, () => this.askFromPane());
+  }
+  askFromPane() {
+    this.askAnew();
+    this.work.sight.drawAsked(Date.now());
   }
   inputContextOf(cx) {
-    return paneContext(cx, () => this.askForInput(), () => this.askAnew());
+    return paneContext(cx, () => this.askForInput(), () => this.askFromPane());
   }
   inRow(cx, run) {
     const ask = () => {
@@ -18408,8 +20492,14 @@ class PaneSteps {
       this.wakePane();
     };
     this.isInRow = true;
+    this.acted();
     run(rowContext(cx, ask, (task, isAgain) => this.hand(task, isAgain)));
     this.isInRow = false;
+  }
+  acted() {
+    const couldSort = this.work.sight.acted();
+    if (couldSort && this.half !== null)
+      this.askAnew();
   }
   scrollContextOf(cx) {
     return paneContext(cx, () => {
@@ -18418,10 +20508,12 @@ class PaneSteps {
     });
   }
   sized(isDrawDue) {
-    if (!isDrawDue && this.half === null)
+    if (this.half !== null)
+      this.askAnew();
+    else if (isDrawDue)
+      this.isAsked = true;
+    else
       return;
-    this.dropHalf();
-    this.askWhole();
     this.wakePane();
   }
   dropHalf() {
@@ -18453,11 +20545,15 @@ class PaneSteps {
   render(cx) {
     this.tries.sawOutside(cx);
     this.isInRow = false;
+    if (this.work.sight.drew(Date.now())) {
+      this.work.cameBack(this.contextOf(cx));
+      this.askAnew();
+    }
     const { latest } = this;
     if (!this.work.isChecking())
       this.setCalls(cx);
     if (latest === null)
-      return div32();
+      return div34();
     const { page, undrawn } = latest;
     const screen = page.screen(page.rows.map((row) => this.viewOf(row.key)));
     if (undrawn.has(PANE)) {
@@ -18495,6 +20591,7 @@ class PaneSteps {
     this.askWhole();
   }
   askForInput() {
+    this.work.sight.used(Date.now());
     this.askAnew();
     this.tries.heard();
   }
@@ -18510,7 +20607,7 @@ class PaneSteps {
   }
   drawRow(key) {
     const draw = this.latest?.draws.get(key);
-    const el = draw?.() ?? div32();
+    const el = draw?.() ?? div34();
     if (draw)
       this.shows.set(key, draw);
     this.latest?.undrawn.delete(key);
@@ -18532,8 +20629,12 @@ class PaneSteps {
     return row !== undefined && this.shows.get(row.key) !== row.draw;
   }
   setStep(cx) {
-    if (this.tries.isWoken())
-      this.askWhole();
+    if (this.tries.isWoken()) {
+      if (this.isTimerForRows)
+        this.isAsked = true;
+      else
+        this.askWhole();
+    }
     if (this.isAsked)
       this.stepIn(this.tries.msUntilNext(), cx);
   }
@@ -18551,14 +20652,15 @@ class PaneSteps {
     const { half } = this;
     if (half !== null)
       return this.goOn(half, cx, startedAt);
-    if (!this.isAsked || this.isUndrawn || !this.work.isPlaced())
+    const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut;
+    if (!this.isAsked || isWaitingForDraw || !this.work.isPlaced())
       return;
     if (this.tries.msUntilNext() > 0)
       return this.setStep(cx);
-    const scrolled = this.scrolledPage();
-    if (scrolled !== null) {
+    const pickedAgain = this.pickedAgain();
+    if (pickedAgain !== null) {
       this.isAsked = false;
-      return this.goOn(scrolled, cx, startedAt);
+      return this.goOn(pickedAgain, cx, startedAt);
     }
     this.tries.starts("prepare", cx);
     if (!this.work.prepare(this.contextOf(cx)))
@@ -18566,9 +20668,9 @@ class PaneSteps {
     this.tries.ends();
     this.stepIn(0, cx);
   }
-  scrolledPage() {
+  pickedAgain() {
     const isWhole = this.isAnew || this.tries.isShort() || this.facts() !== this.factsOfStep;
-    return isWhole ? null : this.page?.scrolled() ?? null;
+    return isWhole ? null : this.page?.pickedAgain() ?? null;
   }
   step(cx, startedAt) {
     this.isAsked = false;
@@ -18614,6 +20716,9 @@ class PaneSteps {
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] };
     this.tries.finished(page.isShort);
     cx.notify();
+    if (!this.work.isChecking())
+      for (const row of page.rows)
+        this.ends.set(row, () => this.rows.get(row.key), cx);
   }
   isDrawnBy(key, draw) {
     const { latest } = this;
@@ -18631,6 +20736,7 @@ class PaneSteps {
       this.stuck.add(key);
     this.cutDraws = undrawn.size === 0 ? 0 : this.cutDraws + 1;
     const tryAt = undrawn.size === 0 ? null : Date.now() + waitAfter2(this.cutDraws);
+    this.isTimerForRows = false;
     if (undrawn.has(PANE)) {
       latest.isDrawn = true;
       this.tries.wakeAt(tryAt, false, cx);
@@ -18650,10 +20756,12 @@ class PaneSteps {
       this.going.delete(held);
       held.release();
     }
-    const wakeAt = latest.page.drew(this.contextOf(cx));
+    const wakeAt = Math.min(latest.page.drew(this.contextOf(cx)) ?? Infinity, tryAt ?? Infinity);
+    const rowsAt = latest.page.picksAgainAt() ?? Infinity;
     latest.isDrawn = true;
     this.tries.ends();
-    this.tries.wakeAt(tryAt === null ? wakeAt : Math.min(wakeAt ?? Infinity, tryAt), latest.page.isShort, cx);
+    this.isTimerForRows = rowsAt < wakeAt;
+    this.tries.wakeAt(Math.min(wakeAt, rowsAt), latest.page.isShort, cx);
     if (this.facts() !== this.factsOfStep)
       this.askAnew();
     this.setStep(cx);
@@ -18768,6 +20876,44 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
   entry.heard = { ...entry.heard, marks };
   if (isChanged)
     hooks.changed?.();
+}
+
+// src/terminal-records.ts
+function terminalRecordsOf(listed, inSpaces) {
+  const tabById = new Map;
+  for (const space of inSpaces) {
+    for (const tab of space.tabs)
+      tabById.set(tab.id, tab);
+  }
+  return listed.map(({ address, parent, title, name, labels, program, foreground, state, status, report }) => {
+    const tabId = labels?.["herdr.tab"];
+    const tab = tabId ? tabById.get(tabId) : undefined;
+    return {
+      address,
+      parent: typeof parent === "string" ? parent : null,
+      tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
+      title: typeof title === "string" ? title : null,
+      name: typeof name === "string" ? name : null,
+      labels,
+      program,
+      foreground,
+      state,
+      status,
+      report
+    };
+  });
+}
+function liveTerminalOf(t) {
+  const machine = machineOf(t.address);
+  const sessionId = t.labels?.[SESSION_LABEL];
+  const hasEnded = t.state !== "live" || t.program?.shell === true;
+  return {
+    address: t.address,
+    host: machine ?? "local",
+    ref: delegateRef(t.name || t.address.slice(t.address.indexOf("/") + 1)),
+    sessionKey: sessionId === undefined ? null : sessionKeyOf2("herdr", hostOf(machine), sessionId),
+    isBlocked: !hasEnded && isBlockedState(t.status)
+  };
 }
 
 // src/press-target.ts
@@ -19230,6 +21376,7 @@ function targetOf2(entry, terms) {
 class HerdrProvider {
   store;
   sessions = new Map;
+  terminals = [];
   homes;
   reads = new ReadGate;
   refreshing = null;
@@ -19238,7 +21385,11 @@ class HerdrProvider {
     this.store = store;
     this.homes = new SessionHomes(placeOn, hasPage);
   }
+  get live() {
+    return [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
+  }
   syncTerminals(rawTerminals, now, followed = null) {
+    this.terminals = rawTerminals.map(liveTerminalOf);
     const labeled = oneTerminalPerSession(rawTerminals.filter((t) => {
       const sid = t.labels?.[SESSION_LABEL];
       return sid !== undefined && isSessionFile(`${sid}.json`);
@@ -19363,7 +21514,7 @@ class HerdrProvider {
     if (running !== null)
       this.pendingRefresh = null;
     const work = async () => {
-      const targets = [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
+      const targets = this.live;
       let hasChanged = false;
       let index = 0;
       const noted = {
@@ -19395,8 +21546,11 @@ class HerdrProvider {
   }
   async readUnder(lease, isCheck, clock, hooks) {
     const entry = this.sessions.get(lease.key);
-    if (entry === undefined)
-      return;
+    const begunAt = Date.now();
+    if (entry !== undefined)
+      await this.readEntry(entry, lease, isCheck, clock, hooks).finally(() => hooks.ended?.(lease.key, begunAt));
+  }
+  async readEntry(entry, lease, isCheck, clock, hooks) {
     const { place, stored } = entry;
     const number = stored.startRead();
     const held = () => isCheck ? stored.held.read : null;
@@ -19434,7 +21588,7 @@ class HerdrProvider {
       else if (unreadable !== null && !entry.ended)
         addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey);
     }
-    return { summaries, degraded: [...degradedBySource.values()], unread };
+    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals };
   }
   entryOf(key) {
     return this.sessions.get(key);
@@ -19506,116 +21660,9 @@ class HerdrProvider {
   }
 }
 
-// src/resume-all.ts
-var RESUME_ALL_ID = "scoped-resume-all";
-var RESUME = { action: "resume", id: "session" };
-var errorKeyOf = (key) => `scoped:${key}/session`;
-var isResumeResultDue = (resumeAll, clock) => resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now());
-var resumeHeadingOf = (rows, { press, look }, clock) => resumeAllHeading(rows, press, look, press === null ? 0 : clock.now());
-var NO_RESUME = { offered: null, press: null };
-function resumeAfter(press, offered, isResultShown, clock) {
-  if (press !== null && isResultShown) {
-    const resultShownAt = press.resultShownAt ?? clock.now();
-    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS };
-  }
-  return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null };
-}
-
-class ResumeAll {
-  drawn = NO_RESUME;
-  workedOutWith = null;
-  sending = new Set;
-  unconfirmed = new Set;
-  lineAtSend = new Map;
-  drawInput(lookup, errors) {
-    const look = {
-      isOut: (key) => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
-      failure: (key) => {
-        if (this.sending.has(key))
-          return null;
-        const line = lookup(key)?.queue.lines.session;
-        return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
-      },
-      isUnconfirmed: (key) => {
-        const line = lookup(key)?.queue.lines.session;
-        const isGivenUpSinceSent = line?.source.is === "unconfirmed" && line !== this.lineAtSend.get(key);
-        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent);
-      },
-      isLive: (key) => {
-        const entry = lookup(key);
-        return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
-      }
-    };
-    const { press } = this.drawn;
-    this.workedOutWith = press;
-    return { press, look, isIdle: press === null && this.sending.size === 0 };
-  }
-  drew(drawn) {
-    if (this.drawn.press === this.workedOutWith)
-      this.drawn = drawn;
-  }
-  send(press, provider, errors, nextPressId, afterSend, cx) {
-    if (!press || press.sessions.length === 0 || this.drawn.offered === null)
-      return;
-    const keys = press.sessions.map((s) => s.sessionKey);
-    const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
-    const starts = keys.map((key) => {
-      const uiPressId = nextPressId();
-      const queue = provider.entryOf(key)?.queue;
-      const checked = (later, end) => {
-        this.sending.delete(key);
-        if (end !== "went-out")
-          queue?.forget("scoped", uiPressId);
-        if (end === "not-sent")
-          errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text);
-        later.notify();
-      };
-      const sent = { queue, sender: "scoped", uiPressId, press: RESUME };
-      return { key, uiPressId, start: new PressStart(sent, cx, checked) };
-    });
-    for (const key of keys) {
-      errors.delete(errorKeyOf(key));
-      this.unconfirmed.delete(key);
-      this.sending.add(key);
-    }
-    this.drawn = { press, offered: null };
-    this.lineAtSend.clear();
-    for (const key of keys)
-      this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session);
-    const sendOne = async ({ key, uiPressId, start }) => {
-      if (start.isOver)
-        return;
-      const outcome = await provider.apply(key, RESUME, {
-        preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
-        label: "Resume",
-        uiPressId,
-        now: Date.now(),
-        onTaken: start.taken
-      }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
-      if (outcome.is === "not-taken" || outcome.is === "unknown")
-        errors.set(errorKeyOf(key), outcome.reason);
-      if (outcome.is === "unknown")
-        this.unconfirmed.add(key);
-      this.sending.delete(key);
-    };
-    const sendAll = async (runCx) => {
-      await Promise.all(starts.map(sendOne));
-      await afterSend(runCx);
-    };
-    cx.startTask(sendAll, (reason, later) => {
-      for (const { key, start } of starts) {
-        start.taken();
-        errors.set(errorKeyOf(key), notAppliedText(reason).text);
-        this.sending.delete(key);
-      }
-      later?.notify();
-    });
-    cx.notify();
-  }
-}
-
 // src/row-inputs.ts
 var replaced2 = { isSame: (kept, now) => kept === now };
+var heard = { isSame: () => true };
 var byText = { isSame: (kept, now) => JSON.stringify(kept) === JSON.stringify(now) };
 var items = {
   isSame: (kept, now) => kept.length === now.length && kept.every((item, i) => item === now[i])
@@ -19648,15 +21695,18 @@ var SESSION = {
   terminal: replaced2,
   machine: replaced2,
   ended: replaced2,
-  held: replaced2,
-  readable: replaced2,
-  view: replaced2,
+  held: heard,
+  readable: heard,
+  view: heard,
   summary: replaced2,
+  summarized: replaced2,
   queue: fieldsOf({ lines: replaced2, outs: replaced2 })
 };
 var INPUTS = {
   scope: byText,
-  listed: fieldsOf({ summaries: items, degraded: byText, unread: items }),
+  tab: replaced2,
+  hasOwnRow: replaced2,
+  listed: fieldsOf({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   tree: { isSame: () => true },
   sessions: mapOf(fieldsOf(SESSION)),
   followedKey: replaced2,
@@ -19664,6 +21714,8 @@ var INPUTS = {
   typing: replaced2,
   collapsedRows: setOf,
   expandedFolds: setOf,
+  shownOrder: items,
+  isOpening: replaced2,
   pressErrors: mapOf(replaced2),
   localResults: mapOf(replaced2),
   drafts: mapOf(replaced2),
@@ -19679,396 +21731,20 @@ function withSessionsOf(was, now) {
 }
 var ROW_INPUTS = fieldsOf(INPUTS);
 
-// ../core/view/scoped-groups.ts
-function scopedSubLineage(row, group) {
-  if (group?.direct || group?.sessionKey === row.sessionKey)
-    return [];
-  const parent = group?.sessionKey;
-  const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
-  return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
-}
-function scopedRowSource(row, group, localHost) {
-  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent, localHost)].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-function scopedGroupKey(row, scope, directLabel) {
-  const fullNames = [...row.lineage, row.sessionName];
-  const fullKeys = row.lineageKeys && row.lineageKeys.length === row.lineage.length ? [...row.lineageKeys, row.sessionKey] : null;
-  if (scope?.kind === "fleet") {
-    const rootIdx = fullKeys ? fullKeys.indexOf(scope.rootKey) : row.sessionKey === scope.rootKey ? row.lineage.length : -1;
-    const relStart = rootIdx >= 0 ? rootIdx + 1 : 0;
-    const relNames = fullNames.slice(relStart);
-    if (relNames.length === 0)
-      return { id: "direct", label: directLabel, direct: true };
-    const label = sessionDisplayName(relNames[0] ?? row.sessionName);
-    const childKey = fullKeys?.[relStart];
-    const sessionKey = childKey ?? (relNames.length === 1 ? row.sessionKey : undefined);
-    return { id: childKey ? `child:${childKey}` : `child:${label.toLowerCase()}`, label, direct: false, sessionKey };
-  }
-  const label = sessionDisplayName(fullNames[0] ?? row.sessionName);
-  const rootKey = fullKeys?.[0];
-  const sessionKey = rootKey ?? (fullNames.length === 1 ? row.sessionKey : undefined);
-  return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey };
-}
-var askKindRank = (kind) => kind === "task" ? 1 : 0;
-function compareAskRecency(a, b) {
-  const aUnknown = a.ask.at <= 0;
-  const bUnknown = b.ask.at <= 0;
-  if (aUnknown !== bUnknown)
-    return aUnknown ? -1 : 1;
-  if (a.ask.at !== b.ask.at)
-    return b.ask.at - a.ask.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
-}
-function compareGroupedAsks(a, b) {
-  const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind);
-  if (kindDiff !== 0)
-    return kindDiff;
-  if (a.tier !== b.tier)
-    return a.tier - b.tier;
-  return compareAskRecency(a, b);
-}
-function compareUrgentAsks(a, b) {
-  return compareAskRecency(a, b);
-}
-function compareGroupedFindings(a, b) {
-  const kindDiff = (a.finding.kind === "issue" ? 0 : 1) - (b.finding.kind === "issue" ? 0 : 1);
-  if (kindDiff !== 0)
-    return kindDiff;
-  if (a.finding.at !== b.finding.at)
-    return b.finding.at - a.finding.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.finding.id.localeCompare(b.finding.id);
-}
-function groupScopedAsks(asks, scope, showsResumeResult = false) {
-  const isMultiSession = scope !== undefined && scope.kind !== "session";
-  const apiErrorStops = [];
-  const urgent = [];
-  const byDomain = new Map;
-  for (const row of asks) {
-    if (isMultiSession && isApiErrorStop(row)) {
-      apiErrorStops.push(row);
-      continue;
-    }
-    if (row.tier === 1) {
-      urgent.push(row);
-      continue;
-    }
-    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Asks");
-    let entry = byDomain.get(id);
-    if (!entry) {
-      entry = {
-        label,
-        direct,
-        sessionKey,
-        hasQuestion: false,
-        hasTier2: false,
-        latestQuestionAt: 0,
-        latestAt: 0,
-        rows: []
-      };
-      byDomain.set(id, entry);
-    }
-    if (row.ask.kind === "question") {
-      entry.hasQuestion = true;
-      if (row.ask.at > entry.latestQuestionAt)
-        entry.latestQuestionAt = row.ask.at;
-    }
-    if (row.tier === 2)
-      entry.hasTier2 = true;
-    if (row.ask.at > entry.latestAt)
-      entry.latestAt = row.ask.at;
-    entry.rows.push(row);
-  }
-  const groups = [];
-  if (apiErrorStops.length > 0 || isMultiSession && showsResumeResult)
-    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops });
-  if (urgent.length > 0) {
-    groups.push({ id: "urgent", title: "Needs you now", urgent: true, rows: [...urgent].sort(compareUrgentAsks) });
-  }
-  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.direct !== b.direct)
-      return a.direct ? -1 : 1;
-    if (a.hasQuestion !== b.hasQuestion)
-      return a.hasQuestion ? -1 : 1;
-    if (a.hasTier2 !== b.hasTier2)
-      return a.hasTier2 ? -1 : 1;
-    const recencyDiff = (b.hasQuestion ? b.latestQuestionAt : b.latestAt) - (a.hasQuestion ? a.latestQuestionAt : a.latestAt);
-    if (recencyDiff !== 0)
-      return recencyDiff;
-    return a.label.localeCompare(b.label);
-  });
-  const singleSession = scope?.kind === "session" && domainGroups.length === 1;
-  for (const [id, entry] of domainGroups) {
-    const direct = singleSession || entry.direct;
-    groups.push({
-      id,
-      title: singleSession ? "Asks" : entry.label,
-      urgent: false,
-      direct,
-      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
-      rows: [...entry.rows].sort(compareGroupedAsks)
-    });
-  }
-  return groups;
-}
-function groupScopedFindings(findings, scope) {
-  const byDomain = new Map;
-  for (const row of findings) {
-    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Findings");
-    let entry = byDomain.get(id);
-    if (!entry) {
-      entry = { label, direct, sessionKey, hasIssue: false, latestIssueAt: 0, latestAt: 0, rows: [] };
-      byDomain.set(id, entry);
-    }
-    if (row.finding.kind === "issue") {
-      entry.hasIssue = true;
-      if (row.finding.at > entry.latestIssueAt)
-        entry.latestIssueAt = row.finding.at;
-    }
-    if (row.finding.at > entry.latestAt)
-      entry.latestAt = row.finding.at;
-    entry.rows.push(row);
-  }
-  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.direct !== b.direct)
-      return a.direct ? -1 : 1;
-    if (a.hasIssue !== b.hasIssue)
-      return a.hasIssue ? -1 : 1;
-    const recencyDiff = (b.hasIssue ? b.latestIssueAt : b.latestAt) - (a.hasIssue ? a.latestIssueAt : a.latestAt);
-    if (recencyDiff !== 0)
-      return recencyDiff;
-    return a.label.localeCompare(b.label);
-  });
-  const singleSession = scope?.kind === "session" && sorted.length === 1;
-  return sorted.map(([id, entry]) => {
-    const direct = singleSession || entry.direct;
-    return {
-      id,
-      title: singleSession ? "Findings" : entry.label,
-      direct,
-      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
-      rows: [...entry.rows].sort(compareGroupedFindings)
-    };
-  });
-}
-
-// src/draw-scoped.ts
-function drawScopedScreen(o) {
-  const { view, tab, selectedKey, clock, lookup } = o;
-  const collapsedRows = o.collapsedRows ?? new Set;
-  const showQuietStatus = o.showQuietStatus ?? false;
-  const pressErrors = o.pressErrors ?? new Map;
-  const typing = o.typing ?? null;
-  const drafts = o.drafts;
-  const followedKey = o.followedKey ?? null;
-  const rowUi = { selectedKey, followedKey, collapsedRows, typing, drafts, pressErrors };
-  const opensOf = (key) => isRootOf(view.scope, key) ? {} : { opens: key };
-  const actions = o.section?.actions ?? new Map;
-  const replyTargets = o.section?.replyTargets ?? new Map;
-  const registerAskReply = (row) => {
-    if (row.ask.kind !== "question" && row.ask.kind !== "task")
-      return;
-    const blockId = scopedAskId(row);
-    const entry = lookup(row.sessionKey);
-    const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
-    const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
-    replyTargets.set(blockId, {
-      blockId,
-      sessionKey: row.sessionKey,
-      rowId: row.ask.id,
-      preconditions,
-      label: ROW_COPY.send
-    });
-  };
-  const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs };
-  const tabs = shownTabs().map((t) => ({
-    id: t.id,
-    label: t.label,
-    symbol: t.symbol,
-    badge: tabBadge(t.id, counts),
-    isSelected: t.id === tab
-  }));
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
-  if (tab === "overview") {
-    for (const row of view.asks)
-      registerAskReply(row);
-    if (view.status.nodes.length === 0) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, clock });
-    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
-  }
-  if (tab === "needsYou") {
-    const isResultDue = isResumeResultDue(o.resumeAll, clock);
-    if (view.asks.length === 0 && !isResultDue) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
-    const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
-    const blocks = [];
-    let resumeAll;
-    for (const group of groups) {
-      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(group.rows, o.resumeAll, clock) : null;
-      const resume = heading?.button;
-      if (heading) {
-        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null;
-        resumeAll = { offered, isResultShown: heading.isResultShown };
-      }
-      blocks.push({
-        kind: "heading",
-        id: `scoped-group-${group.id}`,
-        text: group.title,
-        count: group.rows.length > 0 ? group.rows.length : null,
-        mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
-        buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
-        ...group.sessionKey ? opensOf(group.sessionKey) : {},
-        ...heading?.result ? { result: heading.result } : {},
-        isLabel: !group.urgent,
-        isNameCut: true
-      });
-      for (const row of group.rows) {
-        registerAskReply(row);
-        const source = scopedRowSource(row, group);
-        blocks.push(askRowBlock(row, {
-          ui: rowUi,
-          isSelected: scopedAskId(row) === effectiveSelected,
-          actions,
-          entry: lookup(row.sessionKey),
-          ...opensOf(row.sessionKey),
-          age: clock.ageOf(row.ask.at),
-          ...source ? { source } : {},
-          context: row.goal
-        }));
-      }
-    }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll };
-  }
-  if (tab === "findings") {
-    if (view.findings.length === 0) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const groups = groupScopedFindings(view.findings, view.scope);
-    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
-    const blocks = [];
-    for (const group of groups) {
-      blocks.push({
-        kind: "heading",
-        id: `scoped-finding-group-${group.id}`,
-        text: group.title,
-        count: group.rows.length,
-        mark: null,
-        buttons: [],
-        ...group.sessionKey ? opensOf(group.sessionKey) : {},
-        isLabel: true,
-        isNameCut: true
-      });
-      for (const row of group.rows) {
-        const blockId = `scoped:${row.key}`;
-        const isSelected = blockId === effectiveSelected;
-        const isCollapsed = collapsedRows.has(blockId);
-        const entry = lookup(row.sessionKey);
-        const preconditions = rowPreconditions(row.finding.id, row.finding.rowVersion, entry);
-        replyTargets.set(blockId, {
-          blockId,
-          sessionKey: row.sessionKey,
-          rowId: row.finding.id,
-          preconditions,
-          label: ROW_COPY.send
-        });
-        const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors, undefined, row.finding.feedback);
-        const isOpen = isSelected && !isCollapsed;
-        const isTyping = isOpen && typing === blockId;
-        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-        const canGoToTerminal = Boolean(entry?.terminal) && row.sessionKey !== followedKey;
-        const findingButtons = isOpen && !isTyping ? plannedButtons(scopedFindingButtons(row, canGoToTerminal), {
-          rowKey: row.key,
-          blockId,
-          rowId: row.finding.id,
-          sessionKey: row.sessionKey,
-          sessionName: row.sessionName,
-          entry,
-          preconditions,
-          actions
-        }) : [];
-        const source = scopedRowSource(row, group);
-        const findingBody = isOpen && row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : [];
-        blocks.push({
-          kind: "row",
-          id: blockId,
-          depth: 0,
-          mark: {
-            text: row.finding.kind === "issue" ? "!" : "✦",
-            tone: row.finding.kind === "issue" ? "issue" : "opportunity",
-            isRunning: false
-          },
-          title: row.finding.title,
-          age: clock.ageOf(row.finding.at),
-          ...source ? { source } : {},
-          ...opensOf(row.sessionKey),
-          feedback,
-          settled: null,
-          isDim: false,
-          isSelectable: true,
-          isSelected,
-          ...isCollapsed ? { isCollapsed: true } : {},
-          body: findingBody,
-          buttons: findingButtons,
-          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-        });
-      }
-    }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
-  }
-  if (view.prs.length === 0) {
-    const block = emptyTabBlock(view, tab, clock.now());
-    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-  }
-  const blocks = view.prs.map((row) => {
-    const blockId = `scoped:${row.key}`;
-    const rowId = `pr:${row.pr.ref}`;
-    const entry = lookup(row.owningSessionKey);
-    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors, o.localResults?.get(blockId));
-    const url = prPageOf(row.pr.url, row.pr.ref);
-    const prButtons = plannedButtons(scopedPrButtons(row, Boolean(url)), {
-      rowKey: row.key,
-      blockId,
-      rowId,
-      sessionKey: row.owningSessionKey,
-      sessionName: row.owningSessionName,
-      entry,
-      preconditions: [],
-      actions,
-      ...url ? { openUrl: url } : {},
-      prNumber: row.pr.number
-    });
-    const owner = sessionDisplayName(row.owningSessionName);
-    const unlisted = [
-      ...view.scope.kind === "all" ? [owner] : [],
-      ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
-    ];
-    return {
-      kind: "pr",
-      id: blockId,
-      number: prNumberText(row.pr.ref, row.pr.number),
-      title: row.pr.title,
-      status: { text: row.pr.status, tone: row.pr.tone },
-      unlisted,
-      error: null,
-      warning: null,
-      buttons: prButtons,
-      feedback
-    };
-  });
-  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
-}
-
 // src/draw-all.ts
+function resumeLineOf(view, draw, clock) {
+  const isResultDue = isResumeResultDue(draw, clock);
+  const group = groupScopedAsks(view.asks, view.scope, isResultDue).find((g) => g.id === API_ERROR_STOPS.id);
+  if (!group)
+    return null;
+  const heading = askGroupHeading(group, draw, clock);
+  const isPressOut = heading.block.buttons.some((b) => b.isOut);
+  return group.rows.length > 1 || isPressOut || isResultDue ? heading : null;
+}
+function alwaysShownRows(view, typing, pressErrors, lookup) {
+  const isFailed = (row) => rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback)?.tone === "error";
+  return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...typing === null ? [] : [typing]]);
+}
 function drawAllScreen(o) {
   const { view, selectedKey, expandedFolds, clock, lookup } = o;
   const followedKey = o.followedKey ?? null;
@@ -20079,37 +21755,16 @@ function drawAllScreen(o) {
   const actions = new Map;
   const replyTargets = new Map;
   const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
-  const fleetRootKey = view.scope.kind === "fleet" ? view.scope.rootKey : null;
-  if (fleetRootKey) {
-    const rootEntry = lookup(fleetRootKey);
-    const rootRead = rootEntry?.readable ?? null;
-    const sync = rootEntry?.view?.statusPage.sync;
-    const page = sync ? { sync, syncText: clock.of((now) => statusSyncText(sync, now)) } : null;
-    const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, page) : null;
-    if (ovFail) {
-      const isStaleTime = page?.sync.is === "stale" && page.sync.why === "quiet" && ovFail === page.syncText;
-      const b = bannerOf("update-failed", ovFail);
-      if (!banners.some((x) => x.kind === b.kind && x.body === b.body))
-        banners.push({ ...onlyOfItsKind(b), ...isStaleTime && { cause: "quiet" } });
-    }
-    const trust = rootRead?.envelope.hooksTrust;
-    if (isHooksTrust(trust)) {
-      const b = bannerOf("hooks-trust", HOOKS_TRUST_TEXT[trust]);
-      if (!banners.some((x) => x.kind === b.kind && x.body === b.body))
-        banners.push(onlyOfItsKind(b));
-    }
-  }
   const showPrs = expandedFolds.has("all-prs");
   const showFinds = expandedFolds.has("all-finds");
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID);
-  const { active, quiet } = partitionStatusNodes(view.status.nodes, view.scope);
-  const rootNode = fleetRootKey ? view.status.nodes.find((n) => n.sessionKey === fleetRootKey) : undefined;
-  const rootSummary = fleetRootKey ? lookup(fleetRootKey)?.summary : undefined;
-  const goal = fleetRootKey ? rootNode?.goal ?? rootNode?.head?.title ?? rootSummary?.goal ?? rootSummary?.head?.title ?? null : null;
-  const askRowIds = view.asks.length > 0 ? groupScopedAsks(view.asks, view.scope).flatMap((g) => g.rows.map((r) => `scoped:${r.key}`)) : [];
+  const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening);
+  const { cards, quiet } = page;
   const findingRowIds = view.findings.length > 0 ? groupScopedFindings(view.findings, view.scope).flatMap((g) => g.rows.map((r) => `scoped:${r.key}`)) : [];
-  const selectableIds = showFinds ? [...askRowIds, ...findingRowIds] : askRowIds;
-  const effectiveSelected = selectedKey && selectableIds.includes(selectedKey) ? selectedKey : selectableIds[0] ?? null;
+  const shownFindingIds = showFinds ? findingRowIds : [];
+  const firstRowId = firstCardRowId(cards) ?? shownFindingIds[0] ?? null;
+  const isShown = selectedKey !== null && [...cardStopIds(cards), ...shownFindingIds].includes(selectedKey);
+  const effectiveSelected = isShown ? selectedKey : page.order.length > 0 ? firstRowId : null;
   const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors };
   const section = (tab) => drawScopedScreen({
     ...ui,
@@ -20118,43 +21773,20 @@ function drawAllScreen(o) {
     clock,
     lookup,
     section: { actions, replyTargets },
-    resumeAll: o.resumeAll,
     localResults: o.localResults
   });
   const tree = (nodes) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes });
-  const showAsks = view.asks.length > 0 || isResumeResultDue(o.resumeAll, clock);
-  const asks = showAsks ? section("needsYou") : null;
-  const askBlocks = asks?.blocks ?? [];
-  if (!showAsks && active.length === 0 && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
+  const resumeLine = resumeLineOf(view, o.resumeAll, clock);
+  const hasCards = resumeLine !== null || cards.length > 0;
+  if (!hasCards && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, "needsYou", clock.now());
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] };
   }
-  const goalBlock = goal ? [
-    {
-      kind: "note",
-      id: "group-goal",
-      text: goal,
-      tone: "muted",
-      isHead: false,
-      isAtEdge: true,
-      isStrong: false,
-      depth: 0
-    }
-  ] : [];
-  const blocks = [...goalBlock, ...askBlocks];
-  if (active.length > 0) {
-    blocks.push({
-      kind: "heading",
-      id: "all-active",
-      text: "Active",
-      count: active.length,
-      mark: null,
-      buttons: [],
-      isLabel: true
-    });
-    blocks.push(...tree(active));
-  }
-  if (!showAsks && active.length === 0 && view.canSayNothingNeeded) {
+  const blocks = [
+    ...resumeLine ? [resumeLine.block] : [],
+    ...sessionsPageBlocks(cards, { ui, actions, replyTargets, lookup, clock })
+  ];
+  if (!hasCards && view.canSayNothingNeeded) {
     blocks.push({
       kind: "note",
       id: "all-clear",
@@ -20228,7 +21860,8 @@ function drawAllScreen(o) {
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
-    resumeAll: asks?.resumeAll
+    resumeAll: resumeLine?.resumeAll,
+    page
   };
 }
 
@@ -20263,57 +21896,77 @@ var NO_ROWS = {
   typing: null,
   rowIds: [],
   foldIds: [],
+  shownOrder: [],
   actions: new Map,
   replyTargets: new Map,
   resume: NO_RESUME
 };
 function rowsFor(last, inputs, now) {
-  const read = last?.read;
-  const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now);
-  return last !== null && isSame ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now));
+  return last !== null && isBuiltFrom(last.read, inputs) && last.read.clock.readsSameAt(now) ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now));
+}
+function isBuiltFrom({ inputs: was, next, isCursorOnRow }, inputs) {
+  const isSortedAgain = was.isOpening && inputs.isOpening;
+  if (ROW_INPUTS.isSame({ ...next, isOpening: isSortedAgain }, inputs))
+    return true;
+  return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds);
 }
 function drawRows(inputs, clock) {
-  const { listed, tree, scope, sessions, followedKey, resumeAll, lastRowIds } = inputs;
+  const { listed, tree, scope, tab, hasOwnRow, sessions, followedKey, resumeAll, lastRowIds } = inputs;
   const view = scopedViewOf({ ...listed, tree, followedKey }, scope);
   const lookup = (key) => sessions.get(key);
   const isShown = (r) => r.state !== "done" || clock.of((now) => now - r.at < SETTLED_MS);
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)));
   const render = (selectedKey) => {
-    const { collapsedRows, expandedFolds, pressErrors, typing, drafts } = inputs;
-    return drawAllScreen({
+    const { collapsedRows, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs;
+    const screen = {
       view,
       followedKey,
       resumeAll,
       selectedKey,
       collapsedRows,
       expandedFolds,
+      shownOrder,
+      isOpening,
+      hasOwnRow,
       pressErrors,
       localResults,
       typing,
       drafts,
       clock,
       lookup
-    });
+    };
+    return scope.kind === "fleet" ? drawCoordinatorRows(screen, scope.rootKey, tab) : drawAllScreen(screen);
   };
-  const rowIdsOf = (result) => result.blocks.filter(isSelectableRow).map((b) => b.id);
-  const first = render(inputs.selectedKey);
+  const rowIdsOf = (result) => result.under?.rowIdsByTab.flat() ?? result.blocks.filter(isKeyStop).map((b) => b.id);
+  const nearRowIds = (result) => {
+    const isWithCursor = (tab) => result.selectedKey !== null && tab.includes(result.selectedKey);
+    return result.under?.rowIdsByTab.find(isWithCursor) ?? rowIdsOf(result);
+  };
+  const { selectedKey } = inputs;
+  const first = render(selectedKey);
   const rowIds = rowIdsOf(first);
-  const goneKey = inputs.selectedKey !== null && !rowIds.includes(inputs.selectedKey) && lastRowIds.includes(inputs.selectedKey) ? inputs.selectedKey : null;
-  const nextKey = goneKey === null ? inputs.selectedKey : rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) })), goneKey);
+  const headerIds = new Set(first.blocks.filter((b) => b.kind === "card").map((b) => b.id));
+  const isDrawn = selectedKey !== null && rowIds.includes(selectedKey);
+  const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null;
+  const keyAfter = (gone) => rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) && !headerIds.has(id) })), gone);
+  const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey);
   const result = goneKey === null ? first : render(nextKey);
   const { offered = null, isResultShown = false } = result.resumeAll ?? {};
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock);
   const drawn = {
-    selectedKey: result.selectedKey ?? nextKey,
+    selectedKey: result.selectedKey ?? (result.under ? null : nextKey),
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
-    rowIds: goneKey === null ? rowIds : rowIdsOf(result),
+    rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
+    shownOrder: (result.page ?? result.under)?.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume
   };
-  const isCursorOnRow = inputs.selectedKey === null || rowIds.includes(inputs.selectedKey);
-  return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? { inputs, clock } : null };
+  const isCursorOnRow = selectedKey === null || isDrawn;
+  const { shownOrder, typing } = drawn;
+  const next = { ...inputs, selectedKey: drawn.selectedKey, typing, shownOrder, isOpening: false };
+  return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } };
 }
 
 // src/scoped-open-here.ts
@@ -20418,6 +22071,8 @@ class ScopedList {
   host;
   selectedKey = null;
   expandedFolds = new Set;
+  shownOrder = [];
+  isOpening = true;
   collapsedRows = new Set;
   typing = null;
   typingHint = null;
@@ -20440,9 +22095,14 @@ class ScopedList {
     this.typingHint = null;
     this.moves += 1;
   }
+  yieldCursor() {
+    this.selectedKey = null;
+    this.typing = null;
+    this.typingHint = null;
+    this.moves += 1;
+  }
   rest() {
-    if (this.lastRows !== null)
-      this.lastRows = { ...this.lastRows, read: null };
+    this.lastRows = null;
   }
   moved(isPress = false) {
     this.moves += 1;
@@ -20610,7 +22270,6 @@ class ScopedList {
       return;
     }
     this.clearTyping();
-    this.moved();
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId);
       this.selectedKey = blockId;
@@ -20619,14 +22278,15 @@ class ScopedList {
     } else {
       this.selectedKey = blockId;
     }
+    this.moved();
     cx.notify();
   }
   selectRow(blockId, cx) {
     if (this.typing !== blockId)
       this.clearTyping();
-    this.moved();
     this.collapsedRows.delete(blockId);
     this.selectedKey = blockId;
+    this.moved();
     cx.notify();
   }
   stepRow(ids, by, cx) {
@@ -20744,19 +22404,21 @@ class ScopedList {
       this.draftOwners.delete(blockId);
     }
   }
-  inputsFor(sessions, scope) {
+  inputsFor(sessions, scope, at, isSortedAfresh = false) {
     const { provider } = this.host;
-    const { summaries, degraded, unread, tree, followedKey } = sessions;
+    const { summaries, degraded, unread, terminals, tree, followedKey } = sessions;
     const entries = new Map;
     for (const { sessionKey } of summaries) {
       const entry = provider.entryOf(sessionKey);
       if (entry)
         entries.set(sessionKey, entry);
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this;
+    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder } = this;
+    const { pressErrors, localResults, drafts } = this;
     return {
       scope,
-      listed: { summaries, degraded, unread },
+      ...at,
+      listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
       followedKey,
@@ -20764,6 +22426,8 @@ class ScopedList {
       typing,
       collapsedRows,
       expandedFolds,
+      shownOrder,
+      isOpening: this.isOpening || isSortedAfresh && typing === null,
       pressErrors,
       localResults,
       drafts,
@@ -20771,10 +22435,10 @@ class ScopedList {
       lastRowIds: this.drawn.rowIds
     };
   }
-  draw(sessions, scope, now, isAfterCut) {
+  draw(sessions, scope, at, now, isAfterCut, isSortedAfresh = false) {
     this.dropStrayDrafts();
-    const inputs = this.inputsFor(sessions, scope);
-    const last = this.lastRows?.read?.inputs;
+    const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh);
+    const last = this.lastRows?.read.inputs;
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing };
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now);
     return this.lastRows;
@@ -20789,6 +22453,9 @@ class ScopedList {
       this.typing = drawn.typing;
     if (this.typing === null)
       this.typingHint = null;
+    this.shownOrder = drawn.shownOrder;
+    if (rows === this.lastRows)
+      this.isOpening = false;
     this.resumeAll.drew(drawn.resume);
   }
 }
@@ -20802,7 +22469,7 @@ class ScopeController {
   provider;
   presses = { nextId: 1 };
   all = new ScopedList(this);
-  groups = new Map;
+  runs = new Map;
   pollStarted = false;
   refreshes = new ReadGate;
   constructor(placeOn, hooks = {}) {
@@ -20821,9 +22488,9 @@ class ScopeController {
           list.rest();
     });
   }
-  groupOf(rootKey) {
-    const list = this.groups.get(rootKey) ?? new ScopedList(this);
-    this.groups.set(rootKey, list);
+  runBy(rootKey) {
+    const list = this.runs.get(rootKey) ?? new ScopedList(this);
+    this.runs.set(rootKey, list);
     return list;
   }
   onField(isMove) {
@@ -20856,7 +22523,7 @@ class ScopeController {
     cx.notify();
   }
   get lists() {
-    return [this.all, ...this.groups.values()];
+    return [this.all, ...this.runs.values()];
   }
   settleReplies() {
     const changes = this.lists.map((list) => list.settleReplies());
@@ -21017,7 +22684,7 @@ function startBackground(look, app, cx) {
     look.collapses?.retry(cx);
     const since = agesAt;
     agesAt = Date.now();
-    if (isGroupAgeTurned(look, since, agesAt))
+    if (hasRowAgeTurned(look.drawn.runTimes, since, agesAt))
       cx.notify();
     const { page } = look;
     if (page.entry === null)
@@ -21048,13 +22715,6 @@ function startBackground(look, app, cx) {
       lookChecks.release(lease);
     }
   });
-}
-function isGroupAgeTurned({ shownGroup, scopes }, since, now) {
-  if (shownGroup === null)
-    return false;
-  const { view, rootKey, areFindingsOpen } = shownGroup;
-  const rootSync = scopes.provider.entryOf(rootKey)?.view?.statusPage.sync ?? null;
-  return hasPageAgeTurned({ view, areFindingsOpen, rootSync }, since, now);
 }
 function startWatch(app) {
   const call = app.watchFolder(publishedSessionsFolder(app.appHome()));
@@ -21281,6 +22941,9 @@ class OwnTab {
   drew() {
     this.drawnIn = this.herdr.focused()?.tab ?? this.drawnIn;
   }
+  get isOverlay() {
+    return placementOf(this.herdr.props()).isOverlay;
+  }
   at(panes) {
     return tabOf(placementOf(this.herdr.props()), panes, this.herdr.focused()?.tab, this.drawnIn);
   }
@@ -21292,31 +22955,6 @@ class OwnTab {
     const isBeside = placement.beside !== undefined && !isNamedElsewhere;
     return { tab, placement, isBeside, ownPane: isNamedElsewhere ? undefined : named };
   }
-}
-
-// src/terminal-records.ts
-function terminalRecordsOf(listed, inSpaces) {
-  const tabById = new Map;
-  for (const space of inSpaces) {
-    for (const tab of space.tabs)
-      tabById.set(tab.id, tab);
-  }
-  return listed.map(({ address, parent, title, name, labels, program, foreground, state, report }) => {
-    const tabId = labels?.["herdr.tab"];
-    const tab = tabId ? tabById.get(tabId) : undefined;
-    return {
-      address,
-      parent: typeof parent === "string" ? parent : null,
-      tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
-      title: typeof title === "string" ? title : null,
-      name: typeof name === "string" ? name : null,
-      labels,
-      program,
-      foreground,
-      state,
-      report
-    };
-  });
 }
 
 // src/main.ts
@@ -21338,19 +22976,22 @@ class Inbox extends View2 {
   input = null;
   focus = null;
   isFieldLost = false;
-  isAway = false;
+  sight = new PaneSight;
   isMoved = false;
   lastSession = new LastSession;
   replyDue = null;
   movedAt = 0;
   notice = new RefusalNotice;
   steps = new PaneSteps({
-    prepare: (cx) => this.scopes.provider.summarizePressed() || (this.coming ?? this.pages).page.prepareForStep(cx) || this.drawn.fetched.preparePart(Date.now()),
+    prepare: (cx) => this.scopes.provider.summarizePressed() || this.shownNext.page.prepareForStep(cx) || this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
     facts: () => `${this.ownTab.at(panes())} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
     isPlaced: () => isChecking() || this.ownTab.at(panes()) !== null,
     focused: focusedTerminal,
-    isChecking
+    isChecking,
+    sight: this.sight,
+    hide: () => hide(this),
+    cameBack: (cx) => cameBack2(this, cx)
   });
   keyMoves = new KeyMoves(this);
   look = new LookReports;
@@ -21359,10 +23000,14 @@ class Inbox extends View2 {
   scroll = null;
   scopes = new ScopeController(placeOn, {
     onField: (isMove) => this.syncInput(isMove, true),
-    onMoved: (isPress) => this.moved(Date.now(), isPress),
+    onMoved: (isPress) => {
+      this.moved(Date.now(), isPress);
+      if (this.pages.dropOwnField())
+        this.syncInput(true);
+    },
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx) => this.readHooks(cx),
-    hasPage: (homeKey) => (this.coming ?? this.pages).kept.has(homeKey),
+    hasPage: (homeKey) => this.shownNext.kept.has(homeKey),
     store: Inbox.store
   });
   undrawn = firstMemory(new PanePages(this));
@@ -21375,6 +23020,9 @@ class Inbox extends View2 {
   isTypedOn = false;
   get pages() {
     return this.drawn.pages;
+  }
+  get shownNext() {
+    return this.coming ?? this.pages;
   }
   nextPages() {
     const latest = this.steps.page?.memory.pages ?? this.pages;
@@ -21391,7 +23039,7 @@ class Inbox extends View2 {
   init(_props, initCx) {
     const cx = this.steps.contextOf(initCx);
     this.focus = cx.focus_handle();
-    this.scroll = new ListScroll(() => this.drawn);
+    this.scroll = new ListScroll(() => this.drawn, () => this.steps.acted());
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx);
     startBackground(this, { isChecking, appHome, watchFolder }, cx);
     startPanelRequests(herdr, isChecking, cx);
@@ -21400,11 +23048,8 @@ class Inbox extends View2 {
   get blocks() {
     return this.drawn.blocks;
   }
-  get shownGroup() {
-    return this.drawn.shownGroup;
-  }
   viewDrawn(page) {
-    return this.page === page ? this.drawn.view : null;
+    return this.page === page ? this.drawn.on.view : null;
   }
   isCurrent(page) {
     return page === this.page || page === this.coming?.page;
@@ -21445,7 +23090,7 @@ class Inbox extends View2 {
     this.checkField();
     const at = focusedTerminal();
     const isInTerminal = at !== null && at !== this.input?.terminal;
-    if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner)
+    if (this.isMoved && isInTerminal && this.input?.owner !== this.pages.fieldOwner)
       this.releaseField();
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown;
     const hasPaneKeys = this.focus?.is_focused() === true;
@@ -21465,6 +23110,8 @@ class Inbox extends View2 {
         fieldCx.notify();
       });
     }
+    if (pages.isInboxShown && !left.isInboxShown)
+      hearInSight(pages.page, cx);
     this.turnedTo = pages;
     this.keyMoves.turned(cx);
     if (!isLatest)
@@ -21483,7 +23130,7 @@ class Inbox extends View2 {
   }
   stay() {
     const { pages } = this;
-    pages.stay(this.coming ?? pages, this.drawn.lastDraw.tab);
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab);
     this.coming = copied(pages);
     this.isPageChosen = false;
   }
@@ -21502,6 +23149,8 @@ class Inbox extends View2 {
     if (!this.isCurrent(page))
       return;
     this.moved(now, isPress);
+    if (page === this.page && hasOwnRow(page))
+      this.pages.under?.list.yieldCursor();
     this.syncInput(true);
   }
   startOver({ homeKey }, tab) {
@@ -21518,15 +23167,13 @@ class Inbox extends View2 {
     this.scopes.provider.read(key, isCheck, cx, (runCx) => this.readHooks(runCx));
   }
   readHooks(cx) {
-    const shownOf = (key) => [this.page, this.coming?.page].find((page) => page?.key === key);
-    return {
-      held: (key) => shownOf(key)?.took(cx),
-      settled: (key) => shownOf(key)?.settled(cx),
-      changed: () => cx.notify()
-    };
+    return readHooksOf(this, cx);
+  }
+  entered(page, cx) {
+    readAtRest(this, page, cx);
   }
   syncInput(isMove, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true) {
-    const { page, list, typing, isHelpShown } = this.pages;
+    const { page, fieldList: list, typing, isHelpShown } = this.pages;
     if (typing === null)
       this.replyDue = null;
     if (!this.isFieldStale())
@@ -21557,14 +23204,11 @@ class Inbox extends View2 {
     if (hasKeys)
       this.input.state.focus();
   }
-  get fieldOwner() {
-    return this.pages.list ?? this.page;
-  }
   isFieldStale() {
-    const { typing } = this.pages;
+    const { typing, fieldOwner } = this.pages;
     if (this.input === null)
       return typing !== null;
-    return this.input.rowId !== typing || this.input.owner !== this.fieldOwner;
+    return this.input.rowId !== typing || this.input.owner !== fieldOwner;
   }
   releaseField() {
     if (this.input)
@@ -21575,17 +23219,12 @@ class Inbox extends View2 {
     const win = herdrWindow();
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab);
   }
+  isInFront() {
+    return this.ownTab.isOverlay ? isTabInFront(this.pane, panes(), spaces(), this.tab) : this.isOnScreen();
+  }
   checkTab(cx) {
     this.steps.startHanded(cx);
-    const at = focused();
-    if (at === null || this.tab === null)
-      return;
-    const wasAway = this.isAway;
-    this.isAway = at.tab !== this.tab;
-    if (!this.isAway || wasAway)
-      return;
-    this.nextPages().leaveTab(cx);
-    cx.notify();
+    lookAtPane(this, focused()?.tab ?? null, cx);
   }
   async checkLook(isClosing = false) {
     const { isInboxShown, page } = this.pages;
@@ -21634,17 +23273,20 @@ class Inbox extends View2 {
     this.focus?.focus();
   }
   pressButton(on, button, by, cx) {
-    const { page, list, rows, view } = on;
+    const { page, view } = on;
+    const from = listOf(on, button.id);
     const { does } = button;
     if (does.is === "type")
       this.stay();
-    if (list) {
+    if (from) {
+      const { list, rows } = from;
       list.handleButton(button, rows, cx, {
         focusTerminal: (terminal) => this.focusTerminal(terminal),
         hereIo,
         isAll: by.isAll
       });
-      if (this.pages.list !== list)
+      const { list: all, under } = this.pages;
+      if (list !== all && list !== under?.list)
         list.leave();
       return;
     }
@@ -21659,7 +23301,7 @@ class Inbox extends View2 {
     });
   }
   onKey(drawn, pressed, cx) {
-    const { page, list } = drawn;
+    const { page } = drawn;
     const { keystroke: key } = pressed;
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale();
     if (isFieldClosing)
@@ -21672,6 +23314,7 @@ class Inbox extends View2 {
       this.pages.dropField(page);
       return cx.notify();
     }
+    const list = typingListOf(drawn)?.list ?? null;
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing;
     const isReplyDue = typing !== null && typing === this.replyDue;
     if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx))

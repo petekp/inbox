@@ -12,7 +12,7 @@ import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last
 import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
-import type { ListInput } from './timing'
+import type { ListInput, TimeAway } from './timing'
 import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, deliveryLabel, ROW_COPY } from './rows'
 import type { RowView, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
@@ -50,6 +50,8 @@ export type ViewInput = {
    * shows the inbox.
    */
   shownSince: number | null
+  /** The times since `shownSince` when the person could not see the tab. */
+  timesAway?: TimeAway[]
   /** When the person last sent a message they typed, from `Session.presence`. */
   lastTypedMessageAt: number | null
   /** The person's latest run of input on the list the look shows. Null when the look knows of none. */
@@ -111,6 +113,7 @@ export function inboxView({
   drafted = [],
   discarded,
   shownSince,
+  timesAway,
   lastTypedMessageAt,
   listInput,
   undoShown,
@@ -132,6 +135,7 @@ export function inboxView({
     )
   const placingOn = (pressOutSince: number | null) => ({
     shownSince,
+    timesAway,
     lastTypedMessageAt,
     listInput,
     now,

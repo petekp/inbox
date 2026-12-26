@@ -3,7 +3,7 @@ import { asksStop, bannerOf, isResumable, READING_TEXT, resumeOf, stopBanner } f
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
 import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
-import { FINDING_GROUPS, RUNNING_MARK } from '../../core/view/help'
+import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_SVG_CELLS } from './desktop-svg'
 import { READ_FAILED_TEXT } from '../mod/mod-sessions'
 import { resumeNoteHere, sessionState } from '../mod/mod-state'
@@ -240,7 +240,7 @@ export function paneAskTabs(
 
       return [
         section([
-          groupTitle(g.title, waitingCount(g.rows.map(r => r.view)), g.mark),
+          groupTitle(g.title, waitingCount(g.rows.map(r => r.view))),
           ...titleGap(),
           ...(open.length > 0 ? open : [groupEmpty(g.title)]),
         ]),
@@ -295,7 +295,7 @@ export function paneAskTabs(
     if (empty) return emptyState(empty)
     const groups = lists.findingGroups.map(g =>
       section([
-        groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view)), FINDING_GROUPS[g.kind]),
+        groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view))),
         ...titleGap(),
         ...(g.entries.length === 0 ? [groupEmpty(g.title, ROW_COLUMNS.tree.handleAt)] : []),
         ...divided(

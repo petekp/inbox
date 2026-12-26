@@ -14,7 +14,7 @@ export const BUILT_FILES = [
   'update.mjs',
   'run-node.sh',
   'compare-page.html',
-  'skills/open/SKILL.md',
+  'skills/inbox/SKILL.md',
   'skills/report/SKILL.md',
   'assets/logo.svg',
 ] as const
@@ -25,7 +25,7 @@ export const BUILT_FILES = [
  */
 export async function copyBuilt(built: string, dist: string): Promise<void> {
   await mkdir(join(dist, 'herdr-mod'), { recursive: true })
-  await mkdir(join(dist, 'skills', 'open'), { recursive: true })
+  await mkdir(join(dist, 'skills', 'inbox'), { recursive: true })
   await mkdir(join(dist, 'skills', 'report'), { recursive: true })
   await mkdir(join(dist, 'assets'), { recursive: true })
   for (const name of BUILT_FILES) {

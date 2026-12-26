@@ -1,11 +1,10 @@
-import type { LocalResult, PressKind, Tab } from '../../types'
+import type { PressKind, Tab } from '../../types'
 import type { BannerView } from '../../core/view/banners'
 import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { DOT, shortAgo } from '../../core/view/rows'
 import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
 import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-page-parts'
@@ -14,7 +13,9 @@ import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
+import type { CardBlock, CardEndBlock, CardMoreBlock } from './card-block'
 import type { NoteBlock } from './note-block'
+import type { PressLine } from './press-line'
 import { styledWordsOf } from './styled-words'
 import type { StyledWord } from './styled-words'
 
@@ -105,11 +106,14 @@ export const button = (
   hotkey: string | null = null,
 ): Button => ({ id, label, emphasis, isOut: false, hotkey, does })
 
-export const GO_TO_TERMINAL = 'Go to terminal'
+export const GO_THERE = 'Go there'
 
-/** Go to terminal, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
+/** The name the way back gives All. */
+export const BACK_TO_ALL = 'All'
+
+/** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
-  key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: 'focusTerminal' })] : []
+  key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: 'focusTerminal' })] : []
 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
@@ -160,6 +164,8 @@ export type RowBlock = {
   age: string | null
   /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
   source?: string
+  /** Its source always takes the line under its title, as in a card on All, and its age stays beside the title. */
+  isSourceUnder?: true
   /** The session a scoped row comes from, whose page its `source` opens. */
   opens?: SessionKey
   /**
@@ -180,7 +186,7 @@ export type RowBlock = {
   isCollapsed?: true
   /**
    * The row's lines under its title, each tagged with the part of the row it draws, which places it `partGap` under the
-   * part above. `tree` places a line on the tree that hangs from the title's mark: `trunk` passes it, `tee` joins a
+   * part above. `tree` places a line on the tree that hangs from the row's mark: `trunk` passes it, `tee` joins a
    * branch to the trunk, and `last` ends the trunk at the last branch. `isOptionNote` indents an option's note to its
    * button's label. `lead` is an option's label, drawn in the foreground color before `text`, which takes `tone`.
    * `optionId` draws the row's option button of that id in place of text.
@@ -223,32 +229,19 @@ export type AddedLines = { keys: string[]; at: number; cameAt: number }
 /** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
 export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
 
-/** A status's words and the time its age counts from. */
-export type Aged = { lead: string; at: number }
-
-/**
- * A press's line. `source` is the press result it reads, when it has one. `ran` is how the opens and copies the look ran
- * itself went, while `source` still reads the press as under way.
- */
-export type PressLine = { text: string; tone: Tone; source?: Feedback | null; ran?: LocalResult; aged?: Aged }
-
-/** The press result `f` shows: how the look's own opens went, once they ran, else the one it reads. */
-export const shownResultOf = (f: PressLine | null): Feedback | null =>
-  f?.ran ? { is: 'local', result: f.ran } : (f?.source ?? null)
-
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
 
-export const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
+const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
+
+/** Whether `j` and `k` stop on the block: a row, or a session's header on All. */
+export const isKeyStop = (b: Block): b is RowBlock | CardBlock => b.kind === 'card' || isSelectableRow(b)
 
 /** The id of the block the look shows as selected, or null. */
 export const selectedIn = (blocks: readonly Block[]): string | null =>
   blocks.find(b => 'isSelected' in b && b.isSelected)?.id ?? null
 
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
-
-/** A status that ends with its age: its words, then how long ago its time was. */
-export const agedText = (a: Aged, now: number): string => `${a.lead}${DOT}${shortAgo(now - a.at)}`
 
 /**
  * The goal's path beside a Status block, in the milestones' mark column. Beside a milestone, `above` runs through the
@@ -275,9 +268,9 @@ export type StatusLine = {
   isBold: boolean
   /**
    * The name's level: muted for a child, a plain line or a milestone that waits or was dropped, faint once its row is
-   * done (✓), else plain.
+   * done (✓), supporting for a session listed under Sessions on a coordinator’s Status, else plain.
    */
-  nameLevel: NameLevel
+  nameLevel: NameLevel | 'supporting'
   /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of the ask's kind. */
   nameTone?: StatusAskRow['tone']
   stall: { text: string; tone: StatusStall['tone'] } | null
@@ -287,11 +280,10 @@ export type StatusLine = {
    */
   does?: string
   /**
-   * A Help line's column: the ids of the Help lines that share its left column, this one's included, and whether the
-   * column fits its widest name in place of `HELP_COLUMN`, `fitsNames`. Each name then draws on one line. The lines of
-   * one column move their words under their keys together, so their words always start at one x.
+   * The ids of the Help lines that share this one's left column, its own included. They move their words under their
+   * keys together, so their words always start at one x.
    */
-  helpColumn?: { lines: string[]; fitsNames: boolean }
+  helpColumn?: string[]
   /**
    * A parent's fold: its chevron after its name and stall, and the count of rows it hides while folded, both at `level`,
    * and the press that folds its rows away or opens them, which the whole name line takes.
@@ -420,6 +412,9 @@ type BlockKind =
       change: ViewChange
     }
   | NoteBlock
+  | CardBlock
+  | CardMoreBlock
+  | CardEndBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.
@@ -447,5 +442,8 @@ type BlockKind =
       feedback: PressLine | null
     }
 
-/** A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text. */
-export type Block = BlockKind & { isAtText?: true }
+/**
+ * A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text.
+ * `card` is the card on All it is in, by the id of the card's first header, and whether a frame runs around that card.
+ */
+export type Block = BlockKind & { isAtText?: true; card?: { id: string; isFramed: boolean } }

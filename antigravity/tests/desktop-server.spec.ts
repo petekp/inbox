@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -252,17 +252,50 @@ test('concurrent desktop conversations under one language_server PID keep indepe
   expect(stateB.endedAt).toBeNull()
   expect(stateA.presence.isTurnRunning).toBe(true)
   expect(stateB.presence.isTurnRunning).toBe(true)
+})
 
-  const openReply = await fire(CONV_A, {
-    hookEventName: 'PreInvocation',
-    invocationNum: 0,
-    initialNumSteps: 2,
-    lastUserInput: '/inbox:open',
-  })
-  expect(openReply).toMatchObject({
-    terminationBehavior: 'terminate',
-    injectSteps: [{ errorMessage: { userMessage: 'Open Inbox from the side pane + menu in Antigravity.' } }],
-  })
+test('/inbox in the app runs a turn that holds back presses, and records none of it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agy-desktop-inbox-'))
+  folders.push(dir)
+  const updates: string[] = []
+  const deps: HookDeps = {
+    dir,
+    now: () => NOW,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    activation: async () => DESKTOP,
+    startUpdate: id => void updates.push(id),
+    log: () => undefined,
+  }
+  const transcriptPath = join(dir, 'transcript.jsonl')
+  const answered = {
+    step_index: 3,
+    source: 'MODEL',
+    type: 'PLANNER_RESPONSE',
+    status: 'DONE',
+    content: 'Inbox is open.',
+  }
+  await writeFile(transcriptPath, `${JSON.stringify(answered)}\n`)
+  const hook = (payload: object) =>
+    handleHook(
+      JSON.stringify({ conversationId: CONV_A, rootConversationId: CONV_A, cwd: dir, transcriptPath, ...payload }),
+      deps,
+    )
+  const lastUserInput = '/inbox '
+
+  const answer = await hook({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput })
+  expect(answer).not.toHaveProperty('terminationBehavior')
+  expect((await agyStore.readState(dir, CONV_A)).presence.isTurnRunning).toBe(true)
+
+  const toolCall = { name: 'call_mcp_tool', args: { ToolName: 'open_inbox' } }
+  await hook({ hookEventName: 'PostToolUse', toolCall, result: 'Opened.', error: '', stepIdx: 2, lastUserInput })
+  await hook({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true, lastUserInput })
+  const s = await agyStore.readState(dir, CONV_A)
+  expect(s.presence.isTurnRunning).toBe(false)
+  expect(s.presence.lastTypedMessageAt ?? null).toBeNull()
+  expect(s.turn.activity).toEqual([])
+  expect(s.pending).toEqual([])
+  expect(s.ledger.turn).toBe(0)
+  expect(updates).toEqual([])
 })
 
 test('desktop server refuses all four pane-only tools when the call carries root_conversation_id', async () => {

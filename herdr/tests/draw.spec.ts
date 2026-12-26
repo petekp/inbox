@@ -52,7 +52,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
     }
 })
 
-test('a row whose message was not sent because the person stopped the session offers Go to terminal, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
+test('a row whose message was not sent because the person stopped the session offers Go there, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
   const s = demoSession(NOW, AGENT)
   const question = demoScreen().view.needsYou.questions.find(r => r.state.is === 'open')
   if (!question) throw new Error('the demo has no open question')
@@ -71,8 +71,8 @@ test('a row whose message was not sent because the person stopped the session of
   expect(stopped.feedback?.text).toBe(
     'Not sent: you stopped this session. It takes inbox messages again after you write to it.',
   )
-  expect(stopped.buttons.find(b => b.label === 'Go to terminal')?.does).toEqual({ is: 'focusTerminal' })
-  expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go to terminal')
+  expect(stopped.buttons.find(b => b.label === 'Go there')?.does).toEqual({ is: 'focusTerminal' })
+  expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go there')
 
   const retry = { action: 'discuss' as const, id: question.id }
   const hasRetry = (reason: string, isSendHeld: boolean) =>
@@ -86,7 +86,7 @@ test('a row whose message was not sent because the person stopped the session of
   ]).toEqual([true, false, true])
 })
 
-test('a PR block, its thread row, Rank again and a task reopened by an unsent Done whose message was not sent because the person stopped the session offer Go to terminal first', () => {
+test('a PR block, its thread row, Rank again and a task reopened by an unsent Done whose message was not sent because the person stopped the session offer Go there first', () => {
   const s = demoSession(NOW, AGENT)
   const pr = demoScreen()
     .view.prs.drawn.map(d => d.pr)
@@ -113,13 +113,10 @@ test('a PR block, its thread row, Rank again and a task reopened by an unsent Do
 
   const prs = tabBlocks(screen, uiOn('prs', { selected: prThreadId(pr, thread) }))
   expect(firstLabels(prs.find(b => b.kind === 'pr' && b.id === prMarkId(pr.ref))).slice(0, 2)).toEqual([
-    'Go to terminal',
+    'Go there',
     'Try again',
   ])
-  expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual([
-    'Go to terminal',
-    'Try again',
-  ])
+  expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual(['Go there', 'Try again'])
 
   const task = s.ledger.items.find(i => i.kind === 'task')
   if (!task) throw new Error('the demo has no open task')
@@ -132,7 +129,7 @@ test('a PR block, its thread row, Rank again and a task reopened by an unsent Do
   }
   const taskScreen = { ...demoScreen(), view: sessionView(reopened, NOW, SETTLED_MS, holds) }
   const open = tabBlocks(taskScreen, uiOn('needsYou', { selected: task.id })).find(b => b.id === task.id)
-  expect(firstLabels(open)[0]).toBe('Go to terminal')
+  expect(firstLabels(open)[0]).toBe('Go there')
   expect(open?.kind === 'row' && open.feedback?.text).toStartWith('Not sent')
 
   const rankAgain = { [RANK_AGAIN_ID]: refused('pr-rank-again', 'Rank again') }
@@ -184,7 +181,7 @@ test('a selected question with described answers draws its Holds up line, contex
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {
-  const cells = tabCells(demoScreen(), 'needsYou')
+  const cells = tabCells(demoScreen().view, null, 'needsYou')
   expect(cells.map(c => c.label)).toEqual(shownTabs().map(t => t.label))
   expect(cells.filter(c => c.isSelected).map(c => c.id)).toEqual(['needsYou'])
 })
@@ -354,6 +351,6 @@ test('Help names the build the host published, with the next-build mark, and nam
   expect(versionIn({ version: '1.2.3' })).toBe('Inbox v1.2.3')
   expect(versionIn({ version: '1.2.3', isNextBuild: true })).toBe('Inbox v1.2.3 · next')
   expect(versionIn({})).toBeNull()
-  expect(helpBlocks('Inbox v1.2.3', false)[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
-  expect(helpBlocks(null, false)[0]).not.toHaveProperty('aside')
+  expect(helpBlocks('Inbox v1.2.3')[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
+  expect(helpBlocks(null)[0]).not.toHaveProperty('aside')
 })

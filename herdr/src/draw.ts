@@ -1,7 +1,6 @@
 import type { RowPress } from '../../core/domain/presses'
 import type { OutsideSession, ResultMark, RowView } from '../../core/view/rows'
 import {
-  NEEDS_YOU_GROUPS,
   ROW_COPY,
   actionLabel,
   fieldExit,
@@ -25,20 +24,23 @@ import { pressReadingBlocks } from './draw-press-reading'
 import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText, stoppedWarningOf } from '../../core/view/feedback'
-import { FINDING_GROUPS } from '../../core/view/help'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import type { SessionView } from '../../core/view/session-view'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import type { Finding, PressKind } from '../../types'
+import type { Child, PressKind } from '../../types'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
+import { runPrs, type CoordinatorRows } from './draw-coordinator'
+import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
+import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
+import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { statusBlocks } from './draw-status'
@@ -82,6 +84,10 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
+  /** The helpers the session's Status can list, from the published file. */
+  helpers: readonly Child[]
+  /** What the sessions it runs add to each tab, or null for a session that runs none. */
+  under: CoordinatorRows | null
 }
 
 const markOf = (m: ResultMark | null): Mark | null =>
@@ -275,28 +281,22 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   }
 }
 
-type Group = { kind: 'question' | 'task' | Finding['kind']; title: string; mark: Mark | null; rows: RowView[] }
+type Group = { kind: GroupKind; title: string; rows: RowView[] }
 
-/** A group: its heading with the count that waits, then its rows. */
+/** A group: its heading with the count that waits, its rows, then those of the sessions it runs. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
-  const count = waitingCount(g.rows)
+  const runRows = screen.under?.groups[g.kind] ?? []
+  const unread = screen.under?.unreadSessions ?? 0
   const out: Block[] = [
-    {
-      kind: 'heading',
-      id: `group ${g.kind}`,
-      text: g.title,
-      count: count > 0 ? count : null,
-      mark: g.mark,
-      buttons: [],
-      isLabel: false,
-    },
+    groupHeading(g, waitingCount(g.rows) + runRows.length),
     ...g.rows.map(r => rowBlock(r, ui, selected, screen)),
+    ...runRows,
   ]
-  if (g.rows.length === 0)
+  if (g.rows.length + runRows.length === 0)
     out.push({
       kind: 'note',
       id: `empty ${g.kind}`,
-      text: groupEmptyText(g.title),
+      text: unread > 0 ? readingSessionsText(unread) : groupEmptyText(g.title),
       tone: 'muted',
       isHead: false,
       isAtEdge: false,
@@ -309,18 +309,11 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
 
 function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
   if (tab === 'needsYou')
-    return NEEDS_YOU_GROUPS.map(g => ({
-      kind: g.kind,
-      title: g.title,
-      mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
-      rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)),
-    }))
+    return ASK_GROUPS.map(g => ({ ...g, rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)) }))
 
-  return (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
-    kind,
-    title: FINDING_GROUPS[kind].title,
-    mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
-    rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
+  return FIND_GROUPS.map(g => ({
+    ...g,
+    rows: view.findings.rows.filter(r => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince)),
   }))
 }
 
@@ -339,14 +332,21 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)
-  const stop = tab === 'needsYou' ? stopBlocks(screen.stop, screen.now) : []
-  const drawn = groups.filter(g => g.rows.length > 0).length
-  const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 })
+  const { under } = screen
+  const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
+  const drawn = groups.filter(g => g.rows.length > 0 || (under?.groups[g.kind] ?? []).length > 0).length
+  const empty = emptyTab(screen.view, {
+    tab,
+    agent: screen.agent,
+    drawn,
+    hasBlocker: top.length > 0 || under?.isMissingSome === true,
+    unreadSessions: under?.unreadSessions ?? 0,
+  })
   if (empty) return [emptyBlock(tab, empty)]
-  if (drawn === 0) return stop
+  if (drawn === 0) return top
 
   return [
-    ...stop,
+    ...top,
     ...groups.flatMap((g, n): Block[] => [
       ...(n > 0 ? [{ kind: 'rule', id: `rule ${g.kind}`, text: null } as const] : []),
       ...groupBlocks(g, ui, ui.selected, screen),
@@ -354,14 +354,16 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   ]
 }
 
-/** A tab of a session's page: one every look draws, or Group, which lists the sessions this one runs. */
-export type LookTab = ShownTab | 'group'
+export type TabCell = { id: ShownTab; label: string; symbol: string; badge: string | null; isSelected: boolean }
 
-export type TabCell = { id: LookTab; label: string; symbol: string; badge: string | null; isSelected: boolean }
-
-export function tabCells(screen: Pick<LookScreen, 'view'>, tab: ShownTab): TabCell[] {
-  const { view } = screen
-  const counts = { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }
+/** A session's tabs with their counts, which take in the sessions it runs. Its own are blank until its file is read. */
+export function tabCells(view: SessionView | null, under: CoordinatorRows | null, tab: ShownTab): TabCell[] {
+  const ownRefs = view?.prs.drawn.map(d => d.pr.ref) ?? []
+  const counts = {
+    needsYou: (view?.needsYou.count ?? 0) + (under?.counts.needsYou ?? 0),
+    findings: (view?.findings.count ?? 0) + (under?.counts.findings ?? 0),
+    prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).filter(pr => pr.needsYou).length,
+  }
 
   return shownTabs().map(t => ({
     id: t.id,
@@ -382,18 +384,23 @@ export function chrome(screen: LookScreen, tab: ShownTab): { banners: BannerView
 }
 
 export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
-  return [...pressReadingBlocks(screen.pressReading), ...tabListBlocks(screen, ui)]
+  return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...tabListBlocks(screen, ui)]
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
-    return statusBlocks(screen.view, {
+    const { under } = screen
+    const view = under === null ? screen.view : coordinatorStatus(screen.view, screen.helpers, under)
+    const own = statusBlocks(view, {
       isUnfolded: id => ui.statusUnfolded.includes(id),
       isCollapsed: id => screen.view.collapsed.includes(id),
       goalField,
+      hasMoreUnder: (under?.sessions.length ?? 0) > 0,
     })
+
+    return under === null ? own : withRunSessions(own, view, screen.helpers, under)
   }
   if (ui.tab === 'prs') return prTabBlocks(screen, ui)
 

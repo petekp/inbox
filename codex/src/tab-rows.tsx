@@ -47,6 +47,7 @@ export function shownSettled(v: View): Set<string> {
   const now = Date.now()
 
   return drawnSettled(v, ui.shownSince ?? now, undoingIds(), {
+    timesAway: ui.timesAway,
     seen: new Map(Object.entries(ui.undoSeen)),
     input: ui.listInput,
     now,
@@ -91,7 +92,8 @@ function rowKeys(r: RowView): { options: Key[]; keys: Key[]; more: Key[]; answer
   return actions
 }
 
-function itemRow(v: View, r: RowView): Row {
+/** The row of a question, a task or the agent's own dialog. A dialog's row takes no reply, since its answer goes in the dialog. */
+function askRow(v: View, r: RowView): Row {
   const isHandedOff = r.state.is === 'handedOff'
   const id = r.id
   const { answerRow, ...actions } = rowKeys(r)
@@ -106,10 +108,9 @@ function itemRow(v: View, r: RowView): Row {
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
     ...askTree(r, actions.options, answerRow),
     ...actions,
-    typing: {
-      hint: replyHint(r, TAB_CONFIG.agent),
-      send: text => sendReply(id, text),
-    },
+    ...(r.item
+      ? { typing: { hint: replyHint(r, TAB_CONFIG.agent), send: (text: string) => sendReply(id, text) } }
+      : {}),
     feedback: r.feedback,
   }
 }
@@ -252,6 +253,7 @@ export function prPlan(v: View): { blocks: PrBlockPlan[]; rows: Row[] } {
   const shownSince = ui.shownSince ?? now
   const placing = {
     shownSince,
+    timesAway: ui.timesAway,
     seen: new Map(Object.entries(ui.undoSeen)),
     input: ui.listInput,
     now,
@@ -290,10 +292,10 @@ export function listsOf(v: View, drawn: ReadonlySet<string>): Lists {
     r =>
       r.state.is === 'held' && !(r.id in held)
         ? null
-        : r.item
-          ? itemRow(v, r)
-          : r.finding
-            ? findingRow(v, r, r.finding)
+        : r.finding
+          ? findingRow(v, r, r.finding)
+          : r.item || r.type === 'dialog'
+            ? askRow(v, r)
             : null,
   )
 }

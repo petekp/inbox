@@ -1,9 +1,9 @@
+import type { ShownTab } from '../../core/view/tabs'
 import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block } from './blocks'
-import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { DrawMemory } from './draw-memory'
 import type { PaneContext } from './paint-context'
@@ -110,9 +110,12 @@ export class ListScroll {
 
   /**
    * Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. `memory` gives what
-   * the last finished draw showed.
+   * the last finished draw showed. `scrolled` runs as the person scrolls.
    */
-  constructor(private readonly memory: () => Pick<DrawMemory, 'near' | 'unseen'>) {
+  constructor(
+    private readonly memory: () => Pick<DrawMemory, 'near' | 'unseen'>,
+    private readonly scrolled: () => void,
+  ) {
     this.handles = new Map(LIST_PLACES.map(place => [place, ScrollHandle.new()]))
   }
 
@@ -162,6 +165,7 @@ export class ListScroll {
   stopFollowing(): void {
     this.shownSteps = this.rowSteps
     this.followed = null
+    this.scrolled()
   }
 
   /** The block a draw of `place` worked out after `rowSteps` brings into view, of the one it shows as selected, or null. */
@@ -222,7 +226,7 @@ export class ListScroll {
   }
 
   /** The place of `tab` of the session `homeKey` names. */
-  placeOf(homeKey: HomeKey, tab: LookTab): ListPlace {
+  placeOf(homeKey: HomeKey, tab: ShownTab): ListPlace {
     const { place, taken } = this.sessions.of(homeKey, tab)
     for (const other of taken) this.startOver(other)
     return place

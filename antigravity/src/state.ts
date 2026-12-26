@@ -47,7 +47,7 @@ export type AgyState = Session & {
   /** The last Herdr report's key and sequence, so a save with nothing new reports nothing. */
   herdrReport?: { key: string; seq: number }
   /**
-   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `/inbox:open` or at the first
+   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `/inbox` or at the first
    * question or task, so it opens on its own at most once per session.
    */
   herdrPanelOpened?: boolean
@@ -65,7 +65,9 @@ export type AgyState = Session & {
   lookRows: Record<string, number>
   /** The activation process identity (`<pid>-<start>`) that owns the currently running turn, if any. */
   turnProcess?: string
-  /** The transcript `initialNumSteps` when the currently running turn began, if known. */
+  /** Whether the running turn is the person's `/inbox` in Antigravity.app, which the session keeps no record of. */
+  isCommandTurn?: boolean
+  /** The transcript step the last turn began at, from its hook's `initialNumSteps`, if known. */
   turnStartStep?: number
 }
 

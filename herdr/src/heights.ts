@@ -59,6 +59,10 @@ export class Heights {
   private leftOut: ReadonlySet<string> = new Set()
   private changed = new Set<string>()
   private unsettled: ReadonlySet<string> = new Set()
+  /** The list blocks with a size as this page was begun. */
+  private sizedBefore: ReadonlySet<string> = new Set()
+  /** Whether a size came that only a page worked out anew takes in, as one a block on screen glides to. */
+  isPageDue = false
   private worked = new Map<string, unknown>()
 
   /** Notes that this draw draws an element that reports its size under `key`, or reads the size, so the size stays. */
@@ -78,15 +82,27 @@ export class Heights {
    * out, and starts noting this draw's. A size the draw reads stays, as the width of a copy drawn only until it measured.
    */
   startDraw() {
-    this.unsettled = this.changed
-    this.changed = new Set()
+    this.settle()
+    this.isPageDue = false
     for (const [key, { blockId }] of this.sizes) {
       const isLeftOut = blockId !== undefined && this.leftOut.has(blockId)
       if (!isLeftOut && !this.drawnKeys.has(key)) this.sizes.delete(key)
     }
+    this.sizedBefore = new Set([...this.sizes.values()].flatMap(({ blockId }) => blockId ?? []))
     this.drawnKeys = new Set()
     this.leftOut = new Set()
     this.worked = new Map()
+  }
+
+  /** The blocks with a new size since the last `settle`. */
+  get newlySized(): ReadonlySet<string> {
+    return this.changed
+  }
+
+  /** Notes that the rows picked next were picked with every size reported so far. */
+  settle() {
+    this.unsettled = this.changed
+    this.changed = new Set()
   }
 
   /**
@@ -137,6 +153,8 @@ export class Heights {
 
     const isDrawDue = was?.height !== size.height || isZoomChanged || (isWidthDrawn && was?.width !== size.width)
     if (isDrawDue && blockId !== undefined) this.changed.add(blockId)
+    const isOfNewBlock = blockId !== undefined && !this.sizedBefore.has(blockId)
+    if (isDrawDue && (!isOfNewBlock || isRewrapped || isZoomChanged)) this.isPageDue = true
 
     return isDrawDue
   }
