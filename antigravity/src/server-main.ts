@@ -23,7 +23,7 @@ const loader = handlerLoader<{ createHandler: typeof createHandler }, Handler>({
     module.createHandler({
       startedAt,
       loaderBuild: LOADER_BUILD,
-      isReload: replaced !== null,
+      handover: replaced?.handover() ?? null,
       loadError: loader.loadError,
       isBundleGone: loader.isBundleGone,
     }),

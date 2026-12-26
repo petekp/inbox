@@ -3,15 +3,14 @@ import { basename, dirname, join } from 'node:path'
 
 /**
  * The built files the install copies into the plugin's `dist`. The Herdr mod goes first, so a server that starts during
- * an install finds the mod it carries. `server-handler.mjs` goes last: a running server loads it as soon as it changes, so
- * the files it uses are already there.
+ * an install finds the mod it carries. `server-handler.mjs` goes near the end: a running server loads it as soon as it changes, so
+ * the files it uses are already there. `server.mjs` goes last, since it cannot start without the handler.
  */
 export const BUILT_FILES = [
   'herdr-mod/mod.json',
   'herdr-mod/main.js',
   'hook.mjs',
   'approve.mjs',
-  'server.mjs',
   'update.mjs',
   'run-node.sh',
   'compare-page.html',
@@ -19,6 +18,7 @@ export const BUILT_FILES = [
   'skills/report/SKILL.md',
   'assets/logo.svg',
   'server-handler.mjs',
+  'server.mjs',
 ] as const
 
 /**

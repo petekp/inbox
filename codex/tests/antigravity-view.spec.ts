@@ -8,19 +8,27 @@ import { makeServer as makeCodexServer } from '../src/server'
 import { updateState } from '../src/state'
 import { tempDir } from './helpers'
 
-const NOW = 1_800_000_000_000
+const SEEDED = 1_800_000_000_000
+const NOW = SEEDED + 7_000
 const PAGE = '<html></html>'
 const ID = 's1'
 const LOAD_ERROR = 'server-handler.mjs: Unexpected end of input'
 
-const HOST_FIELDS = ['source', 'heard', 'supportsResume', 'pendingMessages', 'text']
+const HOST_FIELDS = ['source', 'supportsResume', 'pendingMessages', 'text']
 
-type Answer = { result: { structuredContent: Record<string, unknown> } }
+type Source = { inputs: unknown; holds: unknown }
+type Answer = { result: { structuredContent: Record<string, unknown> & { source: Source } } }
 
-const sharedOf = (answer: unknown) =>
-  Object.fromEntries(
-    Object.entries((answer as Answer).result.structuredContent).filter(([field]) => !HOST_FIELDS.includes(field)),
-  )
+const sharedOf = (answer: unknown) => {
+  const view = (answer as Answer).result.structuredContent
+  const { inputs, holds } = view.source
+
+  return {
+    ...Object.fromEntries(Object.entries(view).filter(([field]) => !HOST_FIELDS.includes(field))),
+    inputs,
+    holds,
+  }
+}
 
 const unanswered = () => new Promise<never>(() => undefined)
 
@@ -32,9 +40,9 @@ const viewCall = (tab: string, _meta: Record<string, unknown>) => ({
 })
 
 test('the Antigravity pane and the Codex tab get the same view of a session, but for what only one host has', async () => {
-  for (const { name, session } of contractSessions(NOW, 'the agent')) {
+  for (const { name, session } of contractSessions(SEEDED, 'the agent')) {
     const [codexDir, antigravityDir] = [tempDir(), tempDir()]
-    await updateState(codexDir, ID, s => ({ ...s, ...session }))
+    await updateState(codexDir, ID, s => ({ ...s, ...session, heard: { ...s.heard, startAt: SEEDED } }))
     await agyStore.updateState(
       antigravityDir,
       ID,

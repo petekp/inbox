@@ -67,12 +67,20 @@ export type ServerDeps = HostDeps & {
   /** Single-file SEP-1865 MCP App HTML for Antigravity desktop's `aux_pane`. */
   tabHtml?: string
   devPage?: () => Promise<string | null>
-  /** When this process started. A handler that a newer build replaced started earlier than the one that runs. */
+  /** When this process started. */
   startedAt: number
   /** What each view says about this server. */
   about?: () => ServerAbout
-  /** Whether this server takes over from one with an earlier build, so the app reads its tools again. */
-  isReload?: boolean
+  /** What the server with an earlier build knew, when this one takes over from it. */
+  handover?: Handover | null
+}
+
+/** What a server passes to the one that takes over. The two can be of different builds. */
+export type Handover = {
+  /** What decided whether this process runs the host, null while nothing did. */
+  activation: Activation | null
+  /** The sessions the process served, whose running turns end with it. */
+  prepared: readonly string[]
 }
 
 type Message = { jsonrpc: '2.0'; id?: number | string; method?: string; params?: Record<string, unknown> }
@@ -90,6 +98,7 @@ type Server = ((m: Message) => Promise<Record<string, unknown> | null>) & {
   ready: Promise<boolean>
   end(): Promise<void>
   isIdle(): boolean
+  handover(): Handover
   stop(): void
 }
 
@@ -101,7 +110,8 @@ export function makeServer(given: ServerDeps): Server {
   const open = openWork(deps.after)
   const sessionDeps = { ...deps, after: open.after }
   const stops: (() => void)[] = []
-  const prepared = new Set<string>()
+  const prepared = new Set<string>(deps.handover?.prepared)
+  let decided: Activation | null = null
   let ending: Promise<void> | null = null
   let isStopped = false
   let host: Running | null = null
@@ -122,9 +132,11 @@ export function makeServer(given: ServerDeps): Server {
 
   /** One activation check: the running host, null when this process does not run it, or why it could not decide. */
   async function activate(): Promise<Running | null | { undecided: string }> {
-    const activation = await deps
+    const checkedNow = await deps
       .activation()
       .catch((err: unknown): Activation => ({ isHost: false, why: message(err), isUndecided: true }))
+    const activation = 'isUndecided' in checkedNow ? (deps.handover?.activation ?? checkedNow) : checkedNow
+    if (!('isUndecided' in activation)) decided = activation
     if (!activation.isHost) return 'isUndecided' in activation ? { undecided: activation.why } : null
     if (activation.mode === 'desktop') {
       const r: Running = {
@@ -175,7 +187,7 @@ export function makeServer(given: ServerDeps): Server {
       const r = await checked
       if (r === null || !('undecided' in r)) {
         if (r?.mode === 'desktop' && !isStopped) {
-          if (wasUndecided || deps.isReload)
+          if (wasUndecided || deps.handover)
             deps.notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
           if (wasUndecided) deps.notify?.({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
         }
@@ -366,6 +378,7 @@ export function makeServer(given: ServerDeps): Server {
       return (ending ??= endSession())
     },
     isIdle: () => open.isIdle() && work.isIdle() && host?.sessions.isAwaitingArrival() !== true,
+    handover: () => ({ activation: decided, prepared: [...prepared] }),
     stop: () => {
       isStopped = true
       stopRetry?.()

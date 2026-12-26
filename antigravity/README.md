@@ -131,10 +131,10 @@ The install also updates the Herdr mod when the new build is newer. A running
 waits to be sent. An open Inbox pane changes within a few seconds, and keeps
 what you typed.
 
-When the install asks you to quit and reopen Antigravity, or a line at the top
-of Inbox does, restart once. The first asks when it replaces 0.10.1 or older,
-whose server cannot load a new build. The second shows when the update changes
-the part of the server that loads the others.
+When the install asks you to quit and reopen Antigravity and each running
+`agy`, restart them once. It asks when the update changes the part of the
+server that loads the others, and when it replaces 0.10.1 or older. In
+`Antigravity.app`, a line at the top of Inbox asks too.
 
 ## What it costs
 

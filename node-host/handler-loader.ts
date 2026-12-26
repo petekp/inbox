@@ -100,6 +100,7 @@ export function serveLines(current: () => Promise<Handle>) {
     } catch {
       return
     }
+    if (typeof request !== 'object' || request === null) return
     const refuse = (why: string) => {
       if (request.id !== undefined) reply({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: why } })
     }

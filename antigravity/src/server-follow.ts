@@ -40,6 +40,11 @@ export function serverFollowers(
   const press = async (apply: () => Promise<StartedFile | null>): Promise<StartedFile | null> =>
     isStopped ? null : tracked(open.press(apply))
 
+  /** Reads a session whose save was heard, unless this handler stopped while the save was matched to its terminal. */
+  const heard = (sessions: AgySessions) => (id: string) => {
+    if (!isStopped) work.track(sessions.heard(id))
+  }
+
   const hcGet = async (hc: string, terminal: string) =>
     deps.run([hc, 'get', terminal, '--json'], { cwd: '/', timeoutMs: HC_GET_TIMEOUT_MS }).catch(() => null)
 
@@ -99,14 +104,14 @@ export function serverFollowers(
     if (r.mode === 'desktop') {
       const started = [
         deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
-        (deps.followDesktopSaves ?? deps.followSaves)?.(id => work.track(sessions.heard(id))),
+        (deps.followDesktopSaves ?? deps.followSaves)?.(heard(sessions)),
       ]
       return [...started.filter(stop => stop != null), sessions.stopDeliveries]
     }
     const started = [
       deps.followHerdrPresses?.((id, file) => press(() => sessions.onHerdrFile(id, file))),
       deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
-      deps.followSaves?.(id => work.track(sessions.heard(id))),
+      deps.followSaves?.(heard(sessions)),
       deps.every(CLOCK_MS, () => work.track(tick(r))),
     ]
     const { spawn } = deps

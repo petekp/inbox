@@ -1,4 +1,4 @@
-// Bundles the agy host's four programs, with the shared modules they import, into plugin/dist:
+// Bundles the agy host's programs, with the shared modules they import, into plugin/dist:
 // hook.mjs (every hook but the permission hook), approve.mjs (the permission hook), server.mjs (the MCP server's loader,
 // which imports server-handler.mjs) and update.mjs (the inbox model's calls), and install.mjs, which copies them into an
 // agy home. run-node.sh starts each program agy runs with a Node of NODE_MAJOR or later. plugin/dist is committed, since an install runs no build.

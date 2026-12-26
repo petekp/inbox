@@ -31,6 +31,7 @@ import { herdrOnWrite, summaryOnWrite } from './host'
 import { sweepCallFolders } from './inbox-model'
 import { lockWatcher, openConversations } from './presence'
 import { makeServer } from './server'
+import type { Handover } from './server'
 import type { EventStream } from './server-terminal'
 import { agyStore } from './state'
 import { TAB_HTML } from './tab-page'
@@ -79,14 +80,14 @@ export type LoaderFacts = {
   startedAt: number
   /** The build of the loader that runs, which only a restart changes. */
   loaderBuild: string
-  /** Whether this handler takes over from one with an earlier build. */
-  isReload: boolean
+  /** What the handler this one takes over from knew, null for the first. */
+  handover: Handover | null
   loadError: () => string | null
   isBundleGone: () => boolean
 }
 
 /** The MCP server for this agy process. The loader makes it again whenever this module's built file changes. */
-export function createHandler({ startedAt, loaderBuild, isReload, loadError, isBundleGone }: LoaderFacts) {
+export function createHandler({ startedAt, loaderBuild, handover, loadError, isBundleGone }: LoaderFacts) {
   const isNextBuild = existsSync(join(pluginRoot, NEXT_BUILD_MARK))
   const about = () => {
     const serverLoadError = loadError()
@@ -100,7 +101,8 @@ export function createHandler({ startedAt, loaderBuild, isReload, loadError, isB
     }
   }
 
-  return makeServer({
+  const locks = lockWatcher(agyCliDir(env))
+  const server = makeServer({
     dir,
     now: Date.now,
     run,
@@ -159,12 +161,20 @@ export function createHandler({ startedAt, loaderBuild, isReload, loadError, isB
         cliDir: agyCliDir(env),
         lsof: process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof',
       }),
-    watchLocks: lockWatcher(agyCliDir(env)),
+    watchLocks: locks.subscribe,
     tabHtml: TAB_HTML,
     devPage: cachedHtmlReader(async () => env.INBOX_ANTIGRAVITY_TAB_HTML || null),
     startedAt,
     about,
-    isReload,
+    handover,
     log: text => log(`agy ${VERSION}: ${text}`),
+  })
+  const { stop } = server
+
+  return Object.assign(server, {
+    stop: () => {
+      stop()
+      locks.close()
+    },
   })
 }
