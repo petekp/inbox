@@ -12,7 +12,7 @@ import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
 import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
 import type { Mod } from './mod-ports'
-import { cancelUndoScroll, paneState } from './mod-state'
+import { cancelUndoScroll, mod, paneState } from './mod-state'
 import { currentOwner } from './mod-sessions'
 import { applyUiEvents, hostFactsOf } from './mod-ui'
 import { landTerminalFrame } from './mod-ui-loop'
@@ -87,11 +87,10 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     look === 'desktop'
       ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1 }
       : { rowPad: blankLine, settledPad: 0, buttonGap: 2 }
-  const [reads, theme, termProgram, release, , versions, askedAt] = await Promise.all([
+  const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
     drawnReads(m),
     m.atoms.theme.read(),
     m.setup.terminalProgram(),
-    m.release(),
     // A redraw loop on desktop blocks clicks, so only the terminal draws running marks and Undo in frames.
     look === 'terminal' ? m.atoms.runningFrame.read() : null,
     paneVersions(m, e),
@@ -171,7 +170,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     Markdown,
     Input,
     look,
-    release,
+    release: mod.engineRelease,
     isNarrowDesktop,
     isAgeInSide,
     isAgeDropped,
