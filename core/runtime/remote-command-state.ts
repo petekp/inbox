@@ -97,7 +97,8 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
       state === command.state
     )
       continue
-    commands = { ...commands, [id]: { ...command, deliveryId, delivered, pendingDelivery, error, state } }
+    if (commands === log.commands) commands = { ...commands }
+    commands[id] = { ...command, deliveryId, delivered, pendingDelivery, error, state }
   }
   for (const closed of s.ledger.closed) {
     const id = closed.commandId
@@ -106,8 +107,9 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
       continue
     const deliveryId = closed.doneNotification?.id ?? command.deliveryId
     const pendingDelivery = !command.delivered && awaitsDoneNotice(closed, s)
-    if (deliveryId !== command.deliveryId || pendingDelivery !== command.pendingDelivery)
-      commands = { ...commands, [id]: { ...command, deliveryId, pendingDelivery } }
+    if (deliveryId === command.deliveryId && pendingDelivery === command.pendingDelivery) continue
+    if (commands === log.commands) commands = { ...commands }
+    commands[id] = { ...command, deliveryId, pendingDelivery }
   }
   return commands === log.commands ? log : { ...log, commands }
 }
