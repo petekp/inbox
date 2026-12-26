@@ -259,7 +259,7 @@ export const runUpdates = (
     delegate,
     ...(asksBelow ? { asksBelow } : {}),
     ...(previews ? { previews } : {}),
-    catchUp: async s => {
+    catchUp: async (s, canAsk) => {
       const isMoved = (await withCurrentRollout(s)) !== s
       const path = isMoved ? (await store.update(withCurrentRollout)).transcriptPath : s.transcriptPath
 
@@ -269,6 +269,7 @@ export const runUpdates = (
         s,
         screenText(CODEX, isTabOpen(s, now()), screenTabOf(s.shownTab)),
         (await readRollout(path, s.root))?.conversation ?? null,
+        canAsk,
       )
     },
   })

@@ -124,8 +124,7 @@ export function claimedStatusRefresh<S extends Session>(s: S, now: number): S {
 
 /**
  * Whether the ledger or the Status may have missed a turn: a failed or behind update, turns that started with no
- * exchange waiting, or a failed Status call while a new exchange waits. Not while a turn runs, since that turn has not
- * ended yet. A Status failure catches up at the next reply. After each failed catch-up, the next waits twice as many
+ * exchange waiting, or a failed Status call while a new exchange waits. The update loop waits for the active turn to end. A Status failure catches up at the next reply. After each failed catch-up, the next waits twice as many
  * turns: 2, then 4, then 8.
  */
 export function needsCatchUp(s: Session): boolean {

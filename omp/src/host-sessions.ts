@@ -343,13 +343,14 @@ export function sessionCalls(context: HostContext) {
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       ...withSessionPreviews(id),
-      catchUp: s =>
+      catchUp: (s, canAsk) =>
         askOverConversation(
           host,
           OMP,
           s,
           screenText(OMP, openPanels.has(id), panelScreenTab(id)),
           branch ?? (isCurrent() ? conversationText(ctx) : ''),
+          canAsk,
         ),
     }
   }
