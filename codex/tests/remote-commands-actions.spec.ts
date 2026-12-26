@@ -147,6 +147,38 @@ test('remote PR re-runs refresh their checks and retain the outcome across resta
   assert.deepEqual(f.delivered, [])
 })
 
+test('a completed command with an interrupted send is uncertain after restart and never resent', async () => {
+  const f = fixture(() => false)
+  const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }
+  await f.run(done)
+  f.advance(f.host.settleWindowMs + 1)
+  let release = () => {}
+  const sending = new Promise<void>(resolve => {
+    release = resolve
+  })
+  let notify = () => {}
+  const sent = new Promise<void>(resolve => {
+    notify = resolve
+  })
+  const running = wakeAfterSettle({
+    ...f.host,
+    deliver: async () => {
+      notify()
+      await sending
+      return { state: 'unconfirmed', reason: 'interrupted' }
+    },
+  })
+  await sent
+  f.restart()
+  await wakeAfterSettle(f.host)
+  const recovered = f.state()
+  release()
+  await running
+  assert.equal(recovered.sent.find(x => x.commandIds?.includes(done.id))?.phase, 'uncertain')
+  assert.equal(recovered.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.deepEqual(f.delivered, [])
+})
+
 test('a deferred Done that cannot confirm its saved attempt reopens the task without sending', async () => {
   const f = fixture()
   const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }

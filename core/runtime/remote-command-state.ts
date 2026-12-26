@@ -340,25 +340,28 @@ function commandRows(s: Session): [string, string][] {
  * send as Not sent. Does the same for a row whose command the log has no record of, as after an unreadable log was
  * moved aside. Without this, such a command's message would wait forever.
  */
-export async function recoverStrandedCommands<S extends Session>(host: {
-  commands?: CommandStore
-  read(): Promise<S>
-  update(change: (s: S) => S | Promise<S>): Promise<S>
-}): Promise<void> {
+export async function recoverStrandedCommands<S extends Session>(
+  host: {
+    commands?: CommandStore
+    read(): Promise<S>
+    update(change: (s: S) => S | Promise<S>): Promise<S>
+  },
+  current?: S,
+): Promise<S> {
+  const s = current ?? (await host.read())
   const store = host.commands
-  if (!store) return
+  if (!store) return s
   const reason = 'This action was interrupted, so it may not have run.'
-  const s = await host.read()
   const log = await store.read()
   const stranded: [string, RemoteCommandRecord][] = []
   for (const [id, c] of Object.entries(log.commands))
     if (c.state === 'attempting' && c.runner && !(await store.isRunning(c.runner))) stranded.push([id, c])
   const known = withLegacy(log, s).commands
   const unknown = commandRows(s).filter(([id, row]) => !(id in known) && blockRemoteDeferred(s, id, row, reason) !== s)
-  if (stranded.length === 0 && unknown.length === 0) return
+  if (stranded.length === 0 && unknown.length === 0) return s
   const blocked: [string, string][] = [...stranded.map(([id, c]): [string, string] => [id, c.row]), ...unknown]
-  await host.update(x => blocked.reduce((y, [id, row]) => blockRemoteDeferred(y, id, row, reason), x))
-  if (stranded.length === 0) return
+  const after = await host.update(x => blocked.reduce((y, [id, row]) => blockRemoteDeferred(y, id, row, reason), x))
+  if (stranded.length === 0) return after
   await store.update(current =>
     stranded.reduce((next, [id]) => {
       const c = next.commands[id]
@@ -367,4 +370,5 @@ export async function recoverStrandedCommands<S extends Session>(host: {
         : next
     }, current),
   )
+  return after
 }

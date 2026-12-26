@@ -1,7 +1,14 @@
 import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { recordPress } from '../view/pressed'
-import { doneWake, markSentToAgent, reopenRefusedDone, withFailure, withUnconfirmed } from '../view/press-reducer'
+import {
+  doneWake,
+  isDoneNoticeDue,
+  markSentToAgent,
+  reopenRefusedDone,
+  withFailure,
+  withUnconfirmed,
+} from '../view/press-reducer'
 import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
@@ -105,6 +112,7 @@ function tracked(release: (track: Track, delivering: () => void) => Promise<void
 /** The held messages that are due in the saved session, each as the rows that share it. */
 async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promise<string[][]> {
   const s = current ?? (await host.read())
+  if (!Object.values(s.lastActions).some(last => last.delivery?.state === 'held')) return []
   return dueSends(s, await host.now(), await appliedIn(host, s))
 }
 
@@ -112,8 +120,10 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
  * Sends each held message whose Cancel window has passed, as its press would have sent it. Cancel drops a held press
  * before this runs, so it sends nothing. A refused answer reopens its question, as a refused press does.
  */
-export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
-  for (const rows of await dueNow(host, current)) await releaseRows(host, rows, false).done
+export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current: S): Promise<S> {
+  const due = await dueNow(host, current)
+  for (const rows of due) await releaseRows(host, rows, false).done
+  return due.length ? host.read() : current
 }
 
 /**
@@ -258,12 +268,18 @@ async function releaseTracked<S extends Session>(
  * Tells the agent about rows closed with Done once their settle window has passed and no main-agent turn runs. A
  * refused message opens those tasks again, and each reads "Not sent" with why.
  */
-export async function wakeForDone<S extends Session>(host: WakeHost<S>): Promise<void> {
-  await tracked((track, delivering) => wakeTracked(host, track, delivering)).done
+export async function wakeForDone<S extends Session>(host: WakeHost<S>, current: S): Promise<void> {
+  await tracked((track, delivering) => wakeTracked(host, track, delivering, current)).done
 }
 
-async function wakeTracked<S extends Session>(host: WakeHost<S>, track: Track, delivering: () => void): Promise<void> {
-  const first = await host.read()
+async function wakeTracked<S extends Session>(
+  host: WakeHost<S>,
+  track: Track,
+  delivering: () => void,
+  current?: S,
+): Promise<void> {
+  const first = current ?? (await host.read())
+  if (first.presence.isTurnRunning || !first.ledger.closed.some(c => isDoneNoticeDue(c, first.ledger.turn))) return
   const applied = await appliedIn(host, first)
   const check = async (s: S) =>
     doneWake(

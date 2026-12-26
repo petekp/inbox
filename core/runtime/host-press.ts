@@ -46,10 +46,10 @@ import { checkPrFirst, withoutCheck } from './host-press-checks'
  * `current` is the session when the host has just read it.
  */
 export async function wakeAfterSettle<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
-  await recoverStrandedAttempts(host)
-  if (hasCommandRows(current ?? (await host.read()))) await recoverStrandedCommands(host)
-  await releaseHeldSends(host, current)
-  await wakeForDone(host)
+  const saved = await recoverStrandedAttempts(host, current ?? (await host.read()))
+  const recovered = hasCommandRows(saved) ? await recoverStrandedCommands(host, saved) : saved
+  const released = await releaseHeldSends(host, recovered)
+  await wakeForDone(host, released)
 }
 
 export type PressOutcome = {
