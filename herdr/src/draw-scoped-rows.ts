@@ -7,6 +7,7 @@ import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
 import type { LocalResult } from '../../types'
+import { spansOf } from './blocks'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
@@ -64,7 +65,7 @@ export function findingRowBlock(
   const { detail } = row.finding
   const body: BodyLine[] = isOpen
     ? [
-        ...(detail ? [{ part: 'detail' as const, text: detail, tone: null }] : []),
+        ...(detail ? [{ part: 'detail' as const, text: detail, ...spansOf(detail), tone: null }] : []),
         ...fromLines(rowFrom(row, { group })),
       ]
     : []
