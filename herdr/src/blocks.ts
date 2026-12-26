@@ -11,9 +11,10 @@ import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-
 import type { PathLine } from '../../core/view/status-path'
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
+import type { RowFrom } from '../../core/view/scoped-from'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
-import type { CardBlock, CardEndBlock, CardMoreBlock } from './card-block'
+import type { CardBlock, CardEndBlock, CardMoreBlock, UnderwayBlock } from './card-block'
 import type { NoteBlock } from './note-block'
 import type { PressLine } from './press-line'
 import { styledWordsOf } from './styled-words'
@@ -139,12 +140,14 @@ export type BodyLine = {
   /** The line starts at the row's edge, as on a row with `isAtEdge`. */
   isAtEdge?: true
   optionId?: string
+  /** A `from` line's parts, with the press on its name that goes to the session's terminal, or null without one. */
+  from?: RowFrom & { press: Button | null }
 }
 
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'earlier' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
+  'holdsUp' | 'context' | 'earlier' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
 >
 
 export type RowBlock = {
@@ -162,11 +165,9 @@ export type RowBlock = {
   isAtEdge?: true
   title: string
   age: string | null
-  /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
+  /** Where a row in a card on All comes from, its session's path or its host, on the line under its title. */
   source?: string
-  /** Its source always takes the line under its title, as in a card on All, and its age stays beside the title. */
-  isSourceUnder?: true
-  /** The session a scoped row comes from, whose page its `source` opens. */
+  /** The session a scoped row comes from, whose page enter and its `source` open. */
   opens?: SessionKey
   /**
    * The row's press status, with the press result it reads when it has one. `aged` is its
@@ -234,7 +235,7 @@ export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapse
 
 const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
 
-/** Whether `j` and `k` stop on the block: a row, or a session's header on All. */
+/** Whether `j` and `k` stop on the block: a row, or a session's name on All. */
 export const isKeyStop = (b: Block): b is RowBlock | CardBlock => b.kind === 'card' || isSelectableRow(b)
 
 /** The id of the block the look shows as selected, or null. */
@@ -405,6 +406,7 @@ type BlockKind =
     }
   | NoteBlock
   | CardBlock
+  | UnderwayBlock
   | CardMoreBlock
   | CardEndBlock
   /**
@@ -436,6 +438,6 @@ type BlockKind =
 
 /**
  * A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text.
- * `card` is the card on All it is in, by the id of the card's first header, and whether a frame runs around that card.
+ * `cardId` is the card on All it is in, by the id of the card's first block.
  */
-export type Block = BlockKind & { isAtText?: true; card?: { id: string; isFramed: boolean } }
+export type Block = BlockKind & { isAtText?: true; cardId?: string }

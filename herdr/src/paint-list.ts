@@ -232,6 +232,11 @@ export class ListScroll {
     return place
   }
 
+  /** Scrolls `tab` of a session to its top. */
+  startTabOver(homeKey: HomeKey, tab: ShownTab): void {
+    this.startOver(this.placeOf(homeKey, tab))
+  }
+
   /** Scrolls every tab of a session to its top. */
   startSessionOver(homeKey: HomeKey): void {
     for (const place of this.sessions.allOf(homeKey)) this.startOver(place)
@@ -303,6 +308,8 @@ type ListParts = {
   scroll: ListScroll | null
   place: ListPlace
   rows: Entity[]
+  /** Whether the page is leaving, so nothing the person does acts on its list. */
+  isLeaving: boolean
   /** The pane's own context for what the person does on the list. */
   own: (cx: Context) => PaneContext
   /** The pane's own context for what follows a scroll. */
@@ -319,7 +326,8 @@ type ListParts = {
  * drags the scroll bar the list gets no pointer moves, so the window's are read. The bar takes a press on it from the
  * list, so an element with no room in the list's corner, which every press falls outside of, tells the scroll one came.
  */
-export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl(parts: ListParts): Element {
+  const { p, scroll, place, rows, isLeaving, own, scrolling, onHeight, onUse, onClick } = parts
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   const edgePaint = { ...p, now: Date.now() }
@@ -331,6 +339,7 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
     if (read?.isMoved || isWatchedStill) scroll?.watch(cx)
   }
   const used = (cx: Context) => {
+    if (isLeaving) return
     moved(cx, true)
     onUse(own(cx))
   }
@@ -346,7 +355,7 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
         .absolute()
         .inset_0()
         .overflow_y_scroll()
-        .on_size_change((size, cx) => onHeight(size, cx))
+        .on_size_change(onHeight)
         .on_scroll_wheel((_e, cx) => {
           scroll?.stopFollowing()
           used(cx)
@@ -354,7 +363,7 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
         .on_mouse_move((_e, cx) => used(cx))
         .on_click((_e, cx) => onClick(own(cx)))
         .on_window_mouse_move((e, cx) => {
-          if (e.pressed_button === 'left') moved(cx, false)
+          if (e.pressed_button === 'left' && !isLeaving) moved(cx, false)
         })
         .child(div().flex_none().h(EDGE))
         .children([...rows, div().flex_none().h(END_SPACE)]),
@@ -371,7 +380,7 @@ export function listEl({ p, scroll, place, rows, own, scrolling, onHeight, onUse
         .on_mouse_down_out(({ local_position: at }) => {
           const height = handle?.viewport_size().height ?? 0
           const isOnBar = at !== undefined && at.x >= -BAR_LANE && at.x <= 0 && at.y >= 0 && at.y <= height
-          if (isOnBar) scroll?.stopFollowing()
+          if (isOnBar && !isLeaving) scroll?.stopFollowing()
         }),
     )
 }

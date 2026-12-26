@@ -294,16 +294,16 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
     const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
     const lineAt = Math.round(firstLineAt(b))
-    const cardLook = b.card ? looks[drawn.findIndex(x => x.id === b.card?.id)] : undefined
+    const cardLook = b.cardId ? looks[drawn.findIndex(x => x.id === b.cardId)] : undefined
     const { fade: frameFade } = cardLook ?? look
-    const frame = b.card?.isFramed
+    const frame = b.cardId
       ? (part: 'space' | 'content', key: string) =>
           frameEls(b, part, key, p).map(e => frameFade(e, `frame ${part} ${key}`))
       : () => []
     const frameEnd = (key: string) => frameEndEls(b, key, p).map(e => frameFade(e, `frame end ${key}`))
     const isStart = isCardStart(b)
     const isEnd = b.kind === 'cardEnd'
-    /** What draws over the content: its connectors, and on a card's first header the top of the frame. */
+    /** What draws over the content: its connectors, and on a card's first block the top of the frame. */
     const over = (key: string) => [
       ...contentStrokeEls(key, b, lineAt, p, f, passes, fed),
       ...(isStart ? frameEnd(key) : []),

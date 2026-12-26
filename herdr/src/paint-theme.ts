@@ -42,6 +42,7 @@ import type { Button, Tone } from './blocks'
 import type { Sizes } from './heights'
 import type { ListItem, ListPart } from './near-view'
 import type { RowMotion } from './motion'
+import type { DrawnNext } from './next-line'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
 import type { WrapsAt } from './inset-wraps'
@@ -271,17 +272,10 @@ export const statusNesting = (paneWidth: number, isGoalMet = false) =>
 export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
 
 /**
- * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's
- * source and age move to the line under its title, and a session group's heading cuts its name to keep its buttons on
- * its line.
+ * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, and a
+ * session group's heading cuts its name to keep its buttons on its line.
  */
 const NARROW_PANE = 280
-
-/**
- * The share of a row's text column its source may take beside the title. A longer source is cut in its middle, so the
- * title keeps the rest of the line and wraps by words. The open row's context line shows the source whole.
- */
-export const SOURCE_SHARE = 1 / 3
 
 /** A button's and a tab's height, and the corner of a box such as a banner or the goal's input. */
 export const BUTTON_H = 7 * SPACE_UNIT
@@ -317,10 +311,14 @@ export type Paint = {
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: ShownTab, cx: Context) => void
-  /** Opens the page of session `key`. */
-  open: (key: SessionKey, cx: Context, header?: string) => void
+  /** Opens the page of session `key`, from `header` on All, or on `tab`. */
+  open: (key: SessionKey, cx: Context, header?: string, tab?: ShownTab) => void
+  /** Has the pane work out its page again. */
+  redraw: (cx: Context) => void
   /** The session the person came back from, whose line is lit until their next move. */
   leftKey: SessionKey | null
+  /** The session an empty tab points to, or null. */
+  next: DrawnNext | null
   motion: ReadonlyMap<string, RowMotion>
   /**
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the

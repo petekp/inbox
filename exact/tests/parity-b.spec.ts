@@ -5,6 +5,7 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import { remoteViewerReceipts, updateRemoteViewer } from '../../core/runtime/remote-viewers'
 import { WAITS_ON_YOU_MARK } from '../../core/view/help'
+import { DOT } from '../../core/view/rows'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
 import { countsText, countsUnits } from '../../core/view/status-folds'
@@ -65,7 +66,7 @@ function makeSummary(over: Partial<SessionSummary> & { sessionId: string; name: 
 }
 
 describe('Parity PR B', () => {
-  test('Item 1: urgent rows and sub-lineage rows set source via scopedRowSource without duplicating into context', () => {
+  test('Item 1: a row its heading does not name says where it came from in source, and not in context', () => {
     const now = 1_700_000_000_000
     const api = makeSummary({
       sessionId: 's-api',
@@ -149,9 +150,9 @@ describe('Parity PR B', () => {
     const soloAsk = view.asks.find(row => row.title === 'Keep default timeout?')
     const soloFinding = view.findings.find(row => row.title === 'Unused timeout constant')
 
-    expect(permRow?.source).toBe('API Server · build-box')
+    expect(permRow?.source).toBe(`From API Server${DOT}build-box`)
     expect(permRow?.context).toBe('Ship schema v4')
-    expect(stopRow?.source).toBe('API Server · build-box')
+    expect(stopRow?.source).toBe(`From API Server${DOT}build-box`)
     expect(soloAsk?.source).toBe('')
     expect(soloFinding?.source).toBe('')
   })

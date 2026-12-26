@@ -110,6 +110,7 @@ Antigravity runs in two modes: in `Antigravity.app`, it renders the shared MCP A
 The Herdr look is a Herdr app mod that draws the session a host publishes. This table compares it with the Codex tab. The structure check reads the parts whose file names start with `differences-herdr` as this table.
 
 - [The Herdr look](looks/differences-herdr.md)
+- [The Herdr look's pages](looks/differences-herdr-pages.md)
 - [The Herdr look's Status page](looks/differences-herdr-status.md)
 - [The Herdr look's motion](looks/differences-herdr-motion.md)
 - [The Herdr look's motion after input](looks/differences-herdr-input-motion.md)

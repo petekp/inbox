@@ -120,7 +120,7 @@ export async function projectInbox(
       tab,
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
-      hasBlocker: source.waiting,
+      hasBlocker: tab === 'needsYou' && source.waiting,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)

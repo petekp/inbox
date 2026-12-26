@@ -18,7 +18,7 @@ import {
   sessionKeyOf,
   type OutsideSession,
 } from './rows'
-import type { RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
+import type { AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
 import { pressOutAction, outAction, isAgain, fixLabel, stoppedWarningOf } from './feedback'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -159,14 +159,13 @@ export function actionsOf(
       action({ action: 'discuss', id }, 'Discuss', 'talk'),
       action({ action: 'dismiss', id }, 'Dismiss', 'mark'),
     ]
-  const isFolding = item.options.length > OPTIONS_FOLD_AT
   if (item.kind === 'task')
     return [
       ...stepActions,
       ...(item.options.length > 0
         ? item.options.map((option, n) =>
             action({ action: 'answer', id, option }, option, 'mark', {
-              isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
+              isFolded: isOptionFolded(n, item.options.length),
             }),
           )
         : [action({ action: 'done', id }, 'Done', 'mark')]),
@@ -181,7 +180,7 @@ export function actionsOf(
     ...options.map((option, n) =>
       action({ action: 'answer', id, option }, option, 'mark', {
         isPrimary: option === item.rec,
-        isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
+        isFolded: isOptionFolded(n, item.options.length),
       }),
     ),
     ...(item.previewPage ? [action({ action: 'previews', id }, previewsLabel(row.otherMachine), 'local')] : []),
@@ -312,6 +311,9 @@ export function rowsIn<R>(entries: DrawnEntry<R>[]): R[] {
   return entries.flatMap(x => ('row' in x ? [x.row] : []))
 }
 
+/** Whether option `n` of `count` waits behind "All N options". */
+export const isOptionFolded = (n: number, count: number): boolean => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1
+
 type ActionKey = { slot: 'action'; action: ActionView; hotkey: string }
 
 export type PlannedKey =
@@ -353,6 +355,7 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const hasFolded = shown.length < actions.length
   const lastOption = hasFolded ? shown.findLastIndex(a => a.press.action === 'answer') : -1
   const options: PlannedOption[] = []
+  const described: (AnswerDescription | undefined)[] = []
   const keys: PlannedKey[] = []
   const more: ActionKey[] = []
   const retry = r.feedback?.is === 'notSent' && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null
@@ -368,7 +371,9 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
       const letter = CHOICE_KEYS[letters++]
       const hotkey = letter === undefined ? {} : { hotkey: letter }
       if (press.action === 'answer' && r.type !== 'task') {
-        const note = optionNote(r.optionDescriptions.find(d => d.option === press.option))
+        const detail = r.optionDescriptions.find(d => d.option === press.option)
+        described.push(detail)
+        const note = optionNote(detail)
         options.push({ action: { ...a, press }, note, ...hotkey })
       } else keys.push({ slot: 'choice', action: { ...a, press }, ...hotkey })
       if (n === lastOption) {
@@ -386,7 +391,7 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const refusal = r.feedback?.is === 'notSent' ? r.feedback.reason : null
   const sessionKey = sessionKeyOf(refusal, outside)
 
-  return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey }
+  return { options, keys, more, answerRow: answerRowOf(described), sessionKey }
 }
 
 export function rowPlanWarning(plan: RowKeyPlan, isSendHeld: boolean, shown: string | null): string | null {
@@ -414,11 +419,10 @@ type ActionSpacing = { width: number; gap: number; separator: number }
  */
 export type AnswerRow = { recLine: string | null }
 
-function answerRowOf(r: RowView, options: PlannedOption[]): AnswerRow | null {
-  if (options.length < 2) return null
+export function answerRowOf(described: readonly (AnswerDescription | null | undefined)[]): AnswerRow | null {
+  if (described.length < 2) return null
   let recLine: string | null = null
-  for (const option of options) {
-    const detail = r.optionDescriptions.find(d => d.option === option.action.press.option)
+  for (const detail of described) {
     if (!detail) continue
     if (detail.description !== null) return null
     recLine ??= optionReasonLine(detail)

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { DOT } from '../../core/view/rows'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { buildSessionTree, sessionModeOf } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
@@ -228,11 +229,11 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
     lookup: k => provider.entryOf(k),
   })
   const row = drawn.blocks.find(b => b.kind === 'row')
-  expect(row?.kind === 'row' ? row.source : null).toBe('Worker · m2')
-  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).not.toContain('m2')
+  expect(row?.kind === 'row' ? row.source : null).toBeUndefined()
+  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain(`From Worker${DOT}m2`)
 })
 
-test('Herdr open-ended asks offer Go there, and Findings show ancestor lineage', () => {
+test('an open row of another session goes to its terminal from the name on its From line, with no Go there button', () => {
   const now = 25_000
   const placeOn = (machine: string | null) => ({
     machine,
@@ -365,9 +366,10 @@ test('Herdr open-ended asks offer Go there, and Findings show ancestor lineage',
     lookup: k => provider.entryOf(k),
   })
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
-  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Go there', 'Dismiss'])
-  const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go there') : undefined
-  expect(asksDraw.actions.get(askFocusBtn?.id ?? '')?.focusTerminal).toBe('t-wrk')
+  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Dismiss'])
+  const askFrom = askRow?.kind === 'row' ? askRow.body.find(l => l.from)?.from : undefined
+  expect([askFrom?.name, askFrom?.origin]).toEqual(['Worker', null])
+  expect(asksDraw.actions.get(askFrom?.press?.id ?? '')?.focusTerminal).toBe('t-wrk')
 
   const findsDraw = drawScopedScreen({
     view,
@@ -377,12 +379,15 @@ test('Herdr open-ended asks offer Go there, and Findings show ancestor lineage',
     lookup: k => provider.entryOf(k),
   })
   const findRow = findsDraw.blocks.find(b => b.kind === 'row')
-  expect(findRow?.kind === 'row' ? findRow.source : null).toBe('Worker')
-  expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual(['Observed during tree audit.'])
+  expect(findRow?.kind === 'row' ? findRow.mark : null).toEqual({ text: '▲', tone: 'issue', isRunning: false })
+  expect(findRow?.kind === 'row' ? findRow.source : null).toBeUndefined()
+  expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual([
+    'Observed during tree audit.',
+    'From Worker',
+  ])
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],
-    ['Go there', null],
     ['Dismiss', 'x'],
   ])
 

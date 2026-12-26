@@ -108,7 +108,7 @@ const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait
  */
 const MEASURE_WAIT_MS = 100
 
-/** Whether what a row draws beside its title, its source and age, differs between two of its forms. */
+/** Whether a row's age, or the source a card's row draws under its title, differs between two of its forms. */
 const isAgeChanged = (a: RowBlock, b: RowBlock): boolean => a.age !== b.age || a.source !== b.source
 
 /**

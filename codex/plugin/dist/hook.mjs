@@ -2798,21 +2798,17 @@ var ROW_COPY = {
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
 };
+function answerDescriptionOf(ask, option) {
+  const { optionDescriptions: descriptions } = ask;
+  const description = descriptions && Object.hasOwn(descriptions, option) ? descriptions[option] ?? null : null;
+  const reason = ask.rec === option && ask.recReason ? ask.recReason : null;
+  return description === null && reason === null ? null : { option, description, reason };
+}
 function optionDescriptionsOf(item, actions) {
-  const descriptions = item?.optionDescriptions;
   return actions.flatMap((a) => {
-    if (a.press.action !== "answer") return [];
-    const description = descriptions && Object.hasOwn(descriptions, a.press.option) ? descriptions[a.press.option] : null;
-    const reason = item?.rec === a.press.option && item.recReason ? item.recReason : null;
-    if (description === null && reason === null) return [];
-    return [
-      {
-        option: a.press.option,
-        description,
-        reason,
-        isFolded: a.isFolded
-      }
-    ];
+    if (item === null || a.press.action !== "answer") return [];
+    const described = answerDescriptionOf(item, a.press.option);
+    return described ? [{ ...described, isFolded: a.isFolded }] : [];
   });
 }
 function isWaitingRow(row) {
@@ -5077,13 +5073,12 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       action({ action: "discuss", id }, "Discuss", "talk"),
       action({ action: "dismiss", id }, "Dismiss", "mark")
     ];
-  const isFolding = item.options.length > OPTIONS_FOLD_AT;
   if (item.kind === "task")
     return [
       ...stepActions,
       ...item.options.length > 0 ? item.options.map(
         (option, n) => action({ action: "answer", id, option }, option, "mark", {
-          isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
+          isFolded: isOptionFolded(n, item.options.length)
         })
       ) : [action({ action: "done", id }, "Done", "mark")],
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
@@ -5095,7 +5090,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
     ...options.map(
       (option, n) => action({ action: "answer", id, option }, option, "mark", {
         isPrimary: option === item.rec,
-        isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
+        isFolded: isOptionFolded(n, item.options.length)
       })
     ),
     ...item.previewPage ? [action({ action: "previews", id }, previewsLabel(row.otherMachine), "local")] : [],
@@ -5106,6 +5101,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
     action({ action: "dismiss", id }, "Dismiss", "mark")
   ];
 }
+var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1;
 
 // ../core/view/view.ts
 var HOLDS_UP_TEXT = "Holds up";
@@ -5983,6 +5979,14 @@ function toSummaryRowFeedback(row, s) {
     ...explained ? { explained: true } : {}
   };
 }
+var MAX_OPTION_NOTE = 400;
+function toOptionDescriptions(options, descriptions) {
+  const noted = options.flatMap((option) => {
+    const note = Object.hasOwn(descriptions, option) ? descriptions[option] : void 0;
+    return note ? [[option, cutSummaryText(note, MAX_OPTION_NOTE)]] : [];
+  });
+  return noted.length > 0 ? Object.fromEntries(noted) : null;
+}
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
   const isDialog = row.type === "dialog";
@@ -5991,12 +5995,15 @@ function toSummaryAsk(s, row, view, openDialog) {
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
   const feedback = toSummaryRowFeedback(row, s);
+  const options = (item?.options ?? []).slice(0, MAX_OPTIONS);
+  const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {});
   return {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
+    options,
+    ...optionDescriptions ? { optionDescriptions } : {},
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,

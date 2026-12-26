@@ -40,9 +40,11 @@ export function toneSvg(tone: ToneName, mark: string, tint?: string): { source: 
       ? [LIGHT_TONES.errorMark, DARK_TONES.errorMark]
       : [light, dark]
   const isTreeMark = mark === WAITS_ON_YOU_MARK.mark || mark === TASK_MARK.mark || mark === QUESTION_MARK.mark
-  const cells = isTreeMark ? WAITS_MARK_CELLS : 1
+  const isFindingMark = tone === 'issue' || tone === 'opportunity'
+  const shape = isFindingMark ? findingMarkShape(mark) : desktopMarkShape(mark)
+  const cells = isTreeMark || isFindingMark ? WAITS_MARK_CELLS : 1
 
-  return { source: markSvg(mark, desktopMarkShape(mark), lightMark, darkMark, cells), cells }
+  return { source: markSvg(mark, shape, lightMark, darkMark, cells), cells }
 }
 /** Where a desktop tree's trunk runs in a mark's Svg, in points from its left edge. */
 const TRUNK_MID_PT = DESKTOP_TREE_AT * DESKTOP_CELL_PT
@@ -63,6 +65,9 @@ function waitsMarkShape(midY: number): string {
 
   return `<polygon points="${points.map(([x, y]) => `${x!.toFixed(2)},${y!.toFixed(2)}`).join(' ')}" fill="currentColor"/>`
 }
+/** An issue's ▲ or an opportunity's ✦, centred where Asks centres its marks. A failing check's ▲ keeps the left edge. */
+const findingMarkShape = (mark: string): string =>
+  `<g transform="translate(${TRUNK_MID_PT - 4} 0)">${markShape(mark, DESKTOP_LINE_PT / 2) ?? ''}</g>`
 /** An open task's □ is a box 6 of 8 pt wide, which reads smaller here than the text ?, so it is scaled about its middle. */
 const CHECKBOX_SCALE = 1.25
 /**

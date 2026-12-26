@@ -3,7 +3,6 @@ import {
   CARD_COORDINATOR_GAP_PT,
   CARD_GAP_PT,
   CARD_PAD_TOP_PT,
-  QUIET_COORDINATORS_GAP_PT,
   ROW_PAD_PT,
 } from '../../core/view/layout'
 import type { Block, RowBlock } from './blocks'
@@ -19,6 +18,7 @@ import {
   LIST_MARGIN,
   SECTION_GAP,
 } from './paint-theme'
+import { isCardName } from './card-block'
 import { isCardStart } from './paint-frame'
 
 /** A PR's head in its dismissed form, which draws its title, its outcome and Undo. */
@@ -30,14 +30,14 @@ const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milest
 /**
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A dismissed PR pads
  * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone pads nothing.
- * A session's label pads `LINK_PAD`, the edge its fill keeps around its text. A header on All pads the same above and
- * below, inside the line of its card's frame. One inside another's card pads as a row does, on one line or two, so its
- * name keeps its place in its box when it changes between them.
+ * A session's label, and its name above a card on All, pad `LINK_PAD`, the edge their fill keeps around their text. A
+ * name inside another's card pads as a row does. What a session does now pads more as the first row of a card.
  */
 export function padOf(b: Block): number {
   if (isSettledPr(b) || isMilestone(b)) return 0
   if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
-  if (b.kind === 'card') return b.isInside ? ROW_PAD_PT : CARD_PAD_TOP_PT - CARD_BORDER_PT
+  if (b.kind === 'card') return b.isInside ? ROW_PAD_PT : LINK_PAD
+  if (b.kind === 'underway') return isCardStart(b) ? CARD_PAD_TOP_PT : ROW_PAD_PT
 
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }
@@ -96,19 +96,20 @@ function gapBetween(prev: Block, b: Block): number {
 /** The space above `b` after `prev`, both in one card. */
 function gapInCard(prev: Block, b: Block): number {
   if (b.kind !== 'card') return 0
-  if (!b.isOneLine) return CARD_COORDINATOR_GAP_PT
+  const isAmongOneLiners = b.isOneLine && prev.kind === 'card'
 
-  return prev.kind === 'card' ? 0 : QUIET_COORDINATORS_GAP_PT
+  return isAmongOneLiners ? 0 : CARD_COORDINATOR_GAP_PT
 }
 
 /** The space above `b`, after `prev`: `section`, the space a gap block opened, or else the space between the two. */
 function aboveOf(prev: Block | null, b: Block, section: number | null): number {
   if (prev === null) return 0
-  if (b.card !== undefined && prev.card?.id === b.card.id) return gapInCard(prev, b)
-  if (b.card !== undefined && prev.card !== undefined) return CARD_GAP_PT
+  if (b.cardId !== undefined && prev.cardId === b.cardId) return gapInCard(prev, b)
+  if (isCardName(prev)) return HEAD_GAP
+  if (isCardName(b) && prev.cardId !== undefined) return CARD_GAP_PT
   const gap = section ?? gapBetween(prev, b)
 
-  return Math.max(0, gap - padOf(prev) - (b.card?.isFramed ? 0 : firstLineAt(b)))
+  return Math.max(0, gap - padOf(prev) - firstLineAt(b))
 }
 
 /** A drawn block and the space above it. */

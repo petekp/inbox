@@ -367,6 +367,17 @@ test('the inbox view lists questions and tasks newest reply first, counts each o
   ])
 })
 
+test('an open issue and an open opportunity each carry the icon of their kind', () => {
+  const rows = sessionView(demoSession(AT, 'Claude'), AT, SETTLED_MS).findings.rows
+  const marksOf = (kind: 'issue' | 'opportunity') => [
+    ...new Set(
+      rows.filter(r => r.finding?.kind === kind && r.state.is === 'open' && !r.feedback).map(r => rowMark(r)?.text),
+    ),
+  ]
+  expect(marksOf('issue')).toEqual(['▲'])
+  expect(marksOf('opportunity')).toEqual(['✦'])
+})
+
 test('the footer shows a failed update on every tab but PRs, and on Status puts the page’s failure first, then the update’s, then its quiet note', () => {
   const failed = perTurnStatus({ is: 'stale', since: null, why: 'failed' })
   expect(typeof failed.error).toBe('string')

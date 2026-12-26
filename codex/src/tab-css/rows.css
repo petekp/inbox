@@ -217,6 +217,11 @@
 .part.leaving {
   animation: fade-out var(--leave-fade) forwards;
 }
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
 .quote,
 .pre-line {
   white-space: pre-line;

@@ -50,9 +50,8 @@ export const desktopFieldPt = (linePt: number) =>
 
 /**
  * A text field over the row of its buttons, which sit at the row's right edge. On desktop both span `desktopPt`, from
- * `desktopFieldPt`. On the terminal the buttons' row spans `textColumns`, and the field `fieldColumns`, which run to the
- * pane's edge: Claude Code wraps a focused field of several rows at the pane's width less its hint, whatever its Box's width, and
- * draws only one row of it in a narrower Box.
+ * `desktopFieldPt`. On the terminal the buttons' row spans `textColumns`, and the field `fieldColumns`, from
+ * `terminalFieldColumns`.
  */
 export function fieldOverButtons(
   { look, Box }: Pick<PaneBase, 'look' | 'Box'>,

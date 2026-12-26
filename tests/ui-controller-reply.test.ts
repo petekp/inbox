@@ -121,7 +121,7 @@ test('a sent reply’s draft is deleted once the view shows the reply arrived', 
   expect(after.ui.sentReplies).toEqual({})
 })
 
-test('a sent reply’s draft stays while the message is held or queued, and after it failed', () => {
+test('a sent reply’s draft stays while the message is held, goes once it is queued, and comes back when it fails', () => {
   const run = sent()
   const at = (delivery: Parameters<typeof replyAction>[2]) =>
     read(run.ui, withLastAction(S, 'i1', replyAction('Use Node', T0 + 35, delivery)), T0 + 40).ui
@@ -129,11 +129,14 @@ test('a sent reply’s draft stays while the message is held or queued, and afte
   expect(held.drafts.i1?.text).toBe('Use Node')
   expect(held.sentReplies.i1?.pressId).toBe(1)
   const queued = at({ state: 'queued', message: 'Use Node' })
-  expect(queued.drafts.i1?.text).toBe('Use Node')
+  expect(queued.drafts.i1).toBe(undefined)
   expect(queued.sentReplies.i1?.pressId).toBe(1)
-  const failed = at({ state: 'failed', reason: 'closed' })
-  expect(failed.drafts.i1?.text).toBe('Use Node')
-  expect(failed.sentReplies).toEqual({})
+  const failure = withLastAction(S, 'i1', replyAction('Use Node', T0 + 35, { state: 'failed', reason: 'closed' }))
+  for (const before of [run.ui, queued]) {
+    const failed = read(before, failure, T0 + 50).ui
+    expect(failed.drafts.i1?.text).toBe('Use Node')
+    expect(failed.sentReplies).toEqual({})
+  }
 })
 
 test('a draft edited after its reply was sent is kept when the reply arrives', () => {

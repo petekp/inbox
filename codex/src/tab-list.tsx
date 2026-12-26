@@ -24,6 +24,7 @@ import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from '
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { isByControl, isOnControl } from './tab-row-click'
+import { drawnFindingGroups, stepGroups } from './tab-group-steps'
 import { stepPrs } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
 import { stepStatus } from './tab-status-steps'
@@ -72,6 +73,7 @@ export function stepLists(v: View): {
   const status = t === 'overview' ? stepStatus(v.statusPage, now, changed, kept) : null
   const banners = stepLines(tabBanners(v), tabState.lastBanners ?? undefined, bannerMotion, now, changed, kept)
   const counts = stepLines(tabCountLines(v), tabState.lastCounts ?? undefined, countMotion, now, changed, kept)
+  stepGroups(t, lists, now, changed, kept)
   for (const group of (Object.keys(LIST_OF) as Group[]).filter(g => TAB_OF[g] === t)) {
     const listed = lists[LIST_OF[group]]
     const listedIds = new Set(listed.map(entryId))
@@ -115,10 +117,7 @@ export function stepLists(v: View): {
     }
     lists[LIST_OF[group]] = drawn
   }
-  lists.findingGroups = lists.findingGroups.map(g => ({
-    ...g,
-    entries: lists.findings.filter(x => ('row' in x ? x.row.kind : x.settled.finding?.kind) === g.kind),
-  }))
+  lists.findingGroups = drawnFindingGroups(lists)
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
   for (const id of [...drawnParts.keys()]) if (!drawnRows.has(id)) drawnParts.delete(id)

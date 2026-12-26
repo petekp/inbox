@@ -3,6 +3,7 @@ import { asksStop, bannerOf, isResumable, READING_TEXT, resumeOf, stopBanner } f
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
 import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
+import { shownGroups } from '../../core/view/shown-groups'
 import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_SVG_CELLS } from './desktop-svg'
 import { READ_FAILED_TEXT } from '../mod/mod-sessions'
@@ -44,17 +45,21 @@ export function paneAskRows(
   >,
   { rowKeyActions }: Pick<PaneHandlers, 'rowKeyActions'>,
 ) {
+  /** The terminal's mark column: an open row's icon. A row that is not open keeps the column blank, so its title stays put. */
+  const handleOf = (r: RowView): Pick<Row, 'handle' | 'handleTone'> => {
+    if (look !== 'terminal') return { handle: '' }
+    const mark = r.state.is === 'open' ? openMark(r) : null
+
+    return { handle: mark?.text ?? ' ', ...(mark?.tone ? { handleTone: mark.tone } : {}) }
+  }
   const itemRow = (r: RowView): Row => {
     const asked = r.at === null ? undefined : `${DOT}${ago(now - r.at)}`
     const isHandedOff = r.state.is === 'handedOff'
-    const isAsk = r.state.is === 'open'
-    const mark = look === 'terminal' && isAsk ? openMark(r) : null
 
     return {
       id: r.id,
       view: r,
-      handle: look === 'terminal' && r.type !== 'finding' ? (mark?.text ?? ' ') : '',
-      ...(mark?.tone ? { handleTone: mark.tone } : {}),
+      ...handleOf(r),
       ...(isHandedOff ? { fold: {} } : {}),
       title: rowTitle(r, look),
       titleAfter: asked,
@@ -88,7 +93,7 @@ export function paneAskRows(
     id: r.id,
     view: r,
     at: r.at ?? undefined,
-    handle: '',
+    ...handleOf(r),
     ...(r.state.is === 'handedOff' ? { fold: {} } : {}),
     title: r.title,
     titleAfter: `${DOT}${ago(now - (r.at ?? now))}`,
@@ -135,7 +140,6 @@ export function paneAskTabs(
     section,
     groupTitle,
     titleGap,
-    groupEmpty,
     sections,
     banner,
     runningDot,
@@ -160,7 +164,7 @@ export function paneAskTabs(
   > &
     Pick<PaneRowLines, 'divided' | 'runningDot'> &
     Pick<PaneRows, 'listRow'> &
-    Pick<PaneRowParts, 'settledRow' | 'section' | 'groupTitle' | 'titleGap' | 'groupEmpty' | 'sections'> &
+    Pick<PaneRowParts, 'settledRow' | 'section' | 'groupTitle' | 'titleGap' | 'sections'> &
     Pick<PaneFrame, 'banner'>,
   { readAgain, resume }: Pick<PaneHandlers, 'readAgain' | 'resume'>,
 ) {
@@ -227,7 +231,8 @@ export function paneAskTabs(
   const emptyTitleMark = (isRunning: boolean) =>
     isRunning ? runningDot('empty-title', RUNNING_MARK, pal.muted) : titleMarkPlace('empty-title-place')
   const needsYouView = () => {
-    const groups = needsYouGroups.flatMap(g => {
+    const shown = shownGroups(needsYouGroups, g => g.entries.length)
+    const groups = shown.flatMap(g => {
       const { entries } = g
       if (isUnread) return []
       const open = divided(
@@ -238,13 +243,7 @@ export function paneAskTabs(
         ROW_COLUMNS.tree.handleAt,
       )
 
-      return [
-        section([
-          groupTitle(g.title, waitingCount(g.rows.map(r => r.view))),
-          ...titleGap(),
-          ...(open.length > 0 ? open : [groupEmpty(g.title)]),
-        ]),
-      ]
+      return [section([groupTitle(g.title, waitingCount(g.rows.map(r => r.view))), ...titleGap(), ...open])]
     })
     const drawn = needsYouGroups.reduce((sum, g) => sum + g.entries.length, 0)
     const unread = isUnread
@@ -283,7 +282,7 @@ export function paneAskTabs(
         ]
       : []
 
-    return sections([...outside, ...unread, ...(drawn > 0 ? groups : [])])
+    return sections([...outside, ...unread, ...groups])
   }
   const findingsView = () => {
     const empty = emptyTab(view, {
@@ -293,11 +292,10 @@ export function paneAskTabs(
       hasBlocker: false,
     })
     if (empty) return emptyState(empty)
-    const groups = lists.findingGroups.map(g =>
+    const groups = shownGroups(lists.findingGroups, g => g.entries.length).map(g =>
       section([
         groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view))),
         ...titleGap(),
-        ...(g.entries.length === 0 ? [groupEmpty(g.title, ROW_COLUMNS.tree.handleAt)] : []),
         ...divided(
           g.entries.map((x, n) =>
             'row' in x ? listRow(x.row, childPos(n, g.entries.length)) : settledRow(x, childPos(n, g.entries.length)),

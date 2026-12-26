@@ -97,6 +97,7 @@ export function paneDesktopCard({
     row,
     entries,
     title,
+    titleStatus,
     body,
     status,
     keys,
@@ -106,6 +107,8 @@ export function paneDesktopCard({
     row: Row
     entries: AskEntry[]
     title: JSX.Element
+    /** Why the row's last press was not sent, under the title. */
+    titleStatus: JSX.Element | null
     /** The row's body under its title, and the part it ends with. */
     body: { node: JSX.Element; end: RowPart } | null
     status: { text: string; color: string | undefined }[]
@@ -114,7 +117,8 @@ export function paneDesktopCard({
     isKeysBelow: boolean
     gapY: number
   }) => {
-    const top = body?.end ?? 'title'
+    const titleEnd: RowPart = titleStatus ? 'titleStatus' : 'title'
+    const top = body?.end ?? titleEnd
     const groups = entries.reduce<AskEntry[][]>(
       (all, en) => (isJoined(en) ? [...all.slice(0, -1), [...all.at(-1)!, en]] : [...all, [en]]),
       [],
@@ -144,9 +148,10 @@ export function paneDesktopCard({
             tree: treeBox(`row-${row.id}-trunk`, 'down', 0),
             children: [
               title,
+              titleStatus,
               row.subtitle ?? null,
               body ? (
-                <Box key="detail" marginTop={partSpace('title', body.end === 'prText' ? 'prText' : 'detail')}>
+                <Box key="detail" marginTop={partSpace(titleEnd, body.end === 'prText' ? 'prText' : 'detail')}>
                   {body.node}
                 </Box>
               ) : null,

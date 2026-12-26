@@ -114,3 +114,14 @@ test('the sessions of a coordinator whose work has its name follow that row, bes
     '  Anchors',
   ])
 })
+
+test('a coordinator’s Asks says it is reading sessions while a section it leaves out may still get their rows', () => {
+  const screen = demoScreen()
+  const needsYou = { ...screen.view.needsYou, tasks: [] }
+  const idsWith = (view: typeof screen.view, unreadSessions: number) =>
+    tabBlocks({ ...screen, view, under: { ...underOf(SESSIONS), unreadSessions } }, uiOn('needsYou')).map(b => b.id)
+
+  expect(idsWith({ ...screen.view, needsYou }, 2).at(-1)).toBe('reading sessions')
+  expect(idsWith({ ...screen.view, needsYou }, 0)).not.toContain('reading sessions')
+  expect(idsWith(screen.view, 2)).not.toContain('reading sessions')
+})

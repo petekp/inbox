@@ -18,7 +18,6 @@ import { isPrPress, prPressEffect, pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
-import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow, RowKeyPlan } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
@@ -35,8 +34,6 @@ export const AGENT = 'omp'
 export const LEAD_CELLS = 3
 /** The column after the cursor where a line on no tree, such as a PR's heading, starts. */
 export const LEAD_AT = 3
-/** The column where a group's line off its tree, such as its empty note, starts: under the titles of the tree's rows. */
-const OFF_TREE_LEAD_AT = LEAD_AT + 1
 export const STOP_ID = 'stop'
 
 export type Button = {
@@ -76,7 +73,7 @@ export type Line = {
   /** Extra indent, for the rows under a PR. A row on a tree takes none: its arm shows where it hangs. */
   depth: number
   tree?: TreePlace
-  /** The mark before the title: ? on an open question, ◆ on an open dialog, □ on an open task. A Finds row has none, so its title starts in the mark's place. */
+  /** The mark before the title: an open row's icon from `openMark`, or a PR's or a check's. Null draws no mark column. */
   lead: Lead | null
   /** The mark before the result: the settled label or a handed-off row's feedback. */
   mark: ResultMark | null
@@ -235,11 +232,11 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
   const f = row.feedback
   const state = row.state
   const undo = row.actions.find(a => a.press.action === 'undo')
-  const waitsMark = state.is === 'open' ? openMark(row) : null
+  const icon = state.is === 'open' ? openMark(row) : null
 
   return {
     ...blankLine(row.id),
-    lead: row.type === 'finding' ? null : { text: waitsMark?.text ?? '', tone: waitsMark?.tone ?? null },
+    lead: { text: icon?.text ?? '', tone: icon?.tone ?? null },
     mark: rowResultMark(row),
     title: rowTitle(row, AGENT),
     isDim: state.is === 'settled',
@@ -265,10 +262,8 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
   }
 }
 
-/** `isRowLed`: the group's rows draw a lead before their titles, as asks do and findings do not. */
 export type Group = {
   title: string
-  isRowLed: boolean
   rows: RowView[]
 }
 
@@ -282,14 +277,10 @@ export function onTree(entries: Entry[]): Entry[] {
 }
 
 export function groupEntries(g: Group, { optionsShown }: Pick<PanelUi, 'optionsShown'>): Entry[] {
-  const out: Entry[] = [{ kind: 'heading', text: g.title, count: waitingCount(g.rows) }]
-  out.push(
+  return [
+    { kind: 'heading', text: g.title, count: waitingCount(g.rows) },
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
-  )
-  if (g.rows.length === 0)
-    out.push({ kind: 'note', text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) })
-
-  return out
+  ]
 }
 
 export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {

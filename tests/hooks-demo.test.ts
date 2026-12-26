@@ -105,6 +105,8 @@ test('/inbox demo shows sample entries in every tab, presses change only its cop
 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ text: literal(demo.ledger.findings[0]!.title) })).toBeDefined()
+  expect(await pane.find({ text: /▲/ })).toBeDefined()
+  expect(await pane.find({ text: /✦/ })).toBeDefined()
   await pane.press({ key: 'tab-prs' })
   expect(await pane.find({ text: literal(demo.prViews.views[branchRef]!.title) })).toBeDefined()
   await pane.press({ key: `open-${branchRef}` })

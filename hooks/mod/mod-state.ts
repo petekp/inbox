@@ -141,6 +141,8 @@ class ModState {
   queue: Promise<void> = Promise.resolve()
   toolsRefused = false
   version: string | null = null
+  /** The Claude Code release the session runs, such as `2.1.337`, or '' when it cannot be told. */
+  engineRelease = ''
   /** Whether the installed copy holds `NEXT_BUILD_MARK`, which adds "next" to the version label and keeps Status call records. */
   isNextBuild = false
   /** Where a next build keeps its Status call records, or null on a release build. */

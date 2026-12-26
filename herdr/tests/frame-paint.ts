@@ -35,6 +35,8 @@ export function paintOf(
     collapse: noop,
     pick: noop,
     takeKeys: noop,
+    redraw: noop,
+    next: null,
     motion,
     heights,
     isAtOnce,

@@ -1722,9 +1722,6 @@ var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
 
 // ../core/view/banners.ts
-function groupEmptyText(title) {
-  return `No open ${title.toLowerCase()}`;
-}
 var RESUME_TEXT = "Continue";
 function isResumable(stop) {
   return stop.kind === "api-error";
@@ -2671,7 +2668,11 @@ var ANTIGRAVITY = {
     "scoped-inbox": { kind: "full" },
     "resume-all": { kind: "full" },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "different",
+      reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the line for the sessions of the agy CLI."
+    }
   }
 };
 
@@ -2822,7 +2823,11 @@ var CLAUDE_CODE = {
       reason: "Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "unsupported",
+      reason: "A pane draws one conversation and knows of no other session, so an empty tab points to none."
+    }
   }
 };
 
@@ -3018,7 +3023,11 @@ var CODEX = {
       reason: "Draws a single Codex chat tab, and Codex records no stopped-turn state to resume."
     },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "unsupported",
+      reason: "The tab draws one chat and knows of no other session, so an empty tab points to none."
+    }
   }
 };
 
@@ -3178,7 +3187,11 @@ var OMP = {
       reason: "Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     },
     "not-taking-presses": { kind: "full" },
-    "fault-report": { kind: "full" }
+    "fault-report": { kind: "full" },
+    "next-session": {
+      kind: "unsupported",
+      reason: "The panel draws one omp session and knows of no other, so an empty tab points to none."
+    }
   }
 };
 
@@ -6448,23 +6461,18 @@ function isRetryRefused(reason, outside) {
 function resumeLabel(isSending) {
   return isSending ? "Resuming\u2026" : "Resume";
 }
+function answerDescriptionOf(ask, option) {
+  const { optionDescriptions: descriptions } = ask;
+  const description = descriptions && Object.hasOwn(descriptions, option) ? descriptions[option] ?? null : null;
+  const reason = ask.rec === option && ask.recReason ? ask.recReason : null;
+  return description === null && reason === null ? null : { option, description, reason };
+}
 function optionDescriptionsOf(item, actions) {
-  const descriptions = item?.optionDescriptions;
   return actions.flatMap((a) => {
-    if (a.press.action !== "answer")
+    if (item === null || a.press.action !== "answer")
       return [];
-    const description = descriptions && Object.hasOwn(descriptions, a.press.option) ? descriptions[a.press.option] : null;
-    const reason = item?.rec === a.press.option && item.recReason ? item.recReason : null;
-    if (description === null && reason === null)
-      return [];
-    return [
-      {
-        option: a.press.option,
-        description,
-        reason,
-        isFolded: a.isFolded
-      }
-    ];
+    const described = answerDescriptionOf(item, a.press.option);
+    return described ? [{ ...described, isFolded: a.isFolded }] : [];
   });
 }
 function optionBody(o) {
@@ -6526,9 +6534,8 @@ function rowResultMark(row) {
   return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : "", isRunning: false };
 }
 function openMark(row) {
-  if (row.type === "finding")
-    return null;
-  const m = row.type === "task" ? TASK_MARK : row.type === "dialog" ? WAITS_ON_YOU_MARK : QUESTION_MARK;
+  const waitsMark = row.type === "task" ? TASK_MARK : row.type === "dialog" ? WAITS_ON_YOU_MARK : QUESTION_MARK;
+  const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark;
   return { text: m.mark, isRunning: false, tone: m.tone };
 }
 function allRows(v) {
@@ -11690,12 +11697,11 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       action({ action: "discuss", id }, "Discuss", "talk"),
       action({ action: "dismiss", id }, "Dismiss", "mark")
     ];
-  const isFolding = item.options.length > OPTIONS_FOLD_AT;
   if (item.kind === "task")
     return [
       ...stepActions,
       ...item.options.length > 0 ? item.options.map((option, n) => action({ action: "answer", id, option }, option, "mark", {
-        isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
+        isFolded: isOptionFolded(n, item.options.length)
       })) : [action({ action: "done", id }, "Done", "mark")],
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
       ...explainActions,
@@ -11705,7 +11711,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   return [
     ...options.map((option, n) => action({ action: "answer", id, option }, option, "mark", {
       isPrimary: option === item.rec,
-      isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
+      isFolded: isOptionFolded(n, item.options.length)
     })),
     ...item.previewPage ? [action({ action: "previews", id }, previewsLabel(row.otherMachine), "local")] : [],
     ...stepActions,
@@ -11776,6 +11782,7 @@ function keptOpen(rows, added) {
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
 }
+var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1;
 function rowKeyPlan(r, isAllShown, outside = null) {
   const shown = r.actions.filter((a) => isAllShown || !a.isFolded);
   const folded = r.actions.length - shown.length;
@@ -11814,12 +11821,12 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   }
   const refusal = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const sessionKey = sessionKeyOf(refusal, outside);
-  return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey };
-}
-function answerRowOf(r, options) {
   const described = options.map((o) => r.optionDescriptions.find((d) => d.option === o.action.press.option));
-  const hasDescription = described.some((d) => d !== undefined && d.description !== null);
-  if (options.length < 2 || hasDescription)
+  return { options, keys, more, answerRow: answerRowOf(described), sessionKey };
+}
+function answerRowOf(described) {
+  const hasDescription = described.some((d) => d != null && d.description !== null);
+  if (described.length < 2 || hasDescription)
     return null;
   return { recLine: described.map((d) => d ? optionReasonLine(d) : null).find((l) => l !== null) ?? null };
 }
@@ -13305,6 +13312,11 @@ function chain(start, ...steps) {
 
 // ../core/view/ui-controller-sent-reply.ts
 var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
+function isReplyWaiting(sent, last) {
+  const state = last?.delivery?.state;
+  return isReplySaved(sent, last) && (state === "held" || state === "queued");
+}
+var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed;
 function isReplyTaken(ui, view, r) {
   const sent = ui.sentReplies[r.id];
   const last = view.lastActions[r.id];
@@ -13550,7 +13562,9 @@ function selectRestored(ui, view, now) {
   if (tab === undefined)
     return withCommands(ui);
   const { id, reply } = restoring;
-  const drafts = reply === undefined || ui.drafts[id] ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
+  const draft = ui.drafts[id];
+  const isKept = reply === undefined || draft !== undefined && hasWords(draft);
+  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
   const cleared = { ...ui, drafts, restoring: null };
   if (ui.typing !== null && ui.typing !== id)
     return withCommands(cleared);
@@ -13578,9 +13592,14 @@ function holdsOf(ui, now) {
   };
 }
 var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
+var isSentDraft = (ui, id) => ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
 function openField(ui, view, id, seed, now) {
-  const draft = seed !== undefined ? { text: seed, since: now } : ui.drafts[id] ?? { text: "", since: now };
-  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, repliedOn: null };
+  const sent = ui.sentReplies[id];
+  const isWaitingReply = sent !== undefined && isSentDraft(ui, id) && isReplyWaiting(sent, view.lastActions[id]);
+  const kept = isWaitingReply ? undefined : ui.drafts[id];
+  const draft = seed !== undefined ? { text: seed, since: now } : kept ?? { text: "", since: now };
+  const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies;
+  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, sentReplies, repliedOn: null };
   const tab = ui.tab;
   if (isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
@@ -13592,11 +13611,13 @@ function editDraft(ui, id, text, now) {
 function closeField(ui, view, id, isDiscard, now) {
   const typing = ui.typing === id ? null : ui.typing;
   if (!isDiscard)
-    return withCommands(releasedDrafts({ ...ui, typing }, view));
+    return withCommands(releasedDrafts({ ...ui, typing }, view, now));
   const { [id]: _draft, ...drafts } = ui.drafts;
-  const { [id]: _sent, ...sentReplies } = ui.sentReplies;
-  const discarded = { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now };
-  return withCommands({ ...ui, typing, drafts, sentReplies, discarded });
+  const { [id]: _sent, ...others } = ui.sentReplies;
+  const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies;
+  const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now);
+  const isReplyBack = next.drafts[id] !== undefined;
+  return withCommands(isReplyBack ? next : { ...next, discarded: { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now } });
 }
 function heldReplyOf(view, id) {
   const last = view.lastActions[id];
@@ -13608,8 +13629,7 @@ function undoEnded(ui, id, isConfirmed, now) {
     const { [id]: _sent, ...sentReplies } = ui.sentReplies;
     return { ...ui, sentReplies, restoring: ui.restoring && isRestoring ? { ...ui.restoring, at: now } : ui.restoring };
   }
-  const isSentDraft = ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
-  const typing = ui.typing === id && isSentDraft ? null : ui.typing;
+  const typing = ui.typing === id && isSentDraft(ui, id) ? null : ui.typing;
   return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
@@ -13707,8 +13727,7 @@ function pressSettled(ui, view, pressId, outcome, now) {
   const sent = next.sentReplies[row];
   if (sent?.pressId === pressId) {
     const isRefused = outcome.error !== null || outcome.note !== null;
-    const { [row]: _sent, ...rest } = next.sentReplies;
-    next = { ...next, sentReplies: isRefused ? rest : { ...rest, [row]: { ...sent, isConfirmed } } };
+    next = isRefused ? replyKept(next, view, row, true, now) : { ...next, sentReplies: { ...next.sentReplies, [row]: { ...sent, isConfirmed } } };
   }
   if (out.action === "undo")
     next = undoEnded(next, row, isConfirmed, now);
@@ -13752,24 +13771,46 @@ function replyFate(sent, last, isOut) {
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
   if (!isReplySaved(sent, last))
     return isOut ? "wait" : "keep";
-  const state = last.delivery?.state;
-  if (state === "held" || state === "queued")
+  if (isReplyWaiting(sent, last))
     return "wait";
-  return state === "failed" || state === "unconfirmed" ? "keep" : "release";
+  const state = last.delivery?.state;
+  if (state === "unconfirmed")
+    return state;
+  return state === "failed" ? "keep" : "release";
 }
-function releasedDrafts(ui, view) {
+function replyKept(ui, view, row, isOver, now) {
+  const { [row]: sent, ...others } = ui.sentReplies;
+  const isUnchanged = !isOver && !sent?.isDraftCleared;
+  if (sent === undefined || ui.typing === row || isUnchanged)
+    return ui;
+  const sentReplies = isOver ? others : { ...others, [row]: { ...sent, isDraftCleared: false } };
+  const draft = ui.drafts[row];
+  const last = view.lastActions[row];
+  const savedAt = isReplySaved(sent, last) ? last?.at : undefined;
+  const isReplaced = draft !== undefined && hasWords(draft);
+  if (!sent.isDraftCleared || !isReplyUnsent(sent, last) || isReplaced)
+    return { ...ui, sentReplies };
+  return { ...ui, sentReplies, drafts: { ...ui.drafts, [row]: { text: sent.text, since: savedAt ?? now } } };
+}
+function releasedDrafts(ui, view, now) {
   let next = ui;
   for (const row of Object.keys(ui.sentReplies)) {
     const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
     if (isTakingBack || ui.restoring?.id === row)
       continue;
     const fate = sentFate(next, view, row);
-    if (fate === "wait" || fate === "release" && next.typing === row)
+    if (fate === "keep" || fate === "unconfirmed")
+      next = replyKept(next, view, row, fate === "keep", now);
+    const sent = next.sentReplies[row];
+    const last = view.lastActions[row];
+    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    if (!(fate === "release" || isQueued) || next.typing === row)
       continue;
-    const isSentDraft = fate === "release" && next.drafts[row]?.text.trim() === next.sentReplies[row]?.text;
-    const { [row]: _sent, ...sentReplies } = next.sentReplies;
+    const { [row]: _sent, ...others } = next.sentReplies;
     const { [row]: _draft, ...without } = next.drafts;
-    next = { ...next, sentReplies, drafts: isSentDraft ? without : next.drafts };
+    const isCleared = isSentDraft(next, row);
+    const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies;
+    next = { ...next, drafts: isCleared ? without : next.drafts, sentReplies: isQueued ? queued : others };
   }
   return next;
 }
@@ -14086,7 +14127,7 @@ function restoredUi(ui) {
 }
 function read(ui, view, host, now) {
   const recorded = recordTabs(ui, view, host, now);
-  const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view), view, now);
+  const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
@@ -14264,9 +14305,9 @@ var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
 var CARD_PAD_X_PT = 3 * SPACE_UNIT;
 var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
-var CARD_GAP_PT = 2 * SPACE_UNIT;
-var CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT;
-var QUIET_COORDINATORS_GAP_PT = 2 * SPACE_UNIT;
+var CARD_GAP_PT = 5 * SPACE_UNIT;
+var NAME_PAD_X_PT = 2 * SPACE_UNIT;
+var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
 var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -14762,7 +14803,6 @@ function askTreeLines(line, at, width, s, cell, labelCells) {
 var AGENT = "omp";
 var LEAD_CELLS = 3;
 var LEAD_AT = 3;
-var OFF_TREE_LEAD_AT = LEAD_AT + 1;
 var STOP_ID = "stop";
 var BLANK_LEAD = { text: "", tone: null };
 var blankLine = (id) => ({
@@ -14853,10 +14893,10 @@ function lineOfRow(row, isAllShown) {
   const f = row.feedback;
   const state = row.state;
   const undo = row.actions.find((a) => a.press.action === "undo");
-  const waitsMark = state.is === "open" ? openMark(row) : null;
+  const icon = state.is === "open" ? openMark(row) : null;
   return {
     ...blankLine(row.id),
-    lead: row.type === "finding" ? null : { text: waitsMark?.text ?? "", tone: waitsMark?.tone ?? null },
+    lead: { text: icon?.text ?? "", tone: icon?.tone ?? null },
     mark: rowResultMark(row),
     title: rowTitle(row, AGENT),
     isDim: state.is === "settled",
@@ -14883,11 +14923,10 @@ function onTree(entries) {
   return entries.map((e, n) => e.kind === "row" ? { ...e, line: { ...e.line, tree: n === last ? "last" : "mid" } } : e);
 }
 function groupEntries(g, { optionsShown }) {
-  const out = [{ kind: "heading", text: g.title, count: waitingCount(g.rows) }];
-  out.push(...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) }))));
-  if (g.rows.length === 0)
-    out.push({ kind: "note", text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) });
-  return out;
+  return [
+    { kind: "heading", text: g.title, count: waitingCount(g.rows) },
+    ...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) })))
+  ];
 }
 function pressFeedback(screen, id, now, isMarkDone = false) {
   const f = feedbackOf(id, screen.view.lastActions[id], undefined, screen.view.turns, now);
@@ -15210,6 +15249,9 @@ function emptyTab(view, look) {
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
+
+// ../core/view/shown-groups.ts
+var shownGroups = (groups, drawnIn) => groups.filter((g) => drawnIn(g) > 0);
 
 // ../core/view/status-name-line.ts
 function nameLineRuns(line, stall) {
@@ -15599,11 +15641,9 @@ function rowEntries(screen, ui, tab, now) {
   const { view } = screen;
   const groups = tab === "needsYou" ? NEEDS_YOU_GROUPS.map((g) => ({
     title: g.title,
-    isRowLed: true,
     rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, ui.shownSince))
   })) : Object.keys(FINDING_GROUPS).map((kind) => ({
     title: FINDING_GROUPS[kind].title,
-    isRowLed: false,
     rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince))
   }));
   const stops = tab === "needsYou" ? stopEntries(screen, ui) : [];
@@ -15616,7 +15656,7 @@ function rowEntries(screen, ui, tab, now) {
   });
   if (empty)
     return emptyEntries(empty, now);
-  return [...stops, ...drawn > 0 ? groups.flatMap((g) => groupEntries(g, ui)) : []];
+  return [...stops, ...shownGroups(groups, (g) => g.rows.length).flatMap((g) => groupEntries(g, ui))];
 }
 function prEntries(screen, ui, now) {
   const { prs, lastActions, turns } = screen.view;
@@ -19892,6 +19932,12 @@ function inboxModel(models) {
   const sonnet = sonnets.find((m) => m.provider === "anthropic") ?? sonnets[0];
   return models.resolve("@inbox") ?? sonnet ?? models.resolve("@smol") ?? null;
 }
+var BETWEEN_TOOLS_REVISION = "5.5.0";
+function inboxEffort({ identity, compat = {} }) {
+  const ompPicksBetweenTools = "supportsBetweenToolsThinking" in compat && compat.supportsBetweenToolsThinking === true;
+  const modelTakesIt = identity.revision === BETWEEN_TOOLS_REVISION;
+  return ompPicksBetweenTools && !modelTakesIt ? "low" : undefined;
+}
 
 // ../core/view/tones.ts
 var DARK_ORANGE = "#ffae42";
@@ -20171,6 +20217,14 @@ function toSummaryRowFeedback(row, s) {
     ...explained ? { explained: true } : {}
   };
 }
+var MAX_OPTION_NOTE = 400;
+function toOptionDescriptions(options, descriptions) {
+  const noted = options.flatMap((option) => {
+    const note = Object.hasOwn(descriptions, option) ? descriptions[option] : undefined;
+    return note ? [[option, cutSummaryText(note, MAX_OPTION_NOTE)]] : [];
+  });
+  return noted.length > 0 ? Object.fromEntries(noted) : null;
+}
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
   const isDialog = row.type === "dialog";
@@ -20179,12 +20233,15 @@ function toSummaryAsk(s, row, view, openDialog) {
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
   const feedback = toSummaryRowFeedback(row, s);
+  const options = (item?.options ?? []).slice(0, MAX_OPTIONS);
+  const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {});
   return {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
+    options,
+    ...optionDescriptions ? { optionDescriptions } : {},
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
@@ -24256,7 +24313,11 @@ function createInbox(pi, deps = defaultDeps) {
         const reply = await deps.complete(model, {
           systemPrompt: [system],
           messages: [{ role: "user", content: prompt, timestamp: deps.now() }]
-        }, { apiKey, signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS) });
+        }, {
+          apiKey,
+          signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS),
+          reasoning: inboxEffort(model)
+        });
         if (reply.stopReason === "error" || reply.stopReason === "aborted") {
           const status = reply.errorStatus === undefined ? "" : ` ${reply.errorStatus}`;
           const isSignInRefused = reply.errorStatus === 401;
@@ -24464,8 +24525,14 @@ function createInbox(pi, deps = defaultDeps) {
     if (!isDemo)
       await inbox.openPanel(ctx, openedAt);
     let dispose = () => {};
-    try {
-      await ctx.ui.custom((ui, theme, _keybindings, done) => {
+    const onClosed = () => {
+      dispose();
+      if (!isDemo)
+        inbox.closePanel(ctx);
+      showBand(ctx);
+    };
+    await new Promise((resolve, reject) => {
+      const closed = ctx.ui.custom((ui, theme, _keybindings, done) => {
         const panel = createPanel({
           source,
           style: styleOf(theme),
@@ -24482,15 +24549,11 @@ function createInbox(pi, deps = defaultDeps) {
         });
         const shown = panelView(tui, ui, panel);
         dispose = shown.dispose;
-        panel.start();
+        panel.start().then(resolve, reject);
         return shown.view;
       });
-    } finally {
-      dispose();
-      if (!isDemo)
-        inbox.closePanel(ctx);
-      showBand(ctx);
-    }
+      closed.finally(onClosed).then(() => resolve(), reject);
+    });
   }
   const openHerdrPanel = herdrPanelOpener();
   const isFile = (path) => stat8(path).then((s) => s.isFile());

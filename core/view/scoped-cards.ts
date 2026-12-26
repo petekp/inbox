@@ -1,11 +1,13 @@
 import {
   partitionStatusNodes,
   scopedRowOrigin,
+  sessionShortName,
   type LiveTerminal,
   type ScopedAskRow,
   type ScopedStatusNode,
   type ScopedView,
 } from './scoped-view'
+import type { RowFrom } from './scoped-from'
 import { compareAsksOwnFirst } from './scoped-groups'
 import { scopedAskId, TERMINAL_WAIT_MARK } from './scoped-plan'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
@@ -16,6 +18,9 @@ const CARD_ROWS_MAX = 3
 export const SESSION_CARD_COPY = {
   open: 'Open',
   moreForYou: (count: number) => `${count} more for you`,
+  /** What a session does now, before its Status says it. */
+  working: 'Working',
+  idle: 'Idle',
   waitsInTerminal: (name: string) => `${name} waits in its terminal`,
   isBlocked: (name: string) => `${name} is blocked`,
 }
@@ -29,7 +34,7 @@ export type BlockedAgent = {
   title: string
   mark: typeof TERMINAL_WAIT_MARK
   /** The session that started it, with its machine when it is not this one, or null when none did. */
-  startedBy: { sessionKey: SessionKey; name: string } | null
+  startedBy: { sessionKey: SessionKey; name: string; from: RowFrom } | null
   summary: string | null
   /** Its own session, or the one that started it when All lists no session of its own. */
   opens: SessionKey
@@ -53,6 +58,8 @@ export type SessionCard = {
   origin: string | null
   /** What the session does now, as its Status headline says it, or null before its Status has one. */
   sentence: string | null
+  /** Whether its agent works on a turn now. */
+  isWorking: boolean
   unread: UnreadNote | null
   /** The first `CARD_ROWS_MAX` things that need the person, and the one with an open reply when it is not among them. */
   rows: CardRow[]
@@ -147,6 +154,7 @@ export function blockedAgentsOf(
       : {
           sessionKey: n.sessionKey,
           name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(' · '),
+          from: { name: sessionShortName(n.sessionName, n.head), origin: scopedRowOrigin(n.host, null) },
         }
   const mark = TERMINAL_WAIT_MARK
 
@@ -296,6 +304,7 @@ export function sessionsPage(
       name: sessionDisplayName(node.sessionName),
       origin: originOf(node),
       sentence: sessionSentence(node),
+      isWorking: node.isWorking,
       unread: unreadNoteOf(held, unreadable),
       rows,
       moreCount: sorted.length - rows.length,

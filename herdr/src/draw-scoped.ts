@@ -1,4 +1,4 @@
-import { groupScopedAsks, groupScopedFindings, scopedRowSource } from '../../core/view/scoped-groups'
+import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { PrPress } from '../../core/view/pr-press'
@@ -120,6 +120,7 @@ export function drawScopedScreen(o: {
   /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
   followedKey?: SessionKey | null
   collapsedRows?: ReadonlySet<string>
+  optionsShown?: ReadonlySet<string>
   showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
   localResults?: ReadonlyMap<string, LocalResult>
@@ -134,12 +135,13 @@ export function drawScopedScreen(o: {
 }): ScopedDrawResult {
   const { view, tab, selectedKey, clock, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
+  const optionsShown = o.optionsShown ?? new Set<string>()
   const showQuietStatus = o.showQuietStatus ?? false
   const pressErrors = o.pressErrors ?? new Map<string, string>()
   const typing = o.typing ?? null
   const drafts = o.drafts
   const followedKey = o.followedKey ?? null
-  const rowUi = { selectedKey, followedKey, collapsedRows, typing, drafts, pressErrors }
+  const rowUi = { selectedKey, followedKey, collapsedRows, optionsShown, typing, drafts, pressErrors }
   const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
   const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
   const rows: PageRows = { ui: rowUi, actions, replyTargets, lookup, clock }
@@ -183,7 +185,6 @@ export function drawScopedScreen(o: {
       blocks.push({ ...heading.block, ...(group.sessionKey ? { opens: group.sessionKey } : {}) })
       for (const row of group.rows) {
         registerAskReply(row)
-        const source = scopedRowSource(row, group)
         blocks.push(
           askRowBlock(row, {
             ui: rowUi,
@@ -192,8 +193,8 @@ export function drawScopedScreen(o: {
             entry: lookup(row.sessionKey),
             opens: row.sessionKey,
             age: clock.ageOf(row.ask.at),
-            ...(source ? { source } : {}),
             context: row.goal,
+            group,
           }),
         )
       }
@@ -224,14 +225,7 @@ export function drawScopedScreen(o: {
         isNameCut: true,
       })
       for (const row of group.rows) {
-        blocks.push(
-          findingRowBlock(row, rows, {
-            isSelected: `scoped:${row.key}` === effectiveSelected,
-            source: scopedRowSource(row, group),
-            opens: row.sessionKey,
-            isUnderKind: false,
-          }),
-        )
+        blocks.push(findingRowBlock(row, rows, `scoped:${row.key}` === effectiveSelected, group))
       }
     }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }

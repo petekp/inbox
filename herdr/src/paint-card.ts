@@ -1,23 +1,25 @@
 import { div } from 'gpui-kit'
-import type { Color, Element } from 'gpui-kit'
+import type { ClickEvent, Color, Context, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import type { SessionKey } from '../../core/domain/session-tree'
-import { MIN_TEXT_COLUMN_PT, NAME_TO_SENTENCE_PT } from '../../core/view/layout'
+import { MIN_TEXT_COLUMN_PT, NAME_PAD_X_PT, NAME_TO_SENTENCE_PT } from '../../core/view/layout'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
+import { isCardName } from './card-block'
 import type { CardBlock, CardMoreBlock } from './card-block'
 import type { Block } from './blocks'
 import { PAGE_ARROW_W, pageArrowEl } from './paint-chevron'
-import { fillOf } from './paint-frame'
+import { fillOf, hoverOf } from './paint-frame'
 import { firstLineAt, padOf } from './paint-gaps'
 import { nestedEl } from './paint-parts'
+import { pressLayers } from './paint-press-layers'
 import { partsOf } from './paint-status-line'
 import {
+  FILL_RADIUS,
   HEAD_TEXT,
   INSET,
   LINE_HEIGHT,
+  MARK_W,
   SEP,
   SMALL_GAP,
-  TEXT,
   faintOf,
   pressedFillOf,
   pressedOverOf,
@@ -26,79 +28,33 @@ import {
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
-const SESSION_NAME_TEXT = 14
-type Pressable = { b: Block; label: string; opens: SessionKey; header: string; isSelected: boolean }
-
-/**
- * The layers that make all of `b` one press, which opens a session's page: the fill of a hover or press, under what the
- * block draws, and `bright`, a copy of its quiet part in the text color, over it. The copy fades in on hover, since the
- * kit styles an element only on its own hover.
- */
-function pressLayers(
-  { b, label, opens, header, isSelected }: Pressable,
-  bright: Element[],
-  p: Paint,
-  isInert: boolean,
-): { under: Element; over: Element } {
-  const { t } = p
-  const fill = fillOf(b, p)
-  const layer = () => div().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right)
-  const under = layer()
-    .id(scopedId(`press ${b.id}`, p))
-    .rounded(fill.radius)
-    .when(!isInert, e =>
-      e
-        .accessibility_label(label)
-        .when(!isSelected, h => h.hover(s => s.bg(t.hover)))
-        .active(s => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
-        .on_click((e, cx) => {
-          const isSecondClick = e.click_count > 1
-          if (isSecondClick) return
-          p.open(opens, cx, header)
-        }),
-    )
-  const over = layer()
-    .id(scopedId(`bright ${b.id}`, p))
-    .opacity(isSelected ? 1 : 0)
-    .when(!isInert, e => e.hover(s => s.opacity(1)))
-    .children(bright.map(e => e.absolute().top(firstLineAt(b) - fill.top)))
-
-  return { under, over }
-}
+const CARD_NAME_TEXT = 17
+const CARD_NAME_LINE = 24
 
 /** What a press on the header does, with all a one-line header says, since a narrow pane cuts it. */
 const pressLabelOf = (b: CardBlock): string =>
   `${SESSION_CARD_COPY.open}: ${[b.name, ...(b.isOneLine ? [b.note, b.origin, b.sentence] : [])].filter(text => text !== null).join(', ')}`
 
-const nameSizeOf = (b: CardBlock & Block): number =>
-  b.isInside ? TEXT : b.card?.isFramed ? HEAD_TEXT : SESSION_NAME_TEXT
-
 const noteEls = (b: CardBlock, t: Theme): Element[] =>
   b.note === null ? [] : [div().flex_none().ml(INSET).text_color(t.muted).child(b.note)]
 
-/** The name over what the session does now, with a quiet › at the end of the name's line. */
-function twoLineEl(b: CardBlock & Block, p: Paint): Element {
+/** The machine it runs on or the parent it lost, muted, which a narrow pane cuts. */
+const originEls = (b: CardBlock, t: Theme): Element[] =>
+  b.origin === null ? [] : [div().min_w(0).truncate().ml(INSET).text_color(t.muted).child(b.origin)]
+
+/** The name of a coordinator inside another one's card, with a quiet › at the end of its line. */
+function insideNameEl(b: CardBlock, p: Paint): Element {
   const { t } = p
   const { partEl } = partsOf('card', b.id, null, p)
-  const name = div().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(nameSizeOf(b)).child(b.name)
-  const under = v_flex()
-    .text_color(t.muted)
-    .children([b.origin, b.sentence].filter(text => text !== null).map(text => div().whitespace_normal().child(text)))
+  const name = div().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(HEAD_TEXT).child(b.name)
 
-  return v_flex()
-    .child(
-      h_flex()
-        .items_start()
-        .child(partEl('name', name))
-        .children(noteEls(b, t).map(note => partEl('note', note)))
-        .child(div().flex_1().min_w(INSET))
-        .child(pageArrowEl(faintOf(t))),
-    )
-    .child(
-      div()
-        .pr(PAGE_ARROW_W + INSET)
-        .child(partEl('under', under)),
-    )
+  return h_flex()
+    .items_start()
+    .child(partEl('name', name))
+    .children(originEls(b, t).map(origin => partEl('under', origin)))
+    .children(noteEls(b, t).map(note => partEl('note', note)))
+    .child(div().flex_1().min_w(INSET))
+    .child(pageArrowEl(faintOf(t)))
 }
 
 /** A one-line header's name, cut before its note. */
@@ -138,13 +94,90 @@ function oneLineEl(b: CardBlock, p: Paint): Element {
 }
 
 /**
- * A session's header on All: its name, what it does now and a quiet ›. A hover brightens the ›, and a one-line header's
- * name with it.
+ * A session's name above its card, with its › right after it. The whole line opens the session's page, and the fill of a
+ * hover, a press or the cursor hugs the name and the ›.
+ */
+function cardNameEl(b: CardBlock & Block, p: Paint, isInert: boolean): Element {
+  const { t } = p
+  const { partEl } = partsOf('card', b.id, null, p)
+  const nameText = () => div().min_w(0).whitespace_normal().child(b.name)
+  const hug = (name: Element, arrow: Color) =>
+    h_flex()
+      .min_w(0)
+      .items_start()
+      .gap(NAME_PAD_X_PT)
+      .px(NAME_PAD_X_PT)
+      .py(padOf(b))
+      .rounded(FILL_RADIUS)
+      .font_semibold()
+      .text_size(CARD_NAME_TEXT)
+      .line_height(`${CARD_NAME_LINE}px`)
+      .child(name)
+      .child(h_flex().flex_none().h(CARD_NAME_LINE).items_center().child(pageArrowEl(arrow)))
+  const asides = () =>
+    [...originEls(b, t).map(origin => partEl('under', origin)), ...noteEls(b, t).map(note => partEl('note', note))].map(
+      aside => aside.py(padOf(b)).line_height(`${CARD_NAME_LINE}px`),
+    )
+  const line = () =>
+    h_flex()
+      .items_start()
+      .pl(p.edge - NAME_PAD_X_PT)
+      .pr(p.edge)
+  const layer = (name: string) =>
+    div()
+      .id(scopedId(`${name} ${b.id}`, p))
+      .absolute()
+      .top(0)
+      .bottom(0)
+      .left(0)
+      .right(0)
+  const open = (e: ClickEvent, cx: Context) => {
+    cx.stop_propagation()
+    const isSecondClick = e.click_count > 1
+    if (!isSecondClick) p.open(b.opens, cx, b.id)
+  }
+  const press = layer('press').when(!isInert, e => e.accessibility_label(pressLabelOf(b)).on_click(open))
+  const bright = layer('bright')
+    .opacity(b.isSelected ? 1 : 0)
+    .when(!isInert, e => e.hover(s => s.opacity(1)))
+    .child(
+      line()
+        .child(
+          hug(partsOf('bright', b.id, null, p).partEl('name', nameText()), t.foreground)
+            .id(scopedId(`name fill ${b.id}`, p))
+            .bg(b.isSelected ? t.selected : hoverOf(p))
+            .when(!isInert, e =>
+              e.active(s => s.bg(b.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click(open),
+            ),
+        )
+        .children(asides().map(aside => aside.opacity(0))),
+    )
+
+  return div()
+    .relative()
+    .child(press)
+    .child(
+      line()
+        .child(hug(partEl('name', nameText()), faintOf(t)))
+        .children(asides()),
+    )
+    .child(bright)
+}
+
+/**
+ * A session's name on All, above its card or inside another one's, where it is a row of that card. A hover brightens
+ * the ›, and a one-line header's name with it.
  */
 export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Element {
+  if (isCardName(b)) return cardNameEl(b, p, isInert)
   const { t } = p
   const fill = fillOf(b, p)
-  const press = { b, label: pressLabelOf(b), opens: b.opens, header: b.id, isSelected: b.isSelected }
+  const press = {
+    b,
+    label: pressLabelOf(b),
+    press: (cx: Context) => p.open(b.opens, cx, b.id),
+    isSelected: b.isSelected,
+  }
   const brightArrow = pageArrowEl(t.foreground).right(p.edge - fill.right)
   const brightEdge = { ...p, edge: p.edge - fill.right + PAGE_ARROW_W + INSET }
   const brightName = div()
@@ -167,22 +200,23 @@ export function cardEl(b: CardBlock & Block, p: Paint, isInert: boolean): Elemen
         .pl(p.edge)
         .pt(firstLineAt(b))
         .pb(padOf(b))
-        .child(b.isOneLine ? oneLineEl(b, p) : twoLineEl(b, p)),
+        .child(b.isOneLine ? oneLineEl(b, p) : insideNameEl(b, p)),
     )
     .child(layers.over)
 }
 
-/** The line that ends a card's rows and opens the page the rest are on. */
+/** The line that ends a card's rows and opens the page the rest are on. With no connector to it, it starts where the rows' text does. */
 export function cardMoreEl(b: CardMoreBlock & Block, p: Paint, isInert: boolean): Element {
   const { t } = p
+  const left = p.edge + (b.tree.length === 0 ? MARK_W : 0)
   const words = (color: Color) => h_flex().gap(SMALL_GAP).text_color(color).child(b.text).child(pageArrowEl(color))
-  const press = { b, label: b.text, opens: b.opens, header: b.header, isSelected: false }
-  const brightWords = words(t.foreground).left(p.edge + b.depth * p.step - fillOf(b, p).left)
-  const { under: fill, over } = pressLayers(press, [brightWords], p, isInert)
+  const press = { b, label: b.text, press: (cx: Context) => p.open(b.opens, cx, b.header), isSelected: false }
+  const brightWords = words(t.foreground).left(left + b.depth * p.step - fillOf(b, p).left)
+  const layers = pressLayers(press, [brightWords], p, isInert)
 
   return div()
     .relative()
-    .child(fill)
-    .child(nestedEl(h_flex(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).child(words(t.muted)))
-    .child(over)
+    .child(layers.under)
+    .child(nestedEl(h_flex(), `indent ${b.id}`, b.depth, p).pl(left).py(padOf(b)).child(words(t.muted)))
+    .child(layers.over)
 }

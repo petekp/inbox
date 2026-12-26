@@ -159,10 +159,6 @@ export function paneRowLines({
       {...box}
     />
   )
-  const columnsFor = (row: Pick<Row, 'view' | 'handle'>) => {
-    const base = look === 'desktop' ? ROW_COLUMNS.desktop : ROW_COLUMNS.tree
-    return row.view && look === 'terminal' && !row.handle ? { ...base, textAt: base.handleAt } : base
-  }
   const markColumns = look === 'desktop' ? ROW_COLUMNS.desktop : ROW_COLUMNS.tree
   const markWidth = markColumns.textAt - markColumns.handleAt
   const treeRow = (
@@ -479,7 +475,7 @@ export function paneRowLines({
     pressedAge,
     branch,
     desktopHairline,
-    columnsFor,
+    markColumns,
     markWidth,
     treeRow,
     divided,

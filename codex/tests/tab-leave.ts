@@ -43,10 +43,10 @@ export async function leaveAfterUndo(
     await settle()
     const trackState = () => drawnRows.get(setup.dismissed.id)?.track.state
     assert.equal(trackState(), 'settling', 'the dismissed row does not settle in place')
-    moves.length = 0
-    fades.length = 0
     let waited = 0
     while (trackState() !== 'leaving' && waited < SETTLED_MS + 4000) {
+      moves.length = 0
+      fades.length = 0
       await after(FRAME_MS)
       waited += FRAME_MS
     }
@@ -58,6 +58,9 @@ export async function leaveAfterUndo(
     await check({ ...tab, leftAt: Date.now(), isGone })
   }, context)
 }
+
+export const groupTitleText = (): string =>
+  Array.from(document.querySelectorAll('.group-title'), el => el.firstChild?.textContent ?? '').join(', ')
 
 export function assertWaitsForLeave({ moves, leftAt }: Leave, key: string) {
   const grows = moves.filter(m => m.key === key)
