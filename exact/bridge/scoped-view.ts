@@ -18,7 +18,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { tabBadge } from '../../core/view/tabs'
 import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
-import { renderVersion } from './render-version'
+import { renderVersion, scopedRowsVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
 import {
@@ -388,7 +388,7 @@ export function projectScopedSnapshot(input: {
     unreadSessions: scoped.unreadSessions,
   })
   const base: Omit<Inbox, 'key'> = {
-    rowVersion: renderVersion({ asks, findings, headings: askGroups.map(g => [g.id, g.actions, g.result]) }),
+    rowVersion: scopedRowsVersion(asks, findings, askGroups),
     foldVersion: 'scoped-0',
     prVersion: renderVersion(prLines),
     sendLabel: ROW_COPY.send,

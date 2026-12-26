@@ -22,7 +22,7 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { projectStatus } from './status-view'
-import { renderVersion } from './render-version'
+import { sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
 import type { Result } from '../app.contract'
 
@@ -271,6 +271,6 @@ export function finalizeSessionSnapshot(
     key,
     connectionState,
     readOnly,
-    rowVersion: renderVersion([projection.askGroups, projection.findingGroups, readOnly, projection.connected]),
+    rowVersion: sessionRowsVersion(projection, readOnly),
   }
 }
