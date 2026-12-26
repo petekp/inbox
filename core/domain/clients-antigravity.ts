@@ -63,7 +63,8 @@ export const ANTIGRAVITY: Client = {
     'host-task-list': { kind: 'full' },
     'hooks-need-trust': {
       kind: 'unsupported',
-      reason: "agy runs a plugin's hooks without asking anyone to trust them.",
+      reason:
+        "The installer copies the plugin into agy's plugin folder, and agy 1.6.4 runs such a plugin's hooks without asking anyone to trust them.",
     },
     'compare-in-background': {
       kind: 'different',

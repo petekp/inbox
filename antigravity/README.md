@@ -18,8 +18,9 @@ You need:
 - `agy` 1.5.30 or later, signed in with `agy login` — required in both
   `Antigravity.app` and `agy` CLI because the inbox model updates rows and
   Status through `agy acp`. The inbox was last checked live with `agy`
-  1.5.30. Its model calls ask for `claude-sonnet-5-5`, so `agy models`
-  must list it.
+  1.6.4 and `Antigravity.app` 2.43.1. Its model calls ask for
+  `claude-sonnet-5-5`, which `agy models` lists with its effort, as in
+  `claude-sonnet-5-5-low`.
 - For `agy` CLI only: the Herdr app, opened at least once so its settings
   folder exists.
 - Git, Node.js 22 or later, and npm.
@@ -75,8 +76,9 @@ or task of a conversation. If you were in another conversation then, the next
 one opens it. Once Inbox has shown, a pane you close stays closed. A question
 or task a subagent records does not open it.
 
-Closing the side pane cancels any unsent reply waiting on Undo or a running
-turn rather than sending it later when you reopen the pane.
+Closing the Inbox tab with its × cancels any unsent reply waiting on Undo or
+a running turn, and its row then says that it was not sent. Hiding the side
+pane cancels nothing.
 
 ### In `agy` CLI (Herdr)
 
@@ -104,6 +106,9 @@ The inbox stays off for an agy CLI process that:
 - runs one prompt with `-p`, or runs a command such as `agy plugin`,
 - is not the terminal's foreground program,
 - or starts while the Herdr mod is missing.
+
+agy can also run its conversations in one shared background server, a
+setting that is off by default. The inbox does not support it.
 
 Each process saves whether the inbox runs in it, and why, in its plugin data
 folder's `activation/` directory (`~/.gemini/antigravity/plugin_data/inbox/`

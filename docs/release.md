@@ -50,7 +50,7 @@ An agent on the test machine may have real connectors, such as an issue tracker.
 
 ## 4. Run the live pass in each look
 
-Run the pass in five looks, one at a time: Claude Code in a terminal, a Code session in the Claude desktop app, the Inbox tab in the ChatGPT app, omp in a terminal, and the inbox panel in the Herdr app. Quit the other desktop app first. Use a small sample project in Git. The omp and agy passes are described below the table, and the Herdr pass on its own page.
+Run the pass in six looks, one at a time: Claude Code in a terminal, a Code session in the Claude desktop app, the Inbox tab in the ChatGPT app, omp in a terminal, the side pane in `Antigravity.app`, and the inbox panel in the Herdr app. Quit the other desktop app first. Use a small sample project in Git. The omp and `agy` CLI passes are described below the table. `Antigravity.app` and Herdr have their own pages, [release-antigravity.md](release-antigravity.md) and [release-herdr.md](release-herdr.md).
 
 Note the model each agent runs. A new install of Claude Code may default to a smaller model than the evals use, and the agent's side of a check can differ with the model.
 
@@ -82,7 +82,7 @@ In omp, run the pass with a fresh `HOME` set on each command, so it cannot touch
 | Press that sends | Press an answer on a question row. | The agent receives your message, and the row shows its ✓. |
 | Closed list | Close a question, select its group's Closed line, and press Enter twice. | The closed row shows under the line, then folds away. |
 
-In agy, the inbox shows only in the Herdr app's panel. Install it as [antigravity/README.md](../antigravity/README.md) says, on the test machine, and note the agy version. First remove both `<app home>/mods/inbox` and `<app home>/inbox/herdr-mod.json`, since a saved answer stops the install. Run these rows before the Herdr pass, then run that pass's shared rows with agy too. Run each agy command for these rows in its own Herdr app terminal, and the `herdr-app` commands in another.
+In the `agy` CLI, the inbox shows in the Herdr app's panel. Install it as [antigravity/README.md](../antigravity/README.md) says, on the test machine, and note the agy version. First remove both `<app home>/mods/inbox` and `<app home>/inbox/herdr-mod.json`, since a saved answer stops the install. Run these rows before the Herdr pass, then run that pass's shared rows with agy too. Run each agy command for these rows in its own Herdr app terminal, and the `herdr-app` commands in another.
 
 | Check | Do | Expect |
 | --- | --- | --- |
@@ -94,11 +94,14 @@ In agy, the inbox shows only in the Herdr app's panel. Install it as [antigravit
 | Waits on you | Have the agent run a command that agy asks permission for. Open Asks, then answer in agy. Repeat with a question agy asks through its own question dialog. | Each shows in Asks as an open ask with its kind and text while agy waits, and goes when you answer in agy. |
 | Esc | Press Esc mid-turn, and deny a permission prompt in another turn. | Each turn ends: the running mark stops, and no permission row stays. |
 | Draft | Have the agent record a question. Type a few words into agy's prompt by hand and leave them unsent. Press an answer in the panel, and keep the draft past `draft_wait` (60 seconds by default, in `~/.config/herdr-core/config.toml`). Then clear the draft with ctrl+u. Keys sent with `hc keys` do not count as a draft, so a script cannot stand in for the hands. | The draft stays as typed, and the row reads "Queued:" and the answer while it stays. After ctrl+u, the answer reaches the same conversation once, and the row shows its ✓. An answer typed onto the end of the draft is a failure: agy reads both as one message, and the row reads unconfirmed. |
+| Plan mode | In plan mode, press an answer. Then have the agent end a turn with a plan to approve, and press another. | Each answer reaches the agent once, and its row shows its ✓. Asks shows no "Allow plan?" row. |
+| Background command | Have the agent start a command that runs for minutes in the background and reply. Then press Explain on a row. | The message goes out at once, and Status updates before the command ends. |
+| Fork | With a question open, send `/fork` and then a message. | The panel shows the parent's question, and the agent names it as open. |
 | Update | Copy `main.js` from an older commit that changed `herdr/mods/inbox` into Herdr's `mods/inbox/`, then run the install command again. | The install prints "Updated the inbox mod in Herdr in" its folder, and `mods/inbox/main.js` matches the build. |
 
 In Codex, also check that old session files are deleted. Put more than 40 session files in a copy of the data folder, start a session, and confirm that only the oldest ones are gone.
 
-The Herdr app's pass has its own page, [release-herdr.md](release-herdr.md). Run it after the other looks.
+Run the Herdr app's pass after the other looks.
 
 Fix what the pass finds before you bump. A problem you ship anyway goes in the release notes.
 
