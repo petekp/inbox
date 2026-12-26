@@ -116,7 +116,7 @@ describe('schema=5 view projections', () => {
     expect(openTask.markTone).toBe('tasks')
     expect(qBare.mark).toBe(rowMark(qBareSource)!.text)
     expect(qBare.hasTree).toBe(false)
-    expect(openFinding.mark).toBe('')
+    expect([openFinding.mark, openFinding.markTone]).toEqual(['▲', 'issue'])
     expect(openFinding.hasTree).toBe(false)
 
     expect(settledOk.hasTree).toBe(false)

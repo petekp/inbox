@@ -59,7 +59,8 @@ function explainButtons(
  * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
  * Done for a task, then Reply, Explain where supported, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
  * permission prompt offers Go to session, or its answers in a look that cannot show the session, which passes
- * `canGoToSession` false. Keys are the ones every other look's rows use: the choice letters for answers and the action
+ * `canGoToSession` false. A question or task whose open row names its session on a line of its own (`rowFrom`) passes
+ * false too, since the name on that line is the way there. Keys are the ones every other look's rows use: the choice letters for answers and the action
  * letters for the rest. Go to session has none, as elsewhere.
  */
 export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): ScopedPlanButton[] {
@@ -122,7 +123,8 @@ const GO_TO_SESSION: ScopedPlanButton = {
   hotkey: null,
 }
 
-export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: boolean): ScopedPlanButton[] {
+/** The buttons of a scoped finding. The way to its session is the name on its row's "From" line (`rowFrom`). */
+export function scopedFindingButtons(row: ScopedFindingRow): ScopedPlanButton[] {
   const { id } = row.finding
   return [
     {
@@ -134,7 +136,6 @@ export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: bool
     },
     { is: 'reply', label: 'Reply', emphasis: 'quiet', hotkey: ACTION_KEYS.type ?? null },
     ...explainButtons(id, row.remoteActions, row.finding.feedback),
-    ...(canGoToSession ? [GO_TO_SESSION] : []),
     {
       is: 'press',
       press: { action: 'dismiss', id },

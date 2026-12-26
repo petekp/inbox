@@ -265,19 +265,15 @@ export function desktopSettledLine(title: string, state: SettledState, listColum
 }
 
 /**
- * A terminal settled row's title cut at a word to one line (`cutLine`): the cells right of its mark, or of its tree
- * arm on a row with no mark, less the cell its row keeps at the right edge.
+ * A terminal settled row's title cut at a word to one line (`cutLine`): the cells right of its mark column, less the
+ * cell its row keeps at the right edge.
  */
-export function terminalSettledTitle(title: string, listColumns: number, hasMark: boolean): string {
-  return cutLine(title, text => cellWidth(text) <= terminalSettledCells(listColumns, hasMark))
+export function terminalSettledTitle(title: string, listColumns: number): string {
+  return cutLine(title, text => cellWidth(text) <= terminalSettledCells(listColumns))
 }
 
-/** The cells a terminal settled row's text has: right of its mark, or of its tree arm on a row with no mark. */
-export function terminalSettledCells(listColumns: number, hasMark: boolean): number {
-  const { handleAt, textAt } = ROW_COLUMNS.tree
-
-  return listColumns - 1 - (hasMark ? textAt : handleAt)
-}
+/** The cells a terminal settled row's text has, right of its mark column. */
+export const terminalSettledCells = (listColumns: number): number => listColumns - 1 - ROW_COLUMNS.tree.textAt
 
 /** What the button that takes a press back draws: ↺ before Undo, and the word alone for Cancel. */
 export const undoText = (label: UndoLabel): string => (label === ROW_COPY.undo ? `↺ ${label}` : label)
