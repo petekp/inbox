@@ -24,6 +24,12 @@ test('an empty Asks tab explains itself', () => {
   expect(text(empty, INITIAL_UI)).toContain('Nothing needed')
 })
 
+test('an open issue starts with ▲ and an open opportunity with ✦', () => {
+  const lines = text(screenOf(), { ...INITIAL_UI, tab: 'findings' }, 120).split('\n')
+  expect(lines.filter(l => /[├└]─ ▲ +\S/.test(l)).length).toBeGreaterThan(0)
+  expect(lines.filter(l => /[├└]─ ✦ +\S/.test(l)).length).toBeGreaterThan(0)
+})
+
 const tabLine = (screen: PanelScreen, ui: PanelUi, width: number) =>
   strip(drawn(screen, ui, width)[1]!)
     .replace(/esc to close\s*$/, '')

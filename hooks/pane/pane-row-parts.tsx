@@ -65,14 +65,21 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     desktopHairline,
     markGlyph,
   } = ctx
-  /** An empty group's note, starting at `textAt`, the column the group's rows start at. */
-  const groupEmpty = (title: string, textAt: number = ROW_COLUMNS.tree.textAt) =>
+  /** An empty group's note, starting at the column the group's rows start at. */
+  const groupEmpty = (title: string) =>
     look === 'desktop'
       ? desktopFrame({
           key: `empty-${title}`,
           children: <Text color={pal.muted}>{groupEmptyText(title)}</Text>,
         })
-      : treeRow('last', null, <Text color={pal.muted}>{groupEmptyText(title)}</Text>, `empty-${title}`, 0, textAt)
+      : treeRow(
+          'last',
+          null,
+          <Text color={pal.muted}>{groupEmptyText(title)}</Text>,
+          `empty-${title}`,
+          0,
+          ROW_COLUMNS.tree.textAt,
+        )
   /**
    * A group's title. On desktop it starts where its rows' checkbox does, or under a PR at the text column. The terminal
    * starts it over its rows' tree. `aside` is muted text at the title's right end.

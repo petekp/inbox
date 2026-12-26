@@ -12,7 +12,7 @@ import type { Paint } from './paint-theme'
 /**
  * The line that names the session an open row came from, `above` under the part above it: "From", the session's name,
  * then its agent and machine. The name and its › go to the session's terminal, and their fill hugs them. A name too
- * long for the line is cut at its end, before its ›.
+ * long for the line is cut at its end, before its ›, and the agent and machine after it stay whole.
  */
 export function fromLineEl(from: NonNullable<BodyLine['from']>, above: number, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -53,5 +53,5 @@ export function fromLineEl(from: NonNullable<BodyLine['from']>, above: number, p
     .text_color(t.muted)
     .child(div().flex_none().mr(SMALL_GAP).child(FROM))
     .children(name === null ? [] : [nameEl(name)])
-    .children(origin === null ? [] : [cutEl(name === null ? origin : `${DOT}${origin}`)])
+    .children(origin === null ? [] : [name === null ? cutEl(origin) : div().flex_none().child(`${DOT}${origin}`)])
 }
