@@ -8685,6 +8685,7 @@ function stepsBy(transcript, time3) {
   });
   return lines.slice(0, end === -1 ? void 0 : end).join("\n");
 }
+var withForkId = (text3, parentId, forkId) => text3.replaceAll(parentId, forkId);
 async function relativeOf(dir, sessionId, id) {
   const state = await agyStore.readState(dir, sessionId).catch(() => null);
   const path = state?.transcriptPath ?? null;
@@ -8692,7 +8693,9 @@ async function relativeOf(dir, sessionId, id) {
   const childPath = path.split(sep).map((part) => part === sessionId ? id : part).join(sep);
   if (childPath === path) return null;
   const [head, childHead] = await Promise.all([headOf2(path), headOf2(childPath)]);
-  return head !== null && head === childHead ? { state, path, childPath } : null;
+  if (head === null || childHead === null) return null;
+  const isSameStart = withForkId(head, sessionId, id) === withForkId(childHead, sessionId, id);
+  return isSameStart ? { state, sessionId, path, childPath } : null;
 }
 var appForkParent = (dir, id) => findAppParent(dir, id).catch(() => null);
 async function findAppParent(dir, id) {
@@ -8705,13 +8708,15 @@ async function findAppParent(dir, id) {
   if (childPath === void 0) return null;
   const child = await transcriptAt(childPath);
   if (child === null) return null;
-  const copied = stepsBy(child.text, child.createdAt);
+  const copiedSteps = stepsBy(child.text, child.createdAt);
   const matches = await Promise.all(
-    relatives.map(async ({ state, path }) => {
+    relatives.map(async ({ state, sessionId, path }) => {
       const parent2 = await transcriptAt(path);
       if (parent2 === null || parent2.createdAt >= child.createdAt) return null;
-      const hadTheCopy = stepsBy(parent2.text, child.createdAt) === copied;
-      const wasCreatedWithIt = stepsBy(parent2.text, parent2.createdAt) === copied;
+      const copied = withForkId(copiedSteps, sessionId, id);
+      const parentText = withForkId(parent2.text, sessionId, id);
+      const hadTheCopy = stepsBy(parentText, child.createdAt) === copied;
+      const wasCreatedWithIt = stepsBy(parentText, parent2.createdAt) === copied;
       return hadTheCopy && !wasCreatedWithIt ? state : null;
     })
   );
@@ -8863,12 +8868,14 @@ function parseStep(line) {
   const error = row.error === void 0 || row.error === null ? null : typeof row.error === "string" ? row.error : void 0;
   const toolCalls = readToolCalls(row.tool_calls);
   if (content === null || error === void 0 || toolCalls === null) return null;
+  const createdAt = typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
   return {
     index: row.step_index,
     source: row.source,
     type: row.type,
     status: row.status,
     content,
+    createdAt: Number.isNaN(createdAt) ? null : createdAt,
     error,
     toolCalls
   };
@@ -9272,23 +9279,29 @@ function withClock(s, now) {
   return next;
 }
 
-// src/transcript-file.ts
+// src/file-tail.ts
 import { open as open2 } from "node:fs/promises";
+async function readTail(path, maxBytes) {
+  const file = await open2(path, "r");
+  try {
+    const { size } = await file.stat();
+    const start = Math.max(0, size - maxBytes);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
+    return { text: buffer.subarray(0, bytesRead).toString("utf8"), isCut: start > 0 };
+  } finally {
+    await file.close();
+  }
+}
+
+// src/transcript-file.ts
 async function readTranscriptSteps(path, maxBytes, log) {
   if (!path) return null;
   try {
-    const file = await open2(path, "r");
-    try {
-      const { size } = await file.stat();
-      const start = Math.max(0, size - maxBytes);
-      const buffer = Buffer.alloc(size - start);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
-      const read = readTranscript(buffer.subarray(0, bytesRead).toString("utf8"), { isTail: start > 0 });
-      if (read.unreadable > 0) log(`agy transcript: ${read.unreadable} lines not read`);
-      return read.steps;
-    } finally {
-      await file.close();
-    }
+    const { text: text3, isCut } = await readTail(path, maxBytes);
+    const read = readTranscript(text3, { isTail: isCut });
+    if (read.unreadable > 0) log(`agy transcript: ${read.unreadable} lines not read`);
+    return read.steps;
   } catch (err) {
     log(`agy transcript not read: ${err instanceof Error ? err.message : String(err)}`);
     return null;
@@ -9398,7 +9411,9 @@ async function handleHook(stdin, deps) {
       const events = r.events.filter((event) => event.kind !== "left");
       let x = withParent(isStart ? unreported(s) : s, parent);
       for (const event of events) {
-        const one = applyTurnEvent(x, event, { now: now(), ...options });
+        const isDesktopStart = isDesktop && (event.kind === "turn-start" || event.kind === "command-start");
+        const at = isDesktopStart ? deps.processStartedAt ?? now() : now();
+        const one = applyTurnEvent(x, event, { now: at, ...options });
         x = one.state;
         applied2.notes.push(...one.notes);
         if (one.sentBy?.deliveryId) applied2.arrivals.push(one.sentBy.deliveryId);
@@ -9576,6 +9591,7 @@ async function main() {
     cliDir: agyCliDir(env),
     dir,
     now: Date.now,
+    processStartedAt: performance.timeOrigin,
     run,
     activation: () => hostActivation({ run, hc: hcs, agyPid, env, dir: join16(dir, "activation"), isRunning: isPidRunning }),
     startUpdate,

@@ -10696,12 +10696,14 @@ function parseStep(line) {
   const error = row.error === void 0 || row.error === null ? null : typeof row.error === "string" ? row.error : void 0;
   const toolCalls = readToolCalls(row.tool_calls);
   if (content === null || error === void 0 || toolCalls === null) return null;
+  const createdAt = typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
   return {
     index: row.step_index,
     source: row.source,
     type: row.type,
     status: row.status,
     content,
+    createdAt: Number.isNaN(createdAt) ? null : createdAt,
     error,
     toolCalls
   };
@@ -10831,23 +10833,29 @@ function conversationTurns(steps2) {
   return turns;
 }
 
-// src/transcript-file.ts
+// src/file-tail.ts
 import { open } from "node:fs/promises";
+async function readTail(path, maxBytes) {
+  const file = await open(path, "r");
+  try {
+    const { size } = await file.stat();
+    const start = Math.max(0, size - maxBytes);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
+    return { text: buffer.subarray(0, bytesRead).toString("utf8"), isCut: start > 0 };
+  } finally {
+    await file.close();
+  }
+}
+
+// src/transcript-file.ts
 async function readTranscriptSteps(path, maxBytes, log) {
   if (!path) return null;
   try {
-    const file = await open(path, "r");
-    try {
-      const { size } = await file.stat();
-      const start = Math.max(0, size - maxBytes);
-      const buffer = Buffer.alloc(size - start);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
-      const read = readTranscript(buffer.subarray(0, bytesRead).toString("utf8"), { isTail: start > 0 });
-      if (read.unreadable > 0) log(`agy transcript: ${read.unreadable} lines not read`);
-      return read.steps;
-    } finally {
-      await file.close();
-    }
+    const { text: text3, isCut } = await readTail(path, maxBytes);
+    const read = readTranscript(text3, { isTail: isCut });
+    if (read.unreadable > 0) log(`agy transcript: ${read.unreadable} lines not read`);
+    return read.steps;
   } catch (err) {
     log(`agy transcript not read: ${err instanceof Error ? err.message : String(err)}`);
     return null;
