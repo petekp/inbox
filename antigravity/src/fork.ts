@@ -57,12 +57,16 @@ async function relativeOf(dir: string, sessionId: string, id: string): Promise<R
 }
 
 /**
- * The saved session Antigravity.app forked the conversation `id` from, or null when none is certain or the inbox has
- * heard from `id` already. The app names the parent nowhere a plugin can read, but it creates a fork's transcript as a
- * copy of its parent's. So the parent is a conversation that is older than `id` and held the copied steps, and no more,
- * when `id` was created. Another fork of the same parent can match too, but it was created with all of those steps.
+ * The saved session Antigravity.app forked the conversation `id` from, or null when none is certain, a saved session
+ * cannot be read, or the inbox has heard from `id` already. The app names the parent nowhere a plugin can read, but it
+ * creates a fork's transcript as a copy of its parent's. So the parent is a conversation that is older than `id` and held
+ * the copied steps, and no more, when `id` was created. Another fork of the same parent can match too, but it was created
+ * with all of those steps.
  */
-export async function appForkParent(dir: string, id: string): Promise<AgyState | null> {
+export const appForkParent = (dir: string, id: string): Promise<AgyState | null> =>
+  findAppParent(dir, id).catch(() => null)
+
+async function findAppParent(dir: string, id: string): Promise<AgyState | null> {
   if (!isUnseen(await agyStore.readState(dir, id))) return null
   const names = await readdir(join(dir, 'sessions')).catch(() => [])
   const others = names.filter(isSessionFile).map(name => name.slice(0, -'.json'.length))
@@ -101,10 +105,13 @@ const FORKED = /Forked conversation (\S+) -> (\S+)/g
 
 /**
  * The saved session agy CLI forked the conversation `id` from, by the logs in its data folder `cliDir`, or null when
- * they name none or the inbox has heard from `id` already. A fork of a fork that got no message takes the first one's
- * parent. agy writes a fork's transcript at its first message.
+ * they name none, a saved session cannot be read, or the inbox has heard from `id` already. A fork of a fork that got no
+ * message takes the first one's parent. agy writes a fork's transcript at its first message.
  */
-export async function cliForkParent(dir: string, cliDir: string | undefined, id: string): Promise<AgyState | null> {
+export const cliForkParent = (dir: string, cliDir: string | undefined, id: string): Promise<AgyState | null> =>
+  findCliParent(dir, cliDir, id).catch(() => null)
+
+async function findCliParent(dir: string, cliDir: string | undefined, id: string): Promise<AgyState | null> {
   if (cliDir === undefined || !isUnseen(await agyStore.readState(dir, id))) return null
   const logDir = join(cliDir, 'log')
   const names = await readdir(logDir).catch(() => [])

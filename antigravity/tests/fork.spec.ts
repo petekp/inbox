@@ -8,6 +8,8 @@ import { handleHook } from '../src/hook'
 import { agyStore } from '../src/state'
 import { CONV_META, DESKTOP, makeDesktopServer, NOW } from './desktop-world'
 
+const TERMINAL = { ...DESKTOP, mode: 'herdr' as const, terminal: 't1' }
+
 const folders: string[] = []
 afterEach(async () => {
   for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
@@ -170,7 +172,6 @@ test('a conversation whose parent the app does not show starts empty', async () 
 
 test('a fork in agy CLI takes the rows of the parent agy logged, also through a fork that got no message', async () => {
   const cli = await appFolder()
-  const TERMINAL = { ...DESKTOP, mode: 'herdr' as const, terminal: 't1' }
   await cli.asked('parent', 'Ship it?')
   await cli.asked('other', 'Rename it?')
   await cli.logged('cli-1.log', [['parent', 'fork']])
@@ -190,4 +191,15 @@ test('a fork in agy CLI takes the rows of the parent agy logged, also through a 
   ])
   await cli.hook('forkOfUsed', 3, TERMINAL)
   expect(await cli.asks('forkOfUsed')).toEqual([])
+})
+
+test('a fork whose parent cannot be read starts empty and still takes its first message', async () => {
+  const cli = await appFolder()
+  await cli.asked('parent', 'Ship it?')
+  await writeFile(join(cli.dir, 'sessions', 'parent.json'), '{')
+  await cli.logged('cli-1.log', [['parent', 'fork']])
+
+  await cli.hook('fork', 3, TERMINAL)
+  expect(await cli.asks('fork')).toEqual([])
+  expect((await agyStore.readState(cli.dir, 'fork')).presence.isTurnRunning).toBe(true)
 })
