@@ -215,22 +215,15 @@ const isItem = (row: RolloutRow, ...kinds: string[]): boolean =>
 /** Answers by call id, then by question index. */
 type DialogAnswers = Map<string, Record<number, string>>
 
-/** The answers the dialog replies among `rows` gave. A reply can come in a later turn than its dialog. */
-function dialogAnswersIn(rows: RolloutRow[]): DialogAnswers {
-  const answers: DialogAnswers = new Map()
-  for (const row of rows) {
-    const p = record(row.payload)
-    const isUserMessage = row.type === 'response_item' && p.type === 'message' && p.role === 'user'
-    const text = isItem(row, 'UserMessage')
-      ? contentText(record(p.item).content)
-      : isUserMessage
-        ? contentText(p.content)
-        : ''
-    for (const reply of dialogAnswersOf(text))
-      answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer })
-  }
+function recordDialogAnswers(answers: DialogAnswers, row: RolloutRow): void {
+  const p = record(row.payload)
+  let text: string
+  if (isItem(row, 'UserMessage')) text = contentText(record(p.item).content)
+  else if (row.type === 'response_item' && p.type === 'message' && p.role === 'user') text = contentText(p.content)
+  else return
 
-  return answers
+  for (const reply of dialogAnswersOf(text))
+    answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer })
 }
 
 /**
@@ -284,6 +277,7 @@ type RolloutTurn = { id: string; isComplete: boolean; turns: Turn[] }
 
 /** Splits the rollout into its turns, each from a `task_started` row to the next. Rows that are not JSON are skipped. */
 function rolloutTurns(lines: string[], cwd: string): RolloutTurn[] {
+  const answers: DialogAnswers = new Map()
   const groups: { id: string; isComplete: boolean; isInterrupted: boolean; rows: RolloutRow[] }[] = []
   for (const line of lines) {
     let row: RolloutRow
@@ -301,10 +295,11 @@ function rolloutTurns(lines: string[], cwd: string): RolloutTurn[] {
     const group = groups.at(-1)!
     if (event?.kind === 'completed') group.isComplete = true
     else if (event?.kind === 'aborted') group.isInterrupted = true
-    else group.rows.push(row)
+    else {
+      recordDialogAnswers(answers, row)
+      group.rows.push(row)
+    }
   }
-
-  const answers = dialogAnswersIn(groups.flatMap(g => g.rows))
 
   return groups.map(g => ({
     id: g.id,
