@@ -39,7 +39,13 @@ function stepsBy(transcript: string, time: number): string {
   return lines.slice(0, end === -1 ? undefined : end).join('\n')
 }
 
-type Relative = { state: AgyState; path: string; childPath: string }
+/**
+ * Reads the parent's id as the fork's, since the app writes the fork's id over it in some of the steps it copies, such
+ * as one that names a background task.
+ */
+const withForkId = (text: string, parentId: string, forkId: string) => text.replaceAll(parentId, forkId)
+
+type Relative = { state: AgyState; sessionId: string; path: string; childPath: string }
 
 /** The saved session, when its transcript and the one `id` has beside it start with the same step. */
 async function relativeOf(dir: string, sessionId: string, id: string): Promise<Relative | null> {
@@ -53,7 +59,10 @@ async function relativeOf(dir: string, sessionId: string, id: string): Promise<R
   if (childPath === path) return null
   const [head, childHead] = await Promise.all([headOf(path), headOf(childPath)])
 
-  return head !== null && head === childHead ? { state, path, childPath } : null
+  if (head === null || childHead === null) return null
+  const isSameStart = withForkId(head, sessionId, id) === withForkId(childHead, sessionId, id)
+
+  return isSameStart ? { state, sessionId, path, childPath } : null
 }
 
 /**
@@ -76,13 +85,15 @@ async function findAppParent(dir: string, id: string): Promise<AgyState | null> 
   if (childPath === undefined) return null
   const child = await transcriptAt(childPath)
   if (child === null) return null
-  const copied = stepsBy(child.text, child.createdAt)
+  const copiedSteps = stepsBy(child.text, child.createdAt)
   const matches = await Promise.all(
-    relatives.map(async ({ state, path }) => {
+    relatives.map(async ({ state, sessionId, path }) => {
       const parent = await transcriptAt(path)
       if (parent === null || parent.createdAt >= child.createdAt) return null
-      const hadTheCopy = stepsBy(parent.text, child.createdAt) === copied
-      const wasCreatedWithIt = stepsBy(parent.text, parent.createdAt) === copied
+      const copied = withForkId(copiedSteps, sessionId, id)
+      const parentText = withForkId(parent.text, sessionId, id)
+      const hadTheCopy = stepsBy(parentText, child.createdAt) === copied
+      const wasCreatedWithIt = stepsBy(parentText, parent.createdAt) === copied
 
       return hadTheCopy && !wasCreatedWithIt ? state : null
     }),

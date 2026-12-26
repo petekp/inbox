@@ -1,5 +1,3 @@
-import { stat } from 'node:fs/promises'
-
 import { preconditionsOf } from '../../core/domain/preconditions'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
@@ -23,17 +21,14 @@ import type { Holds } from '../../core/view/timing'
 import type { Background } from '../../node-host/background'
 import { pageName, stamped } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
+import { endUnreportedTurn } from './desktop-turn'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
 import { appForkParent, withParent } from './fork'
 import { isModelMeta, paneSessionOf } from './server-tools'
-import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { isTranscriptTurnEnded } from './transcript'
-import { readTranscriptSteps } from './transcript-file'
+import { settleTranscriptArrivals } from './transcript-arrivals'
 
-const TRANSCRIPT_SETTLE_MS = 5_000
-const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
 function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
@@ -58,6 +53,7 @@ export type DesktopHostOptions = {
 
 export function createDesktopHandlers({
   dir,
+  home,
   now,
   after,
   comparePage,
@@ -73,6 +69,7 @@ export function createDesktopHandlers({
   log,
 }: {
   dir: string
+  home: string
   now: () => number
   after: (ms: number, fn: () => void) => () => void
   comparePage: string
@@ -220,28 +217,8 @@ export function createDesktopHandlers({
   async function reconcileTurn(id: string): Promise<void> {
     if (id === '') return
     await recoverOnce(id)
-    const s = await storeOf(id).read()
-    if (!s.presence.isTurnRunning) return
-    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) {
-      await storeOf(id).update(x =>
-        x.presence.isTurnRunning && x.turnProcess === s.turnProcess
-          ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-          : x,
-      )
-      return
-    }
-    if (!s.transcriptPath) return
-    const info = await stat(s.transcriptPath).catch(() => null)
-    if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return
-    const steps = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log)
-    if (!steps) return
-    const minStep = s.turnStartStep ?? s.lastStepCount ?? 0
-    if (!isTranscriptTurnEnded(steps, minStep)) return
-    await storeOf(id).update(x =>
-      x.presence.isTurnRunning && x.presence.turnsStarted === s.presence.turnsStarted
-        ? applyTurnEvent(x, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-        : x,
-    )
+    await endUnreportedTurn(id, { store: storeOf(id), process: desktop.process, home, now, log })
+    await settleTranscriptArrivals({ store: storeOf(id), commands: hostFor(id).commands, now, log })
   }
 
   async function onView(

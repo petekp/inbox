@@ -131,6 +131,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const desktopHost = desktop
     ? createDesktopHandlers({
         dir,
+        home: deps.home,
         now,
         after: deps.after,
         comparePage: deps.comparePage,

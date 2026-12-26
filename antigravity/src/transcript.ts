@@ -13,6 +13,8 @@ export type TranscriptStep = {
   type: string
   status: string
   content: string
+  /** When agy wrote the step, in milliseconds, to the second; null when the step does not say. */
+  createdAt: number | null
   error: string | null
   toolCalls: { name: string; args: Record<string, unknown> }[]
 }
@@ -84,6 +86,7 @@ function parseStep(line: string): TranscriptStep | null {
     row.error === undefined || row.error === null ? null : typeof row.error === 'string' ? row.error : undefined
   const toolCalls = readToolCalls(row.tool_calls)
   if (content === null || error === undefined || toolCalls === null) return null
+  const createdAt = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN
 
   return {
     index: row.step_index as number,
@@ -91,6 +94,7 @@ function parseStep(line: string): TranscriptStep | null {
     type: row.type as string,
     status: row.status as string,
     content,
+    createdAt: Number.isNaN(createdAt) ? null : createdAt,
     error,
     toolCalls,
   }
@@ -233,7 +237,7 @@ export function agyDialogOutcome(
   return Object.keys(answers).length > 0 ? { kind: 'answered', answer, answers } : { kind: 'answered', answer }
 }
 
-function unwrapUserInput(content: string): string {
+export function unwrapUserInput(content: string): string {
   const match = USER_REQUEST.exec(content)
   if (match?.[1] !== undefined) return match[1].trim()
 
