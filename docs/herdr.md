@@ -53,7 +53,8 @@ card's header, or the line that says how many more there are, to open the
 coordinator's inbox. Press another session's name to open its inbox in the
 pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. A
 page from another terminal has **Go there** beside its name, which takes you to
-that terminal.
+that terminal. A session a coordinator started in the background has no pane, so
+its terminal opens over the tab you are in.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and
 omp list a coordinator's Herdr delegates in its Status, but not its child
