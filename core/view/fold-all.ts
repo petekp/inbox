@@ -8,10 +8,12 @@ import type { ShownTab } from './tabs'
 
 /** Every fold a tab draws, by kind of fold. */
 type TabFolds = {
-  /** The Status's counts fold, by id. */
+  /** The Status's work folds, by id. */
   statusFolds: string[]
   /** The Status parents that fold their rows behind their name, by id. */
   parents: string[]
+  /** The ones of `parents` inside a work fold, which show only while that fold is open. */
+  parentsInWorkFolds?: string[]
   /** The rows a person can collapse, by id. */
   rows: string[]
 }
@@ -28,18 +30,21 @@ type FoldAllChange = {
   collapses: { id: string; isCollapsed: boolean }[]
 }
 
-const statusFoldsOf = (view: SessionView): Pick<TabFolds, 'statusFolds' | 'parents'> => {
+const statusFoldsOf = (view: SessionView): Omit<TabFolds, 'rows'> => {
   const page = view.statusPage
   const milestones = shownMilestones(page.goal)
   const rows = [...milestones.flatMap(m => m.rows), ...page.rows]
-  const listed = rows.flatMap((r): StatusRow[] => (r.kind === 'counts' ? [r, ...r.rows] : [r]))
-  const foldIds = rows.filter(r => r.kind === 'counts').map(r => r.id)
-  const parentIds = [
-    ...milestones.filter(m => m.foldCount > 0).map(m => m.id),
-    ...listed.filter(r => r.kind === 'subject' && r.foldCount > 0).map(r => r.id),
-  ]
+  const workFolds = rows.filter(r => r.kind === 'work-fold')
+  const parentsIn = (list: readonly StatusRow[]) =>
+    list.filter(r => r.kind === 'subject' && r.foldCount > 0).map(r => r.id)
+  const inWorkFolds = parentsIn(workFolds.flatMap(f => f.rows))
+  const parentIds = [...milestones.filter(m => m.foldCount > 0).map(m => m.id), ...parentsIn(rows), ...inWorkFolds]
 
-  return { statusFolds: foldIds, parents: [...new Set(parentIds)] }
+  return {
+    statusFolds: workFolds.map(f => f.id),
+    parents: [...new Set(parentIds)],
+    parentsInWorkFolds: inWorkFolds,
+  }
 }
 
 /** The folds `tab` draws in `view`. A row that has settled draws no collapse, so it is left out. */
@@ -64,13 +69,14 @@ export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
   }
 }
 
-/** Whether the person has any fold of the tab open. */
+/** Whether the person has any fold of the tab open where it shows: a parent in a shut work fold does not count. */
 function isAnyFoldOpen(folds: TabFolds, state: FoldState): boolean {
   const isOpen = (id: string) => !state.collapsed.includes(id)
+  const shownParents = folds.parents.filter(id => !folds.parentsInWorkFolds?.includes(id))
 
   return (
     folds.statusFolds.some(id => state.statusUnfolded.includes(id)) ||
-    folds.parents.some(isOpen) ||
+    shownParents.some(isOpen) ||
     folds.rows.some(isOpen)
   )
 }

@@ -287,12 +287,12 @@ test('finished work shows until a look ends, then leaves the page in the termina
   }
 })
 
-test('a press unfolds the count of Other work and a second folds it, j selects it so f unfolds it, and desktop’s fold line takes its click and keeps a Status row’s mark column', async ($, on) => {
+test('a press unfolds the line that counts open work the goal does not need and a second folds it, j selects it so f unfolds it, and desktop’s fold line takes its click and keeps a Status row’s mark column', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
   w.statusReply =
-    'HEAD: Pilot | Shipping the pilot\nNEW: working | Fixes | built\nNEW: working | Docs | drafted\nGOAL: Pilot ready to announce | working Fixes built; queued Announced\nSERVES: s1 | m1\nSERVES: s2 | -'
+    'HEAD: Pilot | Shipping the pilot\nNEW: working | Fixes | built\nNEW: working | Docs | drafted\nNEW: working | Icons | drawn\nGOAL: Pilot ready to announce | working Fixes built; queued Announced\nSERVES: s1 | m1\nSERVES: s2 | -\nSERVES: s3 | -'
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'get the pilot ready', wait: false, origin: { kind: 'composer' } })
   await $.turn.complete({ answer: 'Under way.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -307,18 +307,18 @@ test('a press unfolds the count of Other work and a second folds it, j selects i
   await clock.settle()
 
   expect(await pane.find({ key: 'status-s2' })).toBeUndefined()
-  await pane.press({ key: 'fold-status-other-counts' })
+  await pane.press({ key: 'fold-status-more-open-work' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeDefined()
-  await pane.press({ key: 'fold-status-other-counts' })
+  await pane.press({ key: 'fold-status-more-open-work' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeUndefined()
 
-  for (let n = 0; n < 9 && !(await pane.find({ key: 'toggle-fold-other-counts-key' })); n++) {
+  for (let n = 0; n < 9 && !(await pane.find({ key: 'toggle-fold-more-open-work-key' })); n++) {
     await pane.press({ key: 'next' })
     await clock.settle()
   }
-  await pane.press({ key: 'toggle-fold-other-counts-key' })
+  await pane.press({ key: 'toggle-fold-more-open-work-key' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeDefined()
 
@@ -326,10 +326,10 @@ test('a press unfolds the count of Other work and a second folds it, j selects i
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()
   const desktopFold = async () =>
-    (await desktop.find({ key: 'fold-status-other-counts' }))?.props.props as FoldProps | undefined
-  expect(await desktop.find({ key: 'fold-status-other-counts' })).toMatchObject({ type: 'Client' })
+    (await desktop.find({ key: 'fold-status-more-open-work' }))?.props.props as FoldProps | undefined
+  expect(await desktop.find({ key: 'fold-status-more-open-work' })).toMatchObject({ type: 'Client' })
   expect(await desktopFold()).toMatchObject({ isUnfolded: true })
-  await desktop.post({ isUnfolded: false }, { in: 'fold-status-other-counts' })
+  await desktop.post({ isUnfolded: false }, { in: 'fold-status-more-open-work' })
   await clock.settle()
   expect((await desktopFold())?.isUnfolded).toBe(false)
   expect(await desktop.find({ key: 'status-s2' })).toBeUndefined()

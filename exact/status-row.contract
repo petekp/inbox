@@ -109,28 +109,10 @@ component StatusRowView
                 :active
                   background-color="surface.pressed"
                 row gap=4 align-items="center" flex-wrap="wrap"
-                  if s.countMarks.length > 0
-                    row gap=0 align-items="center" flex-wrap="wrap"
-                      for u in s.countMarks key=u.id
-                        if u.isMark
-                          column width=8 align-items="center"
-                            MarkGlyph(mark=u.text, color=u.color, running=false, reduced=reduced, size=8)
-                        else
-                          text u.text color="ink.muted"
-                  else
-                    text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.primary")
+                  text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted")
                   ActionIcon(name=(s.foldOpen ? "chevron-down" : "chevron-right"), color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted"), size=12)
             case none
-              if s.countMarks.length > 0
-                row gap=0 align-items="center" flex-wrap="wrap"
-                  for u in s.countMarks key=u.id
-                    if u.isMark
-                      column width=8 align-items="center"
-                        MarkGlyph(mark=u.text, color=u.color, running=false, reduced=reduced, size=8)
-                    else
-                      text u.text color="ink.muted"
-              else
-                text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted")
+              text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted")
       else
         row position="relative" margin-left=s.inset padding-top=s.padTop padding-bottom=s.padBottom
           if s.hasChildren or s.pathLine == "continues"

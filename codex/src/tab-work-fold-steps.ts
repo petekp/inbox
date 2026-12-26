@@ -6,7 +6,7 @@ import { foldMotion } from './tab-fold-all'
 import { isParentFolded } from './tab-status-fold'
 import { stepLines } from './tab-line-steps'
 
-/** The rows of each counts fold whose list is drawn, by the fold's id, with the rows still leaving in the places they had. */
+/** The rows of each fold of work whose list is drawn, by the fold's id, with the rows still leaving in the places they had. */
 type DrawnFolded = Record<string, StatusRow[]>
 
 /** The drawn fold lists of the Status being drawn, which `StatusTab` provides from its drawn Status. */
@@ -17,10 +17,10 @@ export const foldedRowMotion = (id: string) => `folded-${id}`
 const isListed = (fold: string) => tabState.ui.statusUnfolded.includes(fold) || closingFolds.has(foldMotion(fold))
 
 /**
- * Steps the rows under each counts line in `rows` whose list is open or still shrinking. A row
+ * Steps the rows of each fold of work in `rows` whose list is open or still shrinking. A row
  * grows in when it joins the list and leaves from its place when it goes. A list the fold opens draws
  * its rows at rest, since the list grows in as a whole. `rows` holds the leaving lines too, so a list keeps its rows
- * while its counts line leaves with them.
+ * while its fold's line leaves with them.
  */
 export function stepFolded(
   rows: StatusRow[],
@@ -31,7 +31,7 @@ export function stepFolded(
 ): DrawnFolded {
   return Object.fromEntries(
     rows.flatMap(r => {
-      if (r.kind !== 'counts' || !isListed(r.id)) return []
+      if (r.kind !== 'work-fold' || !isListed(r.id)) return []
       const listed = unfoldedRows(r.rows, () => false, isParentFolded)
 
       return [[r.id, stepLines(listed, last?.[r.id], foldedRowMotion, now, changed, kept)] as const]

@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ROW_STATE_MS } from '../../core/view/row-motion'
-import { demoOverview, finished, goalOf, HOUR, movedEl, openStatus, setOverview, waitOut } from './status-tab-fixture'
+import {
+  demoOverview,
+  finished,
+  goalOf,
+  HOUR,
+  foldButton,
+  openStatus,
+  setOverview,
+  waitOut,
+} from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
-test("a met goal's milestones leave and one line that takes no press names them, once their finished work was seen", async context => {
+test("a met goal's fold of finished work leaves and one line that takes no press names the milestones, once their finished work was seen", async context => {
   await inTab(async ({ state, settle, after, fades }) => {
     const now = Date.now()
     const closedAt = now - 2 * HOUR
@@ -21,7 +30,7 @@ test("a met goal's milestones leave and one line that takes no press names them,
     const reread = await openStatus({}, settle, after)
     const namesLine = () => document.querySelector<HTMLElement>('.milestones-line')
     assert.equal(namesLine() === null, true)
-    assert.equal(movedEl('goal-m1') === null, false)
+    assert.match(foldButton('done')?.textContent ?? '', /^\d+ done/)
 
     fades.length = 0
     setOverview(state, { ...met, lastLookAt: now })
@@ -33,6 +42,10 @@ test("a met goal's milestones leave and one line that takes no press names them,
       'the line that names the milestones does not fade in',
     )
     await waitOut(after, ROW_STATE_MS.leaving)
-    assert.equal(movedEl('goal-m1') === null, true, 'the milestones stay drawn beside the line that names them')
+    assert.equal(
+      foldButton('done') === undefined,
+      true,
+      'the fold stays drawn beside the line that names the milestones',
+    )
   }, context)
 })

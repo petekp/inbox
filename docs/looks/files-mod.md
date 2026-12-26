@@ -59,14 +59,14 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/status-name-spans.ts` | Mod only. A Status row's name line as spans, from `nameBeforeStall` with the terminal's cells or desktop's points. |
 | `hooks/pane/pane-status-shown.ts` | Mod only. Which Status subject rows a look had on screen: in the terminal, the rows whose first line is in the pane's window. On desktop, every subject. |
 | `hooks/pane/pane-status-tops.ts` | Mod only. `Drawn`: a part of the Status with the terminal lines it takes, which each Status drawing function returns with its element, and how parts stack into each subject row's first line. |
-| `hooks/pane/pane-status.tsx` | Mod only. The Status tab: each row and its buttons, Other work's rule, and the tab's page. |
+| `hooks/pane/pane-status.tsx` | Mod only. The Status tab: each row and its buttons, and the tab's page. |
 | `hooks/mod/inbox-model.ts` | Mod only. The model the mod's ledger and Status calls ask, and the report each call gives its record. |
 | `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal section: its heading, the goal or the line that says none is set, its buttons, the Now line and the milestones. |
 | `hooks/pane/pane-goal-bar.tsx` | Mod only. The bar under the goal. |
 | `hooks/pane/pane-status-goal-field.tsx` | Mod only. The goal's text field and its Cancel, whose button reads Set for a new goal, Save for an edit. |
 | `hooks/pane/pane-status-parent.tsx` | Mod only. A Status parent's name line as its fold in the terminal and desktop looks: the chevron as a dim Button in the terminal, and the line as a Client on desktop. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |
-| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line in the terminal and desktop looks, such as Other work: the space above it, its name or the head's title, its rule, and the head's description. |
+| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line in the terminal and desktop looks: the space above it, the Later label or the head's title, its rule, and the head's description. |
 | `hooks/pane/pane-status-milestone-space.tsx` | Mod only. The space between the goal's milestones in the terminal and desktop looks, and the Later label above the milestones that wait. |
 | `hooks/pane/pane-status-path.tsx` | Mod only. The goal's path in the terminal and desktop looks: the line in the milestones' mark column, and the line that names a met goal's milestones. |
 | `hooks/pane/pane-help.tsx` | Mod only. The Help page: the key list and the mark legend. |
@@ -97,9 +97,9 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/held-clients.tsx` | Mod only. An open desktop row's title and links Clients, kept drawn at zero height under the row while it waits on Undo, so Undo shows them again with no copy under them. |
 | `hooks/pane/pane-row-clients.tsx` | Mod only. The row, title, fold, links and Status parent Clients, each with its pane copy from the drawing function its module exports. |
 | `hooks/pane/row-client.tsx` | Mod only. A Client region for a collapsed row in the desktop pane. |
-| `hooks/pane/fold-keys.ts` | Mod only. The key Other work's counts fold draws under, which a desktop click and hover come back with. |
+| `hooks/pane/fold-keys.ts` | Mod only. The key a fold of Status work draws under, which a desktop click and hover come back with. |
 | `hooks/pane/parent-client.tsx` | Mod only. A Client region for a Status parent's name line on desktop, which folds or opens its rows on a click anywhere on the line. |
-| `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as Other work's counts on the Status. |
+| `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as a fold of work on the Status. |
 | `hooks/pane/links-client.tsx` | Mod only. A Client region for an open row's follow-ups on desktop. |
 | `hooks/pane/press-client.tsx` | Mod only. A Client region that takes a click over its whole shape and tints under the pointer. Undo uses it on desktop. |
 | `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, each character's width in points, a Button's padding, and line wrapping. |

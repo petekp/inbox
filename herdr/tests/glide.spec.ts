@@ -97,7 +97,10 @@ function statusOf(change: (o: Overview) => Overview = o => o, collapsed: string[
   const ledger = { ...s.ledger, overview: change(s.ledger.overview!) }
   const view = sessionView({ ...s, ledger }, NOW, SETTLED_MS, holds)
 
-  return tabBlocks({ ...demoScreen(), view: { ...view, collapsed } }, uiOn('overview'))
+  return tabBlocks(
+    { ...demoScreen(), view: { ...view, collapsed } },
+    uiOn('overview', { statusUnfolded: ['finished-work'] }),
+  )
 }
 
 const withMilestones =

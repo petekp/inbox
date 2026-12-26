@@ -45,7 +45,8 @@ test('finished-named passes a met goal whose unseen pieces show, and fails a pie
     failuresOf('finished-named', s => {
       metGoal(s)
       s.page = p => {
-        for (const m of p.goal!.milestones) m.rows = m.rows.filter(r => !(r.kind === 'subject' && r.id === 's1'))
+        for (const fold of p.rows)
+          if (fold.kind === 'work-fold') fold.rows = fold.rows.filter(r => !(r.kind === 'subject' && r.id === 's1'))
       }
     }),
   ).not.toEqual([])

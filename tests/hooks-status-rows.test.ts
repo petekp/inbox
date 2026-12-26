@@ -66,8 +66,7 @@ test('on the Status in the terminal, the rows under a subject hang from its mark
 
   expect(await tree('s1')).toEqual(['│', '│', '│'])
   expect(await tree('c1')).toEqual(['├─', '│', '│'])
-  expect(await tree('c3')).toEqual(['├─', '│', '│'])
-  expect(await tree('c4')).toEqual(['└─', ' ', ' '])
+  expect(await tree('c3')).toEqual(['└─', ' ', ' '])
   expect(await tree('c5')).toEqual(['└─', ' ', ' '])
   expect(await tree('s3')).toEqual(['│', '│', '│'])
   expect(await tree('s3-ask')).toEqual(['└─', ' ', ' '])
@@ -77,11 +76,11 @@ test('on the Status in the terminal, the rows under a subject hang from its mark
   await pane.redraw({ ...PANE.props, bodyColumns: 120 })
   expect(await textLines('c3')).toEqual(['Tune how hard a pinch must be'])
   await pane.redraw({ ...PANE.props, bodyColumns: 26 })
-  expect(await tree('c3')).toEqual(['├─', '│', '│'])
+  expect(await tree('c3')).toEqual(['└─', ' ', ' '])
   expect(await textLines('c3')).toEqual(['Tune how', 'hard a pinch', 'must be'])
 })
 
-test('on the Status, while the goal shows milestones, work linked to none of them draws under Other work, and the desktop hairline between the goal and that list draws no line', async ($, on) => {
+test('on the Status, while the goal shows milestones, open work linked to none of them sits behind one line that counts it, and the desktop hairline above that line draws no line', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -101,7 +100,8 @@ test('on the Status, while the goal shows milestones, work linked to none of the
   const docked = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 } })
   await docked.press({ key: 'tab-key-overview' })
   await clock.settle()
-  expect(await docked.find({ key: 'status-other' })).toBeDefined()
+  expect((await docked.find({ key: 'fold-status-more-open-work' }))?.text).toMatch(/^2 more open\s›$/)
+  expect(await docked.find({ key: 'status-s2' })).toBeUndefined()
   await docked.unmount()
 
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 36 } })
@@ -113,6 +113,8 @@ test('on the Status, while the goal shows milestones, work linked to none of the
 
   const inline = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline', bodyColumns: 90 } })
   await inline.press({ key: 'tab-key-overview' })
+  await clock.settle()
+  await inline.press({ key: 'fold-status-more-open-work' })
   await clock.settle()
   expect(await inline.find({ key: 'status-s2' })).toBeDefined()
 })

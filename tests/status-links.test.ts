@@ -81,8 +81,7 @@ describe('a PR that Status work names', () => {
     const done = after(open, 'NEW: working | Snooze | building it\nDONE: s1 | #31 is merged', 20)
     expect(linksIn(pageOf(done).rows)).toEqual([])
     const goal = after(open, 'GOAL: Snooze ships | working Snooze built; queued Beta out\nSERVES: s1 | none', 30)
-    const folded = pageOf({ ...goal, lastLookAt: 40 }).rows.flatMap(r => (r.kind === 'counts' ? r.rows : []))
-    expect(linksIn(folded)).toEqual([PR_LINK])
+    expect(linksIn(pageOf({ ...goal, lastLookAt: 40 }).rows)).toEqual([PR_LINK])
   })
 
   test('shows only while the PRs tab draws the PR open', () => {
