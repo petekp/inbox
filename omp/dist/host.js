@@ -16447,7 +16447,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   const subjectAt = [];
   for (const e of entries) {
     if (e.kind === "heading") {
-      const title = `${" ".repeat(1 + (e.at ?? 0))}${style.bold(e.text)}${e.count ? style.dim(` \xB7 ${e.count}`) : ""}`;
+      const title = `${" ".repeat(1 + (e.at ?? 0))}${style.bold(e.text)}${e.count ? style.dim(` ${e.count}`) : ""}`;
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title);
     } else if (e.kind === "page" || e.kind === "goal") {
       const start = body.length;
