@@ -110,8 +110,7 @@ install_tools() {
 # progress, else $from. It resolves a bundle in conflict, and removes a bundle file the merged commit does not have.
 take_bundles() {
     merged=$(git rev-parse -q --verify MERGE_HEAD || git rev-parse --verify "$from^{commit}")
-    # shellcheck disable=SC2086
-    git restore --source="$merged" --staged --worktree -- $BUNDLE_DIRS
+    "$DIR/scripts/bundles.sh" restore "$merged"
 }
 
 branch=$(git symbolic-ref -q --short HEAD) || fail "HEAD is not on a branch. Check out the PR branch first."
@@ -140,8 +139,7 @@ else
     if is_merging; then
         fail "A merge is already in progress. Finish it with $SCRIPT --continue, or stop it with git merge --abort."
     fi
-    # shellcheck disable=SC2086
-    git restore --source=HEAD --staged --worktree -- $BUNDLE_DIRS
+    "$DIR/scripts/bundles.sh" restore
     changes=$(git status --porcelain)
     if [ -n "$changes" ]; then
         echo "merge-next: The tree has changes:" >&2
