@@ -12,7 +12,7 @@ import { StrokeFades, armReturnOf } from './stroke-fades'
 import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { TextTops } from './text-tops'
-import { blockOf, cutTexts, isFormPart, placeOf, shownTexts } from './text-cuts'
+import { blockOf, cutTexts, isFormPart, placeOf, shownTexts, textSizeOf } from './text-cuts'
 import { Slides } from './slides'
 import { FIRST_FRAME_AT, FRAME_MS, SHOWN_OPACITY } from './frame-grid'
 import { SideJumps } from './side-jumps'
@@ -51,6 +51,7 @@ type Shown = {
   block: string
   place: string
   text: string
+  textSize: number | null
   opacity: number
   share: number
   isFormPart: boolean
@@ -302,6 +303,7 @@ export class Frames {
         block: blockOf(node),
         place,
         text,
+        textSize: textSizeOf(node),
         opacity,
         share,
         isFormPart: isFormPart(node),

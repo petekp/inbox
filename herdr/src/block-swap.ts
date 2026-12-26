@@ -7,7 +7,7 @@ import type { Block, StatusLine } from './blocks'
 import type { CardBlock } from './card-block'
 
 /** The parts of a Status line, of a label heading, or of a card's header, that fade on their own as they change. */
-export type StatusPart = 'mark' | 'name' | 'under' | 'was' | 'buttons'
+export type StatusPart = 'mark' | 'name' | 'note' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
@@ -22,12 +22,18 @@ const isParted = (b: Block): b is Parted =>
 
 const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
   mark: s => (s.kind !== 'card' && s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
-  name: s => (s.kind === 'heading' ? s.text : s.kind === 'card' ? s.name : `${s.name} ${s.nameTone ?? ''}`),
+  name: s =>
+    s.kind === 'heading'
+      ? s.text
+      : s.kind === 'card'
+        ? `${s.name} ${s.isInside ? 'inside' : ''}`
+        : `${s.name} ${s.nameTone ?? ''}`,
+  note: s => (s.kind === 'card' ? (s.note ?? '') : ''),
   under: s =>
     s.kind === 'heading'
       ? ''
       : s.kind === 'card'
-        ? `${s.origin ?? ''}\n${s.sentence ?? ''}`
+        ? `${s.origin ?? ''}\n${s.sentence ?? ''}\n${s.isOneLine ? `one line after ${s.note ?? ''}` : ''}`
         : s.under.map(l => l.text).join('\n'),
   was: s => (s.kind === 'status' ? (s.was ?? '') : ''),
   buttons: s => (s.kind === 'card' ? '' : s.buttons.map(b => b.label).join('\n')),
@@ -204,8 +210,11 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
     return {
       ...b,
       name: held('name') ? from.name : b.name,
+      isInside: held('name') ? from.isInside : b.isInside,
+      note: held('note') ? from.note : b.note,
       origin: held('under') ? from.origin : b.origin,
       sentence: held('under') ? from.sentence : b.sentence,
+      isOneLine: held('under') ? from.isOneLine : b.isOneLine,
     }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {

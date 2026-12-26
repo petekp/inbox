@@ -13,6 +13,7 @@ export type Box = {
   isHidden: boolean
   isShape: boolean
   size?: number
+  textSize?: number
 }
 
 export const newBox = (): Box => ({
@@ -71,6 +72,7 @@ export function styleBox(box: Box, key: string, arg: unknown): void {
   if (key === 'items_center') box.isCenterAligned = true
   if (key === 'w_full' || key === 'size_full') box.isFull = true
   if (key === 'size') box.size = Number.parseFloat(String(arg))
+  if (key === 'text_size') box.textSize = Number.parseFloat(String(arg))
   if (key === 'shape') box.isShape = true
   if (key === 'invisible') box.isHidden = true
 }

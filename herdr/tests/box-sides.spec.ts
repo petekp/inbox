@@ -5,6 +5,7 @@ import { demoSession } from '../../core/view/demo'
 import {
   HERE,
   LEAD,
+  SAME_ID,
   WORKER,
   fileOf,
   goTo,
@@ -92,6 +93,15 @@ test("All and another terminal's page have even space in and around each box", a
   expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
   openByName(panel, WORKER)
   expect(faultsOnTabs(panel)).toEqual([])
+})
+
+test('coordinators with nothing for the person have even space in and around each box', async () => {
+  const panel = await openedOn(LEAD)
+  await writeAsks(panel, WORKER, false)
+  toAll(panel)
+  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
+  await writeAsks(panel, SAME_ID, false)
+  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
 })
 
 test('the sections under the cards on All have even space in and around each box when open', async () => {
