@@ -120,6 +120,7 @@ export function drawScopedScreen(o: {
   /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
   followedKey?: SessionKey | null
   collapsedRows?: ReadonlySet<string>
+  optionsShown?: ReadonlySet<string>
   showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
   localResults?: ReadonlyMap<string, LocalResult>
@@ -134,12 +135,13 @@ export function drawScopedScreen(o: {
 }): ScopedDrawResult {
   const { view, tab, selectedKey, clock, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
+  const optionsShown = o.optionsShown ?? new Set<string>()
   const showQuietStatus = o.showQuietStatus ?? false
   const pressErrors = o.pressErrors ?? new Map<string, string>()
   const typing = o.typing ?? null
   const drafts = o.drafts
   const followedKey = o.followedKey ?? null
-  const rowUi = { selectedKey, followedKey, collapsedRows, typing, drafts, pressErrors }
+  const rowUi = { selectedKey, followedKey, collapsedRows, optionsShown, typing, drafts, pressErrors }
   const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
   const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
   const rows: PageRows = { ui: rowUi, actions, replyTargets, lookup, clock }

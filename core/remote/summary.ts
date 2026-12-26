@@ -69,6 +69,21 @@ function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | nu
   }
 }
 
+/** Longer than an agent's own note can be, since an answer copied from a host's dialog has no limit on its note. */
+const MAX_OPTION_NOTE = 400
+
+/** The notes of `options` that have one, or null when none does. */
+function toOptionDescriptions(
+  options: readonly string[],
+  descriptions: Readonly<Record<string, string>>,
+): Record<string, string> | null {
+  const noted = options.flatMap(option => {
+    const note = Object.hasOwn(descriptions, option) ? descriptions[option] : undefined
+    return note ? [[option, cutSummaryText(note, MAX_OPTION_NOTE)] as const] : []
+  })
+  return noted.length > 0 ? Object.fromEntries(noted) : null
+}
+
 function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
@@ -87,13 +102,16 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     (item?.helps.length ?? 0) > 0 &&
     item!.helps.every(h => h.kind === 'open' || h.kind === 'terminal')
   const feedback = toSummaryRowFeedback(row, s)
+  const options = (item?.options ?? []).slice(0, MAX_OPTIONS)
+  const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {})
 
   return {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
+    options,
+    ...(optionDescriptions ? { optionDescriptions } : {}),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,

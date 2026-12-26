@@ -18,6 +18,9 @@ const CARD_ROWS_MAX = 3
 export const SESSION_CARD_COPY = {
   open: 'Open',
   moreForYou: (count: number) => `${count} more for you`,
+  /** What a session does now, before its Status says it. */
+  working: 'Working',
+  idle: 'Idle',
   waitsInTerminal: (name: string) => `${name} waits in its terminal`,
   isBlocked: (name: string) => `${name} is blocked`,
 }
@@ -55,6 +58,8 @@ export type SessionCard = {
   origin: string | null
   /** What the session does now, as its Status headline says it, or null before its Status has one. */
   sentence: string | null
+  /** Whether its agent works on a turn now. */
+  isWorking: boolean
   unread: UnreadNote | null
   /** The first `CARD_ROWS_MAX` things that need the person, and the one with an open reply when it is not among them. */
   rows: CardRow[]
@@ -299,6 +304,7 @@ export function sessionsPage(
       name: sessionDisplayName(node.sessionName),
       origin: originOf(node),
       sentence: sessionSentence(node),
+      isWorking: node.isWorking,
       unread: unreadNoteOf(held, unreadable),
       rows,
       moreCount: sorted.length - rows.length,

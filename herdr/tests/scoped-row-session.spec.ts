@@ -92,7 +92,7 @@ test('an open Herdr row names the session it came from above its buttons, cut at
   const domRow = domDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === domAskId)
   if (!domRow) throw new Error('Missing domRow')
   expect(domRow.source).toBeUndefined()
-  expect(domRow.body.map(line => line.text)).toEqual(['From Catalog'])
+  expect(domRow.body.map(line => line.text)).toEqual(['', 'From Catalog'])
 
   const wrkAskId = `scoped:${wrkKey}/q-wrk`
   const rowOn = (selectedKey: string, terminal: string | undefined) => {

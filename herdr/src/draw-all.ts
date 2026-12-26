@@ -66,6 +66,7 @@ export type ListScreen = {
   /** Whether a coordinator's page has a row of its own on the tab, which the cursor is on until the person moves it. */
   hasOwnRow?: boolean
   collapsedRows?: ReadonlySet<string>
+  optionsShown?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
@@ -77,6 +78,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const { view, selectedKey, expandedFolds, clock, lookup } = o
   const followedKey = o.followedKey ?? null
   const collapsedRows = o.collapsedRows ?? new Set<string>()
+  const optionsShown = o.optionsShown ?? new Set<string>()
   const pressErrors = o.pressErrors ?? new Map<string, string>()
   const typing = o.typing ?? null
   const drafts = o.drafts
@@ -100,7 +102,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const isShown = selectedKey !== null && [...cardStopIds(cards), ...shownFindingIds].includes(selectedKey)
   const effectiveSelected = isShown ? selectedKey : page.order.length > 0 ? firstRowId : null
 
-  const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors }
+  const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown, typing, drafts, pressErrors }
   const section = (tab: 'findings' | 'prs') =>
     drawScopedScreen({
       ...ui,

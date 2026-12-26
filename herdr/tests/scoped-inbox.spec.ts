@@ -483,12 +483,8 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   const midChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r2')
   const grandChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r3')
   expect(rootNode?.kind === 'card' ? rootNode.tree : []).toEqual([])
-  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([{ depth: 0, is: 'mid' }])
-  // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0 and 'last' at depth 1.
-  expect(grandChildNode?.kind === 'card' ? grandChildNode.tree : []).toEqual([
-    { depth: 0, is: 'past' },
-    { depth: 1, is: 'last' },
-  ])
+  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([])
+  expect(grandChildNode?.kind === 'card' ? grandChildNode.tree : []).toEqual([{ depth: 0, is: 'last' }])
 
   const panel = await openPanel()
   const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }

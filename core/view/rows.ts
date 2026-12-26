@@ -199,37 +199,42 @@ export type RowView = {
  * An answer button's line under a question: its label, what it does, and for the recommended answer the agent's
  * reason for it. An answer with neither has no line.
  */
-type OptionDescription = {
+type OptionDescription = AnswerDescription & { isFolded: boolean }
+
+export type AnswerDescription = {
   /** The answer as the agent wrote it, which the answer's press carries. */
   option: string
   description: string | null
   reason: string | null
-  isFolded: boolean
+}
+
+/** What an ask says about its answers: what each does, and why one is recommended. A session's summary carries it too. */
+type AnswerNotes = {
+  optionDescriptions?: Readonly<Record<string, string>>
+  rec: string | null
+  recReason?: string | null
+}
+
+/** What `ask` says about its answer `option`, or null when it says nothing. */
+export function answerDescriptionOf(ask: AnswerNotes, option: string): AnswerDescription | null {
+  const { optionDescriptions: descriptions } = ask
+  const description = descriptions && Object.hasOwn(descriptions, option) ? (descriptions[option] ?? null) : null
+  const reason = ask.rec === option && ask.recReason ? ask.recReason : null
+
+  return description === null && reason === null ? null : { option, description, reason }
 }
 
 export function optionDescriptionsOf(item: Item | null, actions: ActionView[]): OptionDescription[] {
-  const descriptions = item?.optionDescriptions
-
   return actions.flatMap(a => {
-    if (a.press.action !== 'answer') return []
-    const description =
-      descriptions && Object.hasOwn(descriptions, a.press.option) ? descriptions[a.press.option]! : null
-    const reason = item?.rec === a.press.option && item.recReason ? item.recReason : null
-    if (description === null && reason === null) return []
+    if (item === null || a.press.action !== 'answer') return []
+    const described = answerDescriptionOf(item, a.press.option)
 
-    return [
-      {
-        option: a.press.option,
-        description,
-        reason,
-        isFolded: a.isFolded,
-      },
-    ]
+    return described ? [{ ...described, isFolded: a.isFolded }] : []
   })
 }
 
 /** What follows an option's label and a colon: its description, then the recommendation's reason. Null with no description. */
-function optionBody(o: OptionDescription): string | null {
+function optionBody(o: AnswerDescription): string | null {
   if (o.description === null) return null
   if (o.reason === null) return o.description
 
@@ -237,14 +242,14 @@ function optionBody(o: OptionDescription): string | null {
 }
 
 /** The recommendation's reason on a line of its own, for a recommended option that has no description. */
-export function optionReasonLine(o: OptionDescription): string | null {
+export function optionReasonLine(o: AnswerDescription): string | null {
   return o.description === null && o.reason !== null ? recommendedLine(o.reason) : null
 }
 
 const recommendedLine = (reason: string) => `Recommended: ${reason}`
 
 /** The line under an answer's button: what it does, then the recommendation's reason, or the reason alone. Null with neither. */
-export function optionNote(o: OptionDescription | undefined): string | null {
+export function optionNote(o: AnswerDescription | null | undefined): string | null {
   return o ? (optionBody(o) ?? optionReasonLine(o)) : null
 }
 
