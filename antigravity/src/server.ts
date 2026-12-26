@@ -108,7 +108,7 @@ export function makeServer(given: ServerDeps): Server {
   const { dir, now } = deps
   const work = makeBackground()
   const open = openWork(deps.after)
-  const sessionDeps = { ...deps, after: open.after }
+  const sessionDeps = { ...deps, after: open.after, during: open.during }
   const stops: (() => void)[] = []
   const prepared = new Set<string>(deps.handover?.prepared)
   let decided: Activation | null = null
@@ -186,10 +186,11 @@ export function makeServer(given: ServerDeps): Server {
     for (let waitMs = ACTIVATION_RETRY_MS; ; waitMs = Math.min(waitMs * 2, ACTIVATION_RETRY_MAX_MS)) {
       const r = await checked
       if (r === null || !('undecided' in r)) {
-        if (r?.mode === 'desktop' && !isStopped) {
-          if (wasUndecided || deps.handover)
+        if (r !== null && !isStopped) {
+          const isDesktopLate = r.mode === 'desktop' && wasUndecided
+          if (isDesktopLate || deps.handover)
             deps.notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
-          if (wasUndecided) deps.notify?.({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
+          if (isDesktopLate) deps.notify?.({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
         }
         return r
       }

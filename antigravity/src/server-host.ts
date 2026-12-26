@@ -70,6 +70,9 @@ export type HostDeps = {
   watchLocks?: (created: (conversationId: string | null) => void) => (() => void) | null
 }
 
+/** `during` counts `run` as open until it settles, so a newer build takes over only after it. */
+type SessionsDeps = HostDeps & { during: <T>(run: () => Promise<T>) => Promise<T> }
+
 /** Where press messages go: Herdr terminal `hc send`, or the Antigravity desktop iframe's `ui/message`. */
 type DeliveryTarget = { mode: 'herdr'; terminal: string; hc: () => string | null } | { mode: 'desktop' }
 
@@ -100,7 +103,12 @@ function coalesced(fn: (key: string) => Promise<void>) {
  * The sessions this agy process serves: each one's `SessionHost`, and the server's reactions to the presses, saves and
  * terminal statuses it follows. Press messages go out one session at a time through `agyDelivery` or `desktopDelivery`.
  */
-export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Background, desktop?: DesktopHostOptions) {
+export function agySessions(
+  deps: SessionsDeps,
+  target: DeliveryTarget,
+  work: Background,
+  desktop?: DesktopHostOptions,
+) {
   const { dir, now, run } = deps
   const isDesktop = target.mode === 'desktop'
   const settleWindowMs = isDesktop ? DESKTOP_SETTLE_WINDOW_MS : SETTLED_MS
@@ -194,10 +202,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       ...store,
       viewers: fileViewerStore(dir, id, now, reported(id)),
       commands: lockedCommandStore(dir, id, now, reported(id)),
-      deliver: (s, text, deliveryId) =>
-        isDesktop && desktopHost
-          ? desktopHost.deliveryOf(id).deliver(s, text, deliveryId)
-          : deliveryOf(id).deliver(s, text, deliveryId),
+      deliver: (s, text, deliveryId) => {
+        const delivery = isDesktop && desktopHost ? desktopHost.deliveryOf(id) : deliveryOf(id)
+
+        return deps.during(() => delivery.deliver(s, text, deliveryId))
+      },
       isDeliveryHeldUntilRun: true,
       supportsResume: true,
       perform: async (s, e) =>

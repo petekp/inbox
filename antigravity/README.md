@@ -134,7 +134,9 @@ what you typed.
 When the install asks you to quit and reopen Antigravity and each running
 `agy`, restart them once. It asks when the update changes the part of the
 server that loads the others, and when it replaces 0.10.1 or older. In
-`Antigravity.app`, a line at the top of Inbox asks too.
+`Antigravity.app`, a line at the top of Inbox asks too. Restart before you
+install again: the install compares files, so a second one does not ask,
+though the old server still runs.
 
 ## What it costs
 
