@@ -43,19 +43,31 @@ export function savedPressReads(
   now = Date.now,
 ): { read: () => void; stop: () => void } {
   const reads = pressReads(now())
+  let stopped = false
   let savedAt = -Infinity
+  let saving = Promise.resolve()
   const save = () => {
-    savedAt = reads.at
-    savePressReadAt(dir, terminal, reads.at).catch((err: unknown) =>
-      log(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`),
-    )
+    const at = reads.at
+    if (stopped || at <= savedAt) return
+    savedAt = at
+    saving = saving
+      .then(async () => {
+        if (!stopped && savedAt === at) await savePressReadAt(dir, terminal, at)
+      })
+      .catch((err: unknown) => {
+        if (savedAt === at) savedAt = -Infinity
+        log(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`)
+      })
   }
   void savedPressReadAt(dir, terminal).then(at => {
+    if (stopped) return
+    if (at !== undefined && at > reads.at) reads.at = savedAt = at
     save()
     if (at !== undefined && isNotTakingPresses(at, reads.at)) republish()
   })
   const stop = unrefEvery(PRESS_POLL_MS, () => {
     void savedPressReadAt(dir, terminal).then(at => {
+      if (stopped) return
       if (at !== undefined && at > reads.at) reads.at = savedAt = at
       if (hasLateChanged(reads, now())) republish()
     })
@@ -66,6 +78,9 @@ export function savedPressReads(
       reads.at = now()
       if (reads.at - savedAt >= PRESS_POLL_MS / 2) save()
     },
-    stop,
+    stop: () => {
+      stopped = true
+      stop()
+    },
   }
 }

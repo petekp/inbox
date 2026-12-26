@@ -50,8 +50,10 @@ export function followLocalPresses(
     settled ?? (async () => undefined),
     log,
   )
+  let stopped = false
   const drainAll = async (found: PressFound) => {
     const folders = await readdir(root, { withFileTypes: true }).catch(() => [])
+    if (stopped) return
     const ids = folders.filter(entry => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map(e => e.name)
     const drains = await Promise.allSettled(ids.map(id => drain(localPressFolder(folder, id), id, found)))
     for (const d of drains) if (d.status === 'rejected') log(`Presses not read: ${message(d.reason)}`)
@@ -68,5 +70,9 @@ export function followLocalPresses(
     }
   }
 
-  return followPresses(drainAll, wakes, unrefEvery, log)
+  const stop = followPresses(drainAll, wakes, unrefEvery, log)
+  return () => {
+    stopped = true
+    stop()
+  }
 }
