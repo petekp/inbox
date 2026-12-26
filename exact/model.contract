@@ -259,6 +259,7 @@ shape Receipt
   error: string
 
 shape Draft
+  revision: number
   id: string
   row: string
   session: string
@@ -268,7 +269,7 @@ shape Draft
   text: string
 
 fn firstId(rows: Row[]): string = match first(rows) { case some(r) => r.id, case none => "" }
-fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(id="", row="", session="", title="", key="", version="", text="") }
+fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(revision=0, id="", row="", session="", title="", key="", version="", text="") }
 fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.version, case none => "" }
 fn rowTitleOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.title, case none => "" }
 fn replyAction(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => match first(r.actions.filter(a => a.input)) { case some(a) => a.key, case none => "" }, case none => "" }
@@ -398,11 +399,13 @@ shape ConnectionView
   heartbeatActive: bool
 
 shape QueuedReply
+  revision: number
   id: string
   draft: string
   text: string
 
 shape Recovery
+  revision: number
   queued: QueuedReply[]
   ready: bool
   hasOthers: bool

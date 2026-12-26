@@ -401,12 +401,12 @@ const sources: Sources = {
     if (value.connected && visit.since === 0) visit.since = value.serverNow
     return value
   },
-  press: async ([session, key, text, row, draft, previousId, undo], _store, storage) => {
+  press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {
     let prepared: Awaited<ReturnType<typeof prepareSubmission>>
     try {
       prepared = await prepareSubmission(
         storage,
-        { session, key, text, row, draft, previousId, undo, viewer: viewerFor(session)?.id },
+        { session, key, text, row, draft, previousId, undo, revision, viewer: viewerFor(session)?.id },
         isUnconfirmedReceipt,
       )
     } catch (error) {

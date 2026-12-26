@@ -135,7 +135,7 @@ test('a replaced unconfirmed reply does not come back as a saved reply once its 
     const storage = diskStorage(root)
     const draft = {
       ...{ id: 'draft-i1', row: 'i1', session: 'a'.repeat(64), title: 'Question' },
-      ...{ key: 'b'.repeat(64), version: '', text: 'old' },
+      ...{ key: 'b'.repeat(64), version: '', revision: 0, text: 'old' },
     }
     await storeDrafts(storage, [draft])
     const reply = { session: draft.session, key: draft.key, row: draft.row, draft: draft.id }
@@ -225,7 +225,7 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
   try {
     const storage = diskStorage(root)
     const old = {
-      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '' },
+      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', revision: 0 },
       ...{ title: 'Question', text: 'Earlier text' },
     }
     await storeDrafts(storage, [old])
@@ -292,6 +292,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       title: 'Question',
       key: 'b'.repeat(64),
       version: '',
+      revision: 0,
       text: 'Discard this pending reply',
     }
     await storeDrafts(storage, [draft])
@@ -328,6 +329,7 @@ test('a restarted client keeps pending replies separate through a failure and a 
       title: row,
       text: 'Reply ' + row,
       version: '',
+      revision: 0,
     }))
     await storeDrafts(storage, drafts)
     const ids: string[] = []
@@ -352,6 +354,50 @@ test('a restarted client keeps pending replies separate through a failure and a 
     await settlePending(restarted, first, false)
     await settlePending(restarted, second, true)
     expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual(drafts.slice(0, 1))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('retyping the same words on two waiting rows keeps both new drafts after the original receipts arrive', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-edited-replies-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const drafts = ['i1', 'i2'].map((row, i) => ({
+      id: session + ':' + row,
+      session,
+      row,
+      key: (i ? 'c' : 'b').repeat(64),
+      title: row,
+      text: 'Keep these words',
+      version: '',
+      revision: 1,
+    }))
+    await storeDrafts(storage, drafts)
+    const ids: string[] = []
+    for (const d of drafts) {
+      const action = await prepareSubmission(storage, {
+        session,
+        row: d.row,
+        text: d.text,
+        draft: d.id,
+        key: d.key,
+        revision: d.revision,
+      })
+      if (action.kind !== 'send') throw new Error('Missing reply')
+      ids.push(action.action.id)
+    }
+    const edited = drafts.map(d => ({ ...d, revision: 2 }))
+    await storeDrafts(storage, edited)
+    const restarted = diskStorage(root)
+    const pending = await nextRecovery(restarted, session, '', async () => 'submitted')
+    expect(pending.queued.map(d => d.revision)).toEqual([1, 1])
+    for (const id of ids) await settlePending(restarted, id, true)
+    const next = diskStorage(root)
+    expect(await loadSavedDrafts(next, async () => ({ entries: [] }))).toEqual(edited)
+    await storeDrafts(next, edited)
+    expect(await readdir(join(root, 'pending'))).toEqual([])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

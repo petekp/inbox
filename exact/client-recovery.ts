@@ -7,6 +7,7 @@ const DRAFTS = 'app:/data/drafts.json'
 const PENDING = 'app:/data/pending'
 type Pending = {
   protocol?: 2
+  revision?: number
   undo?: boolean
   keepDraft?: boolean
   settled?: 'confirmed' | 'failed'
@@ -103,14 +104,26 @@ export async function nextRecovery(
   const selected = pending.find(p => p.id === active) ?? pending[0]
   const queued: Result<'loadRecovery'>['queued'] = []
   if (!selected)
-    return { id: '', session, key: '', row: '', draft: '', text: '', ready: false, hasOthers: false, queued }
+    return {
+      revision: 0,
+      id: '',
+      session,
+      key: '',
+      row: '',
+      draft: '',
+      text: '',
+      ready: false,
+      hasOthers: false,
+      queued,
+    }
   let finished: Pending | undefined
   for (const action of pending) {
     const isReply = action.draft !== '' && action.keepDraft !== false && action.row !== 'goal'
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
     if (isFinalState(state)) finished ??= action
-    if (isReply && state === 'submitted') queued.push({ id: action.id, draft: action.draft, text: action.text })
+    if (isReply && state === 'submitted')
+      queued.push({ id: action.id, draft: action.draft, text: action.text, revision: action.revision ?? 0 })
   }
   const action = finished ?? selected
   return {
@@ -120,6 +133,7 @@ export async function nextRecovery(
     row: action.row,
     draft: action.draft,
     text: action.text,
+    revision: action.revision ?? 0,
     ready: finished !== undefined,
     hasOthers: pending.length > 1,
     queued,
@@ -137,6 +151,10 @@ export async function settlePending(storage: Storage, id: string, confirmed: boo
   }
 }
 
+function isSubmittedDraft(draft: Result<'loadDrafts'>[number] | undefined, action: Pending) {
+  return draft?.id === action.draft && draft.text === action.text && draft.revision === (action.revision ?? 0)
+}
+
 async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Promise<Result<'loadDrafts'>> {
   let drafts = saved
   for (const action of await readAll(storage)) {
@@ -146,8 +164,8 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
     }
     if (!action.draft || !action.text || action.keepDraft === false) continue
     if (action.settled === 'confirmed') {
-      drafts = drafts.filter(d => d.id !== action.draft || d.text !== action.text)
-    } else if (!drafts.some(d => d.id === action.draft && d.text !== '')) {
+      drafts = drafts.filter(d => !isSubmittedDraft(d, action))
+    } else if (!drafts.some(d => d.id === action.draft && (d.text !== '' || d.revision > (action.revision ?? 0)))) {
       drafts = drafts
         .filter(d => d.id !== action.draft)
         .concat([
@@ -156,6 +174,7 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
             session: action.session,
             row: action.row,
             title: 'Saved reply',
+            revision: action.revision ?? 0,
             key: action.key,
             version: '',
             text: action.text,
@@ -178,7 +197,7 @@ export async function storeDrafts(storage: Storage, drafts: Result<'loadDrafts'>
       (action.keepDraft === false
         ? !saved
         : action.settled === 'confirmed'
-          ? saved?.text !== action.text
+          ? !isSubmittedDraft(saved, action)
           : !!saved?.text)
     if (!represented) continue
     await removeJournal(storage, action.journal)
@@ -197,7 +216,7 @@ export class SubmissionRefusedError extends Error {}
 
 const REPEAT_NOTICE = 'This was already sent and isn’t confirmed yet. Inbox won’t send it twice. Refresh to check it.'
 
-type SubmissionInput = Pick<Pending, 'session' | 'key' | 'text' | 'row' | 'draft' | 'viewer' | 'undo'> & {
+type SubmissionInput = Pick<Pending, 'session' | 'key' | 'text' | 'row' | 'draft' | 'viewer' | 'undo' | 'revision'> & {
   previousId?: string
 }
 
@@ -285,7 +304,11 @@ export async function loadSavedDrafts(
     !value.every(d => record(d) && strings(d, ['id', 'row', 'session', 'title', 'key', 'text']))
   )
     throw new Error('Saved replies could not be read.')
-  const saved = value.map(d => ({ ...d, version: typeof d.version === 'string' ? d.version : '' }))
+  const saved = value.map(d => ({
+    ...d,
+    revision: Number.isSafeInteger(d.revision) && d.revision >= 0 ? d.revision : 0,
+    version: typeof d.version === 'string' ? d.version : '',
+  }))
   const drafts = await recoverDrafts(storage, saved as Result<'loadDrafts'>)
   const validSessionOrScope = (id: string) => /^[a-f0-9]{64}$/.test(id) || isScopeId(id)
   const legacy = drafts.filter(d => !validSessionOrScope(d.session))

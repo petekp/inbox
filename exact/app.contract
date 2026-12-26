@@ -32,7 +32,7 @@ component App
   state receiptId = ""
   state recoveredId = ""
   state submittedKey = ""
-  state sendingReply = false
+  state submittedRevision = 0
   state submittedDraft = ""
   state submittedText = ""
   state submittedRow = ""
@@ -76,7 +76,7 @@ component App
   mutation forgotten as shape Receipt queue refreshes recovery, savedDrafts
   derive selected = expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed)
   derive activeDraft = draftFor(drafts, replyId)
-  derive draft = showSentText ? activeDraft.text : ""
+  derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
   derive replyTitle = activeDraft.title
   derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyAction(inbox.asks.concat(inbox.findings), activeDraft.row)
   derive replyOpen = replyId != "" and activeDraft.session == selectedSession and draftsLoaded
@@ -181,6 +181,7 @@ component App
       submittedRow = recovery.row
       submittedDraft = recovery.draft
       submittedText = recovery.text
+      submittedRevision = recovery.revision
       receiptId = recovery.id
   members "./app-navigation.contract"
   action refreshRecovery

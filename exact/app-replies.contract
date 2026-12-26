@@ -1,12 +1,10 @@
 use isUndoAction, terminalReceipt, Draft, Place, draftFor, rowVersionOf from "./model.contract"
 
 members App
-  state editingDraft = ""
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive activeReplyWaiting = receiptWaiting and submittedDraft == replyId
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
-  derive isSubmittedText = (activeReplyWaiting and submittedText == activeDraft.text) or queuedOnRow.map(q => q.text).includes(activeDraft.text)
-  derive showSentText = replyIsGoal or editingDraft == replyId or not isSubmittedText
+  derive isSubmittedText = (activeReplyWaiting and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
   action choose(key: string, input: bool, row: string, title: string)
     foldError = ""
     heldReply = ""
@@ -17,7 +15,7 @@ members App
     else if input
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(inbox.asks.concat(inbox.findings), row), text=kept.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(inbox.asks.concat(inbox.findings), row), text=kept.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id
@@ -30,14 +28,13 @@ members App
       submittedSession = selectedSession
       submittedKey = key
       submittedRow = row
-      sendingReply = false
+      submittedRevision = 0
       pressError = ""
-      send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key))
+      send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
   action edit(v: string)
-    editingDraft = replyId
     interaction = interaction + 1
     heldReply = ""
-    let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v) : d)
+    let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
     drafts = nextDrafts
     send stored = saveDrafts(nextDrafts)
   action sendReply
@@ -50,7 +47,6 @@ members App
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
     else if canSendReply
-      editingDraft = ""
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       receiptId = ""
@@ -59,9 +55,9 @@ members App
       submittedRow = activeDraft.row
       submittedDraft = replyId
       submittedText = draft
-      sendingReply = true
+      submittedRevision = activeDraft.revision
       pressError = ""
-      send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false)
+      send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     heldReply = ""
     replyId = ""
@@ -92,7 +88,8 @@ members App
     if hasConfirmedReceipt
       pressError = ""
       recoveredId = receiptId
-      let isUnedited = submittedDraft != "" and editingDraft != submittedDraft and draftFor(drafts, submittedDraft).text == submittedText
+      let submitted = draftFor(drafts, submittedDraft)
+      let isUnedited = submittedDraft != "" and submitted.revision == submittedRevision and submitted.text == submittedText
       if isUnedited
         let nextDrafts = drafts.filter(d => d.id != submittedDraft)
         drafts = nextDrafts
