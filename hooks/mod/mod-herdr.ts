@@ -472,11 +472,16 @@ export function followDelegates(
   }
   if (!isShown) return stop()
   void checkDelegates(delegateCalls(), herdr).catch(() => undefined)
-  state.herdrCheckTimer ??= herdr.every(HERDR_CHECK_MS, () => {
+  if (state.herdrCheckTimer) return
+  const timer = herdr.every(HERDR_CHECK_MS, () => {
     const calls = delegateCalls()
     void calls
       .isStatusShown()
-      .then(isStillShown => (isStillShown ? checkDelegates(calls, herdr) : stop()))
+      .then(isStillShown => {
+        if (state.herdrCheckTimer !== timer) return
+        return isStillShown ? checkDelegates(calls, herdr) : stop()
+      })
       .catch(() => undefined)
   })
+  state.herdrCheckTimer = timer
 }

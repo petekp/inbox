@@ -1,17 +1,18 @@
-import type { UiPressArgument } from 'claude-code'
+import type { Timer, UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
 import { endUndoneActs, endUnsentActs, notePress, noteUndoRelease } from './mod-consent'
 import { runDemoPress } from './mod-demo'
-import { drawnState, later } from './mod-drawn'
+import { drawnState } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
-import { currentOwner, isCurrent } from './mod-sessions'
-import { cancelUndoScroll, paneState, sessionState, suspendUndoReveal } from './mod-state'
+import { currentOwner, isCurrent, type Owner } from './mod-sessions'
+import { cancelUndoScroll, mod, paneState, sessionState, suspendUndoReveal } from './mod-state'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import { prUndoBlockAfter } from '../../core/view/pr-views'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
+import { isDoneNoticeDue } from '../../core/view/press-reducer'
 import { allRows } from '../../core/view/rows'
 import { type Holds, SETTLED_MS } from '../../core/view/timing'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
@@ -85,7 +86,7 @@ async function pressOutcome(
   // A send that went took its act as it went, so only a message held for its Cancel keeps the act open.
   const isMessageHeld = outcome ? outcome.wakesAfterSettle : (effects ?? []).some(effect => effect.kind === 'send')
   if (!isMessageHeld) endUnsentActs(pressId, pressRowId(p))
-  if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
+  if (outcome?.wakesAfterSettle) scheduleSendWake(m, owner)
   if (outcome?.isRowFailed) void m.publishStatus()
 
   return outcome
@@ -115,6 +116,32 @@ async function undoKeyAfterPress(
     : null
 }
 
+let sendWake: { timer: Timer; owner: Owner; at: number } | null = null
+
+export function cancelSendWake() {
+  sendWake?.timer.cancel()
+  sendWake = null
+}
+
+export function scheduleSendWake(m: PressRunCalls, owner: Owner) {
+  void m.clock
+    .now()
+    .then(now => wakeAt(m, owner, now, now + SETTLED_MS))
+    .catch(() => undefined)
+}
+
+function wakeAt(m: PressRunCalls, owner: Owner, now: number, at: number) {
+  if (!mod.isOn || !isCurrent(owner)) return
+  if (sendWake?.owner === owner && sendWake.at <= at) return
+  cancelSendWake()
+  const timer = m.clock.after(at - now, () => {
+    if (sendWake?.timer !== timer) return
+    sendWake = null
+    if (mod.isOn && isCurrent(owner)) void wakeForHeldSends(m).catch(() => undefined)
+  })
+  sendWake = { timer, owner, at }
+}
+
 /**
  * Sends the messages held for Cancel, and tells Claude about rows closed with Done, once their settle window has
  * passed. Inside a prompt.submit hook it sends nothing, and the turn's end wakes it.
@@ -130,10 +157,15 @@ export async function wakeAfterSettle(m: PressRunCalls) {
  * stay held after its own time.
  */
 export async function wakeForHeldSends(m: PressRunCalls) {
+  const owner = currentOwner()
+  if (!mod.isOn) return
   await wakeAfterSettle(m)
-  const [{ lastActions }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
-  const dueTimes = Object.values(lastActions).flatMap(a =>
-    a.delivery?.state === 'held' && a.delivery.until > now ? [a.delivery.until] : [],
-  )
-  if (dueTimes.length > 0) later(m, Math.min(...dueTimes) - now, () => wakeForHeldSends(m))
+  if (!isCurrent(owner)) return
+  const [{ lastActions, ledger }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
+  let due = Infinity
+  for (const { delivery } of Object.values(lastActions))
+    if (delivery?.state === 'held' && delivery.until > now) due = Math.min(due, delivery.until)
+  for (const row of ledger.closed)
+    if (isDoneNoticeDue(row, ledger.turn) && row.at + SETTLED_MS > now) due = Math.min(due, row.at + SETTLED_MS)
+  if (due < Infinity) wakeAt(m, owner, now, due)
 }

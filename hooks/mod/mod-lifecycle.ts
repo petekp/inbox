@@ -10,6 +10,7 @@ import { recordsFolder } from './mod-engine-calls'
 import { isExitReason, listenForHerdrPresses, startInHerdr, stopHerdrAsk } from './mod-herdr'
 import { loadMissingConversation, loadStartedConversation } from './mod-load'
 import type { Mod } from './mod-ports'
+import { cancelSendWake } from './mod-press-run'
 import { pollPrs } from './mod-prs'
 import { followLocalPresses } from './mod-local-presses'
 import { herdrPress, localPress } from './mod-publish'
@@ -56,7 +57,14 @@ export function ensureOn(m: Mod): Promise<void> {
 
 let activation = 0
 
+function stopConversationTimers() {
+  paneState.herdrCheckTimer?.cancel()
+  paneState.herdrCheckTimer = null
+  cancelSendWake()
+}
+
 function stopFollowers() {
+  stopConversationTimers()
   for (const timer of mod.intervals.splice(0)) timer.cancel()
   mod.stopHerdrPresses?.()
   mod.stopHerdrPresses = null
@@ -168,9 +176,12 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
 
 /** The session ends its conversation: at exit, and at /clear, /resume and /branch, which go on with another. */
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
+  const wasOn = mod.isOn
   const previous = conversation.id
   const isLeaving = reason !== 'clear' && reason !== 'resume'
   if (isLeaving) {
+    mod.isOn = false
+    conversation.generation++
     activation++
     mod.turningOn = null
     stopFollowers()
@@ -182,7 +193,7 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   }
   sessionState.loadRevision++
   liftSendHold()
-  if (mod.isOn) {
+  if (wasOn) {
     await Promise.all([
       // A sign-in stop stays for the next process, which uses the same login.
       replaceDrawn(m, s => (s.stop && s.stop.kind !== 'sign-in' ? { ...s, stop: null } : s)),
@@ -192,9 +203,9 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
       m.publishStatus(true, isExitReason(reason)),
     ])
   }
-  if (isLeaving) mod.isOn = false
   // /clear, /resume and /branch (which reports resume) go on in this process with another conversation.
   if (mod.isOn && (reason === 'clear' || reason === 'resume')) {
+    stopConversationTimers()
     sessionState.isConversationLoading = true
     sessionState.ended = { id: previous, reason }
     conversation.generation += 1
