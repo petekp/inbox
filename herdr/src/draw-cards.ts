@@ -3,7 +3,7 @@ import { SESSION_CARD_COPY, needsPerson, type CardRow, type SessionCard } from '
 import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import { scopedRowSource } from '../../core/view/scoped-groups'
 import type { Block, RowBlock, TreeStroke } from './blocks'
-import { button, GO_TO_TERMINAL } from './blocks'
+import { button, GO_THERE } from './blocks'
 import type { CardBlock } from './card-block'
 import { addReplyTarget } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
@@ -44,7 +44,7 @@ export function blockedAgentBlock(
     o.actions.set(buttonId, {
       id: buttonId,
       sessionKey,
-      label: GO_TO_TERMINAL,
+      label: GO_THERE,
       preconditions: [],
       focusTerminal: terminal,
     })
@@ -67,7 +67,7 @@ export function blockedAgentBlock(
     isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
     body: isOpen && agent.summary ? [{ part: 'context', text: agent.summary, tone: 'muted' }] : [],
-    buttons: isOpen && terminal ? [button(buttonId, GO_TO_TERMINAL, 'normal', { is: 'focusTerminal' })] : [],
+    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, 'normal', { is: 'focusTerminal' })] : [],
     field: null,
   }
 }

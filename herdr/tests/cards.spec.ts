@@ -158,7 +158,7 @@ test('a session has a row in its card while its terminal is blocked, with no fil
   expect(idsWhile('blocked', AT_SHELL)).not.toContain(row)
   expect(idsWhile('blocked', undefined, 'exited')).not.toContain(row)
   idsWhile('blocked')
-  expect(buttonOf(panel, row, 'Go to terminal')).toBeDefined()
+  expect(buttonOf(panel, row, 'Go there')).toBeDefined()
 })
 
 const DOES = 'Checks the anchors'

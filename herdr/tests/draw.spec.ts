@@ -52,7 +52,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
     }
 })
 
-test('a row whose message was not sent because the person stopped the session offers Go to terminal, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
+test('a row whose message was not sent because the person stopped the session offers Go there, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
   const s = demoSession(NOW, AGENT)
   const question = demoScreen().view.needsYou.questions.find(r => r.state.is === 'open')
   if (!question) throw new Error('the demo has no open question')
@@ -71,8 +71,8 @@ test('a row whose message was not sent because the person stopped the session of
   expect(stopped.feedback?.text).toBe(
     'Not sent: you stopped this session. It takes inbox messages again after you write to it.',
   )
-  expect(stopped.buttons.find(b => b.label === 'Go to terminal')?.does).toEqual({ is: 'focusTerminal' })
-  expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go to terminal')
+  expect(stopped.buttons.find(b => b.label === 'Go there')?.does).toEqual({ is: 'focusTerminal' })
+  expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go there')
 
   const retry = { action: 'discuss' as const, id: question.id }
   const hasRetry = (reason: string, isSendHeld: boolean) =>
@@ -86,7 +86,7 @@ test('a row whose message was not sent because the person stopped the session of
   ]).toEqual([true, false, true])
 })
 
-test('a PR block, its thread row, Rank again and a Done row or Closed line whose message was not sent because the person stopped the session offer Go to terminal first', () => {
+test('a PR block, its thread row, Rank again and a Done row or Closed line whose message was not sent because the person stopped the session offer Go there first', () => {
   const s = demoSession(NOW, AGENT)
   const pr = demoScreen()
     .view.prs.drawn.map(d => d.pr)
@@ -116,11 +116,11 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
 
   const prs = tabBlocks(screen, uiOn('prs', { selected: prThreadId(pr, thread) }))
   expect(firstLabels(prs.find(b => b.kind === 'pr' && b.id === prMarkId(pr.ref))).slice(0, 2)).toEqual([
-    'Go to terminal',
+    'Go there',
     'Try again',
   ])
   expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual([
-    'Go to terminal',
+    'Go there',
     'Try again',
   ])
 
@@ -130,7 +130,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
   const asks = tabBlocks(screen, uiOn('needsYou', { unfolded: folds, closedAll: folds }))
   const line = asks.find(b => b.id === `closed ${done.id}`)
   expect(line?.kind === 'row' && line.buttons.map(b => [b.label, b.does])).toEqual([
-    ['Go to terminal', { is: 'focusTerminal' }],
+    ['Go there', { is: 'focusTerminal' }],
     ['Undo', { is: 'press', press: { id: done.id, action: 'undo' }, effects: [], kind: null }],
   ])
 
@@ -147,7 +147,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
     shownSince: NOW - 5000,
   }
   const settled = tabBlocks(placeScreen, uiOn('needsYou')).find(b => b.id === task.id)
-  expect(firstLabels(settled)).toEqual(['Go to terminal', 'Undo'])
+  expect(firstLabels(settled)).toEqual(['Go there', 'Undo'])
 
   const rankAgain = { [RANK_AGAIN_ID]: refused('pr-rank-again', 'Rank again') }
   const plan = rankAgainPlan([], { lastActions: rankAgain, turns: screen.view.turns, now: NOW }, outsideOf(screen))

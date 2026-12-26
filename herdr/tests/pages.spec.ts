@@ -150,16 +150,21 @@ test('the session the person came back from is highlighted until their next move
   expect(leftOf(panel)).toBeNull()
 })
 
-test("only another terminal's page says so, and its button goes to that terminal", async () => {
+test("only another terminal's page has Go there, which goes to that terminal", async () => {
   const panel = await openedOn(LEAD)
-  expect(isDrawn(panel, 'other-terminal')).toBe(false)
+  expect(isDrawn(panel, 'go-there')).toBe(false)
   openByName(panel, WORKER)
+  press(panel, 'help')
+  expect(isDrawn(panel, 'go-there')).toBe(false)
+  press(panel, 'back')
   const wentTo: (string | undefined)[] = []
   panel.panel.focusTerminal = terminal => void wentTo.push(terminal)
-  press(panel, 'go-to-terminal')
+  press(panel, 'go-there')
   expect(wentTo).toEqual([WORKER.address])
+  await goTo(panel, WORKER)
+  expect(isDrawn(panel, 'go-there')).toBe(false)
   toAll(panel)
-  expect(isDrawn(panel, 'other-terminal')).toBe(false)
+  expect(isDrawn(panel, 'go-there')).toBe(false)
 })
 
 test("changing terminals shows that terminal's session with its supervisor above it, and leaves All in place", async () => {

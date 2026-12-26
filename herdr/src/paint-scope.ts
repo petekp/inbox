@@ -20,7 +20,7 @@ import type { UnseenSpace } from './unseen-space'
 import { moveRows } from './motion'
 import { clickOwnTitle, hasOwnRow, listOf, type DrawnOn } from './page-rows'
 import { ownTabCells } from './page-tabs'
-import { barEl, otherTerminalEl } from './paint-bar'
+import { barEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop, type TypedKey } from './paint-screen'
 import type { ListScroll } from './paint-list'
@@ -261,12 +261,11 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         isHelpShown,
         onBack: on => host.movePage(place, to => to.back(inputCx(on)), inputCx(on)),
         onHelp: on => host.movePage(place, to => to.toggleHelp(inputCx(on)), inputCx(on)),
+        onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
       },
       topPaint(),
     ),
     tabs,
-    otherTerminal:
-      otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
     banners: bannersOf(inbox?.banners ?? [], refusal),
     note: host.isFieldLost ? FIELD_LOST : (inbox?.trimmedNote ?? null),
   })

@@ -111,11 +111,14 @@ export const button = (
   hotkey: string | null = null,
 ): Button => ({ id, label, emphasis, isOut: false, hotkey, does })
 
-export const GO_TO_TERMINAL = 'Go to terminal'
+export const GO_THERE = 'Go there'
 
-/** Go to terminal, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
+/** The name the way back gives All. */
+export const BACK_TO_ALL = 'All'
+
+/** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
-  key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: 'focusTerminal' })] : []
+  key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: 'focusTerminal' })] : []
 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
