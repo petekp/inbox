@@ -200,14 +200,12 @@ it leaves the page.
 
 You can set a goal with a finish line, such as "2.5 in the store". The page
 then groups the work under the goal's milestones. Finished work and work
-outside the goal fold to one line each. The inbox keeps the goal
-and its milestones current. You can edit or remove the goal at any time. One
-you typed stays until it is met. One the inbox inferred moves on when the work
-does.
+outside the goal fold to one line each. The inbox keeps the goal and its
+milestones current. You can edit or remove it any time. One you typed stays
+until it is met. One the inbox inferred moves on when the work does.
 
-The inbox updates Status after a reply. During a long turn it can also
-refresh Status on a tool call after ten minutes. A failed update shows on
-the page.
+In a long turn, Status can update on a tool call after ten minutes. A
+failed update shows on the page.
 
 ### Asks
 
