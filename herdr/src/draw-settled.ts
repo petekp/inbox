@@ -8,8 +8,8 @@ import type { Button, Mark, RowBlock } from './blocks'
 export const markOf = (m: ResultMark | null): Mark | null =>
   m ? { text: m.text, tone: m.tone ?? 'muted', isRunning: m.isRunning } : null
 
-/** Where a settled row is drawn: its block's id and its Undo button's. */
-type SettledPlace = { id: string; undoId: string }
+/** Where a settled row is drawn: its block's id, its Undo button's, and how long ago the row arrived. */
+type SettledPlace = { id: string; undoId: string; age: string | null }
 
 /**
  * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. Once Undo ends, the button is spent: it
@@ -29,7 +29,9 @@ function undoButtons(row: RowView, state: SettledState, undoId: string): Button[
   return [{ ...button(undoId, state.undoLabel, 'normal'), isSpent: true, runsOutAt }]
 }
 
-/** A settled row, as every page of the look draws it: its title, what the press did, and its Undo. It takes no cursor. */
+/**
+ * A settled row, as every page of the look draws it: its title, what the press did, and its Undo. It takes no cursor.
+ */
 export function settledRowBlock(row: RowView, state: SettledState, place: SettledPlace): RowBlock {
   const { feedback } = row
   const text = rowFeedbackText(row, 'herdr')
@@ -41,7 +43,8 @@ export function settledRowBlock(row: RowView, state: SettledState, place: Settle
     depth: 0,
     mark: markOf(rowMark(row)),
     title: rowTitle(row, 'herdr'),
-    age: null,
+    age: place.age,
+    isAgeHidden: true,
     feedback: text && feedback ? { text, tone: feedbackTone(feedback), source: feedback } : null,
     settled: {
       label: settledLabel(state.label, state.delivery, state.reply),

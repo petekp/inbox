@@ -9,18 +9,18 @@ import type { RowMotion } from './motion'
 import { padOf } from './paint-gaps'
 import type { Paint } from './paint-theme'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
-import { titleFormOf } from './title-cut'
+import { shortTitleOf } from './title-cut'
 import { underId } from './under-line'
 import { warningBoxId, warningRise } from './warning-line'
 
 /**
  * The height a row's title box moves to: the title's measured height while the row is open or holds its height, which
  * is undefined until its first measure, and never under the height its short form rests at. Else that height, which
- * is undefined until the whole title is measured (`titleFormOf`), or its measure in the draw after a page formed.
+ * is undefined until the whole title is measured (`shortTitleOf`), or its measure in the draw after a page formed.
  */
 export const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
   const m = p.motion.get(r.id)
-  const rest = titleFormOf(r, m?.swap?.from ?? null, p.heights).height
+  const rest = shortTitleOf(r, m?.swap?.from ?? null, p.heights).height
   const measured = p.heights.get(titleId(r.id))
   if (!isOpenRow(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
 

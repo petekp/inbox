@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cutForEllipsis, cutLine } from '../../core/domain/text'
 import type { NewRow } from '../../core/view/arrivals'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
+import { SENDING } from '../../core/view/unshown-press'
 import { TitleTint } from './tab-title-tint'
 
 /**
@@ -54,10 +55,24 @@ function oneLineCutOf(el: HTMLElement, title: string, width: number): string | n
   return cut === title ? null : cut
 }
 
+/** The width a row's side column takes beside `line`, read from a hidden copy of the column, since a settled row draws none. */
+function sideRoomOf(line: HTMLElement): number {
+  const side = document.createElement('span')
+  side.className = 'side'
+  side.dataset.room = SENDING
+  side.style.cssText = 'position: absolute; visibility: hidden'
+  line.after(side)
+  const room = side.getBoundingClientRect().width + parseFloat(getComputedStyle(side).marginLeft)
+  side.remove()
+
+  return room
+}
+
 /**
  * A settled row's title part, cut at a word to one line, as every look cuts it. The room is its `.parted`
- * line's width less the first part's separator space. It is read from the line, not the part, since a cut title
- * narrows the part. Until the first measure, CSS truncates the title.
+ * line's width less the first part's separator space and the side column, so the title has the width it has on a row
+ * that shows its age. It is read from the line, not the part, since a cut title narrows the part. Until the first
+ * measure, CSS truncates the title.
  */
 export function SettledTitlePart({ title }: { title: string }) {
   const ref = useRef<HTMLSpanElement>(null)
@@ -71,7 +86,7 @@ export function SettledTitlePart({ title }: { title: string }) {
       const now = line.getBoundingClientRect().width - parseFloat(getComputedStyle(el).marginLeft)
       if (Math.abs(now - width) < 0.5) return
       width = now
-      setCut(oneLineCutOf(el, title, now))
+      setCut(oneLineCutOf(el, title, now - sideRoomOf(line)))
     }
     fit()
     const watch = new ResizeObserver(fit)

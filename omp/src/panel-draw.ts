@@ -325,7 +325,10 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const titleRoom = besideAge - visibleLength(head)
   const isRowLine = line.row !== null && status === ''
   if (line.settled) {
-    const title = cutLine(line.title, text => cellWidth(text) <= width - visibleLength(head) - 1)
+    const arrivedAt = line.row?.at ?? null
+    // The age does not show on a settled row, and keeps its room, so the title is cut to the width it has beside it.
+    const heldAge = arrivedAt === null ? '' : `  ${ago(now - arrivedAt)}`
+    const title = cutLine(line.title, text => cellWidth(text + heldAge) <= width - visibleLength(head) - 1)
     const under = settledResultLines(line.settled, {
       mark,
       indent: visibleLength(head) - visibleLength(gutter),

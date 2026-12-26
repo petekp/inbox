@@ -158,6 +158,8 @@ export type RowBlock = {
   isAtEdge?: true
   title: string
   age: string | null
+  /** A settled row's: its age keeps its room beside the title and does not show, so the title is cut to one width in every form. */
+  isAgeHidden?: true
   /** Where a row in a card on All comes from, its session's path or its host, on the line under its title. */
   source?: string
   /** The session a scoped row comes from, whose page enter and its `source` open. */

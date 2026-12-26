@@ -250,11 +250,13 @@ const DESKTOP_RESULT_MIN_PT = 80
 
 /**
  * A desktop settled row's title and result, each cut at a word to one line (`cutLine`). They share a line when both fit
- * beside the button's place, or beside the ages column on a row with no button. Otherwise the title takes the row's whole
- * width, and the result a line under it, which `settledLine` shares with the button.
+ * beside the button's place, or beside the ages column on a row with no button. Otherwise the title keeps the width it
+ * has beside the ages column on an open row, and the result a line under it, which `settledLine` shares with the button.
  */
 export function desktopSettledLine(title: string, state: SettledState, listColumns: number) {
-  const rowPt = (listColumns - DESKTOP_MARK_CELLS - 1) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
+  const textPtBeside = (cells: number) =>
+    (listColumns - DESKTOP_MARK_CELLS - cells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
+  const rowPt = textPtBeside(1)
   const sidePt = (state.offersUndo ? UNDO_CELLS : DESKTOP_SIDE_CELLS) * DESKTOP_CELL_PT
   const fitsIn = (widthPt: number) => (text: string) => desktopTextPt(text) <= widthPt
   const label = settledLabel(state.label, state.delivery, state.reply)
@@ -264,7 +266,7 @@ export function desktopSettledLine(title: string, state: SettledState, listColum
   const resultPt = state.offersUndo ? line.resultRoom : rowPt
 
   return {
-    title: cutLine(title, fitsIn(rowPt)),
+    title: cutLine(title, fitsIn(textPtBeside(DESKTOP_SIDE_CELLS))),
     result: glued(cutLine(label, fitsIn(resultPt))),
     isResultUnder: true,
     isButtonUnder: state.offersUndo && line.isButtonUnder,

@@ -22,8 +22,7 @@ import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
 import { markTintOf, resultTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
-import { titleFormOf } from './title-cut'
-import { contentWidth, rowStep, titleLineWidth } from './row-width'
+import { shortTitleOf } from './title-cut'
 import { addedLinesEls, isOnSettledLine, settledLineEl, titleLineEls } from './paint-row-lines'
 import { withDropped } from './body-lines'
 import { isSideBySide, trunkEl } from './paint-tree'
@@ -159,35 +158,23 @@ const unseenWhile = (isUnseen: boolean, el: Element): Element => (isUnseen ? el.
  * title's column beside the age would be narrower than the title's widest word, so the text layout would break that
  * word inside itself, else `beside` it. Before the row's first measure, `measuring`, and the title's words and the age
  * draw hidden, so a broken word never shows. The mark and the tree's trunk still show. After that, a changed title
- * uses the widths last measured until its own arrive, so a row on screen never hides its words. Null when the rule does not apply: a row with
- * no age, and a row whose title draws on one line, cut with an ellipsis, which breaks no word.
+ * uses the widths last measured until its own arrive, so a row on screen never hides its words. A title that draws on
+ * one line, cut with an ellipsis, breaks no word, so its row waits for no measure. Null when the rule does not apply.
  */
 function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 'measuring' | null {
   if (shown.age === null) return null
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
   const word = p.heights.widthOf(widestWordKey(r.id))
   const age = p.heights.widthOf(widestAgeKey(r.id))
-  if (!isOpenRow(r) && titleFormOf(r, swapFrom, p.heights).isOneLine) return null
-  if (word === undefined || age === undefined) return 'measuring'
+  const isOneLine = !isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine
+  if (word === undefined || age === undefined) return isOneLine ? null : 'measuring'
+  const titleRoom = contentWidth(r, p) - (r.isAtEdge ? 0 : MARK_W)
 
-  return word > titleLineWidth(r, p) - INSET - age + 0.5 ? 'under' : 'beside'
+  return word > titleRoom - INSET - age + 0.5 ? 'under' : 'beside'
 }
 
 /** `el` fading with the row's form when its age or source changes (`isAgeSwapped`). */
 const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
-
-/**
- * A row's age beside its title. As a settled row comes back, its one-line title still has the age's place, so the age
- * fades in only as that line fades out.
- */
-function ageBesideEl(r: RowBlock, swap: SwapMotion | null, p: Paint, el: Element): Element {
-  const title = p.motion.get(r.id)?.title ?? null
-  const comesBack = r.settled === null && title?.isShortAlone === true
-  if (!comesBack) return ageSwappedEl(swap, el)
-  const { startsAt, ms } = title.short
-
-  return fadeEl(el, `age ${r.id}`, title.isTallShown ? 1 : 0, { duration: ms, startsAt }, p)
-}
 
 /** The source of a row in a card, muted, on the line under its title, cut in its middle. */
 function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint): Element[] {
@@ -217,10 +204,12 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
 
 /**
  * A row's age, muted, beside its title, or on the line under it where the title's widest word would not fit beside the
- * age (`ageFitOf`), after the row's source when it has one.
+ * age (`ageFitOf`), after the row's source when it has one. A hidden age keeps its room beside the title, and takes
+ * none under it.
  */
 function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, isUnderTitle: boolean): Element[] {
-  if (shown.age === null) return []
+  const { isAgeHidden } = shown
+  if (shown.age === null || (isAgeHidden && isUnderTitle)) return []
   const followsSource = isUnderTitle && shown.source !== undefined
   const el = div()
     .id(`age ${r.id}`)
@@ -230,7 +219,7 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
 
-  return [isUnderTitle ? ageSwappedEl(swap, el) : ageBesideEl(r, swap, p, el)]
+  return [isAgeHidden ? el.opacity(0) : ageSwappedEl(swap, el)]
 }
 
 /**
@@ -386,6 +375,12 @@ function panelEl(
 
   return [panelFadeEl(r, m, p, v_flex().id(key).on_size_change(p.sizeReport(key)).children(parts))]
 }
+
+/** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
+const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))
+
+/** How far a row steps in per depth: a row on a tree's arm by the tree's step, other rows by a mark. */
+const rowStep = (r: RowBlock, p: Paint) => (r.tree ? p.step : MARK_W)
 
 /**
  * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while

@@ -161,7 +161,7 @@ test('a settled row’s long label is cut at a word with an ellipsis, not in the
   state.ledger = closeItem(state.ledger, 'd14', { how: 'claude', outcome: reason }, NOW)
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const screen = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
-  const shown = /Put on the glasses and pair them with this Mac\n.*✓ (.*…)/.exec(text(screen, INITIAL_UI, 60))?.[1]
+  const shown = /Put on the glasses and pair them [^\n]*\n.*✓ (.*…)/.exec(text(screen, INITIAL_UI, 60))?.[1]
   expect(shown).toBeDefined()
   const words = (shown ?? '').slice(0, -1)
   expect(reason.startsWith(words)).toBe(true)

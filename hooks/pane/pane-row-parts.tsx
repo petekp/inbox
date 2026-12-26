@@ -18,6 +18,7 @@ import {
   DESKTOP_SECTION_SPACE,
   desktopPad,
   TERMINAL_SECTION_GAP,
+  TERMINAL_SIDE_CELLS,
   FRAME_INSET_PT,
   ROW_COLUMNS,
   TREE_LINE_AT,
@@ -340,7 +341,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         {treeRow(
           pos,
           <Text> </Text>,
-          settledContent(r.id, terminalSettledTitle(rowTitle(r, look), textCells), state, undo, {
+          settledContent(r.id, terminalSettledTitle(rowTitle(r, look), textCells - TERMINAL_SIDE_CELLS), state, undo, {
             textCells,
             markColor,
           }),

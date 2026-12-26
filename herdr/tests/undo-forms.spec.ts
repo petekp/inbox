@@ -278,3 +278,44 @@ test.each<[string, Step]>([
   expect(undo.some(o => o > 0.01 && o < 0.99)).toBe(true)
   expect(undo).toEqual(result)
 })
+
+test('a settled row keeps its hidden age’s room, so its title has one width before a press, after it and after Undo', async () => {
+  const { layoutAtRest } = await import('./frames')
+  const { widestAgeKey, widestWordKey } = await import('../src/heights')
+  const measured = { [widestWordKey('d13')]: 60, [widestAgeKey('d13')]: 24 }
+  const ageOf = (blocks: Block[]) => {
+    const age = [...layoutAtRest(blocks, measured).placed.keys()].find(n => n.id === 'age d13')
+    if (!age) throw new Error('Missing the row’s age')
+    return { text: age.text, gap: age.style.ml, isShown: age.style.opacity !== 0 }
+  }
+  const open = ageOf(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' })))
+  expect(open.isShown).toBe(true)
+  expect(ageOf(tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' })))).toEqual({
+    ...open,
+    isShown: false,
+  })
+})
+
+test('Undo drawn again as its time ends, after its page was last drawn, still takes the whole fade', async () => {
+  const { buttonEl } = await import('../src/paint-parts')
+  const { paintOf } = await import('./frame-paint')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const undo = askWithUndo.flatMap(b => (b.kind === 'row' && b.id === 'd13' ? b.buttons : [])).at(-1)
+  if (!undo) throw new Error('Missing the dismissed row’s Undo')
+  const endsAt = NOW + RUNS_OUT_AT
+  const fades = new HeldFades()
+  const pageDrawnAt = endsAt - LEAVE_FADE_MS
+  const page = paintOf(new Map(), new Heights(), () => true, pageDrawnAt, new Map(), undefined, fades, new BoxAims())
+  const drawAt = (drawnAt: number) => {
+    fades.begin()
+    buttonEl(undo, { ...page, drawnAt: () => drawnAt })
+    fades.drew()
+  }
+  drawAt(pageDrawnAt)
+  drawAt(endsAt)
+  const shownAfter = (ms: number) => fades.shownOf(`timed ${undo.id}`, endsAt + ms)
+  expect(shownAfter(0)).toBe(1)
+  expect(shownAfter(LEAVE_FADE_MS)).toBe(0)
+})
