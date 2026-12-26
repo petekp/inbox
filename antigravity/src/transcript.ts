@@ -134,11 +134,6 @@ function stepsBefore(steps: readonly TranscriptStep[], startStep: number): Trans
   return before.at(-1)?.index === startStep - 1 ? before : null
 }
 
-/** The newest message before the turn at step `startStep`, with what agy adds to it, or null when it is not known. */
-export function messageBefore(steps: readonly TranscriptStep[], startStep: number): string | null {
-  return stepsBefore(steps, startStep)?.findLast(step => step.type === 'USER_INPUT')?.content ?? null
-}
-
 /**
  * Whether agy started the turn at step `startStep` on its own, as it does when a background command or a subagent
  * finishes. Its first hook then repeats the last message, but the transcript holds no message since the turn before,

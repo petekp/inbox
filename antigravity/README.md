@@ -57,15 +57,17 @@ later from your `PATH`. With none, hooks and inbox tools stop, and
 `herdr.log` in the plugin's data folder says why.
 
 The install changes no Antigravity setting. The plugin answers permission
-prompts for its own agent tools (`record`, `close` and `order_prs`) so they
-run without asking you. Other tools ask as before.
+prompts for its own agent tools (`record`, `close`, `order_prs` and
+`open_inbox`) so they run without asking you. Other tools ask as before.
 
 ## Open the inbox
 
 ### In Antigravity.app
 
 1. Restart Antigravity after installing so it loads the plugin.
-2. Open a conversation and click **+** in the side pane header, then
+2. Type `/inbox` in a conversation and press Enter twice: once to pick it from
+   the list, and once to send it. The agent opens Inbox in the side pane. To
+   open it without a model call, click **+** in the side pane header, then
    **Plugins** and **Inbox**.
 
 Inbox also opens there on its own when the agent records the first question
@@ -81,10 +83,10 @@ turn rather than sending it later when you reopen the pane.
    message. agy loads plugins when it starts, so a session that started
    before the install runs without the inbox. The inbox publishes the
    session at its first message.
-2. Type `/inbox`, pick `/inbox:open` from agy's list, and send it. The
-   inbox opens in a pane to the right of agy's terminal, and agy makes no
-   model call. When the pane is already open, it is focused instead. When
-   the inbox cannot open, agy shows why as a warning.
+2. Type `/inbox` and press Enter twice: agy completes it to `/inbox:inbox`,
+   then sends it. The inbox opens in a pane to the right of agy's terminal,
+   and agy makes no model call. When the pane is already open, it is focused
+   instead. When the inbox cannot open, agy shows why as a warning.
 
 The inbox also opens on its own the first time a session has a question or
 task for you, unless a pane in the tab shows it already. Only that first

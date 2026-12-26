@@ -126,21 +126,21 @@ test("a turn agy starts when its subagent finishes keeps the session's own repli
   ])
 })
 
-test('/inbox:open publishes the session, opens the panel, and ends the turn before the model call', async () => {
+test('/inbox publishes the session, opens the panel, and ends the turn before the model call', async () => {
   const h = await harness()
   const opened: string[] = []
   h.deps.openPanel = async () => {
     opened.push(h.order.join(', '))
     return { isShown: true, mayBeShown: true, text: 'Opened the inbox in Herdr, to the right of this terminal.' }
   }
-  await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
-  const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' })
+  await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox' })
+  const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox' })
   expect(out).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [
       {
         systemMessage: {
-          systemMessage: 'The person typed /inbox:open. Opened the inbox in Herdr, to the right of this terminal.',
+          systemMessage: 'The person typed /inbox. Opened the inbox in Herdr, to the right of this terminal.',
         },
       },
     ],
@@ -152,7 +152,7 @@ test('/inbox:open publishes the session, opens the panel, and ends the turn befo
   expect(s.ledger.turn).toBe(0)
 })
 
-test("agy's own turn after /inbox:open and background work runs as a turn nobody typed", async () => {
+test("agy's own turn after /inbox and background work runs as a turn nobody typed", async () => {
   const h = await harness()
   let opens = 0
   h.deps.openPanel = async () => {
@@ -171,30 +171,30 @@ test("agy's own turn after /inbox:open and background work runs as a turn nobody
   lines.push(planner(1, 'Building in the background.'))
   await save()
   await h.hook({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false })
-  lines.push(line(2, 'USER_INPUT', '/inbox:open'))
+  lines.push(line(2, 'USER_INPUT', '/inbox'))
   await save()
-  expect(await start('/inbox:open', 3)).toMatchObject({ terminationBehavior: 'terminate' })
+  expect(await start('/inbox', 3)).toMatchObject({ terminationBehavior: 'terminate' })
   lines.push(line(3, 'SYSTEM_MESSAGE', 'Opened the inbox.'))
   await save()
   await h.hook({ hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false })
   const typedAt = (await h.read()).presence.lastTypedMessageAt
 
-  expect(await start('/inbox:open', 4)).not.toHaveProperty('terminationBehavior')
+  expect(await start('/inbox', 4)).not.toHaveProperty('terminationBehavior')
   expect(opens).toBe(1)
   const s = await h.read()
   expect(s.presence.isTurnRunning).toBe(true)
   expect(s.presence.lastTypedMessageAt).toBe(typedAt)
 })
 
-test('/inbox:open that cannot open the panel says why and leaves the open at the first question to come', async () => {
+test('/inbox that cannot open the panel says why and leaves the open at the first question to come', async () => {
   const h = await harness()
   h.deps.openPanel = async () => ({
     isShown: false,
     mayBeShown: false,
     text: "Couldn't open the inbox: no herdr-app started.",
   })
-  await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
-  const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' })
+  await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox' })
+  const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox' })
   expect(out).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ errorMessage: { userMessage: "Couldn't open the inbox: no herdr-app started." } }],
@@ -203,10 +203,10 @@ test('/inbox:open that cannot open the panel says why and leaves the open at the
   expect((await h.read()).herdrPanelOpened).not.toBe(true)
 })
 
-test('/inbox:open in an agy that does not run the host ends the turn and says why', async () => {
+test('/inbox in an agy that does not run the host ends the turn and says why', async () => {
   const h = await harness()
   h.deps.activation = async () => ({ isHost: false, why: 'agy runs outside a Herdr terminal' })
-  const payload = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' }
+  const payload = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox' }
   expect(await h.hook(payload)).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ errorMessage: { userMessage: "Couldn't open the inbox: agy runs outside a Herdr terminal." } }],
@@ -214,15 +214,15 @@ test('/inbox:open in an agy that does not run the host ends the turn and says wh
   expect(await h.hook({ ...payload, lastUserInput: 'hello' })).toEqual({})
 })
 
-test("outside the host, agy's own turn after /inbox:open and background work runs, and the next typed /inbox:open ends again", async () => {
+test("outside the host, agy's own turn after /inbox and background work runs, and the next typed /inbox ends again", async () => {
   const h = await harness()
   h.deps.activation = async () => ({ isHost: false, why: 'agy runs outside a Herdr terminal' })
-  const command = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' }
+  const command = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox' }
   const stop = {
     hookEventName: 'Stop',
     terminationReason: 'TERMINAL_CUSTOM_HOOK',
     error: '',
-    lastUserInput: '/inbox:open',
+    lastUserInput: '/inbox',
   }
   expect(await h.hook(command)).toHaveProperty('terminationBehavior', 'terminate')
   await h.hook({ ...stop, fullyIdle: false })

@@ -155,26 +155,18 @@ export function injectedSteps(texts: readonly string[]): {
   return texts.length === 0 ? {} : { injectSteps: texts.map(systemMessage => ({ systemMessage: { systemMessage } })) }
 }
 
-/** What the person types to open the inbox: agy's `/` menu names the plugin's skill `open` this way. */
-const INBOX_COMMAND = '/inbox:open'
-
-export const isInboxCommand = (text: string) => text.trim() === INBOX_COMMAND
-
-/** Where the message of a person who picked the plugin's skill `open` in Antigravity.app points the model. */
-const OPEN_SKILL_FILE = '/plugins/inbox/skills/open/SKILL.md'
+const INBOX_COMMAND = '/inbox'
 
 /**
- * The hook as agy CLI would send it. Antigravity.app's `/` menu lists the skill as `open`, and its hook carries only
- * that name, `/open`, which another plugin can share. `message` is the transcript's, which names the skill file.
+ * How the person's `/inbox` arrives. Antigravity.app sends the skill's own name. agy CLI completes it with the plugin's
+ * name, and still sends the skill's name before 0.11.0 when a person types it whole.
  */
-export function withAppCommand(e: HookEvent, message: string): HookEvent {
-  const isOpenCommand = e.lastUserInput.trim() === '/open' && message.includes(OPEN_SKILL_FILE)
+const INBOX_COMMANDS: readonly string[] = [INBOX_COMMAND, '/inbox:inbox', '/inbox:open']
 
-  return isOpenCommand ? { ...e, lastUserInput: INBOX_COMMAND } : e
-}
+export const isInboxCommand = (text: string) => INBOX_COMMANDS.includes(text.trim())
 
 /**
- * What the hook prints for the person's `/inbox:open`: it ends the turn before the model call. agy shows an error
+ * What the hook prints for the person's `/inbox` in agy CLI: it ends the turn before the model call. agy shows an error
  * message as one line with a warning sign, and shows nothing for a system message, so only a failure shows a line.
  * agy keeps its spinner after a turn the hook ends without adding a step, so an open that shows the panel adds its
  * line as a system message.
@@ -195,8 +187,9 @@ export function commandAnswer(notes: readonly string[], opened: Pick<HerdrOpened
 const HOOK_ENDED_TURN = 'TERMINAL_CUSTOM_HOOK'
 
 /**
- * Where one agy process stands, saved between hooks in `<data>/processes/`. `isCommand` marks the person's
- * `/inbox:open`, whose turn the hook ends before the model call, so it starts and ends no turn of the session.
+ * Where one agy process stands, saved between hooks in `<data>/processes/`. `isCommand` marks the person's `/inbox`. In
+ * agy CLI the hook ends its turn before the model call, so it starts and ends no turn of the session. In Antigravity.app
+ * the agent runs it to open the side pane, and the session records none of its words.
  */
 export type Tracker = {
   root: string | null
@@ -257,6 +250,15 @@ export type TurnEvent =
       initialNumSteps?: number | null
     }
   | { kind: 'turn-start'; session: string }
+  | {
+      kind: 'command-start'
+      session: string
+      cwd: string | null
+      transcriptPath: string | null
+      initialNumSteps: number | null
+    }
+  | { kind: 'command-tool'; session: string; stepIdx: number | null }
+  | { kind: 'command-end'; session: string }
   | { kind: 'turn-cut-off'; session: string }
   | { kind: 'tool'; session: string; toolCall: ToolCall; result: string; error: string; stepIdx?: number | null }
   | { kind: 'dialog-asked'; session: string; toolCall: ToolCall }
@@ -276,12 +278,17 @@ export type TurnEvent =
  * Pure. The turn events one hook gives, and the tracker after it. Every Stop of the root ends its turn, also while a
  * background command or a subagent runs on: agy takes a message then, and starts a turn of its own when that work ends.
  * `isTurnRunning` is the session's own reading, so a crashed turn cuts off on resume. `isStartedByAgy` says that
- * nobody typed this turn's prompt, which agy's hook repeats from the last message.
+ * nobody typed this turn's prompt, which agy's hook repeats from the last message. `runsCommand` says that the agent runs
+ * the person's `/inbox`, as in Antigravity.app.
  */
 export function turnEvents(
   t: Tracker,
   e: HookEvent,
-  { isTurnRunning, isStartedByAgy }: { isTurnRunning: boolean; isStartedByAgy: boolean },
+  {
+    isTurnRunning,
+    isStartedByAgy,
+    runsCommand = false,
+  }: { isTurnRunning: boolean; isStartedByAgy: boolean; runsCommand?: boolean },
 ): { tracker: Tracker; events: TurnEvent[] } {
   const session = e.rootConversationId
   if (e.conversationId !== session) {
@@ -299,6 +306,7 @@ export function turnEvents(
   const current: Tracker = isNewRoot ? { ...NO_TRACKER, root: session } : t
   const left: TurnEvent[] = t.root !== null && isNewRoot ? [{ kind: 'left', session: t.root, next: session }] : []
   const meta = { cwd: e.cwd, transcriptPath: e.transcriptPath }
+  const isRunningCommand = runsCommand && current.running?.isCommand === true
   const result = (tracker: Tracker, events: TurnEvent[]) => ({ tracker, events: [...left, ...events] })
   switch (e.kind) {
     case 'SessionStart':
@@ -320,7 +328,13 @@ export function turnEvents(
           { kind: 'turn-start', session },
         ])
       if (isInboxCommand(e.lastUserInput))
-        return result({ ...current, running: { ...running, isCommand: true } }, [...entry, ...cutOff])
+        return result({ ...current, running: { ...running, isCommand: true } }, [
+          ...entry,
+          ...cutOff,
+          ...(runsCommand
+            ? [{ kind: 'command-start' as const, session, ...meta, initialNumSteps: e.initialNumSteps }]
+            : []),
+        ])
 
       return result({ ...current, running }, [
         ...entry,
@@ -341,6 +355,7 @@ export function turnEvents(
         e.toolCall.name === ASK_QUESTION ? [{ kind: 'dialog-asked', session, toolCall: e.toolCall }] : [],
       )
     case 'PostToolUse': {
+      if (isRunningCommand) return result(current, [{ kind: 'command-tool', session, stepIdx: e.stepIdx }])
       const stepField = e.stepIdx === null ? {} : { stepIdx: e.stepIdx }
       if (e.toolCall.name === ASK_QUESTION)
         return result(current, [
@@ -364,6 +379,7 @@ export function turnEvents(
     case 'Stop': {
       const command = current.running?.isCommand ? current.running : null
       const stopped = { ...current, running: null }
+      if (isRunningCommand) return result(stopped, [{ kind: 'command-end', session }])
       if (command && e.terminationReason === HOOK_ENDED_TURN) return result(stopped, [])
       // A hook that did not end the command's turn, such as one past its time limit, let the model run it.
       const started: TurnEvent[] = command

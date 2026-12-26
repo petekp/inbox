@@ -1,7 +1,7 @@
 import { agentTools } from '../../core/runtime/tools'
 import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, TAB_ADDRESS } from '../../core/view/mcp-tab'
 import { isSessionFile } from '../../core/view/session-files'
-import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
+import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
 
 /** The `_meta` keys that name the conversation on model and `aux_pane` app-only tool calls. */
 const ROOT_META = 'antigravity.google/root_conversation_id'
@@ -10,7 +10,10 @@ const CONVERSATION_META = 'antigravity.google/conversation_id'
 const APP_ONLY = { ui: { visibility: ['app'] } }
 
 /** What a tool's `_meta` says to name Inbox's side pane. */
-export const SIDE_PANE = { entrypoints: [{ type: 'aux_pane', title: 'Inbox', hideFloatingComposer: true }] }
+const SIDE_PANE = { entrypoints: [{ type: 'aux_pane', title: 'Inbox', hideFloatingComposer: true }] }
+
+/** The `_meta` of a tool whose answer has Antigravity.app open Inbox in the side pane. */
+export const PANE_META = { ui: { resourceUri: TAB_ADDRESS }, 'com.google.antigravity/ui': SIDE_PANE }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 
@@ -28,6 +31,12 @@ export const HERDR_TOOLS = agentTools(ANTIGRAVITY)
  */
 export const DESKTOP_TOOLS = [
   ...agentTools(ANTIGRAVITY_DESKTOP),
+  {
+    name: OPEN_TOOL,
+    description:
+      'Opens Inbox in the side pane. Call it once when the `inbox` skill tells you to, and never on your own.',
+    inputSchema: { type: 'object', properties: {} },
+  },
   {
     name: 'inbox_view',
     title: 'Inbox',

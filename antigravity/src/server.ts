@@ -30,9 +30,13 @@ import { agyStore } from './state'
 import type { AgyState } from './state'
 import type { TerminalStatus } from './terminal-status'
 import { readHcGet } from './terminal-status'
-import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
+import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
 import { NO_FOUND_PATHS } from '../../core/domain/record-input'
 import { nodeFoundPaths } from '../../node-host/found-paths'
+
+/** What `OPEN_TOOL` answers. Antigravity.app opens the pane as the first arrives. */
+const OPENED = 'Inbox is open in the side pane.'
+const NOT_OPENED = 'Inbox did not open.'
 
 const CLOCK_MS = 1_000
 const HC_GET_TIMEOUT_MS = 5_000
@@ -285,8 +289,8 @@ export function makeServer(given: ServerDeps): Server {
 
   /** Opens the side pane with a `record` answer when it adds the conversation's first question or task. */
   async function paneAtAnswer(r: Running, root: string, conversation: string, isFirstAsk: boolean): Promise<void> {
-    if (!isFirstAsk || conversation !== root) return pane.stayAtAnswer(conversation)
-    await pane.openAtAnswer(root, async () => {
+    if (!isFirstAsk || conversation !== root) return pane.stayAtAnswer(conversation, 'record')
+    await pane.openAtAnswer(root, 'record', async () => {
       await r.sessions
         .storeOf(root)
         .update(s => ({ ...s, sidePaneOpened: true }))
@@ -294,9 +298,20 @@ export function makeServer(given: ServerDeps): Server {
     })
   }
 
+  /** Opens the side pane for the person's `/inbox`. A subagent's answer opens none, since no pane shows it. */
+  async function openPane(params: unknown) {
+    const conversation = conversationOf(params) ?? ''
+    const isRoot = conversation !== '' && conversation === agentSessionOf(params, 'desktop')
+    if (!isRoot) await pane.stayAtAnswer(conversation, OPEN_TOOL)
+    const isOpening = isRoot && (await pane.openAtAnswer(conversation, OPEN_TOOL))
+
+    return isOpening ? text(OPENED) : { ...text(NOT_OPENED), isError: true }
+  }
+
   async function callTool(r: Running, name: string, args: Record<string, unknown>, params: unknown) {
     if (r.mode === 'desktop') {
-      if (name === 'inbox_view') pane.done(paneSessionOf(params) ?? '')
+      if (name === OPEN_TOOL) return openPane(params)
+      if (name === 'inbox_view') pane.shown(paneSessionOf(params) ?? '')
       const reply = await callDesktopTool(name, args, params, {
         currentPage,
         prepare: id => prepare(r, id),

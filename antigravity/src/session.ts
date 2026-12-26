@@ -67,8 +67,17 @@ function settledTerminalTurn(s: AgyState): AgyState['terminalTurn'] {
  */
 const withoutHookDialog = (s: AgyState): AgyState => (s.terminal === null ? { ...s, openDialog: null } : s)
 
+/** Ends the turn that ran the person's `/inbox`. A turn cut off before it keeps its words for a catch-up. */
+function commandEnded(s: AgyState): AgyState {
+  const presence = { ...s.presence, isTurnRunning: false, turnStartedAt: null }
+
+  return { ...withoutHookDialog(s), presence, isCommandTurn: false, turnProcess: undefined }
+}
+
 /** Ends a turn whose Stop never came, as the other hosts end one: its words and activity wait for a catch-up. */
 function cutOff(s: AgyState, now: number): AgyState {
+  if (s.isCommandTurn) return commandEnded(s)
+
   return { ...cutOffTurn(withoutHookDialog(s), now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
 }
 
@@ -263,7 +272,11 @@ export function applyTurnEvent(
       const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps)
       const r = notePrompt(host, base, e.text, isOpen, delegate)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
-      const next = { ...(r.sentBy === null ? messageTyped(r.state, now) : r.state), turnStartStep }
+      const next = {
+        ...(r.sentBy === null ? messageTyped(r.state, now) : r.state),
+        turnStartStep,
+        isCommandTurn: false,
+      }
 
       return {
         state: next,
@@ -275,10 +288,24 @@ export function applyTurnEvent(
     case 'continuation': {
       const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
-      return plain({ ...startTurn(base), turnStartStep })
+      return plain({ ...startTurn(base), turnStartStep, isCommandTurn: false })
     }
     case 'turn-start':
       return plain(reconcileTurnStart(s, now))
+    case 'command-start': {
+      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      const presence = { ...base.presence, isTurnRunning: true, turnStartedAt: now }
+
+      return plain({ ...base, presence, turnStartStep, isCommandTurn: true })
+    }
+    case 'command-tool':
+      return plain(withStepCount(s, stepCountAt(e.stepIdx)))
+    case 'command-end': {
+      const stepped = s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1)
+
+      return plain(commandEnded(stepped))
+    }
     case 'turn-cut-off':
       return plain({ ...cutOff(s, now), turnProcess: undefined })
     case 'tool': {
