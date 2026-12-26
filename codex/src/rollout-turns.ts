@@ -97,6 +97,29 @@ export function turnTriggers(lines: string[]): Map<string, string | null> {
   return triggers
 }
 
+function* linesOfTurn(lines: string[], turnId: string | undefined) {
+  const spans: { start: number; end: number }[] = []
+  let wanted = turnId
+  let end = lines.length
+  for (let at = end - 1; at >= 0; at--) {
+    const line = lines[at]
+    if (!line?.includes('"task_started"')) continue
+    const row = jsonRecord(line) as TranscriptLine
+    if (row.type !== 'event_msg' || row.payload?.type !== 'task_started' || !row.payload.turn_id) continue
+    const id = row.payload.turn_id
+    wanted ??= id
+    if (id === wanted) spans.push({ start: at + 1, end })
+    end = at
+  }
+  if (end === lines.length || wanted === '') spans.push({ start: 0, end })
+  for (const span of spans.reverse()) {
+    for (let i = span.start; i < span.end; i++) {
+      const line = lines[i]
+      if (line) yield line
+    }
+  }
+}
+
 /** What the agent did in a turn, as `turnIn` says, read from the lines `rolloutTail` gives. */
 export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
   const none: TurnRows = {
@@ -118,8 +141,7 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       messageTexts: string[]
       rows: RolloutRow[]
     }
-    const byTurn = new Map<string, Turn>()
-    const newTurn = (): Turn => ({
+    const turn: Turn = {
       dialogs: [],
       executions: [],
       calls: new Map(),
@@ -128,10 +150,8 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       itemTexts: [],
       messageTexts: [],
       rows: [],
-    })
-    let current = ''
-    let newest = ''
-    for (const line of lines) {
+    }
+    for (const line of linesOfTurn(lines, turnId)) {
       if (!MARKERS.some(m => line.includes(m))) continue
       let row: TranscriptLine
       try {
@@ -141,14 +161,6 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       }
       const p = row.payload
       if (!p) continue
-      if (row.type === 'event_msg' && p.type === 'task_started' && p.turn_id) {
-        current = p.turn_id
-        newest = current
-        if (!byTurn.has(current)) byTurn.set(current, newTurn())
-        continue
-      }
-      const turn = byTurn.get(current) ?? newTurn()
-      byTurn.set(current, turn)
       turn.rows.push(row as RolloutRow)
       if (row.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'CommandExecution') {
         if (p.item.status === 'declined') continue
@@ -189,9 +201,6 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
         if (call && !isUnranOutput(output)) turn.called.push({ command: call.command, output })
       }
     }
-    const wanted = newest === '' ? '' : (turnId ?? newest)
-    const turn = byTurn.get(wanted)
-    if (!turn) return none
     const unran = unranCalls(turn.rows)
 
     return {
