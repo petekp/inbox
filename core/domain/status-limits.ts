@@ -28,6 +28,9 @@ export const MILESTONES_MIN = 2
 export const MILESTONE_SUBJECTS = 6
 /** How long an inferred goal with no open linked work goes without moving forward before the work counts as having left it. */
 export const GOAL_LEFT_MS = 30 * 60_000
+/** How long a queued or waiting subject holds an inferred goal without a change, and how many later subjects outside the goal it then takes to let the goal go. */
+export const GOAL_HELD_MS = 4 * 60 * 60_000
+export const GOAL_LEFT_SUBJECTS = 3
 /**
  * What the Status call is told to write as where a subject ended, when the person files its work for later. Work
  * closed this way is not delivered, so it does not finish a milestone.

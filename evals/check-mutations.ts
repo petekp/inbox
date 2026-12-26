@@ -53,6 +53,7 @@ const KNOWN_SINGLE_HOST_REPLAYS = [
   'stale-goal',
   'goal-outcome-dropped',
   'left-goal-resumed',
+  'goal-idle-leftover',
   'filed-milestone-work',
   'next-release',
   'next-milestone',
