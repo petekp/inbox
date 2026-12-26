@@ -14,6 +14,7 @@ import { rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { workOutTitle } from './title-cut'
+import { titleLineWidth } from './row-width'
 import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
@@ -285,7 +286,7 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
     const fades = strokeFades[i]
     if (!s || !look || !fades) throw new Error(`no look for block ${i}`)
     const b = s.block
-    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights)
+    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.motion.get(b.id), p.heights, titleLineWidth(b, p))
     const passes = passing[i] ?? []
     const fed = feeds[i] ?? []
     const f = workedOut(fades, b, passes, fed)

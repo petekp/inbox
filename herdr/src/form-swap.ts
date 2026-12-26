@@ -13,6 +13,7 @@ import { isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
+import { MEASURE_WAIT_MS } from './title-motion'
 import { spaceNow } from './panel-space'
 import type { PanelSpace } from './panel-space'
 import { timed } from './panel-steps'
@@ -101,12 +102,6 @@ function linesShownOf(s: FormSwap, now: number): number {
 }
 
 const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS)
-
-/**
- * How long a row's new form waits for its measured height after the draw after its first one. gpui-kit reports a size
- * after the frame that lays it out, and only when it changed, so a form as tall as the one it replaced never reports.
- */
-const MEASURE_WAIT_MS = 100
 
 /** Whether a row's age, or the source a card's row draws under its title, differs between two of its forms. */
 const isAgeChanged = (a: RowBlock, b: RowBlock): boolean => a.age !== b.age || a.source !== b.source

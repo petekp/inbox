@@ -59,7 +59,8 @@ export function buttonEl(
   room?: number,
 ): Element {
   const { t } = p
-  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt()
+  const drawnAt = p.drawnAt()
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= drawnAt
   const b: Button = isTimeOver ? { ...planned, isSpent: true } : planned
   const label = shownLabel(b, p, room)
   const isPill = b.emphasis !== 'quiet'
@@ -96,10 +97,12 @@ export function buttonEl(
           .rounded(BUTTON_H / 2)
           .border_1()
       : base.rounded(TIMED_H / 2).border_1()
+  // A row draws again on its own when a button's time runs out, up to `TIME_LEFT_STEP_MS` after the page's `now`.
+  const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now }
   const timedEl = (el: Element, opacity: number, duration: number) =>
     runsOutAt === undefined
       ? el.opacity(opacity)
-      : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, p)
+      : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
   if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
   if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(t.muted), OUT_OPACITY, 0).disabled(true)
   const inTone =

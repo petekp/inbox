@@ -4,6 +4,13 @@ import type { TitleFade } from '../../core/view/row-motion'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import type { TitleRest } from './title-cut'
+import { NEXT_FRAME_MS } from './block-glide'
+
+/**
+ * How long a form drawn anew waits for its measured height after the draw after its first one. gpui-kit reports a size
+ * after the frame that lays it out, and only when it changed, so a form as tall as the one it replaced never reports.
+ */
+export const MEASURE_WAIT_MS = 100
 
 /**
  * How a row's title moves between a short form and a tall form. Between the closed row and the open one, the tall form
@@ -17,12 +24,14 @@ import type { TitleRest } from './title-cut'
  * short form at once. `isFaded` says the forms fade (`titleFades`) rather than swap. `box` is the title box's spring
  * at `boxAt`, the draw that last set its target, and `boxTo` that target, so a move that turns back counts from where
  * the box really is. `swapDrawnAt` is the first draw at or after `swapsAt`, and the forms' fades count from it, as the
- * fades a draw hands gpui-kit start from that draw. At `endsAt` the title draws one form again.
+ * fades a draw hands gpui-kit start from that draw. At `endsAt` the title draws one form again. `isShortAlone` says no
+ * age sits beside the short form, as on a settled row, so it has the whole of the title's line.
  */
 export type TitleGlide = {
   isTaller: boolean
   tallForm: 'whole' | 'cut'
   low: number
+  isShortAlone: boolean
   isFaded: boolean
   since: number
   swapsAt: number | null
@@ -39,10 +48,11 @@ export type FormFade = { startsAt: number; ms: number }
 /**
  * How a title draws in this draw while it moves: its tall form, whether its short form is one line, as at the move's
  * start, and whether the tall form shows, else the short form, with `tall` and `short` how each fades when that changes,
- * counted from the swap.
+ * counted from the swap. `isShortAlone` is the glide's.
  */
 export type TitleMotion = {
   tallForm: TitleGlide['tallForm']
+  isShortAlone: boolean
   isShortOneLine: boolean
   isTallShown: boolean
   tall: FormFade
@@ -71,10 +81,14 @@ function aimed(g: TitleGlide, to: number, now: number): TitleGlide {
   return { ...g, box, boxAt: now, boxTo: to, swapsAt, endsAt: Math.max(g.endsAt, fadesUntil + FRAME_MS) }
 }
 
-type Move = { live: TitleGlide | null; tallForm: TitleGlide['tallForm']; low: number; to: number; now: number }
+type Move = Pick<TitleGlide, 'tallForm' | 'low' | 'isShortAlone'> & {
+  live: TitleGlide | null
+  to: number
+  now: number
+}
 
 /** A title that grows to its tall form, its box from where it is, else from `from`. */
-function growing({ live, tallForm, low, to, now }: Move, from: number): TitleGlide {
+function growing({ live, tallForm, low, isShortAlone, to, now }: Move, from: number): TitleGlide {
   const box = live ? boxNow(live, now) : { x: from, v: 0 }
   const endsAt = now + 2 * FRAME_MS + HEIGHT_SETTLE_MS
 
@@ -83,6 +97,7 @@ function growing({ live, tallForm, low, to, now }: Move, from: number): TitleGli
       isTaller: true,
       tallForm,
       low,
+      isShortAlone,
       isFaded: true,
       since: now,
       swapsAt: null,
@@ -98,7 +113,7 @@ function growing({ live, tallForm, low, to, now }: Move, from: number): TitleGli
 }
 
 /** A title that shrinks to its short form from `height`, fading while its row's height holds `heldMs` long enough. */
-function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldMs: number): TitleGlide {
+function shrinking({ live, tallForm, low, isShortAlone, to, now }: Move, height: number, heldMs: number): TitleGlide {
   const box = live ? boxNow(live, now) : { x: height, v: 0 }
   const endsAt = now + HEIGHT_SETTLE_MS + FRAME_MS
   const isFaded = heldMs >= LEAVE_FADE_MS
@@ -109,6 +124,7 @@ function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldM
       isTaller: false,
       tallForm,
       low,
+      isShortAlone,
       isFaded,
       since: now,
       swapsAt,
@@ -129,7 +145,8 @@ function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldM
  * how many more ms the row's height holds from this draw, while its panel or its settled lines fade. A title whose
  * forms take the same height has no glide. An open that turns a close back grows the box from where it is, and fades to
  * the whole title at once if the box still rests at its height. A shrink whose height holds starts its fade in the next
- * draw, since a form drawn first in this draw takes its opacity at once.
+ * draw, since a form drawn first in this draw takes its opacity at once. A title that grows keeps its short form until its
+ * tall form's height is measured, for up to `MEASURE_WAIT_MS` after the draw that first draws the open row's lines, so the tall form never shows cut by a box still growing.
  */
 export function stepTitle(...args: Parameters<typeof stepGlide>): TitleGlide | null {
   const g = stepGlide(...args)
@@ -153,16 +170,21 @@ function stepGlide(
   const rest = is.height
   const to = (is.isOpen || heldMs > 0) && isAbove(height, rest) ? height : rest
   const wasOpen = was?.isOpen ?? false
-  const whole: Move = { live, tallForm: 'whole', low: rest, to, now }
+  const isShortAlone = is.isOpen || !is.isOneLine ? (live?.isShortAlone ?? was?.isAlone ?? false) : is.isAlone
+  const whole: Move = { live, tallForm: 'whole', low: rest, isShortAlone, to, now }
   const from = was?.height ?? rest
   if (is.isOpen && !wasOpen) return growing({ ...whole, low: Math.min(from, live?.low ?? from) }, from)
   if (!is.isOpen && wasOpen) return isAbove(height, rest) ? shrinking(whole, height, heldMs) : null
-  const cut: Move = { live, tallForm: 'cut', low: LINE_PT, to, now }
+  const cut: Move = { live, tallForm: 'cut', low: LINE_PT, isShortAlone, to, now }
   const isLineChange = !is.isOpen && was !== null && was.isOneLine !== is.isOneLine
-  if (isLineChange && !is.isOneLine) return isAbove(rest, LINE_PT) ? growing(cut, LINE_PT) : null
+  if (isLineChange && !is.isOneLine) return growing(cut, LINE_PT)
   if (isLineChange) return isAbove(height, LINE_PT) ? shrinking(cut, height, heldMs) : null
   if (!live) return null
-  if (live.isTaller && live.swapsAt === null && now !== live.since && !isAbove(height, live.low)) return null
+  const isSettledFormShown = is.isOpen && is.isOneLine
+  if (live.isTaller && live.swapsAt === null && isSettledFormShown)
+    return aimed({ ...live, since: now, endsAt: now + 2 * FRAME_MS + HEIGHT_SETTLE_MS }, to, now)
+  const isMeasured = now > live.since + NEXT_FRAME_MS + MEASURE_WAIT_MS
+  if (live.isTaller && live.swapsAt === null && isMeasured && !isAbove(height, live.low)) return null
 
   return aimed(live, to, now)
 }
@@ -176,6 +198,7 @@ export function titleMotion(g: TitleGlide | null, now: number): TitleMotion | nu
 
   return {
     tallForm: g.tallForm,
+    isShortAlone: g.isShortAlone,
     isShortOneLine: !isAbove(g.low, LINE_PT),
     isTallShown: g.isTaller === hasSwapped,
     tall: fromSwap(g.isTaller ? fades.taken : fades.left),
