@@ -23,7 +23,7 @@ function namedInStatus(name: string): Session {
 
 async function onStatusNaming(name: string): Promise<Panel> {
   const panel = await openPanel()
-  panel.publish(namedInStatus(name))
+  await panel.publish(namedInStatus(name))
   panel.click(found(panel.paint(), 'tab overview'))
   await panel.settle()
   return panel
@@ -39,13 +39,12 @@ function press(panel: Panel, label: string) {
 async function broughtIntoView(panel: Panel) {
   const list = found(panel.paint(), 'inbox-list')
   if (!list.scroll) throw new Error('the list tracks no scroll position')
-  const already = list.scroll.scrolledTo.length
   for (let draws = 0; draws < 3; draws += 1) {
     await panel.settle()
     panel.paint()
   }
 
-  const asked = list.scroll.scrolledTo.slice(already - 1)
+  const [, ...asked] = list.scroll.scrolledTo
   const [pastEnd, beforeTop] = asked
   if (asked.length !== 2 || pastEnd === undefined || beforeTop === undefined)
     throw new Error(`the list scrolled ${asked.length} times`)

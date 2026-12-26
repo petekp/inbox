@@ -1,20 +1,23 @@
-import { sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { hasCoordinatorPage } from '../../core/view/coordinator-page'
+import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
+import { BACK_TO_ALL } from './blocks'
+import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
-import type { LookTab } from './draw'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
+import { keptPages } from './kept-pages'
 import { appHomeOf } from './machine'
-import { HOME, followTerminal, goBack, moved, isSupervisor, openSession, pathOf, toggleHelp } from './nav-stack'
+import { HOME, followTerminal, goBack, moved, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
-import { groupAsks, sessionNameOf, sessionsAt, type Sessions } from './scope'
+import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
-import { SessionPage, keptPages, type PagePane } from './session-page'
+import { SessionPage, type PagePane } from './session-page'
 import { isLeaving, type Slide, type Turn } from './slide'
 
 /** What the pages use of the pane. */
@@ -29,6 +32,8 @@ type PagesPane = PagePane & {
   /** Scrolls every tab of a session's page to its top. */
   startSessionOver(homeKey: HomeKey): void
   startHelpOver(): void
+  /** Whether anyone can see the pane. */
+  isOnScreen(): boolean
 }
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
@@ -36,6 +41,9 @@ type Move = 'open' | 'back' | 'follow'
 
 /** The bar at the top of every page: its name, and the name of the page above it. */
 export type Bar = { title: string; back: { label: string } | null }
+
+/** A list of sessions' rows, with the sessions it lists. */
+type ShownRows = { list: ScopedList; scope: Scope }
 
 const EVERY_SESSION: Scope = { kind: 'all' }
 
@@ -57,14 +65,17 @@ export class PanePages {
   private leftPage: SessionPage
   /** How the page on top came into view, until the look has brought it there. */
   private entering: Move | null = null
-  /** The way the last move brought its page in, or null for one that shows its page at once, as another terminal's does. */
+  /** The way the last move brings its page in, or null for one that shows its page at once, as another terminal's does. */
   turn: Turn | null = null
-  /** The list of sessions the page shows, All's or a Group tab's, with what it lists. Null on a session's own tabs. */
-  shown: { list: ScopedList; scope: Scope } | null = null
-  /** Whether the session on top has a Group tab. */
-  hasGroup = false
-  /** The page whose Group tab stays until the person leaves it, since its last session ended while a reply was open there. */
-  private heldGroup: SessionPage | null = null
+  /** The header on All whose press opened the page on top, until a finished draw shows that page. */
+  private pressedHeader: string | null = null
+  /** All's list while All shows, or null on a session's page. */
+  shown: ShownRows | null = null
+  /**
+   * The rows of the sessions that the session on top runs, which its page draws among its own. Null when it runs none.
+   * They stay while a reply is open on one, though the last of those sessions ended.
+   */
+  under: ShownRows | null = null
 
   constructor(private readonly pane: PagesPane) {
     this.page = new SessionPage(null, pane)
@@ -80,17 +91,12 @@ export class PanePages {
     return this.stack.isHelpShown
   }
 
-  /** Whether the page shows one of the session's own tabs. */
+  /** Whether a session's page shows, and not All or Help. */
   get isInboxShown(): boolean {
     return !this.isHelpShown && this.shown === null
   }
 
-  /** The asks the Group tab counts. */
-  get groupAsks(): number {
-    return this.page.key === null ? 0 : groupAsks(this.sessions.tree, this.page.key)
-  }
-
-  /** The list the page shows, or null on a session's own tabs. */
+  /** All's list while All shows, or null. */
   get list(): ScopedList | null {
     return this.shown?.list ?? null
   }
@@ -117,7 +123,18 @@ export class PanePages {
 
   /** The row whose text field is open on the page, for a session that can still take it, or null. */
   get typing(): string | null {
-    return this.list ? this.list.typing : this.typingOn(this.page)
+    return this.fieldList ? this.fieldList.typing : this.typingOn(this.page)
+  }
+
+  /** The list whose text field is open, or whose page has no other: All's, or that of the sessions run from here. */
+  get fieldList(): ScopedList | null {
+    const { list, under } = this
+    return list ?? (under !== null && under.list.typing !== null ? under.list : null)
+  }
+
+  /** The page or list on screen, which owns its field. */
+  get fieldOwner(): SessionPage | ScopedList {
+    return this.fieldList ?? this.page
   }
 
   /** Whether the person has a reply open on the page. */
@@ -136,9 +153,17 @@ export class PanePages {
     if (this.typingOn(page) === null) page.ui = { ...page.ui, typing: null }
   }
 
+  /** Closes the page's own field once the cursor is on another session's row. Gives whether one was open. Its draft stays. */
+  dropOwnField(): boolean {
+    const { page, under } = this
+    if (page.ui.typing === null || under === null || under.list.selectedKey === null) return false
+    page.ui = { ...page.ui, typing: null }
+    return true
+  }
+
   /** Closes the text field of the page or list on screen. Its draft stays. */
   closeField(): void {
-    if (this.list) this.list.leave()
+    if (this.fieldList) this.fieldList.leave()
     else this.page.ui = { ...this.page.ui, typing: null }
   }
 
@@ -152,24 +177,26 @@ export class PanePages {
     return isLeaving(this.pane.drawn.slide, this.place, Date.now())
   }
 
-  /** The person went to another tab, so the pane shows its own terminal's session, unless a reply is open. */
+  /** The person went to another tab, so the pane shows its own terminal's session when they return, unless a reply is open. */
   leaveTab(cx: LookContext): void {
     if (this.isReplyOpen) return
-    const next = followTerminal(this.stack, this.sessions)
-    if (JSON.stringify(next) === JSON.stringify(this.stack)) return
-    this.stack = next
+    if (JSON.stringify(this.stack) === JSON.stringify(HOME)) return
+    this.stack = HOME
     this.settle('follow', cx)
     this.turn = null
   }
 
-  open(key: SessionKey, cx: LookContext): void {
+  /** Opens the page of session `key`. `header` is the header on All that was pressed, which has the cursor on the way back. */
+  open(key: SessionKey, cx: LookContext, header: string | null = null): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
+    this.pressedHeader = header
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
     this.turn = 'in'
   }
 
   back(cx: LookContext): void {
+    this.pressedHeader = null
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
     this.turn = 'back'
@@ -187,15 +214,26 @@ export class PanePages {
     this.stack = moved(this.stack)
   }
 
+  /**
+   * The block of `blocks` for the session the person came back from to All, or for the nearest session above it, or null
+   * once a draw showed All.
+   */
+  cameFrom(blocks: readonly Block[]): string | null {
+    const { leftKey } = this.stack
+    if (leftKey === null || this.top.is !== 'all' || !this.list?.isOpening) return null
+    const above = liveAncestorsOf(this.sessions.tree, leftKey).map(node => node.summary.sessionKey)
+    const shown = [...above, leftKey].map(key => blocks.find(b => 'opens' in b && b.opens === key))
+    return shown.findLast(b => b !== undefined)?.id ?? null
+  }
+
   /** Shows `tab` of the session on top. */
-  pick(tab: LookTab, cx: LookContext): void {
+  pick(tab: ShownTab, cx: LookContext): void {
     const { page } = this
     this.moved()
-    page.isGroupPicked = tab === 'group'
-    if (tab !== 'group') this.heldGroup = null
+    page.isTabSettled = true
+    this.under?.list.yieldCursor()
     this.settle('back', cx)
-    if (tab === 'group') return
-    if (page.viewAt(Date.now()) === null) page.ui = { ...page.ui, tab }
+    if (page.view === null) page.ui = { ...page.ui, tab }
     else page.apply([{ type: 'show-tab', tab }], cx)
   }
 
@@ -216,20 +254,16 @@ export class PanePages {
 
     const { page, top } = this
     const { key } = page
-    const isReplying = key !== null && page.isGroupPicked === true && pane.scopes.groupOf(key).typing !== null
-    const isRunningOthers = key !== null && isSupervisor(sessions.tree, key)
-    if (isRunningOthers || this.heldGroup !== page) this.heldGroup = null
-    if (isReplying && !isRunningOthers) this.heldGroup = page
-    this.hasGroup = isRunningOthers || this.heldGroup !== null
-    page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0)
+    const runs = key === null ? null : pane.scopes.runBy(key)
+    const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key)
+    const isReplying = runs !== null && runs.typing !== null
+    this.under =
+      key !== null && runs !== null && (runsOthers || isReplying)
+        ? { list: runs, scope: { kind: 'fleet', rootKey: key } }
+        : null
+    page.settleTab(runsOthers, sessions.unread.length === 0)
 
-    const shown: { list: ScopedList; scope: Scope } | null =
-      top.is === 'all'
-        ? { list: pane.scopes.all, scope: EVERY_SESSION }
-        : key !== null && page.isGroupPicked === true
-          ? { list: pane.scopes.groupOf(key), scope: { kind: 'fleet', rootKey: key } }
-          : null
-    this.shown = shown
+    this.shown = top.is === 'all' ? { list: pane.scopes.all, scope: EVERY_SESSION } : null
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
     if (this.entering === null) return
@@ -240,19 +274,27 @@ export class PanePages {
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
   turned(from: PanePages): void {
     const isListLeft = from.list !== this.list
-    if (isListLeft) from.list?.leave()
+    if (isListLeft && from.list !== null) {
+      from.list.leave()
+      from.list.isOpening = true
+      if (this.pressedHeader !== null) from.list.selectedKey = this.pressedHeader
+    }
+    this.pressedHeader = null
     if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
+    if (from.under !== null && from.under.list !== this.under?.list) {
+      from.under.list.leave()
+      from.under.list.isOpening = true
+    }
     if (from.page === this.page) return
     from.page.leave(Date.now())
     this.leftPage = from.page
   }
 
-  /** Stays on these pages, though `coming` was to show next. `tab` is the session's own tab on screen, if one is. */
+  /** Stays on these pages, though `coming` was to show next. `tab` is the session's tab on screen, if one is. */
   stay(coming: PanePages, tab: ShownTab): void {
     const { page } = this
     const now = Date.now()
     if (coming.page !== page) coming.page.leave(now)
-    if (coming.list !== this.list) page.isGroupPicked = this.list !== null
     if (this.isInboxShown && page.ui.tab !== tab) page.ui = shownTab(page.ui, tab, now)
   }
 
@@ -273,6 +315,7 @@ export class PanePages {
     const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab)
     const page = known ?? new SessionPage(entry ?? null, pane, ui)
     page.shownAt = now
+    if (move === 'open') page.isTabSettled = false
     const { homeKey } = page
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page)
@@ -312,7 +355,7 @@ export class PanePages {
     const above = isHelpShown ? top : this.path.at(-2)
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === 'all' ? 'All' : this.nameOf(above) } : null,
+      back: above ? { label: above.is === 'all' ? BACK_TO_ALL : this.nameOf(above) } : null,
     }
   }
 }

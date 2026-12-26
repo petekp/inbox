@@ -7,7 +7,10 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab.tsx` | Codex adapter. The tab's entry: `App`, `draw`, the key and pointer listeners, and the start that connects to Codex. |
 | `codex/src/tab-state.ts` | Codex adapter. The page's state. `tabState` holds each value that more than one tab file sets, and the file also holds the shared maps and sets and the row types. |
 | `codex/src/tab-host.ts` | Codex adapter. The bridge to Codex: timers, `request` and `callTool`, the message listener, the host's theme, and `dispose`. |
+| `codex/src/tab-config.ts` | Shared MCP App tab config. Selects Codex or Antigravity host name, client id, connect error and gone notice from `TAB_HOST`. |
+| `codex/src/tab-delivery.ts` | Shared MCP App delivery. Drains server-queued `pendingMessages` sequentially over SEP-1865 `ui/message`, deduplicates by `deliveryId`, and reports outcomes to `inbox_delivery`. |
 | `codex/src/tab-motion.ts` | Codex adapter. Motion: measured heights, the animation each row state starts, tab widths and folds. |
+| `codex/src/tab-sight.ts` | Codex adapter. Whether a draw moves nothing: the person asked for less motion, the page is hidden, or it shows again and has not drawn its first read since. |
 | `codex/src/tab-end-lines.ts` | Codex adapter. Fades in an Asks group's new empty note or Closed fold once the group's end has nearly grown to hold it, and grows in a Closed list a draw brings in under an open fold. |
 | `codex/src/tab-count-motion.ts` | Codex adapter. A tab's count that comes or goes fades while its box's width springs, so the tabs after it glide. |
 | `codex/src/tab-collapse.ts` | Codex adapter. A closing or settling row's collapse: the height it comes to rest at and the fades of what it drew open. A closing row whose closed form changes during the close moves to its new rest height. |

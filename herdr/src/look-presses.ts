@@ -4,20 +4,21 @@ import type { SessionView } from '../../core/view/session-view'
 import type { UiCommand } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
-import type { CachedSession, HerdrProvider } from './herdr-provider'
+import type { CachedSession } from './cached-session'
+import type { HerdrProvider } from './herdr-provider'
 import type { PressQueue } from './press-queue'
+import { NEVER_STARTED, neverStartedLine } from './out'
+import { PressStart } from './press-start'
 import { runHere } from './run-here'
 import type { HereIo } from './run-here'
+import type { ScopeContext } from './scope-context'
 
 type Timer = { cancel(): void }
 
-/** The parts of the look's context that a session page and its presses use. */
-export type LookContext = {
-  spawn(body: (cx: LookContext) => Promise<void>): unknown
-  timer: { after(ms: number, fn: (cx: LookContext) => void): Timer }
-  notify(): void
-  write_to_clipboard(text: string): void
-}
+export type LookContext = ScopeContext
+
+/** A button the person pressed, and the view its page was drawn from. */
+export type PressedButton = { button: Button; view: SessionView | null }
 
 /** What the presses use of the page they were made on. */
 type PressedPage = {
@@ -40,6 +41,38 @@ export interface PressPane {
   refused(blockId: string, reason: string): void
 }
 
+type PressCommand = Extract<UiCommand, { kind: 'press' }>
+
+/** A press's timer, and what tells the person how it ended when its page or its row is no longer shown. */
+type TimedPress = { start: PressStart<LookContext>; tellIfAway(): void; tellEnd(cx: LookContext): void }
+
+/**
+ * Sets the timer that ends press `c` when it never went out. It comes before the controller of `page` takes the press,
+ * since Herdr can stop this call anywhere, and the controller sends no press again while it is out.
+ */
+export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, cx: LookContext): TimedPress | null {
+  if (page.entry === null) return null
+  const { queue } = page.entry
+  const rowId = pressRowId(c.press)
+  let isMadeAgain = false
+  const tellIfAway = () => {
+    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf('session', c.pressId)
+    if (reason !== null) pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason)
+  }
+  const tellEnd = (later: LookContext) => {
+    tellIfAway()
+    if (page.isCurrent()) page.hearPresses(later)
+    else later.notify()
+  }
+  const press = { queue, sender: 'session', uiPressId: c.pressId, press: c.press } as const
+  const start = new PressStart(press, cx, (later, end) => {
+    isMadeAgain = end === 'made-again'
+    if (end !== 'went-out') tellEnd(later)
+  })
+
+  return { start, tellIfAway, tellEnd }
+}
+
 /**
  * Sends a press the controller of `page` made to that page's session. A read can land that no finished draw has shown,
  * so the host checks the press against the view on screen, not the read. The look runs its opens and copies, with the
@@ -48,45 +81,45 @@ export interface PressPane {
 export function sendPress(
   page: PressedPage,
   pane: PressPane,
-  c: Extract<UiCommand, { kind: 'press' }>,
-  from: Button | null,
+  c: PressCommand,
+  timed: TimedPress | null,
+  from: PressedButton | null,
   cx: LookContext,
 ): void {
   const { entry } = page
-  if (entry === null) return
-  const options = pressSending(c, from ?? buttonOf(pane.blocks, c.press), entry.view)
-  const shown = pane.viewDrawn(page)
+  if (entry === null || timed === null) return
+  const { queue, machine, readable } = entry
+  const { start, tellIfAway, tellEnd } = timed
+  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view)
+  const shown = from?.view ?? pane.viewDrawn(page)
   const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
   const when = whenShown.length > 0 ? whenShown : c.when
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options)
-  const { queue, machine, readable } = entry
-  const tellIfAway = () => {
-    const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
-    if (reason !== null) pane.refused(pressRowId(c.press), reason)
-  }
+  const sending = { ...options, onTaken: start.taken }
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending)
   if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
-  try {
-    cx.spawn(async cx => {
-      await sent.finish(
-        (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
-        () => cx.notify(),
-      )
-      fadeLines(queue, cx)
-      tellIfAway()
-      if (!page.isCurrent()) return cx.notify()
-      page.hearPresses(cx)
-      checkOuts(page, queue, cx)
-    })
-  } catch (e) {
-    sent.drop(String(e))
+  const send = async (cx: LookContext) => {
+    await sent.finish(
+      (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
+      () => cx.notify(),
+    )
+    fadeLines(queue, cx)
+    tellIfAway()
+    if (!page.isCurrent()) return cx.notify()
+    page.hearPresses(cx)
+    checkOuts(page, queue, cx)
   }
+  cx.startTask(send, (reason, later) => {
+    sent.drop(reason)
+    if (later !== undefined) tellEnd(later)
+  })
 }
 
-/** Takes away each line of opens that ran with no host to tell once its time ends, until none is left, and draws. */
+/** Draws each step of the tint of opens that ran with no host to tell, and takes each line away once its time ends. */
 function fadeLines(queue: PressQueue, cx: LookContext): void {
-  const at = queue.fadesAt()
-  if (at === null) return
+  const endsAt = queue.fadesAt()
+  if (endsAt === null) return
+  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt)
   cx.timer.after(Math.max(0, at - Date.now()), cx => {
     queue.fade()
     cx.notify()

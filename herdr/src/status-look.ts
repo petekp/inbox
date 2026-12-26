@@ -15,7 +15,7 @@ import { padOf, spacesOf } from './paint-gaps'
 import { LINE_HEIGHT } from './paint-theme'
 import { newPressId, pressPath } from './press-file'
 import { addressOn, machineOf } from './machine'
-import type { QueueIo } from './press-queue'
+import type { QueueIo } from './queue-io'
 import type { Place } from './place'
 
 /** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
@@ -68,11 +68,22 @@ export function isPaneShown(
   tabId?: string | null,
 ): boolean {
   const own = panes.find(p => p.pane === paneId)
-  const shownTabId = own?.tab ?? (paneId === undefined ? (tabId ?? undefined) : undefined)
-  const tab = spaces.find(s => s.active)?.tabs.find(t => t.id === shownTabId)
-  if (!own) return paneId === undefined && tabId != null && window?.active === true && tab?.active === true
+  const isTabShown = window?.active === true && isTabInFront(paneId, panes, spaces, tabId)
+  const isTabZoomed = spaces.some(s => s.active && s.tabs.some(t => t.id === own?.tab && t.zoomed))
 
-  return window?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed)
+  return isTabShown && (own === undefined || !isTabZoomed || own.zoomed)
+}
+
+/** Whether the look's tab is the one its app shows, whichever pane is zoomed. An overlay is drawn over a zoomed pane. */
+export function isTabInFront(
+  paneId: string | undefined,
+  panes: readonly { pane: string; tab: string }[],
+  spaces: readonly { active: boolean; tabs: readonly { id: string; active: boolean }[] }[],
+  tabId?: string | null,
+): boolean {
+  const ownTab = paneId === undefined ? tabId : panes.find(p => p.pane === paneId)?.tab
+
+  return spaces.some(s => s.active && s.tabs.some(t => t.id === ownTab && t.active))
 }
 
 /**

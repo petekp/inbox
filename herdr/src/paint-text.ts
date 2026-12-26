@@ -1,14 +1,18 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
+import { isDoneResult } from '../../core/view/feedback'
 import type { DrawnSpan } from '../../core/view/inline'
 import { DOT } from '../../core/view/rows'
-import type { Aged, Tone } from './blocks'
+import type { PressLine } from './press-line'
 import { partedEl } from './paint-parted'
 import { lineEl } from './paint-parts'
-import { NO_BREAK_SPACE, statusPartEl } from './paint-status-line'
+import { statusPartEl } from './paint-status-line'
 import { CONTROL_GAP, INSIDE_GAP, colorOf, faintOf, tint } from './paint-theme'
-import type { Theme } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
+import { resultTintOf } from './paint-title-tint'
+import { NO_BREAK_SPACE } from './styled-words'
+import type { StyledWord, WordPart } from './styled-words'
 
 /**
  * A paragraph of two colors. gpui-kit has no inline span, so each word is an item of a wrapping row, followed by a
@@ -22,62 +26,50 @@ export const wordEls = (text: string, color: Color): Element[] =>
     .filter(word => word)
     .map(word => statusPartEl(`${word}${NO_BREAK_SPACE}`).text_color(color))
 
-/** A word of the agent's text: the pieces of each span it holds, and whether a space follows it. */
-type Word = { pieces: DrawnSpan[]; isSpaced: boolean }
-
-/** `spans` cut into words at their spaces. A code span stays one word, and a word can hold pieces of several spans. */
-function wordsOf(spans: DrawnSpan[]): Word[] {
-  const words: Word[] = []
-  let pieces: DrawnSpan[] = []
-  const endWord = () => {
-    const last = words.at(-1)
-    if (pieces.length > 0) words.push({ pieces, isSpaced: true })
-    else if (last) last.isSpaced = true
-    pieces = []
-  }
-  for (const span of spans)
-    (span.code ? [span.text] : span.text.split(/\s+/)).forEach((part, n) => {
-      if (n > 0) endWord()
-      if (part) pieces.push({ ...span, text: part })
-    })
-  if (pieces.length > 0) words.push({ pieces, isSpaced: false })
-
-  return words
-}
-
 /** The share of the text color behind a code span, so it reads as a soft chip on any row's background. */
 const CODE_FILL_SHARE = 0.12
 
-/** One piece of a word in its span's style. A link's address draws muted, and code in `mono` on a soft chip. */
-const pieceEl = (s: DrawnSpan, color: Color, mono: string | null, t: Theme): Element =>
-  statusPartEl(s.text)
-    .text_color(s.isLinkAddress ? t.muted : color)
-    .when(s.bold, e => e.font_semibold())
-    .when(s.italic, e => e.italic())
-    .when(s.strike, e => e.line_through())
-    .when(s.link, e => e.underline())
-    .when(s.code && mono, e => e.font_family(mono ?? ''))
-    .when(s.code, e => e.bg(tint(color, CODE_FILL_SHARE)).rounded(3).px(2))
+/** The colors and font of a styled text, worked out once for all its words. */
+type TextStyle = { mutedColor: Color; codeFill: Color; mono: string | null }
+
+/**
+ * One piece of a word in its span's style. A link's address draws muted, and code in `mono` on a soft chip. The piece
+ * takes the text's own color and wrapping from its row, since each call for a word of a long text adds steps to the draw.
+ */
+function pieceEl(s: DrawnSpan, style: TextStyle): Element {
+  let piece = div().min_w(0).max_w_full().child(s.text)
+  if (s.isLinkAddress) piece = piece.text_color(style.mutedColor)
+  if (s.bold) piece = piece.font_semibold()
+  if (s.italic) piece = piece.italic()
+  if (s.strike) piece = piece.line_through()
+  if (s.link) piece = piece.underline()
+  if (!s.code) return piece
+  if (style.mono) piece = piece.font_family(style.mono)
+
+  return piece.bg(style.codeFill).rounded(3).px(2)
+}
+
+function styledWordEl(parts: WordPart[], style: TextStyle): Element | string {
+  const els = parts.map(part => (typeof part === 'string' ? part : pieceEl(part, style)))
+  const [only] = els
+
+  return only && els.length === 1 ? only : h_flex().min_w(0).max_w_full().items_baseline().children(els)
+}
 
 /**
  * The agent's text with its inline Markdown, as `wordEls` draws a paragraph, each word an item of a wrapping row.
  * Bold is semibold, a link's label is underlined with its address muted after it, and code is in the theme's code
  * font. A word that draws a line or a fill, as a link or code does, keeps its space out of that line or fill.
  */
-export const spanWordEls = (spans: DrawnSpan[], color: Color, mono: string | null, t: Theme): Element[] =>
-  wordsOf(spans).map(({ pieces, isSpaced }) => {
-    const space = isSpaced ? NO_BREAK_SPACE : ''
-    const [only] = pieces
-    const isDecorated = pieces.some(p => p.link || p.code || p.strike)
-    if (only && pieces.length === 1 && !isDecorated)
-      return pieceEl({ ...only, text: `${only.text}${space}` }, color, mono, t)
+export function styledTextEl(words: StyledWord[], color: Color, mono: string | null, t: Theme): Element {
+  const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono }
 
-    return h_flex()
-      .min_w(0)
-      .max_w_full()
-      .items_baseline()
-      .children([...pieces.map(p => pieceEl(p, color, mono, t)), ...(space ? [statusPartEl(space)] : [])])
-  })
+  return h_flex()
+    .flex_wrap()
+    .whitespace_normal()
+    .text_color(color)
+    .children(words.map(word => (typeof word === 'string' ? word : styledWordEl(word, style))))
+}
 
 /**
  * A line of text `indent` in from its row's edge. A line of DOT-joined parts, such as a fold's note or a thread's place
@@ -96,13 +88,16 @@ export const partedTextEl = (text: string, color: Color, indent: number, t: Them
         )
     : lineEl(text, color, indent)
 
-/** A press's result under its buttons. An aged result's age draws faint whatever the result's color. */
-export function feedbackEl(f: { text: string; tone: Tone; aged?: Aged }, t: Theme): Element {
+/** The result under its buttons of a press on row `id`. A done or failed result's age draws faint whatever its color. */
+export function feedbackEl(id: string, f: PressLine, p: Paint): Element {
+  const { t } = p
+  const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone)
+  const isUnderWay = f.tone === 'muted' && !isDoneResult(f.source ?? null)
   const cut = f.aged?.lead.length ?? f.text.length
-  if (f.tone === 'muted' || cut >= f.text.length) return partedTextEl(f.text, colorOf(t, f.tone), 0, t).pt(CONTROL_GAP)
+  if (isUnderWay || cut >= f.text.length) return partedTextEl(f.text, color, 0, t).pt(CONTROL_GAP)
 
   return h_flex()
     .flex_wrap()
     .pt(CONTROL_GAP)
-    .children([...wordEls(f.text.slice(0, cut), colorOf(t, f.tone)), ...wordEls(f.text.slice(cut), faintOf(t))])
+    .children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))])
 }

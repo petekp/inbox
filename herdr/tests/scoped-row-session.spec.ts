@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
 import type { RowBlock } from '../src/blocks'
-import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { RowClock } from '../src/row-clock'
 
@@ -130,39 +129,6 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   expect(topIn(narrow, n => n.id === `age ${wrkRow.id}`)).toBe(topIn(narrow, n => n.id === `source ${wrkRow.id}`))
   const unsourced = [...layoutAtRest([{ ...wrkRow, source: undefined }], {}, 200, true).placed]
   expect(topIn(unsourced, n => n.id === `age ${wrkRow.id}`)).toBe(topIn(unsourced, n => n.text === 'Two hop ask?'))
-
-  const quietDomKey = sessionKeyOf('herdr', 'local', 's-quiet-dom')
-  const fleetView = buildScopedView({
-    summaries: [
-      ...summaries,
-      {
-        ...base,
-        sessionKey: quietDomKey,
-        sessionId: 's-quiet-dom',
-        name: 'Quiet Coord',
-        role: 'coordinator' as const,
-        explicitParentKey: metaKey,
-        state: 'idle',
-        head: null,
-        goal: null,
-        counts: { needsYou: 0, findings: 0, prs: 0 },
-      },
-    ],
-    scope: { kind: 'fleet', rootKey: metaKey },
-  })
-  const fleetDraw = drawAllScreen({
-    view: fleetView,
-    selectedKey: null,
-    expandedFolds: new Set(),
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  expect(fleetDraw.blocks.some(b => b.id === `scoped-node ${metaKey}`)).toBe(false)
-  expect(fleetDraw.blocks.find(b => b.id === 'all-active')).toMatchObject({ count: 1 })
-  expect(fleetDraw.blocks.find(b => b.id === `scoped-node ${domKey}`)).toMatchObject({ depth: 0 })
-  expect(fleetDraw.blocks.find(b => b.id === `scoped-node ${wrkKey}`)).toMatchObject({ depth: 1 })
-  expect(fleetDraw.blocks.find(b => b.id === 'scoped-quiet')).toMatchObject({ count: 1 })
-  expect(fleetDraw.blocks.some(b => b.id === `scoped-node ${quietDomKey}`)).toBe(false)
 })
 
 test('A narrow pane cuts a session group heading’s name to one line', async () => {
@@ -188,7 +154,7 @@ test('A narrow pane cuts a session group heading’s name to one line', async ()
 test('A narrow row’s source line trunk fades with the row’s form, as its title’s trunk does', async () => {
   const { allOf, columnOf } = await import('./gpui-stand-in')
   const { paintOf } = await import('./frame-paint')
-  const { moveRows } = await import('../src/motion')
+  const { moveRows } = await import('./move-rows')
   const { NO_TRACKS } = await import('../src/tracks')
   const { Heights } = await import('../src/heights')
   const { HeldFades } = await import('../src/held-fades')

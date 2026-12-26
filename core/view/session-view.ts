@@ -1,7 +1,8 @@
 import { isRowTabRunning } from './arrivals'
-import { drawnPrs, openPrViews } from './pr-views'
+import { drawnPrs, openPrViews, PR_CLOSED_LABEL, PR_MERGED_LABEL } from './pr-views'
 import { isPrTabRunning, prMarkId, prSummary, prSyncOf, threadSentIn } from './pr-rows'
 import { olderPrsText, sessionPrs } from '../domain/pr-fetch'
+import { parseRef } from '../domain/pr-refs'
 import { prOrderView } from './pr-order'
 import type { DrawnPr } from './pr-views'
 import type { PrOrderView } from './pr-order'
@@ -9,6 +10,7 @@ import { prRefreshView } from './pr-refresh'
 import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
 import { closedPrs, drawnPrIds } from './pr-closed'
+import { endedLinkedPrs } from './pr-ended'
 import type { ClosedPr } from './pr-closed'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
@@ -96,12 +98,24 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'option',
 ])
 
+/** A view whose text can still hold terminal controls, which `drawableView` takes out before a look draws it. */
+export type UndrawableView = { readonly undrawable: SessionView }
+
 /**
  * What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. `otherMachine`
  * is the Herdr machine the session runs on, when a look on another computer shows it. `versionsOf` is the session a host
  * checks a press against, which each row's version is hashed from.
  */
-export function sessionView(
+export function sessionView(...session: Parameters<typeof undrawableView>): SessionView {
+  return drawableView(undrawableView(...session))
+}
+
+export function drawableView({ undrawable }: UndrawableView): SessionView {
+  return withDrawableText(undrawable, key => STORED_KEYS.has(key))
+}
+
+/** The first part of `sessionView`, for a host that has too little time in one call to do it all. */
+export function undrawableView(
   s: Session,
   now: number,
   settleWindowMs: number,
@@ -111,7 +125,7 @@ export function sessionView(
   inputs: SyncInputs = NO_SYNC_INPUTS,
   otherMachine: OtherMachine | null = null,
   versionsOf: Session = s,
-): SessionView {
+): UndrawableView {
   const l = s.ledger
   const lastActions = withoutStalePending(s.lastActions, now)
   const sync = viewSync(s, now, inputs)
@@ -138,7 +152,7 @@ export function sessionView(
   const { closed } = inbox.needsYou
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map(c => c.id)
   const rowIds = [...allRows(inbox).map(r => r.id), ...closedIds, GOAL_KEYS_ID, 'session']
-  const view: SessionView = {
+  const undrawable: SessionView = {
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -154,6 +168,14 @@ export function sessionView(
           isDraft: pr.isDraft,
           summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
         })),
+      endedPrs: endedLinkedPrs(s).map(pr => ({
+        id: prMarkId(pr.ref),
+        ref: pr.ref,
+        number: Number(parseRef(pr.ref).number),
+        title: pr.title ?? '',
+        isDraft: false,
+        summary: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
+      })),
       knownPrs: [...new Set(tracked.map(pr => pr.ref))],
       findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
       repo,
@@ -166,7 +188,7 @@ export function sessionView(
     ),
   }
 
-  return withDrawableText(view, key => STORED_KEYS.has(key))
+  return { undrawable }
 }
 
 /**
@@ -178,13 +200,14 @@ export function showsRunningMark(
   shown: ShownTab,
   isHelpShown: boolean,
   isUnfolded: (kind: FoldKind) => boolean,
+  now: number,
 ): boolean {
   if (isHelpShown) return MARK_LEGEND.some(m => m.isRunning)
   if (!isRowTab(shown)) return hasRunningMark(v.statusPage)
   if (shown === 'prs') {
     const isClosedRunning =
       isUnfolded('pr') && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some(d => d.mark.isRunning)
-    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions) || isClosedRunning
+    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now) || isClosedRunning
   }
 
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === 'checking'
@@ -194,7 +217,7 @@ function prTabOf(
   s: Session,
   lastActions: Record<string, LastAction>,
   now: number,
-  { shownSince, listInput, undoShown, undoOut }: Holds,
+  { shownSince, timesAway, listInput, undoShown, undoOut }: Holds,
   settleWindowMs: number,
   gh: GhSync,
 ): PrTab {
@@ -205,6 +228,7 @@ function prTabOf(
   )
   const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
     shownSince,
+    timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     listInput,
     now,

@@ -4,7 +4,6 @@ import { foldGlyph } from '../../core/view/fold-chevron'
 import type { PrAction } from '../../core/view/pr-press'
 import {
   closedTitleTone,
-  settledTone,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -25,7 +24,7 @@ import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
-import type { RowView, ResultMark } from '../../core/view/rows'
+import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import type { Feedback } from '../../core/view/feedback'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
@@ -62,14 +61,19 @@ export type Button = {
 export type ButtonFace = Omit<Button, 'press'>
 
 /**
- * Where a line sits on the tree that hangs from its group heading's mark, as the terminal's group rows do. `mid` and
+ * Where a line sits on the tree that hangs under its group's title, as the terminal's group rows do. `mid` and
  * `last` rows draw an arm off the trunk, and the trunk runs beside a `mid` row's other lines. `off` lines, such as the
  * Closed fold, sit in the group under the tree's last row, with no arm.
  */
 type TreePlace = 'mid' | 'last' | 'off'
 
 /** `dim` draws the lead as the panel's other muted marks. */
-export type Lead = { text: string; tone: Tone | 'dim' | null }
+export type Lead = {
+  text: string
+  tone: Tone | 'dim' | null
+  /** The lead is the ✓ of the row's press result, whose tint it takes. */
+  isDone?: boolean
+}
 
 export type Line = {
   id: string
@@ -89,12 +93,12 @@ export type Line = {
   file: string | null
   feedback: { text: string; tone: Tone | null; source: Feedback | null } | null
   /** Set once the row has closed and its label shows until it leaves. */
-  /** `tint` is the tone the row's title takes while it fades, or null for a PR, which takes none. */
+  /** `tint` is the tone the row's title, mark and label take while it fades, or null for a PR, which takes none. */
   settled: {
     label: string
-    tone: 'done' | 'muted'
     tint: 'done' | 'muted' | 'error' | null
     undo: PanelPress | null
+    undoLabel: UndoLabel
     at: number
   } | null
   buttons: Button[]
@@ -129,11 +133,8 @@ export type Line = {
 }
 
 export type Entry =
-  /**
-   * A Finds group's heading leads with its kind's mark, since its rows draw none. A heading and a row with `at` draw that
-   * many cells in, as a PR's sections do under its number.
-   */
-  | { kind: 'heading'; text: string; count?: number; mark?: Lead; aside?: string; at?: number }
+  /** A heading and a row with `at` draw that many cells in, as a PR's sections do under its number. */
+  | { kind: 'heading'; text: string; count?: number; aside?: string; at?: number }
   /** A note stops at 3 lines. One with `isWhole`, such as an empty page's hint, is the page's content and wraps in full. */
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line; at?: number }
@@ -177,11 +178,7 @@ export const blankLine = (id: string): Line => ({
   isTabButtons: false,
 })
 
-function feedbackToneOf(f: Feedback): Tone | null {
-  const tone = feedbackTone(f)
-
-  return tone === 'muted' ? null : tone
-}
+const feedbackToneOf = (f: Feedback): Tone | null => (feedbackTone(f) === 'error' ? 'error' : null)
 
 function answerRowOf(row: RowView, isAllShown: boolean): { answerRow?: AnswerRow } {
   const { answerRow } = rowKeyPlan(row, isAllShown)
@@ -270,9 +267,9 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
       state.is === 'settled'
         ? {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tone: settledTone(state),
             tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
             undo: undo ? undo.press : null,
+            undoLabel: state.undoLabel,
             at: state.at,
           }
         : null,
@@ -288,7 +285,6 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
 export type Group = {
   kind: FoldKind
   title: string
-  mark?: Lead
   isRowLed: boolean
   rows: RowView[]
   closed: ClosedLineView[]
@@ -335,9 +331,7 @@ export function groupEntries(
   { unfolded, closedAll, optionsShown }: Pick<PanelUi, 'unfolded' | 'closedAll' | 'optionsShown'>,
 ): Entry[] {
   const settled = settledIn(g)
-  const out: Entry[] = [
-    { kind: 'heading', text: g.title, count: waitingCount(g.rows), ...(g.mark ? { mark: g.mark } : {}) },
-  ]
+  const out: Entry[] = [{ kind: 'heading', text: g.title, count: waitingCount(g.rows) }]
   out.push(
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
   )

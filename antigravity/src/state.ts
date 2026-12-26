@@ -1,6 +1,7 @@
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
+import type { ShownTab } from '../../core/view/tabs'
 import type { Session } from '../../types'
 import { sessionFileStore } from '../../node-host/session-state'
 import type { HeldMessage } from './deliver'
@@ -46,7 +47,7 @@ export type AgyState = Session & {
   /** The last Herdr report's key and sequence, so a save with nothing new reports nothing. */
   herdrReport?: { key: string; seq: number }
   /**
-   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `/inbox:open` or at the first
+   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `/inbox` or at the first
    * question or task, so it opens on its own at most once per session.
    */
   herdrPanelOpened?: boolean
@@ -56,6 +57,18 @@ export type AgyState = Session & {
   prFetchPid?: number
   /** The step index of the last compaction checkpoint after which the inbox sent the open items again. */
   compactionCheckpoint?: number
+  /** When the Antigravity desktop app's Inbox side pane last polled this conversation. */
+  tabSeenAt: number
+  /** The tab the Antigravity desktop app's Inbox side pane last reported showing. */
+  shownTab: ShownTab
+  /** Status subject rows shown on screen since the last look end in the desktop side pane. */
+  lookRows: Record<string, number>
+  /** The activation process identity (`<pid>-<start>`) that owns the currently running turn, if any. */
+  turnProcess?: string
+  /** Whether the running turn is the person's `/inbox` in Antigravity.app, which the session keeps no record of. */
+  isCommandTurn?: boolean
+  /** The transcript step the last turn began at, from its hook's `initialNumSteps`, if known. */
+  turnStartStep?: number
 }
 
 const AGY_FIELDS = {
@@ -71,6 +84,9 @@ const AGY_FIELDS = {
   transcriptPath: null,
   agyPath: null,
   endedAt: null,
+  tabSeenAt: 0,
+  shownTab: 'overview' as ShownTab,
+  lookRows: {},
 } satisfies Partial<AgyState>
 
 export function emptyAgyState(sessionId: string): AgyState {

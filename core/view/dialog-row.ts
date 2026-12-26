@@ -61,7 +61,19 @@ function dialogRow(dialog: OpenDialog, agent: string): RowView {
  * It counts in no tab, group or band count: those count the inbox's own asks, and the band names the dialog itself.
  */
 export function withDialogRow(view: SessionView, dialog: OpenDialog | null, agent: string): SessionView {
-  if (!dialog) return view
+  return dialog ? withFirstQuestions(view, [dialogRow(dialog, agent)]) : view
+}
 
-  return { ...view, needsYou: { ...view.needsYou, questions: [dialogRow(dialog, agent), ...view.needsYou.questions] } }
+/** `view` with the dialog's row that `shown` draws, for a tab that builds its view again without asking the host. */
+export function withShownDialogRow(view: SessionView, shown: SessionView): SessionView {
+  return withFirstQuestions(
+    view,
+    shown.needsYou.questions.filter(row => row.type === 'dialog'),
+  )
+}
+
+function withFirstQuestions(view: SessionView, rows: readonly RowView[]): SessionView {
+  if (rows.length === 0) return view
+
+  return { ...view, needsYou: { ...view.needsYou, questions: [...rows, ...view.needsYou.questions] } }
 }

@@ -3,10 +3,10 @@ import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { Does } from './blocks'
 
-/** The sections Group or All folds behind a heading, by the heading's block id. */
+/** The sections All folds behind a heading, by the heading's block id. */
 const SCOPED_FOLD_IDS: readonly string[] = ['all-prs', 'all-finds', SCOPED_QUIET_FOLD_ID]
 
-/** Whether block `id` is a section Group or All folds behind a heading. */
+/** Whether block `id` is a section All folds behind a heading. */
 export function isScopedFold(id: string): boolean {
   return SCOPED_FOLD_IDS.includes(id)
 }

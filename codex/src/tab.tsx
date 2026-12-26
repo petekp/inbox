@@ -12,9 +12,12 @@ import type { DrawnFolds } from './tab-closed-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { later, dispose, request, applyHost, READ_TIMEOUT_MS } from './tab-host'
 import type { HostContext } from './tab-host'
+import { TAB_CONFIG } from './tab-config'
+import { clearDelivered } from './tab-delivery'
 import { measure, animateDraw, holdSpaces } from './tab-motion'
 import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
 import { restCounts } from './tab-count-motion'
+import { takeSight } from './tab-sight'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
 import { freeGoalSpace, holdGoalSpace, setStatusStep } from './tab-goal-place'
@@ -313,14 +316,17 @@ function initialize(): Promise<boolean> {
   )
     .then(r => {
       if (tabState.isDisposed) return false
-      hostContext = (r as { hostContext?: Parameters<typeof applyHost>[0] } | undefined)?.hostContext ?? {}
+      const init = r as
+        { hostContext?: Parameters<typeof applyHost>[0]; hostCapabilities?: Record<string, unknown> } | undefined
+      hostContext = init?.hostContext ?? {}
+      tabState.hostCapabilities = init?.hostCapabilities ?? {}
       tabState.isConnected = true
       startConnected()
       return true
     })
     .catch(() => {
       if (tabState.isActive && !tabState.isDisposed) {
-        tabState.readError = 'The inbox could not connect to Codex.'
+        tabState.readError = TAB_CONFIG.connectError
         draw()
       }
       return false
@@ -355,6 +361,7 @@ async function preparePage(kept: Kept): Promise<boolean> {
 function activatePage(kept: Kept) {
   if (tabState.isDisposed || !handoff || handoff.aborted) throw new Error('The new page stopped.')
   restoreState(kept)
+  takeSight()
   redrawView()
   tabState.isActive = true
   applyPageVariables()
@@ -363,7 +370,14 @@ function activatePage(kept: Kept) {
   endPageSwitch()
 }
 
-if (handoff) handoff.ready({ initialize, prepare: preparePage, activate: activatePage, start: startPage, dispose })
+if (handoff)
+  handoff.ready({
+    initialize,
+    prepare: preparePage,
+    activate: activatePage,
+    start: startPage,
+    dispose: () => (clearDelivered(), dispose()),
+  })
 else {
   applyPageVariables()
   if (!restoreState()) openFresh()

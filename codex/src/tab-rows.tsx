@@ -32,6 +32,7 @@ import type { InputKind } from '../../core/view/ui-controller-types'
 import type { TabView as View } from './core'
 import { tabState } from './tab-state'
 import type { Key, Row, Lists } from './tab-state'
+import { TAB_CONFIG } from './tab-config'
 import { drawnSettled, isTabInPlace } from './settle'
 import { dispatch, drawnTab, isGuarded, openRowId, pressRow } from './tab-ui'
 import { isUndoing, outOn, sendingSince, undoingIds } from './tab-press'
@@ -46,6 +47,7 @@ export function shownSettled(v: View): Set<string> {
   const now = Date.now()
 
   return drawnSettled(v, ui.shownSince ?? now, undoingIds(), {
+    timesAway: ui.timesAway,
     seen: new Map(Object.entries(ui.undoSeen)),
     input: ui.listInput,
     now,
@@ -90,7 +92,8 @@ function rowKeys(r: RowView): { options: Key[]; keys: Key[]; more: Key[]; answer
   return actions
 }
 
-function itemRow(v: View, r: RowView): Row {
+/** The row of a question, a task or the agent's own dialog. A dialog's row takes no reply, since its answer goes in the dialog. */
+function askRow(v: View, r: RowView): Row {
   const isHandedOff = r.state.is === 'handedOff'
   const id = r.id
   const { answerRow, ...actions } = rowKeys(r)
@@ -105,10 +108,9 @@ function itemRow(v: View, r: RowView): Row {
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
     ...askTree(r, actions.options, answerRow),
     ...actions,
-    typing: {
-      hint: replyHint(r, 'Codex'),
-      send: text => sendReply(id, text),
-    },
+    ...(r.item
+      ? { typing: { hint: replyHint(r, TAB_CONFIG.agent), send: (text: string) => sendReply(id, text) } }
+      : {}),
     feedback: r.feedback,
   }
 }
@@ -127,7 +129,7 @@ function findingRow(v: View, r: RowView, f: Finding): Row {
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
     body: () => (
       <div>
-        <p class="pre-line" {...partAttrs('title', 'detail')}>
+        <p class="pre-line supporting" {...partAttrs('title', 'detail')}>
           {inlineHtml(r.detail ?? '')}
         </p>
         {f.path ? (
@@ -141,7 +143,7 @@ function findingRow(v: View, r: RowView, f: Finding): Row {
     bodyEnd: () => (f.path ? 'file' : 'detail'),
     ...rowKeys(r),
     typing: {
-      hint: replyHint(r, 'Codex'),
+      hint: replyHint(r, TAB_CONFIG.agent),
       send: text => sendReply(id, text),
     },
     feedback: r.feedback,
@@ -171,7 +173,7 @@ export function pendingLocal(effect: Effect): Feedback {
 
 function prThreadRow(v: View, pr: PrView, t: PrThread): Row {
   const id = prThreadId(pr, t)
-  const text = threadRowText(pr, t, v.lastActions)
+  const text = threadRowText(pr, t, v.lastActions, v.at)
   const press =
     (action: 'thread-address' | 'thread-draft' | 'thread-discuss' | 'thread-open', pending: Feedback | null = null) =>
     (e: MouseEvent) =>
@@ -220,7 +222,8 @@ function prThreadRow(v: View, pr: PrView, t: PrThread): Row {
 
 function prCheckRow(v: View, pr: PrView, c: PrCheck): Row {
   const id = prCheckId(pr, c)
-  const text = checkRowText(pr, c)
+  const { actions } = checkActions(pr, c, pressesOf(v))
+  const text = checkRowText(pr, c, actions)
   const ran = text.meta
 
   return {
@@ -235,7 +238,7 @@ function prCheckRow(v: View, pr: PrView, c: PrCheck): Row {
     age: c.finishedAt === undefined ? undefined : shortAgo(v.at - c.finishedAt),
     body: () => <div class="muted">{ran}</div>,
     options: [],
-    keys: checkActions(pr, c, pressesOf(v)).actions.map(a => prKey(id, pr, a)),
+    keys: actions.map(a => prKey(id, pr, a)),
     more: [],
     feedback: feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at),
   }
@@ -250,6 +253,7 @@ export function prPlan(v: View): { blocks: PrBlockPlan[]; rows: Row[] } {
   const shownSince = ui.shownSince ?? now
   const placing = {
     shownSince,
+    timesAway: ui.timesAway,
     seen: new Map(Object.entries(ui.undoSeen)),
     input: ui.listInput,
     now,
@@ -257,7 +261,7 @@ export function prPlan(v: View): { blocks: PrBlockPlan[]; rows: Row[] } {
   }
   for (const d of v.prs.drawn) {
     const id = prMarkId(d.pr.ref)
-    const isShown = d.state.is === 'settled' ? isTabInPlace(id, d.state, placing) : isDrawnInPlace(d, shownSince)
+    const isShown = d.state.is === 'settled' ? isTabInPlace(id, d.state, placing) : isDrawnInPlace(d, shownSince, now)
     if (!isShown && !isUndoing(id)) continue
     blocks.push({
       ...d,
@@ -288,10 +292,10 @@ export function listsOf(v: View, drawn: ReadonlySet<string>): Lists {
     r =>
       r.state.is === 'held' && !(r.id in held)
         ? null
-        : r.item
-          ? itemRow(v, r)
-          : r.finding
-            ? findingRow(v, r, r.finding)
+        : r.finding
+          ? findingRow(v, r, r.finding)
+          : r.item || r.type === 'dialog'
+            ? askRow(v, r)
             : null,
   )
 }

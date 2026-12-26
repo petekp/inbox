@@ -5,12 +5,17 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { HEIGHT_SPRING } from '../../core/view/springs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
-import { keepRead } from '../src/entry-reads'
+import { hearStored } from '../src/entry-reads'
+import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
+import { type NestedViewClass, StandInEntity } from './stand-in-entity'
+import { SIDES, type Side } from './stand-in-sides'
+import { type Box, newBox, styleBox } from './stand-in-box'
+import { askForPage } from './whole-work'
 
 export { StandInScroll } from './scroll-stand-in'
 
@@ -30,6 +35,7 @@ export type Painted = {
   pointer: Handler | null
   wheel: Handler | null
   windowPointer: Handler | null
+  windowPress: Handler | null
   field: StandInField | null
   parent: Painted | null
   kids: Painted[]
@@ -49,29 +55,13 @@ export type Painted = {
     isCentered?: boolean
     isWrapping?: boolean
   }
+  box: Box
   springs: Map<string, SpringConfig>
   transitions: Map<string, number>
   delays: Map<string, number>
   easeIns: Set<string>
   onSize: ((size: { width: number; height: number }, cx: unknown) => void) | null
   scroll: StandInScroll | null
-}
-
-type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml' | 'mr'
-const SIDES: Record<string, Side[]> = {
-  pt: ['pt'],
-  pb: ['pb'],
-  py: ['pt', 'pb'],
-  pl: ['pl'],
-  pr: ['pr'],
-  px: ['pl', 'pr'],
-  p: ['pt', 'pb', 'pl', 'pr'],
-  mt: ['mt'],
-  mb: ['mb'],
-  my: ['mt', 'mb'],
-  ml: ['ml'],
-  mr: ['mr'],
-  mx: ['ml'],
 }
 
 let isRendering = false
@@ -112,6 +102,7 @@ class StandInField {
   set_value(text: string) {
     this.text = text
   }
+  set_selected_range(_range: { start: number; end: number }) {}
   set_auto_grow(_least: number, _most: number) {}
   submit(keys: { shift?: boolean } = {}) {
     this.handlers.get('submit')?.(keys, standInContext())
@@ -155,11 +146,13 @@ const firstPanes = (): StandInPane[] => [
 export const copyPlace = {
   props: { pane: 'p-inbox' } as unknown,
   panes: firstPanes(),
+  agentLabels: {} as Record<string, string>,
   shellLabels: {} as Record<string, string>,
   shared: new Map<string, unknown>(),
   agentTitle: null as string | null,
   agentSession: 's1',
   isReadHeld: false,
+  isZoomed: false,
 }
 export const typeIn = (state: unknown, text: string) => (state as StandInField).typeIn(text)
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
@@ -179,7 +172,8 @@ function standInContext() {
   const cx = {
     notifies: 0,
     isStopped: false,
-    notify() {
+    notify(view?: StandInEntity<Painted>) {
+      view?.changed()
       cx.notifies += 1
     },
     stop_propagation() {
@@ -197,43 +191,19 @@ function standInContext() {
     sleep: (ms?: number) => tasks.sleep(ms),
     timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
-    new: (Class: NestedClass, props?: unknown) => nestedView(Class, props),
+    new: (View: NestedViewClass, props: unknown) => {
+      if (isRendering) throw new Error('cx.new cannot run during render or layout')
+      return new StandInEntity<Painted>(View, props)
+    },
   }
 
   return cx
 }
 
-type NestedView = {
-  init?(props: unknown, cx: unknown): void
-  update?(props: unknown): void
-  render(cx: unknown): unknown
-}
-type NestedClass = new () => NestedView
-
-const NESTED = Symbol('nested view')
-
-function nestedView(Class: NestedClass, props: unknown) {
-  if (isRendering) throw new Error('cx.new(View, props) cannot run during render')
-  const view = new Class()
-  view.init?.(props, standInContext())
-
-  return {
-    [NESTED]: () => view.render(standInContext()),
-    set_props(next: unknown) {
-      if (isRendering) throw new Error('entity.set_props(props) cannot run during render')
-      view.update?.(next)
-    },
-    release: () => true,
-  }
-}
-
 const NODE = Symbol('painted')
-export const elements = { made: 0, stopAt: Infinity }
 const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
-  elements.made += 1
-  if (elements.made > elements.stopAt) throw new Error('interrupted')
   const node: Painted = {
     id: null,
     label: null,
@@ -245,12 +215,14 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     pointer: null,
     wheel: null,
     windowPointer: null,
+    windowPress: null,
     field,
     parent: null,
     kids: [],
     flow,
     text: null,
     style: {},
+    box: newBox(),
     springs: new Map(),
     transitions: new Map(),
     delays: new Map(),
@@ -260,8 +232,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
   }
   const adopt = (kid: unknown) => {
     if (typeof kid === 'string') node.text = (node.text ?? '') + kid
-    const isNested = typeof kid === 'object' && kid !== null && NESTED in kid
-    const painted = nodeOf(isNested ? (kid as { [NESTED]: () => unknown })[NESTED]() : kid)
+    const painted = nodeOf(kid)
     if (painted === null) return
     if (painted.parent !== null) throw new Error(SINGLE_USE)
     painted.parent = node
@@ -279,8 +250,10 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (node.parent !== null) throw new Error(SINGLE_USE)
           const [first, second] = args
           if (key === 'when') return first ? (second as (e: unknown) => unknown)(proxy) : proxy
+          styleBox(node.box, key, first)
           if (key === 'child') adopt(first)
-          if (key === 'children') (first as unknown[]).forEach(adopt)
+          if (key === 'children')
+            for (const kid of first as unknown[]) adopt(typeof kid === 'string' ? textEl(kid) : kid)
           if (key === 'id') node.id = String(first)
           if (key === 'track_scroll') node.scroll = first as StandInScroll
           if (key === 'accessibility_label') node.label = String(first)
@@ -292,6 +265,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
           if (key === 'on_window_mouse_move') node.windowPointer = first as Handler
+          if (key === 'on_mouse_down_out') node.windowPress = first as Handler
           for (const side of SIDES[key] ?? []) node.style[side] = first as number
           if (key === 'h' || key === 'w' || key === 'gap' || key === 'top' || key === 'bottom' || key === 'left')
             node.style[key] = first as number
@@ -327,8 +301,12 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
   return proxy
 }
 
-const nodeOf = (e: unknown): Painted | null =>
-  typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
+const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
+
+const nodeOf = (e: unknown): Painted | null => {
+  if (e instanceof StandInEntity) return e.drawn(nodeOf)
+  return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
+}
 
 export const columnOf = (kids: unknown[], lineHeight: string): Painted =>
   nodeOf(
@@ -400,14 +378,14 @@ export const appModules = {
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
-    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
+    spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
     terminals: () => [
       ...extraTerminals,
       {
         address: 't1',
         title: copyPlace.agentTitle,
-        labels: { [SESSION_LABEL]: copyPlace.agentSession },
+        labels: { [SESSION_LABEL]: copyPlace.agentSession, ...copyPlace.agentLabels },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -447,7 +425,10 @@ export const appModules = {
   },
 }
 
-export const standInWindow = { paint_path: () => element(), viewport_size: () => ({ width: 1600, height: 1000 }) }
+export const standInWindow = {
+  paint_path: () => (element() as { shape: () => unknown }).shape(),
+  viewport_size: () => ({ width: 1600, height: 1000 }),
+}
 
 Object.assign(globalThis, { window: standInWindow })
 for (const [name, exports] of Object.entries(appModules)) mock.module(name, () => exports)
@@ -466,19 +447,37 @@ export async function openPanel(built?: InboxClass) {
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
+    agentLabels: {},
     shellLabels: {},
     shared: new Map(),
     agentTitle: null,
     isReadHeld: false,
+    isZoomed: false,
   })
+  Inbox.store = new SessionStore()
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
+  let fieldDrawn: StandInField | 'panel' | null = null
+  const drawOnce = () => {
+    const root = rendered(() => nodeOf(panel.render(cx as never))) as Painted
+    const isKeysDrawn = allOf(root).some(n => n.field !== null && n.field === keys)
+    if (!isKeysDrawn && keys !== null && keys === fieldDrawn) giveKeysElsewhere()
+    fieldDrawn = isKeysDrawn ? keys : null
+    return root
+  }
+  const drawAsked = () => {
+    const root = drawOnce()
+    tasks.runNext()
+    return root
+  }
   const paint = () => {
-    const root = nodeOf(rendered(() => panel.render(cx as never))) as Painted
+    if (panel.steps) askForPage(panel.steps)
+    drawAsked()
+    const root = drawAsked()
     motionIds = checkMotionIds(root, motionIds, Date.now())
 
     return root
@@ -496,6 +495,7 @@ export async function openPanel(built?: InboxClass) {
       at.click?.(event, cx)
       if (at === reached) break
     }
+    drawAsked()
   }
   /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
   const mouseDown = (target: Painted): Painted => {
@@ -513,7 +513,7 @@ export async function openPanel(built?: InboxClass) {
   const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
-      ?.keyDown?.({ keystroke: key }, cx)
+      ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)
   }
 
   const sizeReports = new SizeReports()
@@ -526,14 +526,23 @@ export async function openPanel(built?: InboxClass) {
     )
   }
 
-  const publish = (session: Session, also: Partial<ReadFile> = {}) => {
+  const publish = async (session: Session, also: Partial<ReadFile> = {}) => {
     const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
     const read = entry?.held.read
     if (!entry || read?.is !== 'read') throw new Error('no session read')
-    return keepRead(entry, { ...read, session, published: session, ...also }, cx, panel.readHooks(cx as never))
+    const { stored } = entry
+    const got = { ...read, session, published: session, ...also }
+    await stored.endRead(
+      stored.startRead(),
+      got,
+      cx,
+      () => null,
+      () => true,
+    )
+    return hearStored(entry, cx, panel.readHooks(cx as never))
   }
 
-  const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
+  const run = (events: UiEvent[]) => panel.page.apply(events, panel.steps.contextOf(cx as never))
 
-  return { panel, paint, mouseDown, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, drawOnce, drawAsked, mouseDown, click, press, settle, measure, publish, run, cx }
 }

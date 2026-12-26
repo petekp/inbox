@@ -1,6 +1,7 @@
 import type { Block } from '../src/blocks'
 import { allOf, columnOf, SizeReports } from './gpui-stand-in'
 import { paintOf } from './frame-paint'
+import { rowEls } from './row-els'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import type { Painted } from './gpui-stand-in'
 import { boxOf, checkFadeIds, fadesOn } from './fade-boxes'
@@ -11,7 +12,7 @@ import { StrokeFades, armReturnOf } from './stroke-fades'
 import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { TextTops } from './text-tops'
-import { blockOf, cutTexts, isFormPart, placeOf, shownTexts } from './text-cuts'
+import { blockOf, cutTexts, isFormPart, placeOf, shownTexts, textSizeOf } from './text-cuts'
 import { Slides } from './slides'
 import { FIRST_FRAME_AT, FRAME_MS, SHOWN_OPACITY } from './frame-grid'
 import { SideJumps } from './side-jumps'
@@ -20,9 +21,8 @@ import type { StrokeShown } from './stroke-fades'
 /** An arm drawn back, in one frame with no transition, from `from` to `to` while the row it leads to shows `row`. */
 type ArmReturn = { at: number; id: string; from: number; to: number; row: number }
 
-const { spacedEls } = await import('../src/paint-space')
 const { blockEl } = await import('../src/paint-blocks')
-const { moveRows } = await import('../src/motion')
+const { moveRows } = await import('./move-rows')
 const { WAIT_OPACITY } = await import('../src/form-swap')
 const { fetchedIn } = await import('./fetched-steps')
 const { filledRows, offSpringBy } = await import('./off-spring')
@@ -51,6 +51,7 @@ type Shown = {
   block: string
   place: string
   text: string
+  textSize: number | null
   opacity: number
   share: number
   isFormPart: boolean
@@ -105,7 +106,7 @@ export function layoutAtRest(
 
   return layout(
     columnOf(
-      spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
+      rowEls(moved.blocks, paint, b => blockEl(b, paint)),
       LINE,
     ),
     () => undefined,
@@ -225,6 +226,9 @@ export class Frames {
     isAnswer = false,
   ) {
     const isFirst = this.last === null
+    this.held.begin()
+    this.boxes.begin()
+    this.insets.begin()
     const resized = this.heights.takeResized()
     const isForming = this.heights.isForming(isFirst, now, isInput)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
@@ -247,7 +251,7 @@ export class Frames {
       this.unseen,
     )
     const tree = columnOf(
-      spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
+      rowEls(moved.blocks, paint, b => blockEl(b, paint)),
       LINE,
     )
     const heldAt = this.held.drew()
@@ -299,6 +303,7 @@ export class Frames {
         block: blockOf(node),
         place,
         text,
+        textSize: textSizeOf(node),
         opacity,
         share,
         isFormPart: isFormPart(node),

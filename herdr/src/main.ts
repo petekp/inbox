@@ -7,7 +7,6 @@ import {
   hc,
   home,
   panes,
-  props,
   readTextFile,
   run,
   settings,
@@ -22,40 +21,43 @@ import * as herdr from 'herdr'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonEvents, hasField, reopenEvents } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
+import { drawnFacts } from './drawn-facts'
 import type { ReadHooks } from './entry-reads'
-import { BESIDE_PANES_KEY, besidePanesOf, follow, lastSessionAt, placementOf, splitPaneOf, tabOf } from './follow'
+import { follow, type Followed, type PageFollowed } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
-import type { Followed, PageFollowed, TerminalSession } from './follow'
-import { keyMove } from './keys'
+import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
-import { openField, type OpenField } from './paint-field'
+import { openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
+import { PaneSight, cameBack, hearInSight, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
+import { ReducedMotion } from './reduced-motion'
 import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
+import { SessionStore } from './session-store'
 import type { LookContext } from './look-presses'
-import { Redraw } from './redraw'
-import { ReducedMotion } from './reduced-motion'
-import { zoomOf } from './heights'
+import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
-import { LeavingViews } from './paint-slide'
-import { renderInboxView, type DrawnKeys, type DrawnOn } from './paint-scope'
+import { hasOwnRow, listOf, typingListOf, type DrawnOn } from './page-rows'
+import { paintEnvOf } from './paint-env'
+import { workOutPage, type DrawnKeys } from './paint-scope'
+import type { TypedKey } from './paint-screen'
+import { PaneSteps, type PageWork } from './paint-steps'
 import { ScopeController } from './scope-controller'
-import type { ScopedList } from './scoped-list'
-import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
+import { LastSession } from './last-session'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
-import { isPaneShown, ownPaneId } from './status-look'
-import { checkingOf, startBackground, type ShownGroup } from './background'
+import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
+import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
 import { labelOwnPanel } from './own-panel-label'
+import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
@@ -65,7 +67,9 @@ const isChecking = checkingOf(herdr)
 const focusedTerminal = () => focused()?.terminal ?? null
 
 export default class Inbox extends View implements PagePane {
+  static store = new SessionStore()
   tab: string | null = null
+  private readonly ownTab = new OwnTab(herdr)
   last: string | null = null
   pane: string | undefined = undefined
   /** What runs on the terminal the look follows. */
@@ -78,30 +82,51 @@ export default class Inbox extends View implements PagePane {
   focus: FocusHandle | null = null
   /** Whether the open field went while the person typed in it, so the keys still coming were meant for it. */
   isFieldLost = false
-  /** Whether the person was in another tab at the last look. */
-  private isAway = false
+  readonly sight = new PaneSight()
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
-  /** The session that ran last on the followed terminal, whose page stays once it ended. */
-  private lastSession: TerminalSession | null = null
+  private readonly lastSession = new LastSession()
+  /** The row the person pressed Reply on, until its field is made. */
+  private replyDue: string | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   notice = new RefusalNotice()
-  redraw = new Redraw()
+  readonly steps = new PaneSteps({
+    prepare: cx =>
+      this.scopes.provider.summarizePressed() ||
+      this.shownNext.page.prepareForStep(cx) ||
+      this.drawn.fetched.preparePart(Date.now()),
+    workOut: (cx, isShort) => this.workOut(cx, isShort),
+    facts: () => `${this.ownTab.at(panes())} ${drawnFacts(herdr, !!this.focus?.is_focused())}`,
+    isPlaced: () => isChecking() || this.ownTab.at(panes()) !== null,
+    focused: focusedTerminal,
+    isChecking,
+    sight: this.sight,
+    hide: () => hide(this),
+    cameBack: cx => cameBack(this, cx),
+  })
+  private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
-  leaving = new LeavingViews()
-  private reducedMotion = new ReducedMotion(herdrRun)
+  reducedMotion = new ReducedMotion(herdrRun, herdr)
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
-    onMoved: () => this.moved(Date.now()),
+    onMoved: isPress => {
+      this.moved(Date.now(), isPress)
+      if (this.pages.dropOwnField()) this.syncInput(true)
+    },
     onRefused: (blockId, reason) => this.refused(blockId, reason),
-    readHooks: (cx: Context) => this.readHooks(cx),
-    hasPage: homeKey => (this.coming ?? this.pages).kept.has(homeKey),
+    readHooks: cx => this.readHooks(cx),
+    hasPage: homeKey => this.shownNext.kept.has(homeKey),
+    store: Inbox.store,
   })
-  drawn: DrawMemory = firstMemory(new PanePages(this))
+  private readonly undrawn: DrawMemory = firstMemory(new PanePages(this))
+  get drawn(): DrawMemory {
+    return this.steps.onScreen?.memory ?? this.undrawn
+  }
+
   /** The pages the next finished draw turns to, or null when none are waiting. */
   private coming: PanePages | null = null
   /** The pages the open field is for: `pages`, once `turned` has run. */
@@ -116,9 +141,14 @@ export default class Inbox extends View implements PagePane {
     return this.drawn.pages
   }
 
+  get shownNext(): PanePages {
+    return this.coming ?? this.pages
+  }
+
   /** The pages for moves to change and the next draw to show. They become `pages` as a draw of them finishes. */
   nextPages(): PanePages {
-    if (this.coming === null || this.coming === this.pages) this.coming = copied(this.pages)
+    const latest = this.steps.page?.memory.pages ?? this.pages
+    if (this.coming === null || this.coming === latest) this.coming = copied(latest)
     return this.coming
   }
 
@@ -132,12 +162,17 @@ export default class Inbox extends View implements PagePane {
     return this.pages.followed
   }
 
-  init(_props: unknown, cx: Context): void {
+  init(_props: unknown, initCx: Context): void {
+    const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
-    this.scroll = new ListScroll(() => this.drawn.near)
+    this.scroll = new ListScroll(
+      () => this.drawn,
+      () => this.steps.acted(),
+    )
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
     startPanelRequests(herdr, isChecking, cx)
+    this.steps.init(initCx)
   }
 
   /** The blocks the last finished draw showed. */
@@ -145,42 +180,38 @@ export default class Inbox extends View implements PagePane {
     return this.drawn.blocks
   }
 
-  /** The Group tab the last finished draw showed, or null. */
-  get shownGroup(): ShownGroup | null {
-    return this.drawn.shownGroup
-  }
-
   /** The view of `page` on screen, or null when the last finished draw showed another page. */
   viewDrawn(page: SessionPage): SessionView | null {
-    return this.page === page ? this.drawn.view : null
+    return this.page === page ? this.drawn.on.view : null
   }
 
   isCurrent(page: SessionPage): boolean {
     return page === this.page || page === this.coming?.page
   }
 
-  /** Whether the pane shows one of `page`'s own tabs. */
   private isDrawn(page: SessionPage): boolean {
     return page === this.page && this.pages.isInboxShown
   }
 
-  private moved(now: number): void {
+  private moved(now: number, isPress: boolean): void {
     this.movedAt = now
+    if (!isPress) this.steps.moved()
     this.isFieldLost = false
     this.pages.moved()
     this.coming?.moved()
   }
 
-  /** Runs a move between pages or tabs that the person made on a draw of `place`. */
+  /** Runs the person's move to a page or tab, made on a draw of `place`. */
   movePage(place: string, move: (pages: PanePages) => void, cx: LookContext): void {
     const next = this.nextPages()
     if (next.place !== place) return
     move(next)
-    this.leaving.leave(cx, this.reducedMotion.isOn)
     this.isPageChosen = true
     this.isTypedOn = false
+    this.replyDue = null
     this.isMoved = false
     this.movedAt = Date.now()
+    this.steps.moved(true)
     this.isFieldLost = false
     this.notice.forget()
     cx.notify()
@@ -190,19 +221,21 @@ export default class Inbox extends View implements PagePane {
    * Leaves the pages a finished draw turned from, with the field open there. When Herdr stops the look here, the next
    * draw to finish does it.
    */
-  turned(cx: Context): void {
-    const { pages, turnedTo: left, isPageChosen } = this
+  turned(cx: LookContext): void {
+    const { pages, turnedTo: left } = this
     if (this.coming === pages) this.coming = null
+    const isLatest = this.coming === null
+    const isPageChosen = isLatest && this.isPageChosen
     pages.turned(left)
     this.checkField()
     const at = focusedTerminal()
     const isInTerminal = at !== null && at !== this.input?.terminal
-    if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner) this.releaseField()
+    if (this.isMoved && isInTerminal && this.input?.owner !== this.pages.fieldOwner) this.releaseField()
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown
     const hasPaneKeys = this.focus?.is_focused() === true
     const hadKeys = this.input?.hasKeys === true || (hasPaneKeys && this.isTypedOn)
     const isCutOff = isPageChosen && this.isTypedOn && hadKeys && pages.typing === null
-    this.isTypedOn = false
+    if (isLatest) this.isTypedOn = false
     this.isFieldLost ||= isCutOff
     if (isHelpMove || isCutOff || this.isFieldStale()) {
       // GPUI cannot move focus during render.
@@ -214,7 +247,10 @@ export default class Inbox extends View implements PagePane {
         fieldCx.notify()
       })
     }
+    if (pages.isInboxShown && !left.isInboxShown) hearInSight(pages.page, cx)
     this.turnedTo = pages
+    this.keyMoves.turned(cx)
+    if (!isLatest) return
     this.isMoved = false
     this.isPageChosen = false
   }
@@ -223,7 +259,8 @@ export default class Inbox extends View implements PagePane {
   private checkField(): void {
     const { pages, input } = this
     const { typing } = pages
-    const isLost = typing !== null && !pages.isHelpShown && !hasField(this.blocks, typing)
+    const isLost =
+      typing !== null && typing === this.drawn.typing && !pages.isHelpShown && !hasField(this.blocks, typing)
     if (isLost) pages.closeField()
     if (input !== null) input.isShown = !pages.isHelpShown && !this.isFieldStale()
   }
@@ -231,8 +268,8 @@ export default class Inbox extends View implements PagePane {
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
   private stay(): void {
     const { pages } = this
-    pages.stay(this.coming ?? pages, this.drawn.lastDraw.tab)
-    this.coming = null
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab)
+    this.coming = copied(pages)
     this.isPageChosen = false
   }
 
@@ -251,14 +288,15 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** A field that a read opens or closes waits for the next draw, since a read can land while the look draws. */
-  applied(page: SessionPage, _events: readonly UiEvent[], isMove: boolean, now: number): void {
-    if (!this.isCurrent(page) || !isMove) return
-    this.moved(now)
+  applied(page: SessionPage, isPress: boolean, now: number): void {
+    if (!this.isCurrent(page)) return
+    this.moved(now, isPress)
+    if (page === this.page && hasOwnRow(page)) this.pages.under?.list.yieldCursor()
     this.syncInput(true)
   }
 
   startOver({ homeKey }: SessionPage, tab: ShownTab): void {
-    if (homeKey !== null && this.scroll) this.scroll.startOver(this.scroll.placeOf(homeKey, tab))
+    if (homeKey !== null) this.scroll?.startTabOver(homeKey, tab)
   }
 
   startSessionOver(homeKey: HomeKey): void {
@@ -269,29 +307,28 @@ export default class Inbox extends View implements PagePane {
     this.scroll?.startOver('help')
   }
 
-  read(key: SessionKey, cx: Context, isCheck: boolean): void {
+  read(key: SessionKey, cx: LookContext, isCheck: boolean): void {
     this.scopes.provider.read(key, isCheck, cx, runCx => this.readHooks(runCx))
   }
 
   /** Tells the session page of each read of its session. */
-  readHooks(cx: Context): ReadHooks {
-    const shownOf = (key: SessionKey) => [this.page, this.coming?.page].find(page => page?.key === key)
+  readHooks(cx: LookContext): ReadHooks {
+    return readHooksOf(this, cx)
+  }
 
-    return {
-      held: key => shownOf(key)?.took(cx),
-      settled: key => shownOf(key)?.settled(cx),
-      changed: () => cx.notify(),
-    }
+  entered(page: SessionPage, cx: LookContext): void {
+    readAtRest(this, page, cx)
   }
 
   /**
    * Holds the open field to the controller's: lets go of one it closed, giving the keys to the look, and opens the one
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
-   * `isByPerson` says the person closed the field, rather than its row or its session's file going. The look takes the
-   * keys of a field that closes only when `takesKeys` says so. Help covers a field, which then takes none.
+   * `isByPerson` says the person closed the field, rather than its row or its session's file going. `takesKeys` says
+   * whether the look takes the keys of a field that closes. Help covers a field, which then takes none.
    */
   syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
-    const { page, list, typing, isHelpShown } = this.pages
+    const { page, fieldList: list, typing, isHelpShown } = this.pages
+    if (typing === null) this.replyDue = null
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
     this.releaseField()
@@ -300,27 +337,33 @@ export default class Inbox extends View implements PagePane {
       this.isFieldLost = !isByPerson
       return void this.focus?.focus()
     }
+    // Herdr drops what a field's letters run once the view whose event opened it goes, as a row can.
+    if (this.steps.isInRow) {
+      this.focus?.focus()
+      if (isMove) this.replyDue = typing
+      return this.steps.hand(cx => {
+        this.syncInput(isMove, isByPerson, takesKeys)
+        cx.notify()
+      })
+    }
     const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true)
     const onEdit = () => void (this.isTypedOn = true)
     const hint = this.drawn.hints[typing]
-    this.input = openField({ rowId: typing, page, list, hint, onEdit }, hasKeys, focusedTerminal)
+    const { steps } = this
+    this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
+    this.replyDue = null
     if (hasKeys) this.input.state.focus()
   }
 
-  /** The page or list on screen, which owns the field open on it. */
-  private get fieldOwner(): SessionPage | ScopedList {
-    return this.pages.list ?? this.page
-  }
-
-  /** Whether the open field is not the page's own. */
+  /** Whether the field is not this page's. */
   private isFieldStale(): boolean {
-    const { typing } = this.pages
+    const { typing, fieldOwner } = this.pages
     if (this.input === null) return typing !== null
-    return this.input.rowId !== typing || this.input.owner !== this.fieldOwner
+    return this.input.rowId !== typing || this.input.owner !== fieldOwner
   }
 
   private releaseField(): void {
-    this.input?.state.release()
+    if (this.input) this.steps.releaseOnceDrawn(this.input.close())
     this.input = null
   }
 
@@ -329,19 +372,14 @@ export default class Inbox extends View implements PagePane {
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
-  checkMotion(cx: LookContext): void {
-    this.reducedMotion.check(herdrWindow()?.active === true, cx)
+  isInFront(): boolean {
+    return this.ownTab.isOverlay ? isTabInFront(this.pane, panes(), spaces(), this.tab) : this.isOnScreen()
   }
 
   /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */
-  checkTab(cx: LookContext): void {
-    const at = focused()
-    if (at === null || this.tab === null) return
-    const wasAway = this.isAway
-    this.isAway = at.tab !== this.tab
-    if (!this.isAway || wasAway) return
-    this.nextPages().leaveTab(cx)
-    cx.notify()
+  checkTab(cx: PaneContext): void {
+    this.steps.startHanded(cx)
+    lookAtPane(this, focused()?.tab ?? null, cx)
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
@@ -356,73 +394,67 @@ export default class Inbox extends View implements PagePane {
 
   close(): Promise<void> {
     this.width.close()
-    this.redraw.close()
+    this.steps.close()
     return this.checkLook(true)
   }
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
-  track(cx: Context): void {
+  track(cx: PaneContext): void {
     if (!this.focus?.is_focused()) this.isFieldLost = false
-    const placement = placementOf(props())
     const paneList = panes()
     const terminalRecords = terminalRecordsOf(terminals(), spaces())
-    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
-    const isBeside = placement.beside !== undefined
-    const besidePane = isBeside ? ownPane : undefined
-    const { shared, setShared } = herdr as Partial<Pick<typeof herdr, 'shared' | 'setShared'>>
-    const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane)
-    if (beside.isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed))
-    this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab)
-    if (this.tab === null) {
+    const { tab, placement, ownPane, isBeside } = this.ownTab.placeIn(paneList, terminalRecords)
+    this.tab = tab
+    if (tab === null) {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
-      return this.nextPages().sync(this.followedKey, false, Date.now(), cx)
+      return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx)
     }
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
-    this.atTerminal = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
+    this.atTerminal = follow(where, tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.atTerminal.is !== 'no-terminal') {
-      const { last } = this
-      const isOther = this.atTerminal.terminal !== last
-      this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === last)
+      const isOther = this.atTerminal.terminal !== this.last
+      this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === this.last)
       this.last = this.atTerminal.terminal
     }
-    this.lastSession = lastSessionAt(this.atTerminal, this.lastSession)
+    this.lastSession.follow(this.atTerminal)
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx, Date.now(), this.last)
-    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
+    this.pane = ownPaneId(ownPane, paneList, tab, terminalRecords, this.last, { isBeside, current: this.pane })
     this.width.tracked(cx)
-    labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
+    labelOwnPanel(herdr, cx, placement, this.pane, tab, paneList, terminalRecords, this.last)
     if (this.isMoved) this.isPageChosen = false
-    this.nextPages().sync(this.followedKey, this.isMoved, Date.now(), cx)
-  }
-
-  /** The session on the terminal the look follows, or the one that ended there while the look followed it, or null. */
-  private get followedKey(): SessionKey | null {
-    return this.lastSession?.key ?? null
+    this.nextPages().sync(this.lastSession.key, this.isMoved, Date.now(), cx)
   }
 
   /** Gives the look the keys. */
-  takeKeys(cx: Context): void {
+  takeKeys(cx: LookContext): void {
     if (this.isFieldLost) cx.notify()
     this.isFieldLost = false
     this.focus?.focus()
   }
 
-  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: Context): void {
-    const { page, list } = on
+  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: LookContext): void {
+    const { page, view } = on
+    const from = listOf(on, button.id)
     const { does } = button
     if (does.is === 'type') this.stay()
-    if (list) {
-      list.handleButton(button, cx, {
+    if (from) {
+      const { list, rows } = from
+      list.handleButton(button, rows, cx, {
         focusTerminal: terminal => this.focusTerminal(terminal),
-        hereIo: (projectFolder, machine) => this.hereIo(projectFolder, machine, cx),
+        hereIo,
         isAll: by.isAll,
       })
-      if (this.pages.list !== list) list.leave()
+      const { list: all, under } = this.pages
+      if (list !== all && list !== under?.list) list.leave()
       return
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
     if (does.is === 'copy') return page.queue.copies.copy(does, cx)
-    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.viewAt(Date.now()), does.rowId) : []
-    page.apply([...reopened, ...buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)], cx, button)
+    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.view, does.rowId) : []
+    page.apply([...reopened, ...buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)], cx, {
+      button,
+      view,
+    })
   }
 
   /**
@@ -430,8 +462,9 @@ export default class Inbox extends View implements PagePane {
    * and the enter that sent a reply does nothing more. Once a draw leaves out the field the person types in, keys do
    * nothing until they press escape or click.
    */
-  onKey(drawn: DrawnKeys, key: string, cx: Context): void {
-    const { page, list, isHelpShown } = drawn
+  onKey(drawn: DrawnKeys, pressed: TypedKey, cx: PaneContext): void {
+    const { page } = drawn
+    const { keystroke: key } = pressed
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
     if (isFieldClosing) return cx.stop_propagation()
     if (this.isFieldLost) {
@@ -441,19 +474,11 @@ export default class Inbox extends View implements PagePane {
       this.pages.dropField(page)
       return cx.notify()
     }
+    const list = typingListOf(drawn)?.list ?? null
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
-    const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown)
-    if (move === null) return void (this.isTypedOn ||= typing !== null)
-    cx.stop_propagation()
-    const { place } = drawn
-    if (move.is === 'help') this.movePage(place, pages => pages.toggleHelp(cx), cx)
-    else if (move.is === 'back') this.movePage(place, pages => pages.back(cx), cx)
-    else if (move.is === 'open') this.movePage(place, pages => pages.open(move.key, cx), cx)
-    else if (move.is === 'leave') this.focusTerminal()
-    else if (move.is === 'press') this.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
-    else if (move.is === 'tab') this.movePage(place, pages => pages.pick(move.tab, cx), cx)
-    else if (list) list.apply(move.event, cx)
-    else page.apply([move.event], cx)
+    const isReplyDue = typing !== null && typing === this.replyDue
+    if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx)) return cx.stop_propagation()
+    if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
   }
 
   /** Gives focus to `terminal`, or the terminal the last finished draw followed. */
@@ -463,15 +488,17 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** What a press's opens and copies in the look that shows several sessions run with, on the clipboard of `cx`. */
-  hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo {
+  hereIo(projectFolder: string | null, machine: string | null, cx: LookContext): HereIo {
     return hereIo(projectFolder, machine, cx)
   }
 
-  render(cx: Context): Element {
-    this.redraw.starts(cx)
+  private *workOut(cx: PaneContext, isShort: boolean): PageWork {
     this.track(cx)
-    const t = theme() as Theme
-    const mono = (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
-    return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx)
+    return yield* workOutPage(this, paintEnvOf(theme(), settings()), cx, isShort)
+  }
+
+  render(cx: Context): Element {
+    this.ownTab.drew()
+    return this.steps.render(cx)
   }
 }

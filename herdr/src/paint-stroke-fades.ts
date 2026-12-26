@@ -1,5 +1,6 @@
 import type { Element } from 'gpui-kit'
 import type { Block } from './blocks'
+import type { RowMotion } from './motion'
 import { depthOf, losesAt, meetsAt, runsIn, runsOn } from './stroke-columns'
 import type { Column } from './stroke-columns'
 
@@ -57,6 +58,23 @@ type StrokeMove = {
   reshapesTo: Block | null
 }
 
+export const strokeMovesOf = (blocks: Block[], motion: ReadonlyMap<string, RowMotion>): StrokeMove[] =>
+  blocks.map(b => {
+    const m = motion.get(b.id)
+    const isMoving = m?.box != null
+    const isLeaving = m?.state === 'leaving'
+
+    return {
+      isMoving,
+      isLeaving: isMoving && isLeaving,
+      isShut: m?.box === 'shut',
+      isGone: isMoving && isLeaving && m.box === 'shut',
+      isHiding: isMoving && (isLeaving || m.waitsForSpace),
+      was: m?.reshapedFrom ?? null,
+      reshapesTo: m?.reshapesTo ?? null,
+    }
+  })
+
 /**
  * Who each block's strokes fade with, so a connector shows only while both things it joins show. Up and down, a column
  * joins the nearest block that stays or where it ends. It runs past a row that stays nested beside it, a block that has
@@ -100,9 +118,8 @@ export function strokeFadesOf(
   const isGainedAt = (j: number, depth: number, by: 1 | -1) => {
     const b = blocks[j]
     const was = moves[j]?.was
-    const has = (x: Block) => (by === 1 ? runsOn(x) : runsIn(x)).some(c => c.depth === depth)
 
-    return b !== undefined && was != null && has(b) && !has(was)
+    return b !== undefined && was != null && losesAt(b, was, depth, by)
   }
   const isLostAt = (j: number, depth: number, by: 1 | -1) => {
     const b = blocks[j]
@@ -111,7 +128,7 @@ export function strokeFadesOf(
     return b !== undefined && next != null && losesAt(b, next, depth, by)
   }
   const takesRoom = (i: number) => !moves[i]?.isShut || moves[i]?.isGone === true
-  const reach = (i: number, depth: number, by: 1 | -1): ColumnReach => {
+  const walk = (i: number, depth: number, by: 1 | -1): ColumnReach => {
     let first: number | null = null
     let shut: number | null = null
     let isCut = false
@@ -147,6 +164,15 @@ export function strokeFadesOf(
     return first === null && shut !== null
       ? { stays: false, first: shut, end: shut, isCut, meets: shut, isOnlyLeft: false }
       : { stays: false, first, end: null, isCut, meets: null, isOnlyLeft: first === null && isLeftBehind }
+  }
+  const reaches = blocks.map(() => new Map<number, ColumnReach>())
+  /** Each walk runs past every block its column passes, so each is walked once. */
+  const reach = (i: number, depth: number, by: 1 | -1): ColumnReach => {
+    const column = by * (depth + 1)
+    const found = reaches[i]?.get(column) ?? walk(i, depth, by)
+    reaches[i]?.set(column, found)
+
+    return found
   }
   /** The fade of the upper end among `ends` whose content hides, else of the upper end, where null is an end that stays. */
   const shownLast = (ends: (number | null)[]): Fade => {
@@ -248,12 +274,32 @@ export function strokeFadesOf(
 }
 
 /**
+ * `f` with the fades of every stroke block `b` draws worked out here, once. A walk along a column grows with the list,
+ * and Herdr stops a row's own draw past 50 ms, so a row's draw walks none.
+ */
+export function workedOut(f: StrokeFades, b: Block, passes: Column[], feeds: Column[]): StrokeFades {
+  const tree = 'tree' in b ? (b.tree ?? []) : []
+  const depths = new Set([...runsIn(b), ...runsOn(b), ...tree, ...passes, ...feeds].map(c => c.depth).concat(0))
+  const at = (part: 'above' | 'below' | 'arm') => {
+    const found = new Map([...depths].map(depth => [depth, f[part](depth)]))
+    return (depth: number): Fade => {
+      const fade = found.get(depth)
+      if (fade === undefined) throw new Error(`no fade worked out at depth ${depth}`)
+      return fade
+    }
+  }
+
+  return { ...f, above: at('above'), below: at('below'), arm: at('arm') }
+}
+
+/**
  * The columns a parent that stays runs down to rows that leave, once its own form has lost them, as a fold shuts: those
- * the next block, while it leaves, runs in under the parent's mark.
+ * the next block, while it leaves, runs in under the parent's mark. A card's header has no mark, and its sentence is
+ * there, so the column starts under the header.
  */
 export function feedsOf(blocks: Block[], moves: StrokeMove[]): Column[][] {
   return blocks.map((b, i) => {
-    if (moves[i]?.isMoving || moves[i]?.isGone) return []
+    if (b.kind === 'card' || moves[i]?.isMoving || moves[i]?.isGone) return []
     let next = i + 1
     while (moves[next]?.isGone === true) next++
     const below = blocks[next]

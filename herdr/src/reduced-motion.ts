@@ -17,10 +17,14 @@ export class ReducedMotion {
   private wasActive: boolean | null = null
   private readonly reads = new ReadGate()
 
-  constructor(private readonly run: Run) {}
+  constructor(
+    private readonly run: Run,
+    private readonly herdr: { window(): { active: boolean } | null },
+  ) {}
 
   /** Reads the setting at the first check, and each time Herdr's window gets focus back, since it changes in another app. */
-  check<C>(isActive: boolean, cx: ReadContext<C>): void {
+  check<C>(cx: ReadContext<C>): void {
+    const isActive = this.herdr.window()?.active === true
     const isDue = this.wasActive === null || (isActive && !this.wasActive)
     this.wasActive = isActive
     if (!isDue) return

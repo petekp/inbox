@@ -69,6 +69,11 @@ test('checkClaudeInit rejects 0-tool, extra-tool, missing-tool, disconnected, an
     'MCP servers',
   )
   expect(checkClaudeInit({ ...base, plugins: [{ name: 'inbox', path: '/x' }] }, 'probe', expected)).toContain('plugins')
+  const skill = { name: 'inbox', path: '/run/skill-plugin' }
+  expect(checkClaudeInit({ ...base, plugins: [skill] }, 'probe', expected, skill.path)).toBeNull()
+  expect(checkClaudeInit(base, 'probe', expected, skill.path)).toContain('did not load')
+  const withInstalled = { ...base, plugins: [skill, { name: 'inbox', path: '/x' }] }
+  expect(checkClaudeInit(withInstalled, 'probe', expected, skill.path)).toContain('plugins loaded')
 })
 
 test('parseStrictJsonl flags non-JSON and arrays instead of dropping them silently', () => {

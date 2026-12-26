@@ -1,14 +1,13 @@
 import type { UiPressArgument } from 'claude-code'
 import type { FoldKind } from '../../types'
 import { groupEmptyText } from '../../core/view/banners'
-import { RESULT_MARK_CELLS, toneSvg } from './desktop-svg'
+import { RESULT_MARK_CELLS } from './desktop-svg'
 import { closedTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import type { CountsUnits } from '../../core/view/status-folds'
 import { foldClient } from './pane-row-clients'
 import { heldClients } from './held-clients'
-import { LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
-import type { Tone } from './palettes'
+import { CENTERED_MARK_LEFT_PT, LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { childPos } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
@@ -38,11 +37,11 @@ import {
   DOT,
   type ResultMark,
   rowTitle,
+  ROW_COPY,
   type RowView,
   settledLabel,
   settledMark,
   type SettledState,
-  settledTone,
   shortAgo,
 } from '../../core/view/rows'
 import { earlierLabel, foldLabel } from '../../core/view/closed-fold'
@@ -77,7 +76,6 @@ export function paneRowParts(
     settledLayout,
     desktopFrame,
     treeRow,
-    ToneSvg,
     desktopHairline,
     markGlyph,
     markWidth,
@@ -91,16 +89,10 @@ export function paneRowParts(
         })
       : treeRow('last', null, <Text color={pal.muted}>{groupEmptyText(title)}</Text>, `empty-${title}`, 0, textAt)
   /**
-   * A Finds group's title leads with its kind's mark, since its rows draw none. `aside` is muted text at the title's right end. A title with no mark starts at the edge on desktop,
-   * except under a PR, whose title starts at the text column.
+   * A group's title. On desktop it starts where its rows' checkbox does, or under a PR at the text column. The terminal
+   * starts it over its rows' tree. `aside` is muted text at the title's right end.
    */
-  const groupTitle = (
-    title: string,
-    count: number,
-    mark?: { mark: string; tone: Tone },
-    isUnderPr = false,
-    aside?: string,
-  ) => {
+  const groupTitle = (title: string, count: number, isUnderPr = false, aside?: string) => {
     const titled = (
       <Text>
         <Text bold>{title}</Text>
@@ -116,40 +108,20 @@ export function paneRowParts(
     ) : (
       titled
     )
-    const markSvg = mark && ToneSvg ? toneSvg(mark.tone, mark.mark) : null
-    const lead = mark ? (
-      <Box width={RESULT_MARK_CELLS} flexShrink={0}>
-        {ToneSvg && markSvg ? (
-          <ToneSvg
-            source={markSvg.source}
-            alt={mark.mark}
-            width={markSvg.cells * DESKTOP_CELL_PT}
-            height={DESKTOP_LINE_PT}
-          />
-        ) : (
-          <Text color={pal.mark[mark.tone]}>{mark.mark}</Text>
-        )}
-      </Box>
-    ) : null
-    const line = lead ? (
-      <Box flexDirection="row">
-        {lead}
-        {words}
-      </Box>
-    ) : (
-      words
-    )
 
     return look === 'desktop' ? (
       desktopFrame({
         padY: 0,
         padBelow: desktopPad(LIST_MARGIN_PT),
-        mark: lead,
-        ...(lead || isUnderPr ? {} : { markCells: 0 }),
-        children: words,
+        ...(isUnderPr
+          ? { children: words }
+          : {
+              markCells: 0,
+              children: <Box marginLeft={CENTERED_MARK_LEFT_PT / DESKTOP_CELL_PT - DESKTOP_MARK_CELLS}>{words}</Box>,
+            }),
       })
     ) : (
-      <Box paddingLeft={TREE_LINE_AT}>{line}</Box>
+      <Box paddingLeft={TREE_LINE_AT}>{words}</Box>
     )
   }
   const section = (children: JSX.Element | JSX.Element[], padTop: number = blankLine) =>
@@ -216,7 +188,7 @@ export function paneRowParts(
   const lineAction = (d: ClosedLineView) => {
     const { action } = d
     if (!action) return null
-    if (d.isUndoOfRefusal) return undoButton(action.press, null)
+    if (d.isUndoOfRefusal) return undoButton(action.press, ROW_COPY.undo, null)
     return (
       <Box key={`reopen-${d.id}`} flexDirection="row">
         <Button
@@ -403,7 +375,7 @@ export function paneRowParts(
   const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   const settledContent = (
     what: string,
-    { label, at, delivery, closedAs, reply }: SettledState,
+    { label, at, delivery, reply, undoLabel }: SettledState,
     undo: RowPress | PrPress | null,
     mark: ResultMark | null,
     textCells: number,
@@ -428,11 +400,16 @@ export function paneRowParts(
           mark,
           `settled-${what}`,
           titleColor ?? pal.muted,
-          <Text wrap="truncate-end" color={settledTone({ delivery, closedAs }) === 'done' ? pal.tone.done : pal.muted}>
-            {terminalSettledLabel(settledLabel(label, delivery, reply), textCells, mark !== null, undo !== null)}
+          <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
+            {terminalSettledLabel(
+              settledLabel(label, delivery, reply),
+              textCells,
+              mark !== null,
+              undo === null ? null : undoLabel,
+            )}
           </Text>,
         )}
-        {undo ? undoButton(undo, at) : null}
+        {undo ? undoButton(undo, undoLabel, at) : null}
       </Box>
     </Box>
   )
@@ -478,7 +455,7 @@ export function paneRowParts(
       key: `settled-frame-${r.id}`,
       markCells: DESKTOP_MARK_CELLS,
       mark: markGlyph(mark, `settled-${r.id}`, titleColor ?? pal.muted),
-      side: undoPlace(r.id, undo, state.at, state.offersUndo),
+      side: undoPlace(r.id, undo, state),
       padY: space.settledPad,
       isSideCentered: true,
       children: [

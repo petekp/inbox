@@ -53,7 +53,8 @@ export function panePrRows(
     }
   }
   const checkRow = (pr: PrView, c: PrCheck): Row => {
-    const { mark, lead, title, meta, fold } = checkRowText(pr, c)
+    const { actions } = checkActions(pr, c, presses)
+    const { mark, lead, title, meta, fold } = checkRowText(pr, c, actions)
     return {
       id: prCheckId(pr, c),
       ...(fold ? { fold } : {}),
@@ -65,7 +66,7 @@ export function panePrRows(
       line: { ...(lead ? { before: `${lead}${LEAD_END}` } : {}), text: title, after: meta },
       subtitle: <Text color={pal.muted}>{lead ? `${lead}${DOT}${meta}` : meta}</Text>,
       body: null,
-      keys: () => checkActions(pr, c, presses).actions.map(a => prKeyAction(a, `${pr.ref}-${checkKey(c)}`)),
+      keys: () => actions.map(a => prKeyAction(a, `${pr.ref}-${checkKey(c)}`)),
     }
   }
   const threadRow = (pr: PrView, t: PrThread): Row => {
@@ -132,7 +133,7 @@ export function panePrRows(
         </Box>
       )
     }
-    const text = threadRowText(pr, t, lastActions)
+    const text = threadRowText(pr, t, lastActions, now)
     const actions = splitFollowUps(threadActions(pr, t, presses).actions)
 
     return {

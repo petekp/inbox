@@ -65,17 +65,34 @@ async function opened() {
   return panel
 }
 
+test('a press on a row the agent closed since the last draw moves on as any press does, and the next key presses no row it has not drawn', async () => {
+  const selectedAfter = async (isClosed: boolean) => {
+    const panel = await opened()
+    const root = panel.paint()
+    if (isClosed) await panel.publish(closedByAgent(demo(), 'd11', clock))
+    panel.press('b', root)
+    panel.press('b', root)
+    expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d11'])
+    panel.paint()
+
+    return selectedIn(panel.panel.blocks)
+  }
+
+  expect(await selectedAfter(true)).toBe('d12')
+  expect(await selectedAfter(false)).toBe('d12')
+})
+
 test('rows that arrive while the shown tab is empty move the look to their tab, once the list is quiet', async () => {
   const run = async (isPointing: boolean) => {
     const panel = await opened()
-    panel.publish(emptied(demo()))
+    await panel.publish(emptied(demo()))
     later(2 * FOLD_QUIET_MS)
     const arrived = {
       ...emptied(demo()),
       ledger: { ...emptied(demo()).ledger, findings: demo().ledger.findings.slice(0, 1) },
     }
     if (isPointing) useList(panel, 'pointer')
-    panel.publish(arrived)
+    await panel.publish(arrived)
     const atArrival = panel.panel.page.ui.tab
     later(FOLD_QUIET_MS)
     panel.run([{ type: 'tick' }])
@@ -127,7 +144,7 @@ test('the agent’s close of the open row opens the next row only once the list 
     panel.click(nodeOf(panel, 'row d13'))
     later(2 * FOLD_QUIET_MS)
     if (isScrolled) useList(panel, 'wheel')
-    panel.publish(closedByAgent(demo(), 'd13', clock))
+    await panel.publish(closedByAgent(demo(), 'd13', clock))
     panel.paint()
     const atClose = selectedIn(panel.panel.blocks)
     later(FOLD_QUIET_MS)
@@ -144,7 +161,7 @@ test('a pointer moving over the list holds a row the agent closed past its fold,
   const run = async (isPointing: boolean) => {
     const panel = await opened()
     const closedAt = clock
-    panel.publish(closedByAgent(demo(), 'd15', closedAt))
+    await panel.publish(closedByAgent(demo(), 'd15', closedAt))
     later(SETTLED_MS - 300)
     const point = () => useList(panel, 'pointer')
     if (isPointing) point()
@@ -167,13 +184,13 @@ test('a pointer moving over the list holds a row the agent closed past its fold,
 test('a read, a tick or a pointer over the list leaves the keys where the person put them', async () => {
   const panel = await opened()
   giveKeysElsewhere()
-  panel.publish(demo())
+  await panel.publish(demo())
   panel.run([{ type: 'tick' }])
   useList(panel, 'pointer')
   expect(keysHolder()).toBeNull()
 })
 
-test('a second reply with new words while the first is out is refused by the queue and opens its field with them', async () => {
+test('a reply folds its row at the press, and Cancel opens the row with the words in its field', async () => {
   const panel = await opened()
   panel.click(nodeOf(panel, 'row d13'))
   later(PRESS_GUARD_MS + 1)
@@ -181,14 +198,15 @@ test('a second reply with new words while the first is out is refused by the que
   typeIn(found(panel.panel.input, 'the reply field').state, 'Use the cache')
   panel.click(buttonOf(panel, 'd13', 'Send'))
   expect(panel.panel.page.ui.typing).toBeNull()
-  panel.click(buttonOf(panel, 'd13', 'Reply'))
-  typeIn(found(panel.panel.input, 'the reply field').state, 'Use the network')
-  panel.click(buttonOf(panel, 'd13', 'Send'))
-  expect(panel.panel.page.queue.lines.d13?.text).toBe('Not sent: the last press of this button has not finished.')
-  expect(panel.panel.page.ui.typing).toBe('d13')
+  panel.paint()
+  later(SETTLED_MS / 2)
+  panel.paint()
+  later(PRESS_GUARD_MS + 1)
+  panel.click(buttonOf(panel, 'd13', 'Cancel'))
   panel.paint()
   panel.panel.syncInput(false)
-  expect(panel.panel.input?.state.value()).toBe('Use the network')
+  expect(panel.panel.page.ui.typing).toBe('d13')
+  expect(panel.panel.input?.state.value()).toBe('Use the cache')
 })
 
 const FACTS = { isFetchingPrs: false, hasAsksBlocker: false, lastTypedMessageAt: null }
@@ -250,7 +268,7 @@ for (const change of ['unchanged', 'changed']) {
     const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
     if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
     const reads = spyOn(place, 'read')
-    panel.panel.pages.open('herdr:local:s1', panel.cx as never)
+    panel.panel.pages.open('herdr:local:s1', panel.panel.steps.contextOf(panel.cx as never))
     panel.paint()
     await panel.settle()
     expect(reads).toHaveBeenCalledTimes(1)

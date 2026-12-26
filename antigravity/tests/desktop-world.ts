@@ -1,0 +1,90 @@
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { makeServer } from '../src/server'
+
+export const NOW = 1_800_000_000_000
+export const CONV_A = 'conv-a'
+export const CONV_B = 'conv-b'
+export const DESKTOP = { isHost: true as const, mode: 'desktop' as const, process: '93562-start', agyPath: null }
+export const CONV_META = 'antigravity.google/conversation_id'
+export const ROOT_META = 'antigravity.google/root_conversation_id'
+
+export async function makeDesktopServer(
+  folders: string[],
+  opts: {
+    tabHtml?: string
+    dir?: string
+    clock0?: number
+    process?: string
+    notify?: (message: Record<string, unknown>) => void
+  } = {},
+) {
+  const dir = opts.dir ?? (await mkdtemp(join(tmpdir(), 'agy-desktop-srv-')))
+  if (!opts.dir) folders.push(dir)
+  let clock = opts.clock0 ?? NOW
+  const timers: { at: number; fn: () => void }[] = []
+  let onHeard: ((id: string) => void) | null = null
+  const activation = { ...DESKTOP, ...(opts.process ? { process: opts.process } : {}) }
+  const server = makeServer({
+    dir,
+    now: () => clock,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    home: dir,
+    comparePage: join(dir, 'compare-page.html'),
+    after: (ms, fn) => {
+      const entry = { at: clock + ms, fn }
+      timers.push(entry)
+      return () => {
+        const i = timers.indexOf(entry)
+        if (i !== -1) timers.splice(i, 1)
+      }
+    },
+    version: '0.10.1',
+    agyPid: 93562,
+    activation: async () => activation,
+    hcs: ['hc'],
+    every: () => () => undefined,
+    followDesktopSaves: heard => {
+      onHeard = heard
+      return () => {
+        onHeard = null
+      }
+    },
+    tabHtml: opts.tabHtml ?? '<html><head></head><body>ok</body></html>',
+    build: 'abc123def456',
+    ...(opts.notify ? { notify: opts.notify } : {}),
+    log: () => undefined,
+  })
+  await server.ready
+
+  const call = (method: string, params?: Record<string, unknown>, id = 1) =>
+    server({ jsonrpc: '2.0', id, method, params })
+  const tool = (name: string, args: Record<string, unknown>, meta: Record<string, unknown>) =>
+    call('tools/call', { name, arguments: args, _meta: meta })
+
+  return {
+    dir,
+    server,
+    call,
+    tool,
+    advance: (ms: number) => {
+      clock += ms
+    },
+    fireDue: async () => {
+      const due = timers.filter(t => t.at <= clock)
+      for (const t of due) {
+        const i = timers.indexOf(t)
+        if (i !== -1) timers.splice(i, 1)
+        t.fn()
+      }
+      await new Promise(r => setTimeout(r, 20))
+    },
+    hear: async (id: string) => {
+      onHeard?.(id)
+      await new Promise(r => setTimeout(r, 30))
+    },
+    clock: () => clock,
+  }
+}

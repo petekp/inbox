@@ -8,7 +8,8 @@
 # with scripts/check-versions.mjs, that the comparison page matches its parts, with
 # scripts/build-compare-page.mjs, that types/index.d.ts matches its parts, with
 # scripts/build-types.mjs, that the inbox tools' input types match their
-# schemas, with scripts/build-tool-inputs.mjs, that no Codex server test waits on ticks, with
+# schemas, with scripts/build-tool-inputs.mjs, that each host's copy of the skill for faults in Inbox matches its
+# template, with scripts/build-report-skill.mjs, that no Codex server test waits on ticks, with
 # scripts/check-tick-waits.mjs, that the Herdr look resets no lock only in a finally block, with
 # scripts/check-finally-locks.mjs, that every hover and press fill in the Codex tab, the Herdr look and the desktop
 # pane is a rounded box, with scripts/check-fill-shape.mjs, its types with tsc, and its tests with
@@ -86,6 +87,7 @@ check "types parts" node "$DIR/scripts/build-types.mjs" --check
 # The inbox tools' inputs come from their schemas, not from the MCP tools of
 # the session that last wrote the engine types, which tsconfig.json leaves out.
 check "tool inputs" node "$DIR/scripts/build-tool-inputs.mjs" --check
+check "report skill" node "$DIR/scripts/build-report-skill.mjs" --check
 check "tick waits" node "$DIR/scripts/check-tick-waits.mjs"
 check "finally locks" node "$DIR/scripts/check-finally-locks.mjs"
 check "fill shape" node "$DIR/scripts/check-fill-shape.mjs"
@@ -155,7 +157,7 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
-# Antigravity runs its type check and tests here. Its local plugin build runs separately.
+# Antigravity builds its local plugin (into gitignored antigravity/plugin/) and runs its type check and tests here.
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x antigravity: not checked. Install Bun: https://bun.sh"
     status=1
@@ -163,6 +165,7 @@ elif [ ! -d "$DIR/antigravity/node_modules" ]; then
     echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
     status=1
 else
+    check "antigravity build" npm --prefix "$DIR/antigravity" run --silent build
     check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
     check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
 fi

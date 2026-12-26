@@ -1,12 +1,6 @@
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import {
-  herdrSessionTitle,
-  sessionKeyOf,
-  type SessionKey,
-  type SessionRole,
-  type SessionSummary,
-} from '../../core/domain/session-tree'
+import { herdrSessionTitle, sessionKeyOf, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -23,17 +17,19 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
-import type { SessionView } from '../../core/view/session-view'
-import type { ShownPress } from '../../core/view/shown-press'
-import { isUnread, keepRead, type ReadHooks } from './entry-reads'
+import type { LiveTerminal } from '../../core/view/scoped-view'
+import { CachedSession } from './cached-session'
+import { hearStored, isUnread, type ReadHooks } from './entry-reads'
 import { appHomeOf, hostOf, machineOf } from './machine'
-import type { NoTarget, PressTarget, SendOptions, Sent } from './press-queue'
-import { readTarget, type PressQueue } from './press-queue'
-import { READ_LEASE_MS, ReadGate, endsWithin, type Held, type ReadContext, type ReadLease } from './reads'
+import { liveTerminalOf } from './terminal-records'
+import type { SendOptions, Sent } from './press-queue'
+import { readTarget, type NoTarget, type PressTarget } from './press-target'
+import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
 import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
-import { emptySummary, summarize, type Read } from './provider-summary'
+import { summarize } from './provider-summary'
+import { fileKeyOf, SessionStore } from './session-store'
 import { unreadableOf } from '../../core/remote/unreadable'
-import type { Place, ReadClock } from './place'
+import type { ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
   address: string
@@ -44,32 +40,6 @@ export type HerdrTerminalRecord = {
   labels?: Record<string, string | undefined> | null
   program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
 } & AgentTerminal
-
-export type CachedSession = {
-  sessionKey: SessionKey
-  sessionId: string
-  terminal: string
-  machine: string | null
-  homeKey: HomeKey
-  name: string
-  /** The agent the session's terminal reports. Its summary names this agent until a read of its file names one. */
-  agent: string
-  role: SessionRole | null
-  explicitParentKey: SessionKey | null
-  nativeParentKey: SessionKey | null
-  ended: boolean
-  place: Place
-  queue: PressQueue
-  held: Held
-  /** The last read of the session's file that the provider could use, which `view` and `summary` show. */
-  readable: Read | null
-  view: SessionView | null
-  /** When the clock next changes `view`, or null when it has none to change. */
-  viewEndsAt: number | null
-  /** The view of `readable` with the presses its queue draws applied, which `summary` shows. */
-  shown: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null
-  summary: SessionSummary
-}
 
 const MAX_CONCURRENT_READS = 4
 
@@ -119,14 +89,27 @@ function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTar
  */
 export class HerdrProvider {
   private readonly sessions = new Map<SessionKey, CachedSession>()
+  private terminals: readonly LiveTerminal[] = []
   private readonly homes: SessionHomes
   private readonly reads = new ReadGate()
   private refreshing: { done: Promise<boolean>; since: number } | null = null
   private pendingRefresh: { isCheck: boolean } | null = null
 
-  /** `hasPage` is whether the pane keeps a page for the session under that app home. */
-  constructor(placeOn: PlaceFactory, hasPage: (homeKey: HomeKey) => boolean = () => false) {
+  /**
+   * `hasPage` is whether the pane keeps a page for the session under that app home. `store` holds what every pane's
+   * reads gave.
+   */
+  constructor(
+    placeOn: PlaceFactory,
+    hasPage: (homeKey: HomeKey) => boolean = () => false,
+    private readonly store = new SessionStore(),
+  ) {
     this.homes = new SessionHomes(placeOn, hasPage)
+  }
+
+  /** The sessions a refresh reads. */
+  get live(): CachedSession[] {
+    return [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
   }
 
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
@@ -135,6 +118,7 @@ export class HerdrProvider {
     now: number,
     followed: string | null = null,
   ): SessionKey[] {
+    this.terminals = rawTerminals.map(liveTerminalOf)
     const labeled = oneTerminalPerSession(
       rawTerminals.filter(t => {
         const sid = t.labels?.[SESSION_LABEL]
@@ -211,7 +195,8 @@ export class HerdrProvider {
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
       const ended = t.program?.shell === true
       const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
-      const { homeKey, place, queue } = this.homes.of(sessionKey, machine, appHome)
+      const { homeKey, labelledHome, place, queue } = this.homes.of(sessionKey, machine, appHome)
+      const fileKey = fileKeyOf(machine, labelledHome, sessionId)
       const listed = this.sessions.get(sessionKey)
       const prev = listed?.homeKey === homeKey ? listed : undefined
       activeKeys.add(sessionKey)
@@ -233,6 +218,10 @@ export class HerdrProvider {
         prev.explicitParentKey = explicitParentKey
         prev.nativeParentKey = nativeParentKey
         prev.ended = ended
+        if (prev.place !== place) {
+          prev.stored = this.store.at(fileKey, machine, prev.stored)
+          prev.heard = { ...prev.heard, heldChanges: 0 }
+        }
         prev.place = place
         prev.queue = queue
         if (metaChanged) {
@@ -241,16 +230,8 @@ export class HerdrProvider {
         }
       } else {
         const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
-        const unread = { ...facts, readable: null, view: null, viewEndsAt: null, shown: null }
-        this.sessions.set(sessionKey, {
-          ...unread,
-          terminal: t.address,
-          homeKey,
-          place,
-          queue,
-          held: { read: null, unreachable: null },
-          summary: emptySummary({ ...facts, unreachable: null }),
-        })
+        const listedHere = { ...facts, terminal: t.address, homeKey, place, queue }
+        this.sessions.set(sessionKey, new CachedSession(listedHere, this.store.at(fileKey, machine), now))
         if (!ended) dirtyKeys.push(sessionKey)
       }
     }
@@ -287,7 +268,7 @@ export class HerdrProvider {
     }
     if (running !== null) this.pendingRefresh = null
     const work = async (): Promise<boolean> => {
-      const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+      const targets = this.live
       let hasChanged = false
       let index = 0
       const noted: ReadHooks = {
@@ -332,18 +313,38 @@ export class HerdrProvider {
   /** Drops what it read when the session left the list or moved meanwhile, or a newer read overtook it. */
   private async readUnder(lease: ReadLease, isCheck: boolean, clock: ReadClock, hooks: ReadHooks): Promise<void> {
     const entry = this.sessions.get(lease.key)
-    if (entry === undefined) return
-    const { place } = entry
-    const got = await place.read(entry.sessionId, clock, isCheck ? entry.held.read : null)
+    const begunAt = Date.now()
+    if (entry !== undefined)
+      await this.readEntry(entry, lease, isCheck, clock, hooks).finally(() => hooks.ended?.(lease.key, begunAt))
+  }
+
+  private async readEntry(
+    entry: CachedSession,
+    lease: ReadLease,
+    isCheck: boolean,
+    clock: ReadClock,
+    hooks: ReadHooks,
+  ): Promise<void> {
+    const { place, stored } = entry
+    const number = stored.startRead()
+    const held = () => (isCheck ? stored.held.read : null)
+    const got = await place.read(entry.sessionId, clock, held, stored.tries)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
-    if (isNewest()) await keepRead(entry, got, clock, hooks, isNewest)
+    if (!isNewest()) return
+    await stored.endRead(number, got, clock, held, isNewest)
+    if (isNewest()) await hearStored(entry, clock, hooks, isNewest)
   }
 
   /**
    * `unread`: the sessions no read has reached yet. One on a machine found unreachable is in `degraded` instead, and so
    * is a live one whose file this build cannot read.
    */
-  list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[]; unread: SessionKey[] } {
+  list(_now: number): {
+    summaries: SessionSummary[]
+    degraded: DegradedSource[]
+    unread: SessionKey[]
+    terminals: readonly LiveTerminal[]
+  } {
     const summaries: SessionSummary[] = []
     const unread: SessionKey[] = []
     const degradedBySource = new Map<string, DegradedSource>()
@@ -368,7 +369,7 @@ export class HerdrProvider {
       else if (unreadable !== null && !entry.ended) addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey)
     }
 
-    return { summaries, degraded: [...degradedBySource.values()], unread }
+    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals }
   }
 
   entryOf(key: SessionKey): CachedSession | undefined {
@@ -383,32 +384,32 @@ export class HerdrProvider {
 
   /**
    * Sends `press` to the session of `entry` and no other, through its own queue and place. Refused when that session
-   * ended, left the list, is listed under another app home or can't be read now. The summary draws the press from when
-   * it is sent and once it is written.
+   * ended, left the list, is listed under another app home or can't be read now. `summarizePressed` puts the press in
+   * the summary later, so nothing here keeps the caller from starting the press's task.
    */
   send(entry: CachedSession, press: RowPress | PrPress, terms: PressTerms, options: SendOptions): Sent {
     const found = this.sessions.get(entry.sessionKey)
     const listed = found?.homeKey === entry.homeKey ? found : undefined
-    const { queue } = listed ?? entry
-    const sent = queue.send(targetOf(listed, terms), press, options)
-    if (sent.is === 'refused' || listed === undefined) return sent
-    summarize(listed, Date.now())
 
-    return {
-      is: 'sent',
-      finish: async (runHere, ran) => {
-        await sent.finish(runHere, ran)
-        summarize(listed, Date.now())
-      },
-      drop: why => {
-        sent.drop(why)
-        summarize(listed, Date.now())
-      },
-    }
+    return (listed ?? entry).queue.send(targetOf(listed, terms), press, options)
   }
 
   /**
-   * Sends a press from Group or All, whose host drops it after the 2-minute remote deadline, and gives whether
+   * Builds the summary of one session whose presses drawn applied changed since its last. Gives whether there was one.
+   * After Herdr cuts one off, the next read that is due builds it.
+   */
+  summarizePressed(): boolean {
+    const entry = [...this.sessions.values()].find(e => e.isPressedSince && !e.tries.isCut)
+    if (entry === undefined) return false
+    entry.tries.cutOff(entry.stored.revision, Date.now())
+    summarize(entry, Date.now())
+    entry.tries.finished()
+
+    return true
+  }
+
+  /**
+   * Sends a press on a row of All or of a coordinator's page, whose host drops it after the 2-minute remote deadline, and gives whether
    * it was taken, was not, or can't be told.
    */
   async apply(
@@ -422,12 +423,17 @@ export class HerdrProvider {
       now: number
       /** Called once the press is out, so the scope draws it at once. */
       onSent?: () => void
+      /** Called as soon as the queue took the press or refused it, or the session is no longer open. */
+      onTaken?: () => void
       /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
       keepsOutcome?: boolean
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
-    if (!entry) return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    if (!entry) {
+      o.onTaken?.()
+      return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    }
     const { queue } = entry
     const { uiPressId } = o
     const isMark = press.action === 'answer' || press.action === 'done' || press.action === 'dismiss'
@@ -439,17 +445,18 @@ export class HerdrProvider {
       reply: press.action === 'type' ? press.text : undefined,
       sender: 'scoped',
       uiPressId,
+      onTaken: o.onTaken,
     })
     if (sent.is === 'refused') {
       queue.takeRefusalFor('scoped', uiPressId)
       return { is: 'not-taken', reason: queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
     }
-    o.onSent?.()
-
-    await sent.finish(
+    const finished = sent.finish(
       async (_effects, pending) => pending,
       () => undefined,
     )
+    o.onSent?.()
+    await finished
     const refusal = queue.takeRefusalFor('scoped', uiPressId)
     if (refusal !== null) return { is: 'not-taken', reason: refusal }
     if (!o.keepsOutcome) queue.forget('scoped', uiPressId)

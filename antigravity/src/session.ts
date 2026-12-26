@@ -27,6 +27,7 @@ import type { TurnEvent } from './hook-events'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
+import type { Host } from '../../core/domain/model-text'
 import { ANTIGRAVITY } from './texts'
 import { agyDialogOutcome, agyToolActivity, textArg } from './transcript'
 import { refusedUnread, unreadIds } from './unread'
@@ -60,9 +61,24 @@ function settledTerminalTurn(s: AgyState): AgyState['terminalTurn'] {
   return at === null ? null : { preHookWorkingAt: null, startedAt: at }
 }
 
+/**
+ * Closes the dialog a hook reported, in Antigravity.app: it holds its turn, so none is open once that turn ended or the
+ * next began. In agy CLI the terminal's status opens and closes every dialog.
+ */
+const withoutHookDialog = (s: AgyState): AgyState => (s.terminal === null ? { ...s, openDialog: null } : s)
+
+/** Ends the turn that ran the person's `/inbox`. A turn cut off before it keeps its words for a catch-up. */
+function commandEnded(s: AgyState): AgyState {
+  const presence = { ...s.presence, isTurnRunning: false, turnStartedAt: null }
+
+  return { ...withoutHookDialog(s), presence, isCommandTurn: false, turnProcess: undefined }
+}
+
 /** Ends a turn whose Stop never came, as the other hosts end one: its words and activity wait for a catch-up. */
 function cutOff(s: AgyState, now: number): AgyState {
-  return { ...cutOffTurn(s, now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
+  if (s.isCommandTurn) return commandEnded(s)
+
+  return { ...cutOffTurn(withoutHookDialog(s), now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
 }
 
 function subagentIdOf(result: string): string | null {
@@ -183,6 +199,7 @@ export function applyTurnEvent(
     tab = null,
     compaction = null,
     delegate = null,
+    host = ANTIGRAVITY,
   }: {
     now: number
     isOpen: boolean
@@ -190,6 +207,7 @@ export function applyTurnEvent(
     tab?: ScreenTab | null
     compaction?: number | null
     delegate?: DelegateRead
+    host?: Host
   },
 ): Applied {
   const plain = (state: AgyState, update: Applied['update'] = 'none'): Applied => ({
@@ -206,7 +224,7 @@ export function applyTurnEvent(
   switch (e.kind) {
     case 'started': {
       const next: AgyState = { ...withMeta(s, e), endedAt: null }
-      const note = startContext(ANTIGRAVITY, next, undefined)
+      const note = startContext(host, next, undefined)
 
       return {
         state: next,
@@ -225,7 +243,7 @@ export function applyTurnEvent(
       const next: AgyState = shouldMarkBehind
         ? { ...tracked, presence: { ...tracked.presence, ledgerState: 'behind' } }
         : tracked
-      const note = startContext(ANTIGRAVITY, next, unseen ? undefined : 'resume')
+      const note = startContext(host, next, unseen ? undefined : 'resume')
 
       return {
         state: next,
@@ -238,27 +256,58 @@ export function applyTurnEvent(
       const cut = statusChanged(cutOff(s, now), o => childrenCutOff(o, now))
       const failed = refusedUnread(cut, unreadIds(cut), LEFT_REASON)
 
-      return plain({ ...failed, openDialog: null, stopAwaited: null, signInSince: null, endedAt: now })
+      return plain({
+        ...failed,
+        openDialog: null,
+        stopAwaited: null,
+        signInSince: null,
+        endedAt: now,
+        turnProcess: undefined,
+        turnStartStep: undefined,
+      })
     }
     case 'prompt': {
       const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1)
       const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s
-      const base = withStepCount(withMeta(told, e), e.initialNumSteps)
-      const r = notePrompt(ANTIGRAVITY, base, e.text, isOpen, delegate)
+      const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps)
+      const r = notePrompt(host, base, e.text, isOpen, delegate)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      const next = {
+        ...(r.sentBy === null ? messageTyped(r.state, now) : r.state),
+        turnStartStep,
+        isCommandTurn: false,
+      }
 
       return {
-        state: r.sentBy === null ? messageTyped(r.state, now) : r.state,
+        state: next,
         notes: r.notes,
         sentBy: r.sentBy,
         update: 'none',
       }
     }
-    case 'continuation':
-      return plain(startTurn(withStepCount(withMeta(s, e), e.initialNumSteps)))
+    case 'continuation': {
+      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      return plain({ ...startTurn(base), turnStartStep, isCommandTurn: false })
+    }
     case 'turn-start':
       return plain(reconcileTurnStart(s, now))
+    case 'command-start': {
+      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps)
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      const presence = { ...base.presence, isTurnRunning: true, turnStartedAt: now }
+
+      return plain({ ...base, presence, turnStartStep, isCommandTurn: true })
+    }
+    case 'command-tool':
+      return plain(withStepCount(s, stepCountAt(e.stepIdx)))
+    case 'command-end': {
+      const stepped = s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1)
+
+      return plain(commandEnded(stepped))
+    }
     case 'turn-cut-off':
-      return plain(cutOff(s, now))
+      return plain({ ...cutOff(s, now), turnProcess: undefined })
     case 'tool': {
       let next = withStepCount(s, stepCountAt(e.stepIdx))
       next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args))
@@ -273,6 +322,14 @@ export function applyTurnEvent(
       }
 
       return withMidTurnRefresh(next)
+    }
+    case 'dialog-asked': {
+      const [question] = dialogQuestions(e.toolCall.args.questions)
+      const canClose = s.presence.isTurnRunning
+
+      return plain(
+        question && canClose ? { ...s, openDialog: { kind: 'question', text: question.question, since: now } } : s,
+      )
     }
     case 'dialog-answered': {
       const stepped = withStepCount(s, stepCountAt(e.stepIdx))
@@ -301,30 +358,39 @@ export function applyTurnEvent(
         hostTasks: e.steps.map((step, i) => ({ id: String(i + 1), text: step.title, status: step.status })),
       })
     }
-    case 'turn-paused':
-      return plain(s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1))
     case 'turn-end': {
       const awaitedStop =
         s.stopAwaited?.error !== null && s.stopAwaited?.error !== undefined
           ? stopOfError(s.stopAwaited.error || 'error', now)
           : null
       const stop = stopOfTurnEnd(e.terminationReason, e.error, now) ?? awaitedStop
-      const stepped = s.lastStepCount !== null && reply.trim() !== '' ? withStepCount(s, s.lastStepCount + 1) : s
+      const closed = withoutHookDialog(s)
+      const stepped =
+        s.lastStepCount !== null && reply.trim() !== '' ? withStepCount(closed, s.lastStepCount + 1) : closed
       const terminalTurn = settledTerminalTurn(stepped)
       const isRunning = stepped.presence.isTurnRunning
       const isLateForCutOff = stepped.turn.cutOff !== undefined
       if (isRunning || isLateForCutOff) {
-        const ended = endTurn(ANTIGRAVITY, turnEnded(stepped, now, now), reply, isOpen, { tab })
+        const ended = endTurn(host, turnEnded(stepped, now, now), reply, isOpen, { tab })
         const { ledgerState } = ended.presence
         const presence = isRunning
           ? ended.presence
           : { ...ended.presence, ledgerState: ledgerState === 'failed' ? ('failed' as const) : ('behind' as const) }
-        const next: AgyState = { ...ended, stop, stopAwaited: null, terminalTurn, presence }
+        const next: AgyState = {
+          ...ended,
+          stop,
+          stopAwaited: null,
+          terminalTurn,
+          presence,
+          turnProcess: undefined,
+        }
 
         return plain(next, needsUpdate(next) ? 'exchange' : 'none')
       }
 
-      return stop === null ? plain(stepped) : plain({ ...stepped, stop, stopAwaited: null, terminalTurn })
+      return stop === null
+        ? plain(stepped)
+        : plain({ ...stepped, stop, stopAwaited: null, terminalTurn, turnProcess: undefined })
     }
   }
 }
@@ -365,7 +431,10 @@ export function withTerminalStatus(
   const openDialog = openDialogOf(status, now)
   const shown = saved?.reading.state
   const isReplyShown = !s.presence.isTurnRunning || s.stopAwaited !== null
-  const isIdleAfterReply = isReplyShown && (shown === 'done' || shown === 'error') && status.reading.state === 'idle'
+  // `working` stays after a reply while background work runs.
+  const isReplyWorking = shown === 'working' && !s.presence.isTurnRunning
+  const isEndShown = shown === 'done' || shown === 'error' || shown === 'plan-review' || isReplyWorking
+  const isIdleAfterReply = isReplyShown && isEndShown && status.reading.state === 'idle'
   const conversationUnknownSince = isIdleAfterReply ? (status.changedAt ?? now) : s.conversationUnknownSince
 
   const terminalTurn = nextTerminalTurn(s, status)

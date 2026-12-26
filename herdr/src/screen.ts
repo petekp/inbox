@@ -1,10 +1,10 @@
 import type { BannerView } from '../../core/view/banners'
 import { READING_TEXT, signInBanner } from '../../core/view/banners'
 import { helpVersionText } from '../../core/view/help'
-import { sessionView } from '../../core/view/session-view'
+import { drawableView, undrawableView } from '../../core/view/session-view'
 import { withDialogRow } from '../../core/view/dialog-row'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
-import type { SessionView } from '../../core/view/session-view'
+import type { SessionView, UndrawableView } from '../../core/view/session-view'
 import {
   HERDR_SIZE_TEXT,
   OPEN_HERE_COMMAND,
@@ -21,6 +21,7 @@ import type { Block } from './blocks'
 import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
 import type { RowWait } from '../../core/view/action-plan'
 import type { LookUi, TabCell } from './draw'
+import type { CoordinatorRows } from './draw-coordinator'
 import type { ShownTab } from '../../core/view/tabs'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed, PageFollowed } from './follow'
@@ -129,35 +130,38 @@ function messageOf(followed: PageFollowed, read: HeldRead | null, unreachable: U
  * The session's view at `now`, with the rows the look holds in place and the notes its presses left, as the shared
  * controller reads it. `machine` is the Herdr machine the session runs on, null for this computer.
  */
-export const readView = (
+export const readView = (...[read, ...rest]: Parameters<typeof undrawableReadView>): SessionView =>
+  drawableReadView(read, undrawableReadView(read, ...rest))
+
+/** The first part of `readView`, which `drawableReadView` finishes. */
+export const undrawableReadView = (
   read: Extract<ReadSession, { is: 'read' }>,
   now: number,
   holds: Holds,
   notes: Record<string, RowNote>,
   machine: string | null,
-): SessionView =>
-  withDialogRow(
-    sessionView(
-      read.session,
-      now,
-      SETTLED_MS,
-      holds,
-      notes,
-      false,
-      {
-        ...NO_SYNC_INPUTS,
-        isReadFailed: read.isReadFailed,
-        isFetchingPrs: read.isFetchingPrs,
-        turnReadFailedAt: read.turnReadFailedAt,
-      },
-      machine === null
-        ? null
-        : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
-      read.published,
-    ),
-    read.openDialog,
-    read.envelope.agent,
+): UndrawableView =>
+  undrawableView(
+    read.session,
+    now,
+    SETTLED_MS,
+    holds,
+    notes,
+    false,
+    {
+      ...NO_SYNC_INPUTS,
+      isReadFailed: read.isReadFailed,
+      isFetchingPrs: read.isFetchingPrs,
+      turnReadFailedAt: read.turnReadFailedAt,
+    },
+    machine === null
+      ? null
+      : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
+    read.published,
   )
+
+export const drawableReadView = (read: Extract<ReadSession, { is: 'read' }>, undrawable: UndrawableView): SessionView =>
+  withDialogRow(drawableView(undrawable), read.openDialog, read.envelope.agent)
 
 /**
  * What the look holds besides the session: the view of its read, or null before a read, when it began showing the
@@ -172,6 +176,8 @@ type LookPresses = {
   pressNote?: { text: string; isError: boolean } | null
   /** Since when the session's machine has not answered, or null while it answers. */
   unreachable?: Unreachable | null
+  /** The rows of the sessions the page's session runs, or null when it runs none. */
+  under?: CoordinatorRows | null
 }
 
 /** The host's inbox build as Help names it, or null when its file says none. */
@@ -190,6 +196,7 @@ export function screenOf(
   const raw = o.view
   if (shown !== null || read?.is !== 'read' || raw === null) return shown ?? message(READING_TEXT, null)
   const view = o.collapsed ? { ...raw, collapsed: o.collapsed(raw) } : raw
+  const under = o.under ?? null
   const screen = {
     view,
     agent: read.envelope.agent,
@@ -203,6 +210,8 @@ export function screenOf(
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
+    helpers: read.session.ledger.overview?.children ?? [],
+    under,
   }
 
   const parts = chrome(screen, ui.tab)
@@ -210,7 +219,7 @@ export function screenOf(
   return {
     is: 'inbox',
     view,
-    tabs: tabCells(screen, ui.tab),
+    tabs: tabCells(view, under, ui.tab),
     ...parts,
     banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
     trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,

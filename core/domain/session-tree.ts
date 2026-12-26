@@ -63,12 +63,16 @@ export type SummaryPr = {
   headSha: string | null
   /** The PR's own page, as its forge gave it. Absent from a summary written before the inbox sent it. */
   url?: string
+  /** Whether it waits on the person, by the rule the PRs tab counts by. Absent from an earlier build's summary. */
+  needsYou?: boolean
 }
 
 export type SummaryDelegate = {
   name: string
   status: 'working' | 'blocked' | 'finished'
   summary: string | null
+  /** The helper's id in its session's Status, which the `ref` of its `LiveTerminal` equals. */
+  ref?: string
 }
 
 export type LocalPressOutcome = {
@@ -104,6 +108,8 @@ export type SessionSummary = {
   findings: readonly SummaryFinding[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
+  /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */
+  hasCoordinatorLabel?: true
   unreachableSince: number | null
   unreachableWhy: string | null
   capabilities: { canFocus: boolean; remoteActions: readonly string[] }

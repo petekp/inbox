@@ -8,10 +8,10 @@ import { statusListRows } from '../../core/view/status-folds'
 import { seenWorkIds } from '../../core/view/status-page'
 import type { StatusDrawn } from '../src/status-look'
 import { PANEL_LABEL } from '../../core/remote/herdr-labels'
-import { BESIDE_PANES_KEY } from '../src/follow'
 import { allOf, copyPlace, focusTerminal, openPanel, writtenFiles } from './gpui-stand-in'
 
-const { isPaneShown, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } = await import('../src/status-look')
+const { isPaneShown, isTabInFront, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } =
+  await import('../src/status-look')
 const { EDGE, END_SPACE, LINE_HEIGHT } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, uiOn } = await import('./fixtures')
@@ -77,6 +77,11 @@ test('the pane counts as shown only while its window has focus and its tab shows
     false,
   )
   expect(isPaneShown(undefined, panes, shownTab, null, 'tab1')).toBe(false)
+})
+
+test('the tab of a pane counts as in front whichever pane is zoomed in it', () => {
+  expect(isTabInFront('p-inbox', panes, spacesWith({ active: true, zoomed: true }))).toBe(true)
+  expect(isTabInFront('p-inbox', panes, spacesWith({ active: false, zoomed: false }))).toBe(false)
 })
 
 test('a split panel finds its own pane whichever terminal in the tab it follows', () => {
@@ -386,7 +391,7 @@ test('switching sessions cancels a pending outTimer on Inbox', async () => {
   expect(left.outTimer).toBeNull()
 })
 
-test('a panel split beside a terminal reports the pane that terminal’s label names, and lists it for looks with no props', async () => {
+test('a panel split beside a terminal reports the pane that terminal’s label names', async () => {
   const { panel, cx } = await openPanel()
   copyPlace.props = { beside: 't2' }
   copyPlace.panes = [
@@ -396,11 +401,8 @@ test('a panel split beside a terminal reports the pane that terminal’s label n
     { pane: 'p-split', tab: 'tab1', terminal: null, mod: 'inbox' },
   ]
   copyPlace.shellLabels = { [PANEL_LABEL]: 'p-split' }
-  copyPlace.shared.set(BESIDE_PANES_KEY, ['p-gone', 'p-other'])
   panel.track(cx as never)
-  await Promise.resolve()
   expect(panel.pane).toBe('p-split')
-  expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-other', 'p-split'])
 })
 
 test('a panel split beside a terminal in a tab with another inbox pane has no pane until that terminal’s label names it, then keeps it while it is open', async () => {
@@ -409,7 +411,7 @@ test('a panel split beside a terminal in a tab with another inbox pane has no pa
   copyPlace.props = { beside: 't2' }
   const shell = { pane: 'p-shell', tab: 'tab1', terminal: 't2' }
   const other = { pane: 'p-other', tab: 'tab1', terminal: null, mod: 'inbox' }
-  const split = { pane: 'p-split', tab: 'tab2', terminal: null, mod: 'inbox' }
+  const split = { pane: 'p-split', tab: 'tab1', terminal: null, mod: 'inbox' }
   const paneIn = (panes: typeof copyPlace.panes, labels: Record<string, string>) => {
     copyPlace.panes = panes
     copyPlace.shellLabels = labels
@@ -420,14 +422,4 @@ test('a panel split beside a terminal in a tab with another inbox pane has no pa
   expect(paneIn([shell, other, split], { [PANEL_LABEL]: 'p-split' })).toBe('p-split')
   expect(paneIn([shell, other, split], {})).toBe('p-split')
   expect(paneIn([shell, other], {})).toBeUndefined()
-})
-
-test('a look with no props drops closed panes from the list of panes split beside terminals as it reads it', async () => {
-  const { panel, cx } = await openPanel()
-  copyPlace.props = {}
-  copyPlace.shared.set(BESIDE_PANES_KEY, ['p-gone', 'p-inbox'])
-  copyPlace.panes = copyPlace.panes.map(p => (p.pane === 'p-inbox' ? { ...p, mod: 'inbox' } : p))
-  panel.track(cx as never)
-  await Promise.resolve()
-  expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-inbox'])
 })

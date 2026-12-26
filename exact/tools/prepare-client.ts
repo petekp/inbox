@@ -1,6 +1,6 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { ANSWER_REACH_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
+import { ANSWER_REACH_PT, CENTERED_MARK_LEFT_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
   DARK_TONES,
   fadedOver,
@@ -9,6 +9,7 @@ import {
   MUTED_TEXT,
   FILLED_HOVER_STEP,
   PRESSED_STEPS,
+  SELECTED_FILL_SHARE,
   supportingOver,
   THEME_BACKGROUND,
   THEME_TEXT,
@@ -29,8 +30,8 @@ export function buildForma(): string {
     lightDark(fadedOver(lightInk, lUnder, lShare), fadedOver(darkInk, dUnder, dShare))
   const hover = [0.04, 0.06] as const
   const soft = [0.08, 0.12] as const
-  const lightSelected = fadedOver(lightInk, lightBg, 0.06)
-  const darkSelected = fadedOver(darkInk, darkBg, 0.08)
+  const lightSelected = fadedOver(lightInk, lightBg, SELECTED_FILL_SHARE.light)
+  const darkSelected = fadedOver(darkInk, darkBg, SELECTED_FILL_SHARE.dark)
 
   const toneTokens = (
     [
@@ -114,6 +115,7 @@ export async function prepareClient(): Promise<void> {
     `fn barSlide(still: bool): string = still ? "none" : "translate ${layout}, background-color ${layout}"`,
     'fn markPulse(still: bool, running: bool): string = still or not running ? "none" : "runningPulse 1800ms ease-in-out infinite"',
     `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
+    `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
     '',

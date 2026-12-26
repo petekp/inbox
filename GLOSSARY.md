@@ -90,26 +90,26 @@ reads "Reply not confirmed" with the reply's words. After Discard, it folds at o
 A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
 `SETTLED_MS` after the close, then folds into the Closed fold or leaves the
-list. Where its press allows Undo, it offers Undo for that time. It folds
-sooner when the person switches tab, closes the inbox, or sends a message they
-typed once its Undo has ended. A message a press sent does not fold it. It
-stays past that time while its message is on its way to the agent, and while
-a press is under way on a row of its tab. It also waits while the person is
-using the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
+list. For that time it offers Undo, or Cancel where its press sends. It folds
+sooner when the person sends a message they typed once Undo is gone, or switches
+tab or closes the inbox while no Cancel is left. A press's message does not
+fold it. It stays past that time while its message is on its way to the agent, and while
+a press is under way on a row of its tab. It waits while the person uses
+the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
 pointer move. A refused or unconfirmed message does not hold it: its Closed
-line shows what happened. Its title and mark take a tint that shows how it closed, from
+line says why. Its title and mark take a tint that shows how it closed, from
 the press on. The tint is in the done tone once the row was handled (answered,
 done, or closed by the agent), at every step of its message's way. There is
 none once the row was dismissed or lapsed, and it is in the error tone once a message
 failed to send (`closedTitleTone`). It holds then fades back to the title's own
 color on the clock of a new row's tint, from when a look first draws the row
-closed (`closedTitleClock`). Its mark and label carry the state from then on. A
+closed (`closedTitleClock`). After that its muted mark and label carry the state. A
 settled PR takes no tint.
 
 **Mark**:
-The glyph before a row or a group title that says where its work stands or what
-kind it is, such as ? for a question to you, □ for a step only you can do, or ◆, waits on your answer or approval
-for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
+The glyph before a row that says where its work stands or what kind it is, such
+as ? for a question to you, □ for a step only you can do, or ◆, waits on your
+answer or approval for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
 Help calls them Indicators.
 
 **Result mark**:
@@ -359,9 +359,11 @@ when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
 
 **Supervisor**:
-A session with a live descendant other than a delegate. In Herdr its page
-has a **Group** tab for its subtree, first and open by default. **All
-sessions** is the page above it, and includes unrelated sessions.
+A session with a live descendant other than a delegate.
+
+**Coordinator's page**:
+The Herdr page of a session that runs others. Its Status ends with them. The
+other tabs include theirs. **All sessions** is above it.
 
 ### Looks and hosts
 

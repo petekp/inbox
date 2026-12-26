@@ -1,10 +1,20 @@
-import { expect, test } from 'bun:test'
+import './gpui-stand-in'
+import { beforeEach, expect, test } from 'bun:test'
 
 import { LEAVE_FADE_MS, ENTER_FADE_MS } from '../../core/view/row-motion'
-import { allOf, focusTerminal, openPanel } from './gpui-stand-in'
+import { found, startedAfresh } from './agents'
+import { allOf, focusTerminal, hostTasks, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted, StandInScroll } from './gpui-stand-in'
+import { ListWindow } from './list-window'
+import { openOn, PAGES, pressesSent, type PageOn } from './stopped-draws'
 
 type Panel = Awaited<ReturnType<typeof openPanel>>
+
+beforeEach(() => {
+  startedAfresh()
+  setExtraTerminals([])
+  focusTerminal('t1')
+})
 
 function scrollOf(panel: Panel): StandInScroll {
   const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
@@ -36,7 +46,10 @@ test('a move the look makes opens its tab at the top, and a switch to another se
   const panel = await openPanel()
   scrollOf(panel).y = 120
   show(panel, 'tab findings').y = 80
-  panel.panel.page.run({ kind: 'tab-shown', tab: 'needsYou', startsOver: true }, null, panel.cx as never)
+  panel.panel.page.run(
+    { kind: 'tab-shown', tab: 'needsYou', startsOver: true },
+    panel.panel.steps.contextOf(panel.cx as never),
+  )
   expect(show(panel, 'tab needsYou').y).toBe(0)
   expect(show(panel, 'tab findings').y).toBe(80)
   focusTerminal('t2')
@@ -125,3 +138,179 @@ test("a finding's detail draws its inline Markdown as styled words, with none of
   expect(piece('apart')).toBeDefined()
   expect(piece('.')).toBeDefined()
 })
+
+const LOW = 90
+const SHORT = 160
+const TALL = 400
+const SETTLED_FRAMES = 60
+
+async function windowOn(on: PageOn, height: number) {
+  const panel = await openOn(on)
+  const list = new ListWindow(panel, height)
+  await list.frames(SETTLED_FRAMES)
+  const pressed = async (key: string) => {
+    list.press(key)
+    return list.frames(SETTLED_FRAMES)
+  }
+
+  return { panel, list, pressed }
+}
+
+for (const { name, on } of PAGES) {
+  test(`j and k bring the whole selected row into view on ${name}, or its top when it is taller`, async () => {
+    for (const height of [SHORT, TALL]) {
+      const { list, pressed } = await windowOn(on, height)
+      const rows = new Set<string | undefined>()
+      for (const key of 'jjjjjkkkkkkk') {
+        const last = (await pressed(key)).at(-1)
+        rows.add(last?.id)
+        expect({ height, key, last, isWhole: last && list.isWhole(last) }).toMatchObject({ isWhole: true })
+      }
+      expect(rows.size).toBeGreaterThan(3)
+    }
+  }, 60_000)
+
+  test(`a key for the selected row on ${name} shows that row while it is out of view, and acts once it shows`, async () => {
+    const { panel, list, pressed } = await windowOn(on, SHORT)
+    const [next] = (await pressed('j')).slice(-1)
+    list.wheelTo(10_000)
+    const away = (await list.frames(2)).at(-1)
+    expect(away?.top).toBeLessThan(-(away?.height ?? 0))
+    const back = (await pressed('b')).at(-1)
+    await panel.settle()
+    expect(pressesSent()).toEqual([])
+    expect(back && list.isWhole(back)).toBe(true)
+    list.press('b')
+    await panel.settle()
+
+    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: next?.id?.split('/').at(-1) } }])
+  }, 60_000)
+
+  test(`a key for a row that j just picked on ${name} acts while the rows still move`, async () => {
+    for (const framesAfter of [1, 6, 12, 18]) {
+      const { panel, list, pressed } = await windowOn(on, SHORT)
+      const picked = (await pressed('j')).at(-1)
+      await pressed('j')
+      list.press('k')
+      await list.frames(framesAfter)
+      const sentBefore = pressesSent().length
+      list.press('b')
+      await panel.settle()
+
+      const sent = pressesSent().slice(sentBefore)
+      expect({ framesAfter, sent }).toMatchObject({
+        sent: [{ press: { action: 'answer', id: picked?.id?.split('/').at(-1) } }],
+      })
+    }
+  }, 60_000)
+}
+
+test('a key shows the whole selected row again after the row j moved from closed out of view', async () => {
+  const { list, pressed } = await windowOn('all', SHORT)
+  await pressed('j')
+  list.press('j')
+  await list.frames(4)
+  list.wheelTo(10_000)
+  await list.frames(SETTLED_FRAMES)
+  const back = (await pressed('b')).at(-1)
+
+  expect(back && list.isWhole(back)).toBe(true)
+}, 60_000)
+
+test('a key for a row the list scrolled back to shows it first while only the next draw has it', async () => {
+  const { panel, list, pressed } = await windowOn('all', LOW)
+  await pressed('j')
+  const row = (await pressed('z')).at(-1)
+  if (!row) throw new Error('j picked no row')
+  list.wheelTo(10_000)
+  await list.frames(SETTLED_FRAMES)
+  const { page } = panel.panel.steps
+  hostTasks().roundsPerDraw = 1
+  list.dragBarTo(row.y)
+  const root = panel.drawOnce()
+  for (let round = 0; panel.panel.steps.page === page && round < 50; round += 1) hostTasks().runNext()
+  hostTasks().roundsPerDraw = Infinity
+  expect(panel.panel.steps.page === page).toBe(false)
+  panel.press('z', root)
+  await list.frames(SETTLED_FRAMES)
+
+  expect(panel.panel.blocks.find(b => b.id === row.id)).toMatchObject({ isCollapsed: true })
+})
+
+test('a key acts on the selected row in a list too low for a line between its fades', async () => {
+  const { panel, list, pressed } = await windowOn('session', 50)
+  const row = (await pressed('j')).at(-1)
+  list.press('b')
+  await panel.settle()
+
+  expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: row?.id } }])
+})
+
+test('a click on a row leaves the list where it is', async () => {
+  const { panel, list } = await windowOn('session', SHORT)
+  list.wheelTo(400)
+  const before = await list.frames(2)
+  panel.click(found(panel.drawOnce(), 'row d12'))
+  const shown = await list.frames(SETTLED_FRAMES)
+
+  expect(shown.at(-1)?.id).toBe('d12')
+  expect(new Set(shown.map(s => s.y))).toEqual(new Set(before.slice(-1).map(s => s.y)))
+})
+
+test('a list that j brought to a row stays where the scroll bar then moves it', async () => {
+  const { list, pressed } = await windowOn('session', SHORT)
+  await pressed('j')
+  list.scroll.y = 300
+  const shown = await list.frames(SETTLED_FRAMES)
+
+  expect(new Set(shown.map(s => s.y))).toEqual(new Set([300]))
+})
+
+for (const { when, framesFirst } of [
+  { when: 'before its draw', framesFirst: 0 },
+  { when: 'while the rows still move', framesFirst: 4 },
+]) {
+  test(`a press on the scroll bar after j ${when} leaves the list where the bar takes it`, async () => {
+    const { list, pressed } = await windowOn('session', SHORT)
+    await pressed('j')
+    list.press('j')
+    await list.frames(framesFirst)
+    list.pressBarAt(40)
+    await list.frames(1)
+    list.pressBarAt(20)
+    const shown = await list.frames(SETTLED_FRAMES)
+
+    expect(new Set(shown.map(s => s.y))).toEqual(new Set([20]))
+  })
+
+  test(`a press beside the list or on a row after j ${when} still leaves the whole row in view`, async () => {
+    for (const at of [
+      { x: 200, y: 40 },
+      { x: -200, y: 40 },
+      { x: -4, y: -30 },
+      { x: -4, y: SHORT + 30 },
+    ]) {
+      const { list, pressed } = await windowOn('session', SHORT)
+      await pressed('j')
+      list.press('j')
+      await list.frames(framesFirst)
+      list.pressWindow(at)
+      const last = (await list.frames(SETTLED_FRAMES)).at(-1)
+
+      expect({ at, last, isWhole: last && list.isWhole(last) }).toMatchObject({ isWhole: true })
+    }
+  }, 60_000)
+
+  test(`a wheel after j ${when} leaves the list where the person scrolls it`, async () => {
+    const { list, pressed } = await windowOn('session', SHORT)
+    await pressed('j')
+    list.press('j')
+    await list.frames(framesFirst)
+    list.wheelTo(40)
+    await list.frames(1)
+    list.wheelTo(20)
+    const shown = await list.frames(SETTLED_FRAMES)
+
+    expect(new Set(shown.map(s => s.y))).toEqual(new Set([20]))
+  })
+}

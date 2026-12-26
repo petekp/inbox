@@ -28,8 +28,24 @@ export const caseInputSha = ({
   delegate,
   below,
   history,
+  skill,
 }: Case) =>
-  sha256(JSON.stringify({ prompt, ledger, toolLedger, dialogs, forge, files, bin, prViews, delegate, below, history }))
+  sha256(
+    JSON.stringify({
+      prompt,
+      ledger,
+      toolLedger,
+      dialogs,
+      forge,
+      files,
+      bin,
+      prViews,
+      delegate,
+      below,
+      history,
+      skill,
+    }),
+  )
 
 /** The case with its prompt, built from the press text the inbox sends, so an edit to that text reaches the case. */
 export function withPrompt(c: CaseFile): Case {

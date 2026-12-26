@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { expect, setSystemTime, test } from 'bun:test'
 
+import { closeItem } from '../../core/domain/ledger-close'
 import { rowVersion } from '../../core/domain/preconditions'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import type { PressFile } from '../../core/remote/herdr-press-file'
@@ -12,11 +13,13 @@ import type { Session } from '../../types'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
 import { GIVE_UP_MS } from '../src/out'
+import { toAll } from './agents'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
 import type { Step } from './frames'
-import { allOf, openPanel, takenFiles, writtenFiles } from './gpui-stand-in'
+import { allOf, hostTasks, openPanel, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { openOn } from './stopped-draws'
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -158,7 +161,7 @@ test('an Undo pressed before the host applied the answer opens its row at the pr
   const { panel, session, file } = await answered()
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
-  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.click(buttonOf(panel, 'd11', 'Cancel'))
   panel.paint()
   expect(rowOf(panel.panel.blocks, 'd11').settled).toBeNull()
   expect(labelsOf(panel.panel.blocks, 'd11')).toContain('Flick')
@@ -177,7 +180,7 @@ test('an answer and its Undo that the host takes and applies before the look rea
   const { panel, session, file } = await answered()
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
-  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.click(buttonOf(panel, 'd11', 'Cancel'))
   panel.paint()
   await panel.settle()
   const undo = found(pressFiles().at(-1), 'the Undo’s press file')
@@ -197,7 +200,7 @@ async function undone() {
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   const settled = panel.panel.blocks
-  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.click(buttonOf(panel, 'd11', 'Cancel'))
   panel.paint()
   const atPress = panel.panel.blocks
   await panel.settle()
@@ -216,6 +219,19 @@ test('an Undo opens its row at the press, and its host’s publish then draws th
   expect(after).toEqual(atPress)
 })
 
+test('u undoes an answer its host applied since the last draw', async () => {
+  const { panel, session, file } = await answered()
+  later(PRESS_GUARD_MS + 1)
+  const root = panel.paint()
+  await panel.publish(hostApplied(session, file), { lastPress: { id: file.id, outcome: 'applied' } })
+  panel.press('u', root)
+  panel.paint()
+  await panel.settle()
+
+  expect(rowOf(panel.panel.blocks, 'd11').settled).toBeNull()
+  expect(pressFiles().at(-1)?.press).toMatchObject({ action: 'undo', id: 'd11' })
+})
+
 test('an Undo its host refuses takes its row back to its settled form, with why in red', async () => {
   const { panel, answeredSession, settled, atPress, undo } = await undone()
   expect(rowOf(atPress, 'd11').settled).toBeNull()
@@ -232,9 +248,11 @@ test('an open the look ran while its host takes no presses shows how it went, th
   await panel.settle()
   await panel.publish(readOf(panel).session, { isNotTakingPresses: true })
   const fades: ((cx: unknown) => void)[] = []
-  const timer = (panel.cx as { timer: { after: unknown } }).timer
+  const { timer } = panel.cx
+  const { after } = timer
   timer.after = (ms: number, fn: (cx: unknown) => void) => {
-    if (ms === SETTLED_MS) fades.push(fn)
+    if (ms === 0) return after(ms, fn as never)
+    if (ms > 0) fades.push(fn)
     return { cancel() {}, is_done: () => false }
   }
   panel.click(
@@ -252,4 +270,99 @@ test('an open the look ran while its host takes no presses shows how it went, th
   panel.paint()
   later(SETTLED_MS)
   expect(openLine()).toBe(false)
+})
+
+const DRAWS_TO_ANSWER = 12
+
+async function pressOnD13(panel: Panel, what: 'Explain' | 'Reply') {
+  panel.click(nodeOf(panel, 'row d13'))
+  later(SETTLED_MS)
+  panel.click(buttonOf(panel, 'd13', what))
+  if (what === 'Reply') {
+    later(SETTLED_MS)
+    panel.paint()
+    typeIn(found(panel.panel.input, 'the reply field').state, 'Ship it')
+    panel.click(buttonOf(panel, 'd13', 'Send'))
+  }
+  panel.paint()
+  await panel.settle()
+  return found(pressFiles().at(-1), 'the press file')
+}
+
+function saveDraft(panel: Panel): void {
+  panel.run([
+    { type: 'open-field', id: 'd11' },
+    { type: 'edit-draft', id: 'd11', text: 'Not yet' },
+    { type: 'close-field', id: 'd11', isDiscard: false },
+  ])
+}
+
+for (const what of ['Explain', 'Reply'] as const)
+  for (const hasDraft of [true, false])
+    for (const drawsBetween of [1, 2])
+      test(`${what} on a page ${hasDraft ? 'with' : 'without'} a draft never looks unpressed when the file that answers it lands ${drawsBetween} draws after another`, async () => {
+        later(SETTLED_MS)
+        writtenFiles.length = 0
+        const panel = await openPanel()
+        if (hasDraft) saveDraft(panel)
+        panel.paint()
+        const file = await pressOnD13(panel, what)
+        const { session } = readOf(panel)
+        const other = {
+          ...session,
+          ledger: closeItem(session.ledger, 'd12', { how: 'claude', outcome: 'handled' }, clock),
+        }
+        const answer = hostApplied(other, file)
+        const tasks = hostTasks()
+        tasks.roundsPerDraw = 1
+        const told: (string | undefined)[] = []
+        const draw = () => {
+          later(20)
+          panel.drawAsked()
+          const row = rowOf(panel.panel.blocks, 'd13')
+          told.push(row.settled?.label ?? row.feedback?.text)
+        }
+        const land = async (s: Session, lastPress: LastPress | null) => {
+          await panel.publish({ ...s }, { lastPress })
+          panel.panel.steps.contextOf(panel.cx as never).notify()
+        }
+        await land(other, null)
+        for (let i = 0; i < drawsBetween; i += 1) draw()
+        for (let i = 0; i < DRAWS_TO_ANSWER; i += 1) {
+          await land(answer, { id: file.id, outcome: 'applied' })
+          draw()
+        }
+
+        expect([...new Set(told)]).toEqual(
+          what === 'Explain' ? ['Sending…', 'Explaining…'] : ['Sending reply: Ship it'],
+        )
+      })
+
+test('a page with a draft never shows a press as unpressed on the way back from All, when its host answered it meanwhile', async () => {
+  later(SETTLED_MS)
+  const panel = await openOn('session')
+  saveDraft(panel)
+  const file = await pressOnD13(panel, 'Explain')
+  const { session } = readOf(panel)
+  toAll(panel)
+  panel.paint()
+  const tasks = hostTasks()
+  await panel.publish(hostApplied(session, file), { lastPress: { id: file.id, outcome: 'applied' } })
+  const { panel: pane } = panel
+  const cx = pane.steps.contextOf(panel.cx as never)
+  cx.notify()
+  tasks.roundsPerDraw = 0
+  later(20)
+  panel.drawAsked()
+  tasks.roundsPerDraw = 1
+  pane.movePage(pane.pages.place, pages => pages.open('herdr:local:s1', cx), cx)
+  const told: (string | undefined)[] = []
+  for (let i = 0; i < DRAWS_TO_ANSWER; i += 1) {
+    later(20)
+    panel.drawAsked()
+    const row = panel.panel.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === 'd13')
+    if (row) told.push(row.feedback?.text)
+  }
+
+  expect([...new Set(told)]).toEqual(['Explaining…'])
 })

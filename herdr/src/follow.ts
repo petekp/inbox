@@ -3,8 +3,7 @@ import { HOME_LABEL, PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-
 import { isSessionFile } from '../../core/view/session-files'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { reportedApp } from '../../core/remote/session-parent'
-import { sessionKeyOf, type SessionKey } from '../../core/domain/session-tree'
-import { addressOn, appHomeOf, hostOf, machineOf } from './machine'
+import { addressOn, appHomeOf, machineOf } from './machine'
 
 /** What the look reads from Herdr's live data to pick a terminal. Each field is the part of Herdr's own value it uses. */
 export type Where = {
@@ -80,29 +79,8 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
  */
 export type Placement = { pane?: string; beside?: string; isOverlay: boolean }
 
-type Pane = { pane: string; tab: string; terminal?: string | null; mod?: string | null }
-type Labelled = { address: string; labels?: Record<string, string> | null }
-
-/**
- * The `shared()` key under which each look split beside a terminal lists its own pane. Herdr gives a look no fact that
- * tells a layout block from a panel opened before hosts passed `beside`, since neither has props, so a look with no
- * props reads this list to tell those panels from the ones split beside a terminal.
- */
-export const BESIDE_PANES_KEY = 'inbox.beside-panes'
-
-/**
- * The list to keep under `BESIDE_PANES_KEY`: the inbox panes still open that `stored` lists, with `ownPane` added when
- * missing, and whether that differs from `stored`. Writing it whenever it differs drops a closed pane at once, so a pane
- * id Herdr gives a later pane is never read as one split beside a terminal.
- */
-export function besidePanesOf(stored: unknown, panes: readonly Pane[], ownPane?: string) {
-  const given = Array.isArray(stored) ? stored : []
-  const open = given.filter(
-    (p): p is string => typeof p === 'string' && panes.some(x => x.pane === p && x.mod === 'inbox'),
-  )
-  const listed = ownPane === undefined || open.includes(ownPane) ? open : [...open, ownPane]
-  return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) }
-}
+export type Pane = { pane: string; tab: string; terminal?: string | null; mod?: string | null }
+export type Labelled = { address: string; labels?: Record<string, string> | null }
 
 /** The pane of the look a host split beside `beside`, which the host names in that terminal's `inbox.panel` label. */
 export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], terminals: readonly Labelled[]) {
@@ -112,35 +90,20 @@ export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], 
 }
 
 /**
- * The tab the look follows terminals in: its own pane's tab, when its props lead to that pane; else, for a panel split
- * beside a terminal before the host labelled it, that terminal's tab. An overlay follows the focused tab. Any other look
- * keeps its tab while a panel it may be is there. Those are the inbox panes, less the ones `besidePanes` lists for a
- * look with no props. Else it takes the one tab that holds such panes, else the focused tab, else the tab it was in. A
- * look with no props may be a layout block or a panel opened before hosts passed `beside`, and Herdr tells them apart
- * in no fact. No shipped layout holds an inbox block, so the rule favors the panel. A layout block keeps to the tab of
- * such a panel while that panel is open, and follows the focused tab once every inbox pane is listed.
+ * The tab the look follows terminals in, or null while it can't tell. A pane header is in its pane's tab, and an overlay
+ * follows the focused tab. Any other look is in the tab Herdr last drew it in, `drawnTab`, since Herdr draws no pane of a
+ * hidden tab. Nothing else says so for every look: one may have no props, and `beside` names a terminal without its
+ * machine, so on another machine it can name the wrong one.
  */
 export function tabOf(
   placement: Placement,
   panes: readonly Pane[],
-  terminals: readonly Labelled[],
-  besidePanes: readonly string[],
   focusedTab: string | undefined,
-  current: string | null,
+  drawnTab: string | null,
 ): string | null {
-  const ownPane = placement.pane ?? splitPaneOf(placement.beside, panes, terminals)
-  const own = panes.find(p => p.pane === ownPane)
-  if (own) return own.tab
-  const besideTab = placement.beside === undefined ? undefined : panes.find(p => p.terminal === placement.beside)?.tab
-  if (besideTab) return besideTab
-  if (placement.isOverlay) return focusedTab ?? current
-  const hasNoProps = placement.beside === undefined
-  const isPossiblyOwn = (p: Pane) => p.mod === 'inbox' && !(hasNoProps && besidePanes.includes(p.pane))
-  const panelTabs = new Set(panes.flatMap(p => (isPossiblyOwn(p) ? [p.tab] : [])))
-  const isInPanelTab = current !== null && panelTabs.has(current)
-  if (isInPanelTab) return current
-  const onlyPanelTab = panelTabs.size === 1 ? [...panelTabs][0] : undefined
-  return onlyPanelTab ?? focusedTab ?? current
+  const headed = panes.find(p => p.pane === placement.pane)
+  if (headed) return headed.tab
+  return (placement.isOverlay ? focusedTab : null) ?? drawnTab
 }
 
 /** Where this copy's props place the look. */
@@ -169,20 +132,4 @@ export function follow(
     [focused, last].find(a => a !== null && inTab.includes(a)) ?? inTab.find(isLabeled) ?? inTab[0] ?? null
 
   return address === null ? { is: 'no-terminal' } : shownOf(where, address, isOnSharedDaemon)
-}
-
-/** A session, and the terminal it runs on. */
-export type TerminalSession = { terminal: string; key: SessionKey }
-
-/**
- * The session on the followed terminal, or the one that ran there last. `last` is what this gave before. Another
- * terminal with no session has none, and neither has a terminal where a Codex on the shared daemon took over.
- */
-export function lastSessionAt(at: Followed, last: TerminalSession | null): TerminalSession | null {
-  if (at.is === 'session')
-    return { terminal: at.terminal, key: sessionKeyOf('herdr', hostOf(at.machine), at.sessionId) }
-  const terminal = at.is === 'no-terminal' ? null : at.terminal
-  const isOtherAgent = at.is === 'no-inbox' && at.isCodexOnSharedDaemon === true
-
-  return terminal !== last?.terminal || isOtherAgent ? null : last
 }

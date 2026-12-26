@@ -178,7 +178,8 @@ function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Li
     return { patch: { focus: { rowId: selected.id, index } } }
   }
   const button = key === 'enter' ? selected.buttons[focusOf(selected, ui)] : selected.buttons.find(b => b.key === key)
-  if (!button || isGuardedPress(ui, ui.tab, selected.id, 'key', now)) return {}
+  const isReplyLetter = key !== 'enter' && button?.press.action === 'type'
+  if (!button || (!isReplyLetter && isGuardedPress(ui, ui.tab, selected.id, 'key', now))) return {}
 
   return activate(screen, ui, selected, button)
 }

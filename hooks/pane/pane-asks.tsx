@@ -3,7 +3,7 @@ import { asksStop, bannerOf, isResumable, READING_TEXT, resumeOf, stopBanner } f
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
 import { EMPTY_STATE_MAX_WIDTH_PT, LIST_MARGIN_PT } from '../../core/view/layout'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
-import { FINDING_GROUPS, RUNNING_MARK } from '../../core/view/help'
+import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_SVG_CELLS } from './desktop-svg'
 import { READ_FAILED_TEXT } from '../mod/mod-sessions'
 import { resumeNoteHere, sessionState } from '../mod/mod-state'
@@ -72,7 +72,9 @@ export function paneAskRows(
   const findingBody = (detail: string, path: string | null, fitted?: TerminalSpan[][]) => (
     <Box flexDirection="column" rowGap={partSpace(look, isInline)('detail', 'file')}>
       <Box key="detail">
-        <Text wrap="wrap">{fitted ? terminalText(fitted) : inlineText(detail)}</Text>
+        <Text color={pal.supporting} wrap="wrap">
+          {fitted ? terminalText(fitted) : inlineText(detail)}
+        </Text>
       </Box>
       {path ? (
         <Box key="file">
@@ -273,7 +275,7 @@ export function paneAskTabs(
       return [
         {
           el: section([
-            groupTitle(g.title, waitingCount(g.rows.map(r => r.view)), g.mark),
+            groupTitle(g.title, waitingCount(g.rows.map(r => r.view))),
             ...titleGap(),
             ...(open.length > 0 ? open : [groupEmpty(g.title)]),
             ...tail,
@@ -338,7 +340,7 @@ export function paneAskTabs(
       const closed = closedShown(closedOf, settled, earlierPresses(closedAll, g.kind)).map(f => closedLineView(f))
       const isUnfolded = unfolded.includes(g.kind)
       const el = section([
-        groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view)), FINDING_GROUPS[g.kind]),
+        groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view))),
         ...titleGap(),
         ...(g.entries.length === 0 ? [groupEmpty(g.title, ROW_COLUMNS.tree.handleAt)] : []),
         ...divided(

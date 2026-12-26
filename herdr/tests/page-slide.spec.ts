@@ -9,6 +9,7 @@ import {
   WORKER,
   type Panel,
   buttonOf,
+  changedWhileHidden,
   found,
   goTo,
   later,
@@ -17,7 +18,7 @@ import {
   pageRow,
   startedAfresh,
 } from './agents'
-import { allOf, typeIn } from './gpui-stand-in'
+import { allOf, hostTasks, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 const WIDTH = 400
@@ -64,7 +65,7 @@ async function measuredOn(at: typeof LEAD): Promise<Panel> {
 test('a page opens from the right over the page it came from, and back takes it out the same way', async () => {
   const panel = await measuredOn(LEAD)
   panel.click(nameOn(panel.paint(), WORKER))
-  const opens = [panel.paint(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
+  const opens = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
   expect(opens).toEqual([
     [
       [LEAD.address, 0],
@@ -77,7 +78,7 @@ test('a page opens from the right over the page it came from, and back takes it 
     [[WORKER.address, 0]],
   ])
   pressOnTop(panel, panel.paint(), 'back')
-  const backs = [panel.paint(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
+  const backs = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
   expect(backs).toEqual([
     [
       [LEAD.address, -WIDTH / 4],
@@ -173,8 +174,9 @@ test('a page leaves with the reply typed on it, and still has the draft when it 
   typeIn(input.state, 'Ship on Friday')
   measure(panel)
   pressOnTop(panel, panel.paint(), 'back')
-  const isDrawnOn = (root: Painted) => allOf(pageOf(root, WORKER.address)).some(n => n.text === 'Ship on Friday')
-  expect([panel.paint(), drawAfter(panel, FRAME_MS)].map(isDrawnOn)).toEqual([true, true])
+  const isDrawnOn = (root: Painted) =>
+    allOf(pageOf(root, WORKER.address)).some(n => n.field !== null && n.field === (input.state as unknown))
+  expect([panel.drawOnce(), drawAfter(panel, FRAME_MS)].map(isDrawnOn)).toEqual([true, true])
   await panel.settle()
   drawAfter(panel, SLIDE_MS * 2)
   panel.click(nameOn(panel.paint(), WORKER))
@@ -213,16 +215,72 @@ test('a slide draws only the rows in view, and the rest once it ends', async () 
     const lead = allOf(root).find(n => /^page \d+$/.test(n.id ?? ''))
     return lead ? allOf(lead).filter(n => n.id?.startsWith('box ')).length : 0
   }
-  const starts = rows(panel.paint())
-  const slides = rows(drawAfter(panel, FRAME_MS))
-  drawAfter(panel, SLIDE_MS * 2)
+  const waited = (ms: number) => {
+    later(ms)
+    hostTasks().runWaiting(ms)
+    panel.drawAsked()
+    return rows(panel.drawAsked())
+  }
+  const starts = rows(panel.drawOnce())
+  const slides = waited(FRAME_MS)
   expect(slides).toBe(starts)
-  expect(rows(drawAfter(panel, FRAME_MS))).toBeGreaterThan(slides)
+  expect(waited(SLIDE_MS * 2)).toBeGreaterThan(slides)
+})
+
+test('a pane that nobody sees ends a slide, and none plays as it comes back', async () => {
+  const panel = await measuredOn(LEAD)
+  panel.click(nameOn(panel.paint(), WORKER))
+  let onReturn: unknown = null
+  await changedWhileHidden(
+    panel,
+    () => {},
+    () => (onReturn = lefts(panel.drawOnce())),
+  )
+  expect(onReturn).toEqual([[WORKER.address, 0]])
+})
+
+test('a slide whose first draw Herdr stops starts with the next draw, from its start', async () => {
+  const panel = await measuredOn(LEAD)
+  panel.click(nameOn(panel.paint(), WORKER))
+  const { leaving } = panel.panel.steps.onScreen ?? {}
+  if (leaving === undefined) throw new Error('no page is on screen')
+  const { els } = leaving
+  leaving.els = () => {
+    throw new Error('interrupted')
+  }
+  expect(() => panel.drawOnce()).toThrow('interrupted')
+  leaving.els = els
+  later(SLIDE_MS * 2)
+  expect([panel.drawOnce(), drawAfter(panel, FRAME_MS)].map(lefts)).toEqual([
+    [
+      [LEAD.address, 0],
+      [WORKER.address, WIDTH],
+    ],
+    [
+      [LEAD.address, -WIDTH / 4],
+      [WORKER.address, 0],
+    ],
+  ])
+})
+
+test('no row of the page that leaves is drawn again as it slides', async () => {
+  const panel = await measuredOn(LEAD)
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.drawOnce()
+  const { shows } = panel.panel.steps as unknown as { shows: Map<string, unknown> }
+  const left = new Set(panel.panel.steps.onScreen?.rows.map(row => row.key).filter(key => key.startsWith('page 0 ')))
+  const drawn = [...shows].filter(([key]) => left.has(key))
+  hostTasks().runNext()
+  later(FRAME_MS)
+  hostTasks().runWaiting(FRAME_MS)
+  panel.drawAsked()
+  expect(drawn.length).toBeGreaterThan(1)
+  expect([...shows].filter(([key]) => left.has(key))).toEqual(drawn)
 })
 
 const swaps: Record<string, (panel: Panel) => Promise<void> | void> = {
   'with reduced motion on': panel => {
-    panel.panel['reducedMotion'].isOn = true
+    panel.panel.reducedMotion.isOn = true
     panel.click(nameOn(panel.paint(), WORKER))
   },
   'before the pane is measured': panel => {
@@ -248,15 +306,19 @@ test("macOS's reduced motion setting is read at the start and when Herdr's windo
     { code: 0, stdout: '0\n', stderr: '' },
   ]
   let reads = 0
-  const motion = new ReducedMotion(async () => {
-    const answer = answers[reads++]
-    if (answer === undefined) throw new Error('read too often')
-    return answer
-  })
+  let isActive = true
+  const motion = new ReducedMotion(
+    async () => {
+      const answer = answers[reads++]
+      if (answer === undefined) throw new Error('read too often')
+      return answer
+    },
+    { window: () => ({ active: isActive }) },
+  )
   const seen: [number, boolean][] = []
-  for (const isActive of [true, true, false, false, true, true, false, true, false, true]) {
+  for (isActive of [true, true, false, false, true, true, false, true, false, true]) {
     const work: Promise<unknown>[] = []
-    motion.check(isActive, { spawn: (run: (cx: null) => Promise<unknown>) => work.push(run(null)) } as never)
+    motion.check({ spawn: (run: (cx: null) => Promise<unknown>) => work.push(run(null)) } as never)
     await Promise.all(work)
     seen.push([reads, motion.isOn])
   }

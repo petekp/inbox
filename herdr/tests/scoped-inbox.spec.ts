@@ -8,12 +8,14 @@ import { pressFile } from '../../core/remote/herdr-press-file'
 import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
+import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 import { listOn } from './list-on'
+import { ownContext } from './own-context'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
   const s = emptySession()
@@ -149,24 +151,14 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
 
   const placeOn = placesOn(calls, ioFor(null), m => ioFor(m))
   const controller = new ScopeController(placeOn)
-  type TestCx = {
-    notifies: number
-    notify(): void
-    sleep(ms: number): Promise<unknown>
-    spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
-  }
-  const cx: TestCx = {
-    notifies: 0,
-    notify() {
-      cx.notifies++
-    },
+  const cx: PaneContext = ownContext({
+    notify() {},
     sleep: async () => undefined,
     spawn(fn) {
       void fn(cx)
     },
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  }
+  })
 
   const terminals: HerdrTerminalRecord[] = [
     {
@@ -195,7 +187,7 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
   const { list, draw } = listOn(controller, { kind: 'all' })
   const initialDraw = draw(now)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
-  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
 
   list.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
@@ -289,6 +281,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       canSayNothingNeeded: false,
       degradedSources: list.degraded.map(d => ({ ...d, sessions: [] })),
       unreadSessions: 0,
+      terminals: [],
       counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 0, waiting: 0 },
       elsewhereAsks: 0,
       status: { nodes: [] },
@@ -320,6 +313,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       canSayNothingNeeded: true,
       degradedSources: [],
       unreadSessions: 0,
+      terminals: [],
       counts: { asks: 0, findings: 0, prs: 0, sessions: 0, running: 0, waiting: 0 },
       elsewhereAsks: 0,
       status: { nodes: [] },
@@ -437,7 +431,6 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   expect(unsureOutcome.is).toBe('unknown')
 
-  // The All page's tree includes ancestor 'past' strokes, 'mid'/'last' branches, and 'down' trunks.
   files.set('box-2:/remote/inbox/sessions/r3.json', makeRemoteEnv('r3'))
   files.set('box-2:/remote/inbox/sessions/r4.json', makeRemoteEnv('r4'))
   const controller = new ScopeController(placeOn)
@@ -461,7 +454,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       {
         address: 'box-2/t3',
         parent: 'box-2/t2',
-        labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote' },
+        labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -469,33 +462,30 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       {
         address: 'box-2/t4',
         parent: 'box-2/t1',
-        labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote' },
+        labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
       },
     ],
     false,
-    {
+    ownContext({
       notify() {},
       sleep: async () => undefined,
       spawn() {},
       timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-    },
+    }),
     now,
   )
   await controller.provider.refresh(NO_WAIT, true, now)
   const treeDraw = listOn(controller, { kind: 'all' }).draw(now)
-  const rootNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r1')
-  const midChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r2')
-  const grandChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r3')
-  expect(rootNode?.kind === 'status' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
-  expect(midChildNode?.kind === 'status' ? midChildNode.tree : []).toEqual([
-    { depth: 0, is: 'mid' },
-    { depth: 1, is: 'down' },
-  ])
+  const rootNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r1')
+  const midChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r2')
+  const grandChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r3')
+  expect(rootNode?.kind === 'card' ? rootNode.tree : []).toEqual([])
+  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([{ depth: 0, is: 'mid' }])
   // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0 and 'last' at depth 1.
-  expect(grandChildNode?.kind === 'status' ? grandChildNode.tree : []).toEqual([
+  expect(grandChildNode?.kind === 'card' ? grandChildNode.tree : []).toEqual([
     { depth: 0, is: 'past' },
     { depth: 1, is: 'last' },
   ])

@@ -2,7 +2,7 @@ import type { UnderMotion } from './under-line'
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { NEEDS_YOU_MARKS, TASK_MARK } from '../../core/view/help'
+import { TASK_MARK } from '../../core/view/help'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HOLD_MS } from './block-glide'
@@ -14,7 +14,6 @@ import {
   BUTTON_PAD_X,
   BUTTON_PAD_Y,
   CONTROL_GAP,
-  EDGE,
   INSIDE_GAP,
   LINE_HEIGHT,
   MARK_W,
@@ -29,8 +28,9 @@ import {
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
+import { besidePillCount, buttonWidthKey } from './button-widths'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
-import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
+import { TIMED_H, TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -41,9 +41,10 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * quiet button that starts a line puts its label where the text above it starts. A timed pill has a fixed width. A
  * quiet timed button is as wide as its label and padding, which its fill spans. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
- * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. It carries its fade from its
+ * its press is out. A spent Undo keeps its place and its label's, drawn with no border, as quiet as a button whose press is out. It carries its fade from its
  * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
- * however late that draw came. A button of a block that is leaving draws but
+ * however late that draw came. A row can be drawn after its page was worked out, as when a hidden pane comes back, so
+ * a timed button whose time ended since draws spent. A button of a block that is leaving draws but
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
@@ -51,7 +52,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * label is hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
  */
 export function buttonEl(
-  b: Button,
+  planned: Button,
   p: Paint,
   isInert = false,
   canWrap = false,
@@ -59,15 +60,17 @@ export function buttonEl(
   room?: number,
 ): Element {
   const { t } = p
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt()
+  const b: Button = isTimeOver ? { ...planned, isSpent: true } : planned
   const label = shownLabel(b, p, room)
   const isPill = b.emphasis !== 'quiet'
   const runsOutAt = b.runsOutAt
-  const left = p.timeLeft.get(b.id)
+  const left = b.isSpent ? undefined : p.timeLeft.get(b.id)
   const isWrapping = canWrap && runsOutAt === undefined
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()
     .id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`)
-    .when(!isWrapping, e => e.flex_none().h(BUTTON_H))
+    .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
     .when(isPill, e => e.justify_center())
@@ -93,15 +96,15 @@ export function buttonEl(
           .px(BUTTON_PAD_X)
           .rounded(BUTTON_H / 2)
           .border_1()
-      : base.rounded(BUTTON_H / 2).border_1()
+      : base.rounded(TIMED_H / 2).when(!b.isSpent, e => e.border_1())
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true)
     if (b.leftAt === undefined) return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p)
     const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now))
     return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p)
   }
-  if (b.isOut && under) return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true)
-  if (b.isOut) return shaped.border_color(CLEAR).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
+  if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
+  if (b.isOut) return shaped.border_color(t.input).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
   const styled =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
@@ -125,6 +128,26 @@ export function buttonEl(
     if (!isSecondClick) p.press(b, cx, e.modifiers.alt)
   })
 }
+
+/**
+ * The buttons at the end of a text line. A last quiet button's label ends where the line's text does, and its fill
+ * reaches `fillPad` past the label, to where the rows' fills end. Its margin takes back the padding before the label
+ * too, except beside a pill, which the fill would touch.
+ */
+export const lineEndButtonEls = (buttons: Button[], p: Paint, isInert: boolean, fillPad: number): Element[] =>
+  buttons.map((b, i) => {
+    const el = buttonEl(b, p, isInert)
+    const isLastQuiet = b.emphasis === 'quiet' && i === buttons.length - 1
+    const before = buttons[i - 1]
+    const isBesidePill = before !== undefined && before.emphasis !== 'quiet'
+
+    return isLastQuiet
+      ? el
+          .px(fillPad)
+          .ml(isBesidePill ? 0 : -fillPad)
+          .mr(-fillPad)
+      : el
+  })
 
 /**
  * The key a recommended answer's whole label, drawn hidden on one line, reports its width under. It names the label,
@@ -181,17 +204,18 @@ const labelEl = (b: Button): Element | string =>
         .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
     : b.label
 
-const CLEAR = '#00000000'
-
 /** How far a button whose press is out, or a spent Undo, fades back, so it is the quietest thing in its row. */
 const SPENT_OPACITY = 0.5
 
 /**
- * The buttons wrap by line, and a button wider than its line wraps its label. The follow-ups, which come last, share
- * one group, so they wrap to the next line together. `isInert` may name the buttons that take no press, and `shown`
- * wraps a button as its line draws it. `width` is the width of the box the line fills, which says whether a
- * recommended answer's whole label fits on one line. A button that takes presses keeps them from an open row around it
- * (`paint-guard.ts`).
+ * The buttons wrap by line, and a button wider than its line wraps its label. The quiet buttons that come last stay on
+ * the last pill's line as far as they fit (`besidePillCount`). The rest share one group, and in it the follow-ups share
+ * another, which wraps to the next line whole. `isInert` may name the buttons that take no press, and `shown` wraps a
+ * button as its line draws it. `width` is the width of the box the line fills, which says whether a recommended
+ * answer's whole label fits on one line. `endGap` is the space under the buttons when they end a row: under a pill all
+ * of it, and under a last line of quiet buttons less, since their boxes hold space under their labels. It changes no
+ * button's place. A button that takes presses keeps them from an open row around it, and so does the space between two
+ * lines (`paint-guard.ts`).
  */
 export const buttonsEl = (
   buttons: Button[],
@@ -202,75 +226,116 @@ export const buttonsEl = (
   above: number = CONTROL_GAP,
   shown: (b: Button, el: Element) => Element = (_, el) => el,
   width?: number,
+  endGap?: number,
 ): Element => {
   const inertOf = (b: Button) => (typeof isInert === 'boolean' ? isInert : isInert(b))
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0
   const followUps = buttons.filter(b => b.isFollowUp)
   const others = buttons.filter(b => !b.isFollowUp)
+  const lastPill = others.findLastIndex(b => b.emphasis !== 'quiet')
+  const upToLastPill = others.slice(0, lastPill + 1)
   const recommended = others.filter(b => b.unmarkedLabel !== undefined)
   const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent))
 
-  const otherEl = (b: Button) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room)
+  const quietCount = others.length - upToLastPill.length
+  const isGroupOneButton = quietCount + followUps.length === 1
+  const canSplitGroup = lastPill >= 0 && quietCount > 0 && !isGroupOneButton
+  const isAnyTimed = others.some(b => b.runsOutAt !== undefined)
+  const areWidthsRead = canSplitGroup && !isAnyTimed && room !== undefined
+  const fitCount = areWidthsRead ? besidePillCount(others, lastPill, p, room) : null
+  const besidePill = canSplitGroup ? (fitCount ?? quietCount) : 0
+  // Before its button's width is in, a quiet button that wraps would draw `outdent` left of its place.
+  const isPlaceUnknown = areWidthsRead && fitCount === null && outdent > 0
+  const firstLines = others.slice(0, upToLastPill.length + besidePill)
+  const quietAtEnd = others.slice(firstLines.length)
+  const firstInGroup = quietAtEnd[0] ?? followUps[0]
+  const outdentOf = (b: Button) => (b === firstInGroup ? outdent : 0)
 
-    return shown(b, buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined))
+  const otherEl = (b: Button) => {
+    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, e =>
+      e.on_size_change(p.sizeReport(buttonWidthKey(b), true)),
+    )
+
+    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined, undefined, outdentOf(b))
   }
-  const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
+  const firstLinesEl = (b: Button) => {
+    const isUnseen = isPlaceUnknown && !upToLastPill.includes(b)
+
+    return shown(b, otherEl(b).pb(CONTROL_GAP).mb(0)).when(isUnseen, e => e.opacity(0))
+  }
+  const followUpEl = (b: Button) =>
+    shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0, outdentOf(b)))
+  const followUpsEl = h_flex()
+    .relative()
+    .flex_wrap()
+    .items_center()
+    .gap_x(CONTROL_GAP)
+    .gap_y(INSIDE_GAP)
+    .children(followUps.map(followUpEl))
+    .children(edgeGuardEls(followUps, p, followUps.every(inertOf)))
 
   return h_flex()
     .flex_wrap()
-    .items_center()
-    .gap(CONTROL_GAP)
+    .items_start()
+    .gap_x(CONTROL_GAP)
     .pt(above)
     .pl(indent - outdent)
+    .mb((endGap ?? 0) - CONTROL_GAP)
     .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
-    .children(others.map(otherEl))
-    .when(followUps.length > 0, e =>
+    .children(firstLines.map(firstLinesEl))
+    .when(quietAtEnd.length + followUps.length > 0, e =>
       e.child(
         h_flex()
-          .relative()
           .flex_wrap()
-          .items_center()
+          .items_start()
+          .min_w(0)
           .ml(outdent)
-          .gap_x(CONTROL_GAP)
-          .gap_y(INSIDE_GAP)
-          .children(followUps.map(followUpEl))
-          .children(edgeGuardEls(followUps, p, followUps.every(inertOf))),
+          .gap(CONTROL_GAP)
+          .pb(endGap === undefined ? CONTROL_GAP : 0)
+          .children(quietAtEnd.map(b => shown(b, otherEl(b))))
+          .when(followUps.length > 0, x => x.child(followUpsEl)),
       ),
     )
 }
 
+const isCheckbox = (m: Mark | null) => m?.text === TASK_MARK.mark
+
+/** A mark by itself, as wide as it draws. */
+function markGlyphEl(m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null) {
+  const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))
+  if (isCheckbox(m)) return checkboxEl(color)
+
+  return div()
+    .flex_none()
+    .text_color(color)
+    .when(m?.isRunning === true, e => e.loop('opacity', { from: 1, to: 0.3, period: RUNNING_PULSE_MS }))
+    .child(m?.text ?? '')
+}
+
 /** A mark, at the start of the column that hangs before the text, so a tab's first marks sit on the panel's edge. */
 export const markEl = (m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null): Element =>
-  m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark
+  isCheckbox(m)
     ? h_flex()
         .w(MARK_W)
         .h(LINE_HEIGHT)
         .flex_none()
         .items_center()
-        .child(
-          checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark),
-        )
-    : div()
-        .w(MARK_W)
-        .flex_none()
-        .text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone)))
-        .when(m?.isRunning === true, e => e.loop('opacity', { from: 1, to: 0.3, period: RUNNING_PULSE_MS }))
-        .child(m?.text ?? '')
+        .child(markGlyphEl(m, t, tint))
+    : markGlyphEl(m, t, tint).w(MARK_W)
 
 export const lineEl = (text: string, color: Theme[keyof Theme], indent: number = MARK_W) =>
   div().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text)
 
 /**
  * `el`, with id `id`, set `depth` nesting steps and `inset` more in from where it starts, with its right edge kept
- * inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
+ * `p.edge` inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
  * keep their names slide with it. Its words wrap where `p.insets` says while it slides.
  */
 export function nestedEl(
   el: Element,
   id: string,
   depth: number,
-  p: Pick<Paint, 'insets' | 'now' | 'step' | 'idScope'>,
+  p: Pick<Paint, 'insets' | 'now' | 'step' | 'edge' | 'idScope'>,
   inset = 0,
 ): Element {
   const at = depth * p.step + inset
@@ -280,7 +345,7 @@ export function nestedEl(
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
-    .pr(EDGE + p.insets.wrapOf(id, at, p.now))
+    .pr(p.edge + p.insets.wrapOf(id, at, p.now))
 }
 
 /**

@@ -26,6 +26,7 @@ import type { PrOrderView } from '../../core/view/pr-order'
 import type { PrAction } from '../../core/view/pr-press'
 import type { PrView } from '../../types'
 import type { TabView as View } from './core'
+import { TAB_CONFIG } from './tab-config'
 import { tabState, drawnRows } from './tab-state'
 import { errorOf, pressRow } from './tab-ui'
 import { isUndoing, outOn } from './tab-press'
@@ -36,6 +37,7 @@ import { prPressEffect } from '../../core/view/pr-press'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { ListRow } from './tab-list'
 import { pressLine } from './tab-pr-lines'
+import { ResultTint } from './tab-title-tint'
 import type { PressLine } from './tab-pr-lines'
 import { PR_CLEAR_MOTION, PR_GROUPS, prBlockMotion, prGroupMotion, prLineMotion } from './tab-pr-steps'
 import type { DrawnPrBlock, DrawnPrs, PrGroup } from './tab-pr-steps'
@@ -84,6 +86,7 @@ function SettledPr({ pr, state }: { pr: PrView; state: SettledState }) {
             ) : null}
           </div>
           <UndoPlace
+            label={state.undoLabel}
             start={start}
             isUndoing={isUndoing(id)}
             canUndo={state.canUndo}
@@ -192,7 +195,7 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
 }
 
 function PrHead({ v, pr }: DrawnPrBlock & { v: View }) {
-  const shown = shownReadiness(pr, prSyncOf(v.sync, pr.ref), threadSentIn(v.lastActions), 'Codex')
+  const shown = shownReadiness(pr, prSyncOf(v.sync, pr.ref), threadSentIn(v.lastActions), TAB_CONFIG.agent)
   const tone = shown ? PR_TONES[shown.status] : null
 
   return (
@@ -270,7 +273,11 @@ function PrBody({
 function PrLine({ line }: { line: PressLine }) {
   return (
     <div class={line.tone === 'muted' ? 'pr-last muted' : 'pr-last'}>
-      {line.tone === 'muted' ? line.text : <span class={`tone-${line.tone}`}>{line.text}</span>}
+      <span class={line.tone === 'muted' ? undefined : `tone-${line.tone}`}>
+        <ResultTint id={line.id} f={line.result}>
+          {line.text}
+        </ResultTint>
+      </span>
       {line.age ? <span class="age">{line.age}</span> : null}
     </div>
   )
@@ -362,7 +369,7 @@ export function Prs({ v, prs, fold, now }: { v: View; prs: DrawnPrs; fold: Drawn
         ...(b.pr.ref === othersRef
           ? [
               <section key="other-prs" class="other-prs">
-                <div class="group-title unmarked muted">{OTHER_PRS_TEXT}</div>
+                <div class="group-title muted">{OTHER_PRS_TEXT}</div>
               </section>,
             ]
           : []),
@@ -370,7 +377,7 @@ export function Prs({ v, prs, fold, now }: { v: View; prs: DrawnPrs; fold: Drawn
       ])}
       {v.prs.olderText ? (
         <section class="older-prs">
-          <div class="group-title unmarked muted">{v.prs.olderText}</div>
+          <div class="group-title muted">{v.prs.olderText}</div>
         </section>
       ) : null}
       <PrClosed v={v} prs={prs} fold={fold} now={now} />

@@ -26,6 +26,8 @@ export type SettledOutcome = {
   isUnconfirmed: boolean
   isRowFailed?: boolean
   isDemoSent?: boolean
+  /** The person made another press on its row since, which shows how the row ended. */
+  isMadeAgain?: boolean
 }
 
 export type UiEvent =
@@ -79,6 +81,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     tab,
     isHelpShown: false,
     shownSince: null,
+    timesAway: [],
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,
@@ -87,6 +90,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     heldArrivals: {},
     newRows: {},
     closedSeen: {},
+    pendingResults: [],
     selection: { needsYou: NO_UI_CURSOR, findings: NO_UI_CURSOR, prs: NO_UI_CURSOR },
     statusSelection: null,
     waitingSeen: {},
@@ -94,6 +98,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     restoring: null,
     collapses: {},
     handOffOpened: null,
+    repliedOn: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],

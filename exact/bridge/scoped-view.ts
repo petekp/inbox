@@ -1,5 +1,3 @@
-import { FINDING_GROUPS } from '../../core/view/help'
-import type { ToneName } from '../../core/view/tones'
 import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
@@ -23,7 +21,7 @@ import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
-import { toneColor } from './row-view'
+import { NO_GROUP_MARK, toneColor } from './row-view'
 import {
   ancestorRailsOf,
   askRowToInboxRow,
@@ -54,8 +52,6 @@ function emptyScopedSession(scoped: ScopedView): SessionView {
 function makeScopedRowGroup(
   id: string,
   title: string,
-  mark: string,
-  tone: ToneName,
   rows: ScopedRow[],
   empty = '',
   heading: { actions: ScopedRow['actions']; result: { text: string; color: string }[] } = { actions: [], result: [] },
@@ -63,9 +59,7 @@ function makeScopedRowGroup(
   return {
     id,
     title,
-    mark,
-    tone,
-    color: toneColor(tone),
+    ...NO_GROUP_MARK,
     count: rows.length,
     empty,
     rows,
@@ -330,9 +324,9 @@ export function projectScopedSnapshot(input: {
             group.id === API_ERROR_STOPS.id
               ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
               : undefined
-          return makeScopedRowGroup(group.id, group.title, group.urgent ? '!' : '?', 'needsYou', rows, '', heading)
+          return makeScopedRowGroup(group.id, group.title, rows, '', heading)
         })
-      : [makeScopedRowGroup('questions', 'Asks', '?', 'needsYou', [], groupEmptyText('Questions'))]
+      : [makeScopedRowGroup('questions', 'Asks', [], groupEmptyText('Questions'))]
   const asks: ScopedRow[] = askGroups.flatMap(g => g.rows)
   linkRowNeighbors(asks)
 
@@ -340,14 +334,9 @@ export function projectScopedSnapshot(input: {
   const findingGroups =
     groupedFindings.length > 0
       ? groupedFindings.map(group => {
-          const info = group.rows.some(r => r.finding.kind === 'issue')
-            ? FINDING_GROUPS.issue
-            : FINDING_GROUPS.opportunity
           return makeScopedRowGroup(
             group.id,
             group.title,
-            info.mark,
-            info.tone,
             group.rows.map(f =>
               findingRowToInboxRow(f, idOf(f.sessionKey), actions, now, {
                 scopeId: input.scopeId,
@@ -359,16 +348,7 @@ export function projectScopedSnapshot(input: {
             ),
           )
         })
-      : [
-          makeScopedRowGroup(
-            'findings',
-            'Findings',
-            FINDING_GROUPS.issue.mark,
-            FINDING_GROUPS.issue.tone,
-            [],
-            groupEmptyText('Findings'),
-          ),
-        ]
+      : [makeScopedRowGroup('findings', 'Findings', [], groupEmptyText('Findings'))]
   const findings: ScopedRow[] = findingGroups.flatMap(g => g.rows)
   linkRowNeighbors(findings)
 

@@ -16,7 +16,7 @@ import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { LookConfig, UiState } from '../../core/view/ui-controller-types'
-import { bannerLines, boxed, drawLine, herdrAskKeyLines, leadPaint, paintMark } from './panel-draw'
+import { bannerLines, boxed, drawLine, herdrAskKeyLines, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { entriesOf } from './panel-entries'
 import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
@@ -212,7 +212,7 @@ export function drawPanel(
   const subjectAt: [string, number][] = []
   for (const e of entries) {
     if (e.kind === 'heading') {
-      const title = `${' '.repeat(1 + (e.at ?? 0))}${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ''}${style.bold(e.text)}${e.count ? style.dim(` · ${e.count}`) : ''}`
+      const title = `${' '.repeat(1 + (e.at ?? 0))}${style.bold(e.text)}${e.count ? style.dim(` · ${e.count}`) : ''}`
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title)
     } else if (e.kind === 'page' || e.kind === 'goal') {
       const start = body.length

@@ -1,3 +1,4 @@
+import { withDialogRow } from '../../core/view/dialog-row'
 import type { SessionView } from '../../core/view/session-view'
 import { noticeOf, notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
@@ -5,21 +6,45 @@ import { collapsedOf } from '../../core/view/ui-controller-selection'
 import { withUnshownReplies } from '../../core/view/unshown-press'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
+import type { CoordinatorRows } from './draw-coordinator'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
 import type { PressQueue } from './press-queue'
-import { readView, screenOf, showsMetGoal } from './screen'
+import type { PageWork } from './paint-steps'
+import { screenOf, showsMetGoal, undrawableReadView } from './screen'
 import { paneFit } from './paint-theme'
 import { withReadShown } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
-/** What `screenAt` reads of the look: what runs on its page's terminal, and the page's presses and machine. */
+/**
+ * What `screenAt` reads of the look: what runs on its page's terminal, the page's presses and machine, and the rows of
+ * the sessions its session runs.
+ */
 type Look = {
   followed: PageFollowed
-  page: { queue: PressQueue; unreachable: Unreachable | null; machine: string | null }
+  under?: CoordinatorRows | null
+  page: {
+    queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
+    unreachable: Unreachable | null
+    machine: string | null
+  }
 }
+
+type BlockTexts = ReadonlyMap<string, string>
+
+/** The parts of comparing two reads that have ended, so a call Herdr stops or a page dropped half made repeats only one. */
+type Compared = { views: Map<Read, SessionView>; texts: Map<Read, BlockTexts> }
+
+/**
+ * A read that landed with a move, with the look and the controller state of that moment. `since` is when the first of
+ * the two came since the last page.
+ */
+type Noted = { look: Look; read: Read | null; ui: UiState; now: number; since: number; compared: Compared }
+
+/** How long a page waits to learn what a read changed. After that the read's changes move with the person's move. */
+const LONGEST_WAIT_MS = 1_000
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
 function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: SessionView | null, now: number) {
@@ -33,10 +58,13 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     queue: look.page.queue,
     pressNote: noticeOf(ui, now),
     unreachable: look.page.unreachable,
+    under: look.under,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
+  const isCursorElsewhere = look.under != null && look.under.selectedKey !== null
+  const shownUi = isCursorElsewhere ? { ...lookUi, selected: null } : lookUi
 
-  return screenOf(look.followed, read, lookUi, presses)
+  return screenOf(look.followed, read, shownUi, presses)
 }
 
 /** How the pane fits at `zoom`, and the screen it draws for `view`. */
@@ -58,46 +86,82 @@ export function fittedScreen(
 
 const NONE_FETCHED: ReadonlySet<string> = new Set()
 
-/**
- * The ids of the blocks that the read `to` changes from the read the look last drew, `from`, both drawn with the
- * controller state `ui`.
- */
-export function fetchedIds(
-  look: Look,
-  from: Read | null,
-  to: Read | null,
-  ui: UiState,
-  now: number,
-): ReadonlySet<string> {
-  if (from === null || to === null || from === to) return NONE_FETCHED
-  const blocksOf = (read: Read) => {
-    const s = screenAt(
-      look,
-      read,
-      ui,
-      readView(withReadShown(read, look.page.queue.shown), now, holdsOf(ui, now), notesOf(ui), look.page.machine),
-      now,
-    )
-    return s.is === 'inbox' ? s.blocks : []
-  }
-  const before = new Map(blocksOf(from).map(b => [b.id, JSON.stringify(b)]))
+/** Copies what can change before the step draws the read. */
+export function notedRead({ followed, page }: Look, read: Read | null, ui: UiState, now: number, since = now): Noted {
+  const { unreachable, machine, queue } = page
+  const { outs, lines, copies, shown } = queue
+  const look = { followed, page: { queue: { outs, lines, copies, shown }, unreachable, machine } }
 
-  return new Set(blocksOf(to).flatMap(b => (before.get(b.id) === JSON.stringify(b) ? [] : [b.id])))
+  return { look, read, ui, now, since, compared: { views: new Map(), texts: new Map() } }
+}
+
+/** The session's view for `read` as it was at `noted`, with terminal controls still in its text, as nothing draws it. */
+function comparedView(read: Read, { look, ui, now }: Noted): SessionView {
+  const { queue, machine } = look.page
+  const { undrawable } = undrawableReadView(
+    withReadShown(read, queue.shown),
+    now,
+    holdsOf(ui, now),
+    notesOf(ui),
+    machine,
+  )
+
+  return withDialogRow(undrawable, read.openDialog, read.envelope.agent)
+}
+
+/** The blocks the look draws for `read` as it was at `noted`, each as text, by id. */
+function blockTexts(read: Read, view: SessionView, { look, ui, now }: Noted): BlockTexts {
+  const screen = screenAt(look, read, ui, view, now)
+  const blocks = screen.is === 'inbox' ? screen.blocks : []
+
+  return new Map(blocks.map(b => [b.id, JSON.stringify(b)]))
+}
+
+const isLate = ({ since }: Noted, now: number): boolean => now - since > LONGEST_WAIT_MS
+
+/** Runs the next part of comparing the noted read with `from`. Gives whether there was one. */
+function comparePart(from: Read | null, noted: Noted): boolean {
+  if (from === null || noted.read === null || from === noted.read) return false
+  const { views, texts } = noted.compared
+  const read = [from, noted.read].find(r => !texts.has(r))
+  if (read === undefined) return false
+  const view = views.get(read)
+  if (view === undefined) views.set(read, comparedView(read, noted))
+  else texts.set(read, blockTexts(read, view, noted))
+
+  return true
+}
+
+/** The ids of the blocks the noted read changes from `from`, both drawn with the controller state of that moment. */
+export function* fetchedIds(from: Read | null, noted: Noted, now = noted.now): PageWork<ReadonlySet<string>> {
+  while (!isLate(noted, now) && comparePart(from, noted)) yield
+  const { texts } = noted.compared
+  const before = from && texts.get(from)
+  const after = noted.read && texts.get(noted.read)
+  if (!before || !after) return NONE_FETCHED
+
+  return new Set([...after].flatMap(([id, text]) => (before.get(id) === text ? [] : [id])))
 }
 
 /**
  * The blocks a read changed between two draws. A read and the person's move can land between two draws, and what the
- * read changed is not theirs, so it moves as a publish does.
+ * read changed is not theirs, so it moves as a publish does. The move only notes the read. `preparePart` compares the
+ * two before the step that draws it, since building a session's view twice takes longer than Herdr gives a key press.
  */
 export class FetchedReads {
   private drawn: { read: Read | null; at: number; before: Read | null } = { read: null, at: 0, before: null }
-  private noted = { ids: NONE_FETCHED, inFrame: NONE_FETCHED }
+  private noted: Noted | null = null
 
   /** Notes the read `read`, which lands with a move the next draw shows. */
   note(look: Look, read: Read | null, ui: UiState, now: number): void {
-    const { at, before } = this.drawn
-    const ids = fetchedIds(look, this.drawn.read, read, ui, now)
-    this.noted = { ids, inFrame: at === now ? fetchedIds(look, before, read, ui, now) : ids }
+    this.noted = notedRead(look, read, ui, now, this.noted?.since)
+  }
+
+  /** Runs one part of comparing the noted read with the one on screen, unless the page has waited long enough. */
+  preparePart(now: number): boolean {
+    const { drawn, noted } = this
+
+    return noted !== null && !isLate(noted, now) && comparePart(drawn.read, noted)
   }
 
   /**
@@ -105,12 +169,12 @@ export class FetchedReads {
    * in the same millisecond are one frame, so a draw in the millisecond of the draw before it also counts what a read
    * changed for that one.
    */
-  drew(read: Read | null, isAnswer: boolean, now: number): ReadonlySet<string> {
-    const isSameFrame = this.drawn.at === now
-    const ids = isAnswer ? NONE_FETCHED : isSameFrame ? this.noted.inFrame : this.noted.ids
-    const before = isSameFrame ? this.drawn.before : this.drawn.read
+  *drew(read: Read | null, isAnswer: boolean, now: number): PageWork<ReadonlySet<string>> {
+    const { drawn, noted } = this
+    const before = drawn.at === now ? drawn.before : drawn.read
     this.drawn = { read, at: now, before }
-    this.noted = { ids: NONE_FETCHED, inFrame: NONE_FETCHED }
-    return ids
+    this.noted = null
+
+    return isAnswer || noted === null ? NONE_FETCHED : yield* fetchedIds(before, noted, now)
   }
 }

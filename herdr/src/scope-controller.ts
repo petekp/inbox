@@ -5,6 +5,7 @@ import type { Place } from './place'
 import { ReadGate } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
+import type { SessionStore } from './session-store'
 import { ScopedList, type ListHost } from './scoped-list'
 
 const SCOPED_REFRESH_MS = 3_000
@@ -17,14 +18,16 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   readHooks?(cx: ScopeContext): ReadHooks
   /** Whether the look keeps the page of a session, by its home key. */
   hasPage?(homeKey: HomeKey): boolean
+  /** The sessions every pane in the app draws. */
+  store?: SessionStore
 }
 
-/** The sessions Herdr lists, reread every 3 seconds, and the All and Group lists that show them. */
+/** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each coordinator. */
 export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
   readonly all = new ScopedList(this)
-  private readonly groups = new Map<SessionKey, ScopedList>()
+  private readonly runs = new Map<SessionKey, ScopedList>()
   private pollStarted = false
   private readonly refreshes = new ReadGate()
 
@@ -32,7 +35,7 @@ export class ScopeController implements ListHost {
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
     private readonly hooks: ScopeHooks = {},
   ) {
-    this.provider = new HerdrProvider(placeOn, hooks.hasPage)
+    this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store)
   }
 
   init(isChecking: boolean, isVisible: () => boolean, cx: ScopeContext): void {
@@ -40,13 +43,14 @@ export class ScopeController implements ListHost {
     this.pollStarted = true
     cx.timer.every(SCOPED_REFRESH_MS, tickCx => {
       if (isVisible()) this.refresh(tickCx)
+      else for (const list of this.lists) list.rest()
     })
   }
 
-  /** The list of the Group tab of session `rootKey`. */
-  groupOf(rootKey: SessionKey): ScopedList {
-    const list = this.groups.get(rootKey) ?? new ScopedList(this)
-    this.groups.set(rootKey, list)
+  /** The rows of the sessions that session `rootKey` runs. */
+  runBy(rootKey: SessionKey): ScopedList {
+    const list = this.runs.get(rootKey) ?? new ScopedList(this)
+    this.runs.set(rootKey, list)
     return list
   }
 
@@ -54,8 +58,8 @@ export class ScopeController implements ListHost {
     this.hooks.onField?.(isMove)
   }
 
-  onMoved(): void {
-    this.hooks.onMoved?.()
+  onMoved(isPress: boolean): void {
+    this.hooks.onMoved?.(isPress)
   }
 
   onRefused(blockId: string, reason: string): void {
@@ -91,8 +95,12 @@ export class ScopeController implements ListHost {
     cx.notify()
   }
 
+  private get lists(): ScopedList[] {
+    return [this.all, ...this.runs.values()]
+  }
+
   private settleReplies(): boolean {
-    const changes = [this.all, ...this.groups.values()].map(list => list.settleReplies())
+    const changes = this.lists.map(list => list.settleReplies())
     return changes.includes(true)
   }
 }

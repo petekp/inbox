@@ -1,3 +1,4 @@
+import { drawnPrIds } from './pr-closed'
 import type { SessionView } from './session-view'
 import { isRowTab } from './tabs'
 import { SETTLED_MS, withListInput } from './timing'
@@ -17,6 +18,7 @@ import {
   collapsedOf,
   collapseRow,
   foldAll,
+  moveOnFromReply,
   readCursors,
   selectedOf,
   selectRestored,
@@ -39,6 +41,7 @@ import {
   recordTabs,
   shownTab,
   visible,
+  withSeenClosed,
 } from './ui-controller-tabs'
 import {
   chain,
@@ -105,6 +108,7 @@ export function restoredUi(ui: UiState): UiState {
     heldArrivals: {},
     heldClose: {},
     handOffOpened: null,
+    repliedOn: null,
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false,
@@ -127,7 +131,8 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
 /** The work that comes due on the clock. It runs after every event, so a due time an event passes is not lost. */
 function due(step: UiStep, view: SessionView, now: number): UiStep {
   return chain(
-    { ...step, ui: expired(expirePresses(step.ui, view, now), view, now) },
+    { ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) },
+    next => moveOnFromReply(next, view, now),
     next => settleHeldClose(next, view, now),
     next => (hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next)),
     next => dueDemoReplies(next, now),
@@ -154,7 +159,10 @@ function withHoldsRead(before: UiState, step: UiStep, now: number): UiStep {
 function showRow(ui: UiState, view: SessionView, tab: Tab, id: string, by: InputKind, now: number): UiStep {
   const shown = shownTab(ui, tab, now)
   const isCollapsed = collapsedOf(shown, view).includes(id)
-  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown)
+  const isOnClosedList =
+    tab === 'prs' && !drawnPrIds(view.prs.drawn).has(id) && view.prs.closed.some(line => line.id === id)
+  const unfolded = isOnClosedList ? setFold(shown, 'pr', true) : shown
+  const opened = isCollapsed ? collapseRow(unfolded, view, id, false, now) : withCommands(unfolded)
   const index = tabWaits(opened.ui, view, tab).findIndex(r => r.id === id)
   const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } })
   const commands: UiCommand[] = [
@@ -187,7 +195,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'read':
       return read(ui, view, e.host, now)
     case 'visible':
-      return withCommands(visible(ui, e.isVisible))
+      return withCommands(visible(ui, e.isVisible, now))
     case 'show-tab':
       return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
     case 'show-help':
@@ -232,8 +240,9 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
 }
 
 /**
- * The look's interaction state after `event`, the commands the host runs for it, and when to send the next `tick`. The
- * host builds `view` at `now` with `holdsOf(ui, now)` and `notesOf(ui)` before every event.
+ * The look's interaction state after `event`, the commands the host runs for it, and when to send the next `tick`. A
+ * host builds `view` with `holdsOf` and `notesOf` of `ui`. The Herdr look passes the last one it built, since an event
+ * there has no time to build another.
  */
 export function reduceUi(
   ui: UiState,

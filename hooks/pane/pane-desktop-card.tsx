@@ -146,7 +146,7 @@ export function paneDesktopCard({
               title,
               row.subtitle ?? null,
               body ? (
-                <Box key="detail" marginTop={partSpace('title', 'detail')}>
+                <Box key="detail" marginTop={partSpace('title', body.end === 'prText' ? 'prText' : 'detail')}>
                   {body.node}
                 </Box>
               ) : null,

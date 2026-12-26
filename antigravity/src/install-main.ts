@@ -33,7 +33,7 @@ async function installHerdrMod(home: string, bundledFolder: string, isForced: bo
   if (appHome === null) throw new Error(`HERDR_APP_HOME must be an absolute path, not ${named}.`)
   const hasHerdrApp = (await startFiles.kind(joinPath(appHome, '.'))) !== null
   if (!hasHerdrApp)
-    return `Found no Herdr app settings folder at ${appHome}. agy shows the inbox only in the Herdr app: open the Herdr app once, then run this again.`
+    return `Found no Herdr app settings folder at ${appHome}. The inbox works natively in the Antigravity desktop app; for agy CLI in Herdr, open the Herdr app once and run this again.`
   const before = await herdrModNow(startFiles, appHome)
   // A yes saved over an installed mod would bring the mod back after the person removes it.
   const isYes = before.installed === 'missing' && (isForced || before.answer === null)
@@ -84,11 +84,26 @@ async function main() {
   const command = (...args: string[]) => `exec ${['/bin/sh', runNode, ...args].map(shellQuoted).join(' ')}`
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
   const hooks = hooksJson(command('--hook', join(dist, 'hook.mjs')), command('--approve', join(dist, 'approve.mjs')))
-  await atomicWritePrivateFile(join(root, 'plugin.json'), json({ name: 'inbox', version: VERSION }))
+  await atomicWritePrivateFile(
+    join(root, 'plugin.json'),
+    json({
+      name: 'inbox',
+      displayName: 'Inbox',
+      description: 'Questions, tasks, findings, PRs, and Status beside your Antigravity conversation.',
+      version: VERSION,
+      logo: 'assets/logo.svg',
+    }),
+  )
   await atomicWritePrivateFile(join(root, 'hooks.json'), json(hooks))
+  await mkdir(join(root, 'assets'), { recursive: true })
+  await copyFile(join(dist, 'assets', 'logo.svg'), join(root, 'assets', 'logo.svg'))
   // agy finds a plugin's skills in its root's `skills` folder.
-  await mkdir(join(root, 'skills', 'open'), { recursive: true })
-  await copyFile(join(dist, 'skills', 'open', 'SKILL.md'), join(root, 'skills', 'open', 'SKILL.md'))
+  for (const skill of ['inbox', 'report']) {
+    await mkdir(join(root, 'skills', skill), { recursive: true })
+    await copyFile(join(dist, 'skills', skill, 'SKILL.md'), join(root, 'skills', skill, 'SKILL.md'))
+  }
+  // Before 0.11.0 the `inbox` skill was named `open`.
+  for (const folder of [root, dist]) await rm(join(folder, 'skills', 'open'), { recursive: true, force: true })
   await atomicWritePrivateFile(
     join(root, 'mcp_config.json'),
     json({ mcpServers: { inbox: { command: '/bin/sh', args: [runNode, join(dist, 'server.mjs')] } } }),

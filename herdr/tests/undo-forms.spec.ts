@@ -61,7 +61,10 @@ test.each(undoTimings)(
 function tallerSettledForm() {
   const session = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })
   const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: 'd13' }))
-  const dismissed = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' }))
+  const label = `Replied: ${'only while walking indoors '.repeat(12)}`
+  const dismissed = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' })).map(b =>
+    b.kind === 'row' && b.id === 'd13' && b.settled ? { ...b, settled: { ...b.settled, label } } : b,
+  )
   const undone = outOn(dismissed, 'd13', 'undo', 'Undo', 'view')
 
   return { open, dismissed, undone }
@@ -122,7 +125,7 @@ test.each([0, FRAME_MS].flatMap(lag => [150, 300, 450].map(undoAt => [lag, undoA
   },
 )
 
-test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and its Undo label under that', async () => {
+test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and Undo ending that line', async () => {
   const { layoutAtRest } = await import('./frames')
   const { dismissedPr } = await import('./fixtures')
   const { TEXT_PILL_PAD_X } = await import('../src/paint-theme')
@@ -135,9 +138,14 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
     return leftOf(parent) + (parent.style.pl ?? 0) + (n.style.ml ?? 0) + widths
   }
   const title = 'Show the battery level as a glance'
-  const textsOf = (blocks: import('../src/blocks').Block[]) => [...layoutAtRest(blocks).placed.keys()]
-  const open = textsOf(tabBlocks(demoScreen(), uiOn('prs')))
-  const dismissed = textsOf(dismissedPr('acme/visor#29').blocks)
+  const open = [...layoutAtRest(tabBlocks(demoScreen(), uiOn('prs'))).placed.keys()]
+  const { placed } = layoutAtRest(dismissedPr('acme/visor#29').blocks)
+  const dismissed = [...placed.keys()]
+  const middleOf = (n: Painted): number => {
+    const box = placed.get(n)
+    if (!box) throw new Error('Missing a box in the dismissed PR')
+    return box.top + box.height / 2
+  }
   const openTitle = open.find(n => n.text === title)
   const dismissedTitle = dismissed.find(n => n.text === title)
   const dismissedLine = dismissed.find(n => n.text?.endsWith('Dismissed'))
@@ -160,10 +168,9 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
   const timed = columnOf([buttonEl(undoButton, fullTime)], LINE).kids[0]
   const fill = timed?.kids.find(k => k.id?.startsWith('time left'))
   if (!timed || !fill) throw new Error('Missing the Undo’s time-left fill')
-  const labelLeftOf = (pill: Painted) =>
-    pill.style.isCentered ? 'centered in its fixed width' : leftOf(pill) + (pill.style.pl ?? 0)
   const fillEdges = {
-    left: leftOf(undo) + (fill.style.left ?? 0),
+    leftOfLabel: undo.style.pl,
+    left: fill.style.left ?? 0,
     width: String(fill.style.w),
     rightPastLabel: timed.style.w === undefined ? timed.style.pr : 'the button’s fixed width',
   }
@@ -172,21 +179,21 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
     title: leftOf(dismissedTitle),
     line: leftOf(dismissedLine),
     text: dismissedLine.text,
-    undo: labelLeftOf(undo),
+    undoMiddle: middleOf(undo),
     fillEdges,
   }).toEqual({
     title: leftOf(openTitle),
     line: leftOf(openTitle),
     text: '✕ Dismissed',
-    undo: leftOf(openTitle),
-    fillEdges: { left: leftOf(openTitle) - TEXT_PILL_PAD_X, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
+    undoMiddle: middleOf(dismissedLine),
+    fillEdges: { leftOfLabel: TEXT_PILL_PAD_X, left: 0, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
   })
 })
 
 test('a row Undo turns back while its lines fade out eases the trunk beside its title back with those lines', async () => {
   const { allOf, columnOf } = await import('./gpui-stand-in')
   const { paintOf } = await import('./frame-paint')
-  const { moveRows } = await import('../src/motion')
+  const { moveRows } = await import('./move-rows')
   const { NO_TRACKS } = await import('../src/tracks')
   const { Heights } = await import('../src/heights')
   const { HeldFades } = await import('../src/held-fades')
@@ -211,6 +218,7 @@ test('a row Undo turns back while its lines fade out eases the trunk beside its 
   let tracks = NO_TRACKS
   const drawn: { at: number; trunk: unknown; form: unknown }[] = []
   const draw = ([at, blocks, isInput]: [number, Block[], boolean]) => {
+    fades.begin()
     const moved = moveRows(blocks, tracks, start + at, tracks === NO_TRACKS, isInput, heights)
     tracks = moved.tracks
     const paint = paintOf(moved.motion, heights, () => false, start + at, new Map(), undefined, fades, new BoxAims())

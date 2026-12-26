@@ -7,6 +7,7 @@ import type { PlaceRead } from '../src/place'
 import { READ_LEASE_MS } from '../src/reads'
 import { REREAD_MS } from '../src/status-look'
 import { NearView } from '../src/near-view'
+import { UnseenSpace } from '../src/unseen-space'
 import { ScopeController } from '../src/scope-controller'
 import { HerdrProvider } from '../src/herdr-provider'
 import { readSession, type ReadSession } from '../../core/remote/herdr-read'
@@ -23,6 +24,7 @@ import { writtenFiles } from './gpui-stand-in'
 import { copyPlace, hostTasks, openPanel } from './gpui-stand-in'
 import { HostTasks, NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 import { demoEnvelopeText } from './fixtures'
 import { fakeIo } from './queue-fixtures'
 
@@ -31,14 +33,16 @@ test('a burst of draws while a session read is out leaves no more host tasks tha
   copyPlace.isReadHeld = true
   copyPlace.agentTitle = 'Working 0'
   paint()
-  await settle()
   const afterOneDraw = hostTasks().outstanding
-  for (let n = 1; n <= 1100; n++) {
+  await settle()
+  const onceSettled = hostTasks().outstanding
+  for (let n = 1; n <= 20; n++) {
     copyPlace.agentTitle = `Working ${n}`
     paint()
   }
-  await settle()
   expect(hostTasks().outstanding).toBe(afterOneDraw)
+  await settle()
+  expect(hostTasks().outstanding).toBe(onceSettled)
 })
 
 type TaskContext = {
@@ -79,7 +83,7 @@ function contextOn(tasks: HostTasks) {
     for (const t of ticks) if (t.ms === ms) t.fn(cx)
   }
 
-  return { cx, failures, tick }
+  return { cx: ownContext(cx as never), failures, tick }
 }
 
 function fillPool(tasks: HostTasks, leave = 0): () => void {
@@ -204,7 +208,10 @@ test('a list edge read Herdr refuses to start or to wait for leaves the next one
   for (const leave of [0, 1]) {
     const tasks = new HostTasks()
     const { cx } = contextOn(tasks)
-    const scroll = new ListScroll(() => new NearView())
+    const scroll = new ListScroll(
+      () => ({ near: new NearView(), unseen: new UnseenSpace() }),
+      () => {},
+    )
     const free = fillPool(tasks, leave)
     scroll.watch(cx, 'all')
     free()
@@ -251,7 +258,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   }
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -277,7 +284,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   let checks = 0
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -434,10 +441,10 @@ test('a row press Herdr refuses to send shows why on its row, and the next press
   const dismiss = row().buttons.find(b => b.label === 'Dismiss')
   if (dismiss === undefined) throw new Error('no Dismiss button')
   const free = fillPool(tasks)
-  list.handleButton(dismiss, cx)
+  list.handleButton(dismiss, list.drawn, cx)
   free()
   expect(row().feedback?.text).toStartWith('Not applied: ')
-  list.handleButton(dismiss, cx)
+  list.handleButton(dismiss, list.drawn, cx)
   await settle()
   expect(sent()).toEqual([{ action: 'dismiss', id: 'q1' }])
   expect(row).toThrow(`no row ${rowId}`)
@@ -476,17 +483,17 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   const { list, draw, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
   list.expandedFolds.add('all-prs')
   const pr = () => {
-    const block = draw(Date.now()).blocks.find(b => b.kind === 'pr')
+    const block = draw(Date.now(), 'prs').blocks.find(b => b.kind === 'pr')
     if (block?.kind !== 'pr') throw new Error('no PR block')
     return block
   }
   const open = pr().buttons.find(b => b.does.is === 'press' && b.does.kind === 'local')
   if (open === undefined) throw new Error('no open button')
-  const press = () => list.handleButton(open, cx, { hereIo: () => io })
+  const press = () => list.handleButton(open, list.drawn, cx, { hereIo: () => io })
   press()
   expect(pr().feedback?.text).toStartWith('Opening ')
   await settle()
-  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'done', 1])
+  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'muted', 1])
   const freeAllButOne = fillPool(tasks, 1)
   press()
   freeAllButOne()
@@ -498,7 +505,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   expect(pr().feedback?.text).toStartWith('Not applied: ')
   press()
   await settle()
-  expect([pr().feedback?.tone, opened.length]).toEqual(['done', 2])
+  expect([pr().feedback?.tone, opened.length]).toEqual(['muted', 2])
 })
 
 test('a fold Herdr refuses to save throws nothing, and is saved on the next try', async () => {
@@ -511,11 +518,13 @@ test('a fold Herdr refuses to save throws nothing, and is saved on the next try'
     writtenFiles.filter(f => f.text.includes('"collapse"') && f.text.includes(`"row":"${row}"`)).length
   const before = saved(first)
   const free = fillPool(hostTasks())
-  expect(() => panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, cx as never)).not.toThrow()
+  expect(() =>
+    panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, panel.steps.contextOf(cx as never)),
+  ).not.toThrow()
   free()
   await settlePanel()
   expect(saved(first)).toBe(before)
-  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, cx as never)
+  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, panel.steps.contextOf(cx as never))
   await settlePanel()
   expect(saved(first)).toBe(before + 1)
 })

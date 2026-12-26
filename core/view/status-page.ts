@@ -77,8 +77,10 @@ export type StatusRow = {
   /**
    * The children of a subject past `CHILD_ROWS`, as "+ 2 more running", or "+ 2 more" when one finished. It is always
    * the last row under its subject. Its branch is null under a subject drawn in a milestone's place, as a child's is.
+   * `live` holds the rows of those that run or wait, which a coordinator's page draws in its place, and `finishedCount`
+   * counts the others.
    */
-  | { kind: 'more'; id: string; text: string; branch: 'last' | null }
+  | { kind: 'more'; id: string; text: string; branch: 'last' | null; live: ChildRow[]; finishedCount: number }
   | Omit<StatusAskRow, 'depth'>
   | Omit<StatusLinkRow, 'depth'>
   /**
@@ -107,6 +109,8 @@ export type StatusRow = {
    */
   | { kind: 'counts'; id: string; counts: StatusCount[]; rows: StatusRow[] }
 )
+
+export type ChildRow = StatusRow & { kind: 'child' }
 
 /** One mark's share of a `counts` row. */
 export type StatusCount = { mark: string; tone: StatusTone; text: string }
@@ -174,7 +178,8 @@ export function statusPage(
     isHeld(x) ? 'held' : x.status === 'done' || x.status === 'dropped' ? 'closed' : x.status
   const pageOrder = (x: Subject, y: Subject) =>
     STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt
-  const goalParts = goalPage(o, s.ledger.items)
+  const isTurnRunning = s.presence.isTurnRunning && turn.is === 'fresh'
+  const goalParts = goalPage(o, s.ledger.items, isTurnRunning)
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map(m => m.id))
   const servedBy = (x: Subject) => (o?.goal ? o.serves[x.id] : undefined)
   /** The milestone the page draws `x` under: one it serves that the goal shows. */
@@ -267,7 +272,7 @@ export function statusPage(
     linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : []),
     milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : []),
     running,
-    isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
+    isTurnRunning,
     now,
   }
   const loose = running.flatMap((child): LooseChild[] => {

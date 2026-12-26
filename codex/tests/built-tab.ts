@@ -41,12 +41,15 @@ export async function builtTab(
       device: { prefersReducedMotion: 'reduce' },
     },
   })
-  const heldPresses: (() => void)[] = []
+  const heldPresses: { action: string | undefined; answer: () => void }[] = []
   let answeredPresses = 0
+  let answeredViews = 0
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
     if (typeof request.id !== 'number') return
-    const isPress = (request.params as { name?: string } | undefined)?.name === 'inbox_press'
+    const params = request.params as { name?: string; arguments?: { press?: { action?: string } } } | undefined
+    const name = params?.name
+    const isPress = name === 'inbox_press'
     const answer = () => {
       const response =
         request.method === 'ui/initialize'
@@ -56,10 +59,11 @@ export async function builtTab(
         queueMicrotask(() => {
           host.dispatchEvent(new host.MessageEvent('message', { data }))
           if (isPress) answeredPresses++
+          if (name === 'inbox_view') answeredViews++
         }),
       )
     }
-    if (isPressHeld && isPress) heldPresses.push(answer)
+    if (isPressHeld && isPress) heldPresses.push({ action: params?.arguments?.press?.action, answer })
     else answer()
   }
   const document = host.document
@@ -88,8 +92,11 @@ export async function builtTab(
     rowWith,
     until,
     heldPresses: () => heldPresses.length,
+    heldActions: () => heldPresses.map(held => held.action),
     answeredPresses: () => answeredPresses,
-    releasePresses: () => heldPresses.splice(0).forEach(answer => answer()),
+    releasePresses: () => heldPresses.splice(0).forEach(held => held.answer()),
+    releaseNewestPress: () => heldPresses.pop()?.answer(),
+    answeredViews: () => answeredViews,
     close,
   }
 }

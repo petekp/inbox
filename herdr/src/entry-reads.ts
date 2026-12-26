@@ -1,15 +1,10 @@
-import type { SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { unreadableOf } from '../../core/remote/unreadable'
-import { NO_HOLDS } from '../../core/view/timing'
-import { readWakeAt } from '../../core/view/ui-controller-clock'
-import { freshUi } from '../../core/view/ui-controller-types'
-import { HERDR_LOOK } from './controller'
+import type { CachedSession } from './cached-session'
 import { isHeldNotTakingPresses } from './draw-press-reading'
-import type { CachedSession } from './herdr-provider'
-import type { PlaceRead, ReadClock } from './place'
-import { summarize, type Read } from './provider-summary'
-import { heldAfter } from './reads'
-import { readView } from './screen'
+import { ownStep } from './own-step'
+import type { ReadClock } from './place'
+import { summarize } from './provider-summary'
 
 /** What a read of session `key` tells its caller, in this order. */
 export type ReadHooks = {
@@ -19,70 +14,78 @@ export type ReadHooks = {
   settled?(key: SessionKey): void
   /** It changed what the scope draws. */
   changed?(): void
+  /** It ended, whatever it found. It began at `begunAt`. */
+  ended?(key: SessionKey, begunAt: number): void
 }
 
-/**
- * What the scope draws from a session: its summary, whether a read has reached it, why its file cannot be used, whether
- * its host reads presses, and the lines and pending presses of its press queue. It leaves out `writtenAt`, which a
- * summary with no file behind it takes from each read's clock.
- */
-function drawnStateOf(entry: CachedSession): string {
-  const { lines, outs } = entry.queue
-  const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  const facts = [isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)]
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending])
-}
+/** The lines and pending presses the scope draws from a session's press queue. */
+const pressesOf = ({ queue: { lines, outs } }: CachedSession): string =>
+  JSON.stringify([lines, outs.map(o => [o.rowId, o.shown, o.pending])])
+
+/** Whether a read has reached the session, why its file cannot be used, and whether its host reads presses. */
+const marksOf = (entry: CachedSession): string =>
+  JSON.stringify([isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)])
+
+/** Whether two summaries draw the same. A summary with no file behind it takes `writtenAt` from each read's clock. */
+const isSameSummary = (a: SessionSummary, b: SessionSummary): boolean =>
+  a === b || JSON.stringify({ ...a, writtenAt: 0 }) === JSON.stringify({ ...b, writtenAt: 0 })
 
 /** No read has reached the session yet. One on a machine found unreachable has had its answer. */
 export function isUnread(entry: CachedSession): boolean {
   return entry.held.read === null && entry.readable === null && entry.held.unreachable === null
 }
 
-/** Builds the view of `read` as its host published it, which the clock can still change. */
-function buildView(entry: CachedSession, read: Read, now: number): void {
-  entry.view = readView(read, now, NO_HOLDS, {}, entry.machine)
-  entry.viewEndsAt = readWakeAt(freshUi(HERDR_LOOK), entry.view, now)
-}
-
-/** Keeps what a read of `entry` gave, then ends the presses it answers. */
-export async function keepRead(
+/**
+ * Tells this pane what changed in the stored session since it last heard, whichever pane's read changed it, then ends
+ * the pane's presses the last read answers. The page on show and the summary each get a step of their own. After Herdr
+ * cuts one off, the next read that is due tells the pane all of it again.
+ */
+export async function hearStored(
   entry: CachedSession,
-  got: PlaceRead,
   clock: ReadClock,
   hooks: ReadHooks,
   isNewest = () => true,
 ): Promise<void> {
-  const drawnBefore = drawnStateOf(entry)
-  const now = Date.now()
-  const { queue, sessionKey } = entry
-  const nextHeld = heldAfter(entry.held, got, entry.machine, now)
-  const isBack = entry.held.unreachable !== null && nextHeld?.unreachable === null
-  if (nextHeld !== null) {
-    entry.held = nextHeld
-    if (nextHeld.read?.is === 'missing') {
-      entry.readable = null
-      entry.view = null
-      entry.viewEndsAt = null
-    }
-    if (nextHeld.read?.is === 'read') {
-      entry.readable = nextHeld.read
-      buildView(entry, nextHeld.read, now)
-    }
-    queue.copies.took(nextHeld.read)
+  const { stored, queue, sessionKey, summary, heard } = entry
+  const { revision } = stored
+  const isRetelling = entry.tries.isCut
+  if (!entry.tries.isDue(revision, Date.now())) return
+  const inStep = async (work: () => void): Promise<boolean> => {
+    const step = await ownStep(work, clock)
+    if (step === null) entry.tries.cutOff(revision, Date.now())
+    return step !== null && isNewest()
   }
-  const isViewOver = nextHeld === null && entry.viewEndsAt !== null && entry.viewEndsAt <= now
-  if (isViewOver && entry.readable !== null) buildView(entry, entry.readable, now)
-  if (nextHeld !== null) hooks.held?.(sessionKey)
-  const { read, unreachable } = entry.held
-  const { view } = entry
+  const presses = pressesOf(entry)
+  if (heard.heldChanges !== stored.heldChanges) {
+    const { heldChanges } = stored
+    const isTold = await inStep(() => {
+      queue.copies.took(stored.held.read)
+      hooks.held?.(sessionKey)
+    })
+    if (!isTold) return
+    entry.heard = { ...entry.heard, heldChanges }
+  }
+  const { read, unreachable } = stored.held
+  entry.heard = { ...entry.heard, isUnreachable: unreachable !== null }
+  const { view } = stored
   const isAnswered = read?.is === 'read' && view !== null && unreachable === null
-  if (isAnswered && isBack) queue.restartWaits()
+  if (isAnswered && heard.isUnreachable) queue.restartWaits()
   const isSettling = isAnswered && queue.isAwaiting()
   if (isSettling) {
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
     if (!isNewest()) return
   }
-  if (nextHeld !== null || isViewOver || isSettling) summarize(entry, now)
-  if (isSettling) hooks.settled?.(sessionKey)
-  if (drawnStateOf(entry) !== drawnBefore) hooks.changed?.()
+  if (entry.summarized !== stored.revision || entry.isPressedSince || isSettling || isRetelling) {
+    const isSummarized = await inStep(() => {
+      summarize(entry, Date.now())
+      if (isSettling || isRetelling) hooks.settled?.(sessionKey)
+    })
+    if (!isSummarized) return
+  }
+  entry.tries.finished()
+  const marks = marksOf(entry)
+  const isChanged =
+    isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary)
+  entry.heard = { ...entry.heard, marks }
+  if (isChanged) hooks.changed?.()
 }

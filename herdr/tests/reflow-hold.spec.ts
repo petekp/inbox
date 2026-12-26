@@ -5,13 +5,13 @@ import { demoScreen, uiOn } from './fixtures'
 import { allOf, columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { paintOf } from './frame-paint'
+import { rowEls } from './row-els'
 import { layout } from './layout'
 import { Springs } from './test-springs'
 import { FRAME_MS } from './frame-grid'
 
-const { spacedEls } = await import('../src/paint-space')
 const { blockEl } = await import('../src/paint-blocks')
-const { moveRows } = await import('../src/motion')
+const { moveRows } = await import('./move-rows')
 const { NO_TRACKS } = await import('../src/tracks')
 const { Heights } = await import('../src/heights')
 const { HeldFades } = await import('../src/held-fades')
@@ -21,7 +21,7 @@ const { ReflowHold } = await import('../src/reflow-hold')
 const { LINE, statusNesting } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 
-const PANE = 202
+const PANE = 194
 const FLIP_AT = 400
 const END_AT = 2000
 
@@ -68,12 +68,15 @@ function glide(frameAt: (at: number, placed: boolean[]) => Frame) {
   for (let at = 0; at < END_AT; at += FRAME_MS) {
     const { page, pane, isAtOnce } = frameAt(at, placed)
     const now = 1_000_000 + at
+    fades.begin()
+    boxes.begin()
+    insets.begin()
     const moved = moveRows(page.blocks, tracks, now, isAtOnce, false, heights)
     tracks = moved.tracks
     const base = paintOf(moved.motion, heights, () => isAtOnce, now, new Map(), pane, fades, boxes, insets)
     const paint = { ...base, step: page.step, statusInset: page.inset, reflow }
     const tree = columnOf(
-      spacedEls(moved.blocks, paint, (b, p) => {
+      rowEls(moved.blocks, paint, (b, p) => {
         const isShown = b.id === 's3-ask' && p.boxes === boxes
         if (isShown) placed.push(p.step === page.step && b.isAtText === page.blocks[0]?.isAtText)
         return blockEl(b, p)

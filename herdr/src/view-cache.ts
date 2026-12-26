@@ -1,24 +1,30 @@
-import type { SessionView } from '../../core/view/session-view'
+import type { SessionView, UndrawableView } from '../../core/view/session-view'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { hasAgeTurned } from './ages'
 import { HERDR_LOOK } from './controller'
-import { readView } from './screen'
+import { CutTries } from './own-step'
+import { drawableReadView, undrawableReadView } from './screen'
 import { withReadShown } from './shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
+import type { PlacingTime } from './view-inputs'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
 /** The read, controller state and presses drawn applied that the look shows, or null before a read. */
-type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; machine: string | null } | null
+export type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; machine: string | null } | null
 
 /** `times` are the ones `viewInputsKey` compares, and `inputsKey` its key for the state the view was built for. */
-type Kept = NonNullable<Shown> & { view: SessionView; until: number; times: number[]; inputsKey: string }
+type BuiltFor = NonNullable<Shown> & { times: PlacingTime[]; inputsKey: string }
+type Kept = BuiltFor & { view: SessionView; until: number }
 
-const timesOf = (read: Read, readShown: Read): number[] => [
+/** A build whose first part has ended. */
+type Started = BuiltFor & { now: number; undrawable: UndrawableView }
+
+const timesOf = (read: Read, readShown: Read): PlacingTime[] => [
   ...placingTimes(read.session),
   ...(readShown === read ? [] : placingTimes(readShown.session)),
 ]
@@ -28,35 +34,72 @@ type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): 
 
 /**
  * The session's view for one read, what it reads of the controller's state (`viewInputsOf`) and the presses the look
- * draws applied, built once and kept until the clock changes it (`readWakeAt`). Herdr stops a draw that runs past
- * 50 ms, and an event, task or timer past 500 ms, so the look builds the view in `prepare`, where its read or state
- * changes and when the clock changes it, and a draw reads it with `drawn`.
+ * draws applied, built once and kept until the clock changes it (`readWakeAt`). Herdr cuts off a call past 500 ms, so
+ * `buildPart` builds it in two parts before the step that works out a page. `CutTries` says when a part Herdr cut off is
+ * due again, and the page shows the last view until then.
  */
 export class ViewCache {
   private kept: Kept | null = null
+  private started: Started | null = null
+  private readonly tries = new CutTries<Read>()
+  /** Whether an age the kept view shows has turned. */
+  private isAged = false
+  /** Whether no page has begun to be worked out from the kept view. */
+  private isUnused = false
   private timer: { cancel(): void } | null = null
 
   constructor(private readonly shown: () => Shown) {}
 
-  /** The view the look shows at `now`: the kept one while its read and state are shown and the clock has not changed it. */
-  at(now: number): SessionView | null {
-    const s = this.shown()
-
-    return s === null ? null : this.current(s, now).view
-  }
-
-  /**
-   * The view a draw shows. Once the clock has changed the kept view, a draw still shows it and leaves the new build
-   * to the timer `prepare` set: a build takes much of a draw's 50 ms, and a build Herdr cuts off keeps nothing, so each
-   * later draw would start it again. A draw builds only for a read, state or presses the kept view was not built for.
-   */
+  /** The view a page shows, which is an older one while a build waits. */
   drawn(now: number, cx: LookContext): SessionView | null {
     const s = this.shown()
     if (s === null) return null
-    const last = this.kept
-    const kept = this.keptFor(s, now) ?? this.build(s, now)
-    if (kept !== last || this.timer === null) this.wakeAt(kept.until, now, cx)
-    return kept.view
+    const kept = this.keptFor(s, now) ?? this.kept
+    this.isUnused = false
+    if (kept !== null && this.timer === null) this.wakeAt(kept.until, now, cx)
+
+    return kept?.view ?? null
+  }
+
+  /** The view kept for `s`, or null while its build waits. */
+  keptView(s: NonNullable<Shown>): SessionView | null {
+    return this.keptFor(s, Date.now())?.view ?? null
+  }
+
+  /** Whether the kept view is of `read` and no page has begun to be worked out from it. */
+  isUnusedOf(read: Read): boolean {
+    return this.isUnused && this.kept?.read === read
+  }
+
+  /** Whether a build for `s` has begun or ended, and Herdr did not cut off its last part. */
+  hasBegun(s: NonNullable<Shown>): boolean {
+    const now = Date.now()
+    const isStarted = this.started !== null && isFor(this.started, s, now)
+    return !this.tries.isCut && (isStarted || this.keptFor(s, now) !== null)
+  }
+
+  /** Whether a build for `read` may run by now. */
+  isDue(read: Read): boolean {
+    return this.tries.isDue(read, Date.now())
+  }
+
+  /** Runs one part of building the view the next page shows, when one is needed and due. Gives whether it ran one. */
+  buildPart(cx: LookContext): boolean {
+    const s = this.shown()
+    const now = Date.now()
+    const isBuilt = s !== null && !this.isAged && this.current(s, now) !== null
+    if (s === null || isBuilt || !this.tries.isDue(s.read, now)) return false
+    this.tries.cutOff(s.read, now)
+    this.wakeAt(this.tries.dueAt(s.read), now, cx)
+    const { started } = this
+    if (started === null || !isFor(started, s, now)) this.started = start(s, now)
+    else {
+      this.keep(started, drawableReadView(started.read, started.undrawable), started.now)
+      this.wakeAt(this.kept?.until ?? Infinity, now, cx)
+    }
+    this.tries.finished()
+
+    return true
   }
 
   /**
@@ -67,7 +110,7 @@ export class ViewCache {
     const times = timesOf(s.read, withReadShown(s.read, s.shown))
     const inputsKey = viewInputsKey(viewInputsOf(s.ui, now), times)
     if (inputsKey !== viewInputsKey(viewInputsOf(freshUi(HERDR_LOOK), now), times)) return false
-    this.kept = { ...s, view, until: readWakeAt(s.ui, view, now) ?? Infinity, times, inputsKey }
+    this.keep({ ...s, times, inputsKey }, view, now)
     return true
   }
 
@@ -78,19 +121,19 @@ export class ViewCache {
   }
 
   /**
-   * Builds the view outside a draw, afresh with `isFresh` for the ages it draws, which change each minute without a
-   * wake. It builds the view again and draws when the clock changes it.
+   * Has `buildPart` build the view again for the next page when it is not up to date, and with `isAged` in any case, for
+   * the ages it shows, which turn each minute without a wake.
    */
-  prepare(cx: LookContext, isFresh = false): void {
-    this.rest()
+  prepare(cx: LookContext, isAged = false): void {
+    this.isAged ||= isAged
     const s = this.shown()
-    if (s === null) return
+    if (s === null) return this.rest()
     const now = Date.now()
-    const { until } = isFresh ? this.build(s, now) : this.current(s, now)
-    this.wakeAt(until, now, cx)
+    const kept = this.current(s, now)
+    if (kept !== null) this.wakeAt(kept.until, now, cx)
   }
 
-  /** Builds the view afresh and draws, when an age it shows reads differently now than at `since`. */
+  /** Has the view built again and draws, when an age it shows reads differently now than at `since`. */
   turnAges(since: number, cx: LookContext): void {
     const k = this.kept
     if (k === null || !hasAgeTurned(k.read.session, k.view, k.ui.unfolded, since, Date.now())) return
@@ -100,41 +143,51 @@ export class ViewCache {
 
   private wakeAt(until: number, now: number, cx: LookContext): void {
     this.timer?.cancel()
-    this.timer =
-      until === Infinity
-        ? null
-        : cx.timer.after(Math.max(0, until - now), cx => {
-            this.prepare(cx)
-            cx.notify()
-          })
+    this.timer = until === Infinity ? null : cx.timer.after(Math.max(0, until - now), cx => cx.notify())
   }
 
-  private current(s: NonNullable<Shown>, now: number): Kept {
+  /** The kept view when it was built for `s` and the clock has not changed it. */
+  private current(s: NonNullable<Shown>, now: number): Kept | null {
     const k = this.keptFor(s, now)
 
-    return k !== null && now < k.until ? k : this.build(s, now)
+    return k !== null && now < k.until ? k : null
   }
 
   /** The kept view when a build for `s` would read what it was built from, now kept for its controller state. */
   private keptFor(s: NonNullable<Shown>, now: number): Kept | null {
     const k = this.kept
-    if (k === null || k.read !== s.read || k.shown !== s.shown || k.machine !== s.machine) return null
+    if (k === null || !isFor(k, s, now)) return null
     if (k.ui === s.ui) return k
-    if (k.inputsKey !== viewInputsKey(viewInputsOf(s.ui, now), k.times)) return null
     const until = now < k.until ? (readWakeAt(s.ui, k.view, now) ?? Infinity) : k.until
     this.kept = { ...k, ui: s.ui, until }
 
     return this.kept
   }
 
-  private build({ read, ui, shown, machine }: NonNullable<Shown>, now: number): Kept {
-    const inputs = viewInputsOf(ui, now)
-    const readShown = withReadShown(read, shown)
-    const view = readView(readShown, now, inputs.holds, inputs.notes, machine)
-    const times = timesOf(read, readShown)
-    const until = readWakeAt(ui, view, now) ?? Infinity
-    this.kept = { read, ui, shown, machine, view, until, times, inputsKey: viewInputsKey(inputs, times) }
+  private keep(builtFor: BuiltFor, view: SessionView, now: number): Kept {
+    const { read, ui, shown, machine, times, inputsKey } = builtFor
+    this.kept = { read, ui, shown, machine, times, inputsKey, view, until: readWakeAt(ui, view, now) ?? Infinity }
+    this.started = null
+    this.isAged = false
+    this.isUnused = true
 
     return this.kept
   }
+}
+
+const isFor = (b: BuiltFor, s: NonNullable<Shown>, now: number): boolean =>
+  b.read === s.read &&
+  b.shown === s.shown &&
+  b.machine === s.machine &&
+  (b.ui === s.ui || b.inputsKey === viewInputsKey(viewInputsOf(s.ui, now), b.times))
+
+/** The first part of a build. */
+function start(s: NonNullable<Shown>, now: number): Started {
+  const { read, ui, shown, machine } = s
+  const inputs = viewInputsOf(ui, now)
+  const readShown = withReadShown(read, shown)
+  const undrawable = undrawableReadView(readShown, now, inputs.holds, inputs.notes, machine)
+  const times = timesOf(read, readShown)
+
+  return { ...s, now, undrawable, times, inputsKey: viewInputsKey(inputs, times) }
 }

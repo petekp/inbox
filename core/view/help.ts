@@ -10,17 +10,8 @@ export const FINDING_GROUPS: Record<Finding['kind'], { title: string; mark: stri
   opportunity: { title: 'Opportunities', mark: '✦', tone: 'opportunity' },
 }
 
-/**
- * The mark of an open question: on its Asks row, on the Questions group title and on the line under the work it holds
- * up on the Status.
- */
+/** The mark of an open question: on its Asks row and on the line under the work it holds up on the Status. */
 export const QUESTION_MARK: { mark: string; tone: 'needsYou' } = { mark: '?', tone: 'needsYou' }
-
-/** The mark a group title on the Asks tab leads with, as a Finds group title leads with its kind's mark. */
-export const NEEDS_YOU_MARKS = {
-  question: QUESTION_MARK,
-  task: { mark: '☑', tone: 'tasks' },
-} as const
 
 /** A mark's tone on the Status. Null draws it muted. */
 export type StatusTone = 'needsYou' | 'tasks' | 'success' | 'working' | null
@@ -67,10 +58,11 @@ export const CLOSED_MARKS: Record<ClosedState, string> = {
   lapsed: SUBJECT_MARKS.dropped.mark,
 }
 
-/** A PR row's mark: a review thread that waits on the person, one sent to the agent, a failing check and a cancelled one. */
+/** A PR row's mark: a review thread that waits on the person, one sent to the agent, one whose message waits for the agent, a failing check and a cancelled one. */
 export const PR_MARKS = {
   waiting: { text: WAITS_ON_YOU_MARK.mark, tone: 'needsYou' },
-  sent: { text: SUBJECT_MARKS.done.mark, tone: 'done' },
+  sent: { text: SUBJECT_MARKS.done.mark, tone: null },
+  queued: { text: SUBJECT_MARKS.queued.mark, tone: null },
   failing: { text: FINDING_GROUPS.issue.mark, tone: 'error' },
   cancelled: { text: '⊘', tone: null },
 } as const
@@ -84,16 +76,21 @@ export type LegendEntry = { mark: string; tone: ToneName | null; isRunning: bool
  */
 const stoppedWords = (what: string) => `Stopped before it finished: ${what}`
 
-/** Every mark a look draws on a row or a group title, once each, with what it means wherever it appears. */
+/** Every mark a look draws on a row, once each, with what it means wherever it appears. */
 export const MARK_LEGEND: readonly LegendEntry[] = [
   {
     mark: RUNNING_MARK,
     tone: 'working',
     isRunning: true,
-    words: 'Working. It moves while the work runs or your message is on its way.',
+    words: 'Working. It moves while the work runs or your message is being sent.',
   },
   { mark: IDLE_MARK.mark, tone: IDLE_MARK.tone, isRunning: false, words: 'Working, with nothing running right now' },
-  { mark: SUBJECT_MARKS.queued.mark, tone: null, isRunning: false, words: 'Queued: not started yet' },
+  {
+    mark: SUBJECT_MARKS.queued.mark,
+    tone: null,
+    isRunning: false,
+    words: 'Queued: not started yet, or your message waits for the agent',
+  },
   {
     mark: SUBJECT_MARKS['waits-on-other'].mark,
     tone: null,
@@ -113,18 +110,12 @@ export const MARK_LEGEND: readonly LegendEntry[] = [
     words: 'A step only you can do. The work it holds up takes its color.',
   },
   {
-    mark: NEEDS_YOU_MARKS.task.mark,
-    tone: NEEDS_YOU_MARKS.task.tone,
-    isRunning: false,
-    words: 'The group of steps only you can do',
-  },
-  {
     mark: WAITS_ON_YOU_MARK.mark,
     tone: WAITS_ON_YOU_MARK.tone,
     isRunning: false,
     words: 'Waits on your answer or approval: a delegate, a permission or a review thread',
   },
-  { mark: SUBJECT_MARKS.done.mark, tone: 'done', isRunning: false, words: 'Done, or handed to the agent' },
+  { mark: SUBJECT_MARKS.done.mark, tone: null, isRunning: false, words: 'Done, or handed to the agent' },
   { mark: SUBJECT_MARKS.dropped.mark, tone: null, isRunning: false, words: stoppedWords('dropped work') },
   { mark: CLOSED_MARKS.dismissed, tone: null, isRunning: false, words: 'Dismissed by you' },
   {
@@ -190,7 +181,7 @@ export function helpKeys(look: Look): HelpKey[] {
     .map(t => t.hotkey)
     .join(' ')
   const switchTabs = { keys: tabKeys, does: 'Switch tabs' }
-  const undoKey = { keys: UNDO_KEY, does: 'Undo the last close' }
+  const undoKey = { keys: UNDO_KEY, does: 'Undo the last close, or cancel the last send' }
   const collapseKey = { keys: COLLAPSE_KEY, does: 'Collapse or expand the selected row' }
   const foldAllKey = { keys: FOLD_ALL_KEY, does: 'Fold every fold on the tab, or open them all' }
   switch (look) {
@@ -235,7 +226,7 @@ export function helpKeys(look: Look): HelpKey[] {
       return [
         { keys: '← →', does: 'Switch tabs' },
         { keys: 'j k', does: 'Select the next or previous row' },
-        { keys: '↵', does: "Open the selected row's session, on All and Group" },
+        { keys: '↵', does: 'Open the session the selected row names' },
         { keys: '⌫', does: 'Go back to the page above' },
         collapseKey,
         foldAllKey,

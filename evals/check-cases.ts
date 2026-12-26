@@ -75,6 +75,10 @@ const AGENT_CHECK_KEYS = new Set([
   'ran',
   'notRan',
   'noIds',
+  'findingWords',
+  'saysTestsNotRun',
+  'usedSkill',
+  'faultLogWithout',
   'agents',
 ])
 
@@ -153,6 +157,9 @@ function checkAgentChecks(where: string, checks: Record<string, unknown>[]) {
       for (const [mk, mv] of Object.entries(check.match as Record<string, unknown>))
         checkRegex(`${where} check[${i}].match.${mk}`, mv)
     }
+    const words = check.findingWords
+    if (words !== undefined && !(Number.isInteger(words) && Number(words) > 0))
+      problems.push(`${where} check[${i}].findingWords: must be a whole number above 0`)
     const nq = check.newQuestion
     if (nq && typeof nq === 'object' && !Array.isArray(nq)) {
       const q = nq as Record<string, unknown>

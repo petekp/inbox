@@ -52,7 +52,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
     }
 })
 
-test('a row whose message was not sent because the person stopped the session offers Go to terminal, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
+test('a row whose message was not sent because the person stopped the session offers Go there, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
   const s = demoSession(NOW, AGENT)
   const question = demoScreen().view.needsYou.questions.find(r => r.state.is === 'open')
   if (!question) throw new Error('the demo has no open question')
@@ -71,8 +71,8 @@ test('a row whose message was not sent because the person stopped the session of
   expect(stopped.feedback?.text).toBe(
     'Not sent: you stopped this session. It takes inbox messages again after you write to it.',
   )
-  expect(stopped.buttons.find(b => b.label === 'Go to terminal')?.does).toEqual({ is: 'focusTerminal' })
-  expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go to terminal')
+  expect(stopped.buttons.find(b => b.label === 'Go there')?.does).toEqual({ is: 'focusTerminal' })
+  expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go there')
 
   const retry = { action: 'discuss' as const, id: question.id }
   const hasRetry = (reason: string, isSendHeld: boolean) =>
@@ -86,7 +86,7 @@ test('a row whose message was not sent because the person stopped the session of
   ]).toEqual([true, false, true])
 })
 
-test('a PR block, its thread row, Rank again and a Done row or Closed line whose message was not sent because the person stopped the session offer Go to terminal first', () => {
+test('a PR block, its thread row, Rank again and a Done row or Closed line whose message was not sent because the person stopped the session offer Go there first', () => {
   const s = demoSession(NOW, AGENT)
   const pr = demoScreen()
     .view.prs.drawn.map(d => d.pr)
@@ -116,13 +116,10 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
 
   const prs = tabBlocks(screen, uiOn('prs', { selected: prThreadId(pr, thread) }))
   expect(firstLabels(prs.find(b => b.kind === 'pr' && b.id === prMarkId(pr.ref))).slice(0, 2)).toEqual([
-    'Go to terminal',
+    'Go there',
     'Try again',
   ])
-  expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual([
-    'Go to terminal',
-    'Try again',
-  ])
+  expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual(['Go there', 'Try again'])
 
   const folds = tabBlocks(screen, uiOn('needsYou')).flatMap(b =>
     b.kind === 'fold' && 'closedFold' in b.change ? [b.change.closedFold] : [],
@@ -130,7 +127,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
   const asks = tabBlocks(screen, uiOn('needsYou', { unfolded: folds, closedAll: folds }))
   const line = asks.find(b => b.id === `closed ${done.id}`)
   expect(line?.kind === 'row' && line.buttons.map(b => [b.label, b.does])).toEqual([
-    ['Go to terminal', { is: 'focusTerminal' }],
+    ['Go there', { is: 'focusTerminal' }],
     ['Undo', { is: 'press', press: { id: done.id, action: 'undo' }, effects: [], kind: null }],
   ])
 
@@ -147,7 +144,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
     shownSince: NOW - 5000,
   }
   const settled = tabBlocks(placeScreen, uiOn('needsYou')).find(b => b.id === task.id)
-  expect(firstLabels(settled)).toEqual(['Go to terminal', 'Undo'])
+  expect(firstLabels(settled)).toEqual(['Go there', 'Undo'])
 
   const rankAgain = { [RANK_AGAIN_ID]: refused('pr-rank-again', 'Rank again') }
   const plan = rankAgainPlan([], { lastActions: rankAgain, turns: screen.view.turns, now: NOW }, outsideOf(screen))
@@ -198,7 +195,7 @@ test('a selected question with described answers draws its Holds up line, contex
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {
-  const cells = tabCells(demoScreen(), 'needsYou')
+  const cells = tabCells(demoScreen().view, null, 'needsYou')
   expect(cells.map(c => c.label)).toEqual(shownTabs().map(t => t.label))
   expect(cells.filter(c => c.isSelected).map(c => c.id)).toEqual(['needsYou'])
 })
@@ -225,7 +222,7 @@ test('the Status page draws the goal’s and each row’s buttons in their plans
   }
 })
 
-test('the Status page draws the goal’s milestones on a path: a seen done one as its name, the line from each to the next and beside its work, dashed into the next one, and Later above the ones that wait', () => {
+test('the Status page draws the goal’s milestones on a path: a seen done one as its name, the line from each to the next and beside its work, dashed into the next one, and Later above a queued one past it', () => {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const drawn = screen.view.statusPage.goal!.milestones.map(m => blocks.find(b => b.id === m.id)!)
@@ -233,12 +230,20 @@ test('the Status page draws the goal’s milestones on a path: a seen done one a
   expect(drawn.map(b => ('path' in b ? b.path : null))).toEqual([
     { is: 'milestone', above: null, below: 'continues' },
     { is: 'milestone', above: 'continues', below: 'continues' },
+    { is: 'milestone', above: 'continues', below: 'continues' },
     { is: 'milestone', above: 'continues', below: 'to-next' },
     { is: 'milestone', above: 'to-next', below: null },
-    { is: 'milestone', above: null, below: null },
   ])
-  expect(blocks.find(b => b.id === 's1')).toMatchObject({ path: { is: 'work', line: 'to-next' } })
-  expect(blocks.findIndex(b => b.id === 'goal later')).toBe(blocks.findIndex(b => b.id === 'm5') - 1)
+  expect(blocks.find(b => b.id === 's5')).toMatchObject({ path: { is: 'work', line: 'to-next' } })
+  const s = demoSession(NOW, AGENT)
+  const o = s.ledger.overview
+  if (!o) throw new Error('the demo has no Status')
+  const subjects = o.subjects.map(x => (x.id === 's5' ? { ...x, status: 'queued' as const } : x))
+  const queued = tabBlocks(
+    demoScreen({ ...s, ledger: { ...s.ledger, overview: { ...o, subjects } } }),
+    uiOn('overview'),
+  )
+  expect(queued.findIndex(b => b.id === 'goal later')).toBe(queued.findIndex(b => b.id === 'm5') - 1)
 })
 
 test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines at the text column, and one line that names its milestones in place of them, and its field at the text column', () => {
@@ -286,7 +291,7 @@ test('the Status page joins each parent to the rows under it: work beside the pa
     undefined,
     undefined,
     undefined,
-    [{ depth: 0, is: 'down' }],
+    undefined,
     [{ depth: 0, is: 'down' }],
   ])
   expect(['s1', 'c1', 'c4', 's3', 's3-ask', 's2', 'c5'].map(treeOf)).toEqual([
@@ -370,6 +375,6 @@ test('Help names the build the host published, with the next-build mark, and nam
   expect(versionIn({ version: '1.2.3' })).toBe('Inbox v1.2.3')
   expect(versionIn({ version: '1.2.3', isNextBuild: true })).toBe('Inbox v1.2.3 · next')
   expect(versionIn({})).toBeNull()
-  expect(helpBlocks('Inbox v1.2.3', false)[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
-  expect(helpBlocks(null, false)[0]).not.toHaveProperty('aside')
+  expect(helpBlocks('Inbox v1.2.3')[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
+  expect(helpBlocks(null)[0]).not.toHaveProperty('aside')
 })

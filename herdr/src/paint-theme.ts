@@ -13,6 +13,7 @@ import {
   BANNER_GAP_PT,
   BUTTON_BORDER_PT,
   BUTTON_PAD_X_PT,
+  CARD_PAD_X_PT,
   CHILD_GAP_PT,
   CONTROL_GAP_PT,
   EDGE_PT,
@@ -38,9 +39,8 @@ import type { TextareaState } from 'gpui-base'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
-import type { StillText } from './paint-field'
+import type { Sizes } from './heights'
 import type { ListItem, ListPart } from './near-view'
-import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
@@ -182,6 +182,17 @@ export function flatten(c: Color, under: Color): Color {
  * darker or brighter point, as two translucent strokes would.
  */
 export function mixInto(c: Color, under: Color, share: number): Color {
+  const name = `${c} ${under} ${share}`
+  const mixed = MIXED.get(name) ?? mix(c, under, share)
+  MIXED.set(name, mixed)
+
+  return mixed
+}
+
+/** The colors mixed so far. The theme's colors and the look's fixed shares decide them, so there are few. */
+const MIXED = new Map<string, Color>()
+
+function mix(c: Color, under: Color, share: number): Color {
   const channel = (at: number) =>
     Math.round(parseInt(c.slice(at, at + 2), 16) * share + parseInt(under.slice(at, at + 2), 16) * (1 - share))
 
@@ -226,7 +237,7 @@ export const EDGE = EDGE_PT
 export const SMALL_GAP = SPACE_UNIT
 /** The space a fill keeps above and below the text of a session's label. */
 export const LINK_PAD = SMALL_GAP
-/** A tab's and a banner's side padding, and a row's title to its age. */
+/** A field's side padding, and a row's title to its age. */
 export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
 /** A pill button's label, in from the button's edge: its border and its side padding. */
@@ -235,7 +246,9 @@ export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
 export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** How far a row's fill sits in from the panel's edges. */
 export const FILL_INSET = FILL_INSET_PT
-/** The corner of every hover and press fill. */
+/** Where text starts in a card on All, and its ages and arrows end, from the panel's edges. */
+export const CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT
+/** The corner of every hover and press fill, but for the rows and headers of All (`fillOf`). */
 export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = 2 * EDGE
@@ -281,15 +294,8 @@ export const HELP_INDENT = MARK_W
 const HELP_KEY_W = 32
 /** The width of Help's left column, which holds a key or a mark, so every line's words start at one x: the widest key and `CONTROL_GAP`. */
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
-/** The key of the measured width of Help line `id`'s name, drawn on one line. */
-export const helpNameKey = (id: string): string => `help name ${id}`
 /** The key of the measured width of Help line `id`'s widest word, on one line. */
 export const helpWordKey = (id: string): string => `help word ${id}`
-/**
- * The width of a left column whose names are wider than a key, such as Group: the widest name its lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
- */
-export const helpColumnOf = (widths: (number | undefined)[]): number =>
-  Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
 /** The Help control's circle, about the size of the Codex tab's and the desktop pane's. */
 export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
@@ -310,9 +316,9 @@ export type Paint = {
   takeKeys: (cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
-  pick: (tab: LookTab, cx: Context) => void
+  pick: (tab: ShownTab, cx: Context) => void
   /** Opens the page of session `key`. */
-  open: (key: SessionKey, cx: Context) => void
+  open: (key: SessionKey, cx: Context, header?: string) => void
   /** The session the person came back from, whose line is lit until their next move. */
   leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>
@@ -320,12 +326,16 @@ export type Paint = {
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the
    * draw before this one took heights at once as its page formed.
    */
-  heights: {
-    get: (key: string) => number | undefined
-    widthOf: (key: string) => number | undefined
+  heights: Sizes & {
     wasForming: boolean
     /** Whether the last finished draw brought no new size of a block, by id. */
     isSettled: (id: string) => boolean
+    /** The blocks with a new size since the last `settle`, by id. */
+    newlySized: ReadonlySet<string>
+    /** Notes that the rows picked next were picked with every size reported so far. */
+    settle: () => void
+    /** Notes the ids of the blocks this draw leaves out of the list. */
+    leaveOut: (ids: readonly string[]) => void
   }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
@@ -343,6 +353,8 @@ export type Paint = {
     blockId?: string,
   ) => (size: { width: number; height: number }, cx: Context) => void
   now: number
+  /** The clock as Herdr draws, later than `now` on a page worked out before its draw. */
+  drawnAt: () => number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows
   /** When the look first drew each closed row, which starts its title's tint. */
@@ -350,19 +362,20 @@ export type Paint = {
   tab: ShownTab
   /** The time left each timed button draws, by its id. */
   timeLeft: ReadonlyMap<string, TimeLeft>
-  /** The text field open on a row, or what it held on a page that leaves, or null. */
-  input: (rowId: string) => TextareaState | StillText | null
+  input: (rowId: string) => TextareaState | null
   /** Whether the pane is under `NARROW_PANE` wide. */
   isNarrow: boolean
   /** The list's height inside its padding, from its last measure, which an empty tab's block fills. Null until measured. */
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
+  /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end: `CARD_EDGE` on All. */
+  edge: number
   /** How far each depth of nesting steps in (`statusNesting`). */
   step: number
   /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
   statusInset: number
-  /** The width the tab row holds inside the pane's padding. */
+  /** The width the tab row holds between the rows' fills' edges. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
   fades: HeldFades
@@ -374,6 +387,8 @@ export type Paint = {
   reflow: ReflowHold
   /** The leaving blocks whose space closes at once, since it is outside the window. */
   unseen: UnseenSpace
+  /** The block the page shows as selected, which `rowMark` marks, or null. */
+  selected: string | null
   /** The parts of the list this draw shows, or null for every block. */
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */
@@ -391,12 +406,14 @@ export const scopedId = (id: string, p: Pick<Paint, 'idScope'>): string =>
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met.
+ * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met, and
+ * `edge` is as in `Paint`.
  */
 export const paneFit = (
   reported: { paneWidth: number; listHeight: number | null },
   zoom: number,
   isGoalMet: boolean,
+  edge = EDGE,
 ) => {
   const width = reported.paneWidth / zoom
   const nesting = statusNesting(width, isGoalMet)
@@ -404,17 +421,18 @@ export const paneFit = (
   return {
     isNarrow: width < NARROW_PANE,
     listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
+    edge,
     step: nesting.step,
     statusInset: nesting.inset,
-    tabRowRoom: Math.max(0, width - 2 * EDGE),
+    tabRowRoom: Math.max(0, width - 2 * FILL_INSET),
   }
 }
 
 /** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
 export const onSize =
   <V, K extends keyof V>(view: V, key: K, read: (size: { width: number; height: number }) => V[K]) =>
-  (size: { width: number; height: number }, cx: Context) => {
+  (size: { width: number; height: number }, cx: { notify(): void }) => {
     const value = read(size)
     if (value === view[key]) return
     view[key] = value

@@ -130,8 +130,8 @@ test('Clear merged and closed dismisses every merged and closed PR but the branc
   assert.deepEqual(
     Object.entries(r.lasts).map(([id, l]) => [id, l.kind, l.action, l.text]),
     [
-      ['pr:acme/visor#29', 'mark', 'pr-dismiss', 'Dismissed'],
-      ['pr:acme/visor#33', 'mark', 'pr-dismiss', 'Dismissed'],
+      ['pr:acme/visor#29', 'mark', 'pr-dismiss', 'Merged'],
+      ['pr:acme/visor#33', 'mark', 'pr-dismiss', 'Closed'],
     ],
   )
   assert.deepEqual(r.effects, [])
@@ -176,8 +176,8 @@ test('Fix hands a finding off and settles it as the choice made, each press with
 
     return [mark.isRunning ? 'running' : mark.text, settledLabel(row.state.label, row.state.delivery)]
   }
-  assert.deepEqual(drawnAt(held, 60), ['', 'Fix'])
-  assert.deepEqual(drawnAt(sent, 60), ['running', 'Fix'])
+  assert.deepEqual(drawnAt(held, 60), ['running', 'Sending: Fix'])
+  assert.deepEqual(drawnAt(sent, 60), ['running', 'Sending: Fix'])
   assert.deepEqual(drawnAt(sent, 50 + QUEUED_AFTER_MS), ['○', 'Queued: Fix'])
   assert.deepEqual(drawnAt({ ...sent, lastActions: withArrival(sent.lastActions, message) }, 80), ['✓', 'Fix'])
   const started = notePrompt(sent, 'Please address this finding you recorded:', 70).state
@@ -191,15 +191,15 @@ test('Fix hands a finding off and settles it as the choice made, each press with
   )
   const filing = pressed(s, { action: 'issue', id: 'f3' })
   assert.ok(!('stale' in filing))
-  assert.equal(filing.effects.length, 1)
-  const filingText = filing.effects[0]?.kind === 'send' ? filing.effects[0].text : ''
+  assert.deepEqual(filing.effects, [])
+  const filingText = filing.last?.delivery?.state === 'held' ? filing.last.delivery.message : ''
   assert.match(filingText, /^Please file an issue for this finding you recorded/)
   assert.ok(filingText.endsWith('\nIssue: No lint script\nOnly tests run.'))
-  const filed = after(s, { action: 'issue', id: 'f3' })
+  const filed = released(after(s, { action: 'issue', id: 'f3' }), 'f3')
   const filedRows = viewOf(filed, 60).findings
   assert.deepEqual(
     filedRows.rows.map(r => [r.id, r.state.is, r.feedback && feedbackText(r.feedback, 'codex')]),
-    [['f3', 'handedOff', 'File issue']],
+    [['f3', 'handedOff', 'Sending: File issue']],
   )
   assert.equal(filedRows.count, 0)
   const filedArrived = viewOf({ ...filed, lastActions: withArrival(filed.lastActions, filingText) }, 60).findings
@@ -256,6 +256,7 @@ test('Fix hands a finding off and settles it as the choice made, each press with
           at: 90,
           canUndo: false,
           offersUndo: false,
+          undoLabel: 'Undo',
           delivery: null,
           closedAs: 'handled',
         },
@@ -293,6 +294,7 @@ test('Dismiss settles a row in place with Undo, and Undo puts it back open where
           at: 50,
           canUndo: true,
           offersUndo: true,
+          undoLabel: 'Undo',
           delivery: null,
           closedAs: 'dismissed',
         },
@@ -361,7 +363,7 @@ test('Dismiss settles a row in place with Undo, and Undo puts it back open where
   )
 })
 
-test('a Fix held for Undo reads Fix until QUEUED_AFTER_MS after it was sent, then Queued: Fix', () => {
+test('a sent Fix reads Sending: Fix until QUEUED_AFTER_MS after it was sent, then Queued: Fix', () => {
   const w = withItems()
   const s = {
     ...w,
@@ -381,7 +383,7 @@ test('a Fix held for Undo reads Fix until QUEUED_AFTER_MS after it was sent, the
 
     return settledLabel(row.state.label, row.state.delivery)
   }
-  assert.equal(label(sentAt), 'Fix')
-  assert.equal(label(sentAt + QUEUED_AFTER_MS - 1), 'Fix')
+  assert.equal(label(sentAt), 'Sending: Fix')
+  assert.equal(label(sentAt + QUEUED_AFTER_MS - 1), 'Sending: Fix')
   assert.equal(label(sentAt + QUEUED_AFTER_MS), 'Queued: Fix')
 })

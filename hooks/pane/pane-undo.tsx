@@ -2,28 +2,30 @@ import type { UiPressArgument } from 'claude-code'
 import type { RowPress } from '../../core/domain/presses'
 import { UNDO_KEY } from '../../core/view/help'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
-import { ROW_COPY } from '../../core/view/rows'
+import type { SettledState, UndoLabel } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { pressedOf } from '../../core/view/tones'
 import { undoSvg } from './desktop-svg'
 import type { PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { followUpPresses } from './pane-keys'
-import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
+import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, desktopPad, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
 import type { PressAreaProps } from './press-client'
-import { TERMINAL_UNDO_LABEL } from './terminal-text'
+import { terminalUndoText, undoText } from './terminal-text'
+
+/** How far Undo reaches into the row's padding above and below its line, so a row with Undo is as tall as one without. */
+const UNDO_REACH_PT = (UNDO_HEIGHT_PT - DESKTOP_LINE_PT) / 2
 
 /** Undo's fill under the pointer. One alpha serves both of the app's themes. */
 const UNDO_HOVER = 'rgba(128, 128, 128, 0.12)'
 
-/** Undo's button, and the place a desktop row keeps for it. */
+/** The button that takes a press back, Undo or Cancel, and the place a desktop row keeps for it. */
 export function paneUndo(
   { hasClient, elements, look, Text, pal, Box, now, Button }: PaneRowPartsCtx,
   { runPress }: Pick<PaneHandlers, 'runPress'>,
 ) {
   const svgClientElements = hasClient && 'Svg' in elements ? elements : null
-  const undoButton = (undo: RowPress | PrPress, at: number | null) => {
+  const undoButton = (undo: RowPress | PrPress, undoLabel: UndoLabel, at: number | null) => {
     const key = `undo-${pressRowId(undo)}`
-    const label = TERMINAL_UNDO_LABEL
     const onPress = (press: UiPressArgument) => runPress(undo, press)
     if (svgClientElements) {
       followUpPresses.set(key, onPress)
@@ -31,8 +33,8 @@ export function paneUndo(
       return (
         <Box key={`${key}-${at}`} width={UNDO_CELLS} height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}>
           <svgClientElements.Svg
-            source={undoSvg(leftMs / SETTLED_MS, leftMs)}
-            alt={ROW_COPY.undo}
+            source={undoSvg(undoText(undoLabel), leftMs / SETTLED_MS, leftMs)}
+            alt={undoLabel}
             width={UNDO_CELLS * DESKTOP_CELL_PT}
             height={UNDO_HEIGHT_PT}
           />
@@ -48,8 +50,8 @@ export function paneUndo(
         </Box>
       )
     }
-    if (look !== 'terminal' || at === null) return <Button key={key} label="↺ Undo" onPress={onPress} />
-    const cells = [...label]
+    if (look !== 'terminal' || at === null) return <Button key={key} label={undoText(undoLabel)} onPress={onPress} />
+    const cells = [...terminalUndoText(undoLabel)]
     const keyAt = cells.indexOf(UNDO_KEY)
     const filled = Math.ceil((Math.max(0, SETTLED_MS - (now - at)) / SETTLED_MS) * cells.length)
 
@@ -68,13 +70,22 @@ export function paneUndo(
     )
   }
   // A desktop title wraps beside Undo, so Undo's place keeps its size after Undo ends and the title keeps its wrap.
-  const undoPlace = (id: string, undo: RowPress | PrPress | null, at: number, offersUndo: boolean) =>
+  const undoPlace = (
+    id: string,
+    undo: RowPress | PrPress | null,
+    { at, offersUndo, undoLabel }: Pick<SettledState, 'at' | 'offersUndo' | 'undoLabel'>,
+  ) =>
     svgClientElements && offersUndo ? (
-      <Box key={`undo-place-${id}`} width={UNDO_CELLS} height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}>
-        {undo ? undoButton(undo, at) : null}
+      <Box
+        key={`undo-place-${id}`}
+        width={UNDO_CELLS}
+        height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
+        marginY={-desktopPad(UNDO_REACH_PT)}
+      >
+        {undo ? undoButton(undo, undoLabel, at) : null}
       </Box>
     ) : undo ? (
-      undoButton(undo, at)
+      undoButton(undo, undoLabel, at)
     ) : null
 
   return { undoButton, undoPlace }

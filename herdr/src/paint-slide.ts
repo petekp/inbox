@@ -1,89 +1,53 @@
-import { View, div } from 'gpui-kit'
+import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
-import { copied, type DrawMemory } from './draw-memory'
-import type { OpenField } from './paint-field'
-import type { Paint, Theme } from './paint-theme'
-import { SLIDE_MS, leftOf, type Slide, type SlidingPage } from './slide'
+import { NEXT_FRAME_MS } from './block-glide'
+import { nextMemory, type DrawMemory } from './draw-memory'
+import type { Page, PageRow } from './paint-steps'
+import type { Theme } from './paint-theme'
+import type { PanePages } from './pane-pages'
+import { SLIDE_MS, atRest, leftOf, movedTo, pagesAt, setOffAt, topOf, type Slide, type SlidingPage } from './slide'
 
 /** How wide the line down a sliding page's edge is. */
 const EDGE_LINE = 1
 
-/** Draws a page again as the last finished draw showed it. */
-export type DrawAgain = () => Element
-
 /**
- * The page a slide leaves. It is a view of its own, so Herdr gives its draw a time limit apart from the pane's and does
- * not draw it again when the pane draws. gpui-kit makes a view from an event or a task, not from a draw, so a move between
- * pages makes it.
+ * A page as it leaves. It keeps the views its rows had on screen, so Herdr draws none of them again. A page holds its own
+ * closures only through the memory of the page after it: QuickJS frees objects that hold each other only in a collection,
+ * which pauses a draw.
  */
-class LeavingPage extends View {
-  private draw: DrawAgain | null = null
-
-  override init(props?: { draw?: DrawAgain }): void {
-    this.draw = props?.draw ?? null
-  }
-
-  render(_cx: Context): Element {
-    return this.draw?.() ?? div()
-  }
+export type LeavingPage = {
+  rows: PageRow[]
+  /** What the page draws around its rows' views. */
+  els: (rows: Entity[]) => (Element | Entity)[]
+  /** What its elements still show, which it goes on from when the slide is turned back. */
+  memory: DrawMemory
 }
 
-/** The view of a page that leaves. */
-export type LeavingView = Entity
-
-/** The part of a context that makes a view. Herdr's types write `new` in a form TypeScript reads as a constructor. */
-type ViewMaker = { new: (view: typeof LeavingPage, props: { draw: DrawAgain }) => LeavingView }
-
-/** The part of a context that runs a task after the draw. gpui-kit releases a view from an event or a task. */
-type AfterDraw = { timer: { after(ms: number, fn: () => void): unknown } }
-
-/** Makes the view of each page a move leaves, and releases it once its page is gone from the pane. */
-export class LeavingViews {
-  private made: LeavingView[] = []
-  /**
-   * Draws the page on screen again. It reads the draw memory, so that memory must not hold it: QuickJS frees objects
-   * that hold each other only in a collection, which pauses a draw.
-   */
-  private drawAgain: DrawAgain | null = null
-  /** Draws the page the last move left, or null when that page goes at once. */
-  last: LeavingView | null = null
-
-  /** Takes the page on screen, which slides away unless it goes `isAtOnce`. */
-  leave(cx: object, isAtOnce: boolean): void {
-    const draw = isAtOnce ? null : this.drawAgain
-    this.last = draw === null ? null : (cx as ViewMaker).new(LeavingPage, { draw })
-    if (this.last !== null) this.made.push(this.last)
-  }
-
-  /** Takes a finished draw, which showed `shown`, and lets go of the views it has no page for. */
-  drew(cx: AfterDraw, shown: Slide<LeavingView>, drawAgain: DrawAgain): void {
-    this.drawAgain = drawAgain
-    const isShown = (view: LeavingView) => shown.some(page => page.view === view)
-    const gone = this.made.filter(view => !isShown(view))
-    if (gone.length === 0) return
-    this.made = this.made.filter(isShown)
-    this.last = null
-    cx.timer.after(0, () => gone.forEach(view => view.release()))
-  }
+type SlideHost = {
+  readonly drawn: DrawMemory
+  steps: { onScreen: Page | null }
+  sight: { isOut: boolean }
+  reducedMotion: { isOn: boolean }
+  paneWidth: number
 }
 
 /**
- * `paint` for a page that leaves. It changes only copies of what the last draw left and reports no sizes. `field` is
- * the text field open on the page, whose text it draws still, since the field closes or goes on without the page.
+ * What the page worked out for `pages` begins from, with the pages on the pane once it shows. The page swaps at once in a
+ * pane that is out of sight or not measured yet, with reduced motion on, and when it `isShort` (`PaneSteps`).
  */
-export const leavingPaint = (paint: Paint, drawn: DrawMemory, field: OpenField | null): Paint => ({
-  ...paint,
-  now: Date.now(),
-  heights: copied(drawn.heights),
-  fades: copied(drawn.fades),
-  boxes: copied(drawn.boxes),
-  insets: copied(drawn.insets),
-  reflow: copied(drawn.reflow),
-  unseen: copied(drawn.unseen),
-  sizeReport: () => () => {},
-  input: rowId => (field?.rowId === rowId ? field.still() : null),
-})
+export function nextPageMemory(host: SlideHost, pages: PanePages, isShort: boolean, now: number): DrawMemory {
+  const last = host.drawn
+  const { place } = pages
+  const canSlide = !host.sight.isOut && !host.reducedMotion.isOn && Number.isFinite(host.paneWidth) && !isShort
+  const move = { to: place, turn: canSlide ? pages.turn : null, view: host.steps.onScreen?.leaving ?? null }
+  const shown = host.sight.isOut ? atRest(last.slide) : pagesAt(last.slide, now)
+  const slide = place === topOf(last.slide).place ? shown : movedTo(last.slide, move, now)
+  const turnedBack = last.slide.find(page => page.view !== null && page.box === topOf(slide).box)?.view
+  const { heights, fades, boxes, insets } = turnedBack?.memory ?? last
+
+  return { ...nextMemory({ ...last, heights, fades, boxes, insets }), slide }
+}
 
 const stop = (_event: unknown, cx: Context): void => cx.stop_propagation()
 
@@ -101,20 +65,78 @@ const coverEl = (): Element =>
 const edgeEl = (t: Theme): Element => div().absolute().top(0).bottom(0).left(-EDGE_LINE).w(EDGE_LINE).bg(t.border)
 
 /** A page in the box that slides it across the pane. */
-const slidingEl = (page: SlidingPage<LeavingView>, width: number, isOver: boolean, t: Theme): Element =>
+const slidingEl = (
+  page: SlidingPage<LeavingPage>,
+  width: number,
+  isSliding: boolean,
+  isOver: boolean,
+  t: Theme,
+): Element =>
   v_flex()
     .id(`page ${page.box}`)
     .absolute()
     .top(0)
     .left(leftOf(page, width))
     .size_full()
-    .bg(t.background)
     .transition('left', { duration: SLIDE_MS, easing: 'ease-out' })
+    .when(isSliding, e => e.bg(t.background))
     .when(isOver, e => e.child(edgeEl(t)))
 
-/** The pages a draw shows, from the lowest up, with `top` as what the page the person is on draws. */
-export const pagesEl = (slide: Slide<LeavingView>, width: number, top: Element[], t: Theme): Element[] =>
-  slide.map((page, at) => {
-    const box = slidingEl(page, width, at > 0, t)
-    return page.view === null ? box.children(top) : box.child(page.view).child(coverEl())
-  })
+type PageParts = {
+  memory: DrawMemory
+  /** The page's own rows. */
+  rows: PageRow[]
+  /** What the page draws around its rows' views, on top or as it leaves. */
+  els: (rows: Entity[], isLeaving: boolean) => (Element | Entity)[]
+  /** The pane around its pages. */
+  pane: (pages: Element[]) => Element
+  /** The pane's width at zoom 1. */
+  width: () => number
+  t: Theme
+}
+
+/** The page on top with the pages that slide out over or under it. Each row's key names its page's box, since sessions share row ids. */
+export function slidingPage(parts: PageParts): Pick<Page, 'memory' | 'rows' | 'leaving' | 'screen' | 'rest'> {
+  const { memory, els, pane, width, t } = parts
+  const { box } = topOf(memory.slide)
+  const rows = parts.rows.map(row => ({ ...row, key: `page ${box} ${row.key}` }))
+  const leaving = memory.slide.flatMap(({ view }) => view ?? [])
+  const rowsOf = (views: Entity[], page: LeavingPage): Entity[] => {
+    const before = leaving
+      .slice(0, leaving.indexOf(page))
+      .reduce((count, other) => count + other.rows.length, rows.length)
+    return views.slice(before, before + page.rows.length)
+  }
+
+  return {
+    memory,
+    rows: [...rows, ...leaving.flatMap(page => page.rows)],
+    leaving: { rows: rows.map(({ key, draw }) => ({ key, draw })), els: views => els(views, true), memory },
+    screen: views => {
+      const pages = pagesAt(memory.slide, Date.now())
+      const isSliding = pages.length > 1
+
+      return pane(
+        pages.map((page, at) => {
+          const el = slidingEl(page, width(), isSliding, at > 0, t)
+          const { view } = page
+          if (view === null) return el.children(els(views.slice(0, rows.length), false))
+          return el.children(view.els(rowsOf(views, view))).child(coverEl())
+        }),
+      )
+    },
+    rest: () => void (memory.slide = atRest(memory.slide)),
+  }
+}
+
+/** Sets off the slide whose start a draw just showed, and asks for the draw of its end. No page is worked out for it. */
+export function setOffSlide(memory: DrawMemory, cx: Context): void {
+  const isStart = memory.slide.some(page => page.startedAt === null)
+  if (!isStart) return
+  memory.slide = setOffAt(memory.slide, Date.now())
+  cx.timer.after(NEXT_FRAME_MS, own => own.notify())
+}
+
+/** Whether two draws have the same box on top, so what the elements of one report holds for the other. */
+export const isSameBox = (a: { slide: Slide<unknown> }, b: { slide: Slide<unknown> }): boolean =>
+  topOf(a.slide).box === topOf(b.slide).box

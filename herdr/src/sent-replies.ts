@@ -6,7 +6,7 @@ import type { Ended } from './out'
 import type { PressQueue } from './press-queue'
 
 /**
- * A typed reply the Group or All look sent: its row's block, the session and row it went to, the id its press ends
+ * A typed reply sent from All or a coordinator's page: its row's block, the session and row it went to, the id its press ends
  * under, its words, the `at` of the row's last action when it was sent, its field's hint, the counts of the person's
  * moves and list uses when it was sent, whether the look is still sending it, and why it was refused when the look found
  * that itself.
@@ -42,7 +42,7 @@ type SessionOf = (key: SessionKey) => { queue: PressQueue; view: SessionView | n
 type Settled = { back: { blockId: string; hint: string | null }[]; isChanged: boolean }
 
 /**
- * The typed replies the Group and All look sent. Each keeps its draft until its session's view shows how it went, by
+ * The typed replies sent from All or a coordinator's page. Each keeps its draft until its session's view shows how it went, by
  * the rule the single-session looks use, `replyFate`: the draft goes once the reply arrived unedited with its field
  * closed, and stays when the reply was refused, taken back or never confirmed.
  */
@@ -77,6 +77,11 @@ export class SentReplies {
     if (!reply) return
     reply.isSending = false
     reply.refusal = refusal
+  }
+
+  /** Stops waiting for the task that sends the reply under `uiPressId`, which Herdr can have stopped. */
+  stopWaiting(uiPressId: number): void {
+    if (this.sent.get(uiPressId)?.isSending) this.sendEnded(uiPressId, null)
   }
 
   /**

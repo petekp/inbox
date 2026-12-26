@@ -1,5 +1,6 @@
 use HelpInfo from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
+use centeredMarkLeft from "./motion.contract"
 
 component HelpPane
   props
@@ -41,7 +42,7 @@ component HelpPane
           text "Sessions" font-weight=600 min-width=88 color="ink.primary"
           text "One session’s own tabs" flex=1 color="ink.muted"
         box height=1 margin="12px 0 12px 24px" background-color="surface.soft"
-        text info.heading font-weight=600 color="ink.primary" padding="0 0 8px 24px"
+        text info.heading font-weight=600 color="ink.primary" padding=`0 0 8px ${centeredMarkLeft()}px`
         for line in info.rows key=line.id
           row appearance="none" gap=8 padding="6px 0" align-items="start"
             column width=16 padding-top=(line.mark == "?" or line.mark == "!" ? 2 : 5) align-items="center"

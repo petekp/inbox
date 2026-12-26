@@ -16,7 +16,9 @@ import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
 import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { LEAD, WORKER, buttonOf, openedOn, scopedRow } from './agents'
 import { groupScope, listOn } from './list-on'
+import { ownContext } from './own-context'
 
 function makeController(files: Map<string, string>, now: number) {
   const calls = {
@@ -44,7 +46,7 @@ function makeController(files: Map<string, string>, now: number) {
   return new ScopeController(placesOn(calls, io, () => io))
 }
 
-test('A fleet.parent label alone puts a coordinator in the default Group, typing hold, root goal/banners, and option hotkeys', async () => {
+test('A fleet.parent label alone puts a session’s asks on its coordinator’s page, and its draft outlives the session there', async () => {
   const now = 1_700_000_000_000
   const base = emptySession()
   const metaSession = {
@@ -132,7 +134,7 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   ])
 
   const controller = makeController(files, now)
-  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  const cx = ownContext({ ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } })
   const terms = [
     {
       address: 't-meta',
@@ -164,11 +166,8 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   await controller.provider.refresh(NO_WAIT, false, now)
 
   const { list, draw } = listOn(controller, groupScope('herdr:local:s-meta'))
+  list.selectRow('scoped:herdr:local:s-dom/q1', cx)
   const draw1 = draw(now)
-  expect(draw1.blocks.find(b => b.id === 'group-goal')).toMatchObject({ text: 'Ship supervisor cockpit cleanly' })
-  expect(draw1.banners.some(b => b.kind === 'hooks-trust')).toBe(true)
-  expect(draw1.banners.some(b => b.kind === 'update-failed')).toBe(true)
-
   const qRow = draw1.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === 'scoped:herdr:local:s-dom/q1')
   if (!qRow) throw new Error('Missing qRow')
   expect(qRow.buttons.slice(0, 6).map(b => b.hotkey)).toEqual(['a', 'b', 'c', 'f', 'g', 'h'])
@@ -354,37 +353,21 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
   focusTerminal('t1')
 })
 
-test('Following a standalone terminal out of a Group lets go of the Group Reply field and keeps its draft', async () => {
-  const panel = await openPanel()
-  const child = {
-    address: 't4',
-    parent: 't1',
-    labels: { [SESSION_LABEL]: 's-child', 'fleet.role': 'coordinator' },
-    program: { name: 'Claude Code', shell: false },
-    state: 'live',
-    report: { app: 'claude-code' },
-  }
-  setExtraTerminals([child])
+test('Following a terminal away from a coordinator’s page lets go of the reply field there and keeps its draft', async () => {
+  const panel = await openedOn(LEAD)
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'd13'), 'Reply'))
+  const list = panel.panel.pages.under?.list
+  const rowId = list?.typing
+  if (!list || !rowId) throw new Error('the page opened no reply field')
+  list.editDraft(rowId, 'Hold this draft')
   panel.paint()
-  await panel.settle()
-  const groupTab = allOf(panel.paint()).find(n => n.id === 'tab group')
-  if (groupTab === undefined) throw new Error('no Group tab')
-  panel.click(groupTab)
-  panel.paint()
-  const { list } = panel.panel.pages
-  if (list === null) throw new Error('the Group tab shows no list')
-  const row = panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
-  if (row === undefined) throw new Error('the Group drew no selected row')
-  list.openField(row.id, 'Reply…', panel.cx as never)
-  list.editDraft(row.id, 'Hold this draft')
-  panel.paint()
-  expect(panel.panel.input?.rowId).toBe(row.id)
+  expect(panel.panel.input?.rowId).toBe(rowId)
 
   focusTerminal('t2')
   panel.paint()
-  expect(list.typing).toBeNull()
-  expect(panel.panel.input).toBeNull()
-  expect(list.drafts.get(row.id)).toBe('Hold this draft')
+  panel.paint()
+  expect([list.typing, panel.panel.input]).toEqual([null, null])
+  expect(list.drafts.get(rowId)).toBe('Hold this draft')
   focusTerminal('t1')
   setExtraTerminals([])
 })
@@ -394,7 +377,7 @@ const isUnseen = (node: Painted): boolean => {
   return false
 }
 
-test("A supervisor's default Group keeps its Help words seen through its terminal's session change, with no new measure", async () => {
+test("A supervisor's page keeps its Help words seen through its terminal's session change, with no new measure", async () => {
   copyPlace.agentSession = 's-before'
   const panel = await openPanel()
   setExtraTerminals([

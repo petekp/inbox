@@ -5,7 +5,8 @@ import type { PressKind } from '../../types'
 import { GIVE_UP_MS } from '../src/out'
 import { placesOn } from '../src/place'
 import { PressQueue } from '../src/press-queue'
-import type { PressTarget, QueueIo } from '../src/press-queue'
+import type { PressTarget } from '../src/press-target'
+import type { QueueIo } from '../src/queue-io'
 import { AGENT, NOW, demoScreen } from './fixtures'
 import type { HeldRead } from '../src/reads'
 import { NO_WAIT } from './host-tasks'
@@ -126,7 +127,7 @@ test('a check after a torn read on another machine reads the file again', async 
 
   const first = (await place.read('s1', NO_WAIT)) as HeldRead
   expect(first).toEqual({ is: 'torn' })
-  expect(await place.read('s1', NO_WAIT, first)).toEqual({ is: 'torn' })
+  expect(await place.read('s1', NO_WAIT, () => first)).toEqual({ is: 'torn' })
 })
 
 test('a check after a read that found no file on another machine reads it again', async () => {
@@ -158,7 +159,7 @@ test('a check after a read that found no file on another machine reads it again'
 
   const missingAfterSumRead = (await missingAfterSum.read('s4', NO_WAIT)) as HeldRead
   expect(missingAfterSumRead).toEqual({ is: 'missing' })
-  expect(await missingAfterSum.read('s4', NO_WAIT, missingAfterSumRead)).toEqual({ is: 'missing' })
+  expect(await missingAfterSum.read('s4', NO_WAIT, () => missingAfterSumRead)).toEqual({ is: 'missing' })
   expect(readsWithSum).toBe(2)
 
   let readsWithoutSum = 0
@@ -180,6 +181,6 @@ test('a check after a read that found no file on another machine reads it again'
 
   const missingWithoutSumRead = (await missingWithoutSum.read('s4', NO_WAIT)) as HeldRead
   expect(missingWithoutSumRead).toEqual({ is: 'missing' })
-  expect(await missingWithoutSum.read('s4', NO_WAIT, missingWithoutSumRead)).toEqual({ is: 'missing' })
+  expect(await missingWithoutSum.read('s4', NO_WAIT, () => missingWithoutSumRead)).toEqual({ is: 'missing' })
   expect(readsWithoutSum).toBe(2)
 })
