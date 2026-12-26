@@ -116,8 +116,12 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
   const prFetches = prFetchTracker(now, id => {
-    const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
-    work.track(storeOf(id, 'existing').update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
+    work.track(
+      storeOf(id, 'existing').update(s => {
+        const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
+        return s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid }
+      }),
+    )
   })
   const storeOf = (id: string, mode?: 'existing') => {
     const base = agyStore.sessionStore(dir, id, now, deps.onWrite, mode)
