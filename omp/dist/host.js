@@ -2565,7 +2565,7 @@ var ANTIGRAVITY = {
     },
     "herdr-open": {
       kind: "different",
-      reason: "In agy CLI, `/inbox:open` opens the Herdr pane and ends the turn before the model call. In Antigravity.app, a hook cannot open the side pane, so `/inbox:open` ends the turn and says where Inbox is: +, then Plugins, then Inbox."
+      reason: "In agy CLI, `/inbox` opens the Herdr pane and ends the turn before the model call. In Antigravity.app, only the answer of a tool can open the side pane, so `/inbox` runs a turn in which the agent calls `open_inbox`."
     },
     "herdr-palette-open": {
       kind: "different",
