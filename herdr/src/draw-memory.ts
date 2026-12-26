@@ -11,6 +11,8 @@ import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
 import type { DrawnOn } from './page-rows'
 import type { PanePages } from './pane-pages'
+import type { LeavingPage } from './paint-slide'
+import { FIRST_PAGE, type Slide } from './slide'
 import { SpentLeaves } from './spent-leaves'
 import { UnseenSpace } from './unseen-space'
 import { TabCounts } from './tab-counts'
@@ -44,6 +46,8 @@ export type DrawMemory = {
   linesAbove: LinesAbove
   tabCounts: TabCounts
   heights: Heights
+  /** The height Herdr gave the page's list, or null before its first report. */
+  listHeight: number | null
   fetched: FetchedReads
   message: MessageLook
   fades: HeldFades
@@ -53,6 +57,8 @@ export type DrawMemory = {
   near: NearView
   unseen: UnseenSpace
   spentLeaves: SpentLeaves
+  /** The pages on the pane: the one on top and, during a slide, each one still leaving. */
+  slide: Slide<LeavingPage>
 }
 
 export const firstMemory = (pages: PanePages): DrawMemory => ({
@@ -70,6 +76,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   linesAbove: NO_LINES_ABOVE,
   tabCounts: new TabCounts(),
   heights: new Heights(),
+  listHeight: null,
   fetched: new FetchedReads(),
   message: new MessageLook(),
   fades: new HeldFades(),
@@ -79,6 +86,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   near: new NearView(),
   unseen: new UnseenSpace(),
   spentLeaves: new SpentLeaves(),
+  slide: FIRST_PAGE,
 })
 
 /** The copy a draw changes. */

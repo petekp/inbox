@@ -34,6 +34,7 @@ type Look = {
   checkTab(cx: LookContext): void
   scroll: { watch(cx: LookContext): void } | null
   collapses?: { retry(cx: LookContext): void }
+  reducedMotion?: { check(cx: LookContext): void }
 }
 
 /** The Herdr app calls the work uses, which only `herdr/src/main.ts` imports. */
@@ -69,6 +70,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   if (app.isChecking()) return
   const watch = sessionWatch(look, app)
   watch(cx)
+  look.reducedMotion?.check(cx)
   let agesAt = Date.now()
   cx.timer.every(REREAD_MS, cx => {
     watch(cx)
@@ -92,6 +94,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   const lookChecks = new ReadGate()
   cx.timer.every(LOOK_TICK_MS, cx => {
     look.checkTab(cx)
+    look.reducedMotion?.check(cx)
     look.scroll?.watch(cx)
     const lease = lookChecks.ask(LOOK_CHECK, false, Date.now())
     if (lease === null) return

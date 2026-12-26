@@ -4,6 +4,7 @@ import type { DrawMemory } from './draw-memory'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
+import type { LeavingPage } from './paint-slide'
 import type { PaneSight } from './pane-sight'
 import { LOOK_TICK_MS } from './status-look'
 import { StepTries, waitAfter } from './step-tries'
@@ -28,6 +29,10 @@ export type Page = {
   pickedAgain(): PageWork | null
   /** The pane around its rows. */
   screen(rows: Entity[]): Element
+  /** The page as it slides out. */
+  leaving: LeavingPage
+  /** Ends its slide, so none plays as a hidden pane comes back. */
+  rest(): void
   /** Runs as the first draw of the page ends, and again when Herdr cut off that draw. Presses act on the page from then. */
   shown(cx: Context): void
   /** Runs once Herdr has drawn all its rows too. Gives when to work out the next page, or null. */
@@ -282,6 +287,7 @@ export class PaneSteps {
     this.tries.sawOutside(cx)
     this.isInRow = false
     if (this.work.sight.drew(Date.now())) {
+      this.page?.rest()
       this.work.cameBack(this.contextOf(cx))
       this.askAnew()
     }
