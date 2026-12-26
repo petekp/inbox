@@ -71,10 +71,14 @@ export async function dropEndedSaves(e: SaveEngine, keep: string, size: number):
  */
 export async function pruneSaves(e: SaveEngine, keep: string) {
   const keys = await e.store.keys()
+  // `p:` keys held the last-session offer, which earlier builds saved per folder.
+  const legacy = keys.filter(key => key.startsWith('p:'))
+  const otherSessions = keys.filter(key => key.startsWith('s:') && key !== keep)
+  if (otherSessions.length <= KEPT_SESSIONS) return deleteSaves(e, legacy)
+
   const running = await e.runningSessions()
   if (!running) e.log('inbox: which sessions run could not be told, so the prune counts every other one as ended')
   const { count, saves } = await endedSaves(e, keys, keep, running)
   const stale = saves.slice(0, Math.max(0, count - KEPT_SESSIONS)).map(age => age.key)
-  // `p:` keys held the last-session offer, which earlier builds saved per folder.
-  await deleteSaves(e, [...stale, ...keys.filter(k => k.startsWith('p:'))])
+  await deleteSaves(e, [...stale, ...legacy])
 }
