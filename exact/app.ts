@@ -73,9 +73,9 @@ const viewingTimes = new Map<string, number>()
 async function request(
   path: string,
   init: RequestInit = {},
-  options: { expectViewSchema?: number } = {},
+  options: { expectViewSchema?: number; origin?: string } = {},
 ): Promise<unknown> {
-  const api = await resolveApi()
+  const api = options.origin ?? (await resolveApi())
   const onLine =
     isLocalOrigin(api) || (typeof navigator === 'object' && 'onLine' in navigator ? navigator.onLine !== false : true)
   let response: Response
@@ -138,10 +138,15 @@ const sources: Sources = {
       '',
     )
     try {
-      const value = await request('/api/local', {
-        method: 'POST',
-        body: JSON.stringify({ session, key, row, version, operation }),
-      })
+      const artifactApi = await resolveApi()
+      const value = await request(
+        '/api/local',
+        {
+          method: 'POST',
+          body: JSON.stringify({ session, key, row, version, operation }),
+        },
+        { origin: artifactApi },
+      )
       if (
         !record(value) ||
         value.ok !== true ||
@@ -166,7 +171,6 @@ const sources: Sources = {
         })
       )
         throw new Error('The local action could not be read.')
-      const artifactApi = await resolveApi()
       return {
         ...value,
         effects: value.effects.map(effect => ({
@@ -351,10 +355,12 @@ const sources: Sources = {
     const guide = helpLegend()
     return { ...value, keysHeading: guide.keysHeading, keys: guide.keys } as Result<'loadHelp'>
   },
-  loadSessions: async ([session], _store, storage) =>
-    loadCachedDirectory(storage, await resolveApi(), () =>
-      request(`/api/sessions?session=${encodeURIComponent(session)}`),
-    ),
+  loadSessions: async ([session], _store, storage) => {
+    const origin = await resolveApi()
+    return loadCachedDirectory(storage, origin, () =>
+      request(`/api/sessions?session=${encodeURIComponent(session)}`, {}, { origin }),
+    )
+  },
   loadNavigation: (_args, _store, storage) => loadSavedNavigation(storage),
   saveNavigation: async ([selected, search, places, tab, listTop], _store, storage) => {
     await storeNavigation(storage, { selected, search, places, tab, listTop })
@@ -371,7 +377,8 @@ const sources: Sources = {
   },
   loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
     const shownSince = viewingTimes.get(session) ?? 0
-    const value = await loadCachedInbox(storage, await resolveApi(), session, () =>
+    const origin = await resolveApi()
+    const value = await loadCachedInbox(storage, origin, session, () =>
       request(
         '/api/view',
         {
@@ -387,7 +394,7 @@ const sources: Sources = {
             collapses,
           }),
         },
-        { expectViewSchema: VIEW_SCHEMA },
+        { expectViewSchema: VIEW_SCHEMA, origin },
       ),
     )
     if (value.connected && shownSince === 0) viewingTimes.set(session, value.serverNow)

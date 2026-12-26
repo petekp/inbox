@@ -111,6 +111,16 @@ test('saved views survive restart as read-only and never cross host or session b
   await loadCachedDirectory(shared, origin, async () => oversized)
   expect((await loadCachedInbox(shared, origin, session, unavailable)).name).toBe('Reconnected session')
   expect((await loadCachedDirectory(shared, origin, unavailable)).error.length).toBeLessThan(1000)
+  const other = origin + '/other'
+  const slow = Promise.withResolvers<unknown>()
+  const prior = loadCachedInbox(shared, origin, session, () => slow.promise)
+  const replacement = { ...live, name: 'Other host' }
+  await loadCachedInbox(shared, other, session, async () => replacement)
+  slow.resolve(reopened)
+  await prior
+  expect((await loadCachedInbox(shared, other, session, unavailable)).name).toBe('Other host')
+  expect((await loadCachedInbox(storage(), other, session, unavailable)).name).toBe('Other host')
+  await expect(loadCachedInbox(shared, origin, session, unavailable)).rejects.toThrow('Offline')
   await writeFile(cacheFile, '{broken')
   await expect(loadCachedInbox(storage(), origin, session, unavailable)).rejects.toThrow('Offline')
 })
