@@ -5,7 +5,12 @@ import { join } from 'node:path'
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
-import { createLocalProvider, localStateFolder, type LocalProviderFiles } from '../../core/remote/local-provider'
+import {
+  createLocalProvider,
+  localStateFolder,
+  type LocalProvider,
+  type LocalProviderFiles,
+} from '../../core/remote/local-provider'
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
 import { isPidRunning } from '../../node-host/pid'
@@ -73,6 +78,7 @@ type BridgeLocalProvider = {
     press: RowPress | PrPress,
     preconditions: readonly Precondition[],
     now?: number,
+    beforePublish?: (pressId: string) => Promise<void>,
   ): Promise<PressOutcome>
 }
 
@@ -127,7 +133,7 @@ export function createBridgeLocalProvider(opts?: {
   const byCatalogId = new Map<string, SessionSummary>()
   const bySessionKey = new Map<SessionKey, SessionSummary>()
 
-  const inner: SessionProvider = stateFolder
+  const inner: LocalProvider = stateFolder
     ? createLocalProvider({
         files: opts?.files ?? nodeLocalFiles,
         stateFolder,
@@ -197,8 +203,8 @@ export function createBridgeLocalProvider(opts?: {
       const text = await (opts?.files ?? nodeLocalFiles).read(join(folder, sessionId, `${pressId}.json`))
       return text === null
     },
-    apply(sessionKey: SessionKey, press: RowPress | PrPress, preconditions: readonly Precondition[], now = Date.now()) {
-      return inner.apply(sessionKey, press, preconditions, now)
+    apply(sessionKey, press, preconditions, now = Date.now(), beforePublish) {
+      return inner.apply(sessionKey, press, preconditions, now, beforePublish)
     },
   }
 }
@@ -226,6 +232,7 @@ export async function applyLocalScopedPress(o: {
   press: RowPress | PrPress
   now?: number
   provider?: BridgeLocalProvider
+  beforePublish?: (saved: LocalPressSaved) => Promise<void>
 }): Promise<{ saved: LocalPressSaved } | { refused: string }> {
   const local = o.provider ?? bridgeLocalProvider
   const localTarget = await local.findBySessionKey(o.sessionKey)
@@ -243,21 +250,28 @@ export async function applyLocalScopedPress(o: {
     rowVersion ? [{ kind: 'row-version', row: o.rowId, version: rowVersion }] : [],
     localNow,
   )
-  const outcome = await local.apply(o.sessionKey, o.press, preconditions, localNow)
-  if (outcome.is === 'not-taken') return { refused: outcome.reason }
-  const saved: LocalPressSaved = {
-    ok: outcome.is === 'taken',
+  const pending = (pressId: string): LocalPressSaved => ({
+    ok: false,
     id: o.id,
-    state: outcome.is === 'taken' ? 'submitted' : 'unconfirmed',
-    error: outcome.is === 'taken' ? '' : outcome.reason,
+    state: 'unconfirmed',
+    error: 'Delivery is not confirmed. Your reply is kept.',
     localSessionKey: o.sessionKey,
     key: o.requestKey,
     text: o.requestText,
     session: localTarget.sessionId,
     press: o.press,
     submittedAt: localNow,
-    sent: { pressId: outcome.pressId, rowId: o.rowId },
-  }
+    sent: { pressId, rowId: o.rowId },
+  })
+  const outcome = await local.apply(o.sessionKey, o.press, preconditions, localNow, async pressId => {
+    await o.beforePublish?.(pending(pressId))
+  })
+  if (outcome.is === 'not-taken') return { refused: outcome.reason }
+  const receipt = pending(outcome.pressId)
+  const saved: LocalPressSaved =
+    outcome.is === 'taken'
+      ? { ...receipt, ok: true, state: 'submitted', error: '' }
+      : { ...receipt, error: outcome.reason }
   return { saved }
 }
 

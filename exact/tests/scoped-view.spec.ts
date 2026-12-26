@@ -133,7 +133,14 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     const cold = createBridgeLocalProvider({ stateFolder: dir })
     expect((await cold.findByCatalogId(entries[0]!.id))?.sessionId).toBe('local-live')
 
+    let pendingId: string | undefined
     const submitted = await applyLocalScopedPress({
+      beforePublish: async receipt => {
+        pendingId = receipt.sent?.pressId
+        if (!pendingId) throw new Error('Expected a saved press id')
+        expect(receipt.state).toBe('unconfirmed')
+        expect(await cold.isPressGone(receipt.session, pendingId)).toBe(true)
+      },
       id: 'b'.repeat(64),
       requestKey: 'k'.repeat(64),
       requestText: '',
@@ -146,7 +153,9 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     })
     expect('saved' in submitted).toBe(true)
     if ('saved' in submitted) {
-      const pressId = submitted.saved.sent!.pressId
+      const pressId = submitted.saved.sent?.pressId
+      if (!pressId || !pendingId) throw new Error('Expected both press ids')
+      expect(pressId).toBe(pendingId)
       const written = pressFile(await Bun.file(join(dir, 'presses', live.sessionId, `${pressId}.json`)).text())
       expect(written.ok && 'when' in written.file ? written.file.when : null).toContainEqual({
         kind: 'row-version',

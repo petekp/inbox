@@ -210,6 +210,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if (target.catalogId === localCatalogId(target.sessionKey)) {
         const applied = await applyLocalScopedPress({
           id,
+          beforePublish: receipt => atomicWrite(path, JSON.stringify(receipt)),
           requestKey: request.key,
           requestText: request.text,
           sessionKey: target.sessionKey,
@@ -219,9 +220,16 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
           press,
         })
         if ('refused' in applied) return refuse('refused', applied.refused)
-        await atomicWrite(path, JSON.stringify(applied.saved))
         if (resumedSession) forgetResumeFailure(resumedSession)
-        return publicReceipt(applied.saved)
+        return atomicWrite(path, JSON.stringify(applied.saved)).then(
+          () => publicReceipt(applied.saved),
+          () => ({
+            ok: false,
+            id,
+            state: 'unconfirmed' as const,
+            error: 'Delivery is not confirmed. Your reply is kept.',
+          }),
+        )
       }
 
       const binding = await selectedBinding(target.catalogId)

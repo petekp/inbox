@@ -243,6 +243,13 @@ function registryEntryOf(text: string | null): RegistryEntry | null {
   }
 }
 
+export type LocalProvider = Omit<SessionProvider, 'apply'> & {
+  /** A durable sender records the press id before the host can see its file. */
+  apply(
+    ...args: [...Parameters<SessionProvider['apply']>, beforePublish?: (pressId: string) => Promise<void>]
+  ): Promise<PressOutcome>
+}
+
 /**
  * Platform-agnostic `SessionProvider` backed by the local Inbox state directory (`~/.local/state/inbox`):
  * reads `<stateFolder>/summaries/*.json`, falls back to `<stateFolder>/registry/*.json`, prunes ended PIDs,
@@ -257,7 +264,7 @@ export function createLocalProvider(opts: {
   random?: () => number
   now?: () => number
   onWake?: (session: SessionSummary, pressId: string) => Promise<void>
-}): SessionProvider {
+}): LocalProvider {
   const { files, stateFolder } = opts
   const host = opts.host ?? 'local'
   const random = opts.random ?? Math.random
@@ -360,6 +367,7 @@ export function createLocalProvider(opts: {
       press: RowPress | PrPress,
       preconditions: readonly Precondition[],
       now: number,
+      beforePublish?: (pressId: string) => Promise<void>,
     ): Promise<PressOutcome> {
       let summary = summariesByKey.get(sessionKey)
       if (!summary) {
@@ -382,7 +390,9 @@ export function createLocalProvider(opts: {
 
       try {
         await files.write(tmpPath, body)
+        await beforePublish?.(pressId)
       } catch (error) {
+        await files.remove(tmpPath).catch(() => undefined)
         return {
           is: 'not-taken',
           reason: error instanceof Error ? error.message : 'Could not stage press file.',
@@ -391,6 +401,7 @@ export function createLocalProvider(opts: {
       try {
         await files.move(tmpPath, targetPath)
       } catch (error) {
+        await files.remove(tmpPath).catch(() => undefined)
         return {
           is: 'unknown',
           pressId,
