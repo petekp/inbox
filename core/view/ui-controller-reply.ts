@@ -89,10 +89,8 @@ export function closeField(ui: UiState, view: SessionView, id: string, isDiscard
   const typing = ui.typing === id ? null : ui.typing
   if (!isDiscard) return withCommands(releasedDrafts({ ...ui, typing }, view, now))
   const { [id]: _draft, ...drafts } = ui.drafts
-  const { [id]: sent, ...others } = ui.sentReplies
-  const isUnpublished =
-    sent?.isDraftCleared && ui.pressesOut[sent.pressId]?.rowId === id && !isReplySaved(sent, view.lastActions[id])
-  const sentReplies = isSentDraft(ui, id) || isUnpublished ? others : ui.sentReplies
+  const { [id]: _sent, ...others } = ui.sentReplies
+  const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies
   const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now)
   const isReplyBack = next.drafts[id] !== undefined
 
