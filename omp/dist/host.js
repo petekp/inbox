@@ -19898,6 +19898,12 @@ function inboxModel(models) {
   const sonnet = sonnets.find((m) => m.provider === "anthropic") ?? sonnets[0];
   return models.resolve("@inbox") ?? sonnet ?? models.resolve("@smol") ?? null;
 }
+var BETWEEN_TOOLS_REVISION = "5.5.0";
+function inboxEffort({ identity, compat = {} }) {
+  const ompPicksBetweenTools = "supportsBetweenToolsThinking" in compat && compat.supportsBetweenToolsThinking === true;
+  const modelTakesIt = identity.revision === BETWEEN_TOOLS_REVISION;
+  return ompPicksBetweenTools && !modelTakesIt ? "low" : undefined;
+}
 
 // ../core/view/tones.ts
 var DARK_ORANGE = "#ffae42";
@@ -24273,7 +24279,11 @@ function createInbox(pi, deps = defaultDeps) {
         const reply = await deps.complete(model, {
           systemPrompt: [system],
           messages: [{ role: "user", content: prompt, timestamp: deps.now() }]
-        }, { apiKey, signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS) });
+        }, {
+          apiKey,
+          signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS),
+          reasoning: inboxEffort(model)
+        });
         if (reply.stopReason === "error" || reply.stopReason === "aborted") {
           const status = reply.errorStatus === undefined ? "" : ` ${reply.errorStatus}`;
           const isSignInRefused = reply.errorStatus === 401;
@@ -24481,8 +24491,14 @@ function createInbox(pi, deps = defaultDeps) {
     if (!isDemo)
       await inbox.openPanel(ctx, openedAt);
     let dispose = () => {};
-    try {
-      await ctx.ui.custom((ui, theme, _keybindings, done) => {
+    const onClosed = () => {
+      dispose();
+      if (!isDemo)
+        inbox.closePanel(ctx);
+      showBand(ctx);
+    };
+    await new Promise((resolve, reject) => {
+      const closed = ctx.ui.custom((ui, theme, _keybindings, done) => {
         const panel = createPanel({
           source,
           style: styleOf(theme),
@@ -24499,15 +24515,11 @@ function createInbox(pi, deps = defaultDeps) {
         });
         const shown = panelView(tui, ui, panel);
         dispose = shown.dispose;
-        panel.start();
+        panel.start().then(resolve, reject);
         return shown.view;
       });
-    } finally {
-      dispose();
-      if (!isDemo)
-        inbox.closePanel(ctx);
-      showBand(ctx);
-    }
+      closed.finally(onClosed).then(() => resolve(), reject);
+    });
   }
   const openHerdrPanel = herdrPanelOpener();
   const isFile = (path) => stat8(path).then((s) => s.isFile());
