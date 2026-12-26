@@ -101,6 +101,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - A message sent during a turn is queued and runs as its own turn afterward [live].
 - With a permission prompt or ask_question open, `hc send` refuses with exit 9, `kind: "blocked"`. `hc get --json` reports the dialog's kind and question [live].
 - `hc send --force` into an open dialog picks option 1 and drops the text [live].
+- In Plan mode, agy puts `/plan ` before each message, also in the hooks' `lastUserInput` [live 1.6.4].
 - `hc interrupt` sends Esc, which stops the turn [live].
 
 ## Terminal status (escape sequence 7501)
@@ -112,7 +113,9 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - In `hc read --lines 0 --json` with Herdr Core 0.1.23, the empty prompt appeared as a single `>` between horizontal rules above the shortcuts footer. A multiline draft occupied more lines [live 1.5.30].
 - At 40 columns and under, the footer of an empty prompt reads only `? for shortcuts`. At 60 and wider it adds the mode and model on the right. While a draft shows, the footer drops `? for shortcuts` and keeps only the mode and model. Typing `/` opens a command menu below the box in place of the footer [live 1.5.30, tmux at 30, 40, 60, 80 and 120 columns].
 - While background commands run, a box under the prompt lists the three newest, such as `  ● [00:01:34] sleep 170 running`, then `  ↓ 4 more`, or a running subagent as `  ● Agent(self: S...`, between the prompt's lower rule and a rule above the footer. The footer adds `7 task(s) · /tasks` where it has room. At rest it still starts with `? for shortcuts`, and during a turn with `esc to cancel` [live 1.6.4, at 42 and 86 columns].
-- In a new home, the empty prompt first shows a hint as `> Auto mode: edits & safe commands …`, which reads like a draft. It went once a key was typed and cleared [live 1.5.30].
+- In a new home, the empty prompt first shows a hint as `> Auto mode: edits & safe commands …`. It went once a key was typed and cleared [live 1.5.30]. shift+tab, which switches the mode, shows such a hint for Plan, Accept-edits and Auto mode until the person types [live 1.6.4].
+- After a reply that leaves a plan to approve, agy reports `blocked` with kind `permission` and message "Approve plan", though no dialog is open. The prompt is free, with "1 artifact · /artifact to review" above it. The next message answers the plan: after "Yes", agy built it. The status then stays `blocked` after each later reply too [live 1.6.4]. `hc send` needs `--force` there, and the text arrives whole [live 1.6.4].
+- `/artifact` opens the review of the plan below the prompt, with `y` and `n` keys. Esc closes it [live 1.6.4].
 - At start, agy reports `blocked` with kind `auth` for about half a second while it signs in, then `idle` [live 1.5.28].
 - Herdr shows the state, kind and decoded message as the terminal's `status` in `hc get --json`, and `hc events --json` pushes each change as a `status` event [live, hc 0.1.23, from recorded sequences].
 

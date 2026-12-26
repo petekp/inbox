@@ -389,7 +389,8 @@ export function withTerminalStatus(
   const shown = saved?.reading.state
   const isReplyShown = !s.presence.isTurnRunning || s.stopAwaited !== null
   // `working` stays after a reply while background work runs.
-  const isEndShown = shown === 'done' || shown === 'error' || (shown === 'working' && !s.presence.isTurnRunning)
+  const isReplyWorking = shown === 'working' && !s.presence.isTurnRunning
+  const isEndShown = shown === 'done' || shown === 'error' || shown === 'plan-review' || isReplyWorking
   const isIdleAfterReply = isReplyShown && isEndShown && status.reading.state === 'idle'
   const conversationUnknownSince = isIdleAfterReply ? (status.changedAt ?? now) : s.conversationUnknownSince
 
