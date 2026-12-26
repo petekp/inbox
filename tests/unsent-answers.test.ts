@@ -141,7 +141,8 @@ describe('the shared question history', () => {
       const before = await host.read()
       await step()
       const after = await host.read()
-      await historyStep(place, 's1', before, after, 2_000_000)
+      const history = await historyStep(place, 's1', before, after, 2_000_000)
+      await history.record?.(history.session)
       return answers(after)
     }
 

@@ -4,13 +4,41 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { KEPT_SESSIONS } from '../../core/domain/ledger'
+import { closeItem } from '../../core/domain/ledger-close'
+import { historyFileName } from '../../core/domain/question-history'
 import { SESSION_VERSION } from '../../core/domain/session-version'
 import { commandsLockPath } from '../../node-host/command-log'
+import { questionHistoryPlace } from '../../node-host/question-history'
 import { withLock } from '../../node-host/lock'
 import { viewersLockPath } from '../../node-host/viewer-files'
 import { notePrompt } from '../src/core'
-import { pruneSessions, readState, statePath, updateState } from '../src/state'
+import { pruneSessions, readState, statePath, updateState, useQuestionHistory } from '../src/state'
 import { tempDir } from './helpers'
+import { blockSessionWrites, setup } from './server-fixtures'
+
+test('a refused question save publishes no answer to other sessions until a successful retry', async t => {
+  const { dir } = await setup(0)
+  const place = questionHistoryPlace({ XDG_STATE_HOME: dir }, dir, 'codex', readState)
+  assert.ok(place)
+  useQuestionHistory(place)
+  t.after(() => useQuestionHistory(null))
+  const file = join(place.folder, historyFileName('codex', 's1'))
+  const answer = () =>
+    updateState(dir, 's1', s => ({
+      ...s,
+      ledger: closeItem(s.ledger, 'i1', { how: 'answered', outcome: 'Yes' }, Date.now()),
+    }))
+  const resume = blockSessionWrites(t, dir)
+  await assert.rejects(answer(), /could not be saved/)
+  assert.equal((await readState(dir, 's1')).ledger.items[0]?.id, 'i1')
+  await assert.rejects(readFile(file), { code: 'ENOENT' })
+  resume()
+  await answer()
+  assert.deepEqual(
+    JSON.parse(await readFile(file, 'utf8')).questions.map((q: { answer: string }) => q.answer),
+    ['Yes'],
+  )
+})
 
 test('a save leaves the session file readable only by its owner, also when an older build saved it for all', async t => {
   const dir = tempDir()

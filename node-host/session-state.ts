@@ -83,7 +83,13 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
 
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir, sessionId)
-      const changed = await historyStep(questionHistory, sessionId, current, await change(current), Date.now())
+      const { session: changed, record } = await historyStep(
+        questionHistory,
+        sessionId,
+        current,
+        await change(current),
+        Date.now(),
+      )
       if (isSaved && changed === current) return current
       const commands = lockedCommandStore(dir, sessionId, now)
       const log = herdrLog(dir)
@@ -93,6 +99,7 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
         log,
       )
       await atomicWritePrivateFile(path, JSON.stringify(next))
+      await record?.(changed)
       await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
 
       return next

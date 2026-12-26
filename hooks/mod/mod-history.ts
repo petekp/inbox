@@ -2,7 +2,7 @@ import type { Session } from '../../types'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
 import { mapFiles } from '../../core/runtime/file-batches'
 import { historyStep, isHistoryStepNeeded, recordMatches } from '../../core/runtime/history-store'
-import type { HistoryPlace } from '../../core/runtime/history-store'
+import type { HistoryPlace, HistoryStep } from '../../core/runtime/history-store'
 import { historyFolder } from '../../core/domain/question-history'
 import { upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
@@ -51,23 +51,17 @@ function historyPlace(e: HistoryEngine): Promise<HistoryPlace | null> {
   return place
 }
 
-/**
- * `change` followed by the question history's step for the session of conversation `id`, as `historyStep` says. A
- * change that gives the step nothing to do makes no engine call, and a change that returns at once still does.
- */
-export function withHistory(
-  e: HistoryEngine,
+export async function withHistory(
+  e: HistoryEngine | undefined,
   id: string,
-  change: (s: Session) => Session | Promise<Session>,
-): (s: Session) => Session | Promise<Session> {
-  return s => {
-    const step = (after: Session) =>
-      isHistoryStepNeeded(s, after)
-        ? (async () => historyStep(await historyPlace(e), id, s, after, await e.now()))().catch(() => after)
-        : after
-    const changed = change(s)
-
-    return changed instanceof Promise ? changed.then(step) : step(changed)
+  before: Session,
+  after: Session,
+): Promise<HistoryStep<Session>> {
+  if (!e || !isHistoryStepNeeded(before, after)) return { session: after }
+  try {
+    return await historyStep(await historyPlace(e), id, before, after, await e.now())
+  } catch {
+    return { session: after }
   }
 }
 

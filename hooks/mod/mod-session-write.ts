@@ -50,17 +50,16 @@ export async function changeSession(
   change: (s: Session) => Session | Promise<Session>,
   held: Set<string>,
 ): Promise<Changed> {
-  change = withHistory(m.history, owner.id, change)
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     // A change for no conversation, made before the first load, is not saved: the load replaced its session.
     if (!isCurrent(owner) && owner.id === '')
       return { before: emptySession(), after: emptySession(), isDrawn: false, unsaved: null }
-    if (!isCurrent(owner)) return changeSaved(m.saves, owner.id, change)
+    if (!isCurrent(owner)) return changeSaved(m.saves, owner.id, change, m.history)
     const drawn = await m.atoms.session.read()
     // A hot reload can leave a session an earlier build wrote. The fetch that is running still runs.
     const upgraded = upgradeSession(drawn)
     const before = { ...upgraded, prViews: { ...upgraded.prViews, isFetching: drawn.prViews.isFetching } }
-    const changed = await change(before)
+    const { session: changed, record } = await withHistory(m.history, owner.id, before, await change(before))
     if (changed === before) return { before, after: before, isDrawn: true, unsaved: null }
     // A resume drops the running turn, so a write that changes only the turn, such as each tool call's activity,
     // leaves the saved copy alone.
@@ -88,7 +87,7 @@ export async function changeSession(
       })
       .then(async (): Promise<Changed | null> => {
         if (!landed) return null
-        const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, landed)
+        const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, landed, record)
         return { before, after: landed, isDrawn: isCurrent(owner), unsaved }
       })
     const committed = await (needsSave ? pendingDrawnSave(owner.id, writing) : writing)

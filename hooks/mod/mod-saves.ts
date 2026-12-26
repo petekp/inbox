@@ -1,4 +1,6 @@
 import { EMPTY_LOG, remoteCommandState, remoteReceipts, withLegacy } from '../../core/runtime/remote-command-state'
+import type { RecordAnswers } from '../../core/runtime/history-store'
+import { withHistory, type HistoryEngine } from './mod-history'
 import type { ModCommandStore } from './mod-command-log'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
@@ -29,7 +31,7 @@ export async function pendingDrawnSave<T>(id: string, writing: Promise<T>): Prom
 }
 
 type SaveResult = 'full' | 'locked' | null
-type DrawnSaves = { revision: number; latest: Promise<SaveResult>; isPruned: boolean }
+type DrawnSaves = { revision: number; latest: Promise<SaveResult>; isPruned: boolean; record?: RecordAnswers }
 const drawnSaves = new WeakMap<Owner, DrawnSaves>()
 
 /**
@@ -103,8 +105,9 @@ const HELD_RETRY_MS = 5_000
 const HELD_CAP_MS = 10 * 60_000
 
 type Timer = { cancel: () => void }
+type Unwritten = { session: Session; savedAt: number; record?: RecordAnswers }
 /** A conversation's session that met a held lock through every retry, as its last change left it. */
-type Held = { session: Session; savedAt: number; since: number; timer: Timer }
+type Held = Unwritten & { since: number; timer: Timer }
 
 /** Each conversation off screen whose session is held. Every write and read of that session starts from it. */
 const held = new Map<string, Held>()
@@ -207,9 +210,9 @@ async function namedFull(e: SaveEngine, full: unknown): Promise<unknown> {
  * cannot read stays as it is. A write that meets a held lock through every retry holds the changed session, and the
  * result is what it will write.
  */
-export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<Changed> {
+export function changeSaved(e: SaveEngine, id: string, change: Change, history?: HistoryEngine): Promise<Changed> {
   const pending = drawing.get(id)
-  if (pending) return Promise.allSettled(pending).then(() => changeSaved(e, id, change))
+  if (pending) return Promise.allSettled(pending).then(() => changeSaved(e, id, change, history))
   sessionState.savedWrites++
   // The read, the change and the write run in the save queue, so two changes to one saved session cannot both
   // start from the same read.
@@ -223,7 +226,7 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
       unsaved: null,
     })
     let result = nothing()
-    let unwritten: { session: Session; savedAt: number } | null = null
+    let unwritten: Unwritten | null = null
     const tries = held.has(id)
       ? <T>(write: () => Promise<T>) => write()
       : <T>(write: () => Promise<T>) => whileLockHeld(e, write)
@@ -236,7 +239,7 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
           result.unsaved = 'unreadable'
           return
         }
-        const after = await change(read.session)
+        const { session: after, record } = await withHistory(history, id, read.session, await change(read.session))
         const leases = viewerLeases.peek(id)
         result = {
           before: read.session,
@@ -245,13 +248,14 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
           unsaved: null,
         }
         if (result.after === read.session) return
-        unwritten = { session: result.after, savedAt: read.savedAt }
+        unwritten = { session: result.after, savedAt: read.savedAt, record: record ?? held.get(id)?.record }
         await writeSaved(e, id, read.savedAt, result.after)
+        await unwritten.record?.(after)
         dropHeldNow(id)
       })
     } catch (error) {
       if (!isLockHeld(error)) throw error
-      const toHold = unwritten as { session: Session; savedAt: number } | null
+      const toHold = unwritten as Unwritten | null
       if (toHold) {
         await hold(e, id, toHold, error)
         result = { ...result, unsaved: 'locked' }
@@ -268,10 +272,11 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
 }
 
 /** Holds `id`'s changed session, and starts the background tries when nothing was held. */
-async function hold(e: SaveEngine, id: string, changed: { session: Session; savedAt: number }, error: unknown) {
+async function hold(e: SaveEngine, id: string, changed: Unwritten, error: unknown) {
   const kept = held.get(id)
   if (kept) {
     kept.session = changed.session
+    kept.record = changed.record
     return
   }
   const entry: Held = { ...changed, since: await e.now(), timer: { cancel: () => undefined } }
@@ -294,6 +299,7 @@ function retryHeld(e: SaveEngine, id: string, entry: Held) {
       if (!saved) throw new Error('the store could not read the session')
       if (isOvertaken(entry, saved)) return dropOvertaken(e, id)
       await writeSaved(e, id, entry.savedAt, entry.session)
+      await entry.record?.(entry.session)
       dropHeldNow(id)
       return
     } catch (error) {
@@ -326,19 +332,42 @@ function logSaveFailure(e: SaveEngine, id: string, error: unknown) {
  * `full` or `locked`, so the drawn session goes on and its next save writes it whole. A save older than one already
  * resolved is skipped, and resolves as the newest save of the conversation does, since that save writes its change.
  */
-export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<SaveResult> {
-  const saves = drawnSaves.get(owner) ?? { revision: -1, latest: Promise.resolve(null), isPruned: false }
-  if (s.revision <= saves.revision) return saves.latest
+export function save(e: SaveEngine, owner: Owner, s: ModSession, record?: RecordAnswers): Promise<SaveResult> {
+  const saves: DrawnSaves = drawnSaves.get(owner) ?? { revision: -1, latest: Promise.resolve(null), isPruned: false }
+  if (s.revision <= saves.revision) {
+    const latest = saves.latest
+    if (!record || saves.record) return latest
+    saves.record = record
+    // The engine may have acknowledged a newer atom first. Only its durable answers can be published.
+    const publish = sessionState.saving
+      .then(async () => {
+        if (saves.latest !== latest || saves.record !== record || (await latest)) return
+        const saved = await readSaved(e, owner.id)
+        if (!saved?.session) return
+        await record(upgradeSession(saved.session))
+        if (saves.record === record) saves.record = undefined
+      })
+      .catch(() => undefined)
+    sessionState.saving = publish
+    track(owner.id, publish)
+    return publish.then(() => latest)
+  }
+  if (record) saves.record = record
   saves.revision = s.revision
   const { revision, ...session } = s
   const write = sessionState.saving.then(async () => {
     if (revision < saves.revision) return SKIPPED
+    const publish = saves.record ?? held.get(owner.id)?.record
     try {
       await storeSession(e, owner.id, await e.now(), session, write => whileLockHeld(e, write))
     } catch (error) {
       if (!isStoreFull(error) && !isLockHeld(error)) throw error
       logSaveFailure(e, owner.id, error)
       return isStoreFull(error) ? ('full' as const) : ('locked' as const)
+    }
+    if (publish) {
+      await publish(session)
+      if (saves.record === publish) saves.record = undefined
     }
     dropHeldNow(owner.id)
     if (!saves.isPruned) {

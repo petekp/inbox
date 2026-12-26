@@ -243,27 +243,25 @@ export function isHistoryStepNeeded(before: Session, after: Session): boolean {
   return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0
 }
 
-/**
- * The step each host runs on a session it is about to save, from `before`, the session as it was saved. It searches
- * the history once for each question the change added and stores the top match on the item as `earlier`. When the
- * change closed or reopened a question, or an answer's message reached the agent, it writes the session's history
- * file. A failed search leaves the session as it was changed, and a failed write keeps the matches: the history never
- * stops a save.
- */
+export type RecordAnswers = (saved: Session) => Promise<void>
+export type HistoryStep<S extends Session> = { session: S; record?: RecordAnswers }
+
+/** Tag new questions before saving. Only the host that committed the change can publish its answers. */
 export async function historyStep<S extends Session>(
   place: HistoryPlace | null,
   id: string,
   before: Session,
   after: S,
   now: number,
-): Promise<S> {
-  if (!place || !isHistoryStepNeeded(before, after)) return after
+): Promise<HistoryStep<S>> {
+  if (!place) return { session: after }
   const added = addedQuestions(before, after)
+  const record = isAnswersChanged(before, after)
+  if (!record && !added.length) return { session: after }
   await seeded(place, now).catch(() => undefined)
-  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after
-  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => undefined)
-
-  return tagged
+  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after
+  if (!record) return { session }
+  return { session, record: saved => writeHistory(place, id, saved, now).catch(() => undefined) }
 }
 
 async function withEarlier<S extends Session>(
