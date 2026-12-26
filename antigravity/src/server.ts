@@ -287,7 +287,7 @@ export function makeServer(given: ServerDeps): Server {
     }
   })()
 
-  /** Opens the side pane with a `record` answer when it adds the conversation's first question or task. */
+  /** Opens the side pane as the agent first records a question or task, also one the inbox model had already added. */
   async function paneAtAnswer(r: Running, root: string, conversation: string, isFirstAsk: boolean): Promise<void> {
     if (!isFirstAsk || conversation !== root) return pane.stayAtAnswer(conversation, 'record')
     await pane.openAtAnswer(root, 'record', async () => {
@@ -335,12 +335,15 @@ export function makeServer(given: ServerDeps): Server {
       ])
       let result = ''
       let isPrAdded = false
-      let isAskAdded = false
+      let isAskRecorded = false
       const saved = await r.sessions.storeOf(id).update(s => {
         const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
         result = changed.result
         isPrAdded = addsTabPr(s, changed.state)
-        isAskAdded = changed.state.ledger.items.some(item => !s.ledger.items.some(known => known.id === item.id))
+        isAskRecorded = changed.state.ledger.items.some(item => {
+          const known = s.ledger.items.find(i => i.id === item.id)
+          return known === undefined || known.reportedAt !== item.reportedAt
+        })
         return withPreviewPages(changed.state, place)
       })
       if (place) await deps.previewPages?.write(place, saved.ledger)
@@ -348,7 +351,7 @@ export function makeServer(given: ServerDeps): Server {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)
       }
-      isFirstAsk = isAskAdded && saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
+      isFirstAsk = isAskRecorded && saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
       return result
     })
     if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(r, id, conversationOf(params) ?? '', isFirstAsk)
