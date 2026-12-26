@@ -1,8 +1,8 @@
 import type { Block } from './blocks'
 
-/** The blocks that hang in the Status tree: a line, a note such as "+ 2 more" under a subject's children, and a card. */
-const isTreeKind = (b: Block): b is Extract<Block, { kind: 'status' | 'note' | 'card' }> =>
-  b.kind === 'status' || b.kind === 'note' || b.kind === 'card'
+/** The blocks that hang in the Status tree: a line, a note such as "+ 2 more" under a subject's children, and a session's name and what it does now on All. */
+const isTreeKind = (b: Block): b is Extract<Block, { kind: 'status' | 'note' | 'card' | 'underway' }> =>
+  b.kind === 'status' || b.kind === 'note' || b.kind === 'card' || b.kind === 'underway'
 
 const strokesOf = (b: Block) => ['tree' in b ? b.tree : undefined, 'path' in b ? b.path : undefined]
 

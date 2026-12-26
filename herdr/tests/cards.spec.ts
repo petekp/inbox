@@ -131,10 +131,12 @@ test('a reply stays open past the three rows of the card its session moves to', 
   await panel.settle()
   const { blocks } = panel.panel
   const header = blocks.findIndex(b => b.id === headerId(LEAD))
-  const inCard = blocks.slice(
-    header + 1,
-    blocks.findIndex(b => b.kind === 'cardMore'),
-  )
+  const inCard = blocks
+    .slice(
+      header + 1,
+      blocks.findIndex(b => b.kind === 'cardMore'),
+    )
+    .filter(b => b.kind === 'row')
   expect(inCard).toHaveLength(4)
   expect(`row ${inCard.at(-1)?.id}`).toBe(row)
   expect(field).toBeDefined()
@@ -237,15 +239,15 @@ test('the name of a coordinator that leaves another card for its own fades to it
     16,
   )
   const names = shown.filter(s => s.block === headerId(WORKER) && s.place.startsWith('card name'))
-  const grownAt = names.findIndex(s => s.textSize === 15)
-  expect(names.slice(0, grownAt).every(s => s.textSize === 13)).toBe(true)
-  expect(names.slice(grownAt).every(s => s.textSize === 15)).toBe(true)
+  const grownAt = names.findIndex(s => s.textSize === 17)
+  expect(names.slice(0, grownAt).every(s => s.textSize === 15)).toBe(true)
+  expect(names.slice(grownAt).every(s => s.textSize === 17)).toBe(true)
   expect(names[grownAt - 1]?.opacity).toBeLessThan(0.1)
   expect(names[grownAt]?.opacity).toBeLessThan(0.1)
   expect(names.at(-1)?.opacity).toBe(1)
 })
 
-test('a coordinator grows to two lines and back with its name still, no word cut and no connector through it', async () => {
+test('a coordinator takes one line and grows back with its name faded as it changes size, no word cut and no connector through it', async () => {
   const panel = await onAll(LEAD)
   await writeAsks(panel, WORKER, false)
   const quiet = await headerBlocks(panel)
@@ -268,12 +270,15 @@ test('a coordinator grows to two lines and back with its name still, no word cut
       s => s.text === terminalOf(WORKER).labels['inbox.title'] && s.place.startsWith('card name'),
     )
     expect({ jumps, cuts, gaps }).toEqual({ jumps: [], cuts: [], gaps: [] })
-    expect(names.length).toBeGreaterThan(0)
-    expect(names.every(s => s.opacity === 1)).toBe(true)
+    const resizedAt = names.findIndex(s => s.textSize !== names[0]?.textSize)
+    expect(resizedAt).toBeGreaterThan(0)
+    expect(names[resizedAt - 1]?.opacity).toBeLessThan(0.1)
+    expect(names[resizedAt]?.opacity).toBeLessThan(0.1)
+    expect(names.at(-1)?.opacity).toBe(1)
     expect(inHeader.some(s => s.text === DOES && s.opacity < 0.1)).toBe(true)
     expect(strokes.filter(s => s.id === `stroke ${headerId(WORKER)} column 0 bottom`)).toEqual([])
     const height = rest.fits.find(f => f.id === `fit ${headerId(WORKER)}`)?.content
-    expect(height).toBe(to === quiet ? 32 : 52)
+    expect(height).toBe(32)
   }
 })
 

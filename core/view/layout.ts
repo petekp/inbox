@@ -230,8 +230,8 @@ export const CARD_RADIUS_PT = 2.5 * SPACE_UNIT
 export const CARD_PAD_X_PT = 3 * SPACE_UNIT
 
 /**
- * From a card's frame to its header's first line, which holds about a `SPACE_UNIT` above its capitals, so the letters
- * sit `CARD_PAD_X_PT` under the frame. The last row's padding leaves the same under its last line.
+ * The padding above and below a card's first row, what its session does now. Its line holds about a `SPACE_UNIT` above
+ * its capitals, so the letters sit `CARD_PAD_X_PT` under the frame.
  */
 export const CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT
 
@@ -241,8 +241,11 @@ export const CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT
  */
 export const AGE_END_BEARING_PT = 1.5
 
-/** The space between two cards. */
-export const CARD_GAP_PT = 2 * SPACE_UNIT
+/** From a card to the fill of the next session's name, over twice the space from that fill to its own card (`HEAD_GAP_PT`). */
+export const CARD_GAP_PT = 5 * SPACE_UNIT
+
+/** The side padding of the fill around a session's name on All, and the space from the name to its ›. */
+export const NAME_PAD_X_PT = 2 * SPACE_UNIT
 
 /** Above a coordinator inside another one's card when something in it needs the person. */
 export const CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT

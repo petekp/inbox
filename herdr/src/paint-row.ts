@@ -16,7 +16,7 @@ import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { fillOf, isOnCards } from './paint-frame'
+import { fillOf, hoverOf, isOnCards } from './paint-frame'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
@@ -101,7 +101,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .rounded(fill.radius)
     .when(isPressable, e =>
       e
-        .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
+        .when(!r.isSelected, h => h.hover(s => s.bg(hoverOf(p))))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => {
           // The second click of a double-click would press what the first one moved under the pointer.

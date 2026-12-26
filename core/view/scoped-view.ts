@@ -79,6 +79,8 @@ export type ScopedStatusNode = {
   depth: number
   role: SessionSummary['role']
   state: SessionState
+  /** Whether its agent works on a turn now. A session that waits on an answer can work on. */
+  isWorking: boolean
   goal: string | null
   head: SessionSummary['head']
   orphanedUnder: OrphanProvenance | null
@@ -297,6 +299,7 @@ export function buildScopedView(
     depth,
     role: node.summary.role,
     state: node.summary.state,
+    isWorking: node.summary.state === 'running' || (node.summary.state === 'waiting' && node.summary.isTurnRunning),
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,

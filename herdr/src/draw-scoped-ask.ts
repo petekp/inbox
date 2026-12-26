@@ -2,15 +2,16 @@ import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-t
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
-import { scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
+import { scopedAnswerTree, scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { holdsUp } from '../../core/view/scoped-cards'
 import { rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
+import { answerBranches, onTree, sideBySideOf } from './answer-lines'
 import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
-import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
+import { answerButtonId, fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
 import { besideUnsent, resultLine, type RowLine } from './out'
 import type { RowSession } from './row-inputs'
@@ -73,10 +74,11 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 }
 
 /**
- * An ask's row as the Asks tab and the Status tree both draw it: selecting it opens its context, its recommendation's
- * reason, the session it came from and its buttons, and pressing it again collapses it. `context` is that session's
- * goal, which the Status tree leaves to the session the row hangs under. A row in a card on All has `card`: it says
- * where it came from under its title, in `source`, and its Go there is a button.
+ * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its context, its answers, each with
+ * its note, the session it came from and its buttons, and pressing it again collapses it. `context` is that session's
+ * goal, which the Status tree leaves to the session the row hangs under. A row in a card on All has `card`. Closed, it
+ * says where it came from under its title, in `source`. Open, it says so on its "From" line, unless the card names its
+ * session (`isOwn`).
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -86,7 +88,7 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: RowSession | undefined
     age: string | null
-    card?: { source: string | null }
+    card?: { source: string | null; isOwn: boolean }
     /** The group whose heading the row is under. */
     group?: ScopedGroup
     opens?: SessionKey
@@ -102,16 +104,23 @@ export function askRowBlock(
   const isTyping = isOpen && ui.typing === blockId
   const isFollowed = row.sessionKey === ui.followedKey
   const terminal = entry?.terminal ?? null
-  const hasGoThere = terminal !== null && (holdsUp(row) || (card !== undefined && !isFollowed))
+  const hasGoThere = terminal !== null && holdsUp(row)
+  const answerTree = scopedAnswerTree(row)
+  const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
+  const onTrunk = answerTree ? { tree: 'trunk' as const } : {}
+  const source = card?.isOwn === false && isOpen ? null : (card?.source ?? null)
+  const contextLine = (text: string | null): BodyLine[] =>
+    text ? [{ part: 'context', text, tone: 'muted', ...onTrunk }] : []
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const body: BodyLine[] = isOpen
     ? [
-        ...(o.context ? [{ part: 'context' as const, text: o.context, tone: 'muted' as const }] : []),
-        ...(row.ask.context ? [{ part: 'context' as const, text: row.ask.context, tone: 'muted' as const }] : []),
-        ...(row.ask.recReason
+        ...contextLine(o.context),
+        ...contextLine(row.ask.context),
+        ...onTree(answerBranches(answers)).flat(),
+        ...(row.ask.recReason && !answerTree
           ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
           : []),
-        ...(card
+        ...(card?.isOwn
           ? []
           : fromLines(rowFrom(row, { group: o.group }), {
               id: `${row.key} session`,
@@ -130,7 +139,7 @@ export function askRowBlock(
     mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
-    ...(card?.source ? { source: card.source } : {}),
+    ...(source ? { source } : {}),
     ...(o.opens ? { opens: o.opens } : {}),
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
     settled: null,
@@ -139,19 +148,20 @@ export function askRowBlock(
     isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
     body,
-    buttons:
-      isOpen && !isTyping
-        ? plannedButtons(scopedAskButtons(row, hasGoThere), {
-            rowKey: row.key,
-            blockId,
-            rowId: row.ask.id,
-            sessionKey: row.sessionKey,
-            sessionName: row.sessionName,
-            entry,
-            preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
-            actions: o.actions,
-          })
-        : [],
+    ...(isOpen && answerTree ? sideBySideOf(answers, answerTree.answerRow) : {}),
+    buttons: isOpen
+      ? plannedButtons(scopedAskButtons(row, hasGoThere), {
+          rowKey: row.key,
+          blockId,
+          rowId: row.ask.id,
+          sessionKey: row.sessionKey,
+          sessionName: row.sessionName,
+          entry,
+          preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
+          actions: o.actions,
+          isTreeDrawn: answerTree !== null,
+        }).filter(b => !isTyping || b.isOption)
+      : [],
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
   }
 }

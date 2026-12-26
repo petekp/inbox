@@ -1,10 +1,10 @@
 import type { SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
-import { ACTION_KEYS, CHOICE_KEYS } from './action-plan'
+import { ACTION_KEYS, CHOICE_KEYS, answerRowOf, type AnswerRow } from './action-plan'
 import { QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { openPrLabel, type PrPress } from './pr-press'
 import { fixLabel } from './feedback'
-import { actionLabel } from './rows'
+import { actionLabel, answerDescriptionOf, optionNote } from './rows'
 import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 
 export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
@@ -108,6 +108,19 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
       hotkey: ACTION_KEYS.dismiss ?? null,
     },
   ]
+}
+
+/**
+ * What a question's tree draws for its answers, in the order `scopedAskButtons` gives them: each one's note, or null, and
+ * whether they may share a line, as `rowKeyPlan` gives both for a row of the session's own page. Null for an ask with
+ * no tree of answers, as a task.
+ */
+export function scopedAnswerTree(row: ScopedAskRow): { notes: (string | null)[]; answerRow: AnswerRow | null } | null {
+  const options = scopedAskOptions(row)
+  if (row.ask.kind !== 'question' || options.length === 0) return null
+  const described = options.map(option => answerDescriptionOf(row.ask, option))
+
+  return { notes: described.map(optionNote), answerRow: answerRowOf(described) }
 }
 
 /** A scoped ask's answer options, with the recommended one first. */
