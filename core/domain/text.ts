@@ -197,11 +197,11 @@ const GRAPHEME = new RegExp(
   'gu',
 )
 
-const PRINTABLE_ASCII = /^[ -~]*$/
+const SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/
 
 /** The characters a reader sees in `text`, in order. */
 export function graphemesOf(text: string): string[] {
-  if (PRINTABLE_ASCII.test(text)) return text.split('')
+  if (SINGLE_CELL_TEXT.test(text)) return text.split('')
   return segmenter ? Array.from(segmenter.segment(text), s => s.segment) : (text.match(GRAPHEME) ?? [])
 }
 const ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cc}\p{Cf}]+$/u
@@ -230,7 +230,7 @@ export function countCellsWith(measure: (text: string) => number): () => void {
  * takes, or as the host counts them (`countCellsWith`).
  */
 export function cellWidth(text: string): number {
-  if (cellsOf === graphemeCells && PRINTABLE_ASCII.test(text)) return text.length
+  if (cellsOf === graphemeCells && SINGLE_CELL_TEXT.test(text)) return text.length
   let cells = 0
   for (const segment of graphemesOf(text)) cells += cellsOf(segment)
 
