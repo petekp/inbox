@@ -209,16 +209,19 @@ test('a draft typed on a session shows only under the app home it was typed for'
   expect(drafts()).toBe('Ship it')
 })
 
-test('an All button cannot send to a different app home with the same session ID', async () => {
-  const panel = await openedOnTwoHomes()
-  toAll(panel)
-  const explain = buttonOf(panel, scopedRow(SAME_ID, 'd12'), 'Explain')
-  setExtraTerminals([terminalOf(OTHER_HOME)])
-  await goTo(panel, OTHER_HOME)
-  panel.click(explain)
-  await panel.settle()
-  expect([pressesSent(), wokenTerminals]).toEqual([[], []])
-})
+for (const label of ['Explain', 'Reply']) {
+  test(`All reports that ${label} could not reach a session whose app home changed`, async () => {
+    const panel = await openedOnTwoHomes()
+    toAll(panel)
+    const button = buttonOf(panel, scopedRow(SAME_ID, 'd12'), label)
+    setExtraTerminals([terminalOf(OTHER_HOME)])
+    await goTo(panel, OTHER_HOME)
+    panel.click(button)
+    await panel.settle()
+    expect([pressesSent(), wokenTerminals]).toEqual([[], []])
+    expect(allOf(panel.paint()).map(n => n.text)).toContain('Not sent: this session is no longer open.')
+  })
+}
 
 test('a draft typed on All shows only under the app home it was typed for', async () => {
   const panel = await openedOnTwoHomes()

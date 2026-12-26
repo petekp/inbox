@@ -138,16 +138,22 @@ export class ScopedList {
     cx.notify()
   }
 
+  private homeOf(rows: DrawnRows, key: SessionKey | undefined, row: string, cx: ScopeContext) {
+    const home = key && rows.homes.get(key)
+    if (key && home && !providerHomeMismatch(this.host.provider, key, home)) return home
+    this.refused(row, 'Not sent: this session is no longer open.')
+    cx.notify()
+    return null
+  }
+
   /** Sends the draft of row `blockId`, as `rows` showed the row. */
   sendDraft(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
     const target = rows.replyTargets.get(blockId)
-    const homeKey = target && rows.homes.get(target.sessionKey)
-    if (!target || !homeKey || providerHomeMismatch(this.host.provider, target.sessionKey, homeKey)) {
-      this.refused(blockId, 'This item is no longer open.')
+    const homeKey = this.homeOf(rows, target?.sessionKey, blockId, cx)
+    if (!target || !homeKey) {
       this.clearTyping()
-      cx.notify()
       return
     }
     const { provider } = this.host
@@ -349,8 +355,7 @@ export class ScopedList {
     }
     if (does.is === 'type') {
       const key = rows.replyTargets.get(does.rowId)?.sessionKey
-      if (key && !providerHomeMismatch(this.host.provider, key, rows.homes.get(key)))
-        this.openField(does.rowId, does.hint, cx)
+      if (this.homeOf(rows, key, does.rowId, cx)) this.openField(does.rowId, does.hint, cx)
       return
     }
     if (does.is === 'send') return this.sendDraft(does.rowId, cx, rows)
@@ -361,17 +366,17 @@ export class ScopedList {
 
   pressTarget(target: ScopedActionTarget, rows: DrawnRows, cx: ScopeContext, hostActions?: HostActions): void {
     const { provider, presses } = this.host
-    const homeKey = rows.homes.get(target.sessionKey)
-    if (!homeKey || providerHomeMismatch(provider, target.sessionKey, homeKey)) return
+    const { press } = target
+    const errorKey = press ? `scoped:${target.sessionKey}/${pressRowId(press)}` : target.id
+    const homeKey = this.homeOf(rows, target.sessionKey, errorKey, cx)
+    if (!homeKey) return
     this.moved(true)
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal)
       cx.notify()
       return
     }
-    const { press } = target
     if (!press) return
-    const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`
     if (target.opens) {
       const entry = provider.entryOf(target.sessionKey)
       const { opens } = target
