@@ -429,8 +429,10 @@ export function makeServer(given: ServerDeps): Server {
     if (!r) return
     if (r.mode === 'desktop') {
       for (const id of prepared) {
-        await r.sessions
-          .storeOf(id)
+        const store = r.sessions.storeOf(id)
+        const saved = await store.read().catch(() => null)
+        if (saved?.presence.isTurnRunning !== true) continue
+        await store
           .update(s =>
             s.presence.isTurnRunning
               ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
