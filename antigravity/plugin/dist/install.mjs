@@ -316,14 +316,6 @@ var MARK_LEGEND = [
   }
 ];
 
-// ../core/view/status-page-parts.ts
-var CHILD_MARK = SUBJECT_MARKS.working;
-var STALL_GAP = " \xB7 ";
-var DAY_MS = 24 * 60 * 6e4;
-
-// ../core/view/status-folds.ts
-var COUNTS_GAP = STALL_GAP.replace(" ", "\xA0");
-
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
 var RUNNING_FRAME_MS = 300;
@@ -791,7 +783,7 @@ shall may might must not no yes now still also just again already instead yet an
 about after before when while which what who whom why how where whether there here let lets get got have has had
 pr prs`.split(/\s+/)
 );
-var DAY_MS2 = 24 * 60 * 6e4;
+var DAY_MS = 24 * 60 * 6e4;
 
 // src/hooks-registration.ts
 var HOOK_TIMEOUT_SECONDS = 30;
