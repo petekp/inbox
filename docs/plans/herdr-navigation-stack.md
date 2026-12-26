@@ -2,7 +2,7 @@
 
 Status: building
 
-The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with back, the page's name and ?. Pressing a session's name opens its inbox in the pane. A coordinator is a session that runs other sessions, and its page also holds what they have. This replaces the footer, the page of a coordinator's group and the "This session" link. Only the Herdr look changes, since the other looks show one session.
+The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with back, the page's name and ?, and Go there on another terminal's session. Pressing a session's name opens its inbox in the pane. A coordinator is a session that runs other sessions, and its page also holds what they have. This replaces the footer, the page of a coordinator's group and the "This session" link. Only the Herdr look changes, since the other looks show one session.
 
 ## The state
 
@@ -42,7 +42,7 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 | The person focuses another terminal in the tab, otherwise | `home`, nothing opened, Help closed |
 | The person works in another tab for a second or more | The same as focusing another terminal, so the pane shows its own terminal's session when they come back |
 | The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
-| **Go to it** is pressed | Herdr focuses that terminal, and the focus does the rest |
+| **Go there** is pressed | Herdr focuses that terminal, and the focus does the rest |
 | The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses. The followed terminal's session stays until the person focuses another terminal or a new session starts there |
 | The followed terminal has had no session since it took focus | `home` is All alone |
 | A session starts in the followed terminal while a reply is open on All | `all`, so the person stays there, also once the reply closes |
@@ -54,7 +54,7 @@ All under `home` is not a choice. After a stop at a plain terminal, the next ter
 
 Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A supervisor counts the asks of the sessions it runs as its own. The asks of this page are taken off only when the page above counts them.
 
-A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages.
+A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages. Go there is not held to this, since it goes to the terminal of the page it was drawn on.
 
 A move that comes due while a reply is open is dropped, not put off. A page that moved as escape closed the field would take the next key on another session.
 
@@ -98,7 +98,7 @@ A press must reach the session it was drawn for:
 - All draws a card for each coordinator with up to three rows that wait, the other sessions, PRs, Finds and Quiet. A card's header, and the line that says how many more rows wait, open the coordinator's page. A heading that names a session is pressed whole and opens it, and so is any other session.
 - A session with a live session under it, or with the coordinator label, has a coordinator's page. It opens on Status, which ends with the sessions it runs. They follow under one heading, Sessions, the ones that wait on the person first. A session the Status shows under a piece of work opens from its row there and is not listed again. Asks, Finds and PRs add what every session under it has, after its own rows, and each such row names its session. Stopped turns, open dialogs and blocked helpers lead Asks.
 - When a session starts running others, their rows join its tabs and the tab shown does not change. When the last one ends, its rows leave. A row with an open reply stays until the reply is sent or closed.
-- Another terminal's session has a line under its tabs that says so, with Go to it.
+- Another terminal's session has Go there in the bar, right after its name.
 
 A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to set an offset and asks for handles to be made in `init`. So the look makes a fixed set: All, Help, and four tabs for each of eight sessions. A ninth session on the stack takes the set used longest ago, and that page opens at its top.
 
@@ -117,7 +117,7 @@ A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to
 Each PR also updates the docs its change makes untrue: `docs/looks/`, `docs/herdr.md`, `docs/principles.md` and `GLOSSARY.md`.
 
 1. One `SessionPage` on the provider's read and queue, with everything under "One path for a session page". Nothing looks different.
-2. The stack, the bar, back, the other-terminal line and the keys. The footer and the page of a coordinator's group go.
+2. The stack, the bar, back, Go there on another terminal's page and the keys. The footer and the page of a coordinator's group go.
 3. All and a coordinator's page draw only the blocks near the view.
 4. Page moves slide.
 
@@ -163,5 +163,5 @@ Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.
 These three are settled:
 
 1. All has no links that jump to Asks, Active, PRs and Finds. The bar replaces the header that held them, and the sections stay on the page.
-2. The Go to session button on a row reads Go to terminal, since the session's name now opens in the pane. This is the Herdr look only, since other looks share the label.
+2. The Go to session button on a row reads Go there, since the session's name now opens in the pane. This is the Herdr look only, since other looks share the label.
 3. A terminal with no session shows All, so "No inbox in this terminal" no longer shows there. All keeps a line at its top only for Codex on its shared background server, since that line says how to fix it.

@@ -5,7 +5,7 @@ import { notTakingPressesBanner, resumeCommand, scopedNotTakingPressesBanners } 
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { LocalResult } from '../../types'
 import type { Block, Does } from './blocks'
-import { GO_TO_TERMINAL, button } from './blocks'
+import { GO_THERE, button } from './blocks'
 import { resultLine } from './out'
 import type { HeldRead } from './reads'
 import type { RowSession } from './row-inputs'
@@ -75,7 +75,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
         }),
       ]
     : []
-  const goToSession = button(`${BANNER_ID} session`, GO_TO_TERMINAL, 'quiet', { is: 'focusTerminal' })
+  const goToSession = button(`${BANNER_ID} session`, GO_THERE, 'quiet', { is: 'focusTerminal' })
   const copied = s.copied ? resultLine(s.copied, null) : null
 
   return [

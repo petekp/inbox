@@ -4,6 +4,7 @@ import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
+import { BACK_TO_ALL } from './blocks'
 import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
@@ -337,7 +338,7 @@ export class PanePages {
     const above = isHelpShown ? top : this.path.at(-2)
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === 'all' ? 'All' : this.nameOf(above) } : null,
+      back: above ? { label: above.is === 'all' ? BACK_TO_ALL : this.nameOf(above) } : null,
     }
   }
 }

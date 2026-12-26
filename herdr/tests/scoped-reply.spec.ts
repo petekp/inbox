@@ -431,7 +431,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     ['Done', 'd'],
     ['Reply', 't'],
     ['Explain', 'e'],
-    ['Go to terminal', null],
+    ['Go there', null],
     ['Dismiss', 'x'],
   ])
   expect(press('x')).toBe(true)
