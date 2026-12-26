@@ -4,7 +4,7 @@ This plugin brings the inbox to both the Antigravity desktop app
 (`Antigravity.app`) and the Antigravity CLI (`agy`):
 
 - In **Antigravity.app**, the inbox renders natively inside Antigravity's
-  side pane (`+` menu -> **Inbox**). No Herdr app is needed.
+  side pane (`+` -> **Plugins** -> **Inbox**). No Herdr app is needed.
 - In **`agy` CLI**, `agy` has no inbox view of its own, so the inbox shows
   in a pane of the Herdr app beside the terminal `agy` runs in.
 
@@ -65,8 +65,8 @@ run without asking you. Other tools ask as before.
 ### In Antigravity.app
 
 1. Restart Antigravity after installing so it loads the plugin.
-2. Open a conversation and click **+** in the side pane header, then pick
-   **Inbox**.
+2. Open a conversation and click **+** in the side pane header, then
+   **Plugins** and **Inbox**.
 
 Closing the side pane cancels any unsent reply waiting on Undo or a running
 turn rather than sending it later when you reopen the pane.

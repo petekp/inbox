@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -252,17 +252,37 @@ test('concurrent desktop conversations under one language_server PID keep indepe
   expect(stateB.endedAt).toBeNull()
   expect(stateA.presence.isTurnRunning).toBe(true)
   expect(stateB.presence.isTurnRunning).toBe(true)
+})
 
-  const openReply = await fire(CONV_A, {
-    hookEventName: 'PreInvocation',
-    invocationNum: 0,
-    initialNumSteps: 2,
-    lastUserInput: '/inbox:open',
-  })
-  expect(openReply).toMatchObject({
-    terminationBehavior: 'terminate',
-    injectSteps: [{ errorMessage: { userMessage: 'Open Inbox from the side pane + menu in Antigravity.' } }],
-  })
+test("/inbox:open picked in the app says where Inbox is, and another plugin's open skill runs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agy-desktop-open-'))
+  folders.push(dir)
+  const deps: HookDeps = {
+    dir,
+    now: () => NOW,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    activation: async () => DESKTOP,
+    startUpdate: () => undefined,
+    log: () => undefined,
+  }
+  const transcriptPath = join(dir, 'transcript.jsonl')
+  const picked = async (id: string, plugin: string, initialNumSteps = 1) => {
+    const content = `/open is a [Slash Command]: /home/me/.gemini/config/plugins/${plugin}/skills/open/SKILL.md`
+    const step = { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content }
+    await writeFile(transcriptPath, `${JSON.stringify(step)}\n`)
+    const hook = { hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps, lastUserInput: '/open ' }
+    return handleHook(
+      JSON.stringify({ conversationId: id, rootConversationId: id, cwd: dir, transcriptPath, ...hook }),
+      deps,
+    )
+  }
+
+  const answer = await picked(CONV_A, 'inbox')
+  expect(answer).toHaveProperty('terminationBehavior', 'terminate')
+  expect(JSON.stringify(answer)).toContain('choose +, then Plugins, then Inbox.')
+  expect(await picked(CONV_A, 'inbox', 4)).not.toHaveProperty('terminationBehavior')
+  expect(await picked(CONV_B, 'files')).not.toHaveProperty('terminationBehavior')
+  expect((await agyStore.readState(dir, CONV_B)).presence.isTurnRunning).toBe(true)
 })
 
 test('desktop server refuses all four pane-only tools when the call carries root_conversation_id', async () => {
