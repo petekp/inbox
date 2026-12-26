@@ -37,6 +37,6 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/desktop-delivery.ts` | Antigravity desktop host. `desktopDelivery`: per-conversation FIFO queue holding outbound press messages during running turns and dispatching them via `pendingMessages` for iframe `ui/message` delivery. |
 | `antigravity/src/desktop-host.ts` | Antigravity desktop host. `createDesktopHandlers`: serves `inbox_view`, `inbox_press`, `inbox_delivery` and demo requests without deadlocking send presses. |
 | `antigravity/src/desktop-view.ts` | Antigravity desktop host. Builds `McpTabView` from `AgyState`, blank new-chat views, and per-conversation demo sessions. |
-| `antigravity/src/server-tools.ts` | Antigravity host. `HERDR_TOOLS`, `DESKTOP_TOOLS` (with `aux_pane` entrypoint and `hideFloatingComposer: true`), and `agentSessionOf` / `paneSessionOf` for `_meta` routing. |
+| `antigravity/src/server-tools.ts` | Antigravity host. `HERDR_TOOLS`, `DESKTOP_TOOLS` (with `aux_pane` entrypoint and `hideFloatingComposer: true`), `agentSessionOf` and `paneSessionOf` for `_meta` routing, and `callDesktopTool` for pane requests. |
 | `antigravity/src/tab-page.ts` | Antigravity desktop host. `TAB_HTML`: placeholder replaced at build time by `antigravity/build.mjs` with the bundled MCP App tab HTML. |
 | `antigravity/src/texts.ts` | Antigravity host. `ANTIGRAVITY`, the host's names in the texts the agent and the inbox model read. |

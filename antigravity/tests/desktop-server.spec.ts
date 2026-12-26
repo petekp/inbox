@@ -353,3 +353,37 @@ test('desktop server returns a clear structured error for an over-limit reply in
   expect(over.structuredContent.pendingMessages).toEqual([])
   await s.server.end()
 })
+
+test('a stale tab and an unknown delivery report leave the queued message for the current tab', async () => {
+  const s = await makeDesktopServer(folders)
+  const meta = { [CONV_META]: CONV_A }
+  try {
+    await s.tool(
+      'record',
+      { kind: 'question', ask: 'Deploy?', context: 'Ready.', options: ['Yes', 'No'] },
+      { ...meta, [ROOT_META]: CONV_A },
+    )
+    await s.tool('inbox_view', { tab: 'needsYou' }, meta)
+    const state = await agyStore.updateState(s.dir, CONV_A, x => ({
+      ...x,
+      presence: { ...x.presence, isTurnRunning: true },
+    }))
+    const id = state.ledger.items[0]?.id
+    if (!id) throw new Error('Expected an open question')
+    await s.tool('inbox_press', { press: { action: 'explain', id }, thread: CONV_A }, meta)
+    await agyStore.updateState(s.dir, CONV_A, x => ({ ...x, presence: { ...x.presence, isTurnRunning: false } }))
+    const pending = async (name: string, args: Record<string, unknown>) => {
+      const reply = (await s.tool(name, args, meta))?.result as { structuredContent: { pendingMessages: unknown[] } }
+      return reply.structuredContent.pendingMessages
+    }
+    expect(
+      await pending('inbox_press', { press: { action: 'collapse', id, isCollapsed: true }, thread: CONV_B }),
+    ).toEqual([])
+    expect(await pending('inbox_press', { press: { action: 'explain', id }, thread: CONV_B })).toEqual([])
+    expect(await pending('inbox_delivery', { deliveryId: 'unknown', outcome: { state: 'accepted' } })).toEqual([])
+    expect(await pending('inbox_view', { tab: 'needsYou' })).toHaveLength(1)
+    expect(await pending('inbox_view', { tab: 'needsYou' })).toEqual([])
+  } finally {
+    await s.server.end()
+  }
+})

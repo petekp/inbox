@@ -1,3 +1,10 @@
+import { preconditionsOf } from '../../core/domain/preconditions'
+import type { RowPress } from '../../core/domain/presses'
+import { holdsOf, isMcpPress, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
+import { noteText } from '../../core/view/press-reducer'
+import type { PrPress } from '../../core/view/pr-press'
+import { stamped } from '../../node-host/mcp-tab'
+import type { createDesktopHandlers } from './desktop-host'
 import { agentTools } from '../../core/runtime/tools'
 import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, TAB_ADDRESS } from '../../core/view/mcp-tab'
 import { isSessionFile } from '../../core/view/session-files'
@@ -141,4 +148,72 @@ export function paneSessionOf(params: unknown): string | null {
   if (conv === '') return ''
 
   return null
+}
+
+const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
+
+/** Routes Antigravity desktop `aux_pane` RPC tool calls (`inbox_tab_page`, `inbox_view`, `inbox_press`, `inbox_delivery`). */
+export async function callDesktopTool(
+  name: string,
+  args: Record<string, unknown>,
+  params: unknown,
+  {
+    currentPage,
+    prepare,
+    sessions,
+  }: {
+    currentPage: () => Promise<string>
+    prepare: (id: string) => void
+    sessions: {
+      onDesktopView: ReturnType<typeof createDesktopHandlers>['onView']
+      onDesktopPress: ReturnType<typeof createDesktopHandlers>['onPress']
+      onDesktopDelivery: ReturnType<typeof createDesktopHandlers>['onDelivery']
+    }
+  },
+) {
+  if (name !== 'inbox_tab_page' && name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery')
+    return null
+  if (isModelMeta(params)) return { ...text('Not done: pane tools cannot be called by the agent.'), isError: true }
+  if (name === 'inbox_tab_page')
+    return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
+  const id = paneSessionOf(params)
+  if (id === null) return { ...text('Not done: this call names no valid conversation.'), isError: true }
+  if (name === 'inbox_view') {
+    if (id !== '') prepare(id)
+    const view = await sessions.onDesktopView(id, {
+      demo: args.demo === true,
+      sentTab: shownTabOf(args.tab),
+      holds: holdsOf(args),
+      shownRows: shownRowsOf(args),
+    })
+    return { ...text(args.demo === true ? 'Inbox demo' : 'Inbox view'), structuredContent: view }
+  }
+  if (name === 'inbox_press') {
+    if (id !== '') prepare(id)
+    const asked = isRecord(args.press) ? args.press : null
+    const when = preconditionsOf(args.when)
+    if (when === null) return { ...text('when is not a list of known checks'), isError: true }
+    const isCollapse = asked?.action === 'collapse' && typeof asked.id === 'string' && asked.id !== ''
+    if (!isCollapse && !isMcpPress(asked)) return { ...text('Not done: invalid press.'), isError: true }
+    const p = isCollapse
+      ? { action: 'collapse' as const, id: asked.id as string, isCollapsed: asked.isCollapsed === true }
+      : (asked as RowPress | PrPress)
+    const reply = await sessions.onDesktopPress(id, p, {
+      demo: args.demo === true,
+      thread: args.thread,
+      holds: holdsOf(args),
+      when,
+      pressedAt: typeof args.pressedAt === 'number' ? args.pressedAt : undefined,
+    })
+    return { ...text(reply.error ?? (reply.note ? noteText() : 'Done')), structuredContent: reply }
+  }
+  const deliveryId = typeof args.deliveryId === 'string' ? args.deliveryId : ''
+  const raw = isRecord(args.outcome) ? args.outcome : null
+  const state = raw?.state
+  if (deliveryId === '' || (state !== 'accepted' && state !== 'rejected' && state !== 'unconfirmed'))
+    return { ...text('Not done: invalid delivery report.'), isError: true }
+  const reason = typeof raw?.reason === 'string' && raw.reason ? raw.reason : 'The host refused the message.'
+  const outcome = state === 'accepted' ? ({ state: 'accepted', queuedId: null } as const) : ({ state, reason } as const)
+  const reply = await sessions.onDesktopDelivery(id, deliveryId, outcome, holdsOf(args), args.demo === true)
+  return { ...text(reply.error ?? 'Done'), structuredContent: reply }
 }
