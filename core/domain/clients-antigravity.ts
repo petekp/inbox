@@ -111,7 +111,7 @@ export const ANTIGRAVITY: Client = {
     'herdr-first-ask-open': {
       kind: 'different',
       reason:
-        "In Antigravity.app, Inbox opens in the app's side pane instead, when the agent records the conversation's first question or task. One a subagent records, or the inbox model adds after a reply, opens nothing, since the app opens a pane only as a tool call of that conversation answers.",
+        "In Antigravity.app, Inbox opens in the app's side pane instead, when the agent records a question or task, until the pane has shown once in that conversation. One a subagent records, or the inbox model adds after a reply, opens nothing, since the app opens a pane only as a tool call of that conversation answers.",
     },
     'herdr-install': {
       kind: 'different',

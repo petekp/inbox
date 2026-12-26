@@ -287,15 +287,13 @@ export function makeServer(given: ServerDeps): Server {
     }
   })()
 
-  /** Opens the side pane as the agent first records a question or task, also one the inbox model had already added. */
-  async function paneAtAnswer(r: Running, root: string, conversation: string, isFirstAsk: boolean): Promise<void> {
-    if (!isFirstAsk || conversation !== root) return pane.stayAtAnswer(conversation, 'record')
-    await pane.openAtAnswer(root, 'record', async () => {
-      await r.sessions
-        .storeOf(root)
-        .update(s => ({ ...s, sidePaneOpened: true }))
-        .catch((err: unknown) => deps.log(`the opened side pane was not saved: ${message(err)}`))
-    })
+  /**
+   * Opens the side pane as the agent records a question or task, also one the inbox model had already added, until the
+   * pane has shown once. The app opens none for a conversation that is not on screen.
+   */
+  async function paneAtAnswer(root: string, conversation: string, isUnseenAsk: boolean): Promise<void> {
+    if (isUnseenAsk && conversation === root) await pane.openAtAnswer(root, 'record')
+    else await pane.stayAtAnswer(conversation, 'record')
   }
 
   /** Opens the side pane for the person's `/inbox`. A subagent's answer opens none, since no pane shows it. */
@@ -325,7 +323,7 @@ export function makeServer(given: ServerDeps): Server {
     prepare(r, id)
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
-    let isFirstAsk = false
+    let isUnseenAsk = false
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
         deps.delegate?.(id).catch(() => null) ?? null,
@@ -351,10 +349,10 @@ export function makeServer(given: ServerDeps): Server {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)
       }
-      isFirstAsk = isAskRecorded && saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
+      isUnseenAsk = isAskRecorded && saved.tabSeenAt === 0
       return result
     })
-    if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(r, id, conversationOf(params) ?? '', isFirstAsk)
+    if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(id, conversationOf(params) ?? '', isUnseenAsk)
 
     return text(answer)
   }

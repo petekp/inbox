@@ -81,10 +81,10 @@ export function sidePane({
       return DESKTOP_TOOLS.map(tool => (listing.has(tool.name) ? { ...tool, _meta: PANE_META } : tool))
     },
     /**
-     * Has the answer of the running call to `tool` open the pane, and resolves whether the app will open it. `onOpening`
-     * runs before the answer, once it will.
+     * Has the answer of the running call to `tool` open the pane. Resolves whether the app will open it, if the
+     * conversation is on screen.
      */
-    async openAtAnswer(conversation: string, tool: string, onOpening?: () => Promise<void>): Promise<boolean> {
+    async openAtAnswer(conversation: string, tool: string): Promise<boolean> {
       if (!notify) return false
       const opening: Opening = { conversation, tool, isAnswered: false, cancelEnd: () => undefined }
       change(() => openings.add(opening))
@@ -92,7 +92,6 @@ export function sidePane({
         end(opening)
         return false
       }
-      await onOpening?.()
       opening.isAnswered = true
       opening.cancelEnd = after(MARK_MS, () => end(opening))
 

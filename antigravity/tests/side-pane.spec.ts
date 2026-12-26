@@ -90,11 +90,36 @@ test('the first question opens the pane once, and a finding never does', async (
   await app.fireDue()
   expect(app.isMarked()).toBe(false)
 
+  await app.showPane(CONV_A)
   await app.record(CONV_A, question('Add a test?'))
   expect(app.opened).toEqual([CONV_A])
 
   await app.record(CONV_B, question('Ship it?'))
   expect(app.opened).toEqual([CONV_A, CONV_B])
+  await app.server.end()
+})
+
+test('a pane that never showed opens at the next question, and once closed it stays closed', async () => {
+  const app = await appWorld({ readsList: true })
+  await app.record(CONV_A, question('Fix the typo?'))
+  app.advance(3_000)
+  await app.fireDue()
+
+  await app.showPane(CONV_B)
+  await app.record(CONV_B, question('Ship it?'))
+  await app.record(CONV_A, finding)
+  expect(app.isMarked()).toBe(false)
+  expect(app.opened).toEqual([CONV_A])
+
+  await app.record(CONV_A, question('Add a test?'))
+  expect(app.opened).toEqual([CONV_A, CONV_A])
+  await app.showPane(CONV_A)
+  expect(app.isMarked()).toBe(false)
+
+  app.advance(60_000)
+  await app.fireDue()
+  await app.record(CONV_A, question('Rename the file?'))
+  expect(app.opened).toEqual([CONV_A, CONV_A])
   await app.server.end()
 })
 

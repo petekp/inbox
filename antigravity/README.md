@@ -71,8 +71,9 @@ prompts for its own agent tools (`record`, `close`, `order_prs` and
    **Plugins** and **Inbox**.
 
 Inbox also opens there on its own when the agent records the first question
-or task of a conversation. It opens once, so a pane you close stays closed.
-A question or task a subagent records does not open it.
+or task of a conversation. If you were in another conversation then, the next
+one opens it. Once Inbox has shown, a pane you close stays closed. A question
+or task a subagent records does not open it.
 
 Closing the side pane cancels any unsent reply waiting on Undo or a running
 turn rather than sending it later when you reopen the pane.
