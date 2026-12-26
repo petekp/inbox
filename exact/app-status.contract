@@ -5,7 +5,8 @@ members App
   state statusAsk = ""
   state statusAskOrder: string[] = []
   state statusClosedAsk = ""
-  derive statusAskIds = inbox.statusRows.filter(s => s.ask != "").map(s => s.ask)
+  derive statusAskRows = inbox.statusRows.filter(s => s.ask != "")
+  derive statusAskIds = statusAskRows.map(s => s.ask)
   derive statusAskAt = statusAskOrder.indexOf(statusAsk)
   derive statusSelected = statusAsk == "" or statusAskIds.includes(statusAsk) ? statusAsk : match first(statusAskOrder.slice(statusAskAt + 1).filter(id => statusAskIds.includes(id))) { case some(id) => id, case none => match statusAskOrder.slice(0, statusAskAt < 0 ? 0 : statusAskAt).filter(id => statusAskIds.includes(id)).at(-1) { case some(id) => id, case none => "" } }
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
