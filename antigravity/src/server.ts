@@ -22,7 +22,8 @@ import { agySessions } from './server-host'
 import type { AgySessions, HostDeps } from './server-host'
 import { followTerminal } from './server-terminal'
 import type { EventStream } from './server-terminal'
-import { agentSessionOf, DESKTOP_TOOLS, HERDR_TOOLS } from './server-tools'
+import { agentSessionOf, conversationOf, HERDR_TOOLS, paneSessionOf } from './server-tools'
+import { sidePane } from './side-pane'
 import { callDesktopTool } from './desktop-host'
 import { applyTurnEvent, withClock, withTerminalStatus } from './session'
 import { agyStore } from './state'
@@ -167,6 +168,7 @@ export function makeServer(given: ServerDeps): Server {
     }
   }
 
+  const pane = sidePane({ notify: deps.notify, after: deps.after })
   const currentPage = async () => (await deps.devPage?.()) ?? deps.tabHtml ?? ''
 
   function follow(r: Running): void {
@@ -281,8 +283,20 @@ export function makeServer(given: ServerDeps): Server {
     }
   })()
 
+  /** Opens the side pane with a `record` answer when it adds the conversation's first question or task. */
+  async function paneAtAnswer(r: Running, root: string, conversation: string, isFirstAsk: boolean): Promise<void> {
+    if (!isFirstAsk || conversation !== root) return pane.stayAtAnswer(conversation)
+    await pane.openAtAnswer(root, async () => {
+      await r.sessions
+        .storeOf(root)
+        .update(s => ({ ...s, sidePaneOpened: true }))
+        .catch((err: unknown) => deps.log(`the opened side pane was not saved: ${message(err)}`))
+    })
+  }
+
   async function callTool(r: Running, name: string, args: Record<string, unknown>, params: unknown) {
     if (r.mode === 'desktop') {
+      if (name === 'inbox_view') pane.done(paneSessionOf(params) ?? '')
       const reply = await callDesktopTool(name, args, params, {
         currentPage,
         prepare: id => prepare(r, id),
@@ -296,6 +310,7 @@ export function makeServer(given: ServerDeps): Server {
     prepare(r, id)
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
+    let isFirstAsk = false
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
         deps.delegate?.(id).catch(() => null) ?? null,
@@ -305,10 +320,12 @@ export function makeServer(given: ServerDeps): Server {
       ])
       let result = ''
       let isPrAdded = false
+      let isAskAdded = false
       const saved = await r.sessions.storeOf(id).update(s => {
         const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
         result = changed.result
         isPrAdded = addsTabPr(s, changed.state)
+        isAskAdded = changed.state.ledger.items.some(item => !s.ledger.items.some(known => known.id === item.id))
         return withPreviewPages(changed.state, place)
       })
       if (place) await deps.previewPages?.write(place, saved.ledger)
@@ -316,8 +333,10 @@ export function makeServer(given: ServerDeps): Server {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)
       }
+      isFirstAsk = isAskAdded && saved.tabSeenAt === 0 && saved.sidePaneOpened !== true
       return result
     })
+    if (r.mode === 'desktop' && name === 'record') await paneAtAnswer(r, id, conversationOf(params) ?? '', isFirstAsk)
 
     return text(answer)
   }
@@ -339,7 +358,7 @@ export function makeServer(given: ServerDeps): Server {
         const r = await checked
         if (r === null) return ok({ tools: [] })
         const isDesktop = !('undecided' in r) && r.mode === 'desktop'
-        return ok({ tools: isDesktop ? DESKTOP_TOOLS : HERDR_TOOLS })
+        return ok({ tools: isDesktop ? pane.tools() : HERDR_TOOLS })
       }
       case 'resources/list': {
         const r = await checked

@@ -42,7 +42,7 @@ export const ANTIGRAVITY: Client = {
     'band-and-stop-rows': {
       kind: 'different',
       reason:
-        'Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, the person opens Inbox in the side pane from +, then Plugins. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI).',
+        'Draws no band in either mode. In agy CLI, the Herdr look shows the counts and opens on the first question or task. In Antigravity.app, Inbox opens in the side pane at the first question or task the agent records, or from +, then Plugins. Stops draw as a banner at the top of Asks from Stop `terminationReason` and `error` (plus Herdr error status in agy CLI).',
     },
     'exchange-trigger': {
       kind: 'different',
@@ -110,7 +110,7 @@ export const ANTIGRAVITY: Client = {
     'herdr-first-ask-open': {
       kind: 'different',
       reason:
-        'Used in agy CLI inside Herdr. Antigravity.app has no automatic side-pane open from the server; the person opens Inbox from the + menu.',
+        "In Antigravity.app, Inbox opens in the app's side pane instead, when the agent records the conversation's first question or task. One a subagent records, or the inbox model adds after a reply, opens nothing, since the app opens a pane only as a tool call of that conversation answers.",
     },
     'herdr-install': {
       kind: 'different',

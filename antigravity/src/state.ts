@@ -59,6 +59,8 @@ export type AgyState = Session & {
   compactionCheckpoint?: number
   /** When the Antigravity desktop app's Inbox side pane last polled this conversation. */
   tabSeenAt: number
+  /** Whether the first question or task opened Inbox in Antigravity.app's side pane, so it opens at most once. */
+  sidePaneOpened?: boolean
   /** The tab the Antigravity desktop app's Inbox side pane last reported showing. */
   shownTab: ShownTab
   /** Status subject rows shown on screen since the last look end in the desktop side pane. */

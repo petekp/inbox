@@ -9,6 +9,9 @@ const CONVERSATION_META = 'antigravity.google/conversation_id'
 
 const APP_ONLY = { ui: { visibility: ['app'] } }
 
+/** What a tool's `_meta` says to name Inbox's side pane. */
+export const SIDE_PANE = { entrypoints: [{ type: 'aux_pane', title: 'Inbox', hideFloatingComposer: true }] }
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 
 const isSafeId = (id: string) => id !== '' && !/[\u0000-\u001f]/.test(id) && isSessionFile(`${id}.json`)
@@ -41,9 +44,7 @@ export const DESKTOP_TOOLS = [
     },
     _meta: {
       ui: { resourceUri: TAB_ADDRESS, visibility: ['app'] },
-      'com.google.antigravity/ui': {
-        entrypoints: [{ type: 'aux_pane', title: 'Inbox', hideFloatingComposer: true }],
-      },
+      'com.google.antigravity/ui': SIDE_PANE,
     },
   },
   {
@@ -101,6 +102,14 @@ export function agentSessionOf(params: unknown, mode: 'herdr' | 'desktop'): stri
   const conv = meta[CONVERSATION_META]
 
   return typeof conv === 'string' && isSafeId(conv) ? conv : null
+}
+
+/** The conversation a tool call's answer goes to, which for a subagent's call is not the root one its record is filed under. */
+export function conversationOf(params: unknown): string | null {
+  const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {}
+  const conv = meta[CONVERSATION_META]
+
+  return typeof conv === 'string' ? conv : null
 }
 
 /** Whether a tool call carries `root_conversation_id`, which Antigravity attaches to model calls and omits on pane calls. */
