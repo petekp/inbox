@@ -155,6 +155,7 @@ export const pageRow = (row: string) => `row ${row}`
 export const scopedRow = (a: Agent, row: string) => `row scoped:${keyOf(a)}/${row}`
 
 export function startedAfresh() {
+  clock = NOW
   later(SETTLED_MS)
   writtenFiles.length = 0
   wokenTerminals.length = 0
