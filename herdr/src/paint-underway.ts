@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
-import { SPACE_UNIT } from '../../core/view/layout'
+import { SPACE_UNIT, TEXT_END_BEARING_PT } from '../../core/view/layout'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import type { Block } from './blocks'
 import type { UnderwayBlock } from './card-block'
@@ -57,7 +57,7 @@ export function underwayEl(b: UnderwayBlock & Block, p: Paint, isInert: boolean)
           .child(b.text),
       ),
     )
-    .children(goThere ? [partEl('buttons', goThereEl(goThere.label, t.muted).ml(INSET))] : [])
+    .children(goThere ? [partEl('buttons', goThereEl(goThere.label, t.muted).ml(INSET).mr(-TEXT_END_BEARING_PT))] : [])
   const content = nestedEl(h_flex(), `indent ${b.id}`, b.depth, p)
     .pl(p.edge)
     .pt(firstLineAt(b))
@@ -72,7 +72,7 @@ export function underwayEl(b: UnderwayBlock & Block, p: Paint, isInert: boolean)
       press: (cx, isAll) => p.press(goThere, cx, isAll),
       isSelected: false,
     },
-    [goThereEl(goThere.label, t.foreground).right(p.edge - fillOf(b, p).right)],
+    [goThereEl(goThere.label, t.foreground).right(p.edge - fillOf(b, p).right - TEXT_END_BEARING_PT)],
     p,
     isInert || areButtonsLeaving,
   )

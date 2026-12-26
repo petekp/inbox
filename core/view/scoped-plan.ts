@@ -1,10 +1,10 @@
 import type { SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
-import { ACTION_KEYS, CHOICE_KEYS, answerRowOf, type AnswerRow } from './action-plan'
+import { ACTION_KEYS, CHOICE_KEYS, answerRowOf, isOptionFolded, type AnswerRow } from './action-plan'
 import { QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { openPrLabel, type PrPress } from './pr-press'
 import { fixLabel } from './feedback'
-import { actionLabel, answerDescriptionOf, optionNote } from './rows'
+import { ROW_COPY, actionLabel, answerDescriptionOf, optionNote } from './rows'
 import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 
 export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
@@ -34,6 +34,7 @@ export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
       /** A recommended answer's label without the "(recommended)" `label` adds, for a look that drops it where it does not fit. */
       unmarkedLabel?: string
     }
+  | { is: 'all-options'; label: string; emphasis: 'quiet'; hotkey: null }
   | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
   | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
 
@@ -61,9 +62,10 @@ function explainButtons(
  * permission prompt offers Go to session, or its answers in a look that cannot show the session, which passes
  * `canGoToSession` false. A question or task whose open row names its session on a line of its own (`rowFrom`) passes
  * false too, since the name on that line is the way there. Keys are the ones every other look's rows use: the choice letters for answers and the action
- * letters for the rest. Go to session has none, as elsewhere.
+ * letters for the rest. Go to session has none, as elsewhere. With `isAllShown` false, a long list of answers ends in
+ * "All N options", which stands for those `rowKeyPlan` folds on the session's own page.
  */
-export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): ScopedPlanButton[] {
+export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isAllShown = true): ScopedPlanButton[] {
   const { ask } = row
   const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
   if (ask.kind === 'stop') {
@@ -73,7 +75,8 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
     return [...resume, ...goToSession]
   }
   const options = scopedAskOptions(row)
-  const answers: ScopedPlanButton[] = options.map((option, i) => {
+  const shown = shownOptions(options, isAllShown)
+  const answers: ScopedPlanButton[] = shown.map((option, i) => {
     const isRecommended = option === ask.rec
     return {
       is: 'press',
@@ -95,8 +98,13 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
       hotkey: ACTION_KEYS.done ?? null,
     })
   const hasDirectAnswer = answers.length > 0
+  const allOptions: ScopedPlanButton[] =
+    shown.length < options.length
+      ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]
+      : []
   return [
     ...answers,
+    ...allOptions,
     { is: 'reply', label: 'Reply', emphasis: hasDirectAnswer ? 'quiet' : 'primary', hotkey: ACTION_KEYS.type ?? null },
     ...explainButtons(ask.id, row.remoteActions, ask.feedback),
     ...goToSession,
@@ -113,15 +121,21 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
 /**
  * What a question's tree draws for its answers, in the order `scopedAskButtons` gives them: each one's note, or null, and
  * whether they may share a line, as `rowKeyPlan` gives both for a row of the session's own page. Null for an ask with
- * no tree of answers, as a task.
+ * no tree of answers, as a task. `isAllShown` is as in `scopedAskButtons`.
  */
-export function scopedAnswerTree(row: ScopedAskRow): { notes: (string | null)[]; answerRow: AnswerRow | null } | null {
-  const options = scopedAskOptions(row)
+export function scopedAnswerTree(
+  row: ScopedAskRow,
+  isAllShown: boolean,
+): { notes: (string | null)[]; answerRow: AnswerRow | null } | null {
+  const options = shownOptions(scopedAskOptions(row), isAllShown)
   if (row.ask.kind !== 'question' || options.length === 0) return null
   const described = options.map(option => answerDescriptionOf(row.ask, option))
 
   return { notes: described.map(optionNote), answerRow: answerRowOf(described) }
 }
+
+const shownOptions = (options: readonly string[], isAllShown: boolean): string[] =>
+  options.filter((_, n) => isAllShown || !isOptionFolded(n, options.length))
 
 /** A scoped ask's answer options, with the recommended one first. */
 export function scopedAskOptions(row: ScopedAskRow): string[] {

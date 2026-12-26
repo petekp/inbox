@@ -161,14 +161,13 @@ export function actionsOf(
       action({ action: 'discuss', id }, 'Discuss', 'talk'),
       action({ action: 'dismiss', id }, 'Dismiss', 'mark'),
     ]
-  const isFolding = item.options.length > OPTIONS_FOLD_AT
   if (item.kind === 'task')
     return [
       ...stepActions,
       ...(item.options.length > 0
         ? item.options.map((option, n) =>
             action({ action: 'answer', id, option }, option, 'mark', {
-              isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
+              isFolded: isOptionFolded(n, item.options.length),
             }),
           )
         : [action({ action: 'done', id }, 'Done', 'mark')]),
@@ -183,7 +182,7 @@ export function actionsOf(
     ...options.map((option, n) =>
       action({ action: 'answer', id, option }, option, 'mark', {
         isPrimary: option === item.rec,
-        isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
+        isFolded: isOptionFolded(n, item.options.length),
       }),
     ),
     ...(item.previewPage ? [action({ action: 'previews', id }, previewsLabel(row.otherMachine), 'local')] : []),
@@ -313,6 +312,9 @@ export function rowAfterClose(rows: RowWait[], closedId: string): string | null 
 export function rowsIn<R>(entries: DrawnEntry<R>[]): R[] {
   return entries.flatMap(x => ('row' in x ? [x.row] : []))
 }
+
+/** Whether option `n` of `count` waits behind "All N options". */
+export const isOptionFolded = (n: number, count: number): boolean => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1
 
 type ActionKey = { slot: 'action'; action: ActionView; hotkey: string }
 

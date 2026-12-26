@@ -19,6 +19,7 @@ import {
   now,
   openByName,
   openedOn,
+  pageRow,
   pathOf,
   reread,
   scopedRow,
@@ -91,6 +92,31 @@ test('j and k walk the headers and rows in the order drawn, and enter on a heade
   panel.press('enter')
   panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
+})
+
+test('a long question on All folds and opens its answers as on its session’s own page', async () => {
+  const options = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven']
+  const labelsOf = (panel: Panel, id: string) =>
+    panel.panel.blocks.flatMap(b => (b.kind === 'row' && b.id === id ? b.buttons.map(k => k.label) : []))
+  const panel = await openedOn(HERE)
+  const file = JSON.parse(fileOf(HERE, now()))
+  for (const item of file.session.ledger.items) if (item.id === 'd12') Object.assign(item, { options, rec: 'Six' })
+  sessionFiles.set(pathOf(HERE), JSON.stringify(file))
+  await reread(panel)
+  const answersOn = (row: string) => {
+    const id = row.replace(/^row /, '')
+    const shown = () => labelsOf(panel, id).filter(l => options.some(o => l.startsWith(o)) || l.startsWith('All '))
+    const more = buttonOf(panel, row, 'All 7 options')
+    const folded = shown()
+    panel.click(more)
+    panel.paint()
+    return { folded, all: shown() }
+  }
+  const onPage = answersOn(pageRow('d12'))
+  toAll(panel)
+  expect(answersOn(scopedRow(HERE, 'd12'))).toEqual(onPage)
+  expect(onPage.folded).toHaveLength(5)
+  expect(onPage.all).toHaveLength(7)
 })
 
 test('the cursor leaves a row that closes', async () => {

@@ -104,6 +104,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     selectedKey: selected,
     followedKey: o.followedKey ?? null,
     collapsedRows: o.collapsedRows ?? new Set(),
+    optionsShown: o.optionsShown ?? new Set(),
     typing: o.typing ?? null,
     drafts: o.drafts,
     pressErrors: o.pressErrors ?? new Map(),

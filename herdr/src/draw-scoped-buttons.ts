@@ -66,6 +66,11 @@ export function plannedButtons(
           hotkey,
         ),
       }
+    if (step.is === 'all-options')
+      return button(`${rowKey} all-options`, step.label, step.emphasis, {
+        is: 'view',
+        change: { showOptions: o.blockId },
+      })
     if (step.is === 'go-to-session') {
       const id = `${rowKey} session`
       actions.set(id, {

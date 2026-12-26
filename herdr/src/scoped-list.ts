@@ -42,6 +42,7 @@ export class ScopedList {
   /** Whether the person comes to the list with its next draw. */
   isOpening = true
   readonly collapsedRows = new Set<string>()
+  readonly optionsShown = new Set<string>()
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
@@ -312,6 +313,12 @@ export class ScopedList {
       else this.toggleFold(id, cx)
       return
     }
+    if (does.is === 'view' && 'showOptions' in does.change) {
+      this.optionsShown.add(does.change.showOptions)
+      this.moved()
+      cx.notify()
+      return
+    }
     if (button.id === RESUME_ALL_ID) {
       this.moved(true)
       const { provider, presses } = this.host
@@ -413,7 +420,7 @@ export class ScopedList {
       const entry = provider.entryOf(sessionKey)
       if (entry) entries.set(sessionKey, entry)
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, shownOrder } = this
+    const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
     return {
       scope,
@@ -425,6 +432,7 @@ export class ScopedList {
       selectedKey,
       typing,
       collapsedRows,
+      optionsShown,
       expandedFolds,
       shownOrder,
       isOpening: this.isOpening || (isSortedAfresh && typing === null),

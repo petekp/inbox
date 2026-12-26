@@ -17,12 +17,14 @@ import { besideUnsent, resultLine, type RowLine } from './out'
 import type { RowSession } from './row-inputs'
 import type { LocalResult } from '../../types'
 
-/** What the scoped look keeps about its rows: the selected one, those collapsed, the open field, drafts and failed presses. */
+/** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts and failed presses. */
 export type ScopedRowUi = {
   selectedKey: string | null
   /** The session on the terminal the look follows. */
   followedKey?: SessionKey | null
   collapsedRows: ReadonlySet<string>
+  /** The rows whose long list of answers shows in full. */
+  optionsShown: ReadonlySet<string>
   typing: string | null
   drafts?: ReadonlyMap<string, string>
   pressErrors: ReadonlyMap<string, string>
@@ -105,7 +107,8 @@ export function askRowBlock(
   const isFollowed = row.sessionKey === ui.followedKey
   const terminal = entry?.terminal ?? null
   const hasGoThere = terminal !== null && holdsUp(row)
-  const answerTree = scopedAnswerTree(row)
+  const isAllShown = ui.optionsShown.has(blockId)
+  const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
   const onTrunk = answerTree ? { tree: 'trunk' as const } : {}
   const source = card?.isOwn === false && isOpen ? null : (card?.source ?? null)
@@ -150,7 +153,7 @@ export function askRowBlock(
     body,
     ...(isOpen && answerTree ? sideBySideOf(answers, answerTree.answerRow) : {}),
     buttons: isOpen
-      ? plannedButtons(scopedAskButtons(row, hasGoThere), {
+      ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown), {
           rowKey: row.key,
           blockId,
           rowId: row.ask.id,

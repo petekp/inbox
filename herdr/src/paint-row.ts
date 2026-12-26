@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { AGE_END_BEARING_PT, CONTROL_REACH_PT, LINE_LEADING_PT } from '../../core/view/layout'
+import { TEXT_END_BEARING_PT, CONTROL_REACH_PT, LINE_LEADING_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -213,7 +213,7 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
     .id(`age ${r.id}`)
     .flex_none()
     .when(!isUnderTitle, a => a.ml(INSET))
-    .when(isOnCards(p), a => a.mr(-AGE_END_BEARING_PT))
+    .when(isOnCards(p), a => a.mr(-TEXT_END_BEARING_PT))
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
 

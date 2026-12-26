@@ -3,7 +3,6 @@ import {
   CARD_COORDINATOR_GAP_PT,
   CARD_GAP_PT,
   CARD_PAD_TOP_PT,
-  QUIET_COORDINATORS_GAP_PT,
   ROW_PAD_PT,
 } from '../../core/view/layout'
 import type { Block, RowBlock } from './blocks'
@@ -97,10 +96,9 @@ function gapBetween(prev: Block, b: Block): number {
 /** The space above `b` after `prev`, both in one card. */
 function gapInCard(prev: Block, b: Block): number {
   if (b.kind !== 'card') return 0
-  if (!b.isOneLine) return CARD_COORDINATOR_GAP_PT
-  const followsOneLine = prev.kind === 'card'
+  const isAmongOneLiners = b.isOneLine && prev.kind === 'card'
 
-  return followsOneLine ? 0 : QUIET_COORDINATORS_GAP_PT
+  return isAmongOneLiners ? 0 : CARD_COORDINATOR_GAP_PT
 }
 
 /** The space above `b`, after `prev`: `section`, the space a gap block opened, or else the space between the two. */
