@@ -2,14 +2,15 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
+import { isReplyUnsent, isReplyWaiting } from '../../core/view/ui-controller-sent-reply'
 import type { Ended } from './out'
 import type { PressQueue } from './press-queue'
 
 /**
  * A typed reply sent from All or a coordinator's page: its row's block, the session and row it went to, the id its press ends
  * under, its words, the `at` of the row's last action when it was sent, its field's hint, the counts of the person's
- * moves and list uses when it was sent, whether the look is still sending it, and why it was refused when the look found
- * that itself.
+ * moves and list uses when it was sent, whether the look is still sending it, why it was refused when the look found
+ * that itself, and whether a field opened since took its words out of the draft.
  */
 type SentReply = {
   blockId: string
@@ -24,6 +25,7 @@ type SentReply = {
   isSending: boolean
   refusal: string | null
   isConfirmed: boolean
+  isDraftCleared: boolean
 }
 
 /** What the look holds when it settles its sent replies: drafts, press errors, the open field, moves and next press id. */
@@ -44,11 +46,26 @@ type Settled = { back: { blockId: string; hint: string | null }[]; isChanged: bo
 /**
  * The typed replies sent from All or a coordinator's page. Each keeps its draft until its session's view shows how it went, by
  * the rule the single-session looks use, `replyFate`: the draft goes once the reply arrived unedited with its field
- * closed, and stays when the reply was refused, taken back or never confirmed.
+ * closed, and stays when the reply was refused, taken back or never confirmed. A field opened while the host holds the
+ * reply starts empty, and the words of a reply that did not arrive come back once it closes, unless the person typed others.
  */
 export class SentReplies {
   private readonly sent = new Map<number, SentReply>()
+  /** The words of replies that did not arrive, by row, until its field is closed. */
+  private readonly returning = new Map<string, string>()
   private listUses = 0
+
+  /** Takes row `blockId`'s draft out of `drafts` when it is a sent reply that its host still holds. */
+  clearWaiting(blockId: string, drafts: Map<string, string>, sessionOf: SessionOf): void {
+    const draft = drafts.get(blockId)?.trim()
+    for (const [pressId, r] of this.sent) {
+      const last = sessionOf(r.sessionKey)?.view?.lastActions[r.rowId]
+      const isDraftWaiting = r.blockId === blockId && r.text === draft && isReplyWaiting({ ...r, pressId }, last)
+      if (!isDraftWaiting) continue
+      r.isDraftCleared = true
+      drafts.delete(blockId)
+    }
+  }
 
   /** Notes a wheel or a pointer move over the list, which counts as a move, as it does in the single-session look. */
   useList(): void {
@@ -57,7 +74,7 @@ export class SentReplies {
 
   /** Starts waiting on `reply`, as it was sent to a session whose view was `view`. */
   add(
-    reply: Omit<SentReply, 'atBefore' | 'listUses' | 'isSending' | 'refusal' | 'isConfirmed'>,
+    reply: Omit<SentReply, 'atBefore' | 'listUses' | 'isSending' | 'refusal' | 'isConfirmed' | 'isDraftCleared'>,
     view: SessionView | null | undefined,
   ): void {
     const atBefore = view?.lastActions[reply.rowId]?.at ?? null
@@ -68,6 +85,7 @@ export class SentReplies {
       isSending: true,
       refusal: null,
       isConfirmed: false,
+      isDraftCleared: false,
     })
   }
 
@@ -109,6 +127,7 @@ export class SentReplies {
       if (ended !== undefined) {
         if (ended.error !== null || ended.note !== null) {
           this.sent.delete(uiPressId)
+          if (isNewest && reply.isDraftCleared) this.returning.set(reply.blockId, reply.text)
           const isBack = ended.error !== null || ended.note === 'stale'
           const isQuiet = now.moves === reply.moves && this.listUses === reply.listUses
           const hasNotMoved = now.typing === null && isQuiet && now.nextPressId === uiPressId + 1
@@ -118,13 +137,30 @@ export class SentReplies {
         reply.isConfirmed = isPressConfirmed(ended)
       }
       if (!session?.view || session.queue.outOf('scoped', uiPressId) !== undefined) continue
-      const fate = replyFate({ ...reply, pressId: uiPressId }, session.view.lastActions[reply.rowId], false)
+      const last = session.view.lastActions[reply.rowId]
+      const sent = { ...reply, pressId: uiPressId }
+      const fate = replyFate(sent, last, false)
       if (fate === 'wait' || (fate === 'release' && now.typing === reply.blockId)) continue
+      const isKept = fate === 'keep' || fate === 'unconfirmed'
+      const isComingBack = isKept && isNewest && reply.isDraftCleared && isReplyUnsent(sent, last)
+      if (isComingBack) this.returning.set(reply.blockId, reply.text)
+      if (fate === 'unconfirmed') {
+        reply.isDraftCleared = false
+        continue
+      }
       this.sent.delete(uiPressId)
       if (fate !== 'release' || !isNewest || now.drafts.get(reply.blockId)?.trim() !== reply.text) continue
       now.drafts.delete(reply.blockId)
       settled.isChanged = true
     }
+    for (const [blockId, text] of this.returning) {
+      if (now.typing === blockId) continue
+      this.returning.delete(blockId)
+      if (now.drafts.get(blockId)?.trim()) continue
+      now.drafts.set(blockId, text)
+      settled.isChanged = true
+    }
+
     return settled
   }
 }

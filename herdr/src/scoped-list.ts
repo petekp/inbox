@@ -96,6 +96,8 @@ export class ScopedList {
   }
 
   openField(blockId: string, hint: string, cx: ScopeContext): void {
+    const { provider } = this.host
+    this.sentReplies.clearWaiting(blockId, this.drafts, key => provider.entryOf(key))
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
     this.typing = blockId
@@ -119,6 +121,7 @@ export class ScopedList {
     if (isDiscard) this.drafts.delete(this.typing)
     this.clearTyping()
     this.moved()
+    this.settleReplies()
     cx.notify()
   }
 

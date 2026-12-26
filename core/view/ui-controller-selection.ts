@@ -5,7 +5,7 @@ import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
-import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from './timing'
+import { FOLD_QUIET_MS, hasWords, PRESS_GUARD_MS, SETTLED_MS } from './timing'
 import {
   ROW_TAB_IDS,
   type InputKind,
@@ -369,7 +369,9 @@ export function selectRestored(ui: UiState, view: SessionView, now: number): UiS
   const tab = ROW_TAB_IDS.find(t => tabWaits(ui, view, t).some(r => r.id === restoring.id && r.isWaiting))
   if (tab === undefined) return withCommands(ui)
   const { id, reply } = restoring
-  const drafts = reply === undefined || ui.drafts[id] ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } }
+  const draft = ui.drafts[id]
+  const isKept = reply === undefined || (draft !== undefined && hasWords(draft))
+  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } }
   const cleared = { ...ui, drafts, restoring: null }
   if (ui.typing !== null && ui.typing !== id) return withCommands(cleared)
   const index = tabWaits(ui, view, tab).findIndex(r => r.id === id)

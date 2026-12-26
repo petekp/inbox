@@ -219,3 +219,20 @@ test('a settle while a Group reply is still being sent keeps it, so a refusal th
   expect(replies.settle(now, () => ({ queue, view })).back).toEqual([{ blockId: BLOCK_ID, hint: null }])
   expect(now.pressErrors.get(BLOCK_ID)).toBe('Disk full')
 })
+
+test('a Group field opened while its reply is queued is empty, and the words come back once it closes if the reply failed', async () => {
+  const { list, cx, pressIds, send, publish, take } = await groupReply()
+  await send()
+  const [pressId] = pressIds()
+  if (pressId === undefined) throw new Error('no press file written')
+  take(pressId)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'queued', message: WORDS } })
+
+  list.openField(BLOCK_ID, 'Reply…', cx)
+  expect(list.drafts.has(BLOCK_ID)).toBe(false)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'failed', reason: 'closed' } })
+  expect([list.typing, list.drafts.has(BLOCK_ID)]).toEqual([BLOCK_ID, false])
+
+  list.closeField(false, cx)
+  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
+})

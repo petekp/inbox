@@ -6,6 +6,20 @@ import type { LastAction, SentReply, UiState } from '../../types'
 export const isReplySaved = (sent: SentReply, last: LastAction | undefined): boolean =>
   last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text
 
+/** Whether the host saved `sent` and still holds it, for its Cancel or until the agent can take it. */
+export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): boolean {
+  const state = last?.delivery?.state
+
+  return isReplySaved(sent, last) && (state === 'held' || state === 'queued')
+}
+
+/**
+ * Whether `sent`, which `last` does not show arriving, is known not to have reached the agent. A confirmed reply whose
+ * row then took another press may have reached it.
+ */
+export const isReplyUnsent = (sent: SentReply, last: LastAction | undefined): boolean =>
+  isReplySaved(sent, last) || !sent.isConfirmed
+
 /**
  * Whether the host took the reply sent on row `r`, though its press is still out: the row reads that reply as queued or
  * arrived. Herdr can cut off the look as it hears how a press ended, and the look then hears it up to a minute later.

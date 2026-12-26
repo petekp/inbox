@@ -29,7 +29,7 @@ The press guard keeps a second press by the same input from landing on a row tha
 
 ## Moving each look onto it
 
-Each PR deletes the look's own copy of the rules, listed in [Owners: rules written twice](../looks/owners-written-twice.md). It updates the look's rows in Differences on purpose, such as "Reply while its send is out". It adds a `FeatureId` row where a change below is a feature.
+Each PR deletes the look's own copy of the rules, listed in [Owners: rules written twice](../looks/owners-written-twice.md). It updates the look's rows in Differences on purpose. It adds a `FeatureId` row where a change below is a feature.
 
 ### omp panel (PR 2.2, done)
 
