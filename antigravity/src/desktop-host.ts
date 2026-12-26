@@ -165,7 +165,7 @@ export function createDesktopHandlers({
     if (stopped) return Promise.resolve()
     const existing = waking.get(id)
     if (existing) return existing
-    const started = recoverOnce(id)
+    const started = recoverOnce(id, 'watch')
       .then(() => (stopped ? undefined : wake(id)))
       .catch(() => undefined)
       .finally(() => {
@@ -176,13 +176,19 @@ export function createDesktopHandlers({
     return started
   }
 
-  function recoverOnce(id: string): Promise<void> {
+  async function recoverOnce(id: string, source: 'watch' | 'open' = 'open'): Promise<void> {
     if (id === '') return Promise.resolve()
     const existing = recovered.get(id)
-    if (existing) return existing
+    if (existing) {
+      await existing
+      if (source === 'watch' || recovered.get(id) === existing) return
+      return recoverOnce(id)
+    }
+    let found = false
     const run = appForkParent(dir, id)
       .then(parent =>
-        storeOf(id, parent ? undefined : 'existing').update(s => {
+        storeOf(id, parent && source === 'open' ? undefined : 'existing').update(s => {
+          found = true
           const live = deliveries.get(id)
           const unconfirmed = withAttemptsUncertain(
             withParent(s, parent),
@@ -193,7 +199,9 @@ export function createDesktopHandlers({
           return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
         }),
       )
-      .then(() => undefined)
+      .then(() => {
+        if (source === 'watch' && !found) recovered.delete(id)
+      })
       .catch(error => {
         recovered.delete(id)
         throw error

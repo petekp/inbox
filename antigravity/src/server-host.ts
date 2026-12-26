@@ -157,7 +157,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     const known = deliveries.get(id)
     if (known) return known
     if (target.mode !== 'herdr') throw new Error('Herdr delivery used in desktop mode.')
-    const store = storeOf(id)
+    const store = storeOf(id, 'existing')
     const made = agyDelivery<AgyState>({
       exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
       serialize: attempt => sends.run('send', attempt),
@@ -166,7 +166,15 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       hc: target.hc,
       terminal: target.terminal,
       read: store.read,
-      update: store.update,
+      update: async change => {
+        let found = false
+        const after = await store.update(s => {
+          found = true
+          return change(s)
+        })
+        if (!found) throw new Error(LEFT_REASON)
+        return after
+      },
       conversations: deps.conversations,
       watchLocks: deps.watchLocks,
       refuse: async (ids, reason) => {
