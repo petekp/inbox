@@ -27,10 +27,11 @@ import {
   toAll,
   writeAsks,
 } from './agents'
-import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
+import { allOf, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
 
 const { framesOf } = await import('./frames')
 const { spacesOf } = await import('../src/paint-gaps')
+const { edgesOf } = await import('./box-edges')
 
 beforeEach(startedAfresh)
 
@@ -236,11 +237,15 @@ test('the name of a coordinator that leaves another card for its own fades to it
     16,
   )
   const names = shown.filter(s => s.block === headerId(WORKER) && s.place.startsWith('card name'))
-  expect(names.some(s => s.opacity < 0.1)).toBe(true)
+  const grownAt = names.findIndex(s => s.textSize === 15)
+  expect(names.slice(0, grownAt).every(s => s.textSize === 13)).toBe(true)
+  expect(names.slice(grownAt).every(s => s.textSize === 15)).toBe(true)
+  expect(names[grownAt - 1]?.opacity).toBeLessThan(0.1)
+  expect(names[grownAt]?.opacity).toBeLessThan(0.1)
   expect(names.at(-1)?.opacity).toBe(1)
 })
 
-test('a coordinator grows to two lines and back with its name still and no word cut', async () => {
+test('a coordinator grows to two lines and back with its name still, no word cut and no connector through it', async () => {
   const panel = await onAll(LEAD)
   await writeAsks(panel, WORKER, false)
   const quiet = await headerBlocks(panel)
@@ -250,7 +255,7 @@ test('a coordinator grows to two lines and back with its name still and no word 
     [quiet, busy],
     [busy, quiet],
   ] as const) {
-    const { jumps, cuts, gaps, shown } = framesOf(
+    const { jumps, cuts, gaps, shown, strokes, rest } = framesOf(
       [
         [0, from],
         [400, to],
@@ -266,5 +271,85 @@ test('a coordinator grows to two lines and back with its name still and no word 
     expect(names.length).toBeGreaterThan(0)
     expect(names.every(s => s.opacity === 1)).toBe(true)
     expect(inHeader.some(s => s.text === DOES && s.opacity < 0.1)).toBe(true)
+    expect(strokes.filter(s => s.id === `stroke ${headerId(WORKER)} column 0 bottom`)).toEqual([])
+    const height = rest.fits.find(f => f.id === `fit ${headerId(WORKER)}`)?.content
+    expect(height).toBe(to === quiet ? 32 : 52)
   }
+})
+
+test('a one-line coordinator gets and loses the note beside its name while its sentence is hidden', async () => {
+  const panel = await onAll(LEAD)
+  await writeAsks(panel, WORKER, false)
+  const plain = await headerBlocks(panel)
+  const noted = plain.map(b => (b.id === headerId(WORKER) && b.kind === 'card' ? { ...b, note: 'reading' } : b))
+  for (const [from, to] of [
+    [plain, noted],
+    [noted, plain],
+  ] as const) {
+    const { shown } = framesOf(
+      [
+        [0, from],
+        [400, to],
+      ],
+      3_000,
+      16,
+    )
+    const inHeader = shown.filter(s => s.block === headerId(WORKER))
+    const draws = [...new Set(inHeader.map(s => s.at))].map(at => {
+      const opacityOf = (text: string) =>
+        inHeader.find(s => s.at === at && s.text === text && s.place.startsWith('card '))?.opacity ?? null
+      return { note: opacityOf('reading'), sentence: opacityOf(DOES) }
+    })
+    const changedAt = draws.findIndex((d, i) => i > 0 && (d.note === null) !== (draws[i - 1]?.note === null))
+    const around = draws.slice(changedAt - 1, changedAt + 1)
+    expect(around).toHaveLength(2)
+    expect(around.every(d => (d.note ?? 0) < 0.1 && (d.sentence ?? 1) < 0.1)).toBe(true)
+    expect(draws.at(-1)).toEqual({ note: to === noted ? 1 : null, sentence: 1 })
+  }
+})
+
+test('the bright name of a one-line coordinator stays on its name as it moves and is renamed', async () => {
+  const panel = await onAll(LEAD)
+  const terminals = [LEAD, SAME_ID, WORKER].map(a => terminalOf(a))
+  const { labels, ...terminal } = terminalOf(HERE)
+  const setLabels = (changed: Record<string, string>) =>
+    setExtraTerminals([...terminals, { ...terminal, labels: { ...labels, ...changed } }])
+  setLabels({})
+  await writeQuiet(panel, WORKER)
+  await writeQuiet(panel, HERE)
+  settledIds(panel)
+  while (selectedOn(panel) !== headerId(HERE)) {
+    panel.press('j')
+    panel.paint()
+  }
+  const drawn = () => {
+    const root = panel.paint()
+    later(16)
+    const edges = edgesOf(root, 20)
+    const partOf = (part: string, indent: string, rightOf: (name: Painted, line: Painted) => Painted | null) => {
+      const name = found(root, `${part} name ${headerId(HERE)}`)
+      const line = found(root, `${indent} ${headerId(HERE)}`)
+      return {
+        left: edges.find(e => e.node === line)?.inner.left,
+        right: edges.find(e => e.node === rightOf(name, line))?.inner.right,
+        spring: line.springs.get('left'),
+        opacity: name.style.opacity,
+        fadeMs: name.transitions.get('opacity'),
+      }
+    }
+    return {
+      name: partOf('card', 'indent', name => name.parent?.parent ?? null),
+      bright: partOf('bright', 'bright indent', (_, line) => line),
+    }
+  }
+  settledIds(panel)
+  const inWorker = { 'fleet.parent': keyOf(WORKER) }
+  const draws = [{}, inWorker, { ...inWorker, 'inbox.title': 'Reviewer' }].flatMap(change => {
+    setLabels(change)
+    return Array.from({ length: 120 }, drawn)
+  })
+  expect(draws.map(d => d.bright)).toEqual(draws.map(d => d.name))
+  expect(new Set(draws.map(d => d.name.left)).size).toBe(2)
+  expect(draws.every(d => typeof d.name.right === 'number')).toBe(true)
+  expect(new Set(draws.map(d => d.name.opacity)).size).toBeGreaterThan(1)
 })

@@ -90,7 +90,7 @@ function twoLineEl(b: CardBlock & Block, p: Paint): Element {
       h_flex()
         .items_start()
         .child(partEl('name', name))
-        .children(noteEls(b, t))
+        .children(noteEls(b, t).map(note => partEl('note', note)))
         .child(div().flex_1().min_w(INSET))
         .child(pageArrowEl(faintOf(t))),
     )
@@ -117,7 +117,7 @@ function oneLineEl(b: CardBlock, p: Paint): Element {
     .min_w(0)
     .max_w_full()
     .child(partEl('name', oneLineName(b, supportingOf(t))))
-    .children(noteEls(b, t))
+    .children(noteEls(b, t).map(note => partEl('note', note)))
   const sentence = partEl('under', div().flex_1().min_w(MIN_TEXT_COLUMN_PT).truncate().text_color(t.muted).child(does))
 
   return h_flex()
