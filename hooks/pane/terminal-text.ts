@@ -280,23 +280,39 @@ export const undoText = (label: UndoLabel): string => (label === ROW_COPY.undo ?
 /** The same button in the terminal, which names its key. */
 export const terminalUndoText = (label: UndoLabel): string =>
   label === ROW_COPY.undo ? ` ↺ ${UNDO_KEY}: ${label} ` : ` ${UNDO_KEY}: ${label} `
+/** The cells Claude Code's terminal draws around a Button's label, as `[ Cancel ]`. */
+const BUTTON_FRAME_CELLS = 4
 /** The columns between a terminal settled row's result label and its Undo. */
 export const SETTLED_LINE_GAP = 2
 
+/** The fewest cells a cut result label keeps on one line, so the row still names what it sent. */
+const SETTLED_LABEL_MIN_CELLS = 24
+
 /**
- * A terminal settled row's result label cut at a word to the one line it has (`cutLine`): the row's `textCells`, less
- * its result mark and its Undo or Cancel, which sit on the label's line. `undo` is null when it draws neither.
+ * A terminal settled row's result label as its lines, cut at a word (`cutLine`), and whether its Undo or Cancel goes on
+ * a line of its own under them. The label has one line, with the button beside it, unless the label does not fit there
+ * and would keep fewer than `SETTLED_LABEL_MIN_CELLS`. It then takes up to two lines. `undo` is null when the row draws
+ * neither.
  */
 export function terminalSettledLabel(
   label: string,
   textCells: number,
   hasMark: boolean,
   undo: UndoLabel | null,
-): string {
-  const undoCells = undo === null ? 0 : cellWidth(terminalUndoText(undo)) + SETTLED_LINE_GAP
-  const cells = textCells - (hasMark ? RESULT_MARK_CELLS : 0) - undoCells
+): { lines: string[]; isUndoUnder: boolean } {
+  const lineCells = textCells - (hasMark ? RESULT_MARK_CELLS : 0)
+  const undoCells = undo === null ? 0 : SETTLED_LINE_GAP + cellWidth(terminalUndoText(undo)) + BUTTON_FRAME_CELLS
+  const besideCells = lineCells - undoCells
+  const isBeside = cellWidth(label) <= besideCells || besideCells >= SETTLED_LABEL_MIN_CELLS
+  if (isBeside) return { lines: [cutLine(label, text => cellWidth(text) <= besideCells)], isUndoUnder: false }
 
-  return cutLine(label, text => cellWidth(text) <= cells)
+  return {
+    lines: wrapped(
+      cutLine(label, text => wrapped(text, lineCells).length <= 2),
+      lineCells,
+    ),
+    isUndoUnder: undo !== null,
+  }
 }
 
 /** A Status name or line as one span at its level: plain, muted or faint, on the selection color when `isOnSelection`. */

@@ -22,6 +22,7 @@ import {
   FRAME_INSET_PT,
   SELECTED_GAP_PT,
   TERMINAL_SIDE_CELLS,
+  terminalFieldColumns,
   terminalFieldRows,
   TREE_LINE_AT,
 } from './pane-sizes'
@@ -49,6 +50,7 @@ export function paneRows(
     typing,
     drafts,
     look,
+    release,
     now,
     ui,
     isAgeInSide,
@@ -157,10 +159,11 @@ export function paneRows(
     const isDesktopFieldLine = isTyping && look === 'desktop'
     /** The field's line runs under the row's side column, which holds only the age beside the title. */
     const fieldPt = desktopFieldPt(desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT)
+    const fieldColumns = terminalFieldColumns(release, textWidth, e.props.bodyColumns)
     const fieldRowCount = (text: string) =>
       look === 'desktop'
         ? desktopFieldRows(text, fieldPt, (line, pt) => desktopLines(line, pt).length)
-        : terminalFieldRows(text, submitLabel, { textColumns: textWidth, boxColumns: e.props.bodyColumns }, lineCount)
+        : terminalFieldRows(text, submitLabel, { textColumns: textWidth, boxColumns: fieldColumns }, lineCount)
     const fieldRowsNow = !isTyping ? 1 : fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')
     const field =
       Input && isTyping ? (
@@ -260,7 +263,7 @@ export function paneRows(
           ? fieldOverButtons({ look, Box }, `field-${row.id}`, field, fieldKeyRow(row.id, fieldActions(row)), {
               desktopPt: fieldPt,
               textColumns: textWidth,
-              fieldColumns: e.props.bodyColumns,
+              fieldColumns,
             })
           : actionRows(row.id, keys, more, textWidth)}
         {isStatusUnder ? (

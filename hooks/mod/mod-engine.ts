@@ -32,13 +32,17 @@ export type Engine = Omit<EngineCalls, 'list'> &
 /** The parts of `Mod` that `register.tsx` binds from `$` as they are. */
 type BoundParts = Pick<Mod, 'atoms' | 'pane' | 'conversation' | 'model' | 'setup' | 'writeSession'>
 
-/** `$.store`'s versioned read and write, or null where the engine predates them. */
-async function storeVersions(engine: Engine): Promise<StoreVersions | null> {
-  const release = await Promise.resolve()
+/** The Claude Code release the session runs, such as `2.1.337`, or '' when it cannot be told. */
+async function engineRelease(engine: Engine): Promise<string> {
+  return Promise.resolve()
     .then(() => engine.version())
     .then(v => (typeof v?.base === 'string' && v.base) || (typeof v?.version === 'string' ? v.version : ''))
     .catch(() => '')
-  if (!hasStoreVersions(release)) return null
+}
+
+/** `$.store`'s versioned read and write, or null where the engine predates them. */
+async function storeVersions(engine: Engine): Promise<StoreVersions | null> {
+  if (!hasStoreVersions(await engineRelease(engine))) return null
 
   return { get: engine.store.getVersioned, set: engine.store.setVersioned }
 }
@@ -106,6 +110,7 @@ export function modFrom(engine: Engine, parts: BoundParts): Mod {
     commands: engine,
     herdr: herdrCalls(engine),
     pluginRoot: engine.pluginRoot,
+    release: () => engineRelease(engine),
     commit: (owner, change) => commit(m, owner, change),
     sendUi: (events, surface) => sendUi(m, events, surface),
     publishStatus: (isEnding, isExit) => publishStatus(m, isEnding, isExit),

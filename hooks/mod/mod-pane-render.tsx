@@ -87,10 +87,11 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     look === 'desktop'
       ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1 }
       : { rowPad: blankLine, settledPad: 0, buttonGap: 2 }
-  const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
+  const [reads, theme, termProgram, release, , versions, askedAt] = await Promise.all([
     drawnReads(m),
     m.atoms.theme.read(),
     m.setup.terminalProgram(),
+    m.release(),
     // A redraw loop on desktop blocks clicks, so only the terminal draws running marks and Undo in frames.
     look === 'terminal' ? m.atoms.runningFrame.read() : null,
     paneVersions(m, e),
@@ -170,6 +171,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     Markdown,
     Input,
     look,
+    release,
     isNarrowDesktop,
     isAgeInSide,
     isAgeDropped,
