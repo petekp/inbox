@@ -1,70 +1,92 @@
-import type { SessionKey } from '../../core/domain/session-tree'
 import { HERDR_FORMAT } from '../../core/remote/herdr'
 import type { CollapseFile } from '../../core/remote/herdr-press-file'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { newPressId, pressPath } from './press-file'
 import type { QueueIo } from './queue-io'
-
-type Collapse = { isCollapsed: boolean; at: number }
+import { ReadGate } from './reads'
+import type { HomeKey } from './session-homes'
 
 type Save = {
-  io: Pick<QueueIo, 'random' | 'write' | 'wake'>
-  sessionKey: SessionKey
+  io: QueueIo
+  homeKey: HomeKey
   to: { appHome: string; sessionId: string }
   read: Extract<ReadSession, { is: 'read' }>
   row: string
-  collapse: Collapse
+  collapse: { isCollapsed: boolean; at: number }
 }
 
-/** As `PaneContext` says. */
+type Pending = {
+  io: QueueIo
+  path: string
+  terminal: string
+  file: CollapseFile
+  mayExist: boolean
+}
+
 type Starting = { startTask(body: () => Promise<void>, refused: () => void): void }
 
-/**
- * The look's fold saves. A save Herdr refuses to start, or whose write it refuses, waits here, the latest for each
- * row, and `retry` starts it again.
- */
+/** Keep the last requested fold per row and home. Writes for a row must land in order. */
 export class CollapseSaves {
-  private unsaved = new Map<string, Save>()
-  private saving = new Set<Save>()
+  private unsaved = new Map<string, Pending>()
+  private writes = new ReadGate()
 
-  save(s: Save, cx: Starting): void {
-    this.unsaved.set(`${s.sessionKey} ${s.row}`, s)
+  save({ io, homeKey, to, read, row, collapse }: Save, cx: Starting): void {
+    if (!read.savesCollapses) return
+    const id = newPressId(collapse.at, io.random())
+    const file: CollapseFile = { format: HERDR_FORMAT, id, collapse: { row, ...collapse } }
+    const path = pressPath(to.appHome, to.sessionId, id)
+    this.unsaved.set(JSON.stringify([homeKey, row]), {
+      io,
+      path,
+      terminal: read.envelope.terminal,
+      file,
+      mayExist: false,
+    })
     this.retry(cx)
   }
 
   retry(cx: Starting): void {
-    for (const [key, s] of this.unsaved) {
-      if (this.saving.has(s)) continue
-      this.saving.add(s)
+    for (const [key, pending] of this.unsaved) {
+      const lease = this.writes.ask(key, false, pending.io.now())
+      if (!lease) continue
       const write = async () => {
-        const isWritten = await writeCollapse(s.io, s.to, s.read, s.row, s.collapse).then(
-          () => true,
-          () => false,
-        )
-        if (isWritten && this.unsaved.get(key) === s) this.unsaved.delete(key)
-        this.saving.delete(s)
+        try {
+          while (this.writes.holds(lease)) {
+            const current = this.unsaved.get(key)
+            if (!current) return
+            this.writes.renew(lease, current.io.now())
+            const saved = await writeCollapse(current).catch(() => false)
+            if (!this.writes.holds(lease)) return
+            if (this.unsaved.get(key) !== current) continue
+            if (saved) this.unsaved.delete(key)
+            return
+          }
+        } finally {
+          this.writes.release(lease)
+        }
       }
-      cx.startTask(write, () => void this.saving.delete(s))
-      const isRefused = !this.saving.has(s)
-      if (isRefused) return
+      cx.startTask(write, () => this.writes.release(lease))
+      if (!this.writes.holds(lease)) return
     }
   }
 }
 
-/**
- * Writes a collapse file to the session's press folder, then wakes the host on the session's terminal. Writes nothing
- * when the host does not save collapses.
- */
-export async function writeCollapse(
-  io: Pick<QueueIo, 'random' | 'write' | 'wake'>,
-  to: { appHome: string; sessionId: string },
-  read: Extract<ReadSession, { is: 'read' }>,
-  row: string,
-  c: Collapse,
-): Promise<void> {
-  if (!read.savesCollapses) return
-  const id = newPressId(c.at, io.random())
-  const file: CollapseFile = { format: HERDR_FORMAT, id, collapse: { row, ...c } }
-  if ((await io.write(pressPath(to.appHome, to.sessionId, id), JSON.stringify(file))) === null)
-    await io.wake(read.envelope.terminal, id)
+async function writeCollapse(pending: Pending): Promise<boolean> {
+  const { io, path, file, terminal } = pending
+  if (pending.mayExist) {
+    const gone = await io.isGone(path)
+    if (gone === null) return false
+    if (!gone) {
+      await io.wake(terminal, file.id)
+      return true
+    }
+  }
+  pending.mayExist = true
+  const failure = await io.write(path, JSON.stringify(file))
+  if (failure !== null) {
+    pending.mayExist = typeof failure !== 'string'
+    return false
+  }
+  await io.wake(terminal, file.id)
+  return true
 }
