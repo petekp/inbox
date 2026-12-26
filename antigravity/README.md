@@ -15,7 +15,7 @@ message.
 
 You need:
 
-- `agy` 1.5.28 or later, signed in with `agy login` — required in both
+- `agy` 1.5.30 or later, signed in with `agy login` — required in both
   `Antigravity.app` and `agy` CLI because the inbox model updates rows and
   Status through `agy acp`. The inbox was last checked live with `agy`
   1.5.30. Its model calls ask for `claude-sonnet-5-5`, so `agy models`

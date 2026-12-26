@@ -2,6 +2,7 @@ import { isTabOpen as isMcpTabOpen, lookOnView as mcpLookOnView } from '../../co
 import type { HeardState, McpTabView } from '../../core/view/mcp-tab'
 import { withPersonTurn } from '../../core/domain/ledger-expiry'
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
+import { withShownDialogRow } from '../../core/view/dialog-row'
 import { sessionView } from '../../core/view/session-view'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { SessionView } from '../../core/view/session-view'
@@ -169,10 +170,11 @@ export function viewWithPresses(v: TabView, shown: readonly ShownPress[], now: n
   const source = v.source
   if (shown.length === 0 || source === undefined) return v
   const session = withPressesShown(source.session, shown, PRESS_HOST)
+  const view = sessionView(session, now, SETTLE_WINDOW_MS, holds ?? source.holds, {}, false, source.inputs)
 
   return {
     ...v,
-    ...sessionView(session, now, SETTLE_WINDOW_MS, holds ?? source.holds, {}, false, source.inputs),
+    ...withShownDialogRow(view, v),
     heard: v.heard,
     at: now,
   }

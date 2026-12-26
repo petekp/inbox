@@ -112,6 +112,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     deps.log(`agy hook not read: ${e.why}`)
     return {}
   }
+  // In agy CLI, the terminal's status reports the open dialog, and also when it closes.
+  if (e.kind === 'PreToolUse' && activation.mode !== 'desktop') return {}
   const { dir, now } = deps
   const root = e.rootConversationId
   const isRootHook = e.conversationId === root

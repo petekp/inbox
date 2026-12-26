@@ -26,7 +26,7 @@ export const ANTIGRAVITY: Client = {
     'open-dialog-asks': {
       kind: 'different',
       reason:
-        'Shown in agy CLI via Herdr terminal status, but not in Antigravity.app, where no hook or API exposes an open dialog while a turn runs.',
+        "A question dialog shows in both. An open permission prompt shows in agy CLI, from Herdr's terminal status, but not in Antigravity.app, where no hook runs for it.",
     },
     'tool-output-urls': { kind: 'full' },
     'pr-link-from-output': { kind: 'full' },

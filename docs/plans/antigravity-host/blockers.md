@@ -97,7 +97,7 @@ Skeleton: `antigravity/src/activation.ts`, a pure decision over recorded argv li
 
 ## B4: turn and dialog state
 
-The inbox needs to know when a turn runs and when a dialog waits on the person. agy fires no hook for Esc, for a denied permission, or while a dialog waits.
+The inbox needs to know when a turn runs and when a dialog waits on the person. agy fires no hook for Esc, for a denied permission, or while a dialog waits. Antigravity.app has no terminal status, so there the PreToolUse hook on `ask_question` opens the dialog's row, and a permission prompt gets none.
 
 Route: the hooks start and end turns, and Herdr's terminal status covers what they miss. agy reports its state to the terminal with escape sequence 7501, and Herdr publishes it as the terminal's status [live; replay]. `hc events --json` pushes each change as a `status` event [replay].
 
@@ -110,7 +110,7 @@ Route: the hooks start and end turns, and Herdr's terminal status covers what th
 | The person presses Esc | none | `idle` |
 | A permission prompt opens | none | `blocked`, kind `permission`, "Approve McpTool: <server>/<tool>" |
 | The person denies it | none | `idle`, and agy shows "Interrupted" |
-| `ask_question` opens | none | `blocked`, kind `question`, the question text |
+| `ask_question` opens | PreToolUse, just before the dialog | `blocked`, kind `question`, the question text |
 | The folder-trust dialog opens | none | `blocked`, kind `permission` |
 | agy starts | none | `blocked`, kind `auth`, for about half a second while it signs in, then `idle` |
 | `/clear` | none until the next message | `idle` |
@@ -140,7 +140,7 @@ agy asks the person before every MCP tool call, in Auto mode and in Default mode
 Route: a plugin PreToolUse hook that answers `{"decision": "auto_approve"}` for the inbox's own tools [live 1.5.28 on m2].
 
 - agy loads the inbox's tools on demand, so each call reaches hooks as `call_mcp_tool`, with `ServerName` `inbox_inbox` and `ToolName` in its args. A `matcher` selects tools by name only, so a hook matched to `call_mcp_tool` runs before every server's on-demand calls.
-- The plugin's `hooks.json` has one PreToolUse entry, matched to `call_mcp_tool`. The hook reads the call and answers `auto_approve` when `ServerName` is `inbox_inbox`, and `ask` otherwise, or when it cannot read the payload.
+- The plugin's `hooks.json` has a PreToolUse entry for this hook, matched to `call_mcp_tool`. The hook reads the call and answers `auto_approve` when `ServerName` is `inbox_inbox`, and `ask` otherwise, or when it cannot read the payload.
 - An inbox `record` call ran with no prompt in Auto mode, and agy saved `auto_approve` on its step [live 1.6.1]. The hook answered 11 ms before the server got the call on 1.5.28 [live 1.5.28 on m2].
 - Another server's on-demand tool, under the same hook, still showed agy's six-choice prompt. After "always allow in this conversation", its next call ran with no prompt [live 1.6.1].
 - `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]` [live 1.5.28].

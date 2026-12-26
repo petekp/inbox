@@ -61,9 +61,15 @@ function settledTerminalTurn(s: AgyState): AgyState['terminalTurn'] {
   return at === null ? null : { preHookWorkingAt: null, startedAt: at }
 }
 
+/**
+ * Closes the dialog a hook reported, in Antigravity.app: it holds its turn, so none is open once that turn ended or the
+ * next began. In agy CLI the terminal's status opens and closes every dialog.
+ */
+const withoutHookDialog = (s: AgyState): AgyState => (s.terminal === null ? { ...s, openDialog: null } : s)
+
 /** Ends a turn whose Stop never came, as the other hosts end one: its words and activity wait for a catch-up. */
 function cutOff(s: AgyState, now: number): AgyState {
-  return { ...cutOffTurn(s, now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
+  return { ...cutOffTurn(withoutHookDialog(s), now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
 }
 
 function subagentIdOf(result: string): string | null {
@@ -254,7 +260,7 @@ export function applyTurnEvent(
     case 'prompt': {
       const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1)
       const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s
-      const base = withStepCount(withMeta(told, e), e.initialNumSteps)
+      const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps)
       const r = notePrompt(host, base, e.text, isOpen, delegate)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const next = { ...(r.sentBy === null ? messageTyped(r.state, now) : r.state), turnStartStep }
@@ -267,7 +273,7 @@ export function applyTurnEvent(
       }
     }
     case 'continuation': {
-      const base = withStepCount(withMeta(s, e), e.initialNumSteps)
+      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       return plain({ ...startTurn(base), turnStartStep })
     }
@@ -289,6 +295,14 @@ export function applyTurnEvent(
       }
 
       return withMidTurnRefresh(next)
+    }
+    case 'dialog-asked': {
+      const [question] = dialogQuestions(e.toolCall.args.questions)
+      const canClose = s.presence.isTurnRunning
+
+      return plain(
+        question && canClose ? { ...s, openDialog: { kind: 'question', text: question.question, since: now } } : s,
+      )
     }
     case 'dialog-answered': {
       const stepped = withStepCount(s, stepCountAt(e.stepIdx))
@@ -323,7 +337,9 @@ export function applyTurnEvent(
           ? stopOfError(s.stopAwaited.error || 'error', now)
           : null
       const stop = stopOfTurnEnd(e.terminationReason, e.error, now) ?? awaitedStop
-      const stepped = s.lastStepCount !== null && reply.trim() !== '' ? withStepCount(s, s.lastStepCount + 1) : s
+      const closed = withoutHookDialog(s)
+      const stepped =
+        s.lastStepCount !== null && reply.trim() !== '' ? withStepCount(closed, s.lastStepCount + 1) : closed
       const terminalTurn = settledTerminalTurn(stepped)
       const isRunning = stepped.presence.isTurnRunning
       const isLateForCutOff = stepped.turn.cutOff !== undefined
