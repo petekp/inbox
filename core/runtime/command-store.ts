@@ -1,4 +1,4 @@
-import { KEPT_SESSIONS } from '../domain/ledger'
+import { rememberRecent } from './recent'
 import { sessionFile } from '../view/session-files'
 import type { Session } from '../../types'
 import { EMPTY_LOG, hasCommandRows, remoteCommandState, withLegacy, withoutLegacy } from './remote-command-state'
@@ -142,12 +142,7 @@ export async function followCommandRows(
   if (followed.get(key) === facts) return
   try {
     await store.update(current => remoteCommandState(current, s))
-    followed.delete(key)
-    followed.set(key, facts)
-    if (followed.size > KEPT_SESSIONS) {
-      const oldest = followed.keys().next()
-      if (!oldest.done) followed.delete(oldest.value)
-    }
+    rememberRecent(followed, key, facts)
   } catch (err) {
     followed.delete(key)
     log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`)
