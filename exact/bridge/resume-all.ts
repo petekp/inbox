@@ -195,6 +195,7 @@ export async function publishResumeAll<R extends PressRequest>(
     key: request.key,
     text: request.text,
     session: offer.scopeId,
+    submittedAt: Date.now(),
     press: { action: 'resume', id: 'session' },
   }
   await atomicWrite(path, JSON.stringify(prepared))

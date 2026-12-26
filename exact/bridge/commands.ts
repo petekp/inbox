@@ -37,6 +37,7 @@ import {
   PRUNE_INTERVAL_MS,
   pruneExpiredReceipts,
   publicReceipt,
+  storedReceipt,
   RECEIPT_LIFETIME_MS,
   withReceiptLock,
   saveOutcome,
@@ -140,7 +141,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
   if (raw !== null) {
     const previous = JSON.parse(raw) as SavedReceipt
     if (previous.key !== request.key || previous.text !== request.text) throw new Error('The request identity changed.')
-    if (request.recover) return publicReceipt(previous)
+    if (request.recover) return storedReceipt(path, previous)
     if (
       'protocol' in previous &&
       previous.protocol === 2 &&
@@ -163,7 +164,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       }
     }
     const retryLegacyFailure = !request.operation && ['refused', 'stale', 'failed'].includes(previous.state)
-    if (!retryLegacyFailure) return publicReceipt(previous)
+    if (!retryLegacyFailure) return storedReceipt(path, previous)
   }
   const refuse = async (state: 'refused' | 'stale', error: string): Promise<Receipt> => {
     const receipt: RefusedReceipt = { ok: false, id, key: request.key, text: request.text, state, error }
@@ -367,7 +368,7 @@ function reconcileReceipt(id: string): Promise<Receipt> {
 async function reconcileReceiptLocked(id: string): Promise<Receipt> {
   const path = join(runtimeRoot, 'receipts', `${id}.json`)
   const receipt = JSON.parse(await readFile(path, 'utf8')) as SavedReceipt
-  if (isFinalState(receipt.state) || !('sent' in receipt) || !receipt.sent) return publicReceipt(receipt)
+  if (isFinalState(receipt.state) || !('sent' in receipt) || !receipt.sent) return storedReceipt(path, receipt)
   if (receipt.localSessionKey) {
     const res = await reconcileLocalPressReceipt(receipt)
     if (!res.done) return pendingReceipt(receipt)

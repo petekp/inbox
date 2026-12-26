@@ -3,7 +3,7 @@ import { pruneExpiredReceipts } from '../bridge/commands'
 import { VIEW_SCHEMA } from '../wire-schema'
 import { SCOPE_ALL_ID, VIEW_REQUEST_BYTES } from '../view-limits'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { access, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadCachedInbox, loadCachedDirectory } from '../client-cache'
@@ -314,6 +314,36 @@ test('a deliberate legacy retry can replace a refusal without replaying during r
     expect(retry).toMatchObject({ state: 'submitted' })
   } finally {
     await fixture.stop()
+  }
+})
+
+test('an interrupted Resume all expires without expiring a single session’s Resume', async () => {
+  const dir = join(root, 'receipts')
+  await mkdir(dir, { recursive: true })
+  const old = Date.now() - 25 * 60 * 60_000
+  const group = {
+    ok: false,
+    session: SCOPE_ALL_ID,
+    state: 'unconfirmed',
+    press: { action: 'resume', id: 'session' },
+    error: 'Unknown',
+  }
+  const states = [
+    { ...group, submittedAt: old },
+    group,
+    { ...group, submittedAt: Date.now() },
+    { ...group, session, submittedAt: old },
+  ]
+  for (const [i, value] of states.entries()) {
+    const id = String(i).repeat(64)
+    const path = join(dir, id + '.json')
+    await writeFile(path, JSON.stringify({ ...value, id }))
+    if (i === 1) await utimes(path, new Date(old), new Date(old))
+    const response = await fetch(origin + '/api/receipt?id=' + id)
+    expect(response.status).toBe(200)
+    const state = i < 2 ? 'expired' : 'unconfirmed'
+    expect(await response.json()).toMatchObject({ ok: false, id, state })
+    expect(JSON.parse(await readFile(path, 'utf8')).state).toBe(state)
   }
 })
 

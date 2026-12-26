@@ -8,6 +8,7 @@ import type { RowPress } from '../../core/domain/presses'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import type { PrPress } from '../../core/view/pr-press'
 import { isFinalState } from '../client-view'
+import { isScopeId } from '../view-limits'
 import type { Result } from '../app.contract'
 import type { HostBinding } from './binding'
 
@@ -48,8 +49,9 @@ export async function pruneExpiredReceipts(dir: string, now = Date.now()): Promi
         try {
           const info = await stat(filePath)
           if (now - info.mtimeMs < RECEIPT_LIFETIME_MS) return
-          const saved = JSON.parse(await readFile(filePath, 'utf8')) as { state?: Receipt['state'] }
-          if (saved.state && isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
+          const saved = JSON.parse(await readFile(filePath, 'utf8')) as SavedReceipt
+          if (isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
+          else await storedReceipt(filePath, saved, now, info.mtimeMs)
         } catch {}
       })
     },
@@ -64,6 +66,24 @@ export function commandIssuedAt(saved: PreparedReceipt): number | null {
 
 export function publicReceipt(saved: Receipt): Receipt {
   return { ok: saved.ok, id: saved.id, state: saved.state, error: saved.error }
+}
+
+export async function storedReceipt(
+  path: string,
+  saved: SavedReceipt,
+  now = Date.now(),
+  modifiedAt?: number,
+): Promise<Receipt> {
+  const interruptedGroup =
+    saved.state === 'unconfirmed' &&
+    'press' in saved &&
+    saved.press.action === 'resume' &&
+    !saved.sent &&
+    isScopeId(saved.session)
+  if (!interruptedGroup) return publicReceipt(saved)
+  const started = saved.submittedAt ?? modifiedAt ?? (await stat(path)).mtimeMs
+  if (now - started < RECEIPT_LIFETIME_MS) return publicReceipt(saved)
+  return saveOutcome(path, saved, { ...saved, ok: false, state: 'expired' })
 }
 
 export function pendingReceipt(saved: PreparedReceipt): Receipt {
