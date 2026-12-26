@@ -45,9 +45,10 @@ export function tabRowsOf(
   const { ui, readSession } = page
   const { tab } = ui
   const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), hasRuns, wasTabUsed: usedTabs.has(tab) }
-  if (view === null || readSession === null || (tab !== 'needsYou' && tab !== 'findings'))
-    return { ...at, nextUse: 'none' }
-  if (isOwnTabEmpty(view, tab, ui.shownSince ?? now, stopScreenOf(readSession))) return { ...at, nextUse: 'any' }
+  if (tab !== 'needsYou' && tab !== 'findings') return { ...at, nextUse: 'none' }
+  const isEmpty =
+    view !== null && readSession !== null && isOwnTabEmpty(view, tab, ui.shownSince ?? now, stopScreenOf(readSession))
+  if (isEmpty) return { ...at, nextUse: 'any' }
 
   return { ...at, nextUse: next[tab] === undefined ? 'none' : 'kept' }
 }

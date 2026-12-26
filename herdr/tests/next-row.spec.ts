@@ -4,6 +4,7 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
+import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import {
   HERE,
@@ -21,6 +22,7 @@ import {
   scopedRow,
   sentOnlyTo,
   startedAfresh,
+  terminalOf,
   toTab,
   goTo,
   pressesSent,
@@ -28,7 +30,7 @@ import {
   type Panel,
 } from './agents'
 import { AGENT, NOW } from './fixtures'
-import { allOf, sessionFiles, type Painted } from './gpui-stand-in'
+import { allOf, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -127,12 +129,99 @@ test('an empty Finds tab leads with the next session’s issue, ahead of an olde
   expect(shown(panel)).toEqual([['No findings in this session', null], 'Next, in t7', scopedRow(WORKER, issue.id)])
 })
 
-test('a session at a permission prompt shows as a row that says it waits in its terminal', async () => {
+test('the page glides when its own last row leaves and the next session’s row takes its place', async () => {
+  const panel = await openedOn(HERE)
+  for (const a of [LEAD, SAME_ID]) save(a)
+  save(WORKER, { asks: ['d11'] })
+  save(HERE, { asks: ['d12'] })
+  await reread(panel)
+  toTab(panel, 'needsYou')
+  settled(panel)
+  const next = scopedRow(WORKER, 'd11')
+  const own = found(panel.paint(), 'row d12').id
+
+  save(HERE)
+  await reread(panel)
+  const ids = allOf(panel.paint()).map(n => n.id)
+  expect(ids).toContain(own)
+  settled(panel)
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'Next, in t7', next])
+})
+
+test('a quick second key press does not answer the row that opens after another session’s', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  buttonOf(panel, scopedRow(WORKER, 'd11'), 'Flick')
+  save(HERE, { asks: ['d12'] })
+  await reread(panel)
+  settled(panel)
+
+  panel.press('a')
+  later(50)
+  panel.paint()
+  expect(rowOn(panel, 'row d12').isSelected).toBe(true)
+  panel.press('a')
+  await panel.settle()
+  sentOnlyTo(WORKER, 'd11')
+  later(PRESS_GUARD_MS)
+  panel.paint()
+  panel.press('a')
+  await panel.settle()
+  expect(pressesSent().map(p => p.row)).toEqual(['d11', 'd12'])
+})
+
+test('a coordinator’s empty Finds shows another session’s finding while a session it runs waits at a prompt', async () => {
+  const issue = demo.ledger.findings.find(f => f.kind === 'issue')
+  if (!issue) throw new Error('the demo has no issue')
+  const panel = await openedOn(LEAD)
+  const { 'fleet.parent': _, ...labels } = terminalOf(SAME_ID).labels
+  setExtraTerminals([terminalOf(LEAD), { ...terminalOf(SAME_ID), labels }, terminalOf(WORKER)])
+  for (const a of [LEAD, HERE]) save(a)
+  save(WORKER, { permission: 'npm test' })
+  save(SAME_ID, { finds: [issue.id] })
+  await reread(panel)
+  toTab(panel, 'findings')
+  settled(panel)
+
+  expect(shown(panel)).toContain(scopedRow(SAME_ID, issue.id))
+})
+
+test('a reply on the next session’s row stays open while the page’s own file can’t be read', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  const row = scopedRow(WORKER, 'd11')
+  buttonOf(panel, row, 'Flick')
+  panel.press('t')
+  panel.paint()
+  const { input } = panel.panel
+  if (!input) throw new Error('no reply is open')
+  typeIn(input.state, 'Ship it')
+
+  sessionFiles.set(pathOf(HERE), '{broken')
+  await reread(panel)
+  settled(panel)
+  expect(shown(panel)).toContain(row)
+  expect(panel.panel.input?.state).toBe(input.state)
+  panel.click(buttonOf(panel, row, 'Send'))
+  await panel.settle()
+  sentOnlyTo(WORKER, 'd11')
+})
+
+test('a session at a permission prompt shows as a row that says once, open or closed, that it waits in its terminal', async () => {
   const panel = await onEmptyPage([[WORKER, { permission: 'npm test' }]])
-  const root = panel.paint()
-  expect(textOf(root)).toContain('Allow npm test?')
-  expect(textOf(root)).toContain('Waits in its terminal')
+  const row = panel.panel.blocks.find(b => b.kind === 'row')
+  if (!row) throw new Error('no row is drawn')
+  const saysItWaits = () => textOf(panel.paint()).split('Waits in its terminal').length - 1
+  expect(textOf(panel.paint())).toContain('Allow npm test?')
   expect(shown(panel).slice(0, 2)).toEqual([HERE_EMPTY, 'Next, in t7'])
+  expect(saysItWaits()).toBe(1)
+
+  panel.click(found(panel.paint(), `row ${row.id}`))
+  expect(saysItWaits()).toBe(1)
+  expect(rowOn(panel, `row ${row.id}`).isSelected).toBe(true)
+  settled(panel)
+  expect(saysItWaits()).toBe(1)
+
+  panel.click(found(panel.paint(), `row ${row.id}`))
+  expect(saysItWaits()).toBe(1)
 })
 
 test('with nothing waiting in any session, the tab says so, and explains itself only until a session has had an ask', async () => {

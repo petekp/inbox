@@ -47,7 +47,7 @@ type NextGroup = { id: string; title: string; sessionKey: SessionKey }
 
 const waitsInTerminal = ({ ask }: ScopedAskRow): boolean => ask.kind === 'permission' || ask.kind === 'dialog'
 
-/** The line under a closed ask's title: that only its terminal can answer it, or the work it holds up. */
+/** The line under an ask's title: that only its terminal can answer it, or the work it holds up. */
 const sourceOf = (row: ScopedAskRow): string | null =>
   waitsInTerminal(row) ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(row.ask.holdsUp)
 
@@ -64,7 +64,7 @@ function askBlock(row: ScopedAskRow, group: NextGroup, o: PageRows): Block {
     age: o.clock.ageOf(row.ask.at),
     card: { source: sourceOf(row), isOwn: false, isPlainSource: true },
     opens: row.sessionKey,
-    context: holdsUpLineOf(row.ask.holdsUp) ?? row.goal,
+    context: holdsUpLineOf(row.ask.holdsUp) === null ? row.goal : null,
     group,
   })
 }

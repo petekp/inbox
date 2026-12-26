@@ -122,6 +122,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     drawsOthers && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null
   const runBlocks = runRows?.under ?? null
   const nextRows = runRows?.next ?? null
+  const hasOthersRows = runBlocks !== null || (nextRows !== null && nextRows.blocks.length > 0)
   yield
   const look = {
     page,
@@ -159,9 +160,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const drawnList = list ?? (runRows ? under?.list : null)
   const isNewPage = tracksOf !== last.tracksOf || isShort
-  const isFirst = isNewPage || sight.isAtRest || drawnList?.isOpening === true
+  const isFirst = isNewPage || sight.isAtRest || list?.isOpening === true
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -226,7 +226,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const topPaint = (): Paint => ({ ...paint, ...eventsBy((on, run) => run(inputCx(on))) })
 
   const { bar, otherTerminal } = pages
-  const hasTabs = !isHelpShown && page.key !== null && (runBlocks !== null || inbox !== null)
+  const hasTabs = !isHelpShown && page.key !== null && (hasOthersRows || inbox !== null)
   const cells = hasTabs ? ownTabCells(view, runBlocks, ui) : []
   const topOf = (tabs: PageTop['tabs'], refusal: string | null) => (): PageTop => ({
     bar: barEl(
@@ -260,7 +260,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     },
   })
 
-  if (screen?.is === 'message' && runBlocks === null) {
+  if (screen?.is === 'message' && !hasOthersRows) {
     next.timeLeft = new Map()
     next.tracksOf = ''
     next.blocks = []
@@ -299,8 +299,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           ...bannerBlocks(scoped.banners),
           ...scoped.blocks,
         ]
-      : screen?.is === 'message' && runBlocks !== null
-        ? messagePageBlocks(screen.message, runBlocks, ui.tab)
+      : screen?.is === 'message'
+        ? messagePageBlocks(screen.message, runBlocks, nextRows?.blocks ?? [], ui.tab)
         : (inbox?.blocks ?? [])
   const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst)
   next.blocks = shown

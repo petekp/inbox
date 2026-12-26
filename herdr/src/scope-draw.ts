@@ -120,7 +120,9 @@ function drawPageRows(
     : NO_SCOPED_ROWS()
   if (nextUse === 'none' || !isNextTab) return runs
   const { under } = runs
-  const mayRunsHaveRows = runs.blocks.length > 0 || under?.isMissingSome === true || (under?.unreadSessions ?? 0) > 0
+  const topOnTab = tab === 'needsYou' ? (under?.top ?? []) : []
+  const rowsOnTab = [...topOnTab, ...Object.values(under?.groups ?? {}).flat()]
+  const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.unreadSessions ?? 0) > 0
   const isKeptOnly = nextUse === 'kept' || mayRunsHaveRows
   const isInUse = lastNext !== null && (isOnNext || isSettling(inputs, lastNext))
   if (isKeptOnly && !isInUse) return runs
