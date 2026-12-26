@@ -9,6 +9,7 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recorded } from '../core/runtime/session-presses'
 import { toolAnswer } from '../core/runtime/tools'
+import { outcomeLabel } from '../core/view/rows'
 import { emptySession } from '../core/view/session-files'
 import type { Ledger, ToolFields } from '../types'
 
@@ -149,6 +150,10 @@ describe('a record of a row the user dismissed', () => {
     const both = closeFinding(closeItem(asked, 'i2', DISMISSED, 2000), 'f1', DISMISSED, 3000)
 
     const back = record(both, { id: 'i2' }).ledger
+    expect([asked, back].map(l => l.closedFindings.map(outcomeLabel))).toEqual([
+      ['Now a question in Asks'],
+      ['Dismissed'],
+    ])
     const overtaken = { how: 'claude', outcome: 'closed by Claude: no longer applies' } as const
     const closedByAgent = closeItem(back, 'i2', overtaken, 4000)
     const dismissedAgain = closeItem(back, 'i2', DISMISSED, 4000)

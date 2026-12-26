@@ -427,7 +427,9 @@ export function shortOutcome(outcome: string): string {
   return cutLine(outcome, t => t.length <= MAX_OUTCOME_CHARS)
 }
 
-/** A closed record's outcome as a look shows it. A finding a question replaced says where it went. */
-export function outcomeLabel(c: { outcome: string; askedAs?: string }): string {
-  return c.askedAs ? 'Now a question in Asks' : capitalized(shortOutcome(c.outcome))
+/** A closed record's outcome as a look shows it. A finding a question replaced says where it went, unless the person dismissed it. */
+export function outcomeLabel(c: { how?: Closed['how']; outcome: string; askedAs?: string }): string {
+  const isReplaced = c.askedAs !== undefined && c.how !== 'dismissed'
+
+  return isReplaced ? 'Now a question in Asks' : capitalized(shortOutcome(c.outcome))
 }
