@@ -13312,6 +13312,11 @@ function chain(start, ...steps) {
 
 // ../core/view/ui-controller-sent-reply.ts
 var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
+function isReplyWaiting(sent, last) {
+  const state = last?.delivery?.state;
+  return isReplySaved(sent, last) && (state === "held" || state === "queued");
+}
+var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed;
 function isReplyTaken(ui, view, r) {
   const sent = ui.sentReplies[r.id];
   const last = view.lastActions[r.id];
@@ -13557,7 +13562,9 @@ function selectRestored(ui, view, now) {
   if (tab === undefined)
     return withCommands(ui);
   const { id, reply } = restoring;
-  const drafts = reply === undefined || ui.drafts[id] ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
+  const draft = ui.drafts[id];
+  const isKept = reply === undefined || draft !== undefined && hasWords(draft);
+  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
   const cleared = { ...ui, drafts, restoring: null };
   if (ui.typing !== null && ui.typing !== id)
     return withCommands(cleared);
@@ -13585,9 +13592,14 @@ function holdsOf(ui, now) {
   };
 }
 var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
+var isSentDraft = (ui, id) => ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
 function openField(ui, view, id, seed, now) {
-  const draft = seed !== undefined ? { text: seed, since: now } : ui.drafts[id] ?? { text: "", since: now };
-  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, repliedOn: null };
+  const sent = ui.sentReplies[id];
+  const isWaitingReply = sent !== undefined && isSentDraft(ui, id) && isReplyWaiting(sent, view.lastActions[id]);
+  const kept = isWaitingReply ? undefined : ui.drafts[id];
+  const draft = seed !== undefined ? { text: seed, since: now } : kept ?? { text: "", since: now };
+  const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies;
+  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, sentReplies, repliedOn: null };
   const tab = ui.tab;
   if (isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
@@ -13599,11 +13611,13 @@ function editDraft(ui, id, text, now) {
 function closeField(ui, view, id, isDiscard, now) {
   const typing = ui.typing === id ? null : ui.typing;
   if (!isDiscard)
-    return withCommands(releasedDrafts({ ...ui, typing }, view));
+    return withCommands(releasedDrafts({ ...ui, typing }, view, now));
   const { [id]: _draft, ...drafts } = ui.drafts;
-  const { [id]: _sent, ...sentReplies } = ui.sentReplies;
-  const discarded = { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now };
-  return withCommands({ ...ui, typing, drafts, sentReplies, discarded });
+  const { [id]: _sent, ...others } = ui.sentReplies;
+  const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies;
+  const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now);
+  const isReplyBack = next.drafts[id] !== undefined;
+  return withCommands(isReplyBack ? next : { ...next, discarded: { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now } });
 }
 function heldReplyOf(view, id) {
   const last = view.lastActions[id];
@@ -13615,8 +13629,7 @@ function undoEnded(ui, id, isConfirmed, now) {
     const { [id]: _sent, ...sentReplies } = ui.sentReplies;
     return { ...ui, sentReplies, restoring: ui.restoring && isRestoring ? { ...ui.restoring, at: now } : ui.restoring };
   }
-  const isSentDraft = ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
-  const typing = ui.typing === id && isSentDraft ? null : ui.typing;
+  const typing = ui.typing === id && isSentDraft(ui, id) ? null : ui.typing;
   return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
@@ -13714,8 +13727,7 @@ function pressSettled(ui, view, pressId, outcome, now) {
   const sent = next.sentReplies[row];
   if (sent?.pressId === pressId) {
     const isRefused = outcome.error !== null || outcome.note !== null;
-    const { [row]: _sent, ...rest } = next.sentReplies;
-    next = { ...next, sentReplies: isRefused ? rest : { ...rest, [row]: { ...sent, isConfirmed } } };
+    next = isRefused ? replyKept(next, view, row, true, now) : { ...next, sentReplies: { ...next.sentReplies, [row]: { ...sent, isConfirmed } } };
   }
   if (out.action === "undo")
     next = undoEnded(next, row, isConfirmed, now);
@@ -13759,24 +13771,46 @@ function replyFate(sent, last, isOut) {
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
   if (!isReplySaved(sent, last))
     return isOut ? "wait" : "keep";
-  const state = last.delivery?.state;
-  if (state === "held" || state === "queued")
+  if (isReplyWaiting(sent, last))
     return "wait";
-  return state === "failed" || state === "unconfirmed" ? "keep" : "release";
+  const state = last.delivery?.state;
+  if (state === "unconfirmed")
+    return state;
+  return state === "failed" ? "keep" : "release";
 }
-function releasedDrafts(ui, view) {
+function replyKept(ui, view, row, isOver, now) {
+  const { [row]: sent, ...others } = ui.sentReplies;
+  const isUnchanged = !isOver && !sent?.isDraftCleared;
+  if (sent === undefined || ui.typing === row || isUnchanged)
+    return ui;
+  const sentReplies = isOver ? others : { ...others, [row]: { ...sent, isDraftCleared: false } };
+  const draft = ui.drafts[row];
+  const last = view.lastActions[row];
+  const savedAt = isReplySaved(sent, last) ? last?.at : undefined;
+  const isReplaced = draft !== undefined && hasWords(draft);
+  if (!sent.isDraftCleared || !isReplyUnsent(sent, last) || isReplaced)
+    return { ...ui, sentReplies };
+  return { ...ui, sentReplies, drafts: { ...ui.drafts, [row]: { text: sent.text, since: savedAt ?? now } } };
+}
+function releasedDrafts(ui, view, now) {
   let next = ui;
   for (const row of Object.keys(ui.sentReplies)) {
     const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
     if (isTakingBack || ui.restoring?.id === row)
       continue;
     const fate = sentFate(next, view, row);
-    if (fate === "wait" || fate === "release" && next.typing === row)
+    if (fate === "keep" || fate === "unconfirmed")
+      next = replyKept(next, view, row, fate === "keep", now);
+    const sent = next.sentReplies[row];
+    const last = view.lastActions[row];
+    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    if (!(fate === "release" || isQueued) || next.typing === row)
       continue;
-    const isSentDraft = fate === "release" && next.drafts[row]?.text.trim() === next.sentReplies[row]?.text;
-    const { [row]: _sent, ...sentReplies } = next.sentReplies;
+    const { [row]: _sent, ...others } = next.sentReplies;
     const { [row]: _draft, ...without } = next.drafts;
-    next = { ...next, sentReplies, drafts: isSentDraft ? without : next.drafts };
+    const isCleared = isSentDraft(next, row);
+    const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies;
+    next = { ...next, drafts: isCleared ? without : next.drafts, sentReplies: isQueued ? queued : others };
   }
   return next;
 }
@@ -14093,7 +14127,7 @@ function restoredUi(ui) {
 }
 function read(ui, view, host, now) {
   const recorded = recordTabs(ui, view, host, now);
-  const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view), view, now);
+  const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
