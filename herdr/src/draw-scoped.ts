@@ -33,6 +33,8 @@ export type ScopedActionTarget = {
   focusTerminal?: string
   /** The opens a Local press runs on this computer, with `press` naming the press. */
   opens?: HereEffect[]
+  /** The words of the held reply this Cancel takes back, with the hint of the field they go back in. */
+  heldReply?: { text: string; hint: string }
 }
 
 export type ScopedReplyTarget = {
@@ -208,7 +210,7 @@ export function drawScopedScreen(o: {
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
     const groups = groupScopedFindings(view.findings, view.scope)
-    const rowIds = groups.flatMap(g => g.rows.map(r => `scoped:${r.key}`))
+    const rowIds = groups.flatMap(g => g.rows.filter(r => !r.settled).map(r => `scoped:${r.key}`))
     const effectiveSelected =
       o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
     const blocks: Block[] = []
@@ -217,7 +219,7 @@ export function drawScopedScreen(o: {
         kind: 'heading',
         id: `scoped-finding-group-${group.id}`,
         text: group.title,
-        count: group.rows.length,
+        count: group.rows.filter(r => !r.settled).length || null,
         mark: null,
         buttons: [],
         ...(group.sessionKey ? { opens: group.sessionKey } : {}),

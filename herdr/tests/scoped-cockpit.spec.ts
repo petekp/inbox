@@ -51,6 +51,7 @@ test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs,
     degradedSources: [],
     counts: { asks: 1, findings: 1, prs: 1, sessions: 2, running: 1, waiting: 1 },
     elsewhereAsks: 0,
+    settled: { asks: [], findings: [] },
     status: {
       nodes: [
         {
@@ -267,6 +268,7 @@ test('Quiet status fold collapses idle sessions behind Quiet N and toggles via s
     terminals: [],
     counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 1, waiting: 0 },
     elsewhereAsks: 0,
+    settled: { asks: [], findings: [] },
     status: {
       nodes: [
         {

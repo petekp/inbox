@@ -6,6 +6,7 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
+import type { CachedSession } from './cached-session'
 import type { ScopedActionTarget } from './draw-scoped'
 import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
@@ -14,11 +15,12 @@ import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import { withSessionsOf, type RowInputs, type RowSession, type TabRows } from './row-inputs'
+import { withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
+import { SettledViews } from './settled-views'
 
 /** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
@@ -52,6 +54,8 @@ export class ScopedList {
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
+  /** The rows a press settled, while they keep their place. */
+  readonly settled = new SettledViews()
   private readonly resumeAll = new ResumeAll()
   drawn: DrawnRows = NO_ROWS
   /** The rows last worked out, even when Herdr cut off the rest of that step, or null once the pane went to another page. */
@@ -83,8 +87,15 @@ export class ScopedList {
     this.lastRows = null
   }
 
+  /** Notes a wheel or a pointer move over the list. */
+  useList(): void {
+    this.sentReplies.useList()
+    this.settled.use(Date.now())
+  }
+
   private moved(isPress = false): void {
     this.moves += 1
+    this.settled.use(Date.now())
     this.host.onMoved(isPress)
   }
 
@@ -372,7 +383,11 @@ export class ScopedList {
         label: target.label,
         uiPressId,
         now: Date.now(),
-        onSent: () => runCx.notify(),
+        holds: this.settled.holdsFor(press, Date.now()),
+        onSent: () => {
+          if (press.action === 'undo') this.reopen(errorKey, target.heldReply)
+          runCx.notify()
+        },
         onTaken,
       })
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
@@ -382,6 +397,18 @@ export class ScopedList {
     const sending = { sessionKey, press, uiPressId }
     const isStarted = this.startSending(errorKey, cx, sending, { apply, settle })
     if (isStarted) cx.notify()
+  }
+
+  /** Opens the row an Undo brought back, with the reply it took back in its field, unless a field is open. */
+  private reopen(blockId: string, heldReply: ScopedActionTarget['heldReply']): void {
+    if (this.typing !== null) return
+    this.collapsedRows.delete(blockId)
+    this.selectedKey = blockId
+    if (heldReply === undefined) return
+    if (!this.drafts.get(blockId)?.trim()) this.drafts.set(blockId, heldReply.text)
+    this.typing = blockId
+    this.typingHint = heldReply.hint
+    this.host.onField(true)
   }
 
   /** Settles the sent replies and reopens the field of one that came back. Gives whether the look changed. */
@@ -418,7 +445,7 @@ export class ScopedList {
   inputsFor(sessions: Sessions, scope: Scope, at: TabRows, isSortedAfresh = false): RowInputs {
     const { provider } = this.host
     const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
-    const entries = new Map<SessionKey, RowSession>()
+    const entries = new Map<SessionKey, CachedSession>()
     for (const { sessionKey } of summaries) {
       const entry = provider.entryOf(sessionKey)
       if (entry) entries.set(sessionKey, entry)
@@ -431,6 +458,7 @@ export class ScopedList {
       listed: { summaries, degraded, unread, terminals },
       tree,
       sessions: entries,
+      settled: this.settled.rowsBySession(entries.values()),
       followedKey,
       selectedKey,
       typing,

@@ -354,8 +354,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {
     steps.acted()
-    if (list) return list.sentReplies.useList()
-    if (runRows) under?.list.sentReplies.useList()
+    if (list) return list.useList()
+    if (runRows) under?.list.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)
   }

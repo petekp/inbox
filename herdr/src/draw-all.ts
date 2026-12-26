@@ -93,11 +93,10 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const page = sessionsPage(view, o.shownOrder ?? [], alwaysShownRows(view, typing, pressErrors, lookup), o.isOpening)
   const { cards, quiet } = page
 
-  const findingRowIds =
-    view.findings.length > 0
-      ? groupScopedFindings(view.findings, view.scope).flatMap(g => g.rows.map(r => `scoped:${r.key}`))
-      : []
-  const shownFindingIds = showFinds ? findingRowIds : []
+  const findings = showFinds ? [...view.findings, ...view.settled.findings] : view.findings
+  const shownFindingIds = showFinds
+    ? groupScopedFindings(findings, view.scope).flatMap(g => g.rows.filter(r => !r.settled).map(r => `scoped:${r.key}`))
+    : []
   const firstRowId = firstCardRowId(cards) ?? shownFindingIds[0] ?? null
   const isShown = selectedKey !== null && [...cardStopIds(cards), ...shownFindingIds].includes(selectedKey)
   const effectiveSelected = isShown ? selectedKey : page.order.length > 0 ? firstRowId : null
@@ -106,7 +105,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const section = (tab: 'findings' | 'prs') =>
     drawScopedScreen({
       ...ui,
-      view,
+      view: { ...view, findings },
       tab,
       clock,
       lookup,
@@ -118,7 +117,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const resumeLine = resumeLineOf(view, o.resumeAll, clock)
   const hasCards = resumeLine !== null || cards.length > 0
 
-  if (!hasCards && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
+  if (!hasCards && view.prs.length === 0 && findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
@@ -164,12 +163,12 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     }
   }
 
-  if (view.findings.length > 0) {
+  if (findings.length > 0) {
     blocks.push({
       kind: 'heading',
       id: 'all-finds',
       text: 'Finds',
-      count: view.findings.length,
+      count: view.findings.length || null,
       mark: null,
       buttons: [
         button('all-finds-toggle', showFinds ? 'Hide' : 'Show', 'quiet', {

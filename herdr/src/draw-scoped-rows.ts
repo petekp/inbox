@@ -11,6 +11,7 @@ import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
 import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
+import { scopedSettledBlock } from './draw-scoped-settled'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
@@ -30,6 +31,7 @@ export function findingRowBlock(
   isSelected: boolean,
   group?: ScopedGroup,
 ): RowBlock {
+  if (row.settled) return scopedSettledBlock(row, row.settled, { ui, actions, replyTargets, lookup, clock })
   const { drafts, typing } = ui
   const blockId = `scoped:${row.key}`
   const isCollapsed = ui.collapsedRows.has(blockId)

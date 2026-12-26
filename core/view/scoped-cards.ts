@@ -42,7 +42,10 @@ export type BlockedAgent = {
   terminal: string | null
 }
 
-/** One thing in a card that needs the person: an ask, a stopped turn or an open dialog, or an agent that waits. */
+/**
+ * One thing in a card that needs the person: an ask, a stopped turn or an open dialog, or an agent that waits. An ask
+ * with `settled` is one a press settled, which keeps its place for now.
+ */
 export type CardRow = { is: 'ask'; id: string; row: ScopedAskRow } | { is: 'agent'; id: string; agent: BlockedAgent }
 
 /**
@@ -61,7 +64,7 @@ export type SessionCard = {
   /** Whether its agent works on a turn now. */
   isWorking: boolean
   unread: UnreadNote | null
-  /** The first `CARD_ROWS_MAX` things that need the person, and the one with an open reply when it is not among them. */
+  /** The first `CARD_ROWS_MAX` things that need the person, and those `sessionsPage` shows past that. */
   rows: CardRow[]
   /** How many more there are. */
   moreCount: number
@@ -69,7 +72,10 @@ export type SessionCard = {
   cards: SessionCard[]
 }
 
-/** Whether a card, or one inside it, has something for the person. */
+/** Whether a card's row takes the cursor, as every one does but a settled one. */
+export const isOpenRow = (r: CardRow): boolean => r.is === 'agent' || r.row.settled === undefined
+
+/** Whether a card, or one inside it, has something for the person, or a row a press just settled. */
 export const needsPerson = (card: SessionCard): boolean =>
   card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson)
 
@@ -264,7 +270,7 @@ export function keepsShownOrder(
 }
 
 /**
- * All, as a card for each session. `order` is what the last draw showed, empty at first. Once every session was read,
+ * All, as a card for each session. A row a press settled shows past the limit too, and counts as waiting nowhere. `order` is what the last draw showed, empty at first. Once every session was read,
  * what shows holds its order until the person comes to All again: a new row goes last, or counts in `moreCount`,
  * and one that left and came back, as when a press on it failed, takes its place again.
  * `alwaysShown` are the rows past the limit that show all the same: one with an open reply, and each whose last press
@@ -283,6 +289,8 @@ export function sessionsPage(
   const holders = new Set(blockedAgents.map(a => a.opens))
   const isWaiting = (node: ScopedStatusNode): boolean =>
     everyUnder(node).some(n => n.asks.length > 0 || holders.has(n.sessionKey))
+  const settledOf = (n: ScopedStatusNode) => view.settled.asks.filter(r => r.sessionKey === n.sessionKey)
+  const hasSettled = (node: ScopedStatusNode) => everyUnder(node).some(n => settledOf(n).length > 0)
   const groups = new Map([...nodes.values()].map(n => [n, (isWaiting(n) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]))
   const groupOf = (n: ScopedStatusNode) => groups.get(n) ?? groups.size
   const byNeed = (a: ScopedStatusNode, b: ScopedStatusNode) => groupOf(a) - groupOf(b) || byName(a, b)
@@ -291,12 +299,14 @@ export function sessionsPage(
   const cardOf = (node: ScopedStatusNode): SessionCard => {
     const held = isCoordinator(node) ? heldBy(node) : everyUnder(node)
     const heldKeys = new Set(held.map(n => n.sessionKey))
-    const waiting: CardRow[] = [
+    const listed: CardRow[] = [
       ...blockedAgents.filter(a => heldKeys.has(a.opens)).map(agent => ({ is: 'agent' as const, id: agent.id, agent })),
-      ...held.flatMap(n => n.asks).map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
+      ...held
+        .flatMap(n => [...n.asks, ...settledOf(n)])
+        .map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
     ]
-    const sorted = inShownOrder(waiting.sort(compareRows(node.sessionKey)), r => r.id)
-    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || alwaysShown.has(r.id))
+    const sorted = inShownOrder(listed.sort(compareRows(node.sessionKey)), r => r.id)
+    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || !isOpenRow(r) || alwaysShown.has(r.id))
 
     return {
       kind: isCoordinator(node) ? 'coordinator' : 'session',
@@ -312,8 +322,9 @@ export function sessionsPage(
     }
   }
 
-  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !isCoordinator(n) && !isWaiting(n)))
-  const shown = view.status.nodes.filter(n => isCoordinator(n) || isWaiting(n))
+  const hasCard = (n: ScopedStatusNode) => isCoordinator(n) || isWaiting(n) || hasSettled(n)
+  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !hasCard(n)))
+  const shown = view.status.nodes.filter(hasCard)
   const cards = cardsOf([...shown, ...active])
 
   return { cards, quiet, order: orderWith(shownIn(cards)) }

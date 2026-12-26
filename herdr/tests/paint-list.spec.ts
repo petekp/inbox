@@ -2,6 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { LEAVE_FADE_MS, ENTER_FADE_MS } from '../../core/view/row-motion'
+import { END_SPACE } from '../src/paint-theme'
 import { found, startedAfresh } from './agents'
 import { allOf, focusTerminal, hostTasks, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted, StandInScroll } from './gpui-stand-in'
@@ -204,6 +205,18 @@ for (const { name, on } of PAGES) {
     }
   }, 60_000)
 }
+
+for (const { name, on } of PAGES)
+  test(`Reply on the last row of ${name} brings the end of its field clear of the bottom fade`, async () => {
+    for (const height of [SHORT, TALL]) {
+      const { panel, pressed } = await windowOn(on, height)
+      for (const key of 'jjjjjjjjjjjjj') await pressed(key)
+      while (panel.panel.blocks.every(b => b.kind !== 'row' || !b.isSelected)) await pressed('k')
+      const row = (await pressed('t')).at(-1)
+      expect(panel.panel.input?.rowId).toBe(row?.id)
+      expect((row?.top ?? NaN) + (row?.height ?? NaN)).toBeLessThan(height - END_SPACE + 1)
+    }
+  }, 60_000)
 
 test('a key shows the whole selected row again after the row j moved from closed out of view', async () => {
   const { list, pressed } = await windowOn('all', SHORT)

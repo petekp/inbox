@@ -92,7 +92,7 @@ export default class Inbox extends View implements PagePane {
   notice = new RefusalNotice()
   readonly steps = new PaneSteps({
     prepare: cx =>
-      this.scopes.provider.summarizePressed() ||
+      this.scopes.preparePart(this.shownNext, cx) ||
       this.shownNext.page.prepareForStep(cx) ||
       this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
@@ -322,8 +322,8 @@ export default class Inbox extends View implements PagePane {
   /**
    * Holds the open field to the controller's: lets go of one it closed, giving the keys to the look, and opens the one
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
-   * `isByPerson` says the person closed the field, rather than its row or its session's file going. `takesKeys` says
-   * whether the look takes the keys of a field that closes. Help covers a field, which then takes none.
+   * `isByPerson` says the person closed it, not its row or its session's file going. `takesKeys` says whether the look
+   * takes the keys of a field that closes. A field under Help takes none.
    */
   syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
     const { page, fieldList: list, typing, isHelpShown } = this.pages
@@ -352,6 +352,7 @@ export default class Inbox extends View implements PagePane {
     this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
     this.replyDue = null
     if (hasKeys) this.input.state.focus()
+    if (isMove) this.scroll?.showSelected()
   }
 
   /** Whether the field is not this page's. */

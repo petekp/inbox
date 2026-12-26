@@ -1,5 +1,5 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { SESSION_CARD_COPY, needsPerson, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
+import { SESSION_CARD_COPY, isOpenRow, needsPerson, type CardRow, type SessionCard } from '../../core/view/scoped-cards'
 import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import { scopedRowSource } from '../../core/view/scoped-groups'
 import type { Block, Button, RowBlock, TreeStroke } from './blocks'
@@ -9,6 +9,7 @@ import { addReplyTarget } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
 import { fromLines } from './draw-scoped-buttons'
 import type { PageRows } from './draw-scoped-rows'
+import { scopedSettledBlock } from './draw-scoped-settled'
 
 /** Where a block hangs: its depth, its connectors, and the columns that run on past it to the blocks below. */
 type Place = { depth: number; tree: TreeStroke[]; past: TreeStroke[] }
@@ -18,13 +19,13 @@ const headerIdOf = ({ kind, sessionKey }: SessionCard): string =>
 
 const underwayIdOf = (card: SessionCard): string => `underway ${headerIdOf(card)}`
 
-/** The headers and rows of `cards`, in the order to draw them. */
+/** The headers and open rows of `cards`, in the order to draw them. */
 export const cardStopIds = (cards: readonly SessionCard[]): string[] =>
-  cards.flatMap(c => [headerIdOf(c), ...c.rows.map(r => r.id), ...cardStopIds(c.cards)])
+  cards.flatMap(c => [headerIdOf(c), ...c.rows.filter(isOpenRow).map(r => r.id), ...cardStopIds(c.cards)])
 
-/** The first row of `cards`, or null. */
+/** The first open row of `cards`, or null. */
 export const firstCardRowId = (cards: readonly SessionCard[]): string | null =>
-  cards.flatMap(c => [c.rows[0]?.id ?? firstCardRowId(c.cards)]).find(id => id !== null) ?? null
+  cards.flatMap(c => [c.rows.find(isOpenRow)?.id ?? firstCardRowId(c.cards)]).find(id => id !== null) ?? null
 
 /**
  * An agent that waits in its own terminal, at `place` in the card of session `holderKey`, or on that session's page
@@ -98,6 +99,8 @@ function rowBlock(r: CardRow, card: SessionCard, place: Place, o: PageRows): Blo
     { ...row, shownAgent: null },
     { id: card.sessionKey, title: card.name, sessionKey: card.sessionKey },
   )
+  const { depth, tree } = place
+  if (row.settled) return scopedSettledBlock(row, row.settled, o, { depth, tree, ...(source ? { source } : {}) })
   addReplyTarget(o.replyTargets, row, entry)
 
   return askRowBlock(row, {
@@ -109,8 +112,8 @@ function rowBlock(r: CardRow, card: SessionCard, place: Place, o: PageRows): Blo
     age: o.clock.ageOf(row.ask.at),
     card: { source, isOwn },
     context: isOwn ? null : row.goal,
-    depth: place.depth,
-    tree: place.tree,
+    depth,
+    tree,
   })
 }
 

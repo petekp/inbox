@@ -25,6 +25,9 @@ function pressKindOf(press: RowPress | PrPress): 'handoff' | 'local' | 'mark' | 
   return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
 }
 
+/** What an empty reply field on a row of session `name` reads. */
+export const replyHintTo = (name: string): string => `Reply to ${sessionDisplayName(name)}…`
+
 /** The id of the button of a scoped row's answer `n`, in the plan's order. */
 export const answerButtonId = (rowKey: string, n: number): string => `${rowKey} opt-${n}`
 
@@ -62,7 +65,7 @@ export function plannedButtons(
           `${rowKey} reply`,
           step.label,
           step.emphasis,
-          { is: 'type', rowId: o.blockId, text: '', hint: `Reply to ${sessionDisplayName(o.sessionName)}…` },
+          { is: 'type', rowId: o.blockId, text: '', hint: replyHintTo(o.sessionName) },
           hotkey,
         ),
       }

@@ -79,6 +79,7 @@ export type CoordinatorPage = {
   apiErrorStops: ScopedAskRow[]
   /** The helpers that wait in their own terminal, after `stops`. */
   blockedAgents: PageBlockedAgent[]
+  /** The questions, tasks, issues and opportunities each keep the place of a row a press settled, for now. */
   questions: ScopedAskRow[]
   tasks: ScopedAskRow[]
   issues: ScopedFindingRow[]
@@ -131,8 +132,11 @@ export function coordinatorPage(
   const findings = view.findings.filter(isUnder).map(fromSession)
   const blocked = blockedAgentsOf(nodes, view.terminals, rootKey)
   const holders = new Set(blocked.map(a => a.opens))
-  const listedAsks = inShownOrder(asks.filter(row => !holdsUp(row)).sort(compareGroupedAsks), scopedAskId)
-  const listedFindings = inShownOrder(findings.sort(compareGroupedFindings), scopedFindingId)
+  const waitingAsks = asks.filter(row => !holdsUp(row))
+  const settledAsks = view.settled.asks.filter(isUnder).map(fromSession)
+  const settledFindings = view.settled.findings.filter(isUnder).map(fromSession)
+  const listedAsks = inShownOrder([...waitingAsks, ...settledAsks].sort(compareGroupedAsks), scopedAskId)
+  const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
     opens: a.opens === rootKey ? null : a.opens,
@@ -176,7 +180,7 @@ export function coordinatorPage(
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
     prs: view.prs,
     sessions,
-    counts: { needsYou: listedAsks.length, findings: findings.length },
+    counts: { needsYou: waitingAsks.length, findings: findings.length },
     unreadSessions: view.unreadSessions - Number(isRootUnread),
     order: orderWith([
       ...blockedAgents.map(a => a.id),
