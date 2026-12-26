@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { Session } from '../types'
 import { w, world } from './hooks-world'
 import { SAVED_SESSION, promptIn } from './hooks-helpers'
-import { changeSaved, readRemoteState, readSettled, type SaveEngine } from '../hooks/mod/mod-saves'
+import { changeSaved, readRemoteState, readSettled, save, type SaveEngine } from '../hooks/mod/mod-saves'
 import { emptySession } from '../core/view/session-files'
 
 test('tool calls during a turn leave the saved session alone, and the turn’s update saves it', async ($, on) => {
@@ -329,8 +329,17 @@ test('a change to a held conversation that changes nothing writes nothing, and a
 test('a write whose retry cannot read the store returns no session, not the one it could not write', async () => {
   const f = fakeSaves('unread')
   f.readableGets = 1
-  const { after } = await changeSaved(f.engine, 'unread', bumped)
+  const { after, unsaved } = await changeSaved(f.engine, 'unread', bumped)
   expect(after.ledger.items).toEqual([])
+  expect(unsaved).toBe('unreadable')
+})
+
+test('an older write reports the failure of the newer save that replaced it', async () => {
+  const owner = { id: 'refused', generation: 1 }
+  const f = fakeSaves(owner.id)
+  const latest = save(f.engine, owner, { ...emptySession(), revision: 2 })
+  const older = save(f.engine, owner, { ...emptySession(), revision: 1 })
+  expect(await Promise.all([latest, older])).toEqual(['locked', 'locked'])
 })
 
 test('session pruning uses saved time and retains records whose age cannot be read', async ($, on) => {

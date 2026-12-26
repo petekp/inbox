@@ -13,8 +13,10 @@ import { pruned } from '../../core/runtime/session-presses'
 import { SESSION_VERSION } from '../../core/domain/session-version'
 
 const savesBySession = new Map<string, Promise<void>>()
-const prunedSaves = new Set<string>()
-const savedRevisions = new Map<string, number>()
+type SaveResult = 'full' | 'locked' | null
+type DrawnSaves = { revision: number; latest: Promise<SaveResult>; isPruned: boolean }
+const drawnSaves = new WeakMap<Owner, DrawnSaves>()
+
 /**
  * The most characters of PR views a saved session keeps, so the sessions every Claude Code session saves fit in the
  * engine store's 4 MiB together. A session that loads reads the PRs it lacks from GitHub again.
@@ -213,7 +215,10 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
         result = nothing()
         unwritten = null
         const read = await sessionToChange(e, id)
-        if (!read) return
+        if (!read) {
+          result.unsaved = 'unreadable'
+          return
+        }
         const after = await change(read.session)
         const leases = viewerLeases.peek(id)
         result = {
@@ -284,7 +289,11 @@ function retryHeld(e: SaveEngine, id: string, entry: Held) {
       e.log(`inbox: saving session ${id} failed after ${HELD_CAP_MS / 60_000} minutes: ${errorText(error)}`)
     }
   })
-  const write = tried.catch(() => undefined)
+  const write = tried.catch((error: unknown) => {
+    if (held.get(id) !== entry) return
+    dropHeldNow(id)
+    logSaveFailure(e, id, error)
+  })
   sessionState.saving = write
   track(id, write)
 }
@@ -300,46 +309,42 @@ function logSaveFailure(e: SaveEngine, id: string, error: unknown) {
  * `full` or `locked`, so the drawn session goes on and its next save writes it whole. A save older than one already
  * resolved is skipped, and resolves as the newest save of the conversation does, since that save writes its change.
  */
-export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<'full' | 'locked' | null> {
-  const generation = `${owner.id}:${owner.generation}`
-  savedRevisions.set(generation, Math.max(savedRevisions.get(generation) ?? 0, s.revision))
-  const { revision: _revision, ...session } = s
-  const setAndPrune = Promise.all([sessionState.saving, e.now()]).then(async ([, savedAt]) => {
-    if (s.revision < (savedRevisions.get(generation) ?? 0)) return SKIPPED
-    await storeSession(e, owner.id, savedAt, session, write => whileLockHeld(e, write))
-    // The drawn session was read with any held session of this conversation, so this save holds it too.
-    dropHeldNow(owner.id)
-    if (prunedSaves.has(generation)) return
-    await pruneSaves(e, sessionKey(owner.id))
-    prunedSaves.add(generation)
-  })
-  const write = setAndPrune.then(
-    written => written,
-    (error: unknown) => {
-      // The session stays drawn, and the conversation's next save writes it whole.
+export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<SaveResult> {
+  const saves = drawnSaves.get(owner) ?? { revision: -1, latest: Promise.resolve(null), isPruned: false }
+  if (s.revision <= saves.revision) return saves.latest
+  saves.revision = s.revision
+  const { revision, ...session } = s
+  const write = sessionState.saving.then(async () => {
+    if (revision < saves.revision) return SKIPPED
+    try {
+      await storeSession(e, owner.id, await e.now(), session, write => whileLockHeld(e, write))
+    } catch (error) {
       if (!isStoreFull(error) && !isLockHeld(error)) throw error
       logSaveFailure(e, owner.id, error)
       return isStoreFull(error) ? ('full' as const) : ('locked' as const)
-    },
-  )
+    }
+    dropHeldNow(owner.id)
+    if (!saves.isPruned) {
+      try {
+        await pruneSaves(e, sessionKey(owner.id))
+        saves.isPruned = true
+      } catch (error) {
+        e.log(`inbox: session cleanup failed: ${errorText(error)}`)
+      }
+    }
+    return null
+  })
   const settled = write.then(() => undefined)
   sessionState.saving = settled.catch(() => undefined)
   track(owner.id, settled)
   // A skipped save waits outside the queue, which the newer save waits on.
-  const result: Promise<'full' | 'locked' | null> = write.then(r => {
-    if (r !== SKIPPED) return r ?? null
-    const newest = latestSaves.get(generation)
-    return newest === undefined || newest === result ? null : newest
-  })
-  latestSaves.set(generation, result)
+  saves.latest = write.then(result => (result === SKIPPED ? saves.latest : result))
+  drawnSaves.set(owner, saves)
 
-  return result
+  return saves.latest
 }
 
 const SKIPPED = Symbol('skipped')
-
-/** The result of each conversation generation's newest save. */
-const latestSaves = new Map<string, Promise<'full' | 'locked' | null>>()
 
 /** A conversation's saved session, or `{ session: undefined }` when none is saved. Null when the store cannot read it. */
 export async function readSaved(e: SaveEngine, id: string): Promise<{ session: SavedRecord | undefined } | null> {
