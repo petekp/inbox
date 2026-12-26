@@ -12,27 +12,30 @@ import { INSET, LINK_PAD, SECTION_GAP, SMALL_GAP, TEXT_PILL_PAD_X } from './pain
 import type { Paint } from './paint-theme'
 
 /**
- * The line's press: the session's name, cut at its end where it does not fit, then what waits there and the ›. A narrow
- * pane has no room for both, so there the name has a line to itself.
+ * The line's press: the session's name, then what waits there and the ›. Where both do not fit on one line, the name has
+ * a line to itself, cut at its end when it is wider still.
  */
 function lineEl(id: string, to: NextSession, next: DrawnNext, p: Paint, isInert: boolean): Element {
   const { t } = p
   const waits = to.at === null ? to.what : `${to.what}${DOT}${shortAgo(p.now - to.at)}`
-  const box = p.isNarrow ? v_flex() : h_flex().gap(INSET)
-  const link = box
+  const link = h_flex()
     .id(`${id} ${to.sessionKey}`)
     .min_w(0)
-    .items_center()
+    .flex_wrap()
+    .justify_center()
+    .gap_x(INSET)
     .px(TEXT_PILL_PAD_X)
     .py(LINK_PAD)
     .accessibility_label(`Open ${to.name}: ${waits}`)
     .child(div().min_w(0).max_w_full().truncate().child(to.name))
     .child(h_flex().flex_none().gap(SMALL_GAP).text_color(t.muted).child(waits).child(pageArrowEl(t.muted)))
     .when(!isInert, e =>
-      e.on_hover((isOver, cx) => {
-        next.over(isOver)
-        if (!isOver) p.redraw(cx)
-      }),
+      e
+        .on_hover((isOver, cx) => {
+          next.over(isOver)
+          if (!isOver) p.redraw(cx)
+        })
+        .on_mouse_move(() => next.over(true)),
     )
 
   return sessionLinkEl(link, to.sessionKey, p, isInert, next.tab)

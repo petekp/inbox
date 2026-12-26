@@ -155,17 +155,36 @@ test('a line under the pointer keeps its session until the pointer leaves, and i
   expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([WORKER.address, 'needsYou'])
 })
 
-test('a pane back in sight points to the session that waits now, though the pointer was over the line', async () => {
+for (const isUsed of [false, true])
+  test(`a pane back in sight${isUsed ? ' and used at once' : ''} points to the session that waits now, though the pointer was over the line`, async () => {
+    const panel = await onEmptyPage(WORKER, { task: now() - MINUTE })
+    toTab(panel, 'needsYou')
+    later(1_000)
+    lineOn(panel).hovered?.(true, panel.cx)
+    const change = () => {
+      save(WORKER, emptySession())
+      save(SAME_ID, holding({ task: now() - MINUTE }))
+    }
+    await changedWhileHidden(panel, change, () => isUsed && panel.panel.sight.used(now()))
+    later(1_000)
+    panel.paint()
+    later(1_000)
+    expect(lineOn(panel).id).toContain(keyOf(SAME_ID))
+  })
+
+test('a pointer that moves on the line after the pane was hidden holds it again', async () => {
   const panel = await onEmptyPage(WORKER, { task: now() - MINUTE })
   toTab(panel, 'needsYou')
   later(1_000)
   lineOn(panel).hovered?.(true, panel.cx)
-  await changedWhileHidden(panel, () => {
-    save(WORKER, emptySession())
-    save(SAME_ID, holding({ task: now() - MINUTE }))
-  })
+  await changedWhileHidden(panel, () => {})
   later(1_000)
-  expect(lineOn(panel).id).toContain(keyOf(SAME_ID))
+  lineOn(panel).pointer?.({}, panel.cx)
+  save(SAME_ID, holding({ task: now() - 60 * MINUTE }))
+  await reread(panel)
+  panel.paint()
+  later(1_000)
+  expect(lineOn(panel).id).toContain(keyOf(WORKER))
 })
 
 test('a page drawn at rest for a read still holds the line under the pointer until the pointer leaves', async () => {
