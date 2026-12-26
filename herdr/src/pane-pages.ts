@@ -67,8 +67,10 @@ export class PanePages {
   private entering: Move | null = null
   /** The way the last move brings its page in, or null for one that shows its page at once, as another terminal's does. */
   turn: Turn | null = null
-  /** The header on All whose press opened the page on top, until a finished draw shows that page. */
-  private pressedHeader: string | null = null
+  /** The block on All whose press opened the page on top, until a finished draw shows that page. */
+  private pressedLine: string | null = null
+  /** The block on All whose press last left it, or null when something else did. */
+  private leftLine: string | null = null
   /** All's list while All shows, or null on a session's page. */
   shown: ShownRows | null = null
   /**
@@ -188,19 +190,19 @@ export class PanePages {
   }
 
   /**
-   * Opens the page of session `key`, on `tab` when one is given. `header` is the header on All that was pressed, which
-   * has the cursor on the way back.
+   * Opens the page of session `key`, on `tab` when one is given. `line` is the block on All that was pressed, which
+   * the way back brings into view, with the cursor when `j` and `k` stop on it.
    */
-  open(key: SessionKey, cx: LookContext, header?: string, tab?: ShownTab): void {
+  open(key: SessionKey, cx: LookContext, line?: string, tab?: ShownTab): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
-    this.pressedHeader = header ?? null
+    this.pressedLine = line ?? null
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx, tab)
     this.turn = 'in'
   }
 
   back(cx: LookContext): void {
-    this.pressedHeader = null
+    this.pressedLine = null
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
     this.turn = 'back'
@@ -220,13 +222,16 @@ export class PanePages {
 
   /**
    * The block of `blocks` for the session the person came back from to All, or for the nearest session above it, or null
-   * once a draw showed All.
+   * once a draw showed All. A session has several on a list, and the one the person pressed comes first.
    */
   cameFrom(blocks: readonly Block[]): string | null {
     const { leftKey } = this.stack
     if (leftKey === null || this.top.is !== 'all' || !this.list?.isOpening) return null
     const above = liveAncestorsOf(this.sessions.tree, leftKey).map(node => node.summary.sessionKey)
-    const shown = [...above, leftKey].map(key => blocks.find(b => 'opens' in b && b.opens === key))
+    const keys = [...above, leftKey]
+    const pressed = blocks.find(b => b.id === this.leftLine && 'opens' in b && b.opens && keys.includes(b.opens))
+    if (pressed) return pressed.id
+    const shown = keys.map(key => blocks.find(b => 'opens' in b && b.opens === key))
     return shown.findLast(b => b !== undefined)?.id ?? null
   }
 
@@ -284,9 +289,12 @@ export class PanePages {
     if (isListLeft && from.list !== null) {
       from.list.leave()
       from.list.isOpening = true
-      if (this.pressedHeader !== null) from.list.selectedKey = this.pressedHeader
+      const { pressedLine } = this
+      const isKeyStop = pressedLine !== null && from.list.drawn.rowIds.includes(pressedLine)
+      if (isKeyStop) from.list.selectedKey = pressedLine
+      this.leftLine = pressedLine
     }
-    this.pressedHeader = null
+    this.pressedLine = null
     if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
     if (from.under !== null && from.under.list !== this.under?.list) {
       from.under.list.leave()

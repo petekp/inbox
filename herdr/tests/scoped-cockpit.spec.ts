@@ -10,7 +10,7 @@ import { openPanel } from './gpui-stand-in'
 
 const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
 
-test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs, Finds and Quiet by default", async () => {
+test("drawAllScreen lists a coordinator's asks once, under its name, and folds PRs, Finds and Quiet by default", async () => {
   const now = 1_700_000_000_000
   const askRow = {
     key: 'herdr:local:active/a1',
@@ -51,6 +51,7 @@ test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs,
     degradedSources: [],
     counts: { asks: 1, findings: 1, prs: 1, sessions: 2, running: 1, waiting: 1 },
     elsewhereAsks: 0,
+    settled: { asks: [], findings: [] },
     status: {
       nodes: [
         {
@@ -147,7 +148,7 @@ test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs,
 
   expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/a1')).toBe(true)
   expect(collapsed.blocks.some(b => b.id === 'scoped-status-ask herdr:local:active/a1')).toBe(false)
-  expect(collapsed.blocks.some(b => b.id === 'card herdr:local:active')).toBe(true)
+  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:active')).toBe(true)
   expect(collapsed.blocks.find(b => b.id === 'all-prs')).toMatchObject({ kind: 'heading', text: 'PRs', count: 1 })
   expect(collapsed.blocks.find(b => b.id === 'all-finds')).toMatchObject({ kind: 'heading', text: 'Finds', count: 1 })
   expect(collapsed.blocks.find(b => b.id === 'scoped-quiet')).toMatchObject({
@@ -267,6 +268,7 @@ test('Quiet status fold collapses idle sessions behind Quiet N and toggles via s
     terminals: [],
     counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 1, waiting: 0 },
     elsewhereAsks: 0,
+    settled: { asks: [], findings: [] },
     status: {
       nodes: [
         {

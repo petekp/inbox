@@ -20,7 +20,7 @@ import type { LocalResult } from '../../types'
 /** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts and failed presses. */
 export type ScopedRowUi = {
   selectedKey: string | null
-  /** The session on the terminal the look follows. */
+  /** The session on the terminal the look follows, whose card on All offers no way to its terminal. */
   followedKey?: SessionKey | null
   collapsedRows: ReadonlySet<string>
   /** The rows whose long list of answers shows in full. */
@@ -104,9 +104,7 @@ export function askRowBlock(
   const isCollapsed = ui.collapsedRows.has(blockId)
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && ui.typing === blockId
-  const isFollowed = row.sessionKey === ui.followedKey
-  const terminal = entry?.terminal ?? null
-  const hasGoThere = terminal !== null && holdsUp(row)
+  const hasGoThere = entry?.terminal != null && holdsUp(row)
   const isAllShown = ui.optionsShown.has(blockId)
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
@@ -123,14 +121,7 @@ export function askRowBlock(
         ...(row.ask.recReason && !answerTree
           ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
           : []),
-        ...(card?.isOwn
-          ? []
-          : fromLines(rowFrom(row, { group: o.group }), {
-              id: `${row.key} session`,
-              sessionKey: row.sessionKey,
-              terminal: isFollowed ? null : terminal,
-              actions: o.actions,
-            })),
+        ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group }))),
       ]
     : []
 

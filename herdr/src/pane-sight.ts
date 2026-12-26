@@ -251,9 +251,15 @@ type Look = {
   scopes: { refresh(cx: LookContext): void; provider: { live: { sessionKey: SessionKey }[] } }
 }
 
-/** Has the hidden pane's page hold nothing for the person to see. */
-export function hide({ sight, shownNext: { page } }: Pick<Look, 'sight' | 'shownNext'>): void {
-  page.ui = sight.hiddenUi(page.ui)
+/** What on `pages` keeps rows in place while the person can see them: the page's session, and its lists. */
+const holdersOn = ({ page, shown, under }: Pick<PanePages, 'page' | 'shown' | 'under'>): { ui: UiState }[] => [
+  page,
+  ...[shown, under].flatMap(rows => rows?.list.settled ?? []),
+]
+
+/** Has the hidden pane's page and lists hold nothing for the person to see. */
+export function hide({ sight, shownNext }: Pick<Look, 'sight' | 'shownNext'>): void {
+  for (const shown of holdersOn(shownNext)) shown.ui = sight.hiddenUi(shown.ui)
 }
 
 /** Takes a look at whether the person sees the pane, whose tab shows its own terminal's session again once they go to another. */
@@ -296,10 +302,12 @@ function readAllAtRest(look: Look, cx: PaneContext): void {
 
 /** Runs as the pane comes back into sight, before its next page is worked out. */
 export function cameBack(look: Look, cx: PaneContext): void {
-  const { sight, shownNext } = look
+  const { shownNext } = look
   const { page } = shownNext
   const { opensOnAsks } = page.ui
-  page.ui = { ...visible(sight.hiddenUi(page.ui), true, Date.now()), opensOnAsks }
+  hide(look)
+  for (const shown of holdersOn(shownNext)) shown.ui = visible(shown.ui, true, Date.now())
+  page.ui = { ...page.ui, opensOnAsks }
   cx.timer.after(0, own => readAllAtRest(look, own))
 }
 

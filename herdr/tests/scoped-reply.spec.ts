@@ -417,7 +417,8 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     draw(now)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
-  ).toEqual([q2, q3])
+  ).toEqual([q1, q2, q3])
+  expect(rowOf(draw(now), q1)).toMatchObject({ settled: { label: 'Sending: Split' }, isSelectable: false })
   expect(list.selectedKey).toBe(q2)
   expect(press('z')).toBe(true)
   expect(rowOf(draw(now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
@@ -439,7 +440,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     draw(now)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
-  ).toEqual([q2])
+  ).toEqual([q1, q2])
 
   clock = now + GIVE_UP_MS
   await controller.provider.refresh(NO_WAIT, false, clock)

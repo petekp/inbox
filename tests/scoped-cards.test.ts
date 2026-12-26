@@ -4,10 +4,8 @@ import type { SessionSummary, SummaryAsk } from '../core/domain/session-tree'
 import {
   sessionSentence,
   sessionsPage,
-  shownIn,
   type CardRow,
   type SessionCard,
-  type SessionsPage,
   type ShownOrder,
 } from '../core/view/scoped-cards'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
@@ -33,6 +31,8 @@ const pageOf = (summaries: SessionSummary[], shown: ShownOrder = [], o: Reading 
     o.alwaysShown,
     o.isOpening,
   )
+
+type SessionsPage = ReturnType<typeof sessionsPage>
 
 const everyCard = (cards: readonly SessionCard[]): SessionCard[] => cards.flatMap(c => [c, ...everyCard(c.cards)])
 const cardIn = (page: SessionsPage, name: string) => {
@@ -141,7 +141,7 @@ describe('scoped-cards', () => {
 
     expect([reading.order, cardIn(reading, 'Harbor').unread]).toEqual([[], 'reading'])
     const read = pageOf(summaries)
-    expect(read.order).toEqual(shownIn(read.cards))
+    expect(read.order.map(p => p.id)).toEqual(read.cards.flatMap(c => [c.sessionKey, ...c.rows.map(r => r.id)]))
   })
 
   test('adds a new ask after the rows on show, counts it once three show, and sorts it in as the person comes back', () => {
@@ -168,6 +168,28 @@ describe('scoped-cards', () => {
 
     expect(rowsIn(left, 'Harbor').slice(0, 2)).toEqual(others)
     expect(rowsIn(back, 'Harbor')).toEqual(rowsIn(full, 'Harbor'))
+  })
+
+  test('shows the same rows on each draw while nothing changes, and after a row past the limit filled in for one that came back', () => {
+    const drawsOf = (...draws: string[]) => {
+      let order: ShownOrder = []
+      return draws.map(ids => {
+        const asks = ids.split(' ').map(id => ask(id, 50 - Number(id.slice(1))))
+        const page = pageOf([session('Harbor', null, { asks })], order)
+        order = page.order
+        return rowsIn(page, 'Harbor').join(' ')
+      })
+    }
+    const five = 'i1 i2 i3 i4 i5'
+    const withoutSecond = 'i1 i3 i4 i5'
+
+    expect(drawsOf(five, withoutSecond, withoutSecond, five, five)).toEqual([
+      'i1 i2 i3',
+      'i1 i3 i4',
+      'i1 i3 i4',
+      'i1 i2 i3',
+      'i1 i2 i3',
+    ])
   })
 
   test('lists a stopped turn and an open dialog before the questions of a card', () => {

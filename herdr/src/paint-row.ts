@@ -268,9 +268,7 @@ function bodyEls(
     end = l.part
     const buttons = l.part === 'answers' ? answers : buttonOf(l.optionId)
 
-    const line = l.from
-      ? fromLineEl(l.from, above, p, isInert)
-      : bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)
+    const line = l.from ? fromLineEl(l.from, above, p) : bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)
 
     return [...(warning ? [warning] : []), line]
   })

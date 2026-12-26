@@ -158,7 +158,7 @@ function sessionLabelEl(
   return h_flex()
     .mx(fill.left)
     .items_center()
-    .child(sessionLinkEl(line, opens, p, isInert).rounded(fill.radius))
+    .child(sessionLinkEl(line, { key: opens, line: b.id }, p, isInert).rounded(fill.radius))
     .when(b.buttons.length > 0, e => e.child(buttons.ml(CONTROL_GAP)))
 }
 
@@ -250,7 +250,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
             fillReachEl(v_flex().id(scopedId(`open ${s.id}`, p)), fillPadOf(s, p))
               .child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP)))
               .children(textEls),
-            s.opens,
+            { key: s.opens, line: s.id },
             p,
             isInert,
           ).rounded(fillOf(s, p).radius),

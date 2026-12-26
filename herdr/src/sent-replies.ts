@@ -3,6 +3,8 @@ import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
 import { isReplyUnsent, opensWithoutSentText, replyDeliveryId } from '../../core/view/ui-controller-sent-reply'
+import type { HomeKey } from './session-homes'
+import type { HerdrProvider } from './herdr-provider'
 import type { Ended } from './out'
 import type { PressQueue } from './press-queue'
 
@@ -55,6 +57,11 @@ export class SentReplies {
   /** The words of replies that have not arrived, by row, until its field is closed or the reply arrives. */
   private readonly returning = new Map<string, string>()
   private listUses = 0
+  private readonly draftOwners = new Map<string, { sessionKey: SessionKey; homeKey: HomeKey }>()
+
+  rememberHome(blockId: string, sessionKey: SessionKey, homeKey: HomeKey) {
+    this.draftOwners.set(blockId, { sessionKey, homeKey })
+  }
 
   hasPending(blockId?: string): boolean {
     if (blockId === undefined) return this.sent.size > 0 || this.returning.size > 0
@@ -63,7 +70,26 @@ export class SentReplies {
     return false
   }
 
-  forget(blockId: string) {
+  /** Drops each draft whose session id is now listed under another app home, which is another session. */
+  dropStrayDrafts(
+    list: Pick<LookNow, 'drafts' | 'typing'> & { typingHint: string | null },
+    provider: HerdrProvider,
+  ): void {
+    for (const [blockId, { sessionKey, homeKey }] of this.draftOwners) {
+      if (!list.drafts.has(blockId) && !this.hasPending(blockId)) {
+        this.draftOwners.delete(blockId)
+        continue
+      }
+      const listed = provider.entryOf(sessionKey)
+      if (listed === undefined || listed.homeKey === homeKey) continue
+      list.drafts.delete(blockId)
+      this.forget(blockId)
+      if (list.typing === blockId) list.typing = list.typingHint = null
+      this.draftOwners.delete(blockId)
+    }
+  }
+
+  private forget(blockId: string) {
     this.returning.delete(blockId)
     for (const [id, reply] of this.sent) if (reply.blockId === blockId) this.sent.delete(id)
   }
