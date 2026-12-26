@@ -4,15 +4,7 @@ import { h_flex } from 'gpui-base'
 import { BACK_TO_ALL, GO_THERE } from './blocks'
 import { FILL_PAD_X_PT } from '../../core/view/layout'
 import { HELP_COPY } from '../../core/view/help'
-import {
-  BUTTON_H,
-  CONTROL_GAP,
-  EDGE,
-  FILL_RADIUS,
-  HELP_ICON,
-  HELP_ICON_TEXT,
-  pressedFillOf,
-} from './paint-theme'
+import { BUTTON_H, CONTROL_GAP, EDGE, FILL_RADIUS, HELP_ICON, HELP_ICON_TEXT, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { Bar } from './pane-pages'
 

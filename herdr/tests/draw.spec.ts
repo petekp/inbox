@@ -119,10 +119,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
     'Go there',
     'Try again',
   ])
-  expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual([
-    'Go there',
-    'Try again',
-  ])
+  expect(firstLabels(prs.find(b => b.id === prThreadId(pr, thread))).slice(0, 2)).toEqual(['Go there', 'Try again'])
 
   const folds = tabBlocks(screen, uiOn('needsYou')).flatMap(b =>
     b.kind === 'fold' && 'closedFold' in b.change ? [b.change.closedFold] : [],
