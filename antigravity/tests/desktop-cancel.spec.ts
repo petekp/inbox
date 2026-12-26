@@ -128,43 +128,67 @@ for (const [when, steps] of [
     await s.server.end()
   })
 
-test('an answer that joins a turn already starting leaves Queued once the transcript holds it', async () => {
-  const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
-  const read = () => agyStore.readState(s.dir, CONV_A)
-  const written = (step_index: number, content: string) => ({
-    ...REQUEST,
-    step_index,
-    content: `<USER_REQUEST>\n${content}\n</USER_REQUEST>`,
-    created_at: `${new Date(s.clock()).toISOString().slice(0, 19)}Z`,
-  })
-  await fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true })
-  const answer = 'Re "Deploy?": Yes'
-  const earlier = written(1, answer)
-  s.advance(2_000)
-  const press = { action: 'answer', id: qid, option: 'Yes' }
-  await s.tool('inbox_press', { press, thread: CONV_A }, { [CONV_META]: CONV_A })
-  s.advance(12_000)
-  const [message] = (await poll()).pendingMessages
-  expect(message?.text).toBe(answer)
-  await s.tool(
-    'inbox_delivery',
-    { deliveryId: message?.deliveryId, outcome: { state: 'accepted', queuedId: null }, tab: 'needsYou' },
-    { [CONV_META]: CONV_A },
-  )
-  await writeSteps([REQUEST, earlier], s.clock())
-  await fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 2, lastUserInput: 'run tests' })
-  s.advance(12_000)
-  await poll()
-  expect((await read()).lastActions[qid]?.delivery?.state).toBe('queued')
+for (const [what, action, text] of [
+  ['an answer', 'answer', 'Re "Deploy?": Yes'],
+  ['a Done notice', 'done', 'Done: Rotate the key'],
+] as const)
+  test(`${what} that joins a turn already starting leaves Queued once the transcript has held it for 10 s`, async () => {
+    const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
+    const ids = { [ROOT_META]: CONV_A, [CONV_META]: CONV_A }
+    await s.tool('record', { kind: 'task', ask: 'Rotate the key', context: 'Needed.' }, ids)
+    const read = () => agyStore.readState(s.dir, CONV_A)
+    const task = (await read()).ledger.items.find(item => item.kind === 'task')?.id ?? ''
+    const id = action === 'done' ? task : qid
+    const deliveryState = async () => (await read()).lastActions[id]?.delivery?.state
+    const written = (step_index: number, content: string) => ({
+      ...REQUEST,
+      step_index,
+      content: `<USER_REQUEST>\n${content}\n</USER_REQUEST>`,
+      created_at: `${new Date(s.clock()).toISOString().slice(0, 19)}Z`,
+    })
+    const begin = (initialNumSteps: number, lastUserInput: string) =>
+      fire({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps, lastUserInput })
+    const stopHook = { hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true }
+    await fire(stopHook)
+    const steps: Record<string, unknown>[] = [REQUEST, written(1, text)]
+    s.advance(2_000)
+    const press = action === 'done' ? { action, id } : { action, id, option: 'Yes' }
+    await s.tool('inbox_press', { press, thread: CONV_A }, { [CONV_META]: CONV_A })
+    let message: { deliveryId: string; text: string } | undefined
+    for (let polls = 0; polls < 12 && !message; polls += 1) {
+      s.advance(3_000)
+      message = (await poll()).pendingMessages[0]
+    }
+    expect(message?.text).toContain(text)
+    await s.tool(
+      'inbox_delivery',
+      { deliveryId: message?.deliveryId, outcome: { state: 'accepted', queuedId: null }, tab: 'needsYou' },
+      { [CONV_META]: CONV_A },
+    )
+    await writeSteps(steps, s.clock())
+    await begin(2, 'run tests')
+    s.advance(12_000)
+    await poll()
+    expect(await deliveryState()).toBe('queued')
 
-  await writeSteps([REQUEST, earlier, written(2, answer)], s.clock())
-  expect((await poll()).pendingMessages).toEqual([])
-  const after = await read()
-  expect(after.lastActions[qid]?.delivery?.state).toBe('arrived')
-  expect(after.sent).toEqual([])
-  expect(after.presence.isTurnRunning).toBe(true)
-  await s.server.end()
-})
+    steps.push(written(2, message?.text ?? ''))
+    await writeSteps(steps, s.clock())
+    s.advance(3_000)
+    await poll()
+    expect(await deliveryState()).toBe('queued')
+    s.advance(8_000)
+    expect((await poll()).pendingMessages).toEqual([])
+    expect(await deliveryState()).toBe('arrived')
+    expect((await read()).sent).toEqual([])
+
+    const { lastTypedMessageAt } = (await read()).presence
+    steps.push({ ...REQUEST, step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'ok' })
+    await writeSteps(steps, s.clock())
+    await fire(stopHook)
+    await begin(4, message?.text ?? '')
+    expect((await read()).presence.lastTypedMessageAt).toBe(lastTypedMessageAt)
+    await s.server.end()
+  })
 
 test('a turn stopped while its first hook still runs ends too', async () => {
   const { s, deps, fire, poll, stop } = await setupCancelWorld()
