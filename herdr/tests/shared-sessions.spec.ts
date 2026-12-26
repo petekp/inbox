@@ -1,6 +1,7 @@
 import { NO_WAIT } from './host-tasks'
-import { expect, test } from 'bun:test'
+import { expect, setSystemTime, spyOn, test } from 'bun:test'
 
+import { readSession } from '../../core/remote/herdr-read'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
@@ -8,6 +9,8 @@ import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS } from '../../core/view/timing'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
+import { cutOff, RUNNING_CLOCK } from './cut-off'
+import * as screen from '../src/screen'
 import { SessionStore } from '../src/session-store'
 import { openPanel } from './gpui-stand-in'
 
@@ -36,7 +39,7 @@ const terminalAt = ({ address, home }: Listed) => ({
 })
 
 function app(firstFile: string) {
-  let read: (machine: string | null | undefined) => Promise<string> = async () => firstFile
+  let read: (machine: string | null | undefined) => Promise<string | null> = async () => firstFile
   const calls = {
     appHome: () => '/app',
     home: () => '/home',
@@ -188,4 +191,80 @@ test('a press drawn applied in one pane shows in no other', async () => {
   expect(sent.is).toBe('sent')
   pressing.provider.summarizePressed()
   expect([pressing.asks(), other.asks()]).toEqual([[], ['Ship it?']])
+})
+
+for (const duration of [3_000, 20_000, 40_000, 60_000]) {
+  test(`two panes recover with a single pane after ${duration}ms of interrupted reads`, async () => {
+    const single = app(fileAsking('Ship?')).openPane()
+    const shared = app(fileAsking('Ship?'))
+    const panes = [single, shared.openPane(), shared.openPane()]
+    const read = () => Promise.all(panes.map(p => p.provider.refresh(RUNNING_CLOCK, true, Date.now(), {})))
+    let elapsed = 0
+    try {
+      const builds = spyOn(screen, 'undrawableReadView').mockImplementation(() => cutOff())
+      try {
+        for (; elapsed < duration; elapsed += 3000) {
+          setSystemTime(now + elapsed)
+          await read()
+        }
+        expect(panes.map(p => p.asks())).toEqual([[], [], []])
+      } finally {
+        builds.mockRestore()
+      }
+      for (; elapsed <= duration + 63_000; elapsed += 3000) {
+        setSystemTime(now + elapsed)
+        await read()
+        expect(panes.map(p => p.asks())).toEqual(panes.map(() => single.asks()))
+        if (single.asks().length) break
+      }
+      expect(single.asks()).toEqual(['Ship?'])
+    } finally {
+      setSystemTime()
+    }
+  })
+}
+
+test('deleting an interrupted file lets its replacement show on the next read', async () => {
+  const source = fileAsking('Try again?')
+  const { openPane, readsGive } = app(source)
+  const pane = openPane()
+  const read = () => pane.provider.refresh(RUNNING_CLOCK, true, Date.now(), {})
+  const builds = spyOn(screen, 'undrawableReadView').mockImplementation(() => cutOff())
+  try {
+    await read()
+    expect(pane.asks()).toEqual([])
+  } finally {
+    builds.mockRestore()
+  }
+  readsGive(async () => null)
+  await read()
+  expect(pane.heldRead()?.is).toBe('missing')
+  readsGive(async () => source)
+  await read()
+  expect(pane.asks()).toEqual(['Try again?'])
+})
+
+test('a pane that is replaced while building a shared view cannot publish it to the surviving pane', async () => {
+  const { openPane } = app(fileAsking('Original?'))
+  const survivor = openPane()
+  await survivor.refresh()
+  const entry = survivor.provider.entryOf(KEY)
+  if (!entry) throw new Error('the pane lost its session')
+  const { stored } = entry
+  let current = true
+  const clock = {
+    ...NO_WAIT,
+    sleep: async () => {
+      current = false
+    },
+  }
+  const next = readSession(fileAsking('Replacement?'))
+  await stored.endRead(
+    stored.startRead(),
+    next,
+    clock,
+    () => stored.held.read,
+    () => current,
+  )
+  expect(stored.view?.needsYou.questions.map(row => row.title)).toEqual(['Original?'])
 })
