@@ -134,6 +134,9 @@ export async function followCommandRows(
   }
   const facts = JSON.stringify([
     s.ledger.turn,
+    s.sent.flatMap(send =>
+      send.phase === 'uncertain' && send.commandIds?.length ? [[send.deliveryId, send.commandIds]] : [],
+    ),
     Object.entries(s.lastActions).flatMap(([row, a]) =>
       a.commandId ? [[row, a.commandId, a.action, a.delivery]] : [],
     ),

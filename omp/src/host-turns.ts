@@ -181,7 +181,8 @@ export function turnHandlers(
     context.presses.follow(ctx)
     if (
       saved &&
-      (saved.ledger.closed.some(c => c.how === 'done' && !c.isSentToAgent) ||
+      (saved.sent.some(x => x.phase === 'attempting') ||
+        saved.ledger.closed.some(c => c.how === 'done' && !c.isSentToAgent) ||
         Object.values(saved.lastActions).some(a => a.delivery?.state === 'held'))
     )
       sessions.wakeLater(ctx)

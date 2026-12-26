@@ -172,10 +172,17 @@ test('a completed command with an interrupted send is uncertain after restart an
   f.restart()
   await wakeAfterSettle(f.host)
   const recovered = f.state()
+  const receipt = await f.receipt(done.id)
+  const logged = (await f.commands.read()).commands[done.id]
   release()
   await running
   assert.equal(recovered.sent.find(x => x.commandIds?.includes(done.id))?.phase, 'uncertain')
   assert.equal(recovered.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.equal(receipt?.state, 'uncertain')
+  assert.equal(logged?.state, 'uncertain')
+  assert.ok(receipt?.deliveryId)
+  await markArrived(f.commands, receipt.deliveryId)
+  assert.equal((await f.receipt(done.id))?.delivered, true)
   assert.deepEqual(f.delivered, [])
 })
 

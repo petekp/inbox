@@ -111,6 +111,15 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
     if (commands === log.commands) commands = { ...commands }
     commands[id] = { ...command, deliveryId, pendingDelivery }
   }
+  for (const send of s.sent) {
+    if (send.phase !== 'uncertain' || !send.deliveryId) continue
+    for (const id of send.commandIds ?? []) {
+      const command = commands[id]
+      if (command?.state !== 'applied' || command.delivered || command.deliveryId !== send.deliveryId) continue
+      if (commands === log.commands) commands = { ...commands }
+      commands[id] = { ...command, state: 'uncertain', runner: null }
+    }
+  }
   return commands === log.commands ? log : { ...log, commands }
 }
 
@@ -130,7 +139,8 @@ export async function appliedCommands(store: CommandStore | undefined, s: Sessio
 export function hasCommandRows(s: Session): boolean {
   return (
     Object.values(s.lastActions).some(last => last.commandId !== undefined) ||
-    s.ledger.closed.some(c => c.commandId !== undefined)
+    s.ledger.closed.some(c => c.commandId !== undefined) ||
+    s.sent.some(send => send.phase === 'uncertain' && send.commandIds?.length)
   )
 }
 
