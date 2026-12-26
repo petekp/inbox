@@ -36,7 +36,7 @@ function hostActivation(io: {
 ## hook-events.ts
 
 ```ts
-/** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
+/** The events the host reads. The permission hook for the inbox's tools also runs at PreToolUse, as its own program. */
 const HOOK_EVENTS: readonly HookEventName[]
 /** Reads every field the host uses, `cwd`, `transcriptPath` and `initialNumSteps` included. */
 function parseHook(stdin: string): HookEvent | { kind: 'unreadable'; why: string }
@@ -57,6 +57,7 @@ function turnEvents(t: Tracker, e: HookEvent, turn: { isTurnRunning: boolean; is
 - `started`, `resumed` and `prompt` carry `cwd` and `transcriptPath`.
 - `resumed` comes only from PreInvocation 0 with `initialNumSteps` above 1 on a root the tracker has not seen.
 - A root change gives `left` for the old root, in place of `cleared`, then `started` or `resumed` for the new one.
+- `dialog-asked`, for `ask_question`'s PreToolUse, read only in Antigravity.app: `{ kind; session; toolCall }`.
 - `dialog-answered`, for `ask_question`'s PostToolUse: `{ kind; session; toolCall; result: string; error: string | null }`.
 - `child-activity` carries `fullyIdle` from a subagent's Stop, so a paused subagent reads apart from an ended one.
 - Every root Stop gives `turn-end`, also while a background command or a subagent runs on.
@@ -93,6 +94,7 @@ What `applyTurnEvent` covers, through the shared calls:
 - Subagents through `childStarted`, `childWorked`, `childEnded` and `childrenCutOff`.
 - The stop from Stop's `terminationReason` and `error`. An error stop is `api-error`, which Resume answers.
 - A late Stop for a turn the server ended applies its reply and error, and marks the ledger behind.
+- `dialog-asked` saves the first question as the open dialog, until its answer, the turn's end or the next prompt.
 - `dialog-answered` through `noteAnsweredDialog`, with its `answers` record keyed by question text. agy's result holds one `A<n>: <answer>` line per question, after a `Duration:` line when the call asked more than one. `A<n>: User Skipped` is no answer, so that question stays open.
 - `left`: the running turn and children are cut off, unread messages (held, or typed with no prompt arrived) fail through the shared press calls, the open dialog clears and `endedAt` is set. The ledger stays.
 

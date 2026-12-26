@@ -1,8 +1,11 @@
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isSessionFile } from '../../core/view/session-files'
 
-/** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
-export const HOOK_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop'] as const
+/** The tool that shows the person the agent's own question dialog and waits for the answer. */
+export const ASK_QUESTION = 'ask_question'
+
+/** The events the host reads. The permission hook for the inbox's tools also runs at PreToolUse, as its own program. */
+export const HOOK_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'] as const
 
 export type HookEventName = (typeof HOOK_EVENTS)[number]
 
@@ -19,6 +22,7 @@ type Conversation = {
 type HookEvent =
   | (Conversation & { kind: 'SessionStart' })
   | (Conversation & { kind: 'PreInvocation'; invocationNum: number; initialNumSteps: number | null })
+  | (Conversation & { kind: 'PreToolUse'; toolCall: ToolCall })
   | (Conversation & { kind: 'PostToolUse'; toolCall: ToolCall; result: string; error: string; stepIdx: number | null })
   | (Conversation & { kind: 'Stop'; terminationReason: string; error: string; fullyIdle: boolean })
 
@@ -112,6 +116,10 @@ export function parseHook(stdin: string): HookEvent | Unreadable {
       const initialNumSteps = optionalNumber(payload, 'initialNumSteps')
       if (!initialNumSteps.ok) return missing('initialNumSteps', 'number')
       return { kind: name, ...conversation, invocationNum, initialNumSteps: initialNumSteps.value }
+    }
+    case 'PreToolUse': {
+      const toolCall = readToolCall(payload.toolCall)
+      return toolCall === null ? missing('toolCall', 'id, name and args in') : { kind: name, ...conversation, toolCall }
     }
     case 'PostToolUse': {
       const toolCall = readToolCall(payload.toolCall)
@@ -251,6 +259,7 @@ export type TurnEvent =
   | { kind: 'turn-start'; session: string }
   | { kind: 'turn-cut-off'; session: string }
   | { kind: 'tool'; session: string; toolCall: ToolCall; result: string; error: string; stepIdx?: number | null }
+  | { kind: 'dialog-asked'; session: string; toolCall: ToolCall }
   | {
       kind: 'dialog-answered'
       session: string
@@ -326,9 +335,14 @@ export function turnEvents(
         { kind: 'turn-start', session },
       ])
     }
+    case 'PreToolUse':
+      return result(
+        current,
+        e.toolCall.name === ASK_QUESTION ? [{ kind: 'dialog-asked', session, toolCall: e.toolCall }] : [],
+      )
     case 'PostToolUse': {
       const stepField = e.stepIdx === null ? {} : { stepIdx: e.stepIdx }
-      if (e.toolCall.name === 'ask_question')
+      if (e.toolCall.name === ASK_QUESTION)
         return result(current, [
           {
             kind: 'dialog-answered',

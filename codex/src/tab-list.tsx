@@ -357,29 +357,31 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
         </div>
       ) : null}
       {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} hasMotion={!kept} /> : null}
-      <RowActions
-        part={partAttrs(actionsAbove, actionsPart)}
-        keys={keys}
-        more={more}
-        followsAnswers={row.options.length > 0 && keys[0]?.emphasis !== 'quiet'}
-        reply={
-          isTyping && row.typing
-            ? {
-                id: row.id,
-                hint: row.typing.hint,
-                draft: () => tabState.ui.drafts[row.id]?.text ?? '',
-                onDraft: (text, isResized) =>
-                  dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: isResized }),
-                send: row.typing.send,
-                exit: row.view ? fieldExit(row.view) : 'cancel',
-                onExit: () =>
-                  dispatch([
-                    { type: 'close-field', id: row.id, isDiscard: !!row.view && fieldExit(row.view) === 'discard' },
-                  ]),
-              }
-            : null
-        }
-      />
+      {row.view?.type === 'dialog' ? null : (
+        <RowActions
+          part={partAttrs(actionsAbove, actionsPart)}
+          keys={keys}
+          more={more}
+          followsAnswers={row.options.length > 0 && keys[0]?.emphasis !== 'quiet'}
+          reply={
+            isTyping && row.typing
+              ? {
+                  id: row.id,
+                  hint: row.typing.hint,
+                  draft: () => tabState.ui.drafts[row.id]?.text ?? '',
+                  onDraft: (text, isResized) =>
+                    dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: isResized }),
+                  send: row.typing.send,
+                  exit: row.view ? fieldExit(row.view) : 'cancel',
+                  onExit: () =>
+                    dispatch([
+                      { type: 'close-field', id: row.id, isDiscard: !!row.view && fieldExit(row.view) === 'discard' },
+                    ]),
+                }
+              : null
+          }
+        />
+      )}
       {lines.map((l, n) => (
         <div
           key={l.id}

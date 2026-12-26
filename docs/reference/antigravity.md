@@ -20,7 +20,7 @@ Versions this file was checked against:
 
 Each fact is one line. The labels are defined in "How to read the citations".
 
-1. No hook fires while a permission prompt or ask_question dialog waits, so a hook cannot show a pending question or approval [live] (#2001).
+1. No hook fires while a permission prompt waits, so a hook cannot show a pending approval [live] (#2001). In the app, a PreToolUse hook matched to `ask_question` runs before its dialog opens, with the questions in `toolCall.args`, and `{}` leaves the dialog alone. Its × cancels the turn and runs no hook [live 2.43.1].
 2. No hook fires at the idle start, on exit or on cancel. SessionStart arrives with the first prompt, and Stop does not run after Esc [live] (#2365, #1829, #1348).
 3. Nothing in a hook payload says whether the person typed the prompt. A turn agy starts after a background task repeats the previous `lastUserInput` [live] (#2136).
 4. Stop carries the stop reason but no reply text. The transcript already holds the reply when Stop runs [live].

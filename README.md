@@ -156,7 +156,7 @@ Your provider bills each call at that model's rate.
 ### Antigravity
 
 Runs in `Antigravity.app`'s side pane (`+` -> **Plugins** -> **Inbox**) or, for `agy` CLI,
-in a Herdr pane. Needs `agy` 1.5.28+ signed in (checked with 1.5.30) for
+in a Herdr pane. Needs `agy` 1.5.30+ signed in (checked with 1.5.30) for
 inbox model calls, plus Git, Node.js 22+ and npm:
 
 ```sh

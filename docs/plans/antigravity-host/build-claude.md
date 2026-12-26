@@ -59,7 +59,7 @@ function handleHook(stdin: string, deps: HookDeps): Promise<Record<string, unkno
 
 ## The permission hook
 
-Pete chose this route on 12-11. `hooks.json` has one PreToolUse entry, matched to `call_mcp_tool`, since agy loads the inbox's tools on demand. It runs `dist/approve.mjs`, which reads the call and prints `{"decision":"auto_approve"}` for a call whose `ServerName` is `inbox_inbox`, and `{"decision":"ask"}` for any other call, which leaves agy's own prompt. It never prints `{}`, which denied the call on agy 1.5.27. The install writes no allow rules into the person's agy settings. `hooksJson(hookCommand, approveCommand)` builds the file. agy does not document the decision values, so the release pass records an inbox tool call on each new agy version.
+Pete chose this route on 12-11. `hooks.json` has a PreToolUse entry matched to `call_mcp_tool`, since agy loads the inbox's tools on demand. It runs `dist/approve.mjs`, which reads the call and prints `{"decision":"auto_approve"}` for a call whose `ServerName` is `inbox_inbox`, and `{"decision":"ask"}` for any other call, which leaves agy's own prompt. It never prints `{}`, which denied the call on agy 1.5.27. The install writes no allow rules into the person's agy settings. `hooksJson(hookCommand, approveCommand)` builds the file. agy does not document the decision values, so the release pass records an inbox tool call on each new agy version.
 
 ## server.ts and server-main.ts
 

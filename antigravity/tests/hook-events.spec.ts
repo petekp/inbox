@@ -214,7 +214,7 @@ test('parseHook reads cwd, transcriptPath, and initialNumSteps, and explains unr
     return parsed.kind === 'unreadable' ? parsed.why : null
   }
   expect(why('not json')).toBe('the hook payload is not JSON')
-  expect(why({ ...start, hookEventName: 'PreToolUse' })).toBe('unknown hookEventName "PreToolUse"')
+  expect(why({ ...start, hookEventName: 'PostInvocation' })).toBe('unknown hookEventName "PostInvocation"')
   expect(why({ ...prompt, invocationNum: '0' })).toBe('PreInvocation has no number invocationNum')
   expect(why({ ...prompt, initialNumSteps: '5' })).toBe('PreInvocation has no number initialNumSteps')
   expect(why({ ...start, cwd: 42 })).toBe('SessionStart has no text cwd')

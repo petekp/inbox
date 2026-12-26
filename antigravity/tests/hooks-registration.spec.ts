@@ -12,10 +12,11 @@ const shapeOf = (value: unknown): unknown =>
       ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shapeOf(v)]))
       : typeof value
 
-test('PreToolUse runs the permission hook for every call_mcp_tool call', () => {
+test('PreToolUse runs the host before ask_question and the permission hook before every call_mcp_tool call', () => {
   const built = hooksJson('node ./hook.js', 'node ./approve.js').inbox
-  expect(Object.keys(built ?? {})).toEqual(['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop', 'PreToolUse'])
+  expect(Object.keys(built ?? {})).toEqual(['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'])
   expect(built?.PreToolUse).toEqual([
+    { matcher: 'ask_question', hooks: [{ type: 'command', command: 'node ./hook.js', timeout: 30 }] },
     { matcher: 'call_mcp_tool', hooks: [{ type: 'command', command: 'node ./approve.js', timeout: 30 }] },
   ])
 })
