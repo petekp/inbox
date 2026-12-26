@@ -308,7 +308,7 @@ type ListParts = {
   scroll: ListScroll | null
   place: ListPlace
   rows: Entity[]
-  /** Whether the page is leaving, so its list tells the pane nothing. */
+  /** Whether the page is leaving, so nothing the person does acts on its list. */
   isLeaving: boolean
   /** The pane's own context for what the person does on the list. */
   own: (cx: Context) => PaneContext
@@ -339,6 +339,7 @@ export function listEl(parts: ListParts): Element {
     if (read?.isMoved || isWatchedStill) scroll?.watch(cx)
   }
   const used = (cx: Context) => {
+    if (isLeaving) return
     moved(cx, true)
     onUse(own(cx))
   }
@@ -354,9 +355,7 @@ export function listEl(parts: ListParts): Element {
         .absolute()
         .inset_0()
         .overflow_y_scroll()
-        .on_size_change((size, cx) => {
-          if (!isLeaving) onHeight(size, cx)
-        })
+        .on_size_change(onHeight)
         .on_scroll_wheel((_e, cx) => {
           scroll?.stopFollowing()
           used(cx)

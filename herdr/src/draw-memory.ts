@@ -46,6 +46,8 @@ export type DrawMemory = {
   linesAbove: LinesAbove
   tabCounts: TabCounts
   heights: Heights
+  /** The height Herdr gave the page's list, or null before its first report. */
+  listHeight: number | null
   fetched: FetchedReads
   message: MessageLook
   fades: HeldFades
@@ -74,6 +76,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   linesAbove: NO_LINES_ABOVE,
   tabCounts: new TabCounts(),
   heights: new Heights(),
+  listHeight: null,
   fetched: new FetchedReads(),
   message: new MessageLook(),
   fades: new HeldFades(),

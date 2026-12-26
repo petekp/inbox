@@ -77,7 +77,6 @@ export default class Inbox extends View implements PagePane {
   readonly idleQueue = new PressQueue(queueIo)
   paneWidth = Infinity
   width = new PaneWidth(herdr, () => this.pane, isChecking)
-  listHeight: number | null = null
   input: OpenField | null = null
   focus: FocusHandle | null = null
   /** Whether the open field went while the person typed in it, so the keys still coming were meant for it. */

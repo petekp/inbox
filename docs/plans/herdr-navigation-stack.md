@@ -145,13 +145,13 @@ These times do not cover a minute that passes, or a section that folds or closes
 
 ### The slides
 
-The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. A 1 px line runs down the leading edge of a page over another. Herdr runs the `left` transition itself, so the pane is drawn three times for a slide: at its start, at its end, and without the old page. The new page is worked out once, before the slide starts. `herdr/src/slide.ts` holds the rules.
+The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. A 1 px line runs down the leading edge of a page over another. Herdr runs the `left` transition itself, so a slide needs three draws of the pane: at its start, at its end, and without the old page. The new page is worked out before the slide starts. It is worked out again during the slide when something it shows changes, as when the session's file has been read. `herdr/src/slide.ts` holds the rules.
 
 A page keeps its box for as long as it shows, so a slide turned back partway starts from where the pages are. A page opened again before it has left keeps its place in its list. One opened after it left starts at its top. A page opened while another still slides out comes in over it, and the other goes on leaving.
 
 The old page keeps the row views it had on screen, so Herdr draws none of its rows again. A cover over it takes its presses and scrolls. A reply field open on it shows its text until the page is gone. The draft stays, and Reply shows it again.
 
-Each draw of the pane holds up a frame or two of the slide. So a page that slides in has only the rows in view, and the look fills in the rest once the slide ends. It keeps the sizes of both pages until then, so a slide turned back measures no rows again. A terminal change does not slide, and neither does a page worked out in the short form after Herdr stopped a step. A pane that nobody sees drops the old page, so no slide plays as the pane comes back.
+Each draw of the pane holds up a frame or two of the slide. So a page that slides in begins with only the rows in view, and filling in the rest by itself waits for the slide to end. Each page keeps its own row sizes and list height until then, so a slide turned back measures nothing again. A terminal change does not slide, and neither does a page worked out in the short form after Herdr stopped a step. A pane that comes back into view drops the old page before it draws, so no slide plays then.
 
 Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it. The look runs that when it opens and each time Herdr's window gets focus back, since the setting changes in another app. With reduced motion on, pages swap at once. A setting that was never set reads as off. A read that fails keeps the last answer.
 

@@ -187,6 +187,20 @@ test('a page leaves with the reply typed on it, and still has the draft when it 
   expect(panel.panel.input?.state.value()).toBe('Ship on Friday')
 })
 
+test('a page turned back to partway keeps the height of its own list', async () => {
+  const panel = await measuredOn(LEAD)
+  const { cx } = panel
+  const height = panel.panel.drawn.listHeight
+  panel.click(found(pageOf(panel.paint(), LEAD.address), 'help'))
+  panel.paint()
+  const root = drawAfter(panel, FRAME_MS)
+  found(pageOf(root, 'Help'), 'inbox-list').onSize?.({ width: WIDTH, height: 2_060 }, cx)
+  const onHelp = panel.panel.drawn.listHeight
+  pressOnTop(panel, panel.paint(), 'back')
+  drawAfter(panel, FRAME_MS)
+  expect([height, onHelp, panel.panel.drawn.listHeight]).toEqual([2_000, 2_060, 2_000])
+})
+
 test('a press on a page that leaves reaches none of its buttons', async () => {
   const panel = await measuredOn(LEAD)
   panel.click(nameOn(panel.paint(), WORKER))

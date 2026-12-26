@@ -20,7 +20,7 @@ import { ownTabCells } from './page-tabs'
 import { barEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
 import { listPageEls, messagePageEls, paneEl, rootScreenEl, type PageTop, type TypedKey } from './paint-screen'
-import { isSameBox, nextPageMemory, setOffSlide, slidingPage } from './paint-slide'
+import { isSameBox, nextPageMemory, setOffSlide, slidingPage, takeListHeight } from './paint-slide'
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
@@ -51,7 +51,6 @@ type InboxRenderHost = {
   atTerminal: Followed
   paneWidth: number
   width: PaneWidth
-  listHeight: number | null
   input: Pick<OpenField, 'rowId' | 'owner' | 'state'> | null
   readonly drawn: DrawMemory
   focus: FocusHandle | null
@@ -121,10 +120,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     followed: pages.followed,
     under: runBlocks,
     paneWidth: host.paneWidth,
-    listHeight: host.listHeight,
+    listHeight: next.listHeight,
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
-  const fit = fitted?.fit ?? paneFit(host, zoom, false, list && pages.top.is === 'all' ? CARD_EDGE : EDGE)
+  const fit = fitted?.fit ?? paneFit(look, zoom, false, list && pages.top.is === 'all' ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
@@ -223,7 +222,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   }
   host.width.windowWidth = window.viewport_size().width
   const takeWidth = onSize(host, 'paneWidth', s => s.width)
-  const takeHeight = onSize(host, 'listHeight', s => s.height)
   const rootEl = () =>
     rootScreenEl(t, (size, sizeCx) => {
       host.width.measured(size.width, paneCx(sizeCx))
@@ -357,7 +355,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
   let { near } = next
   if (listScroll) {
-    const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom
+    const heightBeforeRead = (next.listHeight ?? window.viewport_size().height) / zoom
     const wrapsAt = `${host.paneWidth} ${zoom}`
     paint.wasLeftOut = leftOutOf(near)
     paint.partsOf = items => {
@@ -414,14 +412,14 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           own: inputCx,
           scrolling: eventCx => steps.scrollContextOf(eventCx),
           scroll: host.scroll,
-          onListHeight: (size, sizeCx) => takeHeight(size, paneCx(sizeCx)),
+          onListHeight: (size, sizeCx) => takeListHeight(host, memory, size.height, paneCx(sizeCx)),
           onListUse: listInput,
           onListClick: takeKeys,
         }),
     }),
     isShort: leavesOutRows || (isShort && sight.isNextAtRest),
     pickedAgain: () => (listScroll && isAtRest() && canTakeSizes() ? pickAgain(memory) : null),
-    // Each draw holds up the frames of a slide, so the rows out of view wait for its end.
+    // Each draw holds up the frames of a slide, so rows are picked again only once it ends.
     picksAgainAt: () => slideEndsAt(memory.slide) ?? (leavesOutRows ? null : memory.near.nextAt),
     shown: shownCx => {
       const isPickedAgain = memory !== next

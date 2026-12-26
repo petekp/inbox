@@ -26,7 +26,7 @@ export type LeavingPage = {
 
 type SlideHost = {
   readonly drawn: DrawMemory
-  steps: { onScreen: Page | null }
+  steps: { onScreen: Page | null; page: Page | null }
   sight: { isOut: boolean }
   reducedMotion: { isOn: boolean }
   paneWidth: number
@@ -44,9 +44,9 @@ export function nextPageMemory(host: SlideHost, pages: PanePages, isShort: boole
   const shown = host.sight.isOut ? atRest(last.slide) : pagesAt(last.slide, now)
   const slide = place === topOf(last.slide).place ? shown : movedTo(last.slide, move, now)
   const turnedBack = last.slide.find(page => page.view !== null && page.box === topOf(slide).box)?.view
-  const { heights, fades, boxes, insets } = turnedBack?.memory ?? last
+  const { heights, listHeight, fades, boxes, insets } = turnedBack?.memory ?? last
 
-  return { ...nextMemory({ ...last, heights, fades, boxes, insets }), slide }
+  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), slide }
 }
 
 const stop = (_event: unknown, cx: Context): void => cx.stop_propagation()
@@ -78,8 +78,7 @@ const slidingEl = (
     .top(0)
     .left(leftOf(page, width))
     .size_full()
-    .transition('left', { duration: SLIDE_MS, easing: 'ease-out' })
-    .when(isSliding, e => e.bg(t.background))
+    .when(isSliding, e => e.bg(t.background).transition('left', { duration: SLIDE_MS, easing: 'ease-out' }))
     .when(isOver, e => e.child(edgeEl(t)))
 
 type PageParts = {
@@ -140,3 +139,14 @@ export function setOffSlide(memory: DrawMemory, cx: Context): void {
 /** Whether two draws have the same box on top, so what the elements of one report holds for the other. */
 export const isSameBox = (a: { slide: Slide<unknown> }, b: { slide: Slide<unknown> }): boolean =>
   topOf(a.slide).box === topOf(b.slide).box
+
+/** Keeps the `height` Herdr gave the list of the page drawn with `memory`. Only the page on top is drawn again for it. */
+export function takeListHeight(host: SlideHost, memory: DrawMemory, height: number, cx: { notify(): void }): void {
+  const isOnTop = isSameBox(host.drawn, memory)
+  const shown = isOnTop ? host.drawn : memory
+  const waiting = host.steps.page?.memory
+  if (shown.listHeight === height) return
+  shown.listHeight = height
+  if (waiting && isSameBox(waiting, memory)) waiting.listHeight = height
+  if (isOnTop) cx.notify()
+}
