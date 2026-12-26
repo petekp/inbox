@@ -397,7 +397,13 @@ shape ConnectionView
   pollReceipt: bool
   heartbeatActive: bool
 
+shape QueuedReply
+  id: string
+  draft: string
+  text: string
+
 shape Recovery
+  queued: QueuedReply[]
   ready: bool
   hasOthers: bool
   id: string

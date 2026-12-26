@@ -101,22 +101,29 @@ export async function nextRecovery(
 ): Promise<Result<'loadRecovery'>> {
   const pending = (await readPending(storage)).filter(p => p.session === session)
   const selected = pending.find(p => p.id === active) ?? pending[0]
-  if (!selected) return { id: '', session, key: '', row: '', draft: '', text: '', ready: false, hasOthers: false }
-  const result = (action: Pending, ready: boolean) => ({
+  const queued: Result<'loadRecovery'>['queued'] = []
+  if (!selected)
+    return { id: '', session, key: '', row: '', draft: '', text: '', ready: false, hasOthers: false, queued }
+  let finished: Pending | undefined
+  for (const action of pending) {
+    const isReply = action.draft !== '' && action.keepDraft !== false && action.row !== 'goal'
+    if (finished && !isReply) continue
+    const state = await inspect(action).catch(() => '')
+    if (isFinalState(state)) finished ??= action
+    if (isReply && state === 'submitted') queued.push({ id: action.id, draft: action.draft, text: action.text })
+  }
+  const action = finished ?? selected
+  return {
     id: action.id,
     session: action.session,
     key: action.key,
     row: action.row,
     draft: action.draft,
     text: action.text,
-    ready,
+    ready: finished !== undefined,
     hasOthers: pending.length > 1,
-  })
-  for (const action of pending) {
-    const state = await inspect(action).catch(() => '')
-    if (isFinalState(state)) return result(action, true)
+    queued,
   }
-  return result(selected, false)
 }
 
 export async function settlePending(storage: Storage, id: string, confirmed: boolean) {

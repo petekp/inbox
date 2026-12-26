@@ -1,6 +1,12 @@
 use isUndoAction, terminalReceipt, Draft, Place, draftFor, rowVersionOf from "./model.contract"
 
 members App
+  state editingDraft = ""
+  derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
+  derive activeReplyWaiting = receiptWaiting and submittedDraft == replyId
+  derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
+  derive isSubmittedText = (activeReplyWaiting and submittedText == activeDraft.text) or queuedOnRow.map(q => q.text).includes(activeDraft.text)
+  derive showSentText = replyIsGoal or editingDraft == replyId or not isSubmittedText
   action choose(key: string, input: bool, row: string, title: string)
     foldError = ""
     heldReply = ""
@@ -28,6 +34,7 @@ members App
       pressError = ""
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key))
   action edit(v: string)
+    editingDraft = replyId
     interaction = interaction + 1
     heldReply = ""
     let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v) : d)
@@ -43,6 +50,7 @@ members App
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
     else if canSendReply
+      editingDraft = ""
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       receiptId = ""
@@ -84,7 +92,7 @@ members App
     if hasConfirmedReceipt
       pressError = ""
       recoveredId = receiptId
-      let isUnedited = submittedDraft != "" and draftFor(drafts, submittedDraft).text == submittedText
+      let isUnedited = submittedDraft != "" and editingDraft != submittedDraft and draftFor(drafts, submittedDraft).text == submittedText
       if isUnedited
         let nextDrafts = drafts.filter(d => d.id != submittedDraft)
         drafts = nextDrafts

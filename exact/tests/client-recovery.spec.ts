@@ -314,3 +314,45 @@ test('discarded pending text stays discarded after reload and final refusal', as
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a restarted client keeps pending replies separate through a failure and a confirmation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-queued-drafts-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const drafts = ['i1', 'i2'].map((row, i) => ({
+      id: session + ':' + row,
+      session,
+      row,
+      key: (i ? 'c' : 'b').repeat(64),
+      title: row,
+      text: 'Reply ' + row,
+      version: '',
+    }))
+    await storeDrafts(storage, drafts)
+    const ids: string[] = []
+    for (const draft of drafts) {
+      const action = await prepareSubmission(storage, {
+        session,
+        row: draft.row,
+        text: draft.text,
+        key: draft.key,
+        draft: draft.id,
+      })
+      if (action.kind !== 'send') throw new Error('Missing queued reply')
+      ids.push(action.action.id)
+    }
+    const [first, second] = ids
+    if (!first || !second) throw new Error('Missing receipt')
+    const restarted = diskStorage(root)
+    const pending = await nextRecovery(restarted, session, first, async () => 'submitted')
+    expect(pending.queued.map(d => [d.draft, d.text]).sort()).toEqual(drafts.map(d => [d.id, d.text]))
+    const mixed = await nextRecovery(restarted, session, second, async a => (a.id === first ? 'failed' : 'submitted'))
+    expect(mixed.queued.map(d => d.id)).toEqual([second])
+    await settlePending(restarted, first, false)
+    await settlePending(restarted, second, true)
+    expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual(drafts.slice(0, 1))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

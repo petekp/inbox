@@ -76,7 +76,7 @@ component App
   mutation forgotten as shape Receipt queue refreshes recovery, savedDrafts
   derive selected = expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed)
   derive activeDraft = draftFor(drafts, replyId)
-  derive draft = activeDraft.text
+  derive draft = showSentText ? activeDraft.text : ""
   derive replyTitle = activeDraft.title
   derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyAction(inbox.asks.concat(inbox.findings), activeDraft.row)
   derive replyOpen = replyId != "" and activeDraft.session == selectedSession and draftsLoaded
@@ -85,7 +85,7 @@ component App
   derive replyIsDetached = (not matchingInbox or not hasOpenRow(inbox, activeDraft.row)) and not replyRowSettles and not replyIsGoal
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive replyVisible = replyOpen and (replyIsDetached or (replyIsGoal and nav.tab == "status") or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
-  derive replyWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.state == "" or receipt.state == "submitted")
+  derive receiptWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.id != receiptId or receipt.state == "" or receipt.state == "submitted")
   derive replyAvailable = liveReplyKey != "" and activeDraft.session == inbox.key
   derive liveReplyVersion = rowVersionOf(inbox.asks.concat(inbox.findings), activeDraft.row)
   derive liveReplyTitle = rowTitleOf(inbox.asks.concat(inbox.findings), activeDraft.row)
@@ -100,7 +100,7 @@ component App
   derive wasSubmitted = match sent { case some(r) => r.ok, case none => false }
   derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
   derive hostHasNotApplied = submittedKey != "" and containsAction(inbox, submittedRow, submittedKey)
-  derive isSendingRow = submittedSession == selectedSession and not disconnected and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or replyWaiting or (wasSubmitted and hostHasNotApplied))
+  derive isSendingRow = submittedSession == selectedSession and not disconnected and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
 
   members "./app-connection.contract"
   task restoreNavigation when current(savedNavigation) and not pending(savedNavigation) and current(page) and not navigationLoaded
