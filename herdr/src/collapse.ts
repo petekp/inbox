@@ -55,10 +55,10 @@ export class CollapseSaves {
             const current = this.unsaved.get(key)
             if (!current) return
             this.writes.renew(lease, current.io.now())
-            const saved = await writeCollapse(current).catch(() => false)
+            const finished = await writeCollapse(current).catch(() => false)
             if (!this.writes.holds(lease)) return
             if (this.unsaved.get(key) !== current) continue
-            if (saved) this.unsaved.delete(key)
+            if (finished) this.unsaved.delete(key)
             return
           }
         } finally {
@@ -76,10 +76,9 @@ async function writeCollapse(pending: Pending): Promise<boolean> {
   if (pending.mayExist) {
     const gone = await io.isGone(path)
     if (gone === null) return false
-    if (!gone) {
-      await io.wake(terminal, file.id)
-      return true
-    }
+    // A missing file may already have been consumed. Replaying it can undo a newer fold from another pane.
+    if (!gone) await io.wake(terminal, file.id)
+    return true
   }
   pending.mayExist = true
   const failure = await io.write(path, JSON.stringify(file))

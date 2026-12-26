@@ -82,6 +82,23 @@ test('a refused fold retries, and an uncertain write already present only wakes 
   expect(h.files.size).toBe(1)
 })
 
+test('an uncertain fold that the host may have consumed is never published again', async () => {
+  const read = readSession(demoEnvelopeText())
+  if (read.is !== 'read') throw new Error('Expected a saved session')
+  const h = folding()
+  const write = h.io.write
+  h.io.write = async (path, text) => {
+    await write(path, text)
+    return { unsure: 'disconnected' }
+  }
+  await h.fold(read)
+  h.files.clear()
+  h.io.write = write
+  await h.retry()
+  expect([...h.files.values()]).toEqual([])
+  expect(h.woken).toEqual([])
+})
+
 test('expanding a row during a slow collapse leaves it expanded', async () => {
   const read = readSession(demoEnvelopeText())
   if (read.is !== 'read') throw new Error('Expected a saved session')
