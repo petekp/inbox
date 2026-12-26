@@ -7,6 +7,7 @@ import type { LocalResult } from '../../types'
 import { isKeyStop } from './blocks'
 import { drawAllScreen, type ListScreen } from './draw-all'
 import { drawCoordinatorRows } from './draw-coordinator'
+import { drawNextRow, type DrawnNext, type NextByTab } from './draw-next-row'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { scopedFoldsIn } from './fold-all'
 import { NO_RESUME, resumeAfter, type DrawnResume } from './resume-all'
@@ -18,7 +19,7 @@ import { scopedViewOf } from './scope'
 export type DrawnRows = {
   selectedKey: string | null
   typing: string | null
-  /** Its rows, or on a coordinator's page those of the tab the cursor is on. */
+  /** Its rows, or on a session's page those the cursor can go to when its row closes. */
   rowIds: readonly string[]
   foldIds: readonly string[]
   /** All's order, for its next draw to keep. */
@@ -26,6 +27,8 @@ export type DrawnRows = {
   actions: ReadonlyMap<string, ScopedActionTarget>
   replyTargets: ReadonlyMap<string, ScopedReplyTarget>
   resume: DrawnResume
+  /** The next session's row on each empty tab, as last drawn. */
+  nextByTab: NextByTab
 }
 
 export const NO_ROWS: DrawnRows = {
@@ -37,6 +40,7 @@ export const NO_ROWS: DrawnRows = {
   actions: new Map(),
   replyTargets: new Map(),
   resume: NO_RESUME,
+  nextByTab: {},
 }
 
 /**
@@ -68,16 +72,90 @@ function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inp
   return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds)
 }
 
+const NO_SCOPED_ROWS = (): ScopedDrawResult => ({
+  tabs: [],
+  banners: [],
+  blocks: [],
+  actions: new Map(),
+  replyTargets: new Map(),
+  selectedKey: null,
+})
+
+/** Whether a press settled row `next`, which keeps its place until its time is over. */
+const isSettling = ({ settled }: RowInputs, { id, sessionKey }: DrawnNext): boolean =>
+  (settled.get(sessionKey) ?? []).some(({ row }) => `scoped:${sessionKey}/${row.id}` === id)
+
+/**
+ * The next row of each tab after a draw of `inputs` that showed `drawn`. As the person comes to the page, the other
+ * tab forgets its row, unless a press on it is still settling, so that it picks again.
+ */
+function nextByTabAfter(inputs: RowInputs, drawn: DrawnNext | null): NextByTab {
+  const { tab, lastNextByTab, isOpening } = inputs
+  const isRemembered = (next: DrawnNext | undefined) => next !== undefined && (!isOpening || isSettling(inputs, next))
+  const { needsYou, findings } = lastNextByTab
+  const after = {
+    ...(isRemembered(needsYou) && { needsYou }),
+    ...(isRemembered(findings) && { findings }),
+  }
+  if (tab !== 'needsYou' && tab !== 'findings') return after
+  const { [tab]: _, ...others } = after
+
+  return drawn === null ? others : { ...others, [tab]: drawn }
+}
+
+/** The rows session `pageKey`'s page draws of others: of the sessions it runs, then of the next one that needs the person. */
+function drawPageRows(
+  screen: ListScreen,
+  pageKey: SessionKey,
+  inputs: RowInputs,
+  every: () => ScopedView,
+): ScopedDrawResult {
+  const { tab, hasRuns, nextUse, lastNextByTab, isOpening, sessions, wasTabUsed } = inputs
+  const { selectedKey, clock, lookup } = screen
+  const isNextTab = tab === 'needsYou' || tab === 'findings'
+  const lastNext = isNextTab ? (lastNextByTab[tab] ?? null) : null
+  const isOnNext = lastNext !== null && selectedKey === lastNext.id
+  const runs = hasRuns
+    ? drawCoordinatorRows({ ...screen, hasOwnRow: screen.hasOwnRow || isOnNext }, pageKey, tab)
+    : NO_SCOPED_ROWS()
+  if (nextUse === 'none' || !isNextTab) return runs
+  const { under } = runs
+  const mayRunsHaveRows = runs.blocks.length > 0 || under?.isMissingSome === true || (under?.unreadSessions ?? 0) > 0
+  const isKeptOnly = nextUse === 'kept' || mayRunsHaveRows
+  const isInUse = lastNext !== null && (isOnNext || isSettling(inputs, lastNext))
+  if (isKeptOnly && !isInUse) return runs
+  const isKept = isInUse || (!isOpening && lastNext?.isEarly === false)
+  const kept = lastNext !== null && isKept ? { ...lastNext, isInUse } : null
+  const { collapsedRows = new Set(), optionsShown = new Set(), pressErrors = new Map(), typing = null, drafts } = screen
+  const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed }, sessions, {
+    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, typing, drafts },
+    actions: runs.actions,
+    replyTargets: runs.replyTargets,
+    lookup,
+    clock,
+  })
+  const isCursorOnIt = next.isOpenRow && next.row?.id === selectedKey
+
+  return {
+    ...runs,
+    blocks: [...runs.blocks, ...next.blocks],
+    selectedKey: isCursorOnIt ? selectedKey : runs.selectedKey,
+    next,
+  }
+}
+
 /**
  * The rows of a list. The cursor of a row that closed since the last finished draw goes to the row after it, past any
  * session's header. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, tab, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
+  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
   const view = scopedViewOf({ ...listed, tree, followedKey }, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
+  let everySession: ScopedView | null = null
+  const every = () => (everySession ??= scopedViewOf({ ...listed, tree, followedKey }, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
     const { broughtBack } = inputs
@@ -101,14 +179,20 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       lookup,
     }
 
-    return scope.kind === 'fleet' ? drawCoordinatorRows(screen, scope.rootKey, tab) : drawAllScreen(screen)
+    return scope.kind === 'fleet' ? drawPageRows(screen, scope.rootKey, inputs, every) : drawAllScreen(screen)
   }
+  const nextIdsOf = ({ next }: ScopedDrawResult) => (next?.row && next.isOpenRow ? [next.row.id] : [])
   const rowIdsOf = (result: ScopedDrawResult) =>
-    result.under?.rowIdsByTab.flat() ?? result.blocks.filter(isKeyStop).map(b => b.id)
-  /** The rows the cursor can go to when its row closes: on a coordinator's page, those of the same tab. */
+    result.under
+      ? [...result.under.rowIdsByTab.flat(), ...nextIdsOf(result)]
+      : result.blocks.filter(isKeyStop).map(b => b.id)
+  /**
+   * The rows the cursor can go to when its row closes: on a session's page, those of the same tab, and none from the
+   * next session's row, so that the one that takes its place does not open by itself.
+   */
   const nearRowIds = (result: ScopedDrawResult) => {
-    const isWithCursor = (tab: string[]) => result.selectedKey !== null && tab.includes(result.selectedKey)
-    return result.under?.rowIdsByTab.find(isWithCursor) ?? rowIdsOf(result)
+    const isWithCursor = (ids: string[]) => result.selectedKey !== null && ids.includes(result.selectedKey)
+    return [...(result.under?.rowIdsByTab ?? []), nextIdsOf(result)].find(isWithCursor) ?? rowIdsOf(result)
   }
   const { selectedKey } = inputs
   const first = render(selectedKey)
@@ -126,7 +210,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const drawn = {
-    selectedKey: result.selectedKey ?? (result.under ? null : nextKey),
+    selectedKey: result.selectedKey ?? (scope.kind === 'fleet' ? null : nextKey),
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
@@ -134,11 +218,19 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume,
+    nextByTab: scope.kind === 'fleet' ? nextByTabAfter(inputs, result.next?.row ?? null) : {},
   }
 
   const isCursorOnRow = selectedKey === null || isDrawn
   const { shownOrder, typing } = drawn
-  const next = { ...inputs, selectedKey: drawn.selectedKey, typing, shownOrder, isOpening: false }
+  const next = {
+    ...inputs,
+    selectedKey: drawn.selectedKey,
+    typing,
+    shownOrder,
+    isOpening: false,
+    lastNextByTab: drawn.nextByTab,
+  }
 
   return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } }
 }

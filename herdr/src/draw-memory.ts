@@ -9,7 +9,6 @@ import { InsetWraps } from './inset-wraps'
 import { MessageLook } from './paint-message'
 import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
-import { NextLine } from './next-line'
 import type { DrawnOn } from './page-rows'
 import type { PanePages } from './pane-pages'
 import type { LeavingPage } from './paint-slide'
@@ -58,7 +57,6 @@ export type DrawMemory = {
   near: NearView
   unseen: UnseenSpace
   spentLeaves: SpentLeaves
-  nextLine: NextLine
   /** The pages on the pane: the one on top and, during a slide, each one still leaving. */
   slide: Slide<LeavingPage>
 }
@@ -88,7 +86,6 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   near: new NearView(),
   unseen: new UnseenSpace(),
   spentLeaves: new SpentLeaves(),
-  nextLine: new NextLine(),
   slide: FIRST_PAGE,
 })
 
@@ -106,7 +103,6 @@ export const nextMemory = (last: DrawMemory): DrawMemory => ({
   near: copied(last.near),
   unseen: copied(last.unseen),
   spentLeaves: copied(last.spentLeaves),
-  nextLine: copied(last.nextLine),
 })
 
 /** A copy of `from` for the next draw. */

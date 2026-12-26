@@ -169,6 +169,8 @@ export type RowBlock = {
   source?: string
   /** The session a scoped row comes from, whose page enter and its `source` open. */
   opens?: SessionKey
+  /** Whether `source` names no session, so a press on it is a press on the row. */
+  isPlainSource?: true
   /**
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
@@ -330,13 +332,22 @@ type EmptyUnderParts = {
   field: Field | null
 }
 
-/** A tab's empty state from `emptyTab`, as the one block that draws it, with its `under` drawn as `parts`. */
-export function emptyBlock(tab: ShownTab, empty: EmptyTab, parts: EmptyUnderParts | null = null): Block {
+/**
+ * A tab's empty state from `emptyTab`, as the one block that draws it, with its `under` drawn as `parts`. With
+ * `isAtTop` the text starts the list, as where the next session's row can follow it, rather than sits in its middle.
+ */
+export function emptyBlock(
+  tab: ShownTab,
+  empty: EmptyTab,
+  parts: EmptyUnderParts | null = null,
+  isAtTop = false,
+): Block {
   return {
     kind: 'empty',
     id: `empty ${tab}`,
     empty: { title: empty.title, hint: empty.hint },
     titleMark: empty.titleMark,
+    isAtTop,
     under: parts,
   }
 }
@@ -377,12 +388,16 @@ type BlockKind =
       /** A press's result at the heading's right end, each part in its tone, as Resume all's "✓ Resumed 2 · 1 failed". */
       result?: readonly { text: string; tone: Tone }[]
     }
-  /** What a tab shows when it has nothing in it, centred: the text `emptyTab` gives, then its `under`, drawn. */
+  /**
+   * What a tab shows when it has nothing in it: the text `emptyTab` gives, then its `under`, drawn. It sits in the
+   * middle of the list, or with `isAtTop` at its start.
+   */
   | {
       kind: 'empty'
       id: string
       empty: EmptyText
       titleMark: EmptyTab['titleMark']
+      isAtTop: boolean
       under: EmptyUnderParts | null
     }
   | RowBlock

@@ -55,7 +55,7 @@ export type CoordinatorRows = {
 }
 
 /** The ids a press on `block` can name: its own, and those of its buttons and its field's. */
-const idsIn = (block: Block): string[] => [
+export const idsIn = (block: Block): string[] => [
   block.id,
   ...('buttons' in block ? (block.buttons ?? []) : []).map(b => b.id),
   ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),

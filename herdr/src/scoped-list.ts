@@ -7,6 +7,7 @@ import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
 import type { CachedSession } from './cached-session'
+import { DraftOwners } from './draft-owners'
 import type { ScopedActionTarget } from './draw-scoped'
 import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
@@ -14,7 +15,6 @@ import { neverStartedLine, notAppliedText } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
-import type { HomeKey } from './session-homes'
 import { withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
@@ -35,7 +35,7 @@ export type ListHost = {
   onRefused(blockId: string, reason: string): void
 }
 
-/** All's list, or that of the sessions one coordinator runs: its selection, folds, open field and drafts, and the presses made on it. */
+/** All's list, or that of the other sessions' rows on one session's page: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
@@ -48,8 +48,7 @@ export class ScopedList {
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
-  /** The session each draft was typed for, under the app home it had then. */
-  private readonly draftOwners = new Map<string, { sessionKey: SessionKey; homeKey: HomeKey }>()
+  private readonly draftOwners = new DraftOwners()
   readonly pressErrors = new Map<string, string>()
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
@@ -66,8 +65,10 @@ export class ScopedList {
 
   constructor(private readonly host: ListHost) {}
 
-  /** Closes the open field as the pane goes to another page. Its draft stays. */
+  /** Closes the open field, and the next session's row, as the pane goes to another page. The draft stays. */
   leave(): void {
+    const { needsYou, findings } = this.drawn.nextByTab
+    if ([needsYou?.id, findings?.id].includes(this.selectedKey ?? '')) this.selectedKey = null
     this.lastRows = null
     this.typing = null
     this.typingHint = null
@@ -123,7 +124,7 @@ export class ScopedList {
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
     const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? '')
-    if (entry) this.draftOwners.set(blockId, { sessionKey: entry.sessionKey, homeKey: entry.homeKey })
+    if (entry) this.draftOwners.typed(blockId, entry)
     if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
   }
 
@@ -428,19 +429,15 @@ export class ScopedList {
     return isChanged
   }
 
-  /** Drops each draft whose session id is now listed under another app home, which is another session. */
   private dropStrayDrafts(): void {
-    for (const [blockId, { sessionKey, homeKey }] of this.draftOwners) {
-      const listed = this.host.provider.entryOf(sessionKey)
-      if (listed === undefined || listed.homeKey === homeKey) continue
+    for (const blockId of this.draftOwners.takeStray(key => this.host.provider.entryOf(key))) {
       this.drafts.delete(blockId)
       if (this.typing === blockId) this.typing = this.typingHint = null
-      this.draftOwners.delete(blockId)
     }
   }
 
   /**
-   * What the rows of `scope` are built from now, on the tab of a coordinator's page. An open reply keeps the order,
+   * What the rows of `scope` are built from now, on the tab of a session's page. An open reply keeps the order,
    * whatever `isSortedAfresh` says.
    */
   inputsFor(sessions: Sessions, scope: Scope, at: TabRows, isSortedAfresh = false): RowInputs {
@@ -474,6 +471,7 @@ export class ScopedList {
       drafts,
       resumeAll: this.resumeAll.drawInput(key => entries.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
+      lastNextByTab: this.drawn.nextByTab,
     }
   }
 

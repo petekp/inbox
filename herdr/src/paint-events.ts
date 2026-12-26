@@ -39,6 +39,6 @@ export const pageEvents = (
       else clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c)
     }),
   pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
-  open: (key, on, line, tab) => by(on, c => host.movePage(place, to => to.open(key, c, line, tab), c)),
+  open: (key, on, line) => by(on, c => host.movePage(place, to => to.open(key, c, line), c)),
   redraw: on => by(on, c => c.notify()),
 })

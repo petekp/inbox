@@ -22,6 +22,9 @@ export const SESSION_CARD_COPY = {
   working: 'Working',
   idle: 'Idle',
   waitsInTerminal: (name: string) => `${name} waits in its terminal`,
+  waitsInItsTerminal: 'Waits in its terminal',
+  /** Over the row that an empty tab leads with, from session `name`. */
+  nextIn: (name: string) => `Next, in ${name}`,
   isBlocked: (name: string) => `${name} is blocked`,
 }
 

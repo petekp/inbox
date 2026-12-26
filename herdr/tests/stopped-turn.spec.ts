@@ -237,8 +237,8 @@ for (const { name, on, idOf } of PAGES) {
         panel.click(buttonIn(readyToReply(panel, rowId).root, rowId, 'Reply'))
         const onScreen = drawn(panel)
         const field = fieldOn(panel)
-        const { page, list, under } = panel.panel.pages
-        const drafts = (list ?? under?.list)?.drafts
+        const { page, fieldList } = panel.panel.pages
+        const drafts = fieldList?.drafts
         stopStep(panel, share, count, () => {
           if (chosen === 'Help') panel.click(nodeIn(onScreen.root, n => n.id === 'help', 'Help'))
           else choose(panel, onScreen.root)

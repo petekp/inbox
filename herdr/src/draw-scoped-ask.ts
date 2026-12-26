@@ -90,7 +90,7 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: RowSession | undefined
     age: string | null
-    card?: { source: string | null; isOwn: boolean }
+    card?: { source: string | null; isOwn: boolean; isPlainSource?: true }
     /** The group whose heading the row is under. */
     group?: ScopedGroup
     opens?: SessionKey
@@ -134,6 +134,7 @@ export function askRowBlock(
     title: row.ask.title,
     age: o.age,
     ...(source ? { source } : {}),
+    ...(card?.isPlainSource ? { isPlainSource: true as const } : {}),
     ...(o.opens ? { opens: o.opens } : {}),
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
     settled: null,

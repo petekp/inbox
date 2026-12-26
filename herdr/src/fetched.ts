@@ -7,6 +7,7 @@ import { withUnshownReplies } from '../../core/view/unshown-press'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
 import type { CoordinatorRows } from './draw-coordinator'
+import type { NextRows } from './draw-next-row'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
@@ -20,11 +21,13 @@ type Read = Extract<ReadSession, { is: 'read' }>
 
 /**
  * What `screenAt` reads of the look: what runs on its page's terminal, the page's presses and machine, and the rows of
- * the sessions its session runs.
+ * other sessions on the page, with whether the cursor is on one.
  */
 type Look = {
   followed: PageFollowed
   under?: CoordinatorRows | null
+  next?: NextRows | null
+  isCursorElsewhere?: boolean
   page: {
     queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
     unreachable: Unreachable | null
@@ -59,10 +62,10 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     pressNote: noticeOf(ui, now),
     unreachable: look.page.unreachable,
     under: look.under,
+    next: look.next,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
-  const isCursorElsewhere = look.under != null && look.under.selectedKey !== null
-  const shownUi = isCursorElsewhere ? { ...lookUi, selected: null } : lookUi
+  const shownUi = look.isCursorElsewhere ? { ...lookUi, selected: null } : lookUi
 
   return screenOf(look.followed, read, shownUi, presses)
 }

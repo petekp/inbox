@@ -143,12 +143,6 @@ export class SessionPage {
     this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null
   }
 
-  /** Shows `tab`, which the person chose by the press that opens the page. */
-  settleOn(tab: ShownTab): void {
-    this.ui = { ...this.ui, tab }
-    this.isTabSettled = true
-  }
-
   isCurrent(): boolean {
     return this.pane.isCurrent(this)
   }

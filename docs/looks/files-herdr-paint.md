@@ -33,7 +33,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-status-line.ts` | Herdr adapter. A Status line: the mark, the name, its stall, fold chevron and buttons, and the parts a line is built from. It hands a Help line to `paint-help-line.ts`. |
 | `herdr/src/paint-help-line.ts` | Herdr adapter. A Help line: its key or mark in the left column, then its words, which move under the keys of their column when the column's widest word would not fit beside it (`wordsFitOf`). |
 | `herdr/src/paint-width-copy.ts` | Herdr adapter. A hidden, unwrapped copy of some text that measures its widest line, as a row's widest title word and age and a Help line's widest word. |
-| `herdr/src/paint-empty.ts` | Herdr adapter. An empty tab's block: its title, hint and any line, buttons, field or feedback under them, centred across and down the list's room. Its feedback line fades as `under-line.ts` steps it. |
+| `herdr/src/paint-empty.ts` | Herdr adapter. An empty tab's block: its title, hint and any line, buttons, field or feedback under them, centred across and down the list's room, or at the top left where the next session's row can follow it. Its feedback line fades as `under-line.ts` steps it. |
 | `herdr/src/paint-message.ts` | Herdr adapter. The message for a terminal with no inbox, centred in the pane, in a box at its measured height that glides when the text changes, with the text faded as `herdr/src/message-swap.ts` says. |
 | `herdr/src/paint-body-line.ts` | Herdr adapter. Paints a line under a row's title with its part of the tree that hangs from the row's mark, or a row's answers' buttons in its place. |
 | `herdr/src/paint-from-line.ts` | Herdr adapter. Paints an open row's "From" line, which takes no press. |

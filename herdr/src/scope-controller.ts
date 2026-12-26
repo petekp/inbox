@@ -28,7 +28,7 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   store?: SessionStore
 }
 
-/** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each coordinator. */
+/** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each session's page. */
 export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
@@ -53,21 +53,23 @@ export class ScopeController implements ListHost {
     })
   }
 
-  /** The rows of the sessions that session `rootKey` runs. */
+  /** The rows of other sessions on the page of session `rootKey`. */
   runBy(rootKey: SessionKey): ScopedList {
     const list = this.runs.get(rootKey) ?? new ScopedList(this)
     this.runs.set(rootKey, list)
     return list
   }
 
-  /** The lists that `pages` show, and the sessions whose rows each draws. A coordinator's page draws its own itself. */
+  /** The lists that `pages` show, and the sessions whose rows each draws. A session's page draws its own itself. */
   private shownOn({ shown, under, sessions }: ListPages): { list: ScopedList; entries: CachedSession[] }[] {
     return [shown, under].flatMap(rows => {
       if (rows === null) return []
       const { list, scope } = rows
       const ownKey = scope.kind === 'fleet' ? scope.rootKey : null
       const keys = resolveScope(sessions.tree, scope).flatMap(s => (s.sessionKey === ownKey ? [] : [s.sessionKey]))
-      return [{ list, entries: keys.flatMap(key => this.provider.entryOf(key) ?? []) }]
+      const { needsYou, findings } = list.drawn.nextByTab
+      const every = new Set([...keys, ...[needsYou, findings].flatMap(next => next?.sessionKey ?? [])])
+      return [{ list, entries: [...every].flatMap(key => this.provider.entryOf(key) ?? []) }]
     })
   }
 

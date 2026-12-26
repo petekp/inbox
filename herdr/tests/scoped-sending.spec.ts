@@ -8,6 +8,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import {
   HERE,
   LEAD,
+  SAME_ID,
   WORKER,
   type Panel,
   buttonOf,
@@ -26,6 +27,7 @@ import {
   startedAfresh,
   toAll,
   toTab,
+  writeAsks,
 } from './agents'
 import { allOf, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
 
@@ -41,6 +43,20 @@ async function onAll(): Promise<Panel> {
 
 async function onCoordinator(): Promise<Panel> {
   const panel = await openedOn(LEAD)
+  toTab(panel, 'needsYou')
+  panel.paint()
+  return panel
+}
+
+async function onEmptyPage(): Promise<Panel> {
+  const panel = await openedOn(HERE)
+  const file = JSON.parse(fileOf(WORKER, now()))
+  const { ledger } = file.session
+  const items = ledger.items.filter((i: { id: string }) => i.id === 'd11')
+  const findings = ledger.findings.filter((f: { id: string }) => f.id === 'd22')
+  file.session.ledger = { ...ledger, items, findings }
+  sessionFiles.set(pathOf(WORKER), JSON.stringify(file))
+  for (const a of [HERE, LEAD, SAME_ID]) await writeAsks(panel, a, false)
   toTab(panel, 'needsYou')
   panel.paint()
   return panel
@@ -83,7 +99,9 @@ function wait(panel: Panel, ms: number) {
 }
 
 const rowIds = (panel: Panel) =>
-  panel.panel.blocks.flatMap(b => (b.kind === 'row' && b.opens === keyOf(WORKER) ? [`row ${b.id}`] : []))
+  panel.panel.blocks.flatMap(b =>
+    b.kind === 'row' && b.id.startsWith(`scoped:${keyOf(WORKER)}/`) ? [`row ${b.id}`] : [],
+  )
 const blockOf = (panel: Panel, row: string) => {
   const block = panel.panel.blocks.find(b => `row ${b.id}` === row)
   return block?.kind === 'row' ? block : null
@@ -114,7 +132,11 @@ const replies = (panel: Panel) => {
   panel.click(buttonOf(panel, ROW, 'Send'))
 }
 
-const pages = { 'All sessions': onAll, 'a coordinator’s page': onCoordinator }
+const pages = {
+  'All sessions': onAll,
+  'a coordinator’s page': onCoordinator,
+  'the empty page of another session': onEmptyPage,
+}
 const presses = [
   { what: 'an answer', press: answers, row: ROW, id: 'd11', label: 'Sending: Flick', draft: null },
   { what: 'a typed reply', press: replies, row: ROW, id: 'd11', label: 'Sending reply: Ship it', draft: 'Ship it' },
@@ -216,7 +238,7 @@ test('All shows a new page while the pointer moves over a list with a row being 
 for (const [where, open] of Object.entries(pages))
   test(`the undo key on ${where} takes the row that closed last`, async () => {
     const panel = await open()
-    if (where !== 'All sessions') panel.click(buttonOf(panel, pageRow('d11'), 'Dismiss'))
+    if (where === 'a coordinator’s page') panel.click(buttonOf(panel, pageRow('d11'), 'Dismiss'))
     later(1_000)
     dismisses(panel)
     await panel.settle()

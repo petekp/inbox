@@ -3,10 +3,14 @@ import type { SessionView } from '../../core/view/session-view'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
 import { titleClickEvents } from './controller'
+import { isOwnTabEmpty } from './draw'
+import { stopScreenOf } from './draw-stop'
 import type { LookContext } from './look-presses'
+import type { TabRows } from './row-inputs'
 import type { DrawnRows } from './scope-draw'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
+import type { UsedTabs } from './used-tabs'
 
 /** A list with what each of its rows and buttons stood for as they were drawn. */
 type DrawnList = { list: ScopedList; rows: DrawnRows }
@@ -18,7 +22,7 @@ export type DrawnOn = {
   view: SessionView | null
   /** All's list, which covers the page, or null. */
   all: DrawnList | null
-  /** The rows of the sessions the page's session runs, with the ids of their blocks and buttons, or null. */
+  /** The rows of other sessions on the page, with the ids of their blocks and buttons, or null. */
   runs: (DrawnList & { ids: ReadonlySet<string> }) | null
 }
 
@@ -28,6 +32,25 @@ export type DrawnOn = {
  */
 export const hasOwnRow = ({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean =>
   ui.typing !== null || (view !== null && selectedOf(ui, view, ui.tab) !== null)
+
+/** Where the page draws rows of other sessions on its tab. `next` is the next session's row last drawn on each tab. */
+export function tabRowsOf(
+  page: Pick<SessionPage, 'ui' | 'readSession'>,
+  view: SessionView | null,
+  hasRuns: boolean,
+  next: DrawnRows['nextByTab'],
+  usedTabs: Pick<UsedTabs, 'has'>,
+  now: number,
+): TabRows {
+  const { ui, readSession } = page
+  const { tab } = ui
+  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), hasRuns, wasTabUsed: usedTabs.has(tab) }
+  if (view === null || readSession === null || (tab !== 'needsYou' && tab !== 'findings'))
+    return { ...at, nextUse: 'none' }
+  if (isOwnTabEmpty(view, tab, ui.shownSince ?? now, stopScreenOf(readSession))) return { ...at, nextUse: 'any' }
+
+  return { ...at, nextUse: next[tab] === undefined ? 'none' : 'kept' }
+}
 
 /** The list that has block or button `id`, or null for one of the page's own. */
 export const listOf = ({ all, runs }: DrawnOn, id: string): DrawnList | null => all ?? (runs?.ids.has(id) ? runs : null)

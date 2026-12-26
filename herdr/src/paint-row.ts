@@ -180,6 +180,7 @@ const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element => (swap?.i
 function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint): Element[] {
   const { source, opens } = shown
   if (source === undefined) return []
+  const opensSession = opens !== undefined && !shown.isPlainSource
   const el = div()
     .id(`source ${r.id}`)
     .flex_shrink_1()
@@ -187,7 +188,7 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
     .truncate()
     .text_ellipsis_middle()
     .text_color(p.t.muted)
-    .when(opens !== undefined, e =>
+    .when(opensSession, e =>
       ownPressEl(e, p)
         .hover(s => s.text_color(p.t.foreground))
         .active(s => s.text_color(p.t.foreground))
