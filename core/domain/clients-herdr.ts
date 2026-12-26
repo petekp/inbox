@@ -148,5 +148,6 @@ export const HERDR: LookTable = {
     'resume-all': { kind: 'full' },
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'host' },
+    'next-session': { kind: 'full' },
   },
 }

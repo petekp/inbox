@@ -35,6 +35,7 @@ import { NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../
 import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
 import { resumeNote } from '../../core/view/scoped-resume'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
+import { shownGroups } from '../../core/view/shown-groups'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
 import { isDrawnInPlace, runningMark } from '../../core/view/timing'
 import { isRowTab } from '../../core/view/tabs'
@@ -134,7 +135,7 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
   })
   if (empty) return emptyEntries(empty, now)
 
-  return [...stops, ...(drawn > 0 ? groups.flatMap(g => groupEntries(g, ui)) : [])]
+  return [...stops, ...shownGroups(groups, g => g.rows.length).flatMap(g => groupEntries(g, ui))]
 }
 
 function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {

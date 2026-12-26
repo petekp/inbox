@@ -16,7 +16,7 @@ import {
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { RowWait } from '../../core/view/action-plan'
 import { localEffects } from '../../core/domain/help-steps'
-import { bannerOf, groupEmptyText, tabBarBanners } from '../../core/view/banners'
+import { bannerOf, tabBarBanners } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { stopBlocks } from './draw-stop'
@@ -28,6 +28,7 @@ import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText, stoppedWarningOf } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import type { SessionView } from '../../core/view/session-view'
+import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
@@ -269,26 +270,25 @@ type Group = { kind: GroupKind; title: string; rows: RowView[] }
 /** A group: its heading with the count that waits, its rows, then those of the sessions it runs. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
   const runRows = screen.under?.groups[g.kind] ?? []
-  const unread = screen.under?.unreadSessions ?? 0
-  const out: Block[] = [
+
+  return [
     groupHeading(g, waitingCount(g.rows) + runRows.length),
     ...g.rows.map(r => rowBlock(r, ui, selected, screen)),
     ...runRows,
   ]
-  if (g.rows.length + runRows.length === 0)
-    out.push({
-      kind: 'note',
-      id: `empty ${g.kind}`,
-      text: unread > 0 ? readingSessionsText(unread) : groupEmptyText(g.title),
-      tone: 'muted',
-      isHead: false,
-      isAtEdge: false,
-      isStrong: false,
-      depth: 0,
-    })
-
-  return out
 }
+
+/** Says that a group the tab leaves out may still get rows, from the sessions it runs whose files are not read yet. */
+const readingNote = (unread: number): Block => ({
+  kind: 'note',
+  id: 'reading sessions',
+  text: readingSessionsText(unread),
+  tone: 'muted',
+  isHead: false,
+  isAtEdge: false,
+  isStrong: false,
+  depth: 0,
+})
 
 function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
   if (tab === 'needsYou')
@@ -317,23 +317,25 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   const groups = groupsOf(screen.view, tab, screen.shownSince)
   const { under } = screen
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
-  const drawn = groups.filter(g => g.rows.length > 0 || (under?.groups[g.kind] ?? []).length > 0).length
+  const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
+  const unreadSessions = under?.unreadSessions ?? 0
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,
-    drawn,
+    drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
-    unreadSessions: under?.unreadSessions ?? 0,
+    unreadSessions,
   })
   if (empty) return [emptyBlock(tab, empty)]
-  if (drawn === 0) return top
+  const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 
   return [
     ...top,
-    ...groups.flatMap((g, n): Block[] => [
+    ...shown.flatMap((g, n): Block[] => [
       ...(n > 0 ? [{ kind: 'rule', id: `rule ${g.kind}`, text: null } as const] : []),
       ...groupBlocks(g, ui, ui.selected, screen),
     ]),
+    ...(mayGetGroup ? [readingNote(unreadSessions)] : []),
   ]
 }
 

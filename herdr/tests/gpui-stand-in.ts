@@ -2,7 +2,6 @@ import { mock } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { HEIGHT_SPRING } from '../../core/view/springs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
 import { hearStored } from '../src/entry-reads'
@@ -11,58 +10,17 @@ import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 import { checkMotionIds, type MotionIds } from './motion-ids'
+import type { Handler, Painted, SpringConfig } from './painted'
 import { StandInScroll } from './scroll-stand-in'
 import { type NestedViewClass, StandInEntity } from './stand-in-entity'
-import { SIDES, type Side } from './stand-in-sides'
-import { type Box, newBox, styleBox } from './stand-in-box'
+import { SIDES } from './stand-in-sides'
+import { newBox, styleBox } from './stand-in-box'
 import { askForPage } from './whole-work'
 
+export type { Painted } from './painted'
 export { StandInScroll } from './scroll-stand-in'
 
-type SpringConfig = typeof HEIGHT_SPRING
 type ReadFile = Extract<ReadSession, { is: 'read' }>
-type Handler = (event: unknown, cx: StandInContext) => void
-
-export type Painted = {
-  id: string | null
-  label: string | null
-  isDisabled: boolean
-  hasHover: boolean
-  click: Handler | null
-  mouseDown: Handler | null
-  keyDown: Handler | null
-  /** What a pointer moving or a wheel scrolling over the node runs. */
-  pointer: Handler | null
-  wheel: Handler | null
-  windowPointer: Handler | null
-  windowPress: Handler | null
-  field: StandInField | null
-  parent: Painted | null
-  kids: Painted[]
-  flow: 'row' | 'column'
-  text: string | null
-  style: Partial<
-    Record<Side | 'h' | 'maxH' | 'maxW' | 'minW' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>
-  > & {
-    isGrowing?: boolean
-    opacity?: number
-    isTruncated?: boolean
-    isBaseline?: boolean
-    isSemibold?: boolean
-    isAbsolute?: boolean
-    isClipped?: boolean
-    isFilled?: boolean
-    isCentered?: boolean
-    isWrapping?: boolean
-  }
-  box: Box
-  springs: Map<string, SpringConfig>
-  transitions: Map<string, number>
-  delays: Map<string, number>
-  easeIns: Set<string>
-  onSize: ((size: { width: number; height: number }, cx: unknown) => void) | null
-  scroll: StandInScroll | null
-}
 
 let isRendering = false
 const refuseWhileRendering = () => {
@@ -77,7 +35,7 @@ const rendered = <T>(draw: () => T): T => {
   }
 }
 
-class StandInField {
+export class StandInField {
   text: string
   handlers = new Map<string, (event: unknown, cx: unknown) => void>()
   constructor(options?: { value?: string }) {
@@ -163,7 +121,7 @@ export const giveKeysElsewhere = () => {
   if (was instanceof StandInField) was.handlers.get('blur')?.(undefined, standInContext())
 }
 
-type StandInContext = ReturnType<typeof standInContext>
+export type StandInContext = ReturnType<typeof standInContext>
 
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
@@ -209,6 +167,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     label: null,
     isDisabled: false,
     hasHover: false,
+    hovered: null,
     click: null,
     mouseDown: null,
     keyDown: null,
@@ -259,6 +218,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'accessibility_label') node.label = String(first)
           if (key === 'disabled') node.isDisabled = Boolean(first)
           if (key === 'hover') node.hasHover = true
+          if (key === 'on_hover') node.hovered = first as Painted['hovered']
           if (key === 'on_click') node.click = first as Handler
           if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler

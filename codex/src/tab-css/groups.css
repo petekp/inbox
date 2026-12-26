@@ -16,6 +16,17 @@ section + section::before {
   height: 1px;
   background: var(--soft);
 }
+/* The line under the tab's first group comes and goes with that group. */
+section:first-child.entering + section::before {
+  transition: opacity var(--fade);
+  @starting-style {
+    opacity: 0;
+  }
+}
+section:first-child.leaving + section::before {
+  opacity: 0;
+  transition: opacity var(--leave-fade);
+}
 /* A title sits `list-margin` over its first row's box. */
 .group-title {
   position: relative;

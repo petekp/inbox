@@ -46,13 +46,10 @@ A row has two forms:
 | Review thread, lines changed | PRs | Folds with no ✓, noted `Lines changed since this comment · still open on GitHub` | Nothing says the change fixed it, so it gets no ✓ |
 | Stop | Top of the band and pane | One red line: what stopped and what to do | Nothing |
 | Settled | Where the row was | `✓ Done · just now` with the leave bar | [Undo], after a Mark |
-| Closed fold | Under Questions, Tasks, Issues and Opportunities | `▸ 3 Closed` | Up to 3 closed items, each `ask → outcome` |
 
-Findings are grouped under an Issues title and an Opportunities title. Each group has its own Closed fold, and a group with nothing open reads `No open issues` or `No open opportunities`. A finding handed to the agent shows ✓ in place of its mark.
+Findings are grouped under an Issues title and an Opportunities title. A group with no rows is left out, title and all, as on Asks. A finding handed to the agent shows ✓ in place of its mark.
 
 The Codex tab draws its lists flat, with no tree lines, in the app's sans font. Questions and tasks draw no mark, and their titles keep the same column. A row handed to Codex shows ✓. Rows sit flush, with no dividers between them. A collapsed row fills gray on hover and takes a click anywhere on it.
-
-The Closed fold's outcomes are the answer itself ("Yes, rename"), "Done", "You ran it", "Dismissed", "Expired", "Closed by Claude: <reason>", and the per-turn update's own outcome text. A finding that Fix handed off lists as "Fix" or "Do it".
 
 Only the Status tab shows the head and subjects. The band shows only counts, and the other tabs only rows. The Codex tab has no band, and its tab labels carry the counts, so it draws no count or head either.
 

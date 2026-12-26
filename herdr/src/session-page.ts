@@ -63,8 +63,8 @@ export class SessionPage {
   isTabSettled = false
   /** Whether the controller has heard a read since the pane came to the page. */
   private isOpened = false
-  /** Whether the person came back to the page. */
-  private isReturn = false
+  /** Whether the page keeps its tab as the pane comes to it, as when the person came back to it. */
+  private keepsTab = false
   /** The next read for the presses still out. */
   outTimer: Timer | null = null
   /** The row or PR the controller moved to, until a draw shows its tab. */
@@ -143,6 +143,12 @@ export class SessionPage {
     this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null
   }
 
+  /** Shows `tab`, which the person chose by the press that opens the page. */
+  settleOn(tab: ShownTab): void {
+    this.ui = { ...this.ui, tab }
+    this.isTabSettled = true
+  }
+
   isCurrent(): boolean {
     return this.pane.isCurrent(this)
   }
@@ -151,10 +157,11 @@ export class SessionPage {
    * Brings the page into view. It shows what the provider holds of the session at once, with the view built for All.
    * A page that holds a row, such as one with a draft, needs a view of its own, and shows as it was until
    * `prepareForStep` has built that. A page whose file did not change while All covered it still hears of the presses
-   * that ended meanwhile. A page the person comes back to keeps its tab, where one they open can move to Asks.
+   * that ended meanwhile. A page that `keepsTab`, as one the person comes back to, stays on its tab, where another can
+   * move to Asks.
    */
-  enter(cx: LookContext, isBack = false): void {
-    this.isReturn = isBack
+  enter(cx: LookContext, keepsTab = false): void {
+    this.keepsTab = keepsTab
     if (this.entry === null) return
     const now = Date.now()
     const { read } = this.entry.held
@@ -182,7 +189,7 @@ export class SessionPage {
 
   private openedUi(): UiState {
     const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen }
-    return this.isReturn || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui
+    return this.keepsTab || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui
   }
 
   /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */

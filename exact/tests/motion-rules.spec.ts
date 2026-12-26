@@ -104,3 +104,22 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
   expect(closedAsk?.phase).toBe('closing')
   expect(closedAsk?.hasPanel).toBe(true)
 })
+
+test('a section leaves with its last row, once that row has left, and a section with no rows never shows', () => {
+  const emptyFrame: Result<'advanceMotion'> = { session: '', signature: '', asks: [], finds: [], prs: [], deadline: 0 }
+  const [kept, emptied] = view.askGroups.filter(g => g.rows.length > 0)
+  if (!kept || !emptied) throw new Error('the fixture has no two sections with rows')
+  const withoutRows = { ...emptied, count: 0, rows: [], result: [] }
+  const step = (askGroups: typeof view.askGroups, before: typeof emptyFrame, now: number) =>
+    advanceMotion(['', { ...view, askGroups }, '', '', '', '', '', before, now, false, []])
+  const idsOf = (frame: typeof emptyFrame) => frame.asks.map(g => g.id)
+
+  expect(idsOf(step([kept, withoutRows], emptyFrame, 1000))).toEqual([kept.id])
+
+  let frame = step([kept, emptied], emptyFrame, 1000)
+  expect(idsOf(frame)).toEqual([kept.id, emptied.id])
+  frame = step([kept, withoutRows], frame, 2000)
+  expect(frame.asks[1]?.rows.map(r => r.phase)).toEqual(emptied.rows.map(() => 'leaving'))
+  for (const now of [frame.deadline, frame.deadline + 1000]) frame = step([kept, withoutRows], frame, now)
+  expect(idsOf(frame)).toEqual([kept.id])
+})
