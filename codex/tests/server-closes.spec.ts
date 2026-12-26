@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import { test } from 'node:test'
 
 import { applyUpdate } from '../../core/domain/ledger-update'
@@ -11,9 +9,9 @@ import type { View } from '../src/core'
 import { makeServer } from '../src/server'
 import type { Server } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
-import { readState, statePath, updateState } from '../src/state'
+import { readState, updateState } from '../src/state'
 import { tempDir } from './helpers'
-import { setup } from './server-fixtures'
+import { blockSessionWrites, setup } from './server-fixtures'
 
 test('a row the tab holds keeps its closed record through more closes than the ledger keeps, from the agent’s tools and the per-reply update, and its reply still sends', async () => {
   let at = 100
@@ -147,7 +145,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     let now = 100
     let queues = 0
     let atDispatch: Awaited<ReturnType<typeof readState>> | null = null
-    const temporary = `${statePath(dir, 's1')}.${process.pid}.tmp`
+    let resumeWrites: (() => void) | undefined
     const server = () => {
       const made = makeServer({
         comparePage: '/plugin/dist/compare-page.html',
@@ -162,7 +160,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
           if (!argv.includes('queue')) return { code: -1, stdout: '', stderr: 'No external commands' }
           queues++
           atDispatch = await readState(dir, 's1')
-          if (failure === 'completion') mkdirSync(temporary)
+          if (failure === 'completion') resumeWrites = blockSessionWrites(t, dir)
           return failure === 'queue'
             ? { code: 1, stdout: '', stderr: 'Lost queue outcome' }
             : { code: 0, stdout: 'Queued message done-batch', stderr: '' }
@@ -185,9 +183,9 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
       now++
     }
     now += SETTLE_WINDOW_MS
-    if (failure === 'checkpoint') mkdirSync(temporary)
+    if (failure === 'checkpoint') resumeWrites = blockSessionWrites(t, dir)
     await call('inbox_view')
-    await rm(temporary, { recursive: true, force: true })
+    resumeWrites?.()
     let state = await readState(dir, 's1')
     if (failure === 'checkpoint' || failure === 'lookup') {
       assert.equal(queues, 0)
