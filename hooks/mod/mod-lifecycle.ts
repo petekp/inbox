@@ -70,9 +70,13 @@ async function readVersion(m: Mod) {
   mod.statusRecordsFolder = mod.isNextBuild ? await recordsFolder(m.commands).catch(() => null) : null
 }
 
+async function readEngineRelease(m: Mod) {
+  mod.engineRelease = await m.release()
+}
+
 async function initializeInbox(m: Mod) {
   // A hot reload keeps state an older build wrote. Draws start once isOn is set, and they read the current shape.
-  await Promise.all([upgradeState(m), readVersion(m)])
+  await Promise.all([upgradeState(m), readVersion(m), readEngineRelease(m)])
   mod.isOn = true
   await Promise.all([registerInboxCommand(m), registerAgentTools(m)])
   // A pane kept across a hot reload is already drawn.

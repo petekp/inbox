@@ -12,7 +12,7 @@ import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
 import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
 import type { Mod } from './mod-ports'
-import { cancelUndoScroll, paneState } from './mod-state'
+import { cancelUndoScroll, mod, paneState } from './mod-state'
 import { currentOwner } from './mod-sessions'
 import { applyUiEvents, hostFactsOf } from './mod-ui'
 import { landTerminalFrame } from './mod-ui-loop'
@@ -170,6 +170,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     Markdown,
     Input,
     look,
+    release: mod.engineRelease,
     isNarrowDesktop,
     isAgeInSide,
     isAgeDropped,

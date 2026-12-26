@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { inboxModel } from '../src/inbox-model'
+import { inboxEffort, inboxModel } from '../src/inbox-model'
 
 type FakeModel = { id: string; provider: string; identity: { family?: string | null; revision?: string | null } }
 
@@ -79,5 +79,23 @@ describe('inboxModel resolution', () => {
   test('returns null when @inbox, Sonnet, and @smol are all unavailable', () => {
     const opus: FakeModel = { id: 'opus-5-5', provider: 'anthropic', identity: { family: 'opus', revision: '5.5.0' } }
     expect(inboxModel(makeModels([opus]))).toBeNull()
+  })
+})
+
+describe('inboxEffort', () => {
+  const effortOf = (revision: string, compat?: object) => inboxEffort({ identity: { revision }, compat })
+
+  test('asks for low effort when omp would send Sonnet 5.6 the between_tools setting it refuses', () => {
+    expect(effortOf('5.6.0', { supportsBetweenToolsThinking: true })).toBe('low')
+  })
+
+  test('asks for no effort from Sonnet 5.5, which takes between_tools', () => {
+    expect(effortOf('5.5.0', { supportsBetweenToolsThinking: true })).toBeUndefined()
+  })
+
+  test('asks for no effort when omp does not plan to send between_tools', () => {
+    expect(effortOf('5.6.0', { supportsBetweenToolsThinking: false })).toBeUndefined()
+    expect(effortOf('5.6.0', {})).toBeUndefined()
+    expect(effortOf('6.1.0')).toBeUndefined()
   })
 })

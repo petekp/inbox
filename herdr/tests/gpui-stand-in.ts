@@ -105,6 +105,7 @@ const firstPanes = (): StandInPane[] => [
 export const copyPlace = {
   props: { pane: 'p-inbox' } as unknown,
   panes: firstPanes(),
+  paneless: [] as string[],
   agentLabels: {} as Record<string, string>,
   shellLabels: {} as Record<string, string>,
   shared: new Map<string, unknown>(),
@@ -283,6 +284,7 @@ export const writtenFiles: { path: string; text: string; on: string }[] = []
 export const sessionFiles = new Map<string, string>()
 export const wokenTerminals: string[] = []
 export const focusedByLook: string[] = []
+export const peekedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
 
@@ -309,7 +311,9 @@ export const appModules = {
     props: () => copyPlace.props,
     panes: () => [
       ...copyPlace.panes,
-      ...extraTerminals.map((t, i) => ({ pane: `p-extra-${i}`, tab: 'tab1', terminal: t.address })),
+      ...extraTerminals
+        .filter(t => !copyPlace.paneless.includes(t.address))
+        .map((t, i) => ({ pane: `p-extra-${i}`, tab: 'tab1', terminal: t.address })),
     ],
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
@@ -357,7 +361,8 @@ export const appModules = {
       }),
     hc: (args: readonly string[]) =>
       tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
-    run: (_command: string, to: { terminal: string }) => void focusedByLook.push(to.terminal),
+    run: (command: 'pane.focus' | 'terminal.peek', to: { terminal: string }) =>
+      void { 'pane.focus': focusedByLook, 'terminal.peek': peekedByLook }[command].push(to.terminal),
   },
 }
 
@@ -383,6 +388,7 @@ export async function openPanel(built?: InboxClass) {
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
+    paneless: [],
     agentLabels: {},
     shellLabels: {},
     shared: new Map(),

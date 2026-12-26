@@ -8,7 +8,6 @@ import {
   home,
   panes,
   readTextFile,
-  run,
   settings,
   spaces,
   terminals,
@@ -28,6 +27,7 @@ import { drawnFacts } from './drawn-facts'
 import type { ReadHooks } from './entry-reads'
 import { follow, type Followed, type PageFollowed } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
+import { goToTerminal } from './go-there'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
@@ -480,10 +480,10 @@ export default class Inbox extends View implements PagePane {
     if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
   }
 
-  /** Gives focus to `terminal`, or the terminal the last finished draw followed. */
+  /** Goes to `terminal`, or the terminal the last finished draw followed. */
   focusTerminal(terminal?: string): void {
     const target = terminal ?? this.drawn.terminal
-    if (target) run('pane.focus', { terminal: target })
+    if (target) goToTerminal(herdr, target)
   }
 
   /** What a press's opens and copies in the look that shows several sessions run with, on the clipboard of `cx`. */

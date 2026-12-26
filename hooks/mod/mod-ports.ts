@@ -169,6 +169,8 @@ export type Mod = {
   commands: EngineCalls
   herdr: HerdrCalls
   pluginRoot: string
+  /** The Claude Code release the session runs, such as `2.1.337`, or '' when it cannot be told. */
+  release: () => Promise<string>
   /** Writes the drawn session. Of the modules that name their fields, only the session write loop, the state upgrade and message delivery take it. */
   writeSession: (change: (s: ModSession) => ModSession) => Promise<ModSession>
   /** Changes `owner`'s session, as `commit` in `hooks/mod/mod-session-write.ts` does. */

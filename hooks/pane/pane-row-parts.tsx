@@ -217,39 +217,43 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     mark: ResultMark | null,
     textCells: number,
     titleColor?: string,
-  ) => (
-    <Box flexDirection="column">
-      <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
-        {what}
-      </Text>
-      <Box position="relative" flexDirection="row" columnGap={SETTLED_LINE_GAP}>
-        {undo ? (
-          <Box
-            key={settledScrollKey(`undo-${pressRowId(undo)}`, settledLayout)}
-            position="absolute"
-            top={0}
-            bottom={0}
-            left={0}
-            width={1}
-          />
-        ) : null}
-        {resultLine(
-          mark,
-          `settled-${what}`,
-          titleColor ?? pal.muted,
-          <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
-            {terminalSettledLabel(
-              settledLabel(label, delivery, reply),
-              textCells,
-              mark !== null,
-              undo === null ? null : undoLabel,
-            )}
-          </Text>,
-        )}
-        {undo ? undoButton(undo, undoLabel, at) : null}
+  ) => {
+    const words = settledLabel(label, delivery, reply)
+    const line = terminalSettledLabel(words, textCells, mark !== null, undo === null ? null : undoLabel)
+
+    return (
+      <Box flexDirection="column">
+        <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
+          {what}
+        </Text>
+        <Box position="relative" flexDirection={line.isUndoUnder ? 'column' : 'row'} columnGap={SETTLED_LINE_GAP}>
+          {undo ? (
+            <Box
+              key={settledScrollKey(`undo-${pressRowId(undo)}`, settledLayout)}
+              position="absolute"
+              top={0}
+              bottom={0}
+              left={0}
+              width={1}
+            />
+          ) : null}
+          {resultLine(
+            mark,
+            `settled-${what}`,
+            titleColor ?? pal.muted,
+            <Text wrap="truncate-end" color={titleColor ?? pal.muted}>
+              {line.lines.join('\n')}
+            </Text>,
+          )}
+          {undo ? (
+            <Box paddingLeft={line.isUndoUnder && mark ? RESULT_MARK_CELLS : 0} flexShrink={0}>
+              {undoButton(undo, undoLabel, at)}
+            </Box>
+          ) : null}
+        </Box>
       </Box>
-    </Box>
-  )
+    )
+  }
   const closedTitleColor = closedTitleTint({ look, pal, now, ui })
   const settledRow = ({ settled: r, state }: Extract<Entry, { settled: RowView }>, pos: TreePos) => {
     const undo = r.actions.find(a => a.press.action === 'undo')?.press ?? null
