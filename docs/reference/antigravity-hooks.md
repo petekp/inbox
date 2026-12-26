@@ -15,6 +15,7 @@ Facts about agy's hooks, part of [the agy reference](antigravity.md), which says
 - SessionStart fires with the first prompt, never at the idle start [live] (#2365). A conversation resumed with `agy -r` fires no SessionStart: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live 1.5.28].
 - `/clear` starts a new `conversationId` in the same process, and SessionStart fires again at the next message [live 1.5.28].
 - agy holds `presence/<conversationId>.lock` in its data folder open for the conversation its terminal shows. `/clear` creates the new conversation's lock about 50 ms after Enter and holds it instead. The old lock file stays on disk [live 1.5.30]. `lsof -p <agy pid>` lists the held lock [live 1.5.30 on macOS].
+- `/resume` runs no hook until the next message [live 1.6.4].
 - From idle, typing a draft, clearing it with Ctrl-U, or typing `/clear` without Enter fires no hook, reports no status and changes no file [live 1.5.30].
 - A subagent fires every hook in the same agy process, with its own `conversationId` and its parent's id as `rootConversationId`. While it runs, the parent gets Stop with `fullyIdle` false, then PreInvocation 0 with the same `lastUserInput`, then a final Stop [live 1.5.28].
 - Every hook's parent process is the agy process [live 1.5.28]. agy runs a hook's command with `sh -c` on Unix and `cmd /c` on Windows, in the folder that holds `hooks.json` [doc 1.5.31]. Debian's `dash` stays the parent of a lone `-c` command unless the command starts with `exec`, and macOS `sh` replaces itself with it [inference].

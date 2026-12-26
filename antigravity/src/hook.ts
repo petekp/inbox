@@ -33,6 +33,7 @@ import {
   withAppCommand,
 } from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
+import { appForkParent, cliForkParent, withParent } from './fork'
 import type { OnWrite } from './host'
 import { answerOutsideHost } from './outside-command'
 import { applyTurnEvent } from './session'
@@ -70,6 +71,8 @@ export type HookDeps = {
   removeSummary?: (sessionId: string) => Promise<void>
   /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
   isRunning?: (pid: number) => boolean
+  /** agy CLI's data folder, whose log names a fork's parent. */
+  cliDir?: string
   /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
   delegate?: (sessionId: string) => Promise<DelegateRead>
   log: (text: string) => void
@@ -122,10 +125,12 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const mayStartTurn = e.kind === 'SessionStart' || (e.kind === 'PreInvocation' && e.invocationNum === 0)
   const isEnd = e.kind === 'Stop'
   const stepsBeforeTurn = isRootHook && e.kind === 'PreInvocation' && e.invocationNum === 0 ? e.initialNumSteps : null
+  const mayBeFork = stepsBeforeTurn !== null && stepsBeforeTurn > 0
+  const isDesktop = activation.mode === 'desktop'
   const toldInbox = e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
   // A subagent's hook names the subagent's transcript, not the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
-  const [git, steps, delegates, viewers, delegate] = await Promise.all([
+  const [git, steps, delegates, viewers, delegate, parent] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
     isEnd || stepsBeforeTurn !== null || toldInbox !== null
       ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log)
@@ -135,8 +140,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
       : null,
     readViewers(dir, root),
     isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
+    mayBeFork ? (isDesktop ? appForkParent(dir, root) : cliForkParent(dir, deps.cliDir, root)) : null,
   ])
-  const isDesktop = activation.mode === 'desktop'
   const tab = viewedTab(viewers.leases, now())
   const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
   const isOpen = tab !== null || desktopOpen
@@ -194,7 +199,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         next = r.tracker
         isCommand = e.kind === 'PreInvocation' && e.invocationNum === 0 && r.tracker.running?.isCommand === true
         const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
-        let x = isStart ? unreported(s) : s
+        let x = withParent(isStart ? unreported(s) : s, parent)
         for (const event of events) {
           const one = applyTurnEvent(x, event, { now: now(), ...options })
           x = one.state

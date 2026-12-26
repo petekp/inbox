@@ -14,7 +14,7 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { hostActivation } from './activation'
-import { dataDir } from './data-dir'
+import { agyCliDir, dataDir } from './data-dir'
 import { handleHook } from './hook'
 import { herdrOnWrite, summaryOnWrite } from './host'
 import { agyStore } from './state'
@@ -37,6 +37,7 @@ async function main() {
   const out = await handleHook(stdin, {
     herdrTarget: target,
     isRunning: isPidRunning,
+    cliDir: agyCliDir(env),
     dir,
     now: Date.now,
     run,
