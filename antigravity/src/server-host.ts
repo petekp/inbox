@@ -364,6 +364,8 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     desktopHost?.stop()
   }
 
+  const isAwaitingArrival = () => desktopHost?.isAwaitingArrival() ?? false
+
   return {
     hostFor,
     storeOf,
@@ -378,6 +380,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     heard,
     changed,
     ended,
+    isAwaitingArrival,
     stopDeliveries,
   }
 }

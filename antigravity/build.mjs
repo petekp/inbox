@@ -1,7 +1,7 @@
 // Bundles the agy host's four programs, with the shared modules they import, into plugin/dist:
-// hook.mjs (every hook but the permission hook), approve.mjs (the permission hook), server.mjs (the MCP server) and
-// update.mjs (the inbox model's calls), and install.mjs, which copies them into an agy home. run-node.sh starts each
-// program agy runs with a Node of NODE_MAJOR or later. plugin/dist is committed, since an install runs no build.
+// hook.mjs (every hook but the permission hook), approve.mjs (the permission hook), server.mjs (the MCP server's loader,
+// which imports server-handler.mjs) and update.mjs (the inbox model's calls), and install.mjs, which copies them into an
+// agy home. run-node.sh starts each program agy runs with a Node of NODE_MAJOR or later. plugin/dist is committed, since an install runs no build.
 //
 //   node build.mjs          writes plugin/dist, and removes a file there that the build no longer makes
 //   node build.mjs --check  exits 1 when plugin/dist does not match the sources
@@ -29,6 +29,7 @@ const ENTRIES = {
   hook: 'src/hook-main.ts',
   approve: 'src/approve-main.ts',
   server: 'src/server-main.ts',
+  'server-handler': 'src/server-handler.ts',
   update: 'src/update-main.ts',
   install: 'src/install-main.ts',
 }
@@ -37,7 +38,7 @@ async function serverBuild() {
   const result = await esbuild.build({
     absWorkingDir: here,
     tsconfig: 'tsconfig.json',
-    entryPoints: ['src/server-main.ts'],
+    entryPoints: ['src/server-handler.ts'],
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -67,6 +68,23 @@ async function serverBuild() {
   return hash.digest('hex').slice(0, 12)
 }
 
+/** A hash of the loader's code without its comments, so a server that runs an earlier loader can tell. */
+async function loaderBuild() {
+  const { outputFiles } = await esbuild.build({
+    absWorkingDir: here,
+    tsconfig: 'tsconfig.json',
+    entryPoints: [ENTRIES.server],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: `node${NODE_MAJOR}`,
+    minify: true,
+    write: false,
+  })
+
+  return createHash('sha256').update(outputFiles[0].contents).digest('hex').slice(0, 12)
+}
+
 const build = await serverBuild()
 const isDemoRecording = process.env.INBOX_DEMO_RECORDING === '1'
 const isDemoButton = process.env.INBOX_DEMO_BUTTON === '1' || isDemoRecording
@@ -91,7 +109,12 @@ const programs = await esbuild.build({
   platform: 'node',
   format: 'esm',
   target: `node${NODE_MAJOR}`,
-  define: { VERSION: JSON.stringify(version), SERVER_BUILD: JSON.stringify(build), NODE_MAJOR: String(NODE_MAJOR) },
+  define: {
+    VERSION: JSON.stringify(version),
+    SERVER_BUILD: JSON.stringify(build),
+    LOADER_BUILD: JSON.stringify(await loaderBuild()),
+    NODE_MAJOR: String(NODE_MAJOR),
+  },
   plugins: [
     {
       name: 'inline-tab',

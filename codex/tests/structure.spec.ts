@@ -103,17 +103,17 @@ const forbidden = [
     target: 'computed',
   },
   {
-    path: 'codex/src/server-main.ts',
+    path: 'node-host/handler-loader.ts',
     text: 'export function other(url: string) { return import(url) }',
     target: 'computed',
   },
   {
-    path: 'codex/src/server-main.ts',
+    path: 'node-host/handler-loader.ts',
     text: 'export function outer() { function load(url: string) { return import(url) } }',
     target: 'computed',
   },
   {
-    path: 'codex/src/server-main.ts',
+    path: 'node-host/handler-loader.ts',
     text: 'export function load(url: string) { return require(url) }',
     target: 'computed',
   },
@@ -254,7 +254,7 @@ test('the structure gate accepts transitive core imports through local source an
 
 test('the structure gate permits the runtime loader to import its hot-reload handler URL', t => {
   const f = fixture(t)
-  f.write('codex/src/server-main.ts', 'export function load(url: string) { return import(url) }\n')
+  f.write('node-host/handler-loader.ts', 'export function load(url: string) { return import(url) }\n')
   const result = f.check()
   assert.equal(result.status, 0, result.stdout + result.stderr)
 })

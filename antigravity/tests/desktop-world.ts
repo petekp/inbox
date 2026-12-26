@@ -17,6 +17,8 @@ export async function makeDesktopServer(
     tabHtml?: string
     dir?: string
     clock0?: number
+    startedAt?: number
+    isReload?: boolean
     process?: string
     notify?: (message: Record<string, unknown>) => void
   } = {},
@@ -53,7 +55,9 @@ export async function makeDesktopServer(
       }
     },
     tabHtml: opts.tabHtml ?? '<html><head></head><body>ok</body></html>',
-    build: 'abc123def456',
+    startedAt: opts.startedAt ?? clock,
+    ...(opts.isReload ? { isReload: true } : {}),
+    about: () => ({ serverBuild: 'abc123def456' }),
     ...(opts.notify ? { notify: opts.notify } : {}),
     log: () => undefined,
   })

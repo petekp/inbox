@@ -13,6 +13,10 @@ const SKIPPED_DIRS = ['antigravity/plugin', 'codex/plugin/dist', 'herdr/mods', '
  * `names` lists the exports that consumer takes, or `'*'` for all of them.
  */
 const ENTRY_POINTS = {
+  'antigravity/src/server-handler.ts': {
+    names: '*',
+    why: 'antigravity/src/server-main.ts loads the built handler by URL.',
+  },
   'codex/src/server-handler.ts': { names: '*', why: 'codex/src/server-main.ts loads the built handler by URL.' },
   'codex/src/tab.tsx': { names: '*', why: 'codex/build.mjs bundles it as the tab page script.' },
   'evals/omp-probe.ts': { names: ['default'], why: 'The agent suite loads it into omp with -e.' },

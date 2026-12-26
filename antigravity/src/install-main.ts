@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { copyFile, mkdir, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,12 +74,15 @@ async function main() {
   const root = pluginFolder(resolve(home))
   const built = dirname(fileURLToPath(import.meta.url))
   const dist = join(root, 'dist')
-  await copyBuilt(built, dist)
-  await atomicWritePrivateFile(join(dist, 'node-path'), `${process.execPath}\n`)
+  // Before 0.11.0 the server was one file, which a running Antigravity or agy never loads again.
+  const isServerFixed = existsSync(join(dist, 'server.mjs')) && !existsSync(join(dist, 'server-handler.mjs'))
+  await mkdir(root, { recursive: true })
   // A build from the next branch carries the mark beside dist, and the version label reads it from the installed folder.
   await copyFile(join(dirname(built), NEXT_BUILD_MARK), join(root, NEXT_BUILD_MARK)).catch(() =>
     rm(join(root, NEXT_BUILD_MARK), { force: true }),
   )
+  await copyBuilt(built, dist)
+  await atomicWritePrivateFile(join(dist, 'node-path'), `${process.execPath}\n`)
   const runNode = join(dist, 'run-node.sh')
   // agy runs a hook with `sh -c`, and `exec` keeps that shell from staying between agy and Node, as Debian's dash does.
   const command = (...args: string[]) => `exec ${['/bin/sh', runNode, ...args].map(shellQuoted).join(' ')}`
@@ -109,6 +113,10 @@ async function main() {
     json({ mcpServers: { inbox: { command: '/bin/sh', args: [runNode, join(dist, 'server.mjs')] } } }),
   )
   console.log(`Installed inbox ${VERSION} for agy in ${root}`)
+  if (isServerFixed)
+    console.log(
+      'Quit and reopen Antigravity, and each running agy, once. The inbox they run now cannot load a new build by itself. Later installs reach them without a restart.',
+    )
   console.log(await installHerdrMod(resolve(home), join(built, 'herdr-mod'), process.argv.includes(FORCE_HERDR_MOD)))
 }
 

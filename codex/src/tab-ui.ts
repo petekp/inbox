@@ -39,7 +39,7 @@ import { takeShownRows } from './tab-shown'
 import { noteReadDrawn, noteSight } from './tab-sight'
 import { startOver } from './tab-places'
 import { withShownPresses } from './tab-shown-press'
-import { TAB_CONFIG } from './tab-config'
+import { serverNoteOf } from './tab-server-note'
 import { clearDelivered, drainPendingMessages } from './tab-delivery'
 import { isShownAtPress } from '../../core/view/shown-press'
 import { withUnshownReplies } from '../../core/view/unshown-press'
@@ -447,19 +447,7 @@ export async function read() {
     if (tabState.updateError?.page !== tabState.requestedPage) tabState.updateError = null
     const isPageOld = tabState.requestedPage !== PAGE
     if (isPageOld && !tabState.updateError && tabState.isActive) void swapPage(tabState.requestedPage)
-    tabState.serverNote = next.isPluginFolderGone
-      ? {
-          text: TAB_CONFIG.goneText,
-          kind: 'server-gone',
-        }
-      : next.serverLoadError
-        ? {
-            text: `The inbox server could not load its new build, so it still runs the last one. ${next.serverLoadError}`,
-            kind: 'server-load-failed',
-          }
-        : next.serverBuild !== SERVER_BUILD && !isPageOld
-          ? { text: 'This tab and the inbox server are from different builds.', kind: 'server-builds-differ' }
-          : null
+    tabState.serverNote = serverNoteOf(next, isPageOld)
     applyView(next, seq)
   } catch (err) {
     if (tabState.isDisposed || generation !== tabState.viewGeneration || seq < tabState.shown) return
