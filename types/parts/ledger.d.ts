@@ -15,9 +15,6 @@ export type Finding = {
   reopenedAt?: number
 }
 
-/** A Closed fold: a group's on Asks or Finds, or `pr`, the PRs tab's. */
-export type FoldKind = Item['kind'] | Finding['kind'] | 'pr'
-
 export type ClosedFinding = Finding & Pick<Closed, 'how' | 'outcome'> & { closedAt: number }
 
 export type PrCheck = {

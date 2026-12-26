@@ -5,7 +5,6 @@ import {
   closedTitleClock,
   followTo,
   isPrsTabEmpty,
-  isEmptyForFollowing,
   NEW_FADE_MS,
   NEW_HOLD_MS,
   newRowIn,
@@ -113,22 +112,7 @@ test('a look moves to the first other tab with rows only while its shown tab sho
   expect(followTo(tabs, 'findings', true, rows)).toBe(null)
 })
 
-test('a row tab is empty only with no blocker, no row that is not settled, and no unfolded Closed row still settling elsewhere', () => {
-  const folded = { isUnfolded: false, rows: [{ id: 'c1' }] }
-  const unfolded = { ...folded, isUnfolded: true }
-  const none = new Set<string>()
-  expect(isEmptyForFollowing({ rows: [], settled: none, closed: [folded], hasBlocker: false })).toBe(true)
-  expect(isEmptyForFollowing({ rows: [], settled: none, closed: [unfolded], hasBlocker: false })).toBe(false)
-  expect(isEmptyForFollowing({ rows: [], settled: new Set(['c1']), closed: [unfolded], hasBlocker: false })).toBe(true)
-  expect(
-    isEmptyForFollowing({
-      rows: [{ id: 'q1', state: { is: 'handedOff' } }],
-      settled: none,
-      closed: [],
-      hasBlocker: false,
-    }),
-  ).toBe(false)
-  expect(isEmptyForFollowing({ rows: [], settled: none, closed: [], hasBlocker: true })).toBe(false)
+test('the PRs tab counts as empty only while it draws no PR and no fetch is running', () => {
   expect(isPrsTabEmpty(0, false)).toBe(true)
   expect(isPrsTabEmpty(0, true)).toBe(false)
 })

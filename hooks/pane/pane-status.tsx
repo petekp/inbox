@@ -370,7 +370,7 @@ export function paneStatus(
         ...pad,
       })
     if (r.kind === 'counts') {
-      const key = foldKey({ statusId: r.id })
+      const key = foldKey(r.id)
       const toggle = () => toggleFold(r.id)
       const text = countsText(r.counts)
       const units = countsUnits(r.counts)
@@ -380,7 +380,7 @@ export function paneStatus(
         ? {
             el: (
               <Box key={`status-${r.id}`} paddingLeft={DESKTOP_MARK_CELLS * 2 * r.depth}>
-                {foldRow(key, text, isUnfolded(r.id), toggle, undefined, units, undefined, true)}
+                {foldRow(key, text, isUnfolded(r.id), toggle, units)}
               </Box>
             ),
             lines: desktopFoldLinesOf(desktopCountsFoldLines(units, statusTextWidth(r.depth), glyph)),

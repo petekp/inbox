@@ -49,15 +49,11 @@ export function markSentToAgent(ledger: Ledger, ids: string[], notificationId?: 
   }
 }
 
-export function refuseDoneNotification(ledger: Ledger, notificationId: string, reason: string): Ledger {
-  return {
-    ...ledger,
-    closed: ledger.closed.map(c => {
-      if (c.how !== 'done' || c.doneNotification?.id !== notificationId) return c
-      const { isSentToAgent: _sent, ...closed } = c
-      return { ...closed, doneNotification: { id: notificationId, error: reason } }
-    }),
-  }
+/** Reopens each task whose Done message, `notificationId`, was refused, since the agent does not know it is done. */
+export function reopenRefusedDone(ledger: Ledger, notificationId: string): Ledger {
+  return ledger.closed
+    .filter(c => c.how === 'done' && c.doneNotification?.id === notificationId)
+    .reduce((l, c) => reopenItem(l, c.id), ledger)
 }
 
 const STALE_TEXT = 'This changed before your press. Nothing was sent.'
@@ -136,6 +132,21 @@ export function withArrival(
       id,
       isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === undefined && a.at === at)
         ? { ...a, delivery: { state: 'arrived' as const } }
+        : a,
+    ]),
+  )
+}
+
+/** Marks each message still in the agent's queue unconfirmed, or only those `isLost` picks, once it may never run. */
+export function withQueuedUnconfirmed(
+  lastActions: Record<string, LastAction>,
+  isLost: (a: LastAction) => boolean = () => true,
+): Record<string, LastAction> {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, a]) => [
+      id,
+      a.delivery?.state === 'queued' && isLost(a)
+        ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } }
         : a,
     ]),
   )

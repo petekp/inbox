@@ -18,7 +18,7 @@ import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { childrenCutOff, delegatesSettled } from '../../core/domain/children'
 import { runUpdates } from '../../core/runtime/session-host'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
-import { withAttemptsUncertain } from '../../core/runtime/session-presses'
+import { withQueueLost } from '../../core/runtime/session-presses'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
 import { readState } from './state'
@@ -149,10 +149,13 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const abandoned = running !== id ? running : null
     if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
-    // Before this process sends anything for the session, an attempt saved as sending was cut off by one that ended.
-    const isSendCutOff =
-      isFirstStart && (await readState(dir, id).catch(() => null))?.sent.some(x => x.phase === 'attempting')
-    if (isSendCutOff) await change(id, s => withAttemptsUncertain(s)).catch(() => undefined)
+    // omp keeps its queue in its process, so what an ended process was sending or had queued may never arrive.
+    const atStart = isFirstStart ? await readState(dir, id).catch(() => null) : null
+    const isQueueLost =
+      atStart !== null &&
+      (atStart.sent.some(x => x.phase === 'attempting') ||
+        Object.values(atStart.lastActions).some(a => a.delivery?.state === 'queued'))
+    if (isQueueLost) await change(id, s => withQueueLost(s)).catch(() => undefined)
     context.presses.follow(ctx)
     if (abandoned !== null) {
       running = null

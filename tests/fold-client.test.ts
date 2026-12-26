@@ -50,11 +50,10 @@ const BASE = {
 }
 
 test('a fold draws its chevron after a no-break space, so a narrow pane wraps the chevron with the word before it', () => {
-  const done = textsOf({ ...BASE, label: '107 done', isUnfolded: false, chevron: '›' })
+  const done = textsOf({ ...BASE, units: [[{ text: '107 done', color: null }]], isUnfolded: false, chevron: '›' })
   expect(done.join('')).toBe('107 done ›')
   const counts = textsOf({
     ...BASE,
-    label: '',
     isUnfolded: true,
     chevron: 'v',
     units: [[{ text: '● 3 working', color: null }], [{ text: '◌ 3 waiting', color: null }]],
@@ -78,8 +77,7 @@ test('a counts fold wraps between units with the dot ending a line, never starti
   expect(texts.join('').replaceAll('\u00a0', ' ')).toBe(countsText(counts))
 })
 
-test('a fold on a Status line widens its mark column by a cell, as a Status row does', () => {
-  const plain = { ...BASE, label: 'Glances found by gaze', isUnfolded: false, chevron: '›' }
-  expect(firstWidth(draw(plain))).toBe(BASE.markCells)
-  expect(firstWidth(draw({ ...plain, isStatusLine: true }))).toBe(BASE.markCells + 1)
+test('a fold widens its mark column by a cell, as a Status row does', () => {
+  const fold = { ...BASE, units: [[{ text: 'Glances found by gaze', color: null }]], isUnfolded: false, chevron: '›' }
+  expect(firstWidth(draw(fold))).toBe(BASE.markCells + 1)
 })

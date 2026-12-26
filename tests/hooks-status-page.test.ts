@@ -328,7 +328,7 @@ test('a press unfolds the count of Other work and a second folds it, j selects i
   const desktopFold = async () =>
     (await desktop.find({ key: 'fold-status-other-counts' }))?.props.props as FoldProps | undefined
   expect(await desktop.find({ key: 'fold-status-other-counts' })).toMatchObject({ type: 'Client' })
-  expect(await desktopFold()).toMatchObject({ isUnfolded: true, isStatusLine: true })
+  expect(await desktopFold()).toMatchObject({ isUnfolded: true })
   await desktop.post({ isUnfolded: false }, { in: 'fold-status-other-counts' })
   await clock.settle()
   expect((await desktopFold())?.isUnfolded).toBe(false)

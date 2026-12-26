@@ -1,5 +1,5 @@
 use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowExit, textPillInset, controlReach from "./motion.contract"
-use ClosedRow, Inbox, isPrRow, VisualPr from "./model.contract"
+use Inbox, isPrRow, VisualPr from "./model.contract"
 use ClampedInlineText, SelectableText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -12,19 +12,14 @@ fn isPrOpen(v: VisualPr, selected: string): bool = isPrRow(v.row) and v.target !
 component PrPane
   props
     visual: VisualPr[]
-    prClosed: ClosedRow[]
     reduced: bool
     inbox: Inbox
-    folds: string[]
     selected: string
     guarded: bool
     compact: bool
     prefix: string
     localActive: bool
     onFold: action
-    onClosedFold: action
-    onEarlier: action
-    onChoose: action
     onAction: action
     busy: bool
     sending: bool
@@ -66,8 +61,6 @@ component PrPane
           text inbox.prEmptyTitle font-weight=600 color="ink.primary" text-align="center"
           if inbox.prEmptyHint != ""
             text inbox.prEmptyHint color="ink.muted" text-align="center" max-width=360
-      if inbox.prNoOpenText != ""
-        text inbox.prNoOpenText padding="12px 16px 6px 40px" color="ink.muted"
       for v in visual key=v.id
         column id=`${prefix}-pr-${v.row.id}` press=pressRow(isPrOpen(v, selected), v.row.id, v.row.collapse, `${prefix}-pr-select-${v.row.id}`) pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" gap=4 padding=(v.target == "gone" ? "0px" : v.row.kind == "group" ? "12px 16px 4px 40px" : "6px 16px 6px 40px") background-color=(isPrOpen(v, selected) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) height=(v.target == "gone" ? "0px" : "auto") overflow="hidden" inert=(v.target == "gone") aria-hidden=(v.target == "gone") -exact-layout-transition=rowLayout(reduced) animation=rowEntry(reduced, v.arriving)
           :hover
@@ -123,40 +116,3 @@ component PrPane
             text "Sending…" padding-left=(isPrRow(v.row) ? 24 : 0) color="ink.muted"
           else if v.row.feedback != ""
             text v.row.feedback padding-left=(isPrRow(v.row) ? 24 : 0) color=(v.row.failed ? "tone.error" : "ink.muted")
-      if inbox.prClosedLabel != ""
-        button -exact-layout-transition=rowLayout(reduced) press=onClosedFold("pr") appearance="none" background-color="transparent" border-width=0 padding=`2px ${textPillInset(1)}px` margin=`8px 16px 0 ${40 - textPillInset(1)}px` border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes("pr") testId="closed-fold-pr"
-          :hover
-            background-color="transparent"
-          :active
-            background-color="surface.pressed"
-          row gap=4 align-items="center"
-            text inbox.prClosedLabel color="ink.muted"
-            ActionIcon(name=(folds.includes("pr") ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
-      if folds.includes("pr") and prClosed.length > 0
-        box height=4
-        for r in prClosed key=r.id
-          row gap=8 padding="6px 16px 6px 40px" align-items="start" -exact-layout-transition=rowLayout(reduced) -exact-exit-animation=rowExit(reduced) testId=`closed-${r.id}`
-            column width=16 padding-top=6 align-items="center"
-              MarkGlyph(mark=r.mark, color=r.color, running=r.running, reduced=reduced, size=8)
-            column flex=1 min-width=0 gap=0
-              column color="ink.primary"
-                ClampedInlineText(parts=r.title, maxLines=1, bold=false)
-              text (r.id == submittedRow and sending ? "Sending…" : r.outcome) color=(r.failed ? "tone.error" : "ink.age") line-clamp=1 text-overflow="ellipsis"
-              if r.actions.length > 0
-                row gap=8 padding-top=2
-                  for a in r.actions key=a.key
-                    button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or busy or (r.id == submittedRow and sending)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or busy ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
-                      :hover
-                        background-color="transparent"
-                      :active
-                        background-color="surface.pressed"
-                      text a.label color="ink.muted"
-            if r.age != ""
-              text r.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
-        if inbox.prEarlierLabel != ""
-          button press=onEarlier("pr") appearance="none" border-width=0 background-color="transparent" padding="6px 16px 6px 64px" text-align="left" testId="earlier-pr"
-            :hover
-              background-color="transparent"
-            :active
-              background-color="surface.pressed"
-            text inbox.prEarlierLabel color="ink.muted"

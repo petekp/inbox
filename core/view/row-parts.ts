@@ -120,15 +120,6 @@ export function partRows(above: RowPart, below: Exclude<RowPart, 'title'>, isDoc
  */
 export const COLLAPSED_TITLE_LINES = 2
 
-/**
- * The blank rows the docked terminal draws above a Closed fold: one in all, as after a collapsed row. `hasSpaceAbove`
- * says the space is drawn already: by an open row above, which draws a blank row of its own under its text, or by the
- * gap above a section the fold starts.
- */
-export function foldGapRows(hasSpaceAbove: boolean, isDocked: boolean): number {
-  return isDocked && !hasSpaceAbove ? 1 : 0
-}
-
 /** How a row draws its answers: stacked, each with or without its note, or side by side, with or without a reason. */
 export type AnswersForm = { is: 'stacked'; hasNotes: boolean[] } | { is: 'side by side'; hasReason: boolean }
 

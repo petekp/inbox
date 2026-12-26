@@ -1,7 +1,7 @@
 import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { recordPress } from '../view/pressed'
-import { doneWake, markSentToAgent, refuseDoneNotification, withFailure, withUnconfirmed } from '../view/press-reducer'
+import { doneWake, markSentToAgent, reopenRefusedDone, withFailure, withUnconfirmed } from '../view/press-reducer'
 import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
@@ -251,7 +251,7 @@ async function releaseTracked<S extends Session>(
 
 /**
  * Tells the agent about rows closed with Done once their settle window has passed and no main-agent turn runs. A
- * refused message marks those rows with why, so they read "Not sent" and offer Undo.
+ * refused message opens those tasks again, and each reads "Not sent" with why.
  */
 export async function wakeForDone<S extends Session>(host: WakeHost<S>): Promise<void> {
   await tracked((track, delivering) => wakeTracked(host, track, delivering)).done
@@ -362,7 +362,7 @@ async function sendDeferred<S extends Session>(
         (actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId),
         after.lastActions,
       )
-      return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, deliveryId, reason) }
+      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) }
     }
     return send.rows.reduce((failed, { id, at }) => {
       const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId)

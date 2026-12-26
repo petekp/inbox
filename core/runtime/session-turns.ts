@@ -15,6 +15,7 @@ import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
 import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
 import { isDismissed } from '../view/pr-views'
+import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { prRefs, replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session } from '../../types'
@@ -279,7 +280,8 @@ export function recordPrompt<S extends Session>(
   isFromPerson = true,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
-  const isPersonTurn = sentBy !== null || (isFromPerson && !isAgentMessage(text))
+  const isOwnWords = sentBy === null && !isAgentMessage(text)
+  const isPersonTurn = sentBy !== null || (isFromPerson && isOwnWords)
   const counted = { ...s.ledger, turn: s.ledger.turn + 1 }
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
@@ -293,15 +295,14 @@ export function recordPrompt<S extends Session>(
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson
 
-  return {
-    state: {
-      ...s,
-      ledger,
-      told: r.told,
-      turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
-    },
-    notes: r.notes,
+  const state = {
+    ...s,
+    ledger,
+    told: r.told,
+    turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
   }
+
+  return { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
 }
 
 export function noteActivity<S extends Session>(s: S, line: string | null): S {
@@ -352,18 +353,20 @@ export function noteCommandOutput<S extends Session>(s: S, command: string, outp
 }
 
 /**
- * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
- * off the PRs tab. Queues the turn's exchange for the inbox model. A turn with no reply queues nothing unless
- * `queuesEmptyReply` is set, as for a turn whose question dialog the person dismissed. `tab` names the tab the
- * inbox shows, for the model's note on what the person sees.
+ * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent
+ * mentions stays off the PRs tab. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
+ * exchange for the inbox model. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
+ * whose question dialog the person dismissed. `tab` names the tab the inbox shows, for the model's note on what the
+ * person sees.
  */
 export function endTurn<S extends Session>(
   host: Host,
-  s: S,
+  ended: S,
   reply: string,
   isOpen: boolean,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
+  const s = withPrsAskedBack(ended, reply)
   const { tracked, repo } = sessionPrs(s)
   const named = replyPrRefs(
     reply,

@@ -172,7 +172,6 @@ describe('Parity PR B', () => {
       reply: '',
       options: [],
       folds: [],
-      earlier: [],
       collapsed: [],
       collapses: [],
     }

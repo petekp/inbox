@@ -62,7 +62,6 @@ Change a rule in its owner. Do not change it in a reader.
 - [PRs](looks/owners-prs.md)
 - [GitLab merge requests](looks/owners-gitlab.md)
 - [The PR order and Rank again](looks/owners-pr-order.md)
-- [The PRs tab's Closed list and Reopen](looks/owners-pr-closed.md)
 - [Rules still written in two places](looks/owners-written-twice.md)
 
 ## Differences on purpose

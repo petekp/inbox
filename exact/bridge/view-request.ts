@@ -31,8 +31,7 @@ export function viewRequest(value: unknown): {
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
-      key =>
-        !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'earlier', 'collapsed', 'collapses'].includes(key),
+      key => !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses'].includes(key),
     )
   )
     throw new Error('Unknown view field.')
@@ -50,12 +49,10 @@ export function viewRequest(value: unknown): {
     value.length <= VIEW_ENTRY_LIMIT &&
     value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 2048)
   const folds = input.folds ?? NO_VIEW_PREFERENCES.folds,
-    earlier = input.earlier ?? NO_VIEW_PREFERENCES.earlier ?? [],
     collapsed = input.collapsed ?? NO_VIEW_PREFERENCES.collapsed,
     collapses = input.collapses ?? []
   if (
     !ids(folds) ||
-    !ids(earlier) ||
     !ids(collapsed) ||
     !Array.isArray(collapses) ||
     collapses.length > VIEW_ENTRY_LIMIT ||
@@ -72,7 +69,7 @@ export function viewRequest(value: unknown): {
     )
   )
     throw new Error('Invalid view preferences.')
-  const limitError = viewLimitError({ folds, earlier, collapsed, collapses })
+  const limitError = viewLimitError({ folds, collapsed, collapses })
   if (limitError) throw new Error(limitError)
   return {
     session,
@@ -80,6 +77,6 @@ export function viewRequest(value: unknown): {
     since,
     schema,
     mode: input.mode === 'mobile' ? 'mobile' : 'desktop',
-    preferences: { folds, earlier, collapsed, collapses },
+    preferences: { folds, collapsed, collapses },
   }
 }

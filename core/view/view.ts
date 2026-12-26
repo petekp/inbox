@@ -1,4 +1,4 @@
-import type { Ledger, LastAction, RowNote, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
+import type { Ledger, LastAction, RowNote, Session, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
 import { questionNumbers } from '../domain/inbox-text'
@@ -8,22 +8,13 @@ import { stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
-import { isFixSent, isHandedOff } from '../domain/last-actions'
-import { isHeldHandoff, isHeldSend, isUndoable } from './pressed'
+import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last-actions'
+import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput, TimeAway } from './timing'
-import {
-  closedRowState,
-  optionDescriptionsOf,
-  isWaitingRow,
-  outcomeLabel,
-  closedMark,
-  shortOutcome,
-  deliveryLabel,
-  ROW_COPY,
-} from './rows'
-import type { RowView, ClosedDelivery, ResultMark, RowState, SettledState } from './rows'
+import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, deliveryLabel, ROW_COPY } from './rows'
+import type { RowView, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
@@ -37,6 +28,8 @@ type ItemStatus = { error: string | null }
 export type ViewInput = {
   ledger: Ledger
   lastActions: Record<string, LastAction>
+  /** The messages sent and not yet matched to a prompt, which tell a send still running from one that may be lost. */
+  sent: Session['sent']
   notes: Record<string, RowNote>
   turns: Turns
   sessionPrs: SessionPrs
@@ -81,18 +74,14 @@ export type InboxView = {
     count: number
     questions: RowView[]
     tasks: RowView[]
-    closed: { questions: ClosedView<Closed>[]; tasks: ClosedView<Closed>[] }
     /** When the oldest press still under way on a row of the tab began, or null. A settled row there that was in place then waits for it. */
     pressOutSince: number | null
   }
-  findings: { count: number; rows: RowView[]; closed: ClosedView<ClosedFinding>[]; pressOutSince: number | null }
+  findings: { count: number; rows: RowView[]; pressOutSince: number | null }
   status: ItemStatus
   /** The rows that draw collapsed, by id. Each look draws a collapsed row closed, even while it is selected. */
   collapsed: string[]
 }
-
-/** A closed entry as a look draws it. `mark` is `closedMark` of the entry and its delivery. */
-type ClosedView<T> = T & { canRestore: boolean; delivery: ClosedDelivery; outcomeLabel: string; mark: ResultMark }
 
 const HOLDS_UP_TEXT = 'Holds up'
 
@@ -113,6 +102,7 @@ const withSentAt = (state: SettledState, send: LastAction | undefined): SettledS
 export function inboxView({
   ledger,
   lastActions,
+  sent,
   notes,
   turns,
   sessionPrs,
@@ -157,9 +147,12 @@ export function inboxView({
     needsYou: placingOn(pressOutSinceWhere(isItemId)),
     findings: placingOn(pressOutSinceWhere(isFindingId)),
   }
+  /** A host that sends at once saves a message as unconfirmed while its send runs, and it is on its way until then. */
+  const deliveryOf = (last: LastAction | undefined) =>
+    last && isUnconfirmedSendRunning(last, sent) ? 'sending' : pendingDeliveryAt(last, now)
   const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction, sentAt?: number) =>
     isSettledInPlace(
-      { at, canUndo, delivery: pendingDeliveryAt(last, now), ...(sentAt !== undefined && { sentAt }) },
+      { at, canUndo, delivery: deliveryOf(last), ...(sentAt !== undefined && { sentAt }) },
       isFindingId(id) ? placingFor.findings : placingFor.needsYou,
       id,
     )
@@ -233,7 +226,7 @@ export function inboxView({
   /** Whether a Fix that left has folded its finding. A held one keeps it, since Cancel can still take the Fix back. */
   const isFixSettled = (id: string) => {
     const last = lastActions[id]
-    const hasLeft = isFixSent(last) && !isHeldSend(last)
+    const hasLeft = isFixSent(last, sent) && !isHeldSend(last)
 
     return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
   }
@@ -243,23 +236,22 @@ export function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks } = needsYouOrder(placed)
   const numbers = questionNumbers(ledger, ledger.turn + 1)
-  const handOffState = (id: string, last: LastAction, label: string): SettledState => ({
+  const handOffState = (last: LastAction, label: string): SettledState => ({
     is: 'settled',
     label,
     at: last.at,
     canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
     offersUndo: true,
     undoLabel: ROW_COPY.cancel,
-    delivery: pendingDeliveryAt(last, now),
+    delivery: deliveryOf(last),
     closedAs: 'handled',
-    ...(isHeldSend(last) && isOpen(id) ? { isStillOpen: true as const } : {}),
     ...(last.reply !== undefined ? { reply: last.reply } : {}),
   })
   const stateOf = (id: string): RowState => {
     const last = lastActions[id]
     const finding = placed.findings.find(f => f.id === id)
     const pressedLabel = finding && last?.action === 'address' ? fixLabel(finding) : last?.text
-    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(id, last, pressedLabel)
+    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
       const at = closedAt(closed)
@@ -272,7 +264,7 @@ export function inboxView({
           canUndo: false,
           offersUndo: true,
           undoLabel: ROW_COPY.cancel,
-          delivery: pendingDeliveryAt(reply, now),
+          delivery: deliveryOf(reply),
           closedAs: closedState(closed),
           ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
         }
@@ -280,21 +272,12 @@ export function inboxView({
         return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
       const send = pressedSend(closed)
-      const state = closedRowState(
-        closed,
-        at,
-        now,
-        settleWindowMs,
-        'doneNotification' in closed && closed.doneNotification?.error !== undefined
-          ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) }
-          : pendingDeliveryAt(send, now),
-        isPressedAnswer(closed),
-      )
+      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed))
 
       return withSentAt(state, send)
     }
 
-    if (finding && isFixSent(last)) return withSentAt(handOffState(id, last, fixLabel(finding)), last)
+    if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last)
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }
@@ -373,70 +356,17 @@ export function inboxView({
         otherMachine,
       }),
     )
-  const held = new Set([...questionRows, ...taskRows, ...findingRows].filter(r => r.state.is === 'held').map(r => r.id))
-  const closed: ClosedView<Closed>[] = [...ledger.closed]
-    .filter(d => !held.has(d.id))
-    .reverse()
-    .map(d => {
-      const delivery: ClosedDelivery =
-        d.doneNotification?.error !== undefined
-          ? { error: d.doneNotification.error, canUndo: isUndoable(d) }
-          : (d.how === 'answered' || d.how === 'done') &&
-              lastActions[d.id]?.kind === 'mark' &&
-              lastActions[d.id]?.at === d.at
-            ? pendingDeliveryAt(lastActions[d.id], now)
-            : null
-
-      return {
-        ...d,
-        canRestore: d.item !== undefined,
-        outcomeLabel: outcomeLabel(d),
-        delivery,
-        mark: closedMark(closedState(d), delivery),
-      }
-    })
-  const fixesSent: ClosedView<ClosedFinding>[] = ledger.findings
-    .filter(f => isFixSent(lastActions[f.id]))
-    .map(f => {
-      const outcome = fixLabel(f)
-      const delivery = pendingDeliveryAt(lastActions[f.id], now)
-
-      return {
-        ...f,
-        canRestore: true,
-        how: 'answered',
-        outcome,
-        outcomeLabel: outcomeLabel({ outcome }),
-        closedAt: lastActions[f.id]!.at,
-        delivery,
-        mark: closedMark(closedState({ how: 'answered', outcome }), delivery),
-      }
-    })
-
   return {
     needsYou: {
       count: counted.length,
       questions: questionRows,
       tasks: taskRows,
-      closed: { questions: closed.filter(d => d.kind === 'question'), tasks: closed.filter(d => d.kind === 'task') },
       pressOutSince: placingFor.needsYou.pressOutSince,
     },
     findings: {
       count: findingRows.filter(isWaitingRow).length,
       pressOutSince: placingFor.findings.pressOutSince,
       rows: findingRows,
-      closed: [
-        ...ledger.closedFindings
-          .filter(f => !held.has(f.id))
-          .map(f => ({
-            ...f,
-            canRestore: true,
-            outcomeLabel: outcomeLabel(f),
-            delivery: null,
-            mark: closedMark(closedState(f), null),
-          })),
-        ...fixesSent,
-      ].sort((a, b) => b.closedAt - a.closedAt),
     },
     status,
     collapsed,

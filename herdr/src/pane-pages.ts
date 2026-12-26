@@ -18,6 +18,7 @@ import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
 import { SessionPage, type PagePane } from './session-page'
+import { isLeaving, type Slide, type Turn } from './slide'
 
 /** What the pages use of the pane. */
 type PagesPane = PagePane & {
@@ -26,6 +27,8 @@ type PagesPane = PagePane & {
   scopes: ScopeController
   /** The session page of the last finished draw. */
   readonly page: SessionPage
+  /** What the last finished draw showed. */
+  readonly drawn: { slide: Slide<unknown> }
   /** Scrolls every tab of a session's page to its top. */
   startSessionOver(homeKey: HomeKey): void
   startHelpOver(): void
@@ -62,6 +65,8 @@ export class PanePages {
   private leftPage: SessionPage
   /** How the page on top came into view, until the look has brought it there. */
   private entering: Move | null = null
+  /** The way the last move brings its page in, or null for one that shows its page at once, as another terminal's does. */
+  turn: Turn | null = null
   /** The header on All whose press opened the page on top, until a finished draw shows that page. */
   private pressedHeader: string | null = null
   /** All's list while All shows, or null on a session's page. */
@@ -102,11 +107,13 @@ export class PanePages {
    * terminal while a reply is open on All leaves the person on All, also once the reply closes.
    */
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
+    const { place } = this
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
     this.settle('follow', cx)
+    if (this.place !== place) this.turn = null
     this.kept = keptPages(
       this.kept,
       [this.page, this.pane.page, this.leftPage],
@@ -165,12 +172,18 @@ export class PanePages {
     return JSON.stringify([this.top, this.isHelpShown])
   }
 
+  /** Whether the page on top is still sliding out, so it comes back as it was rather than from its top. */
+  private get isTurnedBack(): boolean {
+    return isLeaving(this.pane.drawn.slide, this.place, Date.now())
+  }
+
   /** The person went to another tab, so the pane shows its own terminal's session when they return, unless a reply is open. */
   leaveTab(cx: LookContext): void {
     if (this.isReplyOpen) return
     if (JSON.stringify(this.stack) === JSON.stringify(HOME)) return
     this.stack = HOME
     this.settle('follow', cx)
+    this.turn = null
   }
 
   /** Opens the page of session `key`. `header` is the header on All that was pressed, which has the cursor on the way back. */
@@ -179,18 +192,21 @@ export class PanePages {
     this.pressedHeader = header
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
+    this.turn = 'in'
   }
 
   back(cx: LookContext): void {
     this.pressedHeader = null
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
+    this.turn = 'back'
   }
 
   toggleHelp(cx: LookContext): void {
     this.stack = toggleHelp(this.stack)
-    if (this.isHelpShown) this.pane.startHelpOver()
+    if (this.isHelpShown && !this.isTurnedBack) this.pane.startHelpOver()
     this.settle('back', cx)
+    this.turn = this.isHelpShown ? 'in' : 'back'
   }
 
   /** The person moved on the page, so the session they came back from is no longer highlighted. */
@@ -233,7 +249,8 @@ export class PanePages {
     const now = Date.now()
     this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
-    this.show(this.top.is === 'session' ? this.top.key : null, move, now)
+    const comesAs = move === 'open' && this.isTurnedBack ? 'back' : move
+    this.show(this.top.is === 'session' ? this.top.key : null, comesAs, now)
 
     const { page, top } = this
     const { key } = page

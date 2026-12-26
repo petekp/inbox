@@ -8,7 +8,7 @@ import type {
   UiPressArgument,
 } from 'claude-code'
 import type { Tab } from '../../types'
-import type { Draft, FoldKind, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
+import type { Draft, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { statusSelected } from '../../core/view/status-keys'
 import type { PressState } from '../../core/view/feedback'
@@ -93,7 +93,7 @@ export type PaneBase = {
   glued: (after: string) => string
   isInline: boolean
   blankLine: 0 | 1
-  space: { rowPad: number; settledPad: number; buttonGap: number; isFoldGapped: boolean }
+  space: { rowPad: number; settledPad: number; buttonGap: number }
   prState: PrViews
   lastActions: Record<string, LastAction>
   notes: Record<string, RowNote>
@@ -106,9 +106,6 @@ export type PaneBase = {
   now: number
   typing: string | null
   drafts: Record<string, Draft>
-  unfolded: FoldKind[]
-  /** The Closed folds whose earlier lines the person opened. */
-  closedAll: FoldKind[]
   statusUnfolded: string[]
   isHelpShown: boolean
   optionsShown: string[]
@@ -178,9 +175,6 @@ export type PaneHandlers = {
   closeField: (id: string) => Promise<void>
   editDraft: (id: string, text: string) => Promise<void>
   toggleHelp: () => Promise<void>
-  setFold: (kind: FoldKind, isOpen: boolean) => Promise<void>
-  /** Opens the Closed fold `kind`'s earlier lines. */
-  showEarlier: (kind: FoldKind) => Promise<void>
   setStatusFold: (id: string, isOpen: boolean) => Promise<void>
   /** Folds the Status parent `id` by its name, or opens it. */
   toggleParent: (id: string) => Promise<void>

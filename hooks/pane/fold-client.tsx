@@ -4,9 +4,8 @@ import type { FillBox, OverCopy } from './client-copy'
 
 export type FoldProps = {
   markCells: number
-  label: string
-  /** The label as units that wrap whole, each text with the color its mark has, or null for the theme's. Drawn in place of `label`. */
-  units?: { text: string; color: string | null }[][]
+  /** The label as units that wrap whole, each text with the color its mark has, or null for the theme's. */
+  units: { text: string; color: string | null }[][]
   isUnfolded: boolean
   /** The fold's chevron, from `foldGlyph`. */
   chevron: string
@@ -22,14 +21,13 @@ export type FoldProps = {
   frameInsetCells: number
   /** A null color is the theme's own. */
   colors: { rest: string | null; text: string | null; hoverText: string | null; pressed: string | null }
-  /** Set on a Status line, whose frames keep their mark a cell clear of the text. */
-  isStatusLine?: true
 }
 
 /** A no-break space, so a chevron never wraps onto a line of its own. */
 const NO_BREAK = '\u00a0'
 
-const markColumnCells = (props: FoldProps) => (props.isStatusLine ? props.markCells + 1 : props.markCells)
+/** A Status line's frame keeps its mark a cell clear of the text. */
+const markColumnCells = (props: FoldProps) => props.markCells + 1
 
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
 type State = { hover: boolean; isDown: boolean; isAll: boolean }
@@ -46,26 +44,24 @@ export function foldTree(
   fill = props.fill,
 ) {
   const color = (hover || pressed) && props.colors.hoverText ? props.colors.hoverText : props.colors.text
-  const label = props.units
-    ? Box({
+  const label = Box({
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    children: props.units.map((unit, n) =>
+      Box({
         flexDirection: 'row',
-        flexWrap: 'wrap',
-        children: props.units.map((unit, n) =>
-          Box({
-            flexDirection: 'row',
-            flexShrink: 0,
-            children: [
-              ...unit.map(part =>
-                Text({ ...((part.color ?? color) ? { color: part.color ?? color! } : {}), children: part.text }),
-              ),
-              ...(n === props.units!.length - 1
-                ? [Text({ ...(color ? { color } : {}), children: `${NO_BREAK}${props.chevron}` })]
-                : []),
-            ],
-          }),
-        ),
-      })
-    : Text({ ...(color ? { color } : {}), children: `${props.label}${NO_BREAK}${props.chevron}` })
+        flexShrink: 0,
+        children: [
+          ...unit.map(part =>
+            Text({ ...((part.color ?? color) ? { color: part.color ?? color! } : {}), children: part.text }),
+          ),
+          ...(n === props.units.length - 1
+            ? [Text({ ...(color ? { color } : {}), children: `${NO_BREAK}${props.chevron}` })]
+            : []),
+        ],
+      }),
+    ),
+  })
 
   return Box({
     flexDirection: 'row',
