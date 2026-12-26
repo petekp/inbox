@@ -1,6 +1,7 @@
 import { loadSavedNavigation, storeNavigation } from '../client-navigation'
 import { pruneExpiredReceipts } from '../bridge/commands'
-import { VIEW_REQUEST_BYTES } from '../view-limits'
+import { VIEW_SCHEMA } from '../wire-schema'
+import { SCOPE_ALL_ID, VIEW_REQUEST_BYTES } from '../view-limits'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { access, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -155,6 +156,39 @@ test('an upgrade leaves the removed demo for the previous real session without l
   expect(await loadSavedNavigation(storage)).toEqual(restored)
   await writeFile(path, JSON.stringify({ ...saved, places: [sample] }))
   expect(await loadSavedNavigation(storage)).toMatchObject({ selected: '', tab: 'sessions', places: [] })
+})
+
+test('recovering an unknown Resume all operation leaves every stop in place', async () => {
+  const f = await startFixture({ stopped: true })
+  try {
+    const url = new URL('/api/view', f.origin)
+    url.searchParams.set('session', SCOPE_ALL_ID)
+    url.searchParams.set('schema', String(VIEW_SCHEMA))
+    const all = (await fetch(url).then(r => r.json())) as Result<'loadInbox'>
+    const action = all.askGroups.find(g => g.id === 'api-error-stops')?.actions[0]
+    if (!action) throw new Error('Expected Resume all')
+    const before = await readFile(join(f.root, 'state.json'), 'utf8')
+    const send = async (recover: boolean) =>
+      fetch(f.origin + '/api/press', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          session: SCOPE_ALL_ID,
+          key: action.key,
+          operation: 'a'.repeat(32),
+          text: '',
+          recover,
+          shownSince: 0,
+        }),
+      }).then(r => r.json()) as Promise<Result<'press'>>
+    const refused = await send(true)
+    expect(refused.state).toBe('refused')
+    expect(await send(false)).toEqual(refused)
+    expect(await readdir(join(f.root, 'receipts'))).toEqual([refused.id + '.json'])
+    expect(await readFile(join(f.root, 'state.json'), 'utf8')).toBe(before)
+  } finally {
+    await f.stop()
+  }
 })
 
 test('recovery never publishes a reply the helper did not previously accept', async () => {

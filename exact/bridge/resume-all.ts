@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import type { SessionKey } from '../../core/domain/session-tree'
 import {
@@ -179,7 +177,7 @@ export function resolveResumeAll(key: string, scopeId: string | undefined): Offe
 type PressRequest = { key: string; text: string; session?: string; operation?: string }
 
 /**
- * Sends each session's own Resume through `publishOne`, one after another as the bridge sends every press, and saves
+ * Sends each session's own Resume through `publishOne`, one after another, and saves
  * one receipt for the whole press. The heading reports how each session went, so the receipt confirms the press ran.
  */
 export async function publishResumeAll<R extends PressRequest>(
@@ -189,11 +187,6 @@ export async function publishResumeAll<R extends PressRequest>(
   offer: Offer,
   publishOne: (request: R) => Promise<Receipt>,
 ): Promise<Receipt> {
-  const previous = await readFile(path, 'utf8').then(
-    text => JSON.parse(text) as SavedReceipt,
-    () => null,
-  )
-  if (previous) return publicReceipt(previous)
   const s = scopeOf(offer.scopeId)
   s.press = offer.press
   s.failures.clear()
@@ -232,7 +225,6 @@ export async function publishResumeAll<R extends PressRequest>(
     session: offer.scopeId,
     press: { action: 'resume', id: 'session' },
   }
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   await atomicWrite(path, JSON.stringify(saved))
   return publicReceipt(saved)
 }
