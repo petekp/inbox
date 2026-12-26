@@ -5,7 +5,7 @@ import type { RowBlock } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { RowClock } from '../src/row-clock'
 
-test('Herdr scoped rows name their session once, beside the age or under the title in a narrow pane, truncate a long one, and keep a press on it from the row', async () => {
+test('an open Herdr row names the session it came from above its buttons, cut at its end, as a press only when its terminal is known', async () => {
   const now = 50_000
   const metaKey = sessionKeyOf('herdr', 'local', 's-meta')
   const domKey = sessionKeyOf('herdr', 'local', 's-dom')
@@ -91,44 +91,44 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   })
   const domRow = domDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === domAskId)
   if (!domRow) throw new Error('Missing domRow')
-  expect(domRow.source).toBe('Catalog')
-  expect(domRow.body.map(line => line.text)).toEqual([])
+  expect(domRow.source).toBeUndefined()
+  expect(domRow.body.map(line => line.text)).toEqual(['From Catalog'])
 
   const wrkAskId = `scoped:${wrkKey}/q-wrk`
-  const wrkDraw = drawScopedScreen({
-    view: allView,
-    tab: 'needsYou',
-    selectedKey: wrkAskId,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  const wrkRow = wrkDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
-  if (!wrkRow) throw new Error('Missing wrkRow')
-  expect(wrkRow.source).toBe('Catalog · Very Long Delegate Worker Name')
-  expect(wrkRow.body.map(l => l.text)).toEqual([])
+  const rowOn = (selectedKey: string, terminal: string | undefined) => {
+    const drawn = drawScopedScreen({
+      view: allView,
+      tab: 'needsYou',
+      selectedKey,
+      clock: new RowClock(now),
+      lookup: () =>
+        terminal === undefined
+          ? undefined
+          : ({ terminal, held: { read: null }, queue: { outs: [], lines: {} } } as never),
+    })
+    const row = drawn.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
+    if (!row) throw new Error('Missing the worker’s row')
+    return { row, actions: drawn.actions }
+  }
+  const closed = rowOn(domAskId, 't-wrk').row
+  expect([closed.source, closed.body]).toEqual([undefined, []])
 
   const { layoutAtRest } = await import('./frames')
-  const { placed } = layoutAtRest([wrkRow], {}, 320)
-  const source = [...placed.keys()].find(n => n.id === `source ${wrkRow.id}`)
-  const age = [...placed.keys()].find(n => n.id === `age ${wrkRow.id}`)
-  expect(source?.text).toBe('Catalog · Very Long Delegate Worker Name')
-  expect(source?.style.isTruncated).toBe(true)
-  expect(source?.style.maxW).toBeLessThanOrEqual(320 / 3)
-  let isStopped = false
-  source?.mouseDown?.({}, { stop_propagation: () => (isStopped = true) } as never)
-  expect(isStopped).toBe(true)
-  expect(age?.style.isTruncated).not.toBe(true)
-  expect(age?.text?.trim()).toBe(`· ${wrkRow.age}`)
+  const drawnTexts = (row: RowBlock) => {
+    const nodes = [...layoutAtRest([row], {}, 320).placed.keys()]
+    const link = nodes.find(n => n.id?.startsWith('from '))
+    return { nodes, link, name: nodes.find(n => n.text === 'Very Long Delegate Worker Name') }
+  }
+  const { row: open, actions } = rowOn(wrkAskId, 't-wrk')
+  const pressable = drawnTexts(open)
+  expect(pressable.name?.style.isTruncated).toBe(true)
+  expect(pressable.link?.click).toBeTruthy()
+  expect(actions.get(open.body.find(l => l.from)?.from?.press?.id ?? '')?.focusTerminal).toBe('t-wrk')
+  expect(pressable.nodes.find(n => n.id === `age ${open.id}`)?.text).toBe(open.age ?? '')
 
-  const narrow = [...layoutAtRest([wrkRow], {}, 200, true).placed]
-  const topIn = (placed: typeof narrow, match: (n: (typeof narrow)[number][0]) => boolean) =>
-    placed.find(([n]) => match(n))?.[1].top
-  const titleTop = topIn(narrow, n => n.text === 'Two hop ask?')
-  if (titleTop === undefined) throw new Error('Missing the narrow title')
-  expect(topIn(narrow, n => n.id === `source ${wrkRow.id}`)).toBeGreaterThan(titleTop)
-  expect(topIn(narrow, n => n.id === `age ${wrkRow.id}`)).toBe(topIn(narrow, n => n.id === `source ${wrkRow.id}`))
-  const unsourced = [...layoutAtRest([{ ...wrkRow, source: undefined }], {}, 200, true).placed]
-  expect(topIn(unsourced, n => n.id === `age ${wrkRow.id}`)).toBe(topIn(unsourced, n => n.text === 'Two hop ask?'))
+  const unreachable = drawnTexts(rowOn(wrkAskId, undefined).row)
+  expect(unreachable.name?.style.isTruncated).toBe(true)
+  expect(unreachable.link).toBeUndefined()
 })
 
 test('A narrow pane cuts a session group heading’s name to one line', async () => {
@@ -151,7 +151,7 @@ test('A narrow pane cuts a session group heading’s name to one line', async ()
   expect(nameIn(false)?.style.isTruncated).not.toBe(true)
 })
 
-test('A narrow row’s source line trunk fades with the row’s form, as its title’s trunk does', async () => {
+test('the trunk beside a row’s source line fades with the row’s form, as its title’s trunk does', async () => {
   const { allOf, columnOf } = await import('./gpui-stand-in')
   const { paintOf } = await import('./frame-paint')
   const { moveRows } = await import('./move-rows')

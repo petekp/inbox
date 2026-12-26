@@ -30,6 +30,7 @@ export type ScopedAskRow = {
   key: ScopedRowKey
   sessionKey: SessionKey
   sessionName: string
+  shortName: string
   parentName: string | null
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
@@ -48,6 +49,7 @@ export type ScopedFindingRow = {
   key: ScopedRowKey
   sessionKey: SessionKey
   sessionName: string
+  shortName: string
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
   host: string
@@ -218,6 +220,7 @@ export function buildScopedView(
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
       sessionName: s.name,
+      shortName: sessionShortName(s.name, s.head),
       parentName: lineage.at(-1) ?? null,
       lineage,
       lineageKeys: lin?.keys ?? [],
@@ -246,6 +249,7 @@ export function buildScopedView(
           key: scopedRowKey(s.sessionKey, finding.id),
           sessionKey: s.sessionKey,
           sessionName: s.name,
+          shortName: sessionShortName(s.name, s.head),
           lineage: lin?.names ?? [],
           lineageKeys: lin?.keys ?? [],
           host: s.host,
@@ -438,6 +442,10 @@ function agentName(agent: string): string | null {
   const lower = name.toLowerCase()
   return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
 }
+
+/** What an open row calls the session it came from: the title at the head of that session's Status, else its name. */
+export const sessionShortName = (name: string, head: SessionSummary['head']): string =>
+  head?.title.trim() || sessionDisplayName(name)
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
 export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {

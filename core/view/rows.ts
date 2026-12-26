@@ -8,7 +8,15 @@ import type { OtherMachine } from '../domain/other-machine'
 import type { EarlierLine } from '../domain/earlier-answers'
 import type { RowPress } from '../domain/presses'
 import { offersUndo } from './pressed'
-import { RUNNING_MARK, SUBJECT_MARKS, CLOSED_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
+import {
+  CLOSED_MARKS,
+  FINDING_GROUPS,
+  QUESTION_MARK,
+  RUNNING_MARK,
+  SUBJECT_MARKS,
+  TASK_MARK,
+  WAITS_ON_YOU_MARK,
+} from './help'
 import { canUndoClose, isUndoLeft } from './timing'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -297,7 +305,7 @@ export function isHandedOffDone(row: Pick<RowView, 'state' | 'feedback'>): boole
  * in the row's mark column. `isRunning` says the look draws its running mark in place of `text`, as on the Status,
  * while what the row sent is on its way.
  */
-export type ResultMark = { text: string; isRunning: boolean; tone?: 'needsYou' | 'tasks' }
+export type ResultMark = { text: string; isRunning: boolean; tone?: 'needsYou' | 'tasks' | 'issue' | 'opportunity' }
 
 const RUNNING_RESULT: ResultMark = { text: RUNNING_MARK, isRunning: true }
 const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: false }
@@ -319,19 +327,19 @@ export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultM
   return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : '', isRunning: false }
 }
 
-/** The mark an open row waits on the person with: ? on a question, □ on a task, ◆ on a dialog, none on a finding. */
-export function openMark(row: Pick<RowView, 'type'>): ResultMark | null {
-  if (row.type === 'finding') return null
-  const m = row.type === 'task' ? TASK_MARK : row.type === 'dialog' ? WAITS_ON_YOU_MARK : QUESTION_MARK
+/** An open row's icon, which says its kind: ? on a question, □ on a task, ◆ on a dialog, ▲ on an issue, ✦ on an opportunity. */
+export function openMark(row: Pick<RowView, 'type' | 'finding'>): ResultMark {
+  const waitsMark = row.type === 'task' ? TASK_MARK : row.type === 'dialog' ? WAITS_ON_YOU_MARK : QUESTION_MARK
+  const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark
 
   return { text: m.mark, isRunning: false, tone: m.tone }
 }
 
 /**
- * A row's mark in the mark column: its result mark, or on an open row its `openMark`, which waits on the person. A
- * running mark replaces it while the agent works on the row.
+ * A row's mark in the mark column: its result mark, or on an open row its `openMark`. A running mark replaces the icon
+ * while the agent works on the row.
  */
-export function rowMark(row: Pick<RowView, 'state' | 'feedback' | 'type'>): ResultMark | null {
+export function rowMark(row: Pick<RowView, 'state' | 'feedback' | 'type' | 'finding'>): ResultMark | null {
   return rowResultMark(row) ?? (row.state.is === 'open' ? openMark(row) : null)
 }
 

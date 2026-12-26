@@ -110,17 +110,10 @@ component InboxRows
                         MarkGlyph(mark=r.row.mark, color=r.row.markColor, running=r.row.running, reduced=reduced, size=(r.row.mark == "□" ? 13 : 8))
                     column flex=1 min-width=0 gap=0
                       ClampedInlineText(parts=r.row.titleParts, maxLines=(isRowOpen(r, selected) ? 0 : 2), bold=isRowOpen(r, selected))
-                      if r.row.source != "" and (not compact or r.row.source.length > 24)
-                        text (r.row.age != "" ? `${r.row.source} · ${r.row.age}` : r.row.source) font-size=12 color="ink.faint" line-clamp=1 text-overflow="ellipsis"
                       if r.row.holdsUpParts.length > 0 and not isRowOpen(r, selected)
                         column color="ink.muted"
                           ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
-                    if r.row.source != "" and compact and r.row.source.length <= 24
-                      row gap=6 align-items="baseline" flex-shrink=0 padding-left=8
-                        text r.row.source font-size=12 color="ink.faint" white-space="nowrap"
-                        if r.row.age != ""
-                          text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap"
-                    else if r.row.age != "" and r.row.source == ""
+                    if r.row.age != ""
                       text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
                 RowPanel(panel=r.panel, open=isRowOpen(r, selected), optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyOpen and replyRow == r.row.id and r.row.state != "settled"), replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, onSelection=noteSelection)
                 if r.row.feedback != "" or (r.row.id == submittedRow and isSendingRow) or r.localText != ""

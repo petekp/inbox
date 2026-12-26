@@ -122,7 +122,7 @@ test('3-level local and Herdr meta-coordinator trees roll up only top-level flee
     idOfSessionKey: localCatalogId,
   })
   expect(projected.view.askGroups[0]?.title).toBe('Domain A')
-  expect(projected.view.asks[0]?.source).toBe('Worker 1')
+  expect(projected.view.asks[0]?.source).toBe('From Worker 1')
 
   const domARow = projected.view.statusRows.find(r => r.title.startsWith('Domain A'))
   const wrk1Row = projected.view.statusRows.find(r => r.title.startsWith('Worker 1'))
@@ -308,7 +308,7 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
   registerScopedActions(projected.actions)
   const finding = projected.view.findings[0]
   expect(projected.view.findingGroups[0]?.title).toBe('Inbox Coordinator')
-  expect(finding?.source).toBe('Worker 1')
+  expect(finding?.source).toBe('From Worker 1')
   expect(finding?.actions.map(a => [a.label, a.hotkey])).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],

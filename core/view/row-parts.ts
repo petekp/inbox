@@ -15,7 +15,8 @@ import type { RowView } from './rows'
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
- * A PR row's lines under its title, such as a comment and its reply, are `prText`, which `rowParts` never lists.
+ * A PR row's lines under its title, such as a comment and its reply, are `prText`, and the line that names the session
+ * a row came from is `from`. `rowParts` lists neither.
  */
 export const ROW_PARTS = [
   'title',
@@ -36,7 +37,7 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number] | 'prText'
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from'
 
 /**
  * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: the Holds up line, why the
@@ -85,6 +86,7 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
   earlier: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   detail: () => gap('list'),
   prText: () => UNDER_TITLE,
+  from: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   file: above => (above === 'detail' ? gap('list') : UNDER_TITLE),
   answer: above =>
     TITLE_PARTS.includes(above) ? gap('control') : above === 'answer' || above === 'note' ? gap('item') : gap('child'),

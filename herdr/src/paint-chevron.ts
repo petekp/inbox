@@ -113,7 +113,7 @@ const PAGE_ARROW_PATH = PathBuilder.stroke(1)
   .line_to('12.5%', '75%')
   .build()
 
-/** The › that says a press opens a page, on a line of text. */
+/** The › that says a press opens a page or goes to a terminal, on a line of text. */
 export const pageArrowEl = (color: Color): Element =>
   h_flex()
     .flex_none()

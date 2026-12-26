@@ -59,7 +59,7 @@ export function paneRows(
     Button,
     settledLayout,
     shownTab,
-    columnsFor,
+    markColumns,
     gutterMark,
     toned,
     rowClientProps,
@@ -110,7 +110,6 @@ export function paneRows(
   /** Whether the row draws open: the cursor rests on it and it is not collapsed. */
   const isRowOpen = (id: string) => (indexOf.get(id) ?? -1) === at && !collapsed.has(id)
   const listRow = (row: Row, tree: TreePos) => {
-    const columns = columnsFor(row)
     const index = indexOf.get(row.id) ?? -1
     const isCursor = index === at
     const isSelected = isRowOpen(row.id)
@@ -153,7 +152,7 @@ export function paneRows(
         row.handle || ' '
       )
     const isTyping = Input !== null && !!row.typeHint && typing === row.id
-    const textWidth = listColumns - 1 - columns.textAt
+    const textWidth = listColumns - 1 - markColumns.textAt
     const submitLabel = look === 'desktop' ? ROW_COPY.send : 'send'
     const isDesktopFieldLine = isTyping && look === 'desktop'
     /** The field's line runs under the row's side column, which holds only the age beside the title. */
@@ -369,27 +368,25 @@ export function paneRows(
         overflow="hidden"
         backgroundColor={isSelected || isCursorMarked ? pal.selection : undefined}
       >
-        <Box width={columns.lead} flexShrink={0} />
-        {row.view && look === 'terminal' && !row.handle ? null : (
-          <Box
-            width={columns.textAt - columns.lead}
-            flexShrink={0}
-            paddingLeft={columns.handleAt - columns.lead}
-            paddingY={isSelected ? space.rowPad : 0}
-          >
-            {row.handleTone ? (
-              <Text color={handleTint(row) ?? pal.mark[row.handleTone]}>{row.handle}</Text>
-            ) : look === 'desktop' ? (
-              (gutterMark(row) ?? <Text>{row.handle}</Text>)
-            ) : isSelected ? (
-              <Text>{handleText}</Text>
-            ) : (
-              <Button plain key={`select-${row.id}`} onPress={() => void pressTitle(row.id)}>
-                {handleText}
-              </Button>
-            )}
-          </Box>
-        )}
+        <Box width={markColumns.lead} flexShrink={0} />
+        <Box
+          width={markColumns.textAt - markColumns.lead}
+          flexShrink={0}
+          paddingLeft={markColumns.handleAt - markColumns.lead}
+          paddingY={isSelected ? space.rowPad : 0}
+        >
+          {row.handleTone ? (
+            <Text color={handleTint(row) ?? pal.mark[row.handleTone]}>{row.handle}</Text>
+          ) : look === 'desktop' ? (
+            (gutterMark(row) ?? <Text>{row.handle}</Text>)
+          ) : isSelected ? (
+            <Text>{handleText}</Text>
+          ) : (
+            <Button plain key={`select-${row.id}`} onPress={() => void pressTitle(row.id)}>
+              {handleText}
+            </Button>
+          )}
+        </Box>
         {isSelected ? (
           <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1} paddingY={space.rowPad}>
             {trunked(
@@ -423,7 +420,7 @@ export function paneRows(
           </Box>
         ) : (
           <Box flexShrink={1} flexGrow={1} paddingRight={1}>
-            {unselectedLine(row, () => void pressTitle(row.id), columns.textAt, {
+            {unselectedLine(row, () => void pressTitle(row.id), markColumns.textAt, {
               titleColor: newTitleColor(row.id),
               isCursorMarked,
             })}
