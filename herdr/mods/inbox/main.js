@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-26T13:26:05.778Z. 960178 characters follow.
+// Built at 2026-12-26T15:27:42.452Z. 960367 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -11,7 +11,6 @@ import {
   home,
   panes,
   readTextFile,
-  run,
   settings,
   spaces,
   terminals,
@@ -15640,6 +15639,12 @@ class CodexDaemonAnswers {
   }
 }
 
+// src/go-there.ts
+function goToTerminal(herdr, terminal) {
+  const hasPane = herdr.panes().some((pane) => pane.terminal === terminal);
+  herdr.run(hasPane ? "pane.focus" : "terminal.peek", { terminal });
+}
+
 // src/keys.ts
 var TAB_KEYS = new Map(shownTabs().map((t) => [t.hotkey, t.id]));
 var rowStepOf = (key) => key === "j" ? 1 : key === "k" ? -1 : null;
@@ -23571,7 +23576,7 @@ class Inbox extends View2 {
   focusTerminal(terminal) {
     const target = terminal ?? this.drawn.terminal;
     if (target)
-      run("pane.focus", { terminal: target });
+      goToTerminal(herdr, target);
   }
   hereIo(projectFolder, machine, cx) {
     return hereIo(projectFolder, machine, cx);
