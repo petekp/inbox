@@ -8,7 +8,6 @@ import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
   END_SPACE,
-  SEP,
   LINK_PAD,
   FILL_RADIUS,
   SMALL_GAP,
@@ -80,6 +79,21 @@ export function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p:
   return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes('buttons') === true }
 }
 
+/** A label's text with its count, a tab's count gap after it. A cut text is cut before the count. */
+const labelTextEl = (text: string, count: number | null, isCut: boolean): Element =>
+  h_flex()
+    .min_w(0)
+    .max_w_full()
+    .items_start()
+    .child(
+      div()
+        .min_w(0)
+        .when(isCut, e => e.truncate())
+        .when(!isCut, e => e.whitespace_normal())
+        .child(text),
+    )
+    .children(count === null ? [] : [div().flex_none().pl(SMALL_GAP).child(`${count}`)])
+
 /**
  * A label heading, as the goal's: its mark and label, ruled to its buttons. The buttons go to the next line when they do
  * not fit, unless `isNameCut` cuts the label in a narrow pane. While its parts change, the parts that change fade out,
@@ -97,9 +111,8 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, fillPadOf(b, p)))
 
   if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
-  const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
   const isNameCut = p.isNarrow && b.isNameCut === true
-  const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
+  const name = labelTextEl(b.text, b.count, isNameCut)
 
   return h_flex()
     .when(!isNameCut, e => e.flex_wrap())
@@ -138,12 +151,7 @@ function sessionLabelEl(
     .items_center()
     .text_color(t.muted)
     .accessibility_label(`Open ${b.text}`)
-    .child(
-      h_flex()
-        .min_w(0)
-        .child(div().min_w(0).truncate().child(b.text))
-        .children(b.count === null ? [] : [div().flex_none().child(`${SEP}${b.count}`)]),
-    )
+    .child(labelTextEl(b.text, b.count, true))
     .child(ruleLine(t).min_w(0))
     .child(pageArrowEl(t.muted))
 

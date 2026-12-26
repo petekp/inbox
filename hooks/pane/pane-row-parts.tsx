@@ -34,7 +34,6 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { foldGapRows } from '../../core/view/row-parts'
 import {
-  DOT,
   type ResultMark,
   rowTitle,
   ROW_COPY,
@@ -96,7 +95,7 @@ export function paneRowParts(
     const titled = (
       <Text>
         <Text bold>{title}</Text>
-        {count > 0 ? <Text color={pal.muted}>{`${DOT}${count}`}</Text> : null}
+        {count > 0 ? <Text color={pal.muted}>{` ${count}`}</Text> : null}
       </Text>
     )
     const words = aside ? (
