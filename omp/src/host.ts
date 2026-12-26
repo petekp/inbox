@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { version } from '../package.json'
 
-import type { AssistantMessage, Context, Model } from '@oh-my-pi/pi-ai'
+import type { AssistantMessage, Context, Model, SimpleStreamOptions } from '@oh-my-pi/pi-ai'
 import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent'
 
 import { copyToClipboard } from '../../node-host/clipboard'
@@ -33,7 +33,7 @@ import { bandLines, withScreenReadFailed } from './panel'
 import type { InboxModel, PanelScreen } from './panel'
 import { wrapText } from './panel-text'
 import { countCellsAsOmp, panelView, screenRows } from './panel-view'
-import { inboxModel } from './inbox-model'
+import { inboxEffort, inboxModel } from './inbox-model'
 import { styleOf } from './theme'
 import type { OmpState } from './state'
 import { readState, useQuestionHistory } from './state'
@@ -59,11 +59,9 @@ const INBOX_MODEL_TIMEOUT_MS = 120_000
 
 const BAND_KEY = 'inbox-band'
 
-type Complete = (
-  model: Model,
-  context: Context,
-  options: { apiKey: string; signal: AbortSignal },
-) => Promise<AssistantMessage>
+type CompleteOptions = Pick<SimpleStreamOptions, 'apiKey' | 'signal' | 'reasoning'>
+
+type Complete = (model: Model, context: Context, options: CompleteOptions) => Promise<AssistantMessage>
 
 /** What the host takes from outside, so a test can supply its own. */
 export type HostDeps = {
@@ -96,11 +94,7 @@ export type HostDeps = {
   stateFolder?: string | null
 }
 
-async function defaultComplete(
-  model: Model,
-  context: Context,
-  options: { apiKey: string; signal: AbortSignal },
-): Promise<AssistantMessage> {
+async function defaultComplete(model: Model, context: Context, options: CompleteOptions): Promise<AssistantMessage> {
   const { completeSimple } = await import('@oh-my-pi/pi-ai')
 
   return completeSimple(model, context, options)
@@ -169,7 +163,11 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
             systemPrompt: [system],
             messages: [{ role: 'user', content: prompt, timestamp: deps.now() }],
           },
-          { apiKey, signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS) },
+          {
+            apiKey,
+            signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS),
+            reasoning: inboxEffort(model) as SimpleStreamOptions['reasoning'],
+          },
         )
         if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
           const status = reply.errorStatus === undefined ? '' : ` ${reply.errorStatus}`
@@ -395,6 +393,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     )
   }
 
+  /**
+   * Shows the panel, and resolves once it has read the session, not when it closes. omp 19.8.14 ends no turn while a
+   * command's handler still runs, so a turn a press starts would not end until the panel closed.
+   */
   async function openPanelUi(ctx: ExtensionContext, isDemo: boolean): Promise<void> {
     const openedAt = deps.now()
     const tui = await import('@oh-my-pi/pi-tui')
@@ -412,8 +414,13 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     if (!isDemo) await inbox.openPanel(ctx, openedAt)
     // omp 19.2 calls no dispose on a node view, so the panel is disposed once the view closes.
     let dispose = () => {}
-    try {
-      await ctx.ui.custom<null>((ui, theme, _keybindings, done) => {
+    const onClosed = () => {
+      dispose()
+      if (!isDemo) inbox.closePanel(ctx)
+      showBand(ctx)
+    }
+    await new Promise<void>((resolve, reject) => {
+      const closed = ctx.ui.custom<null>((ui, theme, _keybindings, done) => {
         const panel = createPanel({
           source,
           style: styleOf(theme),
@@ -430,15 +437,12 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         })
         const shown = panelView(tui, ui, panel)
         dispose = shown.dispose
-        void panel.start()
+        panel.start().then(resolve, reject)
 
         return shown.view as never
       })
-    } finally {
-      dispose()
-      if (!isDemo) inbox.closePanel(ctx)
-      showBand(ctx)
-    }
+      closed.finally(onClosed).then(() => resolve(), reject)
+    })
   }
 
   const openHerdrPanel = herdrPanelOpener()
