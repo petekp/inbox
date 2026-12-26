@@ -1,4 +1,4 @@
-import { statusListRows } from '../core/view/status-folds'
+import { MORE_OPEN_ID } from '../core/view/status-work-folds'
 import { nameKey } from '../core/domain/status-limits'
 import { minutes } from '../evals/status-replay'
 import {
@@ -233,29 +233,33 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
       s.after.milestones[1]!.status = 'done'
     },
   },
-  'other-work-shows-news': {
+  'folded-work-waits-on-nobody': {
     good: s => {
       withGoal(s)
-      s.after.serves.s1 = 'none'
+      s.after.serves.s2 = 'none'
     },
     bad: s => {
       withGoal(s)
-      s.after.serves.s1 = 'none'
-      s.page = p => (p.rows = p.rows.filter(r => !(r.kind === 'subject' && r.id === 's1')))
+      s.after.serves.s2 = 'none'
+      s.page = p => {
+        const s2 = p.rows.filter(r => r.kind === 'subject' && r.id === 's2')
+        p.rows = [{ kind: 'work-fold', id: MORE_OPEN_ID, depth: 0, text: '1 more open', rows: s2 }]
+      }
     },
   },
-  'other-work-place': {
+  'finished-work-folded': {
     good: s => {
       withGoal(s)
-      s.after.serves.s1 = 'none'
+      s.after.serves.s2 = 'none'
+      s.after.subjects.push(subject('s3', 'done', 'Login timeout', 'fixed', 8))
+      s.after.subjects.push(subject('s4', 'done', 'Crash on launch', 'fixed', 9))
     },
     bad: s => {
       withGoal(s)
-      s.after.serves.s1 = 'none'
-      s.page = p => {
-        const s2 = statusListRows(p).find(r => r.kind === 'subject' && r.id === 's2')!
-        p.rows.push({ ...s2, depth: 0 })
-      }
+      s.after.serves.s2 = 'none'
+      s.after.subjects.push(subject('s3', 'done', 'Login timeout', 'fixed', 8))
+      s.after.subjects.push(subject('s4', 'done', 'Crash on launch', 'fixed', 9))
+      s.page = p => (p.rows = [...p.rows].reverse())
     },
   },
   'finished-named': {

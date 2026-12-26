@@ -13,7 +13,7 @@ import { pageFocus } from './panel-lines'
 import type { ButtonFace } from './panel-lines'
 import { collapsedIn, indented, wrapText } from './panel-text'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { COUNTS_LABEL, hasTreeDown, isParentCollapsed, parentChevron } from '../../core/view/status-folds'
+import { hasTreeDown, isParentCollapsed, parentChevron } from '../../core/view/status-folds'
 import type { Style } from './panel'
 
 /** Where a Status row's mark sits: in the head's column, so the list lines up with it. A subject's text starts at `PAGE_TEXT_AT`. */
@@ -152,8 +152,8 @@ export function pageRuleCells(width: number, textAt = PAGE_TEXT_AT): number {
 }
 
 /**
- * A section's heading, such as Goal, Later or Other work: its name at `at`, the mark column, then a solid rule. With no
- * text, the rule alone.
+ * A section's heading, such as Goal, Later or the head's title: its name at `at`, the mark column, then a solid rule.
+ * With no text, the rule alone.
  */
 export function partHeading(text: string | null, width: number, s: Style, at = PAGE_MARK_AT, isTitle = false): string {
   const label = text === null ? '' : `${text} `
@@ -257,62 +257,18 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
 
     return withTree([line], markAt(row.depth - 1), arm.first, arm.rest, s)
   }
-  if (row.kind === 'counts')
-    return countsFoldLines(row.counts, d.ui.statusUnfolded.includes(row.id), isSelected, textAt, width, s)
+  if (row.kind === 'work-fold') {
+    const chevron = {
+      text: foldGlyph(d.ui.statusUnfolded.includes(row.id)),
+      paint: isSelected ? (t: string) => s.tone('accent', t) : s.dim,
+    }
+    return pageLine(d, at, ' ', row.text, isSelected ? s.bold : s.dim, { chevron })
+  }
   if (row.kind === 'part')
     return [
       '',
-      partHeading(row.text, width, s, PAGE_MARK_AT, row.isTitle),
+      partHeading(row.text, width, s, PAGE_MARK_AT, row.text !== null),
       ...(row.description ? indented(row.description, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim) : []),
     ]
   return pageLine(d, at, feedbackPaint(row.tone, s)(row.mark), row.text, s.dim)
-}
-
-/**
- * Other work's counts fold: its label, then each mark in its tone with its count, joined by `STALL_GAP`, then the
- * chevron. A count that does not fit starts the next line without the gap, so a count stays with its mark, and the
- * chevron stays with the last count. The label, or a count, wider than the room wraps at its spaces.
- */
-function countsFoldLines(
-  counts: (StatusRow & { kind: 'counts' })['counts'],
-  isUnfolded: boolean,
-  isSelected: boolean,
-  textAt: number,
-  width: number,
-  s: Style,
-): string[] {
-  const room = Math.max(1, width - textAt - 1)
-  const gap = { cells: cellWidth(STALL_GAP), text: s.dim(STALL_GAP) }
-  const chevron = foldGlyph(isUnfolded)
-  const plain = (l: string) => l.replaceAll(GLUE, ' ')
-  type Line = { cells: number; text: string }
-  const linesOf = (text: string, paint: (line: string, n: number, isLast: boolean) => string): Line[] => {
-    const wrapped = cellWidth(plain(text)) <= room ? [text] : wrapText(text, room)
-
-    return wrapped.map((l, n) => ({ cells: cellWidth(plain(l)), text: paint(plain(l), n, n === wrapped.length - 1) }))
-  }
-  const parts = counts.map((c, n) => {
-    const tail = n === counts.length - 1 ? ` ${chevron}` : ''
-    const chevronPaint = isSelected ? s.tone('accent', tail) : s.dim(tail)
-
-    return linesOf(`${c.mark}${GLUE}${c.text}${tail.replace(' ', GLUE)}`, (line, at, isLast) => {
-      const body = isLast && tail ? line.slice(0, -tail.length) : line
-      const head = at === 0 ? feedbackPaint(c.tone, s)(c.mark) + s.dim(body.slice(c.mark.length)) : s.dim(body)
-
-      return head + (isLast ? chevronPaint : '')
-    })
-  })
-  const lines = linesOf(COUNTS_LABEL.trimEnd(), line => (isSelected ? s.bold(line) : s.dim(line)))
-  for (const [n, [first, ...rest]] of parts.entries()) {
-    const line = lines.at(-1)
-    const joiner = n === 0 ? { cells: 1, text: ' ' } : gap
-    if (!first || !line) continue
-    if (line.cells + joiner.cells + first.cells <= room) {
-      line.cells += joiner.cells + first.cells
-      line.text += joiner.text + first.text
-    } else lines.push(first)
-    lines.push(...rest)
-  }
-
-  return lines.map(l => ' '.repeat(textAt) + l.text)
 }

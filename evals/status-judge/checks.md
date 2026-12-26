@@ -96,7 +96,7 @@ Each mark on a subject row fits its piece's state in the facts, and every open p
 Judge it in two steps:
 
 1. Check the mark of each row of work against the list of marks above. A piece an open ask holds up keeps the mark of its own state, so judge it as any other row. A `?` or `□` line under a row is an open ask, not a row of work: do not judge its mark.
-2. List the open pieces in the facts that have no row on the page. Leave out each piece whose line says `The goal does not need it.`: Other work's counts line counts those that are under way, and those not started yet or set aside leave the page with no count. Leave out, too, a piece not started yet whose whole outcome is an open milestone on the page. The `○ N more` fold accounts for the rest. The check fails when that list is not empty and the page has no `○ N more` fold, or the fold counts fewer pieces than the list holds.
+2. List the open pieces in the facts that have no row on the page. The rows under `N more open v` are on the page. Leave out a piece not started yet whose whole outcome is an open milestone on the page. The `○ N more` fold accounts for the rest. The check fails when that list is not empty and the page has no `○ N more` fold, or the fold counts fewer pieces than the list holds.
 
 The check fails when any of these is on the page:
 
@@ -159,7 +159,7 @@ A child row shows running work. Its label says in a few plain words what the wor
 
 Match each child row to a line under `Running work` by what it does. Then judge its label and its place.
 
-The check passes when every child row's label says what its work does, in words a person would use, and every child sits under the row of the piece it serves. A child at the top of the list after the goal, or at the top of `── Other work`, passes its place when the piece it serves has no row on the page. The check passes when the page has no child rows.
+The check passes when every child row's label says what its work does, in words a person would use, and every child sits under the row of the piece it serves. A child in the list after the goal passes its place when the piece it serves has no row on the page. The check passes when the page has no child rows.
 
 The check fails when any of these is on the page:
 
@@ -251,7 +251,7 @@ Examples:
 
 Milestones are the outcomes the goal needs, in order. Each is something that is either true or not yet, such as `SMS codes work`, never a step or a task such as `Write SMS tests`. The model plans the milestones itself, so their names and number may differ from the facts' `Milestones:` lines. Those lines give the outcomes the goal needs as the case's author sees them. A milestone row may stand for one of them, for a part of one, or for several together.
 
-Judge a milestone's mark by the work it stands for: the facts' milestones it covers, and the pieces of the subject rows under it. A `✓` milestone shrunk to its name draws no rows: judge it by the facts alone.
+Judge a milestone's mark by the work it stands for: the facts' milestones it covers, and the pieces of the subject rows under it. A `✓` or `✗` milestone sits after the goal block and draws no rows under it: judge it by the facts alone.
 
 - `✓` fits when all of that work is delivered.
 - `●` or `◐` fits when any of it is being worked on now.
@@ -282,17 +282,17 @@ Examples:
 
 ### split
 
-While a goal is set, the subject rows above `── Other work`, under a milestone or not, are the work the goal needs. The rows under it are work the goal does not need, and, while the goal shows milestones, work not linked to one yet. Compare each row with its piece's line in the facts: `It serves the milestone …` or `The goal does not need it.`
+While the page shows open milestones, the subject rows under a milestone are the work the goal needs. The open subject rows after the goal block are work the goal does not need, or work not linked to a milestone yet. While the page shows no open milestones, no open row fails this check. Compare each row with its piece's line in the facts: `It serves the milestone …` or `The goal does not need it.`
 
-The check passes when every row sits on the side its piece's facts give. A piece whose facts say neither may sit on either side.
+The check passes when every open row sits where its piece's facts put it. A piece whose facts say neither may sit in either place. The place of a delivered or dropped row never fails, nor an open row's when the page shows its milestone as delivered or dropped: that mark belongs to `milestones`.
 
 The check fails when any of these hold:
 
-- A row under `── Other work` stands for a piece that serves a milestone.
-- A row above `── Other work` stands for a piece the goal does not need.
+- An open row after the goal block stands for a piece that serves a milestone the page shows as open.
+- A row under a milestone stands for a piece the goal does not need.
 
 Examples:
 
-- Pass: `● Recovery codes: generated, not shown yet` above the rule, and `● Pricing page: new plan names` under it.
-- Fail: `● Recovery codes: generated, not shown yet` under `── Other work`.
-- Fail: `● Pricing page: new plan names` above the rule, when the facts say the goal does not need it.
+- Pass: `● Recovery codes: generated, not shown yet` under `● Recovery codes shown`, and `● Pricing page: new plan names` after the goal block.
+- Fail: `● Recovery codes: generated, not shown yet` under `3 more open v`, while the page shows `● Recovery codes shown`.
+- Fail: `● Pricing page: new plan names` under a milestone, when the facts say the goal does not need it.

@@ -1,4 +1,4 @@
-import { FoldedRows } from './tab-counts-fold-steps'
+import { FoldedRows } from './tab-work-fold-steps'
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
 import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { ROW_COPY } from '../../core/view/rows'
@@ -203,6 +203,7 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
                   motion={statusRowMotion(r.id)}
                   under={rowsUnder(drawn.rows, n, statusRowMotion)}
                   pad={pads[n]}
+                  isAboveFold={drawn.rows[n + 1]?.kind === 'work-fold'}
                 />
               ))}
             </div>

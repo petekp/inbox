@@ -1,5 +1,5 @@
 import { EMPTY_STATUS_TEXT } from '../core/view/empty-tab'
-import { countsText } from '../core/view/status-folds'
+import { foldGlyph } from '../core/view/fold-chevron'
 // The judge's checks quote a Prev line by its word alone, as `Prev: …`, so the page text leaves out the mark.
 import { WAS_LABEL } from '../core/view/status-page'
 import { mergedLine, STALL_GAP } from '../core/view/status-page-parts'
@@ -21,7 +21,7 @@ const linePad = (r: Pick<StatusRow, 'depth'> & { branch: StatusBranch | null }, 
 /**
  * Each step of a row's depth indents it two spaces, so a row under a milestone sits under the milestone's text. A child
  * linked to no row on the page is indented with no branch, so the judge can tell it from a subject row. The looks draw
- * it at a subject's depth.
+ * it at a subject's depth. A fold of work prints open, with its rows after it, so the judge can read every row it hides.
  */
 function rowText(r: StatusRow): string[] {
   const pad = '  '.repeat(r.depth)
@@ -48,8 +48,8 @@ function rowText(r: StatusRow): string[] {
       return [`${pad}${r.mark} ${r.text}`]
     case 'part':
       return [r.text === null ? '──' : `── ${r.text}`, ...(r.description ? [r.description] : [])]
-    case 'counts':
-      return [`${pad}${countsText(r.counts)} ›`]
+    case 'work-fold':
+      return [`${pad}${r.text} ${foldGlyph(true)}`, ...r.rows.flatMap(rowText)]
   }
 }
 

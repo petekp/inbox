@@ -7,7 +7,7 @@ import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import { allRows } from '../core/view/rows'
 import { collapsedRows, withCollapse } from '../core/view/collapse'
-import { statusListRows } from '../core/view/status-folds'
+import { everyStatusRow, statusListRows } from '../core/view/status-folds'
 import { statusKeyRows } from '../core/view/status-keys'
 import type { SessionStatus } from '../types'
 import { after, askItem, MIN, page } from './status-helpers'
@@ -28,7 +28,7 @@ test('under a goal, the Now line hides while every key word of it is in a workin
   )
 })
 
-test('under a goal, the Now line stays while the working subject it repeats sits under Other work', () => {
+test('under a goal, the Now line stays while the working subject it repeats serves nothing the goal needs', () => {
   expect(page(after(withGoal(), REPEAT, 30), 40).goal?.now).toBe('Now: Skipping bad CSV rows')
 })
 
@@ -70,7 +70,7 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
   const p = page(o, 10 * MIN, {}, [askItem('i1')])
   const merged = p.goal?.milestones.find(m => m.subject !== null)
 
-  expect(p.goal?.milestones.map(m => m.id)).toEqual(['m1', 'm2', 'm3'])
+  expect(p.goal?.milestones.map(m => m.id)).toEqual(['m2', 'm3'])
   expect(merged).toMatchObject({
     id: 'm3',
     name: 'Demo script',
@@ -90,8 +90,13 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
 })
 
 test('a milestone keeps its own row when an ask names it, when its one subject is named otherwise, when it is done while its subject is open, or when its subject named alike was dropped, and merges once done beside a dropped subject', () => {
-  const merges = (o: SessionStatus, asks: string[] = []) =>
-    page(o, 40, {}, asks.map(askItem)).goal?.milestones.some(m => m.subject !== null)
+  const merges = (o: SessionStatus, asks: string[] = []) => {
+    const p = page(o, 40, {}, asks.map(askItem))
+    const isMilestoneShared = p.goal?.milestones.some(m => m.subject !== null)
+    return (
+      isMilestoneShared || everyStatusRow(p).some(r => r.kind === 'subject' && r.id === 'm3' && r.standsFor !== null)
+    )
+  }
 
   expect(merges(after(withGoal(), 'SERVES: s2 | m3', 30))).toBe(true)
   expect(merges(after(withGoal(), 'SERVES: s2 | m3\nLINK: i1 | m3', 30, new Set(['i1'])), ['i1'])).toBe(false)
@@ -122,10 +127,11 @@ test('the merged row draws whichever of the milestone and subject names has more
     name: 'Demo script recorded',
     subject: { name: 'Demo script' },
   })
-  expect(named('Demo script recorded', finished)).toMatchObject({
-    name: 'Demo script recorded',
-    subject: { name: 'Demo script' },
-  })
+  expect(named('Demo script recorded', finished)).toBeUndefined()
+  const done = after(after(started(), GOAL.replace(/Demo script$/, 'Demo script recorded'), 20), finished, 30)
+  expect(everyStatusRow(page(done, 40)).filter(r => r.kind === 'subject' && r.id === 'm3')).toMatchObject([
+    { name: 'Demo script recorded', mark: '✓', standsFor: 's2' },
+  ])
   expect(named('Script')).toMatchObject({ name: 'Demo script', subject: { id: 's2' } })
   expect(named('Demo scripts')).toMatchObject({ name: 'Demo scripts', subject: { id: 's2' } })
 })
@@ -141,28 +147,20 @@ test('an open milestone draws its one open subject named alike in its place, and
   const p = page(beside(), 50)
   const m = p.goal?.milestones.find(x => x.subject !== null)
 
-  expect(p.goal?.milestones.map(x => x.id)).toEqual(['m1', 'm2', 'm3'])
+  expect(p.goal?.milestones.map(x => x.id)).toEqual(['m2', 'm3'])
   expect(m).toMatchObject({ id: 'm3', name: 'Demo script', foldCount: 0, rows: [], subject: { id: 's2' } })
   expect(statusListRows(p).filter(r => r.kind === 'subject' && r.name === 'Demo script')).toHaveLength(1)
 })
 
-test('a done milestone draws its one done subject named alike in its place beside its other done subjects, so the name draws once, and draws one muted line once seen', () => {
+test('a done milestone and its unseen done subject named alike share one row in the fold of finished work, beside its other done subjects, and one line with the name alone once seen', () => {
   const o = beside('DONE: s2 | script recorded\nDONE: m3 | script approved')
-  const milestone = (p: ReturnType<typeof page>) => p.goal?.milestones.find(x => x.id === 'm3')
-  const fresh = milestone(page({ ...o, lastLookAt: 20 }, 50))
-  const p = page(o, 50)
-  const m = milestone(p)
+  const named = (p: ReturnType<typeof page>) =>
+    everyStatusRow(p).filter(r => r.kind === 'subject' && r.name === 'Demo script')
+  const fresh = page({ ...o, lastLookAt: 20 }, 50)
 
-  expect(fresh).toMatchObject({ name: 'Demo script', mark: '✓', subject: { id: 's2' } })
-  expect(fresh?.text).not.toBeNull()
-  expect(fresh?.rows[0]?.id).toBe('s4')
-  expect(m).toMatchObject({ name: 'Demo script', text: null, isMuted: true, rows: [], subject: { id: 's2' } })
-  expect(statusListRows(p).filter(r => r.kind === 'subject' && r.name === 'Demo script')).toHaveLength(1)
-  expect(
-    merged(
-      beside('NEW: done | Demo script review | reviewed\nSERVES: s6 | m3\nDONE: s2 | recorded\nDONE: m3 | approved'),
-    ),
-  ).toBeNull()
+  expect(named(fresh)).toMatchObject([{ id: 'm3', mark: '✓', text: 'script recorded', standsFor: 's2' }])
+  expect(everyStatusRow(fresh).map(r => r.id)).toContain('s4')
+  expect(named(page(o, 50))).toMatchObject([{ id: 'm3', mark: '✓', text: null }])
 })
 
 test('folding the merged row is saved by its id and hides the work under it, and the keys fold and unfold the row', () => {

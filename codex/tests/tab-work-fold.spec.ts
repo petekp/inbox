@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { demoOverview, finished, holds, HOUR, movedEl, openStatus, setOverview, workRow } from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
-test('open work that joins the open count of Other work fades in once its space has opened', async context => {
+test('open work that joins the open fold of work the goal does not need fades in once its space has opened', async context => {
   await inTab(async ({ state, settle, after, fades, moves }) => {
     const now = Date.now()
     const overview = demoOverview(now)
@@ -19,8 +19,8 @@ test('open work that joins the open count of Other work fades in once its space 
       serves: { ...overview.serves, s21: 'none', s22: 'none' },
     }
     setOverview(state, base)
-    const reread = await openStatus({ statusUnfolded: ['other-counts'] }, settle, after)
-    assert.equal(workRow('s21') === null, false, 'the open count does not list its rows')
+    const reread = await openStatus({ statusUnfolded: ['more-open-work'] }, settle, after)
+    assert.equal(workRow('s21') === null, false, 'the open fold does not list its rows')
 
     fades.length = 0
     moves.length = 0

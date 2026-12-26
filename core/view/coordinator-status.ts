@@ -6,8 +6,11 @@ import { carriedByChild, childRow, isSameName } from './status-page-parts'
 
 type SubjectRow = StatusRow & { kind: 'subject' }
 
-/** The helpers a Status lists: the children, and the name of each one's session by the child's id. */
-type Helpers = { children: readonly Child[]; names: ReadonlyMap<string, string> }
+/**
+ * The helpers a Status lists: the children, and the name of each one's session by the child's id. While a goal is open,
+ * its page draws finished helpers apart from their work.
+ */
+type Helpers = { children: readonly Child[]; names: ReadonlyMap<string, string>; isGoalOpen: boolean }
 
 /** The rows under one parent on its tree line, which ends at the last. A row in a milestone's column has no branch. */
 const onTreeLine = (rows: readonly StatusRow[]): StatusRow[] =>
@@ -42,7 +45,9 @@ function namedSubject(
   const childOf = (id: string | null) => helpers.children.find(c => c.id === id)
   const carriedChild = childOf(x.standsFor)
   const carriedName = x.standsFor === null ? undefined : helpers.names.get(x.standsFor)
-  if (carriedChild && carriedName !== undefined && !isSameName(carriedName, shownName)) {
+  const isDrawnApart =
+    helpers.isGoalOpen && carriedChild?.delegateState === 'finished' && x.mark !== SUBJECT_MARKS.done.mark
+  if (carriedChild && carriedName !== undefined && !isDrawnApart && !isSameName(carriedName, shownName)) {
     const own = childRow({ ...carriedChild, name: carriedName }, branch, x.depth + 1)
     return { row: { ...x, standsFor: null, hasChildren: true, foldCount: 1 }, under: onTreeLine([...rows, own]) }
   }
@@ -77,7 +82,7 @@ function namedRows(rows: readonly StatusRow[], helpers: Helpers): StatusRow[] {
     if (row.kind === 'subject') {
       const subject = namedSubject(row, row.name, rows.slice(n + 1, end), helpers, 'last')
       named.push(subject.row, ...subject.under)
-    } else if (row.kind === 'counts') named.push({ ...row, rows: namedRows(row.rows, helpers) })
+    } else if (row.kind === 'work-fold') named.push({ ...row, rows: namedRows(row.rows, helpers) })
     else named.push(...withLiveChildren([row], helpers))
     n = end
   }
@@ -108,7 +113,7 @@ export function withHelperNames(
   children: readonly Child[],
   names: ReadonlyMap<string, string>,
 ): StatusPage {
-  const helpers = { children, names }
+  const helpers = { children, names, isGoalOpen: page.goal !== null && !page.goal.isMet }
   const goal = page.goal && { ...page.goal, milestones: page.goal.milestones.map(m => namedMilestone(m, helpers)) }
 
   return { ...page, goal, rows: namedRows(page.rows, helpers) }

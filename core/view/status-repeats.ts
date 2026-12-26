@@ -16,7 +16,7 @@ function holdsEveryWordOf(text: string, name: string): boolean {
 
 /**
  * The page with the goal's Now line left out when it only repeats a working subject the goal draws as a row: every key
- * word of the line is in that subject's name or where it stands. A subject under Other work, behind a fold, or under a
+ * word of the line is in that subject's name or where it stands. A subject outside the goal, behind a fold, or under a
  * parent `isCollapsed` names does not count, so the goal still says what is under way.
  */
 export function withoutRepeatedNow(page: StatusPage, o: SessionStatus | null, isCollapsed: IsCollapsed): StatusPage {
@@ -49,14 +49,9 @@ export function subjectInPlaceOf(o: SessionStatus, m: Milestone, items: readonly
   return one && others.length === 0 ? one : null
 }
 
-/**
- * Which subjects repeat open milestone `m`: done ones that serve it and are named alike. Each draws where it stands in
- * place of its name, so the milestone's name draws once.
- */
-export function doneRepeatOf(o: SessionStatus, m: Milestone): (x: Subject) => boolean {
-  return x =>
-    isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === 'done' && isNamedAlike(m.name, x.name)
-}
+/** The name a milestone and the subject drawn in its place share a row under: the one with more key words, and the milestone's on a tie. */
+export const widerName = (milestoneName: string, subjectName: string): string =>
+  stems(subjectName).size > stems(milestoneName).size ? subjectName : milestoneName
 
 /**
  * Whether the head's title repeats a subject, while no goal is set, so its part draws no title: with at most one open
@@ -89,7 +84,7 @@ export function headPart(
   const isPageSubject = goal === null && (head.description !== null || subjects.length > 0)
 
   return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null
-    ? [{ kind: 'part', id: 'head', depth: 0, text: title, description: head.description, isTitle: true }]
+    ? [{ kind: 'part', id: 'head', depth: 0, text: title, description: head.description }]
     : []
 }
 
@@ -100,8 +95,7 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * subject's row takes the milestone's place on the path, and its ask row, links and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
  * it holds, which its fold counts. The row keeps the milestone's own mark, which follows all its work. It takes the
- * subject's mark while the subject stands for a delegate that waits on the person, or for one that finished with no
- * other work open. While no piece has started and no delegate works, it draws ○, since its text is the subject's, such as
+ * subject's mark while the subject stands for a delegate that waits on the person. While no piece has started and no delegate works, it draws ○, since its text is the subject's, such as
  * "not started". `others` are the milestone's other subjects. A milestone an open ask holds keeps its tone, which counts
  * the asks on all its work. The row draws whichever of the two names has more key words, and the milestone's on a tie.
  */
@@ -115,19 +109,17 @@ export function milestoneAsSubject(
   const [row, ...under] = subjectRows
   if (row?.kind !== 'subject') return m
   const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark
-  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark
-  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen)
   const hasNoPieceStarted =
     row.mark === SUBJECT_MARKS.queued.mark && others.every(x => x.status === 'queued' || x.status === 'dropped')
   const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark
-  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m
+  const { mark, tone } = isDelegateBlocked || isUnstarted ? row : m
   const work = [...under.map(r => ('branch' in r ? { ...r, branch: null } : r)), ...rest]
 
   return {
     ...m,
     mark,
     tone: isHeldTone(m.tone) ? m.tone : tone,
-    name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
+    name: widerName(m.name, row.name),
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,

@@ -1,6 +1,6 @@
 import type { PaneBase } from './pane-context'
 import { ITEM_GAP_PT } from '../../core/view/layout'
-import { DESKTOP_LINE_PT } from './pane-sizes'
+import { DESKTOP_LINE_PT, NO_BUTTON_ROOM } from './pane-sizes'
 import { exactly } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
@@ -32,7 +32,10 @@ export function paneMilestoneSpace({
     return space(`goal-${m?.id}-gap`, look === 'terminal' ? 1 : pt / DESKTOP_LINE_PT)
   }
   /** An empty line `lines` tall. */
-  const space = (key: string, lines: number): Drawn => ({ el: <Box key={key} height={lines} />, lines: exactly(lines) })
+  const space = (key: string, lines: number): Drawn => ({
+    el: <Box key={key} height={lines} {...NO_BUTTON_ROOM} />,
+    lines: exactly(lines),
+  })
   /** The padding under a milestone's group on desktop, in points. */
   const padUnder = (m: MilestoneRow) => milestoneGroupPadBelow(m, milestoneRows(m, isCollapsed))
   /**

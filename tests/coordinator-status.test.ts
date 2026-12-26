@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import { withChild } from '../core/domain/status-children'
 import { withHelperNames } from '../core/view/coordinator-status'
 import type { Child, SessionStatus } from '../types'
-import { MIN, after, page, shape } from './status-helpers'
+import { MIN, after, askItem, page, shape } from './status-helpers'
 
 const NOW = 100 * MIN
 const withHelpers = (o: SessionStatus | null, names: string[], changes: Partial<Child> = {}) => {
@@ -83,4 +83,13 @@ test('a milestone drawn as its one piece of work gets the helper’s row by the 
 
   expect(milestoneOf({})).toEqual(['Masts', 'c1', 0])
   expect(milestoneOf({ c1: 'Mast crew' })).toEqual(['Masts', null, 1, '● Mast crew'])
+})
+
+test('a finished helper whose session is named apart from its held work has a row under it on a page with no goal', () => {
+  const o = linked(withHelpers(after(null, MASTS, 10 * MIN), ['Masts']), 's1')
+  const children = o.children.map(c => ({ ...c, delegateState: 'finished' as const, endedAt: 60 * MIN }))
+  const held = page({ ...o, children, askSubjects: { i1: ['s1'] } }, NOW, {}, [askItem('i1')])
+  const rows = withHelperNames(held, children, new Map([['c1', 'Mast crew']])).rows
+
+  expect(shape(rows).at(-1)).toBe('└ ✓ Mast crew')
 })

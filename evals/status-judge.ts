@@ -45,7 +45,7 @@ export const JUDGE_CHECKS = [
   {
     id: 'split',
     property: 16,
-    text: 'A subject in the main list serves the goal, and one under Other work serves nothing the goal needs.',
+    text: 'An open subject under a milestone serves the goal, and one after the goal block serves nothing an open milestone needs.',
   },
 ] as const
 

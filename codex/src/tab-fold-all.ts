@@ -3,7 +3,7 @@ import { foldMove } from './tab-motion'
 import { tabState } from './tab-state'
 import { dispatch } from './tab-ui'
 
-/** The motion key of a counts fold's list. */
+/** The motion key of a work fold's list. */
 export const foldMotion = (id: string) => `status-${id}`
 
 /** The motion keys of the open folds' lists. */

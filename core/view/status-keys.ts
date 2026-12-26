@@ -1,14 +1,14 @@
 import type { Item, PressKind, Tab } from '../../types'
 import { UNDO_KEY } from './help'
 import type { ActionEmphasis } from './rows'
-import { countsText, isParentCollapsed, milestoneRows, shownMilestones, unfoldedRows } from './status-folds'
+import { isParentCollapsed, milestoneRows, shownMilestones, unfoldedRows } from './status-folds'
 import type { IsCollapsed } from './status-folds'
 import type { StatusPage, StatusRow } from './status-page'
 
 /**
  * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
- * goal, prefilled with `text`. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` unfolds
- * Other work's counts fold, or folds it again, in the look that drew it.
+ * goal, prefilled with `text`. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
+ * a work fold, or shuts it again, in the look that drew it.
  * `toggle-collapse` folds a subject or milestone by its name, or opens it, and the session saves it as a collapse. None
  * sends a message.
  */
@@ -40,11 +40,11 @@ const viewRow = (tab: Tab, id: string, label: string): StatusKey => ({
 })
 
 /**
- * A Status row's buttons, in the order every look draws them. A row with none takes no press. The counts
+ * A Status row's buttons, in the order every look draws them. A row with none takes no press. A work
  * fold's one key is the fold itself, which each look draws as its fold line rather than as a button.
  */
 export function statusKeyPlan(row: StatusRow): StatusKey[] {
-  if (row.kind === 'counts') return [toggleFold(row.id, countsText(row.counts))]
+  if (row.kind === 'work-fold') return [toggleFold(row.id, row.text)]
 
   if (row.kind === 'ask') return [viewRow('needsYou', row.ask.id, VIEW_ASK_LABELS[row.ask.kind])]
 
@@ -129,7 +129,7 @@ const rowTarget =
 /**
  * Everything on the Status page with buttons, in the order the looks draw them: the targets j and k move between. The
  * goal's buttons come first, as its section does, then the milestones a look draws, each with the rows it draws after
- * it. A parent's own target holds its fold. `isUnfolded` says whether the look has the counts fold open, and
+ * it. A parent's own target holds its fold. `isUnfolded` says whether the look has a work fold open, and
  * `isCollapsed` which parents the person folded.
  */
 export function statusKeyRows(

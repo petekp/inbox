@@ -5,7 +5,7 @@ import { IDLE_AFTER_MS, isOpen } from '../domain/status-limits'
 import { ago, cutAtPhrase, duration } from '../domain/text'
 import { linkRows } from './status-links'
 import type { StatusLink } from './status-links'
-import type { ChildRow, StatusBranch, StatusCount, StatusRow, StatusStall } from './status-page'
+import type { ChildRow, StatusBranch, StatusRow, StatusStall } from './status-page'
 
 /**
  * The most names a line of names shows, such as a named fold; it counts the rest as "+N more". Two names of up to
@@ -63,41 +63,16 @@ export const namedFolds = (prefix: string, named: ClosedWork[], depth: number): 
         ]
   })
 
-/**
- * A part of the list's work: the open subjects it draws, its unseen closed work in the rows it draws and the rest a fold
- * names, and the open subjects it folds into a count.
- */
-export type PartSplit = {
-  open: Subject[]
-  closed: ClosedWork[]
-  named: ClosedWork[]
-  foldedOpen: Subject[]
-}
+/** A part's open work: the subjects it draws, and those it folds into a count. */
+export type OpenSplit = { open: Subject[]; foldedOpen: Subject[] }
+
+/** A part's open work, with its unseen closed work: what it draws as rows, and the rest, which a fold names. */
+export type PartSplit = OpenSplit & { closed: ClosedWork[]; named: ClosedWork[] }
 
 /** The most children drawn under one subject; the rest fold into "+ N more running". */
 export const CHILD_ROWS = 3
 
 const CHILD_MARK: { mark: string; tone: StatusTone } = SUBJECT_MARKS.working
-
-/** The words a `counts` row gives each mark. */
-const COUNT_WORDS: Record<'working' | 'waits-on-other', string> = {
-  working: 'working',
-  'waits-on-other': 'waiting',
-}
-
-/** The statuses a `counts` row counts, in the page's order of marks. Queued work gets no count. */
-const COUNTED_STATUSES = ['working', 'waits-on-other'] as const
-
-/** Whether the counts row counts `x`, and lists it once unfolded. */
-export const isCounted = (x: Subject) => COUNTED_STATUSES.some(status => status === x.status)
-
-/** Open subjects folded into one count for each status that is under way. */
-export function countsByMark(folded: Subject[]): StatusCount[] {
-  return COUNTED_STATUSES.flatMap(status => {
-    const n = folded.filter(x => x.status === status).length
-    return n === 0 ? [] : [{ ...SUBJECT_MARKS[status], text: `${n} ${COUNT_WORDS[status]}` }]
-  })
-}
 
 const MERGED_PREFIX = 'merged in: '
 
@@ -170,11 +145,15 @@ export const isSameName = (a: string, b: string): boolean => comparableName(a) =
 export const textBeyondName = (name: string, text: string | null | undefined): string | null =>
   text && comparableName(text) !== comparableName(name) ? text : null
 
+/** The children of `x` in `children`. */
+export const childrenOf = (children: readonly Child[], x: Subject): Child[] =>
+  children.filter(c => c.subjectId === x.id)
+
 /**
  * Whether `c` is the only child of `x` and has the same name, so the subject's row says what the session says and
  * draws no row for it.
  */
-function isNamedLikeSubject(x: Subject, under: readonly Child[]): boolean {
+export function isNamedLikeSubject(x: Subject, under: readonly Child[]): boolean {
   return under.length === 1 && isSameName(under[0]!.name, x.name)
 }
 
@@ -223,9 +202,6 @@ export function childRow(c: Child, branch: StatusBranch | null, depth: number, t
     branch,
   }
 }
-
-/** A child the list draws apart from any subject row, and the shown milestone its subject serves, if any. */
-export type LooseChild = { child: Child; milestoneId: string | null }
 
 /**
  * The words of the item `ask` names, on one line, or its label when it has no words, or what kind of ask it is. Null
@@ -285,6 +261,11 @@ export type ListContext = {
   /** The PRs and findings that hang under an open milestone itself. */
   milestoneLinksOf: (m: Milestone) => StatusLink[]
   running: Child[]
+  /**
+   * Whether an open subject draws none of its finished delegates, since the goal's fold of finished work has them. One
+   * named like the subject draws in neither: the subject's row stands for it and keeps its own mark.
+   */
+  isFinishedApart: boolean
   isTurnRunning: boolean
   now: number
 }
@@ -295,14 +276,17 @@ export type ListContext = {
 export function partRows(shown: Subject[], c: ListContext, depth: number): StatusRow[] {
   const rows: StatusRow[] = []
   for (const x of shown) {
-    const under = c.running.filter(ch => ch.subjectId === x.id)
+    const children = childrenOf(c.running, x)
+    const isFinishedDrawn = !c.isFinishedApart || !isOpen(x)
+    const under = isFinishedDrawn ? children : children.filter(ch => ch.delegateState !== 'finished')
     const shownUnder = under.slice(0, CHILD_ROWS)
     const isMore = under.length > CHILD_ROWS
     const isRunning = x.status === 'working' && !c.isHeld(x) && (c.isTurnRunning || under.some(isChildWorking))
     const isIdle = x.status === 'working' && !isRunning
     const isWorkRunning = isRunning || under.some(ch => ch.endedAt === null)
-    const lone = isOpen(x) && isNamedLikeSubject(x, under) ? under[0]! : null
-    const carried = lone ? carriedByChild(lone, c.isHeld(x)) : null
+    const lone = isOpen(x) && isNamedLikeSubject(x, children) ? (children[0] ?? null) : null
+    const isLoneDrawn = lone !== null && (isFinishedDrawn || lone.delegateState !== 'finished')
+    const carried = isLoneDrawn ? carriedByChild(lone, c.isHeld(x)) : null
     const hasChildRows = under.length > 0 && lone === null
     const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? 'mid' : 'last')
     const hasChildren = hasChildRows || links.length > 0

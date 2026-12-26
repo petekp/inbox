@@ -201,10 +201,11 @@ export function stepBlockSwap(
 }
 
 /**
- * Whether a block whose box still glides keeps its last drawn form, `was`, for now. While the box shows its content
- * (`isShown`), a change that would fade its form, as a Status head's new text, waits for the box to come to rest and
- * then fades as `stepBlockSwap` says, so the growing box never cuts new text that shows whole. A change the person's
- * input brings starts at once (`isSwapStartable`), and one in a box that hides its content draws at once.
+ * Whether a block whose box still glides keeps its last drawn form, `was`, for now, at its new place in the Status
+ * tree (`reshapedAs`). While the box shows its content (`isShown`), a change that would fade its form, as a Status
+ * head's new text, waits for the box to come to rest and then fades as `stepBlockSwap` says, so the growing box never
+ * cuts new text that shows whole. A change the person's input brings starts at once (`isSwapStartable`), and one in a
+ * box that hides its content draws at once.
  */
 export const waitsForBoxRest = (
   live: BlockSwap | null,
