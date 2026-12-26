@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { rm, utimes, writeFile } from 'node:fs/promises'
+import { readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { handleHook } from '../src/hook'
@@ -10,6 +10,25 @@ import { CONV_A, CONV_META, DESKTOP, makeDesktopServer, ROOT_META } from './desk
 const folders: string[] = []
 afterEach(async () => {
   for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
+})
+
+test('a session from an earlier run that the prune deletes stays deleted', async () => {
+  const s1 = await makeDesktopServer(folders)
+  await s1.tool(
+    'record',
+    { kind: 'question', ask: 'Ship it?', context: 'Ready.', options: ['Yes', 'No'] },
+    { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
+  )
+  await s1.hear(CONV_A)
+  await s1.server.end()
+
+  const s2 = await makeDesktopServer(folders, { dir: s1.dir, process: '99999-prune' })
+  await rm(join(s1.dir, 'sessions', `${CONV_A}.json`))
+  await s2.hear(CONV_A)
+
+  const files = await readdir(join(s1.dir, 'sessions'))
+  expect(files.filter(name => name.endsWith('.json'))).toEqual([])
+  await s2.server.end()
 })
 
 test('an answer whose pane closes is refused within seconds and never sent on a later reopen', async () => {

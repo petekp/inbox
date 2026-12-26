@@ -30,7 +30,7 @@ import { statusChanged } from '../../core/runtime/session-status'
 import { copyToClipboard } from '../../node-host/clipboard'
 import type { LocalApply } from '../../node-host/local-presses'
 import type { RunWithInput } from '../../node-host/run'
-import { lockedCommandStore } from '../../node-host/session-state'
+import { lockedCommandStore, statePath } from '../../node-host/session-state'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
 import { agyDelivery, LEFT_REASON } from './deliver'
 import { createDesktopHandlers } from './desktop-host'
@@ -305,9 +305,12 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
 
   /**
    * Takes a session's newest saved state, as after a hook saved it: settles the message waiting to arrive and sends
-   * the next held one, wakes the Done rows once no turn runs, and reads the PRs when they are due.
+   * the next held one, wakes the Done rows once no turn runs, and reads the PRs when they are due. The prune's delete of a
+   * session is heard too, and writes nothing.
    */
   const heard = coalesced(async id => {
+    const isDeleted = (await files.stat(statePath(dir, id))) === null
+    if (isDeleted) return
     const s = await agyStore.readState(dir, id)
     if (isDesktop) {
       desktopHost?.onSaved(id, s)
