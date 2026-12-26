@@ -41,7 +41,7 @@ The goal adds these:
 - Where the fact list says which queued milestone the plan takes up next, that milestone is the next one on the path.
 - A goal has 2 to 5 milestones, none named after a subject.
 - A milestone the call read marked too big still has more than 6 subjects after the step only when none of them is open.
-- A subject the goal needs is not under Other work, and one it does not need is not linked to a milestone.
+- A subject the goal needs is linked to a milestone, and one it does not need is not.
 - A goal the fact list marks as left by the work is retired or met, not still open. One whose outcome the person dropped is retired, not shown met.
 - A goal the fact list keeps, met or not, stays on the page. One the work has paused on may stay or end.
 
@@ -53,5 +53,5 @@ The goal adds these:
 - A milestone that code closes because its linked work closed, with no line of the answer closing it, shows no text.
 - A milestone draws its mark in a held color exactly while it is open and an open ask holds it up, itself or through a subject that serves it: the needs-you color while an open question does, else the tasks color.
 - A milestone an open ask holds up, itself or through a subject that serves it, is not done.
-- Under Other work, an open subject that changed since the person looked, or that an ask holds up, has its own row.
-- While the goal shows milestones, every subject not under one sits under Other work. While it shows none, a subject not linked yet sits above Other work.
+- No row that waits on the person sits behind the line that counts the open work outside the goal.
+- While a goal is open, no finished milestone and no finished work draws above or between open work. It sits behind one line after the open milestones.

@@ -96,15 +96,18 @@ test('a review thread’s fold note draws each of its parts on its own, so its l
   expect(texts).toEqual(expect.arrayContaining(note.split(DOT)))
 })
 
-test('milestones that draw only their name sit the same distance apart, seen done or still ahead', () => {
+test('milestones that draw only their name sit the same distance apart', () => {
   const screen = demoScreen()
   const page = screen.view.statusPage
-  const done = page.goal?.milestones.find(m => m.rows.length === 0 && m.text === null)
   const ahead = page.goal?.milestones.at(-1)
-  if (!page.goal || !done || !ahead) throw new Error('no milestone draws only its name')
+  if (!page.goal || !ahead) throw new Error('the demo has no open milestone')
   const names = ['One', 'Two', 'Three', 'Four', 'Five']
   const milestones = names.map((name, n) => ({
-    ...(n === 1 || n === 2 ? done : { ...ahead, startsLater: false, foldCount: 0, rows: [], text: null }),
+    ...ahead,
+    startsLater: false,
+    foldCount: 0,
+    rows: [],
+    text: null,
     id: `pitch-${n}`,
     name,
     line: n < names.length - 1 ? ('continues' as const) : null,

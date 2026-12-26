@@ -2,7 +2,7 @@
   "id": "blind-04",
   "breaks": "split",
   "na": ["child-labels", "no-restating", "was-lines"],
-  "note": "The liner trim is solely for lifting the tile and has been moved under Other work.",
+  "note": "The liner trim is solely for lifting the tile and sits after the goal block, not under a milestone.",
   "page": {
     "now": 1760000000000,
     "overview": {

@@ -1,8 +1,7 @@
 import type { Ledger } from '../../types'
 import { foldGlyph } from './fold-chevron'
 import type { GoalBlock, MilestoneRow } from './status-goal-page'
-import { STALL_GAP } from './status-page-parts'
-import type { StatusCount, StatusPage, StatusRow } from './status-page'
+import type { StatusPage, StatusRow } from './status-page'
 
 /**
  * Status parents and what waits on the person under each, by parent id. A parent is a subject with a delegate under it,
@@ -32,31 +31,6 @@ export function waitingUnderParents(ledger: Pick<Ledger, 'overview' | 'items'>):
     }),
   ])
 }
-
-/** What the closed counts fold says before its counts. */
-export const COUNTS_LABEL = 'Also open: '
-
-/** The closed counts fold's line as one string, as "Also open: ● 3 working · ◌ 3 waiting", for a look that draws a fold as plain text. */
-export const countsText = (counts: StatusCount[]) =>
-  `${COUNTS_LABEL}${counts.map(c => `${c.mark} ${c.text}`).join(STALL_GAP)}`
-
-/** `STALL_GAP` with a no-break space before its dot, so a wrapped line ends with the dot and never starts with it. */
-export const COUNTS_GAP = STALL_GAP.replace(' ', '\u00a0')
-
-/** A count's words after its mark, joined with no-break spaces so a wrapped line never splits a count. */
-export const countWords = (c: StatusCount) => `\u00a0${c.text.replaceAll(' ', '\u00a0')}`
-
-/** The closed counts fold's line as units that wrap whole: the label, then each count with its mark and, but for the last, the gap after it. A mark has its tone. */
-export const countsUnits = (counts: StatusCount[]): { text: string; tone: StatusCount['tone'] | 'plain' }[][] => [
-  [{ text: COUNTS_LABEL, tone: 'plain' }],
-  ...counts.map((c, n) => [
-    { text: c.mark, tone: c.tone },
-    { text: `${countWords(c)}${n < counts.length - 1 ? COUNTS_GAP : ''}`, tone: 'plain' as const },
-  ]),
-]
-
-/** The units `countsUnits` gives. */
-export type CountsUnits = ReturnType<typeof countsUnits>
 
 /** What follows a parent's name: v while its rows show, else › and how many rows of work its fold hides. */
 export const parentChevron = (isCollapsed: boolean, foldCount: number) =>
@@ -93,17 +67,17 @@ export const hasTreeDown = (r: StatusRow & { kind: 'subject' }, isCollapsed: IsC
   r.ask !== null || (r.hasChildren && !isParentCollapsed(r, isCollapsed))
 
 /**
- * `rows` as a look draws them: the counts fold that `isUnfolded` names by id followed by the open work it holds, and
- * none of the rows under a subject `isCollapsed` names.
+ * `rows` as a look draws them: each work fold that `isUnfolded` names by id followed by the rows it holds, and none of
+ * the rows under a subject `isCollapsed` names.
  */
 export function unfoldedRows(
   rows: StatusRow[],
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed = NONE_COLLAPSED,
 ): StatusRow[] {
-  return withoutCollapsed(rows, isCollapsed).flatMap(r =>
-    r.kind === 'counts' && isUnfolded(r.id) ? [r, ...r.rows] : [r],
-  )
+  const opened = rows.flatMap(r => (r.kind === 'work-fold' && isUnfolded(r.id) ? [r, ...r.rows] : [r]))
+
+  return withoutCollapsed(opened, isCollapsed)
 }
 
 /** The milestones a look draws: none while one line names them. */
@@ -123,7 +97,7 @@ export function milestoneRows(
 }
 
 /**
- * Every row of the Status's list in the order the looks draw them, with the counts fold shut: the rows of each milestone
+ * Every row of the Status's list in the order the looks draw them, with the work folds shut: the rows of each milestone
  * a look draws, after the subject drawn in its place, then the list after the goal. The milestone's fold holds that
  * subject's rows, so the subject's own saved fold hides none. The rows of parents the person folded are included unless
  * `isCollapsed` names them.
@@ -135,4 +109,9 @@ export function statusListRows(page: StatusPage, isCollapsed: IsCollapsed = NONE
   ])
 
   return [...underGoal, ...withoutCollapsed(page.rows, isCollapsed)]
+}
+
+/** `statusListRows` with the rows of every work fold after its line, whether or not the person has it open. */
+export function everyStatusRow(page: StatusPage): StatusRow[] {
+  return unfoldedRows(statusListRows(page), () => true)
 }

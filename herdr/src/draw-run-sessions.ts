@@ -60,7 +60,7 @@ export function coordinatorStatus(
   const listed = new Set([...helpers].flatMap(([id, key]) => (run.has(key) ? [id] : [])))
   const page = withHelperNames(view.statusPage, children, helperNames(helpers, sessions))
 
-  return { ...view, statusPage: withoutLooseHelpers(page, listed) }
+  return { ...view, statusPage: withoutLooseHelpers(page, children, listed) }
 }
 
 /** Which row of a drawn Status shows each session under the coordinator, by the row's id. */

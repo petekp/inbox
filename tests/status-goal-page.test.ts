@@ -10,9 +10,9 @@ import { sessionView } from '../core/view/session-view'
 import { withChild } from '../core/domain/status-children'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
 import { statusKeyRows } from '../core/view/status-keys'
-import { milestoneRows, shownMilestones, statusListRows, unfoldedRows } from '../core/view/status-folds'
+import { everyStatusRow, milestoneRows, shownMilestones, unfoldedRows } from '../core/view/status-folds'
+import { MORE_OPEN_ID } from '../core/view/status-work-folds'
 import { NO_HOLDS } from '../core/view/timing'
-import type { StatusRow } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
 import { after, askItem, page, shape } from './status-helpers'
 
@@ -35,122 +35,100 @@ const linked = (): SessionStatus =>
     new Set(['i1']),
   )
 
-test('a goal shows its milestones as a path, its Edit comes before its milestones in the order j and k move, and the head draws as its Now line', () => {
+test('a goal shows its open milestones as a path with its finished one after them, its Edit comes before its milestones in the order j and k move, and the head draws as its Now line', () => {
   const p = page(linked(), 40, {}, [askItem('i1')])
 
   expect(p.goal).toMatchObject({ label: 'Goal' })
-  expect(p.goal?.milestones.map(m => m.place)).toEqual(['done', 'now', 'next'])
+  expect(p.goal?.milestones.map(m => m.place)).toEqual(['now', 'next'])
   expect(p.goal?.text).toBe('Import ready to demo')
   expect(p.goal?.now).toBe('Now: Lining up the Friday demo')
   expect(p.head).not.toBeNull()
-  expect(p.goal?.milestones.map(m => `${m.mark} ${m.name}`)).toEqual([
-    '✓ Parsing works',
-    '◐ Errors explained',
-    '○ Demo script',
-  ])
+  expect(p.goal?.milestones.map(m => `${m.mark} ${m.name}`)).toEqual(['◐ Errors explained', '○ Demo script'])
+  expect(shape(p.rows)).toEqual(['✓ Parsing works', '2 more open ›'])
   expect(statusKeyRows(p).map(t => [t.id, t.keys.map(k => k.label)])).toEqual([
     ['goal', ['Edit', 'Remove']],
     ['m2', ['Fold']],
     ['s2-ask', ['View question']],
+    ['more-open-work', ['2 more open']],
   ])
 })
 
-test('work that serves a milestone draws under it one step in, and work the goal does not need sits under Other work, where seen rows fold into a count of working and waiting work and seen queued work gets none', () => {
+test('work that serves a milestone draws under it one step in, and open work the goal does not need sits behind one line that counts it, new or seen', () => {
   const seen = { ...linked(), lastLookAt: 35 }
   const changed = after(seen, 'SET: s4 | working | new logo drawn', 50, new Set(['i1']))
   const p = page(seen, 40, {}, [askItem('i1')])
+  const isOpen = (id: string) => id === MORE_OPEN_ID
 
   expect(p.goal?.milestones.map(m => shape(m.rows))).toEqual([
-    [],
     ['○ Error copy: not started', '└ ? Ask i1?', '◐ CSV import: bad rows skipped'],
     [],
   ])
-  expect(shape(p.rows)).toEqual(['== Other work', 'Also open: ● 1 working ›'])
-  expect(shape(page(changed, 60, {}, [askItem('i1')]).rows)).toEqual([
-    '== Other work',
+  expect(shape(p.rows)).toEqual(['✓ Parsing works', '2 more open ›'])
+  expect(shape(unfoldedRows(page(changed, 60, {}, [askItem('i1')]).rows, isOpen))).toEqual([
+    '✓ Parsing works',
+    '2 more open ›',
     '◐ Logo refresh: new logo drawn',
-    'Also open: ● 1 working ›',
-  ])
-  expect(shape(unfoldedRows(p.rows, id => id === 'other-counts'))).toEqual([
-    '== Other work',
-    'Also open: ● 1 working ›',
     '◐ Dark mode: toggle drawn',
   ])
+  expect(unfoldedRows(p.rows, isOpen).map(r => r.depth)).toEqual([0, 0, 0, 0])
 })
 
-test('finished work under a milestone shows as a row until the person looks, then leaves', () => {
-  const finished = after({ ...linked(), lastLookAt: 35 }, 'DONE: s1 | import ships', 50, new Set(['i1']))
-  const rowsOf = (o: SessionStatus) => page(o, 80, {}, [askItem('i1')]).goal?.milestones[1]?.rows ?? []
-
-  expect(shape(rowsOf(finished))).toEqual(['○ Error copy: not started', '└ ? Ask i1?', '✓ CSV import: import ships'])
-  expect(shape(rowsOf({ ...finished, lastLookAt: 70 }))).toEqual(['○ Error copy: not started', '└ ? Ask i1?'])
-  expect(rowsOf({ ...finished, lastLookAt: 70 }).map(r => r.depth)).toEqual([1, 2])
-  expect(page({ ...finished, lastLookAt: 70 }, 80, {}, [askItem('i1')]).rows.some(r => r.kind === 'fold')).toBe(false)
-})
-
-test('under a milestone and under Other work, closed work past two rows that the person has not seen is named in a fold after them', () => {
+test('while milestones are open, finished milestones and unseen finished work sit behind one line after them, which counts what was dropped apart', () => {
+  const seen = { ...linked(), lastLookAt: 35 }
+  const finished = after(seen, 'DONE: s1 | import ships', 50, new Set(['i1']))
   const more = after(
-    { ...linked(), lastLookAt: 35 },
-    [
-      'NEW: working | Parser | x',
-      'NEW: working | Sniffer | x',
-      'NEW: working | Fonts | x',
-      'NEW: working | Icons | x',
-      'SERVES: s5 | m2',
-      'SERVES: s6 | m2',
-      'SERVES: s7 | -',
-      'SERVES: s8 | -',
-    ].join('\n'),
+    seen,
+    ['NEW: working | Parser | x', 'NEW: working | Icons | x', 'SERVES: s5 | m2', 'SERVES: s6 | -'].join('\n'),
     40,
     new Set(['i1']),
   )
   const closed = [
-    'DROP: s8 | not needed',
+    'DROP: s6 | not needed',
     'DONE: s1 | import ships',
     'DONE: s5 | parses',
-    'DONE: s6 | sniffs',
     'DONE: s3 | toggle ships',
-    'DONE: s4 | logo ships',
-    'DONE: s7 | fonts ship',
   ].reduce((o, line, n) => after(o, line, 46 + 2 * n, new Set(['i1'])), more)
-  const p = page(closed, 80, {}, [askItem('i1')])
+  const pageOf = (o: SessionStatus) => page(o, 80, {}, [askItem('i1')])
+  const openRows = (o: SessionStatus) => shape(unfoldedRows(pageOf(o).rows, id => id === 'finished-work'))
 
-  expect(shape(p.goal?.milestones[1]?.rows ?? [])).toEqual([
-    '○ Error copy: not started',
-    '└ ? Ask i1?',
-    '✓ Sniffer: sniffs',
-    '✓ Parser: parses',
-    '✓ Done: CSV import',
+  expect(pageOf(finished).goal?.milestones.map(m => shape(m.rows))).toEqual([
+    ['○ Error copy: not started', '└ ? Ask i1?'],
+    [],
   ])
-  expect(shape(p.rows)).toEqual([
-    '== Other work',
-    '✓ Fonts: fonts ship',
-    '✓ Logo refresh: logo ships',
-    '✓ Done: Dark mode',
-    '✗ Dropped: Icons',
+  expect(openRows(finished)).toEqual(['2 done ›', '✓ Parsing works', '✓ CSV import: import ships', '2 more open ›'])
+  expect(shape(pageOf({ ...finished, lastLookAt: 70 }).rows)).toEqual(['✓ Parsing works', '2 more open ›'])
+  expect(openRows(closed)).toEqual([
+    '4 done, 1 dropped ›',
+    '✓ Parsing works',
+    '✓ Dark mode: toggle ships',
+    '✓ Parser: parses',
+    '✓ CSV import: import ships',
+    '✗ Icons: not needed',
+    '○ Logo refresh: not started',
   ])
 })
 
-test('while the goal shows milestones, a subject linked to none of them draws under Other work; while it shows none, the subject stays above Other work; and without a goal nothing splits', () => {
+test('open work the goal does not need shows as rows while the goal has no milestones, and without a goal nothing splits', () => {
   const unlinked = { ...after(withGoal(), 'SERVES: s1 | m2', 30), lastLookAt: 5 }
   const typed = { ...setTypedGoal(after(null, START, 10), 'Ship 2.6', 15), serves: { s3: 'none' }, lastLookAt: 5 }
   const noGoal = { ...after(null, START, 10), serves: { s3: 'none' }, lastLookAt: 25 }
-  const subjectIds = (rows: StatusRow[]) => rows.flatMap(r => (r.kind === 'subject' ? [r.id] : []))
 
-  expect(subjectIds(page(unlinked, 40).goal!.milestones[1]!.rows)).toEqual(['s1'])
-  expect(page(unlinked, 40).rows[0]!.kind).toBe('part')
-  expect(subjectIds(page(unlinked, 40).rows).sort()).toEqual(['s2', 's3', 's4'])
-  expect(shape(page(typed, 20).rows).filter(l => !l.startsWith('›'))).toEqual([
+  expect(shape(page(unlinked, 40).goal?.milestones[0]?.rows ?? [])).toEqual(['◐ CSV import: bad rows skipped'])
+  expect(shape(page(unlinked, 40).rows)).toEqual(['✓ Parsing works', '3 more open ›'])
+  expect(shape(page(typed, 20).rows)).toEqual([
     '◐ CSV import: bad rows skipped',
     '○ Error copy: not started',
     '○ Logo refresh: not started',
-    '== Other work',
     '◐ Dark mode: toggle drawn',
   ])
-  expect(page(noGoal, 30).rows.some(r => r.kind === 'part' && !r.isTitle)).toBe(false)
+  expect(
+    page(noGoal, 30)
+      .rows.filter(r => r.kind === 'part')
+      .map(r => r.id),
+  ).toEqual(['head'])
 })
 
-test('under Other work, a queued subject an ask holds up stays a row, seen queued work the goal needs folds as it did above Other work, and seen queued work the goal does not need leaves the page with no count', () => {
+test('work outside the goal that waits on the person stays a row above the folds, with its ask under it', () => {
   const held = after(
     after(
       withGoal(),
@@ -162,26 +140,22 @@ test('under Other work, a queued subject an ask holds up stays a row, seen queue
     32,
     new Set(['i1', 'i2']),
   )
-  const asks = [askItem('i1'), askItem('i2')]
+  const looked = { ...held, lastLookAt: 40 }
 
-  expect(shape(page({ ...held, lastLookAt: 40 }, 45, {}, asks).rows)).toEqual([
-    '== Other work',
+  expect(shape(page(looked, 45, {}, [askItem('i1'), askItem('i2')]).rows)).toEqual([
     '○ Error copy: not started',
     '└ ? Ask i2?',
     '○ Logo refresh: not started',
     '└ ? Ask i1?',
-    '○ Release notes: not started',
+    '✓ Parsing works',
+    '2 more open ›',
   ])
-  expect(shape(page({ ...held, lastLookAt: 40 }, 45).rows)).toEqual([
-    '== Other work',
-    '○ Release notes: not started',
-    '○ Error copy: not started',
-  ])
+  expect(shape(page(looked, 45).rows)).toEqual(['✓ Parsing works', '4 more open ›'])
 })
 
-test('running work draws with the milestone its subject serves, also when the subject is done, and running work linked to no subject starts Other work', () => {
+test('running work draws with the open milestone its subject serves, also when the subject is done, and running work linked to no subject sits behind the line that counts open work', () => {
   const MIN = 60_000
-  let o = after(after(withGoal(), 'SERVES: s1 | m2', 30), 'DONE: s1 | bad rows skipped', 31)
+  let o = after(after(withGoal(), 'SERVES: s1 | m2\nSERVES: s2 | m2', 30), 'DONE: s1 | bad rows skipped', 31)
   for (const ref of ['review', 'loose'])
     o = withChild(
       o,
@@ -190,14 +164,11 @@ test('running work draws with the milestone its subject serves, also when the su
     )
   const p = page({ ...after(o, 'LINK: c1 | s1', 33), lastLookAt: 40 }, 10 * MIN)
   const m2 = p.goal?.milestones.find(m => m.id === 'm2')
+  const listed = shape(unfoldedRows(p.rows, id => id === MORE_OPEN_ID))
 
-  expect(m2?.rows[0]).toMatchObject({ kind: 'child', name: 'Check review', depth: 1, branch: null })
-  expect(m2?.rows.map(r => r.kind)).toEqual(['child'])
-  expect(p.rows.slice(0, 2)).toMatchObject([
-    { kind: 'part', text: 'Other work' },
-    { kind: 'child', name: 'Check loose', depth: 0, branch: null },
-  ])
-  expect(p.rows.filter(r => r.kind === 'child')).toHaveLength(1)
+  expect(m2?.rows.filter(r => r.kind === 'child')).toMatchObject([{ name: 'Check review', depth: 1, branch: null }])
+  expect(listed).toContain('● Check loose')
+  expect(listed).not.toContain('● Check review')
 })
 
 test('a queued milestone draws as worked on once work that serves it is working, and as waiting once that work waits outside, keeping where it stands', () => {
@@ -222,7 +193,7 @@ test('a queued milestone draws as worked on once work that serves it is working,
   })
 })
 
-test('a typed goal waits for its milestones, and a goal whose milestones are all done reads met with a done check and its head heading the list after it', () => {
+test('a typed goal waits for its milestones, and a goal whose milestones are all done reads met with a done check and its head heading the work still open', () => {
   const typed = setTypedGoal(linked(), 'Ship 2.6 with import', 45)
   const met = after(linked(), 'DONE: m2 | explained\nDONE: m3 | written', 50)
 
@@ -237,8 +208,8 @@ test('a typed goal waits for its milestones, and a goal whose milestones are all
     now: null,
     mark: { mark: SUBJECT_MARKS.done.mark, tone: 'success' },
   })
-  expect(page(met, 55).rows[0]).toMatchObject({ kind: 'part', id: 'head', isTitle: true })
-  expect(page(linked(), 40).rows.some(r => r.kind === 'part' && r.isTitle)).toBe(false)
+  expect(shape(page(met, 55).rows).slice(0, 3)).toEqual(['3 done ›', '== Import', '◐ CSV import: bad rows skipped'])
+  expect(page(linked(), 40).rows.some(r => r.kind === 'part')).toBe(false)
   expect(page(linked(), 40).goal).toMatchObject({ mark: null, milestonesLine: null })
   expect(
     statusKeyRows(page(met, 55))
@@ -259,7 +230,7 @@ test('a met goal keeps its milestones drawn while work under them is open or hel
   ).toEqual(['View question'])
 })
 
-test('a met goal keeps its milestones drawn while a delegate under them still runs, wherever it draws, and until the person has seen it finished, then names them in one line', () => {
+test('a met goal keeps its milestones behind the fold of finished work until the person has seen a delegate under them finish, then names them in one line, and a delegate that waits on the person stays a row', () => {
   const met = after(linked(), 'DONE: m2 | explained\nDONE: m3 | written\nDONE: s1 | parsed\nDONE: s2 | explained', 50)
   const delegate = (endedAt: number | null, delegateState: 'blocked' | 'finished') =>
     after(
@@ -280,33 +251,29 @@ test('a met goal keeps its milestones drawn while a delegate under them still ru
       54,
     )
   const waiting = page(delegate(null, 'blocked'), 55)
-  const underSeenWork = { ...delegate(null, 'blocked'), lastLookAt: 53 }
   const finished = { ...delegate(54, 'finished'), lastLookAt: 53 }
 
   expect(waiting.goal?.milestonesLine).toBeNull()
-  expect(waiting.goal?.milestones.find(m => m.id === 'm2')?.rows.map(r => r.kind)).toContain('child')
-  expect(page(underSeenWork, 55).goal?.milestonesLine).toBeNull()
-  expect(
-    page(finished, 55)
-      .goal?.milestones.find(m => m.id === 'm2')
-      ?.rows.map(r => r.kind),
-  ).toContain('child')
+  expect(shape(waiting.rows)).toContain('◆ Review bot')
+  expect(shape(page(finished, 55).rows)[0]).toBe('4 done ›')
+  expect(shape(everyStatusRow(page(finished, 55)))).toContain('✓ Review bot')
   expect(page(finished, 55).goal?.milestonesLine).toBeNull()
   expect(page({ ...finished, lastLookAt: 55 }, 56).goal?.milestonesLine).not.toBeNull()
 })
 
-test('a met goal keeps its milestones and their finished work drawn until the person looks, then names its milestones in one line with no key, until a new milestone or a new finish draws them again', () => {
+test('a met goal keeps its milestones and their finished work behind one line until the person looks, then names its milestones in one line with no key, until a new milestone or a new finish draws them again', () => {
   const met = after(linked(), 'DONE: m2 | explained\nDONE: m3 | written', 50)
   const fresh = page(after(met, 'DONE: s1 | parsed\nDONE: s2 | explained', 51), 55)
   const looked = { ...after(met, 'DONE: s1 | parsed\nDONE: s2 | explained', 51), lastLookAt: 56 }
   const seen = page(looked, 57)
 
   expect(fresh.goal?.milestonesLine).toBeNull()
-  expect(shownMilestones(fresh.goal)).toHaveLength(3)
-  expect(statusListRows(fresh).map(r => r.id)).toEqual(expect.arrayContaining(['s1', 's2']))
+  expect(shownMilestones(fresh.goal)).toEqual([])
+  expect(shape(fresh.rows)[0]).toBe('5 done ›')
+  expect(everyStatusRow(fresh).map(r => r.id)).toEqual(expect.arrayContaining(['m1', 'm2', 'm3', 's1', 's2']))
   expect(seen.goal?.milestonesLine).toBe('Parsing works, Errors explained, +1 more')
   expect(shownMilestones(seen.goal)).toEqual([])
-  expect(statusKeyRows(seen).map(t => t.id)).toEqual(['goal', 'other-counts'])
+  expect(statusKeyRows(seen).map(t => t.id)).toEqual(['goal'])
 
   const added = after(looked, 'MILESTONE: queued | Docs written | not started', 60)
   expect(page(added, 61).goal?.milestonesLine).toBeNull()
@@ -315,12 +282,13 @@ test('a met goal keeps its milestones and their finished work drawn until the pe
   expect(page({ ...finished, lastLookAt: 62 }, 63).goal?.milestonesLine).not.toBeNull()
 })
 
-test('a met goal keeps its milestones drawn while one dropped since the last look is listed, then names the rest in one line once the person looks', () => {
+test('a met goal keeps its milestones behind one line while one dropped since the last look is listed, then names the rest in one line once the person looks', () => {
   const finished = after(linked(), 'DONE: s1 | parsed\nDONE: s2 | explained', 40)
   const dropped = after({ ...finished, lastLookAt: 45 }, 'DONE: m2 | explained\nDROP: m3 | cut', 50)
   const looked = { ...dropped, lastLookAt: 55 }
 
-  expect(page(dropped, 52).goal?.milestones.map(m => m.name)).toContain('Demo script')
+  expect(shape(page(dropped, 52).rows)[0]).toBe('2 done, 1 dropped ›')
+  expect(shape(everyStatusRow(page(dropped, 52)))).toContain('✗ Demo script: cut')
   expect(page(dropped, 52).goal?.milestonesLine).toBeNull()
   expect(page(looked, 56).goal?.milestonesLine).toBe('Parsing works, Errors explained')
 })
@@ -332,10 +300,10 @@ test('an ask linked to a milestone names it as what it holds up, and a milestone
   const wasOf = (x: SessionStatus) => page(x, 60, {}, [askItem('i1')]).goal?.milestones.map(m => m.was)
 
   expect(allRows(view).find(r => r.id === 'i1')?.holdsUpLine).toBe('Holds up Demo script')
-  expect(wasOf({ ...after(withGoal(), 'WAS: m2 | demo by hand', 20), lastLookAt: 15 })).toEqual([null, null, null])
+  expect(wasOf({ ...after(withGoal(), 'WAS: m2 | demo by hand', 20), lastLookAt: 15 })).toEqual([null, null])
   const changed = after(o, 'WAS: m2 | demo by hand', 50, new Set(['i1']))
-  expect(wasOf(changed)).toEqual([null, 'demo by hand', null])
-  expect(wasOf({ ...changed, lastLookAt: 55 })).toEqual([null, null, null])
+  expect(wasOf(changed)).toEqual(['demo by hand', null])
+  expect(wasOf({ ...changed, lastLookAt: 55 })).toEqual([null, null])
 })
 
 const withDelegate = (o: SessionStatus, delegateState: 'working' | 'blocked') =>
@@ -382,10 +350,11 @@ test('a milestone or a subject with rows under it folds by its name, which hides
       id => id === 's1',
     ).map(r => r.id),
   ).toEqual(['s2', 's2-ask', 's1'])
-  expect(statusKeyRows(p).map(t => t.id)).toEqual(['goal', 'm2', 's2-ask', 's1'])
+  expect(statusKeyRows(p).map(t => t.id)).toEqual(['goal', 'm2', 's2-ask', 's1', MORE_OPEN_ID])
   expect(statusKeyRows(p, () => false, isCollapsed).map(t => [t.id, t.keys.map(k => k.press)])).toEqual([
     ['goal', [{ action: 'type-goal', text: 'Import ready to demo' }, { action: 'remove-goal' }]],
     ['m2', [foldPress('m2')]],
+    [MORE_OPEN_ID, [{ action: 'toggle-fold', foldId: MORE_OPEN_ID }]],
   ])
 })
 

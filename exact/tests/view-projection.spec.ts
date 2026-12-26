@@ -194,9 +194,10 @@ describe('schema=5 view projections', () => {
     expect(headPart!.padBottom).toBeLessThanOrEqual(HEAD_GAP_PT)
     expect(headPart!.spaceAbove).toBe(0)
 
-    const laterPart = open.statusRows.find(r => r.kind === 'part')!
-    expect(laterPart.spaceAbove).toBeGreaterThanOrEqual(0)
-    expect(laterPart.spaceAbove).toBeLessThanOrEqual(SECTION_GAP_PT)
+    const doneFold = open.statusRows.find(r => r.id === 'finished-work')!
+    expect(doneFold.title).toMatch(/^\d+ done$/)
+    expect(doneFold.spaceAbove).toBeGreaterThanOrEqual(0)
+    expect(doneFold.spaceAbove).toBeLessThanOrEqual(SECTION_GAP_PT)
 
     const parent = open.statusRows.find(r => r.kind === 'subject' && r.hasChildren)!
     const sourceParent = [
@@ -211,10 +212,10 @@ describe('schema=5 view projections', () => {
     expect(m2.pathLine).not.toBe('')
     expect(m2.isMutedName).toBe(false)
     expect(m2.seen).toContain(m2.id)
-    const doneMilestone = view.statusPage.goal!.milestones.find(m => m.id === 'm2')!
-    const expectedJoints = workJoints(doneMilestone.rows, doneMilestone.line)
+    const openMilestone = view.statusPage.goal!.milestones.find(m => m.id === 'm2')!
+    const expectedJoints = workJoints(openMilestone.rows, openMilestone.line)
     const m2Child = open.statusRows.find(r => r.kind === 'subject' && r.id === 's1')!
-    const mPads = milestoneRowPads(doneMilestone, doneMilestone.rows)
+    const mPads = milestoneRowPads(openMilestone, openMilestone.rows)
     expect(m2Child.padTop).toBe(mPads[0]?.above ?? LIST_GAP_PT / 2)
     expect(m2Child.jointArm).toBe(expectedJoints[0]?.arm ?? '')
     expect(m2Child.jointBeside).toBe(expectedJoints[0]?.beside ?? '')

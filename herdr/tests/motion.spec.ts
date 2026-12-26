@@ -141,8 +141,9 @@ test('a line that leaves starts open, fades, then shuts, and finished Status wor
   const overview = s.ledger.overview
   if (!overview) throw new Error('the demo has no Status')
   const seen = { ...s, ledger: { ...s.ledger, overview: { ...overview, lastLookAt: NOW } } }
-  const open = tabBlocks(demoScreen(), uiOn('overview'))
-  const shut = tabBlocks(demoScreen(seen), uiOn('overview'))
+  const ui = uiOn('overview', { statusUnfolded: ['finished-work'] })
+  const open = tabBlocks(demoScreen(), ui)
+  const shut = tabBlocks(demoScreen(seen), ui)
   const done = open.filter(b => !shut.some(x => x.id === b.id)).map(b => b.id)
   expect(done.length).toBeGreaterThan(0)
   const rest = moveRows(open, NO_TRACKS, NOW, true)

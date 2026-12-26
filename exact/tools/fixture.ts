@@ -107,7 +107,7 @@ if (process.env.INBOX_FIXTURE_QUIET_STATUS === '1' && state.ledger.overview) {
 if (process.env.INBOX_FIXTURE_EMPTY_STATUS === '1') {
   state.ledger.overview = null
 }
-if (process.env.INBOX_FIXTURE_COUNTS_FOLD === '1' && state.ledger.overview) {
+if (process.env.INBOX_FIXTURE_WORK_FOLD === '1' && state.ledger.overview) {
   const now = Date.now()
   for (let i = 0; i < 5; i++) {
     state.ledger.overview.serves[`extra-s${i}`] = 'none'

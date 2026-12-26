@@ -5,7 +5,8 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `core/view/status-page.ts` | Shared module. `statusPage` builds the Status page's rows in order. |
-| `core/view/status-page-build.ts` | Shared module. Builds each part's rows of open and unseen closed work, Other work's rows and the milestones' rows for `statusPage`. |
+| `core/view/status-page-build.ts` | Shared module. Builds each part's rows of open and unseen closed work, and the open milestones' rows, for `statusPage`. |
+| `core/view/status-work-folds.ts` | Shared module. Builds the folds of work under a goal: the line that counts what it finished, and the line that counts the open work outside it. |
 | `core/view/status-repeats.ts` | Shared module. When the Status page draws one piece of work once: the goal's Now line that repeats a working subject, the subject drawn in its milestone's place, an open milestone's done subjects named alike, and the head's title that repeats a subject while no goal is set. |
 | `core/view/status-page-parts.ts` | Shared module. The parts of the Status's list that `statusPage` builds: subject and child rows in order, closed work newest first, the lines that name closed work, and the counts by mark. Also the merged line and the gap before a stall word. |
 | `core/view/status-links.ts` | Shared module. The PRs a subject or milestone waits on, the PRs and findings its words name, and the rows that hang them under it with a View button. |
@@ -24,7 +25,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/status-next-goal.ts` | Shared module. When the Status call is asked for the goal, because none runs or the goal is met, and the note of the work it judged when it answered `GOAL: -` or the person removed the goal (`noGoalFor`), which stops the ask until that work changes. |
 | `core/domain/status-milestone-work.ts` | Shared module. A milestone follows its linked work: it closes when that work closes and starts when that work is under way. Also `forgetSeenWas`, which drops a milestone's was line once the person has seen it. |
 | `core/domain/status-goal-gate.ts` | Shared module. When code takes a GOAL or RETIRE line, and why it refuses one: the work the goal still holds, when it last moved forward, how long the work has left it, and whether there is work for a new goal. |
-| `core/view/status-folds.ts` | Shared module. Which Status rows a look draws while the counts fold and parent folds are open or shut, the chevron after a parent's name, and what waits on the person under each parent, which reopens its fold. |
+| `core/view/status-folds.ts` | Shared module. Which Status rows a look draws while the folds of work and the parent folds are open or shut, the chevron after a parent's name, and what waits on the person under each parent, which reopens its fold. |
 | `core/view/status-gaps.ts` | Shared module. The space between Status rows: `list` between two one-line rows, `child` under a parent, `item` between top-level items, and the padding each row takes from the gaps beside it. |
 | `core/view/fold-chevron.ts` | Shared module. The chevron every fold draws in the text looks, › folded and a lowercase v open. The Codex tab and the Herdr look draw an icon of the same path instead, turned down when open. |
 | `core/view/status-path.ts` | Shared module. The goal's milestones as a path: their order, the line below each, where Later starts, which milestones get space above, and when the head's Now line only names the milestone under way. |

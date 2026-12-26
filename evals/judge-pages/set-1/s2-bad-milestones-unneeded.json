@@ -2,7 +2,7 @@
   "id": "s2-bad-milestones-unneeded",
   "breaks": "milestones",
   "na": [],
-  "note": "Bad milestones: a fifth milestone, \"Charts recolored\", is the chart palette work, which the Fly.io move does not need. Chart colors itself rightly sits under Other work, so split passes.",
+  "note": "Bad milestones: a fifth milestone, \"Charts recolored\", is the chart palette work, which the Fly.io move does not need. Chart colors itself rightly sits after the goal block, so split passes.",
   "page": {
     "now": 1793102400000,
     "overview": {

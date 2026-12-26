@@ -1,10 +1,10 @@
-import { heldToneOf } from '../core/view/help'
+import { heldToneOf, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
 import { findMilestone, restatesGoal } from '../core/domain/status-goal-ops'
 import { isNumberOnly, isOpen } from '../core/domain/status-limits'
 import type { Op } from '../core/domain/status'
-import { statusListRows } from '../core/view/status-folds'
 import type { MilestoneRow } from '../core/view/status-goal-page'
-import type { StatusPage } from '../core/view/status-page'
+import type { StatusPage, StatusRow } from '../core/view/status-page'
+import { MORE_OPEN_ID } from '../core/view/status-work-folds'
 import type { SessionStatus } from '../types'
 import { renderedPageFailures } from './status-page-hold'
 import { isMetByAnswer } from './status-rule-helpers'
@@ -18,36 +18,15 @@ const hold = (r: Pick<Rule, 'id' | 'property' | 'text' | 'failures'>): Rule => (
   isHold: true,
 })
 
-/**
- * The ids of the subject rows the page draws after the goal, above Other work and under it. With no "Other work" label,
- * the head stands in for it when the list starts with work the goal does not need.
- */
-function listIds(page: StatusPage, isOther: (id: string) => boolean): { main: string[]; other: string[] } {
-  const ids = (rows: StatusPage['rows']) => rows.flatMap(r => (r.kind === 'subject' ? [r.id] : []))
-  const labelAt = page.rows.findIndex(r => r.kind === 'part' && r.id === 'other')
-  const [first] = ids(page.rows)
-  const isHeadLabel = labelAt < 0 && page.rows[0]?.kind === 'part' && first !== undefined && isOther(first)
-  const start = isHeadLabel ? 0 : labelAt
-
-  return start < 0
-    ? { main: ids(page.rows), other: [] }
-    : { main: ids(page.rows.slice(0, start)), other: ids(page.rows.slice(start)) }
-}
-
 /** The id of the saved milestone a page milestone draws, which is not the row's own id when a subject is drawn in its place. */
 const savedMilestoneId = (serves: Record<string, string>, row: MilestoneRow) =>
   row.subject ? (serves[row.id] ?? row.id) : row.id
 
-/**
- * Whether a subject belongs under Other work: the goal does not need it, or the goal shows milestones and it serves
- * none of them.
- */
-function isOtherWork(serves: Record<string, string>, page: StatusPage, id: string): boolean {
-  const shown = new Set((page.goal?.milestones ?? []).map(m => savedMilestoneId(serves, m)))
-  const to = serves[id]
+const FINISHED_MARKS = [SUBJECT_MARKS.done.mark, SUBJECT_MARKS.dropped.mark]
 
-  return to === 'none' || (shown.size > 0 && (to === undefined || !shown.has(to)))
-}
+/** The rows behind the page's line `id` that folds work, or none while no line draws. */
+const rowsFoldedIn = (page: StatusPage, id: string) =>
+  page.rows.flatMap(r => (r.kind === 'work-fold' && r.id === id ? r.rows : []))
 
 /** Whether `op` closes the milestone `id` itself, as a DONE line for it or a MILESTONE line that names it done. */
 function closesMilestone(op: Op, id: string, before: SessionStatus): boolean {
@@ -174,37 +153,43 @@ export const HOLD_RULES: Rule[] = [
     },
   }),
   hold({
-    id: 'other-work-shows-news',
+    id: 'folded-work-waits-on-nobody',
     property: 16,
-    text: 'Under Other work, an open subject that changed since the person looked, or that an ask holds up, has its own row.',
+    text: 'The line that folds open work hides nothing that waits on the person, and no work an open milestone needs.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
-      if (!o?.goal) return []
-      const drawn = new Set(statusListRows(result.page).flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
-      const held = new Set(result.session.ledger.items.flatMap(i => o.askSubjects[i.id] ?? []))
-      const isNews = (changedAt: number, id: string) =>
-        o.lastLookAt === null || changedAt > o.lastLookAt || held.has(id)
-      return o.subjects
-        .filter(
-          x => x.into === null && isOtherWork(o.serves, result.page, x.id) && isOpen(x) && isNews(x.changedAt, x.id),
-        )
-        .filter(x => !drawn.has(x.id))
-        .map(x => `"${x.name}" folded under Other work with news`)
+      if (!o) return []
+      const folded = rowsFoldedIn(result.page, MORE_OPEN_ID)
+      const pathIds = new Set((result.page.goal?.milestones ?? []).map(m => savedMilestoneId(o.serves, m)))
+      return folded.flatMap(r => {
+        if (r.kind === 'child')
+          return r.mark === WAITS_ON_YOU_MARK.mark ? [`the delegate "${r.name}" waits on the person`] : []
+        if (r.kind !== 'subject') return []
+        const isNeeded = pathIds.has(o.serves[r.id] ?? '')
+        return [
+          ...(r.ask ? [`"${r.name}" is folded away while an open ask holds it up`] : []),
+          ...(r.mark === WAITS_ON_YOU_MARK.mark
+            ? [`"${r.name}" is folded away while its delegate waits on the person`]
+            : []),
+          ...(isNeeded ? [`"${r.name}" is folded away, and an open milestone needs it`] : []),
+        ]
+      })
     },
   }),
   hold({
-    id: 'other-work-place',
+    id: 'finished-work-folded',
     property: 16,
-    text: 'While the goal shows milestones, every subject not under one sits under Other work. While it shows none, a subject not linked yet sits above Other work.',
+    text: 'While a goal is open, finished work sits after all the open milestones and in one line, unless it is a single row.',
     failures: ({ result }) => {
-      const o = result.session.ledger.overview
-      if (!o?.goal) return []
-      const name = (id: string) => `"${o.subjects.find(x => x.id === id)?.name ?? id}"`
-      const isOther = (id: string) => isOtherWork(o.serves, result.page, id)
-      const { main, other } = listIds(result.page, isOther)
+      const g = result.page.goal
+      if (!g || g.isMet) return []
+      const isFinished = (r: StatusRow) =>
+        (r.kind === 'subject' || r.kind === 'child') && FINISHED_MARKS.includes(r.mark)
+      const onPath = g.milestones.flatMap(m => m.rows).filter(isFinished)
+      const loose = result.page.rows.filter(r => r.depth === 0 && isFinished(r))
       return [
-        ...other.filter(id => !isOther(id)).map(id => `${name(id)} is under Other work, and the goal needs it`),
-        ...main.filter(isOther).map(id => `${name(id)} sits above Other work, and belongs under it`),
+        ...(onPath.length > 0 ? [`${onPath.length} finished rows sit under an open milestone`] : []),
+        ...(loose.length > 1 ? [`${loose.length} finished rows sit outside the line that folds them`] : []),
       ]
     },
   }),

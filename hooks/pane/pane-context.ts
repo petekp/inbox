@@ -195,4 +195,4 @@ export type PaneStatusGoalCtx = PaneBase & PaneStatusLines & PaneRowLines & Pane
 export type PaneStatusCtx = PaneClient &
   PaneStatusGoalCtx &
   Pick<PaneAskTabs, 'emptyState'> &
-  Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton' | 'desktopFoldLinesOf'>
+  Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton'>

@@ -223,12 +223,12 @@ test('an open ask takes the turn from the working row it holds, and never hides 
       expect(drawn({ ...line, sameNamed })).toMatchObject({ mark: want, tone: 'needsYou', place: 'now' })
 })
 
-test('a one-line milestone draws its same-named delegate’s ◆ while it waits on the person, and ✓ once it finished with no other work open', () => {
+test('a one-line milestone draws its same-named delegate’s ◆ while it waits on the person, and stays under way once that delegate finished', () => {
   const line = (rows: SubjectStatus[], state: Delegate['state']) =>
     drawn({ saved: w, rows, sameNamed: 0, delegate: { on: 0, state, isSameName: true } })
 
   expect(line([w], 'blocked')).toMatchObject({ mark: '◆', tone: 'needsYou', form: 'one line' })
   expect(line([w, q], 'blocked')).toMatchObject({ mark: '◆', tone: 'needsYou', form: 'one line' })
-  expect(line([w], 'finished')).toMatchObject({ mark: '✓', form: 'one line' })
+  expect(line([w], 'finished')).toMatchObject({ mark: '◐', form: 'one line' })
   expect(line([w, q], 'finished')).toMatchObject({ mark: '◐', form: 'one line' })
 })

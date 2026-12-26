@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
-import { shownMilestones, statusListRows } from '../core/view/status-folds'
+import { statusListRows } from '../core/view/status-folds'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { seenWorkIds } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
@@ -41,9 +41,7 @@ const withDelegate = (o: SessionStatus, ref: string, endedAt: number) => {
 }
 
 const namesOf = (o: SessionStatus, now = NOW) =>
-  page(o, now).rows.map(r =>
-    r.kind === 'subject' || r.kind === 'child' ? r.name : r.kind === 'counts' ? r.id : r.text,
-  )
+  page(o, now).rows.map(r => (r.kind === 'subject' || r.kind === 'child' ? r.name : r.text))
 
 function lookedAt(o: SessionStatus, shown: Record<string, number> | 'all', at = NOW): SessionStatus {
   const looked = lookEnded(lookStarted(o, at), at + LOOK_MIN_MS, shown)
@@ -102,27 +100,47 @@ test('a look counts only the finished work it drew or named as seen, so the rest
   expect(visit(lone, NOW).missedInLastLook).toEqual({})
 })
 
-test('a met goal whose milestones hold no work keeps them drawn until a look has shown each of them done', () => {
+test('a met goal whose milestones hold no work keeps them behind one line until a look has shown each of them done', () => {
   const underWay = after(
     opened(0),
     'GOAL: App launched | working Alpha built; queued Beta tested; queued Docs written; queued Store listing live',
     2 * MIN,
   )
   const met = after(underWay, ['m1', 'm2', 'm3', 'm4'].map(id => `DONE: ${id} | done`).join('\n'), 10 * MIN)
-  const goalAfter = (lastLookAt: number | null) => page({ ...met, lastLookAt }, NOW).goal
-  const names = ['Alpha built', 'Beta tested', 'Docs written', 'Store listing live']
+  const pageAfter = (lastLookAt: number | null) => page({ ...met, lastLookAt }, NOW)
+  const finishedIn = (p: ReturnType<typeof page>) =>
+    p.rows.flatMap(r => (r.kind === 'work-fold' ? [[r.text, ...r.rows.map(x => x.id)]] : []))
+  const folded = [['4 done', 'm1', 'm2', 'm3', 'm4']]
 
-  expect(goalAfter(null)).toMatchObject({ isMet: true, milestonesLine: null })
-  expect(shownMilestones(goalAfter(null)).map(m => m.name)).toEqual(names)
-  expect(shownMilestones(goalAfter(9 * MIN)).map(m => m.name)).toEqual(names)
-  expect(goalAfter(11 * MIN)?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
+  expect(pageAfter(null).goal).toMatchObject({ isMet: true, milestonesLine: null })
+  expect(finishedIn(pageAfter(null))).toEqual(folded)
+  expect(finishedIn(pageAfter(9 * MIN))).toEqual(folded)
+  expect(pageAfter(11 * MIN).goal?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
 
   const onScreen = (ids: string[], at: number) => Object.fromEntries(ids.map(id => [id, at + 1]))
   const first = lookedAt(met, onScreen(['m1'], NOW))
   const second = lookedAt(first, onScreen(['m2', 'm3', 'm4'], NOW + MIN), NOW + MIN)
 
   expect(page(first, NOW + MIN).goal?.milestonesLine).toBeNull()
-  expect(shownMilestones(page(first, NOW + MIN).goal).map(m => m.name)).toEqual(names)
+  expect(finishedIn(page(first, NOW + MIN))).toEqual(
+    [['4 done', 'm2', 'm3', 'm4', 'm1']].map(ids => expect.arrayContaining(ids)),
+  )
   expect(upgradeStatus(first)?.missedInLastLook).toEqual(first.missedInLastLook)
   expect(page(second, NOW + 2 * MIN).goal?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
+})
+
+test('a milestone dropped since the last look stays in the shut fold of finished work until a look shows its row', () => {
+  const start = after(null, 'NEW: working | Import | reads files', MIN)
+  const goal = after(
+    start,
+    'GOAL: Import ready to demo | done Parsing works; done Errors explained; working Demo script; queued Docs written',
+    2 * MIN,
+  )
+  const o = { ...after(goal, 'DROP: m4 | cut', 6 * MIN), lastLookAt: 5 * MIN }
+  const unopened = lookedAt(o, {})
+  const opened = lookedAt(unopened, { m1: NOW + MIN, m2: NOW + MIN, m4: NOW + MIN }, NOW + MIN)
+
+  expect(namesOf(o)).toEqual(['2 done, 1 dropped', 'Import'])
+  expect(namesOf(unopened, NOW + MIN)).toEqual(['2 done, 1 dropped', 'Import'])
+  expect(namesOf(opened, NOW + 2 * MIN)).toEqual(['2 done', 'Import'])
 })

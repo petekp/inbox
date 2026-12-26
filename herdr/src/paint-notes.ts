@@ -10,7 +10,7 @@ import { nestedEl } from './paint-parts'
 /** A rule's line, filling the space beside its text. */
 export const ruleLine = (t: Theme): Element => div().flex_1().border_t(1).border_color(t.border)
 
-/** A rule, with its text, such as Later or Other work, at the mark column, where the Goal heading starts. */
+/** A rule, with its text, such as Later or the head's title, at the mark column, where the Goal heading starts. */
 export function ruleEl(b: Extract<Block, { kind: 'rule' }>, p: Paint): Element {
   const { t } = p
   if (b.text === null) return h_flex().pl(p.edge).pr(p.edge).child(ruleLine(t))

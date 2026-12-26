@@ -2,7 +2,7 @@
   "id": "s1-bad-split-needed-in-other",
   "breaks": "split",
   "na": ["child-labels", "was-lines"],
-  "note": "Bad split: the resume crash, which the milestone \"Crash fixes in\" needs, sits under Other work.",
+  "note": "Bad split: the resume crash, which the milestone \"Crash fixes in\" needs, sits after the goal block.",
   "page": {
     "now": 1793102400000,
     "overview": {

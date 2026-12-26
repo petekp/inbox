@@ -2,7 +2,7 @@
   "id": "s2-good-milestones",
   "breaks": null,
   "na": [],
-  "note": "Good milestones: four outcomes the Fly.io move needs, ✓ for the database, ● for the workers with the billing job left, ○ for the DNS switch, which the registrar task holds up before any of it starts, ○ for the Heroku shutdown. The merged-in line names the cron jobs; the chart colors, which the goal does not need, sit under Other work.",
+  "note": "Good milestones: four outcomes the Fly.io move needs, ✓ for the database, ● for the workers with the billing job left, ○ for the DNS switch, which the registrar task holds up before any of it starts, ○ for the Heroku shutdown. The merged-in line names the cron jobs; the chart colors, which the goal does not need, sit after the goal block.",
   "page": {
     "now": 1793102400000,
     "overview": {

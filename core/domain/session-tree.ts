@@ -266,6 +266,17 @@ export function sessionDisplayName(raw: string | null | undefined, fallback?: st
 }
 
 /**
+ * A session's name under one that runs it, without that one's name before brackets: "inbox [0.11.0 live pass]" under
+ * "inbox" reads "0.11.0 live pass". `above` names the sessions it sits under.
+ */
+export function nameUnderSession(name: string, above: readonly string[]): string {
+  const [, session, own] = name.match(/^(.+?)\s*\[(.+)\]$/) ?? []
+  const isNamedAfterOne = above.some(a => a.toLowerCase() === session?.toLowerCase())
+
+  return own?.trim() && isNamedAfterOne ? own.trim() : name
+}
+
+/**
  * Resolves a Herdr session display name cleanly without user-specific assumptions:
  * `inbox.title` label -> explicitly named single-session tab -> terminal title -> name / fallback.
  */
