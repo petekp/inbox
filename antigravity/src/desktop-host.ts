@@ -24,6 +24,7 @@ import type { Background } from '../../node-host/background'
 import { pageName, stamped } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
+import { appForkParent, withParent } from './fork'
 import { isModelMeta, paneSessionOf } from './server-tools'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
@@ -177,17 +178,19 @@ export function createDesktopHandlers({
     if (id === '') return Promise.resolve()
     const existing = recovered.get(id)
     if (existing) return existing
-    const run = storeOf(id)
-      .update(s => {
-        const live = deliveries.get(id)
-        const unconfirmed = withAttemptsUncertain(
-          s,
-          x =>
-            x.deliveryId === null ||
-            (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
-        )
-        return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
-      })
+    const run = appForkParent(dir, id)
+      .then(parent =>
+        storeOf(id).update(s => {
+          const live = deliveries.get(id)
+          const unconfirmed = withAttemptsUncertain(
+            withParent(s, parent),
+            x =>
+              x.deliveryId === null ||
+              (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
+          )
+          return refuseEarlierHeld(unconfirmed, PANE_CLOSED_BEFORE_SEND)
+        }),
+      )
       .then(() => undefined)
       .catch(() => undefined)
     recovered.set(id, run)

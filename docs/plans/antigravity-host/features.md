@@ -15,7 +15,7 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | `catch-up` | full | A new conversation's first message fires SessionStart. A resumed one fires none: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live]. The host then reads `transcript_full.jsonl`. | Skeleton test for the resumed start; host test for the transcript read |
 | `failed-update-recovery` | full | The shared `runUpdates`, with catch-up from the transcript. | Host test |
 | `ledger-behind-state` | full | Same as catch-up. | Host test |
-| `fork-ledger` | unsupported | agy 1.5.28 has no fork. Its `--help` lists continue and resume only [doc]. | none |
+| `fork-ledger` | different | No hook runs at a fork and no payload names the parent [live]. The host finds it by the transcripts in `Antigravity.app`, when the side pane opens Inbox or at the first message, and by agy's log in `agy` CLI. | Host test; live run |
 | `exchange-trigger` | different | No hook names where a prompt came from. A turn agy starts itself repeats the earlier `lastUserInput` [live]. The host tells it from a typed message by the transcript and reads its trigger as unknown, as in Codex and omp. | none |
 | `session-summary` | full | The summary's pid is the agy process. It ends when the MCP server's stdin closes, on exit, SIGHUP or SIGKILL [live]. `/clear` starts a new conversation in the same process [live], and the summary moves to it. | Host test; live Herdr run |
 
