@@ -20,6 +20,28 @@ type Cache = {
 }
 const states = new WeakMap<Storage, Cache>()
 
+const viewBytes = new WeakMap<Result<'loadInbox'>, number>()
+
+function measureView(view: Result<'loadInbox'>): number {
+  const bytes = new TextEncoder().encode(JSON.stringify(view)).byteLength
+  viewBytes.set(view, bytes)
+  return bytes
+}
+
+function fitViews(saved: Saved): boolean {
+  let bytes = new TextEncoder().encode(JSON.stringify({ ...saved, views: [] })).byteLength
+  if (bytes > MAX_BYTES) return false
+  for (const [index, view] of saved.views.entries()) {
+    const comma = index === 0 ? 0 : 1
+    bytes += comma + (viewBytes.get(view) ?? measureView(view))
+    if (bytes > MAX_BYTES) {
+      saved.views.length = index
+      break
+    }
+  }
+  return true
+}
+
 function isDirectory(value: unknown): value is Result<'loadSessions'> {
   return (
     record(value) &&
@@ -88,12 +110,7 @@ async function save(storage: Storage, state: Cache, update: (saved: Saved) => vo
       if (!isCurrent()) return
       const saved = { ...previous, views: [...previous.views] }
       update(saved)
-      let bytes = new TextEncoder().encode(JSON.stringify(saved))
-      while (bytes.byteLength > MAX_BYTES && saved.views.length > 0) {
-        saved.views.pop()
-        bytes = new TextEncoder().encode(JSON.stringify(saved))
-      }
-      if (bytes.byteLength > MAX_BYTES) return
+      if (!fitViews(saved)) return
       state.loaded = Promise.resolve(saved)
       const fingerprint = JSON.stringify({
         origin,
@@ -112,6 +129,8 @@ async function save(storage: Storage, state: Cache, update: (saved: Saved) => vo
         ]),
       })
       if (fingerprint === state.saved) return
+      const bytes = new TextEncoder().encode(JSON.stringify(saved))
+      if (bytes.byteLength > MAX_BYTES) return
       await storage.fs.atomicWriteFile(FILE, bytes)
       state.saved = fingerprint
     })
@@ -139,7 +158,7 @@ export async function loadCachedInbox(
     const value = await load()
     if (!isSnapshot(value) || value.key !== session)
       throw Object.assign(new Error('The local Inbox helper returned an invalid view.'), { status: 400 })
-    if (value.connected && new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_BYTES / 2)
+    if (value.connected && measureView(value) <= MAX_BYTES / 2)
       await request.save(saved => {
         saved.views = [value, ...saved.views.filter(v => v.key !== session)].slice(0, MAX_VIEWS)
       })
