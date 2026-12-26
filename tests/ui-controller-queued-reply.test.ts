@@ -143,3 +143,14 @@ test('an Explain after a reply keeps its draft until the matching delivery arriv
     expect(row?.state.is === 'held').toBe(id === 'different')
   }
 })
+
+test('a late arrival does not clear the same words typed into a reopened field', () => {
+  const queued = withReply({ state: 'queued', message: 'Use Node' })
+  const unconfirmed = withReply({ state: 'unconfirmed', message: 'Use Node' })
+  const opened = send(read(sent().ui, queued, T0 + 40).ui, queued, { type: 'open-field', id: 'i1' }, T0 + 50).ui
+  const edited = send(opened, queued, { type: 'edit-draft', id: 'i1', text: 'Use Node' }, T0 + 60).ui
+  const closed = send(edited, unconfirmed, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 70).ui
+  const arrived = read(closed, withReply({ state: 'arrived' }), T0 + 80).ui
+  expect(arrived.drafts.i1?.text).toBe('Use Node')
+  expect(arrived.sentReplies.i1).toBeUndefined()
+})

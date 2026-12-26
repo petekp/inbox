@@ -335,13 +335,14 @@ function replyKept(ui: UiState, view: SessionView, row: string, isOver: boolean,
   const isUnchanged = !isOver && !sent?.isDraftCleared
   if (sent === undefined || ui.typing === row || isUnchanged) return ui
   const { [row]: _sent, ...others } = ui.sentReplies
-  const sentReplies = isOver ? others : { ...others, [row]: { ...sent, isDraftCleared: false } }
   const draft = ui.drafts[row]
   const last = view.lastActions[row]
   const savedAt = isReplySaved(sent, last) ? last?.at : undefined
   const isReplaced = draft !== undefined && hasWords(draft)
-  if (!sent.isDraftCleared || !isReplyUnsent(sent, last) || isReplaced) return { ...ui, sentReplies }
+  if (!sent.isDraftCleared || !isReplyUnsent(sent, last) || isReplaced)
+    return isOver ? { ...ui, sentReplies: others } : ui
 
+  const sentReplies = isOver ? others : { ...others, [row]: { ...sent, isDraftCleared: false } }
   return { ...ui, sentReplies, drafts: { ...ui.drafts, [row]: { text: sent.text, since: savedAt ?? now } } }
 }
 

@@ -188,10 +188,7 @@ export class SentReplies {
       const isKept = fate === 'keep' || fate === 'unconfirmed'
       const isComingBack = isKept && isNewest && reply.isDraftCleared && isReplyUnsent(sent, last)
       if (isComingBack) this.returning.set(reply.blockId, reply.text)
-      if (fate === 'unconfirmed') {
-        reply.isDraftCleared = false
-        continue
-      }
+      if (fate === 'unconfirmed') continue
       this.sent.delete(uiPressId)
       if (fate === 'release' && this.returning.get(reply.blockId) === reply.text) this.returning.delete(reply.blockId)
       if (
@@ -209,6 +206,9 @@ export class SentReplies {
       this.returning.delete(blockId)
       if (now.drafts.get(blockId)?.trim()) continue
       now.drafts.set(blockId, text)
+      const id = latest.get(blockId)
+      const reply = id !== undefined ? this.sent.get(id) : undefined
+      if (reply?.text === text) reply.isDraftCleared = false
       settled.isChanged = true
     }
 
