@@ -348,6 +348,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               }
               const reply = await host.catchUp(s, canAsk).catch((): CatchUpReply => ({ kind: 'failed', heard: null }))
               if (reply.kind === 'deferred') {
+                if (!s.presence.isTurnRunning) return 'stop' as const
                 beforeTurn = false
                 continue
               }

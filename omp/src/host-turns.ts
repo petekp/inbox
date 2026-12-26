@@ -52,8 +52,17 @@ export function turnHandlers(
   releasePanel: (id: string, reason?: 'clear') => Promise<void>,
 ) {
   const { deps, dir, openPanels, prepared, run, memory, dropTools, showBand, sendNotes } = context
-  const { change, endedTurn, hostFor, updateHostFor, reportCounts, reportEnded, prepare, continueFork, catchUpUnseen } =
-    sessions
+  const {
+    change,
+    endedTurn,
+    hostFor,
+    updateHostFor,
+    reportCounts,
+    reportEnded,
+    prepare,
+    continueFork,
+    catchUpOnStart,
+  } = sessions
 
   let noted: { id: string; prompt: string; notes: string[] } | null = null
 
@@ -210,7 +219,7 @@ export function turnHandlers(
           }),
         )
         .catch(() => undefined)
-        .then(() => (isCurrent() ? catchUpUnseen(ctx) : undefined)),
+        .then(() => (isCurrent() ? catchUpOnStart(ctx) : undefined)),
     )
   }
 

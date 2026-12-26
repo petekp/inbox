@@ -22,7 +22,7 @@ import { localStateFolder } from '../../core/remote/local-provider'
 import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
 import { endTurn, turnEnded } from '../../core/runtime/session-turns'
-import { forkedFrom, hasLedger, isUnseen, statusChanged } from '../../core/runtime/session-status'
+import { forkedFrom, hasLedger, isUnseen, needsCatchUp, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
 import { delegatesSettled } from '../../core/domain/children'
 import {
@@ -345,7 +345,8 @@ export function sessionCalls(context: HostContext) {
       ...withSessionPreviews(id),
       catchUp: (s, canAsk) => {
         const initial = s.presence.turnsStarted === 0 ? unseenBranch : undefined
-        const conversation = initial ?? (isCurrent() ? conversationText(ctx) : '')
+        if (initial === undefined && !isCurrent()) return Promise.resolve({ kind: 'deferred' as const })
+        const conversation = initial ?? conversationText(ctx)
         return askOverConversation(
           host,
           OMP,
@@ -362,17 +363,18 @@ export function sessionCalls(context: HostContext) {
    * A session that holds turns the inbox never saw, as when it is resumed or forked, or the extension was turned on
    * in it, is marked `behind`, and its first update catches up over the branch.
    */
-  async function catchUpUnseen(ctx: OmpContext): Promise<void> {
+  async function catchUpOnStart(ctx: OmpContext): Promise<void> {
     const { id, isCurrent } = sessionOwner(ctx, memory)
-    let branch = ''
-    await change(id, s => {
+    let branch: string | undefined
+    const saved = await change(id, s => {
       if (!isUnseen(s) || !isCurrent()) return s
       branch = conversationText(ctx)
       if (!branch) return s
 
       return { ...s, presence: { ...s.presence, ledgerState: 'behind' } }
     })
-    if (branch && isCurrent()) await runUpdates(updateHostFor(ctx, branch))
+    const wasDeferred = saved.pending.length > 0 && needsCatchUp(saved)
+    if ((branch || wasDeferred) && isCurrent()) await runUpdates(updateHostFor(ctx, branch))
   }
 
   /**
@@ -468,7 +470,7 @@ export function sessionCalls(context: HostContext) {
     reportEnded,
     prepare,
     continueFork,
-    catchUpUnseen,
+    catchUpOnStart,
     fetchPrsNow,
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
