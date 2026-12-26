@@ -19,7 +19,7 @@ import {
   type OutsideSession,
 } from './rows'
 import type { RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
-import { pressOutAction, outAction, isAgain, fixLabel } from './feedback'
+import { pressOutAction, outAction, isAgain, fixLabel, stoppedWarningOf } from './feedback'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
 
@@ -107,6 +107,8 @@ export function actionsOf(
     flags: Partial<Pick<ActionView, 'isPrimary' | 'isFolded'>> = {},
   ): ActionView => {
     const pressAction = actionId(press)
+    const icon =
+      press.action === 'done' ? 'done' : press.action === 'step' ? stepIconKind(steps[press.step]) : undefined
 
     return {
       press,
@@ -124,11 +126,7 @@ export function actionsOf(
               press.action === 'discard'
             ? 'quiet'
             : 'normal',
-      ...(press.action === 'done'
-        ? { icon: 'done' as const }
-        : press.action === 'step' && stepIconKind(steps[press.step])
-          ? { icon: stepIconKind(steps[press.step])! }
-          : {}),
+      ...(icon ? { icon } : {}),
       isPrimary: flags.isPrimary ?? false,
       isFolded: flags.isFolded ?? false,
       isFollowUp: FOLLOW_UPS.has(press.action),
@@ -334,6 +332,14 @@ export type PlannedOption = {
   hotkey?: string
 }
 
+export type RowKeyPlan = {
+  options: PlannedOption[]
+  keys: PlannedKey[]
+  more: ActionKey[]
+  answerRow: AnswerRow | null
+  sessionKey: SessionKey | null
+}
+
 /**
  * A row's options, then its keys, then its follow-ups. A look draws each option as its button in the question's tree
  * with its note under it, in this order. Then it draws the keys, and the follow-ups in one group after them. A task's
@@ -341,44 +347,34 @@ export type PlannedOption = {
  * look is, draws `sessionKey` first among the keys on a row whose message did not send because the person stopped the
  * session, and gets no Try again there while Claude Code still holds its messages.
  */
-export function rowKeyPlan(
-  r: RowView,
-  isAllShown: boolean,
-  outside: OutsideSession | null = null,
-): {
-  options: PlannedOption[]
-  keys: PlannedKey[]
-  more: ActionKey[]
-  answerRow: AnswerRow | null
-  sessionKey: SessionKey | null
-} {
-  const shown = r.actions.filter(a => isAllShown || !a.isFolded)
-  const folded = r.actions.length - shown.length
-  const lastOption = shown.map(a => a.press.action).lastIndexOf('answer')
+export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSession | null = null): RowKeyPlan {
+  const actions = r.actions
+  const shown = isAllShown ? actions : actions.filter(a => !a.isFolded)
+  const hasFolded = shown.length < actions.length
+  const lastOption = hasFolded ? shown.findLastIndex(a => a.press.action === 'answer') : -1
   const options: PlannedOption[] = []
   const keys: PlannedKey[] = []
   const more: ActionKey[] = []
   const retry = r.feedback?.is === 'notSent' && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null
   if (retry) {
-    const kind = r.actions.find(a => actionId(a.press) === actionId(retry))?.kind ?? 'talk'
+    const retryId = actionId(retry)
+    const kind = actions.find(a => actionId(a.press) === retryId)?.kind ?? 'talk'
     keys.push({ slot: 'retry', press: retry, kind, label: ROW_COPY.retry, emphasis: 'normal', icon: 'retry' })
   }
   let letters = 0
   for (const [n, a] of shown.entries()) {
     const { press } = a
     if (press.action === 'answer' || press.action === 'step') {
-      const hotkey = letters < CHOICE_KEYS.length ? { hotkey: CHOICE_KEYS[letters++]! } : {}
+      const letter = CHOICE_KEYS[letters++]
+      const hotkey = letter === undefined ? {} : { hotkey: letter }
       if (press.action === 'answer' && r.type !== 'task') {
         const note = optionNote(r.optionDescriptions.find(d => d.option === press.option))
         options.push({ action: { ...a, press }, note, ...hotkey })
       } else keys.push({ slot: 'choice', action: { ...a, press }, ...hotkey })
-      if (n === lastOption && folded > 0)
-        keys.push({
-          slot: 'allOptions',
-          count: r.actions.filter(x => x.press.action === 'answer').length,
-          label: ROW_COPY.allOptions(r.actions.filter(x => x.press.action === 'answer').length),
-          emphasis: 'quiet',
-        })
+      if (n === lastOption) {
+        const count = actions.filter(x => x.press.action === 'answer').length
+        keys.push({ slot: 'allOptions', count, label: ROW_COPY.allOptions(count), emphasis: 'quiet' })
+      }
     } else if (a.hotkey)
       (a.isFollowUp ? more : keys).push({
         slot: 'action',
@@ -393,6 +389,20 @@ export function rowKeyPlan(
   return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey }
 }
 
+export function rowPlanWarning(plan: RowKeyPlan, isSendHeld: boolean, shown: string | null): string | null {
+  if (!isSendHeld) return null
+  const buttons = [
+    ...plan.options.map(o => o.action),
+    ...plan.keys.flatMap((k): { kind: PressKind }[] => {
+      if (k.slot === 'allOptions') return []
+      return [k.slot === 'retry' ? k : k.action]
+    }),
+    ...plan.more.map(m => m.action),
+  ]
+
+  return stoppedWarningOf(isSendHeld, buttons, shown)
+}
+
 /** Widths in a look's own unit. `separator` is the extra room a look draws between the buttons and the follow-ups when they share a line. */
 type ActionSpacing = { width: number; gap: number; separator: number }
 
@@ -405,11 +415,16 @@ type ActionSpacing = { width: number; gap: number; separator: number }
 export type AnswerRow = { recLine: string | null }
 
 function answerRowOf(r: RowView, options: PlannedOption[]): AnswerRow | null {
-  const described = options.map(o => r.optionDescriptions.find(d => d.option === o.action.press.option))
-  const hasDescription = described.some(d => d !== undefined && d.description !== null)
-  if (options.length < 2 || hasDescription) return null
+  if (options.length < 2) return null
+  let recLine: string | null = null
+  for (const option of options) {
+    const detail = r.optionDescriptions.find(d => d.option === option.action.press.option)
+    if (!detail) continue
+    if (detail.description !== null) return null
+    recLine ??= optionReasonLine(detail)
+  }
 
-  return { recLine: described.map(d => (d ? optionReasonLine(d) : null)).find(l => l !== null) ?? null }
+  return { recLine }
 }
 
 /** Whether buttons `widths` wide fit side by side on a line `room` wide, `gap` apart, in one unit a look picks. */

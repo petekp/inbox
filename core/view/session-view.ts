@@ -126,13 +126,14 @@ export function undrawableView(
   const sync = viewSync(s, now, inputs)
   const collapsed = collapsedRows(s)
 
+  const linked = sessionPrs(s)
   const inbox = inboxView({
     ledger: l,
     lastActions,
     sent: s.sent,
     notes,
     turns: s.presence,
-    sessionPrs: sessionPrs(s),
+    sessionPrs: linked,
     settleWindowMs,
     status: perTurnStatus(sync.ledger),
     now,
@@ -144,7 +145,7 @@ export function undrawableView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const { tracked, repo } = sessionPrs(s)
+  const { tracked, repo } = linked
   const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
   const undrawable: SessionView = {
     ...inbox,

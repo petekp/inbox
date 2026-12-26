@@ -1,10 +1,9 @@
 import { UNDO_KEY } from '../../core/view/help'
 import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import type { PrPress } from '../../core/view/pr-press'
-import { latestUndo, steppedIndex } from '../../core/view/action-plan'
+import { latestUndo, rowKeyPlan, rowPlanWarning, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
-import { rowKeyPlan } from '../../core/view/action-plan'
-import { rowAgeAt, rowFeedbackText, feedbackTone, stoppedWarningOf } from '../../core/view/feedback'
+import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
@@ -14,6 +13,7 @@ import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
   ROW_COPY,
+  allRows,
   isWaitingRow,
   actionLabel,
   replyHint,
@@ -112,7 +112,7 @@ function keyFor(
     .digest('hex')
 }
 
-function actionPlan(
+function projectActions(
   binding: ViewIdentity,
   version: string,
   row: RowView,
@@ -120,14 +120,14 @@ function actionPlan(
   allowed: Allowed,
   remoteActions: readonly string[],
   outside: OutsideSession | null = null,
-): Button[] {
+) {
   const plan = rowKeyPlan(row, all, outside)
   type Key = PlannedKey | ({ slot: 'answer' } & PlannedOption)
   const keys: Key[] =
     row.state.is === 'settled'
       ? row.actions.map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
       : [...plan.options.map(option => ({ slot: 'answer' as const, ...option })), ...plan.keys, ...plan.more]
-  return keys.map((p, index) => {
+  const buttons = keys.map((p, index): Button => {
     if (p.slot === 'allOptions')
       return {
         key: `options:${row.id}`,
@@ -186,6 +186,20 @@ function actionPlan(
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
   })
+  const options: Row['options'] = plan.options.map((option, index) => {
+    const button = buttons[index]
+    if (!button) throw new Error('Missing button for answer option')
+
+    return {
+      id: `${index}:${option.action.press.option}`,
+      label: option.action.label,
+      button,
+      body: inlineParts(option.note ?? ''),
+      reason: [],
+    }
+  })
+
+  return { plan, buttons, options }
 }
 
 function projectRow(
@@ -199,30 +213,16 @@ function projectRow(
   isSendHeld = false,
 ): Row {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
-  const shownActions = actionPlan(binding, version, row, false, allowed, remoteActions, outside)
-  const allActions = actionPlan(binding, version, row, true, allowed, remoteActions, outside)
-  const plan = rowKeyPlan(row, false, outside)
-  const options = (all: boolean): Row['options'] =>
-    rowKeyPlan(row, all, outside).options.map((option, index) => ({
-      id: `${index}:${option.action.press.option}`,
-      label: option.action.label,
-      button: (all ? allActions : shownActions)[index]!,
-      body: inlineParts(option.note ?? ''),
-      reason: [],
-    }))
+  const shown = projectActions(binding, version, row, false, allowed, remoteActions, outside)
+  const expanded = projectActions(binding, version, row, true, allowed, remoteActions, outside)
+  const { plan, buttons: shownActions, options } = shown
+  const { buttons: allActions, options: allOptions } = expanded
   const settled = row.state.is === 'settled' ? row.state : null
   const ageAt = settled ? null : rowAgeAt(row.feedback, row.at)
   const shownFeedback = settled
     ? settledLabel(settled.label, settled.delivery, settled.reply)
     : (rowFeedbackText(row, 'codex') ?? '')
-  const planKinds = [
-    ...plan.options.map(option => ({ kind: option.action.kind })),
-    ...plan.keys.flatMap(key =>
-      key.slot === 'allOptions' ? [] : [{ kind: key.slot === 'retry' ? key.kind : key.action.kind }],
-    ),
-    ...plan.more.map(more => ({ kind: more.action.kind })),
-  ]
-  const stoppedWarning = !settled ? stoppedWarningOf(isSendHeld, planKinds, shownFeedback || null) : null
+  const stoppedWarning = settled ? null : rowPlanWarning(plan, isSendHeld, shownFeedback || null)
   if (stoppedWarning) {
     const target = shownActions.find(
       action => action.reason === '' && action.command !== 'local' && action.command !== 'options',
@@ -265,8 +265,8 @@ function projectRow(
     contextParts: inlineParts(row.contextLine ?? ''),
     holdsUpParts: inlineParts(row.holdsUpLine ?? ''),
     earlierParts: inlineParts(row.earlierLine ? earlierLineText(row.earlierLine) : ''),
-    options: options(false),
-    allOptions: options(true),
+    options,
+    allOptions,
     replyHint: replyHint(row, agent),
     fileLabel: ROW_COPY.relevantFile,
     fileName: row.fileName ?? '',
@@ -315,14 +315,18 @@ export function projectRowGroups(
       ),
     ),
   }
-  const sourceRows = [...view.needsYou.questions, ...view.needsYou.tasks, ...view.findings.rows]
+  const states = new Map<string, RowView['state']>()
+  for (const { id, state } of allRows(view)) {
+    if (!states.has(id)) states.set(id, state)
+  }
   for (const listed of [groups.askGroups, groups.findingGroups]) {
     const rows = listed.flatMap(group => group.rows)
     const undo = latestUndo(
       rows.flatMap(row => {
-        const source = sourceRows.find(value => value.id === row.id)
+        const state = states.get(row.id)
+        if (state?.is !== 'settled') return []
         const offered = row.shownActions.some(action => action.command === 'undo' && !action.disabled)
-        return offered && source?.state.is === 'settled' ? [{ id: row.id, at: source.state.at }] : []
+        return offered ? [{ id: row.id, at: state.at }] : []
       }),
     )
     for (const [index, row] of rows.entries()) {

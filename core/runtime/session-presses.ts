@@ -13,7 +13,7 @@ import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
-import { isViewKept } from '../view/pr-views'
+import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
@@ -337,17 +337,10 @@ export function rowsInPlace(
  * `settledCollapses` says.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
-  const views = Object.fromEntries(
-    Object.entries(s.prViews.views).filter(([ref]) =>
-      isViewKept(s.prViews, s.ledger, s.lastActions, ref, s.shownSince, now),
-    ),
-  )
-  const isViewDropped = Object.keys(views).length < Object.keys(s.prViews.views).length
-
   return settledCollapses({
     ...s,
     ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
-    prViews: isViewDropped ? { ...s.prViews, views } : s.prViews,
+    prViews: keptPrViews(s, now),
   })
 }
 

@@ -38,6 +38,18 @@ type BranchEntry = {
   }
 }
 
+function lastToolCall(branch: readonly BranchEntry[], id: unknown): Block | undefined {
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i]
+    const blocks = entry?.type === 'message' ? entry.message?.content : undefined
+    if (!Array.isArray(blocks)) continue
+    const call = blocks.findLast(block => block.type === 'toolCall' && block.id === id)
+    if (call) return call
+  }
+
+  return undefined
+}
+
 export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   const { deps, memory } = context
   const { change, updateHostFor, fetchPrsNow, notifyChanged } = sessions
@@ -168,14 +180,13 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     const id = sessionIdOf(ctx)
     const target = rewindTargets.get(id)
     rewindTargets.delete(id)
+    if (event.newLeafId === target) return
     const branch = ctx.sessionManager.getBranch() as readonly BranchEntry[]
     const leaf = branch.at(-1)
     const result = leaf?.type === 'message' ? leaf.message : undefined
-    const isNewAnswer = leaf?.id === event.newLeafId && leaf?.id !== target
-    if (!isNewAnswer || result?.role !== 'toolResult' || result.toolName !== 'ask') return
-    const call = branch
-      .flatMap(e => (e.type === 'message' && Array.isArray(e.message?.content) ? e.message.content : []))
-      .findLast(block => block.type === 'toolCall' && block.id === result.toolCallId)
+    const isNewAnswer = leaf?.id === event.newLeafId && result?.role === 'toolResult' && result.toolName === 'ask'
+    if (!isNewAnswer) return
+    const call = lastToolCall(branch, result.toolCallId)
     await onToolResult(
       {
         toolCallId: String(result.toolCallId),

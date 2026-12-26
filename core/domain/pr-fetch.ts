@@ -102,10 +102,12 @@ export function isLeftOut(prState: Pick<PrViews, 'views'>, ref: string, made: re
 export function splitLinked(prState: Pick<PrViews, 'views'>, links: PrLinks): { tracked: string[]; older: string[] } {
   const ranked = new Set(links.prOrder?.refs ?? [])
   const shown = tabPrs(links).filter(ref => !isLeftOut(prState, ref, links.madePrs))
+  if (shown.length <= MAX_PRS) return { tracked: shown, older: [] }
   const unranked = shown.filter(ref => !ranked.has(ref))
   const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS))
+  const olderRefs = new Set(older)
 
-  return { tracked: shown.filter(ref => !older.includes(ref)), older }
+  return { tracked: shown.filter(ref => !olderRefs.has(ref)), older }
 }
 
 export function olderPrsText(prState: PrViews, links: PrLinks): string | null {

@@ -96,13 +96,8 @@ function parseStep(line: string): TranscriptStep | null {
   }
 }
 
-/** A line it cannot read is skipped and counted. With `isTail`, the first line, which a tail read cut, is skipped uncounted. */
-export function readTranscript(
-  text: string,
-  opts?: { isTail?: boolean },
-): { steps: TranscriptStep[]; unreadable: number } {
-  const rawLines = text.split(/\r?\n/)
-  const lines = opts?.isTail ? rawLines.slice(1) : rawLines
+export function readTranscript(text: string): { steps: TranscriptStep[]; unreadable: number } {
+  const lines = text.split(/\r?\n/)
   const steps: TranscriptStep[] = []
   let unreadable = 0
   for (const line of lines) {
@@ -124,14 +119,10 @@ export function compactionOf(steps: readonly TranscriptStep[], text: string): nu
   const checkpoint = steps[checkpointAt]
   if (checkpoint === undefined) return null
 
-  return steps.slice(checkpointAt + 1).some(step => step.content.includes(text)) ? null : checkpoint.index
-}
-
-/** The steps before the turn at step `startStep`, or null when the transcript does not reach the turn yet. */
-function stepsBefore(steps: readonly TranscriptStep[], startStep: number): TranscriptStep[] | null {
-  const before = steps.filter(step => step.index < startStep)
-
-  return before.at(-1)?.index === startStep - 1 ? before : null
+  for (let i = checkpointAt + 1; i < steps.length; i++) {
+    if (steps[i]?.content.includes(text)) return null
+  }
+  return checkpoint.index
 }
 
 /**
@@ -145,9 +136,10 @@ export function isTurnStartedByAgy(
   previousStartStep: number | undefined,
 ): boolean {
   if (startStep === null || previousStartStep === undefined) return false
-  const before = stepsBefore(steps, startStep)
+  const before = steps.findLast(step => step.index < startStep)
+  if (before?.index !== startStep - 1) return false
 
-  return before !== null && !before.some(step => step.type === 'USER_INPUT' && step.index >= previousStartStep)
+  return !steps.some(step => step.type === 'USER_INPUT' && step.index >= previousStartStep && step.index < startStep)
 }
 
 /**
@@ -156,10 +148,12 @@ export function isTurnStartedByAgy(
  */
 export function lastReply(steps: readonly TranscriptStep[], turnStartStep = 0): string {
   const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
-  const after = steps.slice(lastUserAt + 1).filter(step => step.index >= turnStartStep)
-  const texts = after
-    .filter(step => step.type === 'PLANNER_RESPONSE' && step.status !== 'ERROR' && step.status !== 'CANCELED')
-    .map(step => step.content)
+  const texts: string[] = []
+  for (let i = lastUserAt + 1; i < steps.length; i++) {
+    const step = steps[i]
+    if (!step || step.index < turnStartStep || step.type !== 'PLANNER_RESPONSE') continue
+    if (step.status !== 'ERROR' && step.status !== 'CANCELED') texts.push(step.content)
+  }
 
   return turnReply(texts)
 }
@@ -172,8 +166,8 @@ export function lastReply(steps: readonly TranscriptStep[], turnStartStep = 0): 
  */
 export function isTranscriptTurnEnded(steps: readonly TranscriptStep[], minStepIndex: number): boolean {
   const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')
-  const after = lastUserAt === -1 ? steps.filter(step => step.index >= minStepIndex) : steps.slice(lastUserAt + 1)
-  const last = after.at(-1)
+  if (lastUserAt === steps.length - 1) return false
+  const last = lastUserAt === -1 ? steps.findLast(step => step.index >= minStepIndex) : steps.at(-1)
   if (!last || last.index < minStepIndex) return false
   if (last.status === 'CANCELED') return true
 

@@ -9,8 +9,9 @@ export class RowLines {
   private readonly fadesAtOf = new Map<RowLine, number>()
 
   clear(rowId: string): void {
-    const { [rowId]: was, ...others } = this.all
-    if (was !== undefined) this.all = others
+    if (this.all[rowId] === undefined) return
+    const { [rowId]: _removed, ...others } = this.all
+    this.all = others
   }
 
   /** Draws `line` on row `rowId`, or none, and leaves what the row says of a reply or a Merge that was not sent. */
@@ -28,12 +29,19 @@ export class RowLines {
 
   /** When the next line that `fadeAt` timed leaves its row, or null when none waits. */
   nextFadeAt(): number | null {
-    const times = [...this.fadesAtOf].flatMap(([line, at]) => (Object.values(this.all).includes(line) ? [at] : []))
-    return times.length ? Math.min(...times) : null
+    if (this.fadesAtOf.size === 0) return null
+    let next: number | null = null
+    for (const line of Object.values(this.all)) {
+      const at = this.fadesAtOf.get(line)
+      if (at !== undefined && (next === null || at < next)) next = at
+    }
+
+    return next
   }
 
   /** When the tint of a line that `fadeAt` timed next takes a step, or null when none fades. No read records its result. */
   nextTintStepAt(now: number): number | null {
+    if (this.fadesAtOf.size === 0) return null
     const steps = Object.values(this.all).flatMap(line =>
       this.fadesAtOf.has(line) && line.source.is === 'local' && isDoneResult(line.source)
         ? tintStepsAfter(line.source.result.at, now)
@@ -44,6 +52,7 @@ export class RowLines {
 
   /** Takes away each line whose time ended by `now`. */
   fade(now: number): void {
+    if (this.fadesAtOf.size === 0) return
     for (const [rowId, line] of Object.entries(this.all))
       if ((this.fadesAtOf.get(line) ?? Infinity) <= now) this.set(rowId, null)
     const shown = new Set(Object.values(this.all))
