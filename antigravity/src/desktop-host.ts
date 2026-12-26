@@ -26,11 +26,9 @@ import { appForkParent, withParent } from './fork'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { isTranscriptTurnEnded } from './transcript'
-import { readTranscriptSteps } from './transcript-file'
+import { didTranscriptTurnEnd } from './transcript-file'
 
 const TRANSCRIPT_SETTLE_MS = 5_000
-const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
 function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
@@ -263,10 +261,8 @@ export function createDesktopHandlers({
     if (!s.transcriptPath) return
     const info = await stat(s.transcriptPath).catch(() => null)
     if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return
-    const steps = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log)
-    if (!steps) return
     const minStep = s.turnStartStep ?? s.lastStepCount ?? 0
-    if (!isTranscriptTurnEnded(steps, minStep)) return
+    if (!(await didTranscriptTurnEnd(s.transcriptPath, minStep, log))) return
     if (!stopped) await endIfCurrent(id, s)
   }
 
