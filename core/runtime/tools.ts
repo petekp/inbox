@@ -10,10 +10,11 @@ import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
-import { closeIdText, closedHow, recordById, recordItem, repeatedBelowRefusal } from './record-tool'
+import { recordById } from './record-by-id'
+import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { unsentAnswers } from '../domain/last-actions'
 import { NO_FOUND_PATHS } from '../domain/record-input'
-import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
+import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
@@ -102,12 +103,20 @@ export function toolAnswer(
   }
 }
 
-/** Whether a `record` call asks a question or task: by its kind, or by an id that names an open one, whatever kind it gives. */
+/**
+ * Whether a `record` call asks a question or task: by its kind, by the id of an open one, whatever kind it gives, or by
+ * the id of one the user dismissed, which it opens again unless it notes a finding in its place. By the id of a finding,
+ * only a dismissed one can be asked as a question or task.
+ */
 function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
   const id = trimmed(input.id).replace(/^\[|\]$/g, '')
-  if (id !== '') return ledger.items.some(i => i.id === id)
+  const isAskKind = input.kind === 'question' || input.kind === 'task'
+  if (id === '') return isAskKind
+  const isDismissed = (c: Closed | ClosedFinding) => c.id === id && c.how === 'dismissed'
+  const isReopenedAsk = input.kind !== 'finding' && ledger.closed.some(isDismissed)
+  const isAskById = ledger.items.some(i => i.id === id) || isReopenedAsk
 
-  return input.kind === 'question' || input.kind === 'task'
+  return isAskById || (isAskKind && ledger.closedFindings.some(isDismissed))
 }
 
 /**

@@ -1,9 +1,12 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
-import type { FoldKind } from '../../types'
+import type { Finding } from '../../types'
 import type { Block } from './blocks'
 
-type RowGroup = { kind: FoldKind; title: string }
+/** A group of Asks or of Finds. */
+export type GroupKind = 'question' | 'task' | Finding['kind']
+
+type RowGroup = { kind: GroupKind; title: string }
 
 /** The groups of Asks: questions, then tasks. */
 export const ASK_GROUPS = NEEDS_YOU_GROUPS

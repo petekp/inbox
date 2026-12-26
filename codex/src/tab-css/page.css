@@ -105,6 +105,3 @@ footer {
 .help-marks .mark {
   padding-right: 0;
 }
-.earlier-line {
-  padding: var(--row-pad) var(--edge) var(--row-pad) calc(var(--text-x) - var(--pill-pad-x));
-}

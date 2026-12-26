@@ -1,19 +1,19 @@
-import { rowsIn, settledIn } from '../../core/view/action-plan'
+import { rowsIn } from '../../core/view/action-plan'
 import { asksStop, bannerOf, isResumable, READING_TEXT, resumeOf, stopBanner } from '../../core/view/banners'
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
-import { EMPTY_STATE_MAX_WIDTH_PT, LIST_MARGIN_PT } from '../../core/view/layout'
+import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
 import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_SVG_CELLS } from './desktop-svg'
 import { READ_FAILED_TEXT } from '../mod/mod-sessions'
 import { resumeNoteHere, sessionState } from '../mod/mod-state'
-import type { Entry, PaneBase, PaneHandlers, Row } from './pane-context'
+import type { PaneBase, PaneHandlers, Row } from './pane-context'
 import type { PaneFrame } from './pane-frame'
 import { partSpace } from './pane-part-space'
 import { childPos, type PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
 import type { PaneRows } from './pane-rows'
-import { DESKTOP_CELL_PT, desktopPad, ROW_COLUMNS } from './pane-sizes'
+import { DESKTOP_CELL_PT, ROW_COLUMNS } from './pane-sizes'
 import {
   DOT,
   openMark,
@@ -24,8 +24,6 @@ import {
   type RowView,
   waitingCount,
 } from '../../core/view/rows'
-import { closedShown, earlierPresses, closedTotal } from '../../core/view/closed-fold'
-import { closedLineView, type ClosedLineView } from '../../core/view/closed-line'
 import { type TerminalSpan, terminalTextLines } from './terminal-text'
 import { ago } from '../../core/domain/text'
 
@@ -125,8 +123,6 @@ export function paneAskTabs(
     needsYouGroups,
     view,
     isUnread,
-    unfolded,
-    closedAll,
     Button,
     stop,
     glued,
@@ -135,9 +131,7 @@ export function paneAskTabs(
     lists,
     divided,
     listRow,
-    isRowOpen,
     settledRow,
-    closedFold,
     section,
     groupTitle,
     titleGap,
@@ -157,8 +151,6 @@ export function paneAskTabs(
     | 'needsYouGroups'
     | 'view'
     | 'isUnread'
-    | 'unfolded'
-    | 'closedAll'
     | 'Button'
     | 'stop'
     | 'glued'
@@ -167,11 +159,8 @@ export function paneAskTabs(
     | 'lists'
   > &
     Pick<PaneRowLines, 'divided' | 'runningDot'> &
-    Pick<PaneRows, 'listRow' | 'isRowOpen'> &
-    Pick<
-      PaneRowParts,
-      'settledRow' | 'closedFold' | 'section' | 'groupTitle' | 'titleGap' | 'groupEmpty' | 'sections'
-    > &
+    Pick<PaneRows, 'listRow'> &
+    Pick<PaneRowParts, 'settledRow' | 'section' | 'groupTitle' | 'titleGap' | 'groupEmpty' | 'sections'> &
     Pick<PaneFrame, 'banner'>,
   { readAgain, resume }: Pick<PaneHandlers, 'readAgain' | 'resume'>,
 ) {
@@ -237,26 +226,10 @@ export function paneAskTabs(
   /** The running mark after an empty tab's title while the inbox checks the asks, or its place while it does not. */
   const emptyTitleMark = (isRunning: boolean) =>
     isRunning ? runningDot('empty-title', RUNNING_MARK, pal.muted) : titleMarkPlace('empty-title-place')
-  /** Whether a list's last entry is a row that draws open, so the Closed fold under it takes no blank row of its own. */
-  const isLastRowOpen = (entries: Entry[]) => {
-    const last = entries.at(-1)
-    return last !== undefined && 'row' in last && isRowOpen(last.row.id)
-  }
-  /** The padding a desktop group draws under a shut Closed fold at its end, as `sections` takes it. */
-  const foldPadBelow = (closed: ClosedLineView[], isUnfolded: boolean) => {
-    const endsInShutFold = closed.length > 0 && !isUnfolded
-    return look === 'desktop' && endsInShutFold ? desktopPad(LIST_MARGIN_PT) : 0
-  }
   const needsYouView = () => {
     const groups = needsYouGroups.flatMap(g => {
       const { entries } = g
-      const closed = closedShown(
-        view.needsYou.closed[g.list],
-        settledIn(entries),
-        earlierPresses(closedAll, g.kind),
-      ).map(d => closedLineView(d))
       if (isUnread) return []
-      const isUnfolded = unfolded.includes(g.kind)
       const open = divided(
         entries.map((x, n) =>
           'row' in x ? listRow(x.row, childPos(n, entries.length)) : settledRow(x, childPos(n, entries.length)),
@@ -264,30 +237,16 @@ export function paneAskTabs(
         g.kind,
         ROW_COLUMNS.tree.handleAt,
       )
-      const tail = closedFold(
-        g.kind,
-        closed,
-        closedTotal(view.needsYou.closed[g.list], settledIn(entries)),
-        isUnfolded,
-        isLastRowOpen(entries),
-      )
 
       return [
-        {
-          el: section([
-            groupTitle(g.title, waitingCount(g.rows.map(r => r.view))),
-            ...titleGap(),
-            ...(open.length > 0 ? open : [groupEmpty(g.title)]),
-            ...tail,
-          ]),
-          padBelow: foldPadBelow(closed, isUnfolded),
-        },
+        section([
+          groupTitle(g.title, waitingCount(g.rows.map(r => r.view))),
+          ...titleGap(),
+          ...(open.length > 0 ? open : [groupEmpty(g.title)]),
+        ]),
       ]
     })
-    const drawn = needsYouGroups.reduce(
-      (sum, g) => sum + g.entries.length + closedTotal(view.needsYou.closed[g.list], settledIn(g.entries)),
-      0,
-    )
+    const drawn = needsYouGroups.reduce((sum, g) => sum + g.entries.length, 0)
     const unread = isUnread
       ? [
           section(
@@ -324,22 +283,18 @@ export function paneAskTabs(
         ]
       : []
 
-    const above = [...outside, ...unread]
-    const shown = drawn > 0 ? groups : []
-    const trims = [0, ...above.map(() => 0), ...shown.map(g => g.padBelow)]
-
-    return sections([...above, ...shown.map(g => g.el)], [], trims)
+    return sections([...outside, ...unread, ...(drawn > 0 ? groups : [])])
   }
   const findingsView = () => {
-    const settled = settledIn(findingEntries)
-    const drawn = findingEntries.length + closedTotal(view.findings.closed, settled)
-    const empty = emptyTab(view, { tab: 'findings', agent: 'Claude', drawn, hasBlocker: false })
+    const empty = emptyTab(view, {
+      tab: 'findings',
+      agent: 'Claude',
+      drawn: findingEntries.length,
+      hasBlocker: false,
+    })
     if (empty) return emptyState(empty)
-    const groups = lists.findingGroups.map(g => {
-      const closedOf = view.findings.closed.filter(f => f.kind === g.kind)
-      const closed = closedShown(closedOf, settled, earlierPresses(closedAll, g.kind)).map(f => closedLineView(f))
-      const isUnfolded = unfolded.includes(g.kind)
-      const el = section([
+    const groups = lists.findingGroups.map(g =>
+      section([
         groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view))),
         ...titleGap(),
         ...(g.entries.length === 0 ? [groupEmpty(g.title, ROW_COLUMNS.tree.handleAt)] : []),
@@ -350,24 +305,10 @@ export function paneAskTabs(
           g.kind,
           ROW_COLUMNS.tree.handleAt,
         ),
-        ...closedFold(
-          g.kind,
-          closed,
-          closedTotal(closedOf, settled),
-          isUnfolded,
-          isLastRowOpen(g.entries),
-          ROW_COLUMNS.tree.handleAt,
-        ),
-      ])
-      return { el, padBelow: foldPadBelow(closed, isUnfolded) }
-    })
-    const trims = [0, ...groups.map(g => g.padBelow)]
-
-    return sections(
-      groups.map(g => g.el),
-      [],
-      trims,
+      ]),
     )
+
+    return sections(groups)
   }
 
   return { emptyState, needsYouView, findingsView }

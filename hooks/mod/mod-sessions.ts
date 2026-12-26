@@ -2,6 +2,7 @@ import type { Away, DemoCopy, LastAction, Session } from '../../types'
 import { emptySession, upgradeSession, type SavedSession } from '../../core/view/session-files'
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
+import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
@@ -86,9 +87,14 @@ export function cutOffUpdate<S extends Session>(s: S): S {
   return s.presence.isUpdating ? { ...s, presence: { ...s.presence, isUpdating: false, ledgerState: 'failed' } } : s
 }
 
-/** Row presses keep only their PR records, whose rows outlive a conversation's items. */
+/**
+ * Row presses keep only their PR records, whose rows outlive a conversation's items. They drop their `namedTurns`,
+ * since the ledger that follows counts its turns anew.
+ */
 export function withoutRowActions(lastActions: Record<string, LastAction>): Record<string, LastAction> {
-  return Object.fromEntries(Object.entries(lastActions).filter(([k]) => !/^[if]\d+$/.test(k)))
+  const kept = Object.entries(lastActions).filter(([k]) => !/^[if]\d+$/.test(k))
+
+  return Object.fromEntries(kept.map(([k, { namedTurns: _namedTurns, ...action }]) => [k, action]))
 }
 
 /** The mod's answer to an inbox tool call in `s`, which asks only for fields the conversation's agent has. */
@@ -132,16 +138,6 @@ export function withLoadedToolFields<S extends Session>(
         : null
 
   return toolFields === drawn.toolFields ? drawn : { ...drawn, toolFields }
-}
-
-/** Marks each message Claude Code still holds in its queue unconfirmed, once it may never run. */
-export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): Record<string, LastAction> {
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
-    ]),
-  )
 }
 
 /**

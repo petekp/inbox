@@ -69,11 +69,7 @@ function wrapTitle(r: RowBlock, sizes: Sizes): string {
   return `${r.title.slice(0, lineEnd)}\n${r.title.slice(at)}`
 }
 
-/**
- * A settled row's title and a Closed line's take one line, so the row folds into its one-line Closed line in place. A
- * Closed line is a nested row the person cannot select.
- */
-const isOneLineRow = (r: RowBlock): boolean => r.settled !== null || (r.depth > 0 && !r.isSelectable)
+const isOneLineRow = (r: RowBlock): boolean => r.settled !== null
 
 /**
  * How a row's title draws when the row is not open: `text` on one line cut with an ellipsis, or wrapped, `isClipped`

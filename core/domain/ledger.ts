@@ -1,6 +1,7 @@
 import type { Closed, ClosedFinding, Finding, Item, Ledger, PrOrder } from '../../types'
 
 import { recommendedOption } from './ask-match'
+import { reopenItem } from './ledger-close'
 import { EXPIRED } from './ledger-expiry'
 import { readKind } from './reply-parse'
 import { commandStepForm } from './step-forms'
@@ -40,6 +41,24 @@ export function isBlankLedger(ledger: Ledger): boolean {
  * findings were once not kept.
  */
 export function upgradeLedger(ledger: Ledger): Ledger {
+  return withUnsentDoneOpen(upgradeShape(ledger))
+}
+
+/**
+ * Opens each task whose Done message a host refused, which an earlier version saved closed with the `error`. That
+ * version also saved an `error` under an id ending in `:blocked` on tasks that needed no message, so those stay closed.
+ */
+function withUnsentDoneOpen(ledger: Ledger): Ledger {
+  const isUnsent = ({ doneNotification }: Closed) =>
+    doneNotification !== undefined &&
+    'error' in doneNotification &&
+    doneNotification.error !== undefined &&
+    !doneNotification.id.endsWith(':blocked')
+
+  return ledger.closed.filter(isUnsent).reduce((l, c) => reopenItem(l, c.id), ledger)
+}
+
+function upgradeShape(ledger: Ledger): Ledger {
   const {
     notes,
     decided,

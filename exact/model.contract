@@ -65,19 +65,6 @@ shape Row
   waiting: bool
   running: bool
 
-shape ClosedRow
-  id: string
-  version: string
-  title: InlineSpan[]
-  outcome: string
-  mark: string
-  tone: string
-  color: string
-  running: bool
-  failed: bool
-  age: string
-  actions: Button[]
-
 shape RowGroup
   id: string
   title: string
@@ -87,9 +74,6 @@ shape RowGroup
   count: number
   empty: string
   rows: Row[]
-  closed: ClosedRow[]
-  closedLabel: string
-  earlierLabel: string
   actions: Button[]
   result: GroupResult[]
 
@@ -241,10 +225,6 @@ shape Inbox
   prLines: PrLine[]
   prNotice: string
   prNoticeTone: string
-  prNoOpenText: string
-  prClosed: ClosedRow[]
-  prClosedLabel: string
-  prEarlierLabel: string
   prEmptyTitle: string
   prEmptyHint: string
   asksBadge: string
@@ -328,7 +308,6 @@ shape Place
   reply: string
   options: string[]
   folds: string[]
-  earlier: string[]
   collapsed: string[]
   collapses: CollapseEntry[]
 
@@ -348,13 +327,13 @@ shape Page
   visibilityState: string
   onLine: bool
 
-fn placeFor(places: Place[], id: string): Place = match first(places.filter(p => p.id == id)) { case some(p) => p, case none => Place(id=id, name="Agent session", tab="asks", asksExpanded="", findsExpanded="", prsExpanded="", asksTop=0, findsTop=0, statusTop=0, prsTop=0, reply="", options=[], folds=[], earlier=[], collapsed=[], collapses=[]) }
+fn placeFor(places: Place[], id: string): Place = match first(places.filter(p => p.id == id)) { case some(p) => p, case none => Place(id=id, name="Agent session", tab="asks", asksExpanded="", findsExpanded="", prsExpanded="", asksTop=0, findsTop=0, statusTop=0, prsTop=0, reply="", options=[], folds=[], collapsed=[], collapses=[]) }
 fn sessionName(rows: SessionEntry[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.name, case none => "Agent session" }
 fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "working" or s.state == "waiting") ? (not s.fresh ? "May be out of date" : s.attention != "" ? `${s.attention}${s.state == "working" ? " · Working…" : ""}` : s.state == "working" ? "Working…" : s.state == "waiting" ? "Waiting for input" : "Nothing needed") : s.state == "ended" ? "Ended" : s.state == "disconnected" ? "Disconnected" : s.state == "unsupported" ? "Unsupported" : "Unavailable"
 
 
 
-fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).map(g => g.closed.filter(r => r.id == row).map(r => r.actions.map(a => a.key).includes(key)).includes(true)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.prClosed.filter(r => r.id == row).map(r => r.actions.map(a => a.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true)
+fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true)
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 
@@ -513,9 +492,6 @@ shape VisualGroup
   count: number
   empty: string
   rows: VisualRow[]
-  closed: ClosedRow[]
-  closedLabel: string
-  earlierLabel: string
   actions: Button[]
   result: GroupResult[]
 
@@ -538,7 +514,6 @@ shape VisualFrame
   asks: VisualGroup[]
   finds: VisualGroup[]
   prs: VisualPr[]
-  prClosed: ClosedRow[]
   deadline: number
 
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
@@ -593,7 +568,6 @@ fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findi
 
 shape FoldPlan
   tab: string
-  closed: string[]
   statusFolds: string[]
   parents: string[]
   rows: string[]

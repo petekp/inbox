@@ -369,7 +369,7 @@ const sources: Sources = {
     await discardSavedDraft(storage, id, drafts)
     return { ok: true, id, state: 'stored', error: '' }
   },
-  loadInbox: async ([session, folds, earlier, collapsed, collapses, mode], _store, storage) => {
+  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
     const shownSince = viewingTimes.get(session) ?? 0
     const value = await loadCachedInbox(storage, await resolveApi(), session, () =>
       request(
@@ -383,7 +383,6 @@ const sources: Sources = {
             viewer: viewers.get(session)?.id ?? '',
             mode,
             folds,
-            earlier,
             collapsed,
             collapses,
           }),

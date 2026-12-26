@@ -522,14 +522,12 @@ for (const [where, { leave, comeBack }] of Object.entries(outOfSight))
       hostTasks().runWaiting(awayMs)
       write(outcome)
       await comeBack(panel)
-      const isFolded = where === "another terminal's page" && outcome === 'sent'
       const isCancelLeft = outcome === 'waiting'
       expect(heldRowOf(panel.drawOnce()).isLive).toBe(isCancelLeft)
       await panel.settle()
       await reread(panel)
       const { isLive, texts } = heldRowOf(painted(panel))
       expect(isLive).toBe(isCancelLeft)
-      if (isFolded) expect(texts).toEqual([])
-      else expect(texts).toContain(line)
+      expect(texts).toContain(line)
     },
   )

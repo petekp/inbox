@@ -71,7 +71,7 @@ describe('a record by id', () => {
     expect(open.ledger).toBe(closed)
     expect(open.result).toBe('Not recorded: the open question i2, "Publish the release notes?", asks this.')
     expect(record(closed, { id: 'i1', ask: 'Rename the release branch?' }).result).toBe(
-      'Not recorded: the user dismissed it. Do not record it again. If they bring it up, ask it in your reply.',
+      'Not recorded: the user dismissed it. If they ask for it back, record it again with id i4.',
     )
     const below = [{ kind: 'question' as const, ask: 'Tag the release build?', tab: 'Release', terminal: 'claude' }]
     expect(record(closed, { id: 'i1', ask: 'Tag the release build?' }, below).result).toBe(

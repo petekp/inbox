@@ -86,8 +86,6 @@ export function paneHandlers(m: Mod): PaneHandlers {
     closeField: id => closeField(m, id),
     editDraft: (id, text) => sendEvent({ type: 'edit-draft', id, text }),
     toggleHelp: () => toggleHelp(m),
-    setFold: (fold, isOpen) => sendEvent({ type: 'fold', fold, isOpen }),
-    showEarlier: fold => sendEvent({ type: 'earlier', fold }),
     setStatusFold: (id, isOpen) => sendEvent({ type: 'status-fold', id, isOpen }),
     runPress: runButtonPress,
     readAgain: () => readAgain(m),

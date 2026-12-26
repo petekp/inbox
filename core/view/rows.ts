@@ -29,7 +29,7 @@ export const NEEDS_YOU_GROUPS: {
   { kind: 'task', title: 'Tasks', list: 'tasks' },
 ]
 
-export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | { error: string; canUndo: boolean } | null
+export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | null
 
 export type RowState =
   | { is: 'open' }
@@ -48,8 +48,6 @@ export type RowState =
       /** When the close's message left, once the host has recorded it. It reads Queued `QUEUED_AFTER_MS` after that. */
       sentAt?: number
       closedAs: ClosedState
-      /** Its question, task or finding is still open while its message is held, so a tab shown since the press draws it too. */
-      isStillOpen?: true
       /** The words of a reply sent after the close, which the label reads with. */
       reply?: string
     }
@@ -105,7 +103,6 @@ export const ROW_COPY = {
   relevantFile: 'Relevant file: ',
   allOptions: (count: number) => `All ${count} options`,
   undo: 'Undo',
-  reopen: 'Reopen',
 } as const
 
 /**
@@ -342,10 +339,6 @@ export function allRows(v: InboxView): RowView[] {
   return [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]
 }
 
-export function settledRowIds(rows: RowView[]): string[] {
-  return rows.filter(r => r.state.is === 'settled').map(r => r.id)
-}
-
 export function shortAgo(ms: number): string {
   const age = ago(ms)
 
@@ -400,61 +393,43 @@ export function deliveryLabel(step: SendStep, label: string, reply?: string): st
   }
 }
 
-/** A settled row's mark: the one its line in the Closed list draws, so a row keeps its mark when it folds. */
-export function settledMark(state: Pick<SettledState, 'delivery' | 'closedAs'>): ResultMark {
-  return closedMark(state.closedAs, state.delivery)
-}
-
 /**
- * A closed row's mark, as `CLOSED_MARKS` gives it: running while its label reads "Sending", held or not, the still
- * queued mark while the message waits for the agent, and blank while its message is unconfirmed or refused.
+ * A settled row's mark, as `CLOSED_MARKS` gives it: running while its label reads "Sending", held or not, the still
+ * queued mark while the message waits for the agent, and blank while its message is unconfirmed.
  */
-export function closedMark(state: ClosedState, delivery: ClosedDelivery): ResultMark {
+export function settledMark({ closedAs, delivery }: Pick<SettledState, 'delivery' | 'closedAs'>): ResultMark {
   if (sendStepOf(delivery) === 'sending') return RUNNING_RESULT
   if (delivery === 'queued') return QUEUED_RESULT
-  return { text: delivery === null ? CLOSED_MARKS[state] : '', isRunning: false }
-}
-
-/** Whether a closed row offers Undo after its notification was refused. */
-export function canUndoRefused(delivery: ClosedDelivery): boolean {
-  return delivery !== null && typeof delivery === 'object' && delivery.canUndo
+  return { text: delivery === null ? CLOSED_MARKS[closedAs] : '', isRunning: false }
 }
 
 /**
- * The tone of a settled row's tint, which its title, mark and label take, from how the row closed: done once it was handled, from the press
- * on, whatever step its message is at; error once a send failed; muted for a dismissed or lapsed row. A host that does
+ * The tone of a settled row's tint, which its title, mark and label take, from how the row closed: done once it was
+ * handled, from the press on, whatever step its message is at; muted for a dismissed or lapsed row. A host that does
  * not hold a send until its run marks each send unconfirmed until it is accepted, so unconfirmed stays done.
  */
-export function closedTitleTone(state: Pick<SettledState, 'delivery' | 'closedAs'>): 'done' | 'muted' | 'error' {
-  if (isSendRefused(state.delivery)) return 'error'
-
+export function closedTitleTone(state: Pick<SettledState, 'closedAs'>): 'done' | 'muted' {
   return state.closedAs === 'handled' ? 'done' : 'muted'
-}
-
-/** Why the agent refused a closed row's message, or null when it was not refused. */
-export const refusalOf = (delivery: ClosedDelivery): string | null => (isSendRefused(delivery) ? delivery.error : null)
-
-function isSendRefused(delivery: ClosedDelivery): delivery is { error: string; canUndo: boolean } {
-  return delivery !== null && typeof delivery === 'object'
 }
 
 /** A settled row's label with its message's step, as "Queued: Yes", or a reply's words as "Replied: Call it hello". */
 export function settledLabel(label: string, delivery: ClosedDelivery, reply?: string): string {
-  if (delivery && typeof delivery === 'object') return `${label} · Not sent: ${delivery.error}`
   return deliveryLabel(sendStepOf(delivery), label, reply)
 }
 
 const MAX_OUTCOME_CHARS = 120
 
 /**
- * An outcome as a closed row shows it: whole, or cut at a word with an ellipsis when over `MAX_OUTCOME_CHARS`, so a
+ * An outcome as a settled row shows it: whole, or cut at a word with an ellipsis when over `MAX_OUTCOME_CHARS`, so a
  * long answer the person typed does not fill the row. The record keeps the whole text.
  */
 export function shortOutcome(outcome: string): string {
   return cutLine(outcome, t => t.length <= MAX_OUTCOME_CHARS)
 }
 
-/** A closed record's outcome as a look shows it. A finding a question replaced says where it went. */
-export function outcomeLabel(c: { outcome: string; askedAs?: string }): string {
-  return c.askedAs ? 'Now a question in Asks' : capitalized(shortOutcome(c.outcome))
+/** A closed record's outcome as a look shows it. A finding a question replaced says where it went, unless the person dismissed it. */
+export function outcomeLabel(c: { how?: Closed['how']; outcome: string; askedAs?: string }): string {
+  const isReplaced = c.askedAs !== undefined && c.how !== 'dismissed'
+
+  return isReplaced ? 'Now a question in Asks' : capitalized(shortOutcome(c.outcome))
 }

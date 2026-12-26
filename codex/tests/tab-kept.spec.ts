@@ -9,7 +9,7 @@ import { keptOf, uiOfKept } from '../src/tab-swap'
 
 const NOW = 1_000_000
 
-test('a page loads the state a 0.6.0 page kept: its tab, cursors, drafts, folds and shown time', () => {
+test('a page loads the state a 0.6.0 page kept: its tab, cursors, drafts and shown time, and ignores its Closed folds', () => {
   const old: Kept = {
     version: 1,
     isDemo: false,
@@ -32,12 +32,11 @@ test('a page loads the state a 0.6.0 page kept: its tab, cursors, drafts, folds 
   assert.equal(ui.typing, 'f1')
   assert.deepEqual(ui.drafts, { f1: { text: 'Half a reply', since: NOW }, i2: { text: 'Kept as a draft', since: 40 } })
   assert.deepEqual(ui.optionsShown, ['i2'])
-  assert.deepEqual(ui.unfolded, ['question', 'issue', 'opportunity'])
   assert.equal(ui.shownSince, 50)
   assert.deepEqual(ui.statusUnfolded, [])
 })
 
-test('what a page keeps reads in a 0.6.0 page as the same tab, cursors, draft and folds, and in a new page as the whole controller state', () => {
+test('what a page keeps reads in a 0.6.0 page as the same tab, cursors, draft and Status folds, and in a new page as the whole controller state', () => {
   const fresh = freshUi(CODEX_LOOK, 'needsYou')
   const ui: UiState = {
     ...fresh,
@@ -46,7 +45,6 @@ test('what a page keeps reads in a 0.6.0 page as the same tab, cursors, draft an
     typing: 'i2',
     drafts: { i2: { text: 'Waiting for access', since: 60 }, i4: { text: 'Use Node', since: 70 } },
     sentReplies: { i4: { pressId: 3, text: 'Use Node', atBefore: null, isConfirmed: true } },
-    unfolded: ['task'],
     statusUnfolded: ['s1'],
     undoSeen: { i1: NOW - 2_000 },
     errors: { i3: { text: 'Could not send.', at: NOW - 100 } },
@@ -69,7 +67,7 @@ test('what a page keeps reads in a 0.6.0 page as the same tab, cursors, draft an
   assert.deepEqual(kept.selection, { needsYou: 'i2', findings: null, prs: null })
   assert.equal(kept.typing, 'i2')
   assert.deepEqual(kept.drafts, [['i2', { text: 'Waiting for access', since: 60 }]])
-  assert.deepEqual(kept.unfolded, ['task'])
+  assert.deepEqual(kept.unfolded, [])
   assert.equal(kept.shownSince, 50)
   assert.deepEqual(kept.statusUnfolded, ['s1'])
   const swapped = uiOfKept(kept, NOW + 500)

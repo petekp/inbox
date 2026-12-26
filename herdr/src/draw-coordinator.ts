@@ -6,7 +6,6 @@ import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
-import type { FoldKind } from '../../types'
 import type { Block } from './blocks'
 import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
@@ -19,6 +18,7 @@ import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree
 import { withRunSessions } from './draw-run-sessions'
 import { isResumeResultDue } from './resume-all'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
+import type { GroupKind } from './row-groups'
 
 /** What the sessions under a coordinator add to each tab of its page, drawn. */
 export type CoordinatorRows = {
@@ -35,7 +35,7 @@ export type CoordinatorRows = {
   /** What leads Asks: the stopped turns, the open dialogs and the helpers that wait in their own terminal. */
   top: Block[]
   /** The rows of each group of Asks and Finds, on the tab that shows them. */
-  groups: Partial<Record<FoldKind, Block[]>>
+  groups: Partial<Record<GroupKind, Block[]>>
   /**
    * Every PR of the group by its lowercase ref, with the sessions under the coordinator that have it. Only the PRs tab
    * draws a `block`.

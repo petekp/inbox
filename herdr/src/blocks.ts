@@ -1,4 +1,4 @@
-import type { FoldKind, PressKind, Tab } from '../../types'
+import type { PressKind, Tab } from '../../types'
 import type { BannerView } from '../../core/view/banners'
 import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
@@ -42,12 +42,7 @@ export type Tone =
 export type Mark = { text: string; tone: Tone; isRunning: boolean }
 
 /** A change to what the look shows, which no host sees: an unfold, opening a tab at a row, or Help. */
-export type ViewChange =
-  | { showOptions: string }
-  | { closedFold: FoldKind }
-  | { earlier: FoldKind }
-  | { toggleFold: string }
-  | { showRow: { tab: Tab; id: string } }
+export type ViewChange = { showOptions: string } | { toggleFold: string } | { showRow: { tab: Tab; id: string } }
 
 /**
  * What a button does. `press` goes to the host in a press file. `effects` are what the press opens, copies or
@@ -156,7 +151,7 @@ export type RowBlock = {
   kind: 'row'
   id: string
   /**
-   * How many steps in its mark sits: one for a Closed list's lines, and an ask's place in a scoped Status tree. A PR's
+   * How many steps in its mark sits, as an ask's place in a scoped Status tree. A PR's
    * rows stay at 0: their marks hang at the edge under its title.
    */
   depth: number
@@ -174,7 +169,7 @@ export type RowBlock = {
   /** The session a scoped row comes from, whose page its `source` opens. */
   opens?: SessionKey
   /**
-   * The row's press status, or a Closed line's outcome, with the press result it reads when it has one. `aged` is its
+   * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
    */
   feedback: (PressLine & { source: Feedback | null }) | null
@@ -394,8 +389,8 @@ type BlockKind =
   | PrBlock
   | LineBlock
   /**
-   * A Closed fold or Other work's counts, which the person opens and shuts, with its chevron after its label. It starts
-   * at the text column, or at the edge when `isAtEdge`, as the PRs tab's Closed fold starts at the PR titles' edge.
+   * Other work's counts, which the person opens and shuts, with its chevron after its label. It starts at the text
+   * column.
    */
   | {
       kind: 'fold'
@@ -406,18 +401,7 @@ type BlockKind =
       change: ViewChange
       /** Other work's counts fold: its words are drawn as `label`, then each mark in its tone with its count. `text` still names it. */
       counts?: { label: string; items: { mark: Mark; text: string }[] }
-      /** A Closed fold's count, which its `text` names. */
-      total?: number
-      isAtEdge?: boolean
       gapAbove?: number
-    }
-  /** A line that shows more of an open Closed list, as "Show 4 earlier". */
-  | {
-      kind: 'more'
-      id: string
-      depth: number
-      text: string
-      change: ViewChange
     }
   | NoteBlock
   | CardBlock
