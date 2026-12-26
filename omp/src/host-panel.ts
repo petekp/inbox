@@ -97,11 +97,15 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     return rows
   }
 
-  async function releasePanel(id: string) {
+  async function releasePanel(id: string, reason?: 'clear') {
     const wasOpen = openPanels.delete(id)
+    const shown = takeShownRows(id)
+    if (reason === 'clear') {
+      uiStates.delete(id)
+      return
+    }
     const ui = uiStates.get(id)
     if (!wasOpen && !ui) return
-    const shown = takeShownRows(id)
     const now = deps.now()
     await change(id, s => ({
       ...lookEndedOn(s, now, shown),

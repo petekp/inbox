@@ -49,7 +49,7 @@ function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
 export function turnHandlers(
   context: HostContext,
   sessions: SessionCalls,
-  releasePanel: (id: string) => Promise<void>,
+  releasePanel: (id: string, reason?: 'clear') => Promise<void>,
 ) {
   const { deps, dir, openPanels, prepared, run, memory, dropTools, showBand, sendNotes } = context
   const { change, endedTurn, hostFor, updateHostFor, reportCounts, reportEnded, prepare, continueFork, catchUpUnseen } =
@@ -150,7 +150,7 @@ export function turnHandlers(
     memory.session.abort()
     memory.session = new AbortController()
     const left = memory.shownId ?? undefined
-    if (left && left !== id) deps.background(releasePanel(left))
+    if (left) deps.background(releasePanel(left))
     memory.shownId = id
     const { isCurrent } = sessionOwner(ctx, memory)
     const cwd = ctx.cwd
@@ -426,7 +426,7 @@ export function turnHandlers(
     if (agentTexts?.id === id) agentTexts = null
     typedIds.delete(id)
     context.openDialogs.delete(id)
-    context.uiStates.delete(id)
+    await releasePanel(id, 'clear')
     await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], shownSince: null, ui: null })).catch(
       () => undefined,
     )
