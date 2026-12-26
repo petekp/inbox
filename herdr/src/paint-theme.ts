@@ -301,7 +301,7 @@ export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
 export const HELP_ICON_TEXT = 10
 
-/** The separator between a status and its reasons, and between a heading and its count. */
+/** The separator between a session’s origin and what it does. */
 export const SEP = ' · '
 
 /** What a paint needs besides the blocks: the theme, the look's handlers, each row's move, and the open field. */

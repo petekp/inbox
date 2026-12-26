@@ -251,7 +251,7 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
   expect(provider.entryOf('herdr:local:s-shared-2')?.name).toBe('Task Two')
 })
 
-test('Quiet status fold collapses idle sessions behind Quiet · N and toggles via scoped-quiet-toggle', async () => {
+test('Quiet status fold collapses idle sessions behind Quiet N and toggles via scoped-quiet-toggle', async () => {
   const now = 1_700_000_000_000
   const quietView: ScopedView = {
     scope: { kind: 'all' },
