@@ -356,6 +356,29 @@ test('the inbox model is the newest Sonnet model the providers offer, with the i
   expect(w.completions[0]!.system).toEqual([systemText(OMP)])
 })
 
+test('a Sonnet that refuses the thinking setting omp picks by itself still fills the ledger', async () => {
+  const refusing = {
+    ...sonnet,
+    id: 'claude-sonnet-5-6',
+    identity: { family: 'sonnet', revision: '5.6.0' },
+    compat: { supportsBetweenToolsThinking: true },
+  }
+  w.models = [refusing]
+  const answering = deps()
+  createInbox(pi(), {
+    ...answering,
+    complete: async (model, context, options) => {
+      if (options.reasoning === undefined) throw new Error('error 400: "thinking.type.between_tools" is not supported')
+
+      return answering.complete(model, context, options)
+    },
+  })
+  await prompt('Add a greeting CLI')
+  await endAgent('Plan written. Which runtime?')
+  await settle()
+  expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Use Node or Python?'])
+})
+
 test('the @inbox role wins over a Sonnet model, and the panel names it', async () => {
   w.models = [smol, sonnet]
   w.inboxRoleModel = smol

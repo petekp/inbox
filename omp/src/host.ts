@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { version } from '../package.json'
 
-import type { AssistantMessage, Context, Model } from '@oh-my-pi/pi-ai'
+import type { AssistantMessage, Context, Model, SimpleStreamOptions } from '@oh-my-pi/pi-ai'
 import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent'
 
 import { copyToClipboard } from '../../node-host/clipboard'
@@ -33,7 +33,7 @@ import { bandLines, withScreenReadFailed } from './panel'
 import type { InboxModel, PanelScreen } from './panel'
 import { wrapText } from './panel-text'
 import { countCellsAsOmp, panelView, screenRows } from './panel-view'
-import { inboxModel } from './inbox-model'
+import { inboxEffort, inboxModel } from './inbox-model'
 import { styleOf } from './theme'
 import type { OmpState } from './state'
 import { readState, useQuestionHistory } from './state'
@@ -59,11 +59,9 @@ const INBOX_MODEL_TIMEOUT_MS = 120_000
 
 const BAND_KEY = 'inbox-band'
 
-type Complete = (
-  model: Model,
-  context: Context,
-  options: { apiKey: string; signal: AbortSignal },
-) => Promise<AssistantMessage>
+type CompleteOptions = Pick<SimpleStreamOptions, 'apiKey' | 'signal' | 'reasoning'>
+
+type Complete = (model: Model, context: Context, options: CompleteOptions) => Promise<AssistantMessage>
 
 /** What the host takes from outside, so a test can supply its own. */
 export type HostDeps = {
@@ -96,11 +94,7 @@ export type HostDeps = {
   stateFolder?: string | null
 }
 
-async function defaultComplete(
-  model: Model,
-  context: Context,
-  options: { apiKey: string; signal: AbortSignal },
-): Promise<AssistantMessage> {
+async function defaultComplete(model: Model, context: Context, options: CompleteOptions): Promise<AssistantMessage> {
   const { completeSimple } = await import('@oh-my-pi/pi-ai')
 
   return completeSimple(model, context, options)
@@ -169,7 +163,11 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
             systemPrompt: [system],
             messages: [{ role: 'user', content: prompt, timestamp: deps.now() }],
           },
-          { apiKey, signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS) },
+          {
+            apiKey,
+            signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS),
+            reasoning: inboxEffort(model) as SimpleStreamOptions['reasoning'],
+          },
         )
         if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
           const status = reply.errorStatus === undefined ? '' : ` ${reply.errorStatus}`
