@@ -1,6 +1,6 @@
 import type { LastAction, Ledger, PrViews } from '../../types'
 import { prMarkId } from './pr-rows'
-import { dismissal, isTracked } from './pr-views'
+import { dismissal, trackedPrRefs } from './pr-views'
 
 /**
  * `ledger` with a dismissed PR back on the PRs tab: no longer dismissed from the agent's order, and linked when it was
@@ -30,7 +30,7 @@ export function undoneDismiss(
   ref: string,
 ): { ledger: Ledger; drop: string[] } | null {
   const dismissed = dismissal(lastActions, ref)
-  const isOnTab = isTracked(prState, ledger, ref)
+  const isOnTab = trackedPrRefs(prState, ledger).has(ref)
   if (dismissed === null || isOnTab || prState.views[ref] === undefined) return null
 
   return { ledger: withUndismissed(ledger, ref, dismissed.isUnlinked !== true), drop: [prMarkId(ref)] }
