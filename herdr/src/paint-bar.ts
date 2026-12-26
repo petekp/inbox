@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
+import { BACK_TO_ALL } from './blocks'
 import { FILL_PAD_X_PT } from '../../core/view/layout'
 import { HELP_COPY } from '../../core/view/help'
 import { terminalArrowEl } from './paint-chevron'
@@ -19,7 +20,6 @@ import type { Bar } from './pane-pages'
 
 /** The widest the way back draws its page's name, so a long one leaves the page's own title room. */
 const BACK_MAX_W = 130
-const NARROW_BACK_MAX_W = 64
 
 type BarParts = {
   bar: Bar
@@ -59,7 +59,9 @@ const barButtonEl = (id: string, onClick: (cx: Context) => void, { t }: Paint) =
     .active(s => s.bg(pressedFillOf(t)))
     .on_click((_e, cx) => onClick(cx))
 
+/** A narrow pane has no room for a session's name beside the page's own, so the way back to one is ‹ alone. */
 function backEl(back: NonNullable<Bar['back']>, onBack: BarParts['onBack'], p: Paint): Element {
+  const isBare = p.isNarrow && back.label !== BACK_TO_ALL
   return barButtonEl('back', onBack, p)
     .flex_none()
     .mr(EDGE)
@@ -68,9 +70,9 @@ function backEl(back: NonNullable<Bar['back']>, onBack: BarParts['onBack'], p: P
     .child(
       div()
         .flex_none()
-        .max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W)
+        .max_w(BACK_MAX_W)
         .truncate()
-        .child(`‹ ${back.label}`),
+        .child(isBare ? '‹' : `‹ ${back.label}`),
     )
 }
 
