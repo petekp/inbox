@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-25T23:04:50.195Z. 944452 characters follow.
+// Built at 2026-12-26T00:15:58.123Z. 946882 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -8308,6 +8308,7 @@ var SESSION_CARD_COPY = {
   waitsInTerminal: (name) => `${name} waits in its terminal`,
   isBlocked: (name) => `${name} is blocked`
 };
+var needsPerson = (card) => card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson);
 var TOP_PLACE = { depth: 0, branch: null, ancestorHasMore: [] };
 var placeUnder = ({ depth, branch, ancestorHasMore }, hasMore) => ({
   depth: depth + 1,
@@ -9832,7 +9833,9 @@ function cardBlocks(card, { depth, tree, past }, o) {
     origin: card.origin,
     sentence: card.sentence,
     note: card.unread,
-    isSelected: id === o.ui.selectedKey
+    isSelected: id === o.ui.selectedKey,
+    isInside: depth > 0,
+    isOneLine: depth > 0 && !needsPerson(card)
   };
   return [
     header,
@@ -9992,6 +9995,9 @@ var CARD_PAD_X_PT = 3 * SPACE_UNIT;
 var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
 var AGE_END_BEARING_PT = 1.5;
 var CARD_GAP_PT = 2 * SPACE_UNIT;
+var CARD_COORDINATOR_GAP_PT = 1.5 * SPACE_UNIT;
+var QUIET_COORDINATORS_GAP_PT = 2 * SPACE_UNIT;
+var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
 var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
 var BANNER_GAP_PT = CONTROL_GAP_PT;
 var REPLY_FIELD_LINES = 6;
@@ -12534,9 +12540,11 @@ import { v_flex as v_flex5 } from "gpui-base";
 var isParted = (b) => b.kind === "status" || b.kind === "card" || b.kind === "heading" && b.isLabel;
 var PART_KEYS = {
   mark: (s) => s.kind !== "card" && s.mark ? `${s.mark.text} ${s.mark.tone}` : "",
-  name: (s) => s.kind === "heading" ? s.text : s.kind === "card" ? s.name : `${s.name} ${s.nameTone ?? ""}`,
+  name: (s) => s.kind === "heading" ? s.text : s.kind === "card" ? `${s.name} ${s.isInside ? "inside" : ""}` : `${s.name} ${s.nameTone ?? ""}`,
+  note: (s) => s.kind === "card" ? s.note ?? "" : "",
   under: (s) => s.kind === "heading" ? "" : s.kind === "card" ? `${s.origin ?? ""}
-${s.sentence ?? ""}` : s.under.map((l) => l.text).join(`
+${s.sentence ?? ""}
+${s.isOneLine ? `one line after ${s.note ?? ""}` : ""}` : s.under.map((l) => l.text).join(`
 `),
   was: (s) => s.kind === "status" ? s.was ?? "" : "",
   buttons: (s) => s.kind === "card" ? "" : s.buttons.map((b) => b.label).join(`
@@ -12602,8 +12610,11 @@ function withPartsOf(b, from, parts) {
     return {
       ...b,
       name: held("name") ? from.name : b.name,
+      isInside: held("name") ? from.isInside : b.isInside,
+      note: held("note") ? from.note : b.note,
       origin: held("under") ? from.origin : b.origin,
-      sentence: held("under") ? from.sentence : b.sentence
+      sentence: held("under") ? from.sentence : b.sentence,
+      isOneLine: held("under") ? from.isOneLine : b.isOneLine
     };
   }
   if (b.kind === "heading" || from.kind === "heading") {
@@ -13074,7 +13085,7 @@ function padOf(b) {
   if (b.kind === "heading" && b.opens !== undefined)
     return LINK_PAD;
   if (b.kind === "card")
-    return CARD_PAD_TOP_PT - CARD_BORDER_PT;
+    return b.isInside ? ROW_PAD_PT : CARD_PAD_TOP_PT - CARD_BORDER_PT;
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0;
 }
 var PADDED_KINDS = new Set(["row", "fold", "more", "cardMore"]);
@@ -13117,11 +13128,18 @@ function gapBetween(prev, b) {
     return SECTION_GAP;
   return itemGap(prev, b);
 }
+function gapInCard(prev, b) {
+  if (b.kind !== "card")
+    return 0;
+  if (!b.isOneLine)
+    return CARD_COORDINATOR_GAP_PT;
+  return prev.kind === "card" ? 0 : QUIET_COORDINATORS_GAP_PT;
+}
 function aboveOf(prev, b, section) {
   if (prev === null)
     return 0;
   if (b.card !== undefined && prev.card?.id === b.card.id)
-    return b.kind === "card" ? LIST_GAP : 0;
+    return gapInCard(prev, b);
   if (b.card !== undefined && prev.card !== undefined)
     return CARD_GAP_PT;
   const gap = section ?? gapBetween(prev, b);
@@ -13762,7 +13780,7 @@ function workedOut(f, b, passes, feeds) {
 }
 function feedsOf(blocks, moves) {
   return blocks.map((b, i) => {
-    if (moves[i]?.isMoving || moves[i]?.isGone)
+    if (b.kind === "card" || moves[i]?.isMoving || moves[i]?.isGone)
       return [];
     let next = i + 1;
     while (moves[next]?.isGone === true)
@@ -19012,32 +19030,44 @@ function pressLayers({ b, label, opens, header, isSelected }, bright, p, isInert
       return;
     p.open(opens, cx, header);
   }));
-  const over = layer().id(scopedId(`bright ${b.id}`, p)).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).child(bright.absolute().top(firstLineAt(b) - fill.top));
+  const over = layer().id(scopedId(`bright ${b.id}`, p)).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).children(bright.map((e) => e.absolute().top(firstLineAt(b) - fill.top)));
   return { under, over };
+}
+var pressLabelOf = (b) => `${SESSION_CARD_COPY.open}: ${[b.name, ...b.isOneLine ? [b.note, b.origin, b.sentence] : []].filter((text) => text !== null).join(", ")}`;
+var nameSizeOf = (b) => b.isInside ? TEXT : b.card?.isFramed ? HEAD_TEXT : SESSION_NAME_TEXT;
+var noteEls = (b, t) => b.note === null ? [] : [div24().flex_none().ml(INSET).text_color(t.muted).child(b.note)];
+function twoLineEl(b, p) {
+  const { t } = p;
+  const { partEl } = partsOf3("card", b.id, null, p);
+  const name = div24().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(nameSizeOf(b)).child(b.name);
+  const under = v_flex12().text_color(t.muted).children([b.origin, b.sentence].filter((text) => text !== null).map((text) => div24().whitespace_normal().child(text)));
+  return v_flex12().child(h_flex11().items_start().child(partEl("name", name)).children(noteEls(b, t).map((note) => partEl("note", note))).child(div24().flex_1().min_w(INSET)).child(pageArrowEl(faintOf(t)))).child(div24().pr(PAGE_ARROW_W + INSET).child(partEl("under", under)));
+}
+var oneLineName = (b, color) => div24().min_w(0).truncate().font_semibold().text_color(color).child(b.name);
+function oneLineEl(b, p) {
+  const { t } = p;
+  const { partEl } = partsOf3("card", b.id, null, p);
+  const does = [b.origin, b.sentence].filter((text) => text !== null).join(SEP);
+  const named = h_flex11().min_w(0).max_w_full().child(partEl("name", oneLineName(b, supportingOf(t)))).children(noteEls(b, t).map((note) => partEl("note", note)));
+  const sentence = partEl("under", div24().flex_1().min_w(MIN_TEXT_COLUMN_PT).truncate().text_color(t.muted).child(does));
+  return h_flex11().items_start().child(h_flex11().flex_1().min_w(0).h(LINE_HEIGHT).overflow_hidden().flex_wrap().items_start().gap_x(NAME_TO_SENTENCE_PT).child(named).child(sentence)).child(pageArrowEl(faintOf(t)).ml(INSET));
 }
 function cardEl(b, p, isInert) {
   const { t } = p;
-  const { partEl } = partsOf3("card", b.id, null, p);
-  const press = {
-    b,
-    label: `${SESSION_CARD_COPY.open}: ${b.name}`,
-    opens: b.opens,
-    header: b.id,
-    isSelected: b.isSelected
-  };
-  const brightArrow = pageArrowEl(t.foreground).right(p.edge - fillOf(b, p).right);
-  const { under: fill, over } = pressLayers(press, brightArrow, p, isInert);
-  const isCoordinator = b.card?.isFramed === true;
-  const name = partEl("name", div24().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(isCoordinator ? HEAD_TEXT : SESSION_NAME_TEXT).child(b.name));
-  const under = partEl("under", v_flex12().text_color(t.muted).children([b.origin, b.sentence].filter((text) => text !== null).map((text) => div24().whitespace_normal().child(text))));
-  return div24().relative().line_height(`${LINE_HEIGHT}px`).child(fill).child(nestedEl(v_flex12(), `indent ${b.id}`, b.depth, p).pl(p.edge).pt(firstLineAt(b)).pb(padOf(b)).child(h_flex11().items_start().child(name).when(b.note !== null, (e) => e.child(div24().flex_none().ml(INSET).text_color(t.muted).child(b.note ?? ""))).child(div24().flex_1().min_w(INSET)).child(pageArrowEl(faintOf(t)))).child(div24().pr(PAGE_ARROW_W + INSET).child(under))).child(over);
+  const fill = fillOf(b, p);
+  const press = { b, label: pressLabelOf(b), opens: b.opens, header: b.id, isSelected: b.isSelected };
+  const brightArrow = pageArrowEl(t.foreground).right(p.edge - fill.right);
+  const brightEdge = { ...p, edge: p.edge - fill.right + PAGE_ARROW_W + INSET };
+  const brightName = div24().left(0).right(0).child(nestedEl(h_flex11(), `bright indent ${b.id}`, b.depth, brightEdge).pl(p.edge - fill.left).child(partsOf3("bright", b.id, null, p).partEl("name", oneLineName(b, t.foreground))).children(noteEls(b, t).map((note) => note.opacity(0))));
+  const layers = pressLayers(press, b.isOneLine ? [brightName, brightArrow] : [brightArrow], p, isInert);
+  return div24().relative().line_height(`${LINE_HEIGHT}px`).child(layers.under).child(nestedEl(v_flex12(), `indent ${b.id}`, b.depth, p).pl(p.edge).pt(firstLineAt(b)).pb(padOf(b)).child(b.isOneLine ? oneLineEl(b, p) : twoLineEl(b, p))).child(layers.over);
 }
 function cardMoreEl(b, p, isInert) {
   const { t } = p;
   const words = (color) => h_flex11().gap(SMALL_GAP).text_color(color).child(b.text).child(pageArrowEl(color));
   const press = { b, label: b.text, opens: b.opens, header: b.header, isSelected: false };
   const brightWords = words(t.foreground).left(p.edge + b.depth * p.step - fillOf(b, p).left);
-  const { under: fill, over } = pressLayers(press, brightWords, p, isInert);
+  const { under: fill, over } = pressLayers(press, [brightWords], p, isInert);
   return div24().relative().child(fill).child(nestedEl(h_flex11(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).child(words(t.muted))).child(over);
 }
 
