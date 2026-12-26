@@ -100,6 +100,9 @@ export type CoordinatorPage = {
 
 export const scopedFindingId = (row: ScopedFindingRow): string => `scoped:${row.key}`
 
+/** An ask's place in the kept order, by kind, since questions and tasks are separate lists. */
+const askPlace = (row: ScopedAskRow): string => `${row.ask.kind} ${scopedAskId(row)}`
+
 /** The sessions `node` runs. The ones an ended session left behind follow it, so the page still lists them. */
 const runBy = (node: ScopedStatusNode): ScopedStatusNode[] =>
   node.children.flatMap(child => [child, ...(child.state === 'ended' ? runBy(child) : [])])
@@ -114,8 +117,8 @@ const fromSession = <T extends ScopedAskRow | ScopedFindingRow>(row: T): T => ({
 
 /**
  * What the page of coordinator `rootKey` adds to its own tabs. `view` is the coordinator's group, and `order` what the
- * last draw kept, empty at first. Once every session was read, what shows holds its order, so a new ask comes last.
- * `isOpening` says the person comes to the page with this draw, which sorts it afresh.
+ * last draw kept, empty at first. Once every session was read, what shows holds its order, as `keepsShownOrder`
+ * says. `isOpening` says the person comes to the page with this draw, which sorts it afresh.
  */
 export function coordinatorPage(
   view: ScopedView,
@@ -135,7 +138,7 @@ export function coordinatorPage(
   const waitingAsks = asks.filter(row => !holdsUp(row))
   const settledAsks = view.settled.asks.filter(isUnder).map(fromSession)
   const settledFindings = view.settled.findings.filter(isUnder).map(fromSession)
-  const listedAsks = inShownOrder([...waitingAsks, ...settledAsks].sort(compareGroupedAsks), scopedAskId)
+  const listedAsks = inShownOrder([...waitingAsks, ...settledAsks].sort(compareGroupedAsks), askPlace)
   const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
@@ -184,7 +187,7 @@ export function coordinatorPage(
     unreadSessions: view.unreadSessions - Number(isRootUnread),
     order: orderWith([
       ...blockedAgents.map(a => a.id),
-      ...listedAsks.map(scopedAskId),
+      ...listedAsks.map(askPlace),
       ...listedFindings.map(scopedFindingId),
       ...sessions.flatMap(everyRunSession).map(s => s.sessionKey),
     ]),

@@ -95,6 +95,38 @@ describe('sessions-list', () => {
     expect(titles(listWith([], [stop]))).toEqual(['Stopped by an API error', 'Needs you now'])
   })
 
+  test('gives a question that comes back its place, and the next one its session asks the place that was left last, once', () => {
+    const drawsOf = (...draws: string[][]) => {
+      let order: ShownOrder = []
+      return draws.map(ids => {
+        const asks = ids.map(id => ask(id, 50 - Number(id.slice(1))))
+        const list = listOf(
+          [session('Harbor', null, { asks }), session('Sails', 'Harbor', { asks: [ask('i2', 5)] })],
+          order,
+        )
+        order = list.order
+        return list.groups.flatMap(g => g.rows.map(r => (r.sessionName === 'Harbor' ? r.ask.id : 'sails'))).join(' ')
+      })
+    }
+    const four = ['i1', 'i2', 'i3', 'i4']
+
+    expect(drawsOf(four, ['i1', 'i3', 'i4'], four)).toEqual([
+      'i1 i2 i3 i4 sails',
+      'i1 i3 i4 sails',
+      'i1 i2 i3 i4 sails',
+    ])
+    expect(drawsOf(four, ['i1', 'i3', 'i4'], ['i1', 'i3', 'i4', 'i5'], [...four, 'i5']).slice(2)).toEqual([
+      'i1 i5 i3 i4 sails',
+      'i1 i2 i5 i3 i4 sails',
+    ])
+    expect(drawsOf(four, ['i1', 'i3', 'i4', 'i5'], ['i1', 'i3', 'i4', 'i5', 'i6']).slice(1)).toEqual([
+      'i1 i5 i3 i4 sails',
+      'i1 i5 i3 i4 sails i6',
+    ])
+    expect(drawsOf(four, ['i1', 'i2', 'i3'], ['i2', 'i3'], ['i2', 'i3', 'i5']).at(-1)).toBe('i5 i2 i3 sails')
+    expect(drawsOf(four, [...four, 'i5']).at(-1)).toBe('i1 i2 i3 i4 sails i5')
+  })
+
   test('keeps the row a press settled in its place, and its session out of Quiet', () => {
     const idle = { state: 'idle' as const }
     const open = viewOf([session('Harbor', null, { ...idle, asks: [ask('first', 20), ask('second', 10)] })])
