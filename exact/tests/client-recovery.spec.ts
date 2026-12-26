@@ -198,13 +198,16 @@ test('Undo can cancel an unresolved action without allowing another ordinary act
   try {
     const storage = diskStorage(root)
     const input = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'i1', draft: '', text: '' }
-    const original = await prepareSubmission(storage, input)
+    const [original, repeat] = await Promise.all([prepareSubmission(storage, input), prepareSubmission(storage, input)])
+    expect(repeat).toEqual(original)
     const undo = await prepareSubmission(storage, { ...input, key: 'c'.repeat(64), undo: true })
     if (original.kind !== 'send' || undo.kind !== 'send') throw new Error('Missing intent')
     expect(undo.action.id).not.toBe(original.action.id)
     expect(await prepareSubmission(storage, { ...input, key: 'd'.repeat(64), undo: true })).toEqual(undo)
     await expect(prepareSubmission(storage, { ...input, key: 'e'.repeat(64) })).rejects.toThrow('awaiting confirmation')
     expect((await readPending(storage)).length).toBe(2)
+    await settlePending(storage, undo.action.id, true)
+    expect(await readdir(join(root, 'pending'))).toEqual([original.action.journal + '.json'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

@@ -25,6 +25,7 @@ async function readAll(storage: Storage): Promise<Pending[]> {
     if (error.code === 'ENOENT') return []
     throw error
   })
+  const files = new Set(names)
   const pending: Pending[] = []
   for (const name of names) {
     if (!/^[a-f0-9]{32}\.json$/.test(name)) continue
@@ -49,7 +50,7 @@ async function readAll(storage: Storage): Promise<Pending[]> {
       ? submissionId(value.session, value.journal)
       : legacySubmissionId(value.key, value.text))
     if (value.id && value.id !== id) throw new Error('A saved action’s identity could not be verified.')
-    pending.push({ ...value, id, ...(names.includes(`${value.journal}.discarded`) ? { keepDraft: false } : {}) })
+    pending.push({ ...value, id, ...(files.has(`${value.journal}.discarded`) ? { keepDraft: false } : {}) })
   }
   return pending
 }
@@ -69,7 +70,24 @@ async function keepPending(storage: Storage, value: Omit<Pending, 'journal'> & {
   return pending
 }
 
-const seenSettled = new Set<string>()
+const seenSettled = new WeakMap<Storage, Set<string>>()
+
+function settledFor(storage: Storage) {
+  let known = seenSettled.get(storage)
+  if (!known) {
+    known = new Set()
+    seenSettled.set(storage, known)
+  }
+  return known
+}
+
+async function removeJournal(storage: Storage, journal: string) {
+  for (const suffix of ['json', 'discarded'])
+    await storage.fs.rm(`${PENDING}/${journal}.${suffix}`).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+  seenSettled.get(storage)?.delete(journal)
+}
 
 export async function readPending(storage: Storage): Promise<Pending[]> {
   return (await readAll(storage)).filter(p => !p.settled)
@@ -77,15 +95,22 @@ export async function readPending(storage: Storage): Promise<Pending[]> {
 
 export async function settlePending(storage: Storage, id: string, confirmed: boolean) {
   for (const action of (await readAll(storage)).filter(p => p.id === id)) {
+    if (!action.draft) {
+      await removeJournal(storage, action.journal)
+      continue
+    }
     await keepPending(storage, { ...action, settled: confirmed ? 'confirmed' : 'failed' })
-    seenSettled.add(action.journal)
+    settledFor(storage).add(action.journal)
   }
 }
 
 async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Promise<Result<'loadDrafts'>> {
   let drafts = saved
   for (const action of await readAll(storage)) {
-    if (action.settled) seenSettled.add(action.journal)
+    if (action.settled) {
+      if (!action.draft) await removeJournal(storage, action.journal)
+      else settledFor(storage).add(action.journal)
+    }
     if (!action.draft || !action.text || action.keepDraft === false) continue
     if (action.settled === 'confirmed') {
       drafts = drafts.filter(d => d.id !== action.draft || d.text !== action.text)
@@ -109,8 +134,9 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
 }
 
 export async function storeDrafts(storage: Storage, drafts: Result<'loadDrafts'>) {
-  const eligible = new Set(seenSettled)
+  const eligible = new Set(seenSettled.get(storage))
   await storage.fs.atomicWriteFile(DRAFTS, new TextEncoder().encode(JSON.stringify(drafts)))
+  if (eligible.size === 0) return
   for (const action of await readAll(storage)) {
     if (!action.settled || !eligible.has(action.journal)) continue
     const saved = drafts.find(d => d.id === action.draft)
@@ -122,11 +148,7 @@ export async function storeDrafts(storage: Storage, drafts: Result<'loadDrafts'>
           ? saved?.text !== action.text
           : !!saved?.text)
     if (!represented) continue
-    for (const suffix of ['json', 'discarded'])
-      await storage.fs.rm(`${PENDING}/${action.journal}.${suffix}`).catch(error => {
-        if (error.code !== 'ENOENT') throw error
-      })
-    seenSettled.delete(action.journal)
+    await removeJournal(storage, action.journal)
   }
 }
 
@@ -146,15 +168,34 @@ type SubmissionInput = Pick<Pending, 'session' | 'key' | 'text' | 'row' | 'draft
   previousId?: string
 }
 
+const preparing = new WeakMap<Storage, Promise<void>>()
+
 /**
  * The action to send for a press, from the pending journal. A press repeating an unsettled action reuses its operation,
  * so the helper and host apply it once. A new press on a row replaces the row's actions whose delivery
  * `isUnconfirmed` reports, and any other unsettled action there refuses it.
  */
-export async function prepareSubmission(
+export function prepareSubmission(
   storage: Storage,
   input: SubmissionInput,
   isUnconfirmed: (id: string) => Promise<boolean> = async () => false,
+) {
+  const run = (preparing.get(storage) ?? Promise.resolve()).then(() => prepare(storage, input, isUnconfirmed))
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  preparing.set(storage, tail)
+  void tail.then(() => {
+    if (preparing.get(storage) === tail) preparing.delete(storage)
+  })
+  return run
+}
+
+async function prepare(
+  storage: Storage,
+  input: SubmissionInput,
+  isUnconfirmed: (id: string) => Promise<boolean>,
 ): Promise<{ kind: 'send'; action: Pending; repeatNotice: string } | { kind: 'receipt'; id: string }> {
   if (input.text.length > MAX_REPLY_LENGTH) throw new SubmissionRefusedError('Reply must be at most 8,000 characters.')
   const all = await readAll(storage)
