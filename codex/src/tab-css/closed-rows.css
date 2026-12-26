@@ -50,7 +50,7 @@
     background-color: var(--selected);
   }
 }
-.settled-line {
+.settled-line.parted {
   overflow-wrap: break-word;
   /* The button is taller than the line, so the clip that hides a line's first separator leaves it room. */
   --pill-reach: calc(-2 * var(--unit));
@@ -65,14 +65,14 @@
   text-overflow: ellipsis;
 }
 /* The result and its button move to a line of their own together, so the button always ends the result's line. */
-.settled-line > .settled-result {
+.settled-line > .part.settled-result {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   column-gap: var(--item-gap);
   text-indent: 0;
 }
-.settled-line > .settled-result.own-line,
+.settled-line > .part.settled-result.own-line,
 .settled-line > .tone-error {
   flex-basis: 100%;
 }
@@ -89,7 +89,8 @@
 .settled .outcome-label {
   color: var(--muted);
 }
-/* The pill keeps the line's height, so the row does not grow. */
+/* The pill is a little taller than its line and takes only the line's height, so the row does not grow and the pill
+   stays clear of the title above it. */
 .key.undo {
   flex: none;
   white-space: nowrap;
@@ -97,7 +98,10 @@
   position: relative;
   isolation: isolate;
   overflow: clip;
-  margin: calc(-1 * (var(--unit) + var(--button-border))) 0 calc(-1 * (var(--unit) + var(--button-border))) auto;
+  --pill-h: calc(6 * var(--unit));
+  min-height: var(--pill-h);
+  padding-block: 0;
+  margin: calc((var(--line) - var(--pill-h)) / 2) 0 calc((var(--line) - var(--pill-h)) / 2) auto;
   background: color-mix(in oklab, var(--soft) 45%, transparent);
 }
 .key.undo.undoing {
