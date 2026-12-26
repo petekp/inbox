@@ -136,7 +136,7 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
 
 /** The session ends its conversation: at exit, and at /clear, /resume and /branch, which go on with another. */
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
-  sessionState.endReason = reason
+  const previous = conversation.id
   sessionState.loadRevision++
   liftSendHold()
   if (mod.isOn) {
@@ -152,7 +152,10 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   // /clear, /resume and /branch (which reports resume) go on in this process with another conversation.
   if (mod.isOn && (reason === 'clear' || reason === 'resume')) {
     sessionState.isConversationLoading = true
+    sessionState.ended = { id: previous, reason }
     conversation.generation += 1
+    conversation.id = ''
+    conversation.root = ''
     await Promise.all([
       replaceDrawn(m, s => {
         const empty = cleared(s)
@@ -165,7 +168,7 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
           presence: { ...empty.presence, isUpdating: false },
         }
       }),
-      leaveUi(m),
+      leaveUi(m, previous),
       m.atoms.away.update(a => ({ ...a, isAway: false })),
     ])
     resetTurn()

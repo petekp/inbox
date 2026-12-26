@@ -12,6 +12,7 @@ import {
   broughtBack,
   conversation,
   currentOwner,
+  isCurrent,
   cutOffUpdate,
   type LoadedBy,
   type Owner,
@@ -81,7 +82,16 @@ export async function loadStartedConversation(m: Mod) {
  */
 export async function loadMissingConversation(m: Mod) {
   const id = await m.conversation.id()
-  if (id !== '' && conversation.id === '') await loadConversation(m, id, 'mod-start')
+  if (id !== '' && conversation.id === '' && !sessionState.ended) await loadBoundConversation(m, id)
+}
+
+export function loadBoundConversation(m: Mod, id: string): Promise<void> {
+  if (loading?.id === id && loading.revision === sessionState.loadRevision) return loading.rowsLoaded
+  const ended = sessionState.ended
+  const parent = ended?.reason === 'resume' ? ended.id : undefined
+  const by = ended?.reason === 'clear' ? 'clear' : ended || conversation.id ? 'resume' : 'mod-start'
+
+  return loadConversation(m, id, by, parent || undefined)
 }
 
 /**
@@ -90,9 +100,14 @@ export async function loadMissingConversation(m: Mod) {
  * engine names. Null when the engine names none, or when the session moved to another conversation meanwhile.
  */
 export async function loadedOwner(m: Mod): Promise<Owner | null> {
-  const id = conversation.id !== '' ? conversation.id : await m.conversation.id()
-  if (id === '') return null
-  if (conversation.id === '') void loadConversation(m, id, 'mod-start').catch(() => undefined)
+  const activeLoad = loading?.revision === sessionState.loadRevision ? loading : null
+  const generation = conversation.generation
+  const id = activeLoad?.id ?? (conversation.id || (await m.conversation.id()))
+  if (!id || generation !== conversation.generation) return null
+  if (!activeLoad && conversation.id === '') {
+    if (id === sessionState.ended?.id) return null
+    void loadBoundConversation(m, id).catch(() => undefined)
+  }
   // A load that replaces the one awaited, as /clear's does, brings the rows back in its place.
   let awaited: typeof loading = null
   while (loading?.id === id && loading !== awaited) {
@@ -100,7 +115,7 @@ export async function loadedOwner(m: Mod): Promise<Owner | null> {
     await awaited.rowsLoaded
   }
 
-  return conversation.id === id ? currentOwner() : null
+  return conversation.id === id && generation === conversation.generation ? currentOwner() : null
 }
 
 async function prepareConversation(m: Mod, id: string, revision: number, by: LoadedBy, forkedFrom?: string) {
@@ -159,6 +174,7 @@ async function loadConversationRows(
   if (revision !== sessionState.loadRevision) return
   const isLoading = () => revision === sessionState.loadRevision && conversation.id === id
   cancelUndoScroll()
+  sessionState.ended = null
   conversation.id = id
   conversation.root = sessionRoot
   conversation.loadedBy = by
@@ -180,7 +196,6 @@ async function loadConversationRows(
   // Before notePlace's save, so this conversation is never saved with the previous one's tool fields.
   await replaceDrawn(m, s => withLoadedToolFields(cutOff(s), by, saved?.session, parent, turns))
   if (revision !== sessionState.loadRevision) return
-  void notePlace(m)
   const isFresh = isBlankLedger(current)
   const isUnread =
     (await m.atoms.unreadable.update(u =>
@@ -188,6 +203,8 @@ async function loadConversationRows(
     )) === id
   if (!isLoading()) return
   if (saved !== null) await bringBack(m, parent ?? saved.session, isLoading, parent !== undefined)
+  if (!isLoading()) return
+  void notePlace(m)
   endConversationLoad(m, revision)
   const { ledger, presence } = await m.atoms.session.read()
   const isEmpty = isBlankLedger(ledger)
@@ -280,14 +297,16 @@ export async function readAgain(m: Mod) {
 }
 
 async function notePlace(m: Mod) {
-  const change = await placeNow(m)
-  if (change) await m.commit(currentOwner(), change).catch(() => undefined)
+  const owner = currentOwner()
+  const change = await placeNow(m).catch(() => null)
+  if (change && isCurrent(owner)) await m.commit(owner, change).catch(() => undefined)
 }
 
 /** The change that saves where the session runs now. Null when that folder is not known. */
 export async function placeNow(m: Mod): Promise<((s: Session) => Session) | null> {
+  const owner = currentOwner()
   const folder = await sessionFolder(m.commands)
-  if (!folder) return null
+  if (!folder || !isCurrent(owner)) return null
   const left = conversation.root
   conversation.root = folder
   const saved = (await m.atoms.session.read()).place?.folder ?? null
@@ -308,7 +327,7 @@ export function switchOf(e: { id?: string; messages?: readonly { handle?: unknow
 /** session.load bound the conversation `id`, after /clear, /resume or /branch. */
 export async function conversationSwitched(m: Mod, id: string, source: 'clear' | 'resume' | 'fork') {
   if (mod.isOn && id !== conversation.id)
-    await loadConversation(m, id, source, source === 'fork' ? conversation.id : undefined)
+    await loadConversation(m, id, source, source === 'fork' ? (sessionState.ended?.id ?? conversation.id) : undefined)
 }
 
 /** The Claude app starts a new session in a spare folder and moves it to the project as its first prompt is sent. */

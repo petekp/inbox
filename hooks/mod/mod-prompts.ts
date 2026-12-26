@@ -9,7 +9,7 @@ import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
 import { arrived, messageText, noteStored } from './mod-delivery'
 import { isPaneShown } from './mod-drawn'
-import { loadConversation, sessionMoved } from './mod-load'
+import { loadBoundConversation, sessionMoved } from './mod-load'
 import type { Mod } from './mod-ports'
 import { delegateWaits } from './mod-records'
 import { commitLedger } from './mod-session-write'
@@ -142,16 +142,14 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   void recheckAgentTools(m)
   // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or
   // /branch checks the id too. A reload that session.load already did leaves the ids equal.
+  const generation = conversation.generation
   const sessionId = await m.conversation.id()
-  if (sessionId !== conversation.id) {
-    const reason = sessionState.endReason
-    sessionState.endReason = null
-    const parent = reason === 'resume' ? conversation.id : undefined
-    const isFirstLoad = conversation.id === ''
-    const by = isFirstLoad ? 'mod-start' : reason === 'clear' ? 'clear' : 'resume'
-    await loadConversation(m, sessionId, by, parent || undefined)
-  }
+  if (generation !== conversation.generation) return []
+  const needsLoad = sessionId !== '' && (sessionId !== conversation.id || sessionState.isConversationLoading)
+  if (needsLoad) await loadBoundConversation(m, sessionId)
+  if (sessionId !== conversation.id || generation !== conversation.generation) return []
   await sessionMoved(m)
+  if (sessionId !== conversation.id || generation !== conversation.generation) return []
   const origin = e.origin
   // send() already recorded this mod's own prompts.
   if (origin.kind === 'plugin' && origin.name === 'inbox') return []
