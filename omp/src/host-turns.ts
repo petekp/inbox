@@ -368,6 +368,7 @@ export function turnHandlers(
     const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
     const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null
     let remaining = editorAtEnd
+    let reportWithdrawal: (() => Promise<void>) | undefined
     const stop = await stopOf(last, deps.isUsageLimit, deps.now())
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
     // Escape on the ask dialog aborts the turn, so it ends with no reply text.
@@ -386,7 +387,11 @@ export function turnHandlers(
     const written = await change(id, s => {
       isCleared = (clears.get(id) ?? 0) !== clearsAtEnd
       if (isCleared) return s
-      const taken = editorAtEnd !== null ? withdrawnSends(s, editorAtEnd) : { state: s, editorText: null }
+      const taken =
+        editorAtEnd !== null
+          ? withdrawnSends(s, editorAtEnd, host.commands)
+          : { state: s, editorText: null, report: undefined }
+      reportWithdrawal = taken.report
       remaining = taken.editorText
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
       addsPr = addsTabPr(s, ended)
@@ -395,6 +400,7 @@ export function turnHandlers(
       return { ...placedAt(settled, cwd, git), stop }
     }).catch(() => null)
     if (!written || isCleared) return
+    await reportWithdrawal?.()
     const sameSession = isCurrent()
     if (
       editor &&

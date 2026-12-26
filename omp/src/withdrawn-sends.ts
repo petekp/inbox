@@ -1,5 +1,5 @@
 import type { Session } from '../../types'
-import { reopenedOnRefusal } from '../../core/runtime/remote-command-state'
+import { reopenedOnRefusal, saveDeliveryOutcome, type CommandStore } from '../../core/runtime/remote-command-state'
 import { reopenRefusedDone, withFailure } from '../../core/view/press-reducer'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
@@ -23,18 +23,29 @@ function withoutEntry(editor: string, text: string): string | null {
  * `s` with each press message that omp withdrew from its follow-up queue marked Not sent, and the remaining draft. omp
  * puts a follow-up that Escape withdraws back in the editor, so a queued message whose text is in `editorText` never
  * reached the agent. An answer it carried reopens its question, and a Done notice it carried reopens its tasks, as when
- * omp refuses a send. The row offers its buttons again.
+ * omp refuses a send. If another press replaced the row's action, the editor may hold the only copy of the reply.
  */
-export function withdrawnSends<S extends Session>(s: S, editorText: string): { state: S; editorText: string } {
+export function withdrawnSends<S extends Session>(s: S, editorText: string, commands?: CommandStore) {
+  let unmatched = editorText
   const withdrawn = new Set<Session['sent'][number]>()
   for (const send of s.sent) {
     if (send.deliveryId === null || send.phase !== 'accepted') continue
-    const rest = withoutEntry(editorText, send.text)
+    const rest = withoutEntry(unmatched, send.text)
     if (rest === null) continue
     withdrawn.add(send)
-    editorText = rest
+    unmatched = rest
   }
-  if (!withdrawn.size) return { state: s, editorText }
+  const replaced: Session['sent'] = []
+  const report = async () => {
+    for (const send of replaced) {
+      if (send.deliveryId && send.commandIds?.length)
+        await saveDeliveryOutcome(commands, { ids: send.commandIds, arrived: false }, send.deliveryId, {
+          state: 'rejected',
+          reason: STOPPED_BEFORE_READ,
+        })
+    }
+  }
+  if (!withdrawn.size) return { state: s, editorText, report }
   let { lastActions, ledger, told } = s
   for (const x of withdrawn) {
     const rows = Object.keys(lastActions).filter(id => {
@@ -48,6 +59,8 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
       ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at))
     }
     const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
+    if (rows.length || notified.length) editorText = withoutEntry(editorText, x.text) ?? editorText
+    else if (x.commandIds?.length) replaced.push(x)
     lastActions = notified.reduce(
       (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
       lastActions,
@@ -58,5 +71,6 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
   return {
     state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.has(x)) },
     editorText,
+    report,
   }
 }
