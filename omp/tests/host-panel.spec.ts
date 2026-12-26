@@ -221,7 +221,7 @@ test('the band is not drawn without a terminal UI', async () => {
   expect(widgets).toHaveLength(0)
 })
 
-test('/inbox hides the band while the panel shows, draws the session, presses, and brings the band back', async () => {
+test('/inbox hides the band while the panel shows, returns while it is open, draws the session, presses, and brings the band back on its close', async () => {
   createInbox(pi(), deps())
   const { ctx, widgets, components } = tuiCtx()
   await record({ kind: 'task', ask: 'Try the CLI by hand' }, ctx)
@@ -234,9 +234,10 @@ test('/inbox hides the band while the panel shows, draws the session, presses, a
   panel.handleInput('d')
   await until(() => state().ledger.closed.length > 0)
   expect(state().ledger.closed.map((c: { ask: string }) => c.ask)).toEqual(['Try the CLI by hand'])
-  panel.handleInput('\x1b')
   await opened
-  panel.dispose()
+  expect(widgets.at(-1)!.content).toBeUndefined()
+  panel.handleInput('\x1b')
+  await until(() => widgets.at(-1)!.content !== undefined)
   expect(widgets.at(-1)!.content).toBeInstanceOf(Function)
 })
 
