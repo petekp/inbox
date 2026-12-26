@@ -106,19 +106,19 @@ async function inboxTextLeft(m: Mod): Promise<string | null> {
   const { inbox } = (await m.atoms.session.read()).told
   if (inbox === null) return null
   const messages = await m.conversation.requestMessages().catch(() => null)
-  const isHeld = (messages ?? []).some(message =>
-    message.content.some(block => blockTexts(block).some(t => t.includes(inbox))),
-  )
+  if (messages === null) return null
+  const found = messages.findLast(message => message.content.some(block => containsInbox(block, inbox)))
 
-  return messages === null || isHeld ? null : inbox
+  return found ? null : inbox
 }
 
-/** A block's text. A prompt sent after a tool's result reaches the request inside that `tool_result` block's `content`. */
-function blockTexts(block: ApiContentBlock): string[] {
+/** A prompt sent after a tool's result can be nested inside its `tool_result` block. */
+function containsInbox(block: ApiContentBlock, inbox: string): boolean {
   const { text, content } = block
-  if (typeof text === 'string') return [text]
-  if (typeof content === 'string') return [content]
-  return Array.isArray(content) ? content.flatMap(inner => (isBlock(inner) ? blockTexts(inner) : [])) : []
+  if (typeof text === 'string') return text.includes(inbox)
+  if (typeof content === 'string') return content.includes(inbox)
+
+  return Array.isArray(content) && content.some(inner => isBlock(inner) && containsInbox(inner, inbox))
 }
 
 const isBlock = (value: unknown): value is ApiContentBlock =>
