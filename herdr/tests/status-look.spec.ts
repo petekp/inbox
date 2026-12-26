@@ -238,6 +238,25 @@ test('an ended look goes to its session’s press folder as a look file the host
   const failing = { ...io, write: async () => 'disk full' }
   await writeLook({ host: { ...host, place: { ...host.place, io: failing } }, look })
   expect(woken).toEqual(['t1'])
+  for (const first of ['refused', { unsure: 'no response' }]) {
+    const published: string[] = []
+    let attempted = false
+    const writes = {
+      ...io,
+      write: async (_path: string, text: string) => {
+        if (!attempted) {
+          attempted = true
+          if (typeof first !== 'string') published.push(text)
+          return first
+        }
+        published.push(text)
+        return null
+      },
+    }
+    await writeLook({ host: { ...host, place: { ...host.place, io: writes } }, look })
+    expect(published).toEqual(written.map(f => f.text))
+  }
+  expect(woken).toEqual(['t1', 't1'])
 })
 
 test('the Inbox view reports the Status rows it measured and drew when the person leaves the Status tab or closes the pane', async () => {

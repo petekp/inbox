@@ -134,9 +134,14 @@ export const isSameHost = (a: Host | null, b: Host | null): boolean =>
 
 /** Writes `file` to the press folder of `host`, then wakes it on its terminal. */
 export async function writeReport({ sessionId, place, terminal }: Host, file: HerdrFile): Promise<void> {
-  const isWritten =
-    (await place.io.write(pressPath(place.appHome(), sessionId, file.id), JSON.stringify(file))) === null
-  if (isWritten) await place.io.wake(terminal, file.id)
+  const home = place.appHome()
+  const path = pressPath(home, sessionId, file.id)
+  const text = JSON.stringify(file)
+  let failure = await place.io.write(path, text)
+  // An ended look gets no periodic report. Only a definite refusal means the host could not have read it.
+  if ('look' in file && typeof failure === 'string' && place.appHome() === home)
+    failure = await place.io.write(path, text)
+  if (failure === null) await place.io.wake(terminal, file.id)
 }
 
 /**
@@ -166,6 +171,20 @@ export function statusDrawn(
   return { sessionId, place, terminal, writtenAt, placed }
 }
 
+function samePlaces(a: StatusPlaced | null, b: StatusPlaced | null): boolean {
+  if (a === b) return true
+  if (!a || !b || a.height !== b.height || a.room !== b.room || a.rows.length !== b.rows.length) return false
+  return a.rows.every((row, i) => {
+    const other = b.rows[i]
+    return (
+      other !== undefined &&
+      row.top === other.top &&
+      row.work.length === other.work.length &&
+      row.work.every((id, j) => id === other.work[j])
+    )
+  })
+}
+
 /** A look at a session's Status that ended, for its host. */
 type EndedLook = { host: Host; look: ReportedLook }
 
@@ -189,8 +208,8 @@ export class StatusLook {
   private run: Run | null = null
 
   drew(drawn: StatusDrawn | null, now: number): void {
-    const isSamePlaces = JSON.stringify(drawn?.placed ?? null) === JSON.stringify(this.drawn?.placed ?? null)
-    if (!isSamePlaces) this.restsFrom = now
+    if (!isSameHost(drawn, this.drawn) || !samePlaces(drawn?.placed ?? null, this.drawn?.placed ?? null))
+      this.restsFrom = now
     this.drawn = drawn
   }
 
