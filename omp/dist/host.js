@@ -2519,7 +2519,7 @@ var ANTIGRAVITY = {
     },
     "exchange-trigger": {
       kind: "different",
-      reason: "No agy hook names where a prompt came from. A turn that continues after a subagent repeats the earlier prompt, and a first PreInvocation that repeats a paused prompt after the session went idle reads as unknown."
+      reason: "No agy hook names where a prompt came from. A turn agy starts itself, when a background command or a subagent finishes, repeats the last message. The transcript shows a reply after that message, so the host reads the turn's trigger as unknown."
     },
     "settle-window": { kind: "full" },
     "fold-on-typed-message": { kind: "full" },
@@ -2537,7 +2537,7 @@ var ANTIGRAVITY = {
     },
     "compare-in-background": {
       kind: "different",
-      reason: "agy keeps the parent's turn open while a subagent runs, and the turn goes on when the subagent ends. So the comparison comes back in the same turn, not a later one."
+      reason: "The Compare message asks the agent to compare in its own turn, as in Codex. When the agent hands it to a subagent anyway, agy starts a turn of its own with the result."
     },
     "compare-page": { kind: "full" },
     "running-marks": {
