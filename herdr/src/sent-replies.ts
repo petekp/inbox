@@ -51,7 +51,7 @@ type Settled = { back: { blockId: string; hint: string | null }[]; isChanged: bo
  */
 export class SentReplies {
   private readonly sent = new Map<number, SentReply>()
-  /** The words of replies that did not arrive, by row, until its field is closed. */
+  /** The words of replies that have not arrived, by row, until its field is closed or the reply arrives. */
   private readonly returning = new Map<string, string>()
   private listUses = 0
 
@@ -149,6 +149,7 @@ export class SentReplies {
         continue
       }
       this.sent.delete(uiPressId)
+      if (fate === 'release' && this.returning.get(reply.blockId) === reply.text) this.returning.delete(reply.blockId)
       if (fate !== 'release' || !isNewest || now.drafts.get(reply.blockId)?.trim() !== reply.text) continue
       now.drafts.delete(reply.blockId)
       settled.isChanged = true

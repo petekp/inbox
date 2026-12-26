@@ -236,3 +236,17 @@ test('a Group field opened while its reply is queued is empty, and the words com
   list.closeField(false, cx)
   expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
 })
+
+test('a Group reply that arrives while its row’s field is open does not come back as a draft once the field closes', async () => {
+  const { list, cx, pressIds, send, publish, take } = await groupReply()
+  await send()
+  const [pressId] = pressIds()
+  if (pressId === undefined) throw new Error('no press file written')
+  take(pressId)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'queued', message: WORDS } })
+  list.openField(BLOCK_ID, 'Reply…', cx)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'unconfirmed', message: WORDS } })
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'arrived' } })
+  list.closeField(false, cx)
+  expect(list.drafts.has(BLOCK_ID)).toBe(false)
+})

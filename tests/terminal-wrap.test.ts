@@ -24,6 +24,9 @@ test('a narrow row’s sending label names what goes out on up to two lines with
   expect(narrow.lines[0]).toContain('Sending reply: I have')
   expect(terminalSettledLabel(label, 90, false, 'Cancel')).toEqual({ lines: [label], isUndoUnder: false })
   expect(terminalSettledLabel('Sending: Fix', 30, false, 'Cancel').lines).toEqual(['Sending: Fix'])
+  const unspaced = terminalSettledLabel(`Sending reply: ${'検索'.repeat(20)}`, 30, false, 'Cancel').lines
+  expect(unspaced.length).toBe(2)
+  expect(unspaced[1]).toMatch(/検索.*…$/)
 })
 
 test('a terminal field is as wide as its row from the Claude Code release that wraps it there, and a long reply takes all six rows in a narrow pane', () => {

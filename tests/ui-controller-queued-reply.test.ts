@@ -82,3 +82,22 @@ test('a queued reply that turns unconfirmed puts its words back once, so words t
   const left = send(cleared, unconfirmed, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 80).ui
   expect(read(left, unconfirmed, T0 + 90).ui.drafts.i1?.text).toBe('')
 })
+
+test('Discard on the empty field of a queued reply that did not arrive puts the words back and keeps the row', () => {
+  const queued = read(sent().ui, withReply({ state: 'queued', message: 'Use Node' }), T0 + 40).ui
+  const opened = send(
+    queued,
+    withReply({ state: 'queued', message: 'Use Node' }),
+    { type: 'open-field', id: 'i1' },
+    T0 + 45,
+  ).ui
+  const closed = withReply({ state: 'unconfirmed', message: 'Use Node' }, closedByAgent(S, 'i1', T0 + 50))
+  const left = send(
+    read(opened, closed, T0 + 55).ui,
+    closed,
+    { type: 'close-field', id: 'i1', isDiscard: true },
+    T0 + 60,
+  ).ui
+  expect(left.drafts.i1?.text).toBe('Use Node')
+  expect(allRows(viewOf(closed, left, T0 + 60)).find(r => r.id === 'i1')?.state?.is).toBe('held')
+})

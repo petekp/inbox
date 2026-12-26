@@ -288,8 +288,17 @@ export const SETTLED_LINE_GAP = 2
 /** The fewest cells a cut result label keeps on one line, so the row still names what it sent. */
 const SETTLED_LABEL_MIN_CELLS = 24
 
+/** `label` cut to `fits` as `cutLine` cuts it, or at any character of a next word that `breaksAnywhere` in `cells`. */
+function cutLabel(label: string, cells: number, fits: (text: string) => boolean): string {
+  const cut = cutLine(label, fits)
+  const rest = label.slice(cut.length - 1).replace(/^[\s.,;:]+/, '')
+  const isNextBreakable = breaksAnywhere(rest.split(' ', 1)[0] ?? '', cells)
+
+  return cut !== label && isNextBreakable ? `${cutForEllipsis(label, fits)}…` : cut
+}
+
 /**
- * A terminal settled row's result label as its lines, cut at a word (`cutLine`), and whether its Undo or Cancel goes on
+ * A terminal settled row's result label as its lines, cut by `cutLabel`, and whether its Undo or Cancel goes on
  * a line of its own under them. The label has one line, with the button beside it, unless the label does not fit there
  * and would keep fewer than `SETTLED_LABEL_MIN_CELLS`. It then takes up to two lines. `undo` is null when the row draws
  * neither.
@@ -304,11 +313,12 @@ export function terminalSettledLabel(
   const undoCells = undo === null ? 0 : SETTLED_LINE_GAP + cellWidth(terminalUndoText(undo)) + BUTTON_FRAME_CELLS
   const besideCells = lineCells - undoCells
   const isBeside = cellWidth(label) <= besideCells || besideCells >= SETTLED_LABEL_MIN_CELLS
-  if (isBeside) return { lines: [cutLine(label, text => cellWidth(text) <= besideCells)], isUndoUnder: false }
+  if (isBeside)
+    return { lines: [cutLabel(label, besideCells, text => cellWidth(text) <= besideCells)], isUndoUnder: false }
 
   return {
     lines: wrapped(
-      cutLine(label, text => wrapped(text, lineCells).length <= 2),
+      cutLabel(label, lineCells, text => wrapped(text, lineCells).length <= 2),
       lineCells,
     ),
     isUndoUnder: undo !== null,

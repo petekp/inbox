@@ -82,9 +82,12 @@ export function closeField(ui: UiState, view: SessionView, id: string, isDiscard
   const { [id]: _draft, ...drafts } = ui.drafts
   const { [id]: _sent, ...others } = ui.sentReplies
   const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies
-  const discarded = { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now }
+  const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now)
+  const isReplyBack = next.drafts[id] !== undefined
 
-  return withCommands(releasedDrafts({ ...ui, typing, drafts, sentReplies, discarded }, view, now))
+  return withCommands(
+    isReplyBack ? next : { ...next, discarded: { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now } },
+  )
 }
 
 /** The words of row `id`'s typed reply while it is held, which its Cancel puts back in the field. */

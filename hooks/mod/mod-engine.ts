@@ -32,7 +32,6 @@ export type Engine = Omit<EngineCalls, 'list'> &
 /** The parts of `Mod` that `register.tsx` binds from `$` as they are. */
 type BoundParts = Pick<Mod, 'atoms' | 'pane' | 'conversation' | 'model' | 'setup' | 'writeSession'>
 
-/** The Claude Code release the session runs, such as `2.1.337`, or '' when it cannot be told. */
 async function engineRelease(engine: Engine): Promise<string> {
   return Promise.resolve()
     .then(() => engine.version())
