@@ -238,7 +238,7 @@ export function keptDiscards(discarded: Record<string, number>, shownSince: numb
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)))
 }
 
-const hasWords = (d: Draft) => d.text.trim() !== ''
+export const hasWords = (d: Draft) => d.text.trim() !== ''
 
 /** The rows whose draft holds words. */
 export function draftedRows(drafts: Record<string, Draft>): string[] {

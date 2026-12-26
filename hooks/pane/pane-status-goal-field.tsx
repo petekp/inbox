@@ -4,7 +4,7 @@ import type { KeyAction } from './pane-keys'
 import { fieldKey, openFields } from './pane-keys'
 import type { PaneRowKeys } from './pane-row-keys'
 import { paneState } from '../mod/mod-state'
-import { DESKTOP_CELL_PT, desktopFieldRows, terminalFieldRows } from './pane-sizes'
+import { DESKTOP_CELL_PT, desktopFieldRows, terminalFieldColumns, terminalFieldRows } from './pane-sizes'
 import { desktopLines } from './desktop-metrics'
 import { DESKTOP_NO_SUBMIT, desktopFieldPt, fieldOverButtons } from './pane-field'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
@@ -23,6 +23,7 @@ export function paneGoalField(
   {
     e,
     look,
+    release,
     Box,
     Input,
     drafts,
@@ -30,7 +31,7 @@ export function paneGoalField(
     statusMarkAt,
     desktopBlockWidth,
     fieldKeyRow,
-  }: Pick<PaneBase, 'e' | 'look' | 'Box' | 'Input' | 'drafts' | 'listColumns'> &
+  }: Pick<PaneBase, 'e' | 'look' | 'release' | 'Box' | 'Input' | 'drafts' | 'listColumns'> &
     Pick<PaneStatusLines, 'statusMarkAt' | 'desktopBlockWidth'> &
     Pick<PaneRowKeys, 'fieldKeyRow'>,
   {
@@ -61,16 +62,12 @@ export function paneGoalField(
   /** The desktop field's width, `inset` cells in from the head's column. */
   const fieldPt = (inset: number) => desktopFieldPt(desktopBlockWidth - inset * DESKTOP_CELL_PT)
   const textColumns = (inset: number) => listColumns - statusMarkAt - inset
+  const fieldColumns = (inset: number) => terminalFieldColumns(release, textColumns(inset), e.props.bodyColumns - inset)
   /** The field takes the reply field's heights, for a field `inset` cells in from the head's column. */
   const fieldRowCount = (text: string, inset: number, label: string) =>
     look === 'desktop'
       ? desktopFieldRows(text, fieldPt(inset), (line, pt) => desktopLines(line, pt).length)
-      : terminalFieldRows(
-          text,
-          label,
-          { textColumns: textColumns(inset), boxColumns: e.props.bodyColumns - inset },
-          lineCount,
-        )
+      : terminalFieldRows(text, label, { textColumns: textColumns(inset), boxColumns: fieldColumns(inset) }, lineCount)
   const goalInput = (Field: NonNullable<typeof Input>, inset: number, label: string) => (
     <Field
       key={fieldKey(GOAL_KEYS_ID)}
@@ -103,7 +100,7 @@ export function paneGoalField(
                 `${GOAL_KEYS_ID}-field`,
                 inFieldOrder({ leave: cancel, submit: save(goalSubmitLabel(page)) }),
               ),
-              { desktopPt: fieldPt(inset), textColumns: textColumns(inset), fieldColumns: e.props.bodyColumns - inset },
+              { desktopPt: fieldPt(inset), textColumns: textColumns(inset), fieldColumns: fieldColumns(inset) },
             ),
           ),
           ...(paneState.fieldWithoutKeys === GOAL_KEYS_ID ? [muted('goal-field-click', ROW_COPY.clickField)] : []),

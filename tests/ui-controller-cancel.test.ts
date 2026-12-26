@@ -57,3 +57,17 @@ test('a refused Cancel closes the field it opened, and the words stay until the 
   const refused = send(opened.ui, held, { type: 'press-settled', pressId: 2, outcome: REFUSED }, T0 + 950).ui
   expect([refused.typing, refused.drafts.i1?.text]).toEqual([null, 'Use Node'])
 })
+
+test('Cancel puts a typed reply’s words back in its field after the person opened the field empty meanwhile', () => {
+  const reply = { action: 'type', id: 'i1', text: 'Use Node' } as const
+  const { ui } = openOn(S)
+  const typing = send(ui, S, { type: 'open-field', id: 'i1' }, T0 + 10)
+  const sent = send(typing.ui, S, { type: 'press', press: reply, by: 'key' }, T0 + 30)
+  const held = applied(S, reply, T0 + 30)
+  const opened = send(read(sent.ui, held, T0 + 40).ui, held, { type: 'open-field', id: 'i1' }, T0 + 50)
+  expect(opened.ui.drafts.i1?.text).toBe('')
+  const cancel = { action: 'undo', id: 'i1' } as const
+  const pressed = send(opened.ui, held, { type: 'press', press: cancel, by: 'click' }, T0 + 900)
+  const back = read(pressed.ui, applied(held, cancel, T0 + 900), T0 + 910).ui
+  expect([back.typing, back.drafts.i1?.text]).toEqual(['i1', 'Use Node'])
+})

@@ -1041,6 +1041,8 @@ export type SentReply = {
   /** The row's last action's `at` when the reply was pressed, or null when it had none. */
   atBefore: number | null
   isConfirmed: boolean
+  /** Whether its words left the row's draft while a host held them. They come back when the reply does not arrive. */
+  isDraftCleared?: boolean
 }
 
 /** A look's interaction state, which the shared controller in `core/view/ui-controller.ts` keeps. */

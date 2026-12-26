@@ -87,6 +87,8 @@ export type PaneBase = {
   Markdown: PaneElements['Markdown']
   Input: ElementConstructor<InputProps> | null
   look: ModLook
+  /** The Claude Code release the session runs, or '' when it cannot be told. */
+  release: string
   isNarrowDesktop: boolean
   isAgeInSide: boolean
   isAgeDropped: boolean
