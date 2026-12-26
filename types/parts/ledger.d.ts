@@ -13,8 +13,8 @@ export type Finding = {
   askedAs?: string
   /** When the question that had replaced it closed with the work undone, which reopened it. */
   reopenedAt?: number
-  /** The item whose close restored this finding. Several items can close at the same time. */
-  reopenedBy?: string
+  /** The item whose close restored this finding. Null if an old save had no unique match before Undo or pruning. */
+  reopenedBy?: string | null
 }
 
 export type ClosedFinding = Finding & Pick<Closed, 'how' | 'outcome'> & { closedAt: number }

@@ -79,6 +79,11 @@ describe('a finding replaced by a question', () => {
     expect(saved.findings.map(f => f.id)).toEqual(['f1', 'f3'])
     expect(reopenItem(saved, 'i4').findings.map(f => f.id)).toEqual(['f1'])
     expect(reopenItem(saved, 'i2').findings.map(f => f.id)).toEqual(['f3'])
+
+    const legacy = { ...saved, findings: saved.findings.map(({ reopenedBy: _id, ...finding }) => finding) }
+    const firstUndo = reopenItem(upgradeLedger(legacy), 'i2')
+    const loaded = upgradeLedger(JSON.parse(JSON.stringify(firstUndo)))
+    expect(reopenItem(loaded, 'i4').findings.map(f => f.id)).toEqual(['f1', 'f3'])
   })
 
   test('an ASKED line for an unrelated item leaves the finding open', () => {

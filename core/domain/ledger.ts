@@ -76,7 +76,7 @@ function upgradeShape(ledger: Ledger): Ledger {
     if (finding.reopenedAt === undefined || finding.reopenedBy !== undefined) return finding
     const matches = closed.filter(item => item.at === finding.reopenedAt)
     const [only] = matches
-    return only && matches.length === 1 ? { ...finding, reopenedBy: only.id } : finding
+    return { ...finding, reopenedBy: only && matches.length === 1 ? only.id : null }
   }
   const updates = typeof rest.updates === 'number' ? rest.updates : card ? 1 : 0
 
