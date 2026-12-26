@@ -42,7 +42,7 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 | The person focuses another terminal in the tab, otherwise | `home`, nothing opened, Help closed |
 | The person works in another tab for a second or more | The same as focusing another terminal, so the pane shows its own terminal's session when they come back |
 | The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
-| **Go there** is pressed | Herdr focuses that terminal, and the focus does the rest |
+| **Go there** is pressed | Herdr focuses that terminal's pane, and the focus does the rest. A terminal with no pane opens over the tab, and the page stays |
 | The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses. The followed terminal's session stays until the person focuses another terminal or a new session starts there |
 | The followed terminal has had no session since it took focus | `home` is All alone |
 | A session starts in the followed terminal while a reply is open on All | `all`, so the person stays there, also once the reply closes |
