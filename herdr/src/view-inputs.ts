@@ -1,6 +1,6 @@
 import { closedAt } from '../../core/domain/ledger-close'
 import { isHeldSend } from '../../core/view/pressed'
-import { earliestOf, isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
+import { isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -28,12 +28,19 @@ export const placingTimes = ({ ledger, lastActions }: Session): PlacingTime[] =>
  */
 export function viewInputsKey({ holds, notes }: ViewInputs, times: readonly PlacingTime[]): string {
   const { shownSince, timesAway, listInput, ...whole } = holds
-  const isSeen = (at: number) => isSeenAt(at, { shownSince, timesAway })
-  const shown = times.map(t => t.at).filter(at => isShownSince(at, shownSince))
-  const placedSince = earliestOf(shown.filter(isSeen))
-  const isCancelShown = shownSince !== null && times.some(t => t.isHeld)
-  if (placedSince === null) return JSON.stringify([whole, notes, isCancelShown])
-  const unseen = shown.filter(at => at > placedSince && !isSeen(at))
+  if (shownSince === null) return JSON.stringify([whole, notes, false])
 
-  return JSON.stringify([whole, notes, isCancelShown, placedSince, unseen, listInput])
+  let isCancelShown = false
+  let firstSeen: number | null = null
+  const unseen: number[] = []
+  for (const { at, isHeld } of times) {
+    isCancelShown ||= isHeld
+    if (!isShownSince(at, shownSince)) continue
+    if (!isSeenAt(at, holds)) unseen.push(at)
+    else if (firstSeen === null || at < firstSeen) firstSeen = at
+  }
+  if (firstSeen === null) return JSON.stringify([whole, notes, isCancelShown])
+  const laterUnseen = unseen.filter(at => at > firstSeen)
+
+  return JSON.stringify([whole, notes, isCancelShown, firstSeen, laterUnseen, listInput])
 }
