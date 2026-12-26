@@ -75,21 +75,26 @@ async function dropEndedSaves(e: SaveEngine, keep: string, size: number): Promis
  * Deletes the oldest saved sessions of ended conversations beyond the newest `KEPT_SESSIONS`, and the `p:` keys. A
  * running conversation's saved session stays, and so does one whose save time cannot be read.
  */
-export async function pruneSaves(e: SaveEngine, keep: string) {
+export async function pruneSaves(e: SaveEngine, keep: string): Promise<boolean> {
   const keys = await e.store.keys()
   // `p:` keys held the last-session offer, which earlier builds saved per folder.
   const legacy = keys.filter(key => key.startsWith('p:'))
   const otherSessions = keys.filter(key => key.startsWith('s:') && key !== keep)
-  if (otherSessions.length <= KEPT_SESSIONS) return deleteSaves(e, legacy)
+  if (otherSessions.length <= KEPT_SESSIONS) {
+    await deleteSaves(e, legacy)
+    return true
+  }
 
   const running = await e.runningSessions()
   if (!running) {
     e.log('inbox: skipped session cleanup because the running conversations could not be identified')
-    return deleteSaves(e, legacy)
+    await deleteSaves(e, legacy)
+    return false
   }
   const { count, saves } = await endedSaves(e, keys, keep, running)
   const stale = saves.slice(0, Math.max(0, count - KEPT_SESSIONS)).map(age => age.key)
   await deleteSaves(e, [...stale, ...legacy])
+  return true
 }
 
 /**

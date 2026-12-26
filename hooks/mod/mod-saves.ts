@@ -363,8 +363,7 @@ export function save(e: SaveEngine, owner: Owner, s: ModSession, record?: Record
     dropHeldNow(owner.id)
     if (!saves.isPruned) {
       try {
-        await pruneSaves(e, sessionKey(owner.id))
-        saves.isPruned = true
+        saves.isPruned = await pruneSaves(e, sessionKey(owner.id))
       } catch (error) {
         e.log(`inbox: session cleanup failed: ${errorText(error)}`)
       }

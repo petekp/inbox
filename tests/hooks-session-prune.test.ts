@@ -83,12 +83,12 @@ test('when no session file names this session, cleanup leaves all conversations 
   expect(others.filter(id => !w.stored.has(`s:${id}`))).toEqual([])
 })
 
-test('a partial process record protects the saved conversation and its command log', async ($, on) => {
+test('a partial process record protects the save and command log until the process exits, then cleanup retries', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { XDG_STATE_HOME: '/state' })
   const others = ids('other', KEPT_SESSIONS + 1)
   others.forEach((id, n) => w.stored.set(`s:${id}`, saveOf(n + 1)))
-  w.sessionFiles = filesOf(['other-1'])
+  w.written['/tmp/claude-config/sessions/100.json'] = JSON.stringify({ pid: 100, sessionId: 'session-1' })
   w.written['/tmp/claude-config/sessions/200.json'] = '{'
   const log = '/state/inbox/claude-code/other-1.commands.json'
   w.written[log] = 'kept'
@@ -96,6 +96,11 @@ test('a partial process record protects the saved conversation and its command l
   await firstSave($, clock)
   expect(w.stored.has('s:other-1')).toBe(true)
   expect(w.written[log]).toBe('kept')
+  w.endedPids = [200]
+  await $.tool.call(FINDING)
+  await clock.settle()
+  expect(w.stored.has('s:other-1')).toBe(false)
+  expect(w.written[log]).toBeUndefined()
 })
 
 test('a full store makes room by deleting ended sessions’ saves oldest first, never a running one, and the save lands', async ($, on) => {
