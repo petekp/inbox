@@ -43,9 +43,12 @@ async function appFolder() {
       id,
       lines
         .slice(0, steps)
-        .map(line => `${line}\n`)
+        .map(line => `${line.replace(`task id: ${from}/`, `task id: ${id}/`)}\n`)
         .join(''),
     )
+  }
+  const replaced = async (id: string, from: string, to: string) => {
+    await writeFile(transcriptOf(id), (await readFile(transcriptOf(id), 'utf8')).replace(from, to))
   }
   const logged = async (name: string, forks: [parent: string, fork: string][]) => {
     await mkdir(join(dir, 'log'), { recursive: true })
@@ -104,7 +107,7 @@ async function appFolder() {
     )
   const asks = async (id: string) => (await agyStore.readState(dir, id)).ledger.items.map(item => item.ask)
 
-  return { dir, began, wentOn, forked, logged, asked, hook, asks }
+  return { dir, began, wentOn, forked, replaced, logged, asked, hook, asks }
 }
 
 test("a fork's first message carries on with its parent's rows and tells the agent of them", async () => {
@@ -150,6 +153,38 @@ test('a fork takes the rows of the conversation it was made from, not of another
   await app.wentOn('ofFirst', 'three')
   await app.hook('ofFirst', 3)
   expect(await app.asks('ofFirst')).toEqual(['Add a test?'])
+})
+
+test('a fork of a conversation that ran a background command takes its rows, unless it was made from an earlier reply', async () => {
+  const app = await appFolder()
+  const background = (id: string) => `Tool is running as a background task with task id: ${id}/task-2`
+  await app.began('parent', 'one', background('parent'), 'two')
+  await app.asked('parent', 'Ship it?')
+  await app.forked('parent', 'fork')
+  await app.wentOn('fork', 'go on')
+  await app.hook('fork', 4)
+  expect(await app.asks('fork')).toEqual(['Ship it?'])
+
+  await app.forked('parent', 'second')
+  await app.wentOn('second', 'go on')
+  await app.hook('second', 4)
+  expect(await app.asks('second')).toEqual(['Ship it?'])
+
+  await app.forked('fork', 'ofFork')
+  await app.wentOn('ofFork', 'go on')
+  await app.hook('ofFork', 5)
+  expect(await app.asks('ofFork')).toEqual(['Ship it?'])
+
+  await app.forked('parent', 'early', 3)
+  await app.wentOn('early', 'go on')
+  await app.hook('early', 3)
+  expect(await app.asks('early')).toEqual([])
+
+  await app.forked('parent', 'otherTask')
+  await app.wentOn('parent', 'three')
+  await app.replaced('otherTask', 'otherTask/task-2', 'stranger/task-2')
+  await app.hook('otherTask', 4)
+  expect(await app.asks('otherTask')).toEqual([])
 })
 
 test('a conversation whose parent the app does not show starts empty', async () => {

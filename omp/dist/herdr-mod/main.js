@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-26T19:13:04.244Z. 978759 characters follow.
+// Built at 2026-12-26T22:19:57.852Z. 981583 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -28,6 +28,7 @@ var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
 var MILESTONES_MAX = 5;
 var GOAL_LEFT_MS = 30 * 60000;
+var GOAL_HELD_MS = 4 * 60 * 60000;
 var REMOVED_KEPT = 10;
 var IDLE_AFTER_MS = 24 * 60 * 60000;
 var CHILD_KEPT_MS = 24 * 60 * 60000;
@@ -999,6 +1000,28 @@ function statusSyncText(sync, now) {
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
 }
 
+// ../core/domain/status-children.ts
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && isEndedAfter(c, at);
+}
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
+}
+var LOOK_MIN_MS = 5000;
+function workSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = workSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
+}
+
 // ../core/domain/status-work-links.ts
 function changedLinks(links, change) {
   const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
@@ -1444,212 +1467,6 @@ function helpKeys(look) {
   }
 }
 
-// ../core/view/status-links.ts
-var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
-var LINK_ROWS = 2;
-var MIN_SHARED_WORDS = 2;
-function namesFinding(name, title) {
-  const [a, b] = [[...stems(name)], [...stems(title)]];
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
-  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
-}
-var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
-function linksOf(work, targets, waitsOn = []) {
-  const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
-  const named = namedPrs(text, targets.knownPrs, targets.repo);
-  const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
-  const linked = new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
-  const prs = [...linked].map((pr) => ({
-    mark: "",
-    tone: null,
-    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
-    state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
-    to: { tab: "prs", id: pr.id },
-    viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null
-  }));
-  const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
-    const { mark, tone } = FINDING_GROUPS[f.kind];
-    return { mark, tone, text: f.title, state: null, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
-  });
-  return [...prs, ...findings].slice(0, LINK_ROWS);
-}
-function subjectLinksOf(x, isHeld, targets, waitsOn) {
-  const isWaiting = x.status === "waits-on-other" || isHeld;
-  const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
-  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
-  return linksOf(x, targets, holding);
-}
-var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
-var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
-  kind: "link",
-  id: linkRowId(parentId, link.to.id),
-  depth,
-  ...link,
-  branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
-}));
-
-// ../core/view/status-page-parts.ts
-var LISTED_NAMES = 2;
-var namedFoldMore = (n) => `+${n} more`;
-function namedList(names) {
-  const hidden = names.length - LISTED_NAMES;
-  return [...names.slice(0, LISTED_NAMES), ...hidden > 0 ? [namedFoldMore(hidden)] : []].join(", ");
-}
-var NAMED_FOLD_TEXT = { done: "Done: ", dropped: "Dropped: " };
-var closedAtOf = (w) => w.kind === "subject" ? w.subject.closedAt ?? w.subject.changedAt : w.child.endedAt ?? w.child.startedAt;
-var newestClosedFirst = (work) => [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x));
-var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) => {
-  const closed = named.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
-  return closed.length === 0 ? [] : [
-    {
-      kind: "fold",
-      id: `${prefix}also-${status}`,
-      depth,
-      ...SUBJECT_MARKS[status],
-      text: `${NAMED_FOLD_TEXT[status]}${namedList(closed.map((x) => x.name))}`,
-      workIds: closed.slice(0, LISTED_NAMES).map((x) => x.id)
-    }
-  ];
-});
-var CHILD_ROWS = 3;
-var CHILD_MARK = SUBJECT_MARKS.working;
-var COUNT_WORDS = {
-  working: "working",
-  "waits-on-other": "waiting"
-};
-var COUNTED_STATUSES = ["working", "waits-on-other"];
-var isCounted = (x) => COUNTED_STATUSES.some((status) => status === x.status);
-function countsByMark(folded) {
-  return COUNTED_STATUSES.flatMap((status) => {
-    const n = folded.filter((x) => x.status === status).length;
-    return n === 0 ? [] : [{ ...SUBJECT_MARKS[status], text: `${n} ${COUNT_WORDS[status]}` }];
-  });
-}
-var MERGED_PREFIX = "merged in: ";
-function mergedLine(merged, fits) {
-  return `${MERGED_PREFIX}${cutAtPhrase(merged, (names) => fits(`${MERGED_PREFIX}${names}`))}`;
-}
-var STALL_GAP = " · ";
-var DAY_MS = 24 * 60 * 60000;
-function subjectStall(x, isHeld, isWorkRunning, now) {
-  if (isHeld)
-    return null;
-  const idleMs = now - x.changedAt;
-  const isIdle = isOpen(x) && !isWorkRunning && idleMs >= IDLE_AFTER_MS;
-  return isIdle ? { text: `idle ${Math.floor(idleMs / DAY_MS)}d`, tone: "muted" } : null;
-}
-function isChildWorking(c) {
-  return c.endedAt === null && c.delegateState !== "blocked";
-}
-var comparableName = (name) => name.toLowerCase().replace(/[\s\-_]+/g, "").replace(/[.!?:;,…]+$/, "");
-var isSettled = (row) => row.mark === SUBJECT_MARKS.done.mark;
-var textLevelOf = (row) => isSettled(row) ? "faint" : "muted";
-var foldLevelOf = (row) => isSettled(row) ? "faint" : "muted";
-var WAS_LEVEL = "faint";
-var nameLevelOf = (row, otherwise) => isSettled(row) ? "faint" : otherwise;
-var isSameName = (a, b) => comparableName(a) === comparableName(b);
-var textBeyondName = (name, text) => text && comparableName(text) !== comparableName(name) ? text : null;
-function isNamedLikeSubject(x, under) {
-  return under.length === 1 && isSameName(under[0].name, x.name);
-}
-function carriedByChild(c, isHeld) {
-  if (c.delegateState === "blocked")
-    return { ...WAITS_ON_YOU_MARK, isRunning: false };
-  if (c.delegateState === "finished" && !isHeld)
-    return { ...SUBJECT_MARKS.done, isRunning: false };
-  if (isChildWorking(c) && !isHeld)
-    return { ...SUBJECT_MARKS.working, isRunning: true };
-  return null;
-}
-function finishedLine(c, now) {
-  if (c.summary)
-    return c.summary;
-  if (c.endedAt === null)
-    return null;
-  const finished = ago(now - c.endedAt);
-  return `Ran ${duration(c.endedAt - c.startedAt)}, finished ${finished}`;
-}
-function childRow(c, branch, depth, text = null) {
-  const marks = c.delegateState === "finished" ? SUBJECT_MARKS.done : c.delegateState === "blocked" ? WAITS_ON_YOU_MARK : CHILD_MARK;
-  return {
-    kind: "child",
-    id: c.id,
-    depth,
-    ...marks,
-    isRunning: isChildWorking(c),
-    name: c.name,
-    text,
-    branch
-  };
-}
-function askWords(items, ask) {
-  const item = items.find((i) => i.id === ask?.id);
-  if (item === undefined)
-    return null;
-  return item.ask.replace(/\s+/g, " ").trim() || item.label?.trim() || (item.kind === "task" ? "Open task" : "Open question");
-}
-function askRows(parentId, ask, items, depth, branch) {
-  const text = askWords(items, ask);
-  if (ask === null || text === null)
-    return [];
-  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text, ask, branch }];
-}
-function partRows(shown, c, depth) {
-  const rows = [];
-  for (const x of shown) {
-    const under = c.running.filter((ch) => ch.subjectId === x.id);
-    const shownUnder = under.slice(0, CHILD_ROWS);
-    const isMore = under.length > CHILD_ROWS;
-    const isRunning = x.status === "working" && !c.isHeld(x) && (c.isTurnRunning || under.some(isChildWorking));
-    const isIdle = x.status === "working" && !isRunning;
-    const isWorkRunning = isRunning || under.some((ch) => ch.endedAt === null);
-    const lone = isOpen(x) && isNamedLikeSubject(x, under) ? under[0] : null;
-    const carried = lone ? carriedByChild(lone, c.isHeld(x)) : null;
-    const hasChildRows = under.length > 0 && lone === null;
-    const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? "mid" : "last");
-    const hasChildren = hasChildRows || links.length > 0;
-    const asks = askRows(x.id, c.askSettingMarkOf(x), c.items, depth + 1, hasChildren ? "mid" : "last");
-    const ownMark = isIdle ? IDLE_MARK : SUBJECT_MARKS[x.status];
-    const ownStall = subjectStall(x, c.isHeld(x), isWorkRunning, c.now);
-    rows.push({
-      kind: "subject",
-      id: x.id,
-      depth,
-      ...ownMark,
-      ...c.isHeld(x) ? { tone: heldToneOf(c.holdKindsOf(x)) } : {},
-      isRunning,
-      ...carried,
-      name: x.name,
-      text: c.isNew(x) || isOpen(x) ? textBeyondName(x.name, x.text) : null,
-      stall: asks.length === 0 && !carried ? ownStall : null,
-      merged: c.isNew(x) ? x.merged : null,
-      was: c.isNew(x) ? x.was : null,
-      hasChildren,
-      foldCount: lone === null ? under.length : 0,
-      standsFor: lone?.id ?? null,
-      ask: asks[0]?.ask ?? null
-    });
-    rows.push(...asks, ...links);
-    if (lone === null)
-      rows.push(...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1)));
-    const hidden = under.slice(CHILD_ROWS);
-    const live = hidden.filter((ch) => ch.delegateState !== "finished");
-    const isEveryHiddenRunning = live.length === hidden.length;
-    if (isMore)
-      rows.push({
-        kind: "more",
-        id: `${x.id}-more`,
-        depth: depth + 1,
-        text: `+ ${hidden.length} more${isEveryHiddenRunning ? " running" : ""}`,
-        branch: "last",
-        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? "last" : "mid", depth + 1)),
-        finishedCount: hidden.length - live.length
-      });
-  }
-  return rows;
-}
-
 // ../core/view/status-folds.ts
 function waitingUnderParents(ledger) {
   const o = ledger.overview;
@@ -1668,9 +1485,6 @@ function waitingUnderParents(ledger) {
     })
   ]);
 }
-var COUNTS_LABEL = "Also open: ";
-var countsText = (counts) => `${COUNTS_LABEL}${counts.map((c) => `${c.mark} ${c.text}`).join(STALL_GAP)}`;
-var COUNTS_GAP = STALL_GAP.replace(" ", " ");
 var NONE_COLLAPSED = () => false;
 function withoutCollapsed(rows, isCollapsed) {
   let hiddenBelow = null;
@@ -1684,7 +1498,8 @@ function withoutCollapsed(rows, isCollapsed) {
 var askRowsOf = (rows) => rows.filter((r) => r.kind === "ask" && r.depth === 1);
 var hasTreeDown = (r, isCollapsed) => r.ask !== null || r.hasChildren && !isParentCollapsed(r, isCollapsed);
 function unfoldedRows(rows, isUnfolded, isCollapsed = NONE_COLLAPSED) {
-  return withoutCollapsed(rows, isCollapsed).flatMap((r) => r.kind === "counts" && isUnfolded(r.id) ? [r, ...r.rows] : [r]);
+  const opened = rows.flatMap((r) => r.kind === "work-fold" && isUnfolded(r.id) ? [r, ...r.rows] : [r]);
+  return withoutCollapsed(opened, isCollapsed);
 }
 var shownMilestones = (g) => g === null || g.milestonesLine !== null ? [] : g.milestones;
 var isParentCollapsed = (p, isCollapsed) => p.foldCount > 0 && isCollapsed(p.id);
@@ -1698,6 +1513,9 @@ function statusListRows(page, isCollapsed = NONE_COLLAPSED) {
   ]);
   return [...underGoal, ...withoutCollapsed(page.rows, isCollapsed)];
 }
+function everyStatusRow(page) {
+  return unfoldedRows(statusListRows(page), () => true);
+}
 
 // ../core/view/status-keys.ts
 var GOAL_KEYS_ID = "goal";
@@ -1710,8 +1528,8 @@ var viewRow = (tab, id, label) => ({
   emphasis: "normal"
 });
 function statusKeyPlan(row) {
-  if (row.kind === "counts")
-    return [toggleFold(row.id, countsText(row.counts))];
+  if (row.kind === "work-fold")
+    return [toggleFold(row.id, row.text)];
   if (row.kind === "ask")
     return [viewRow("needsYou", row.ask.id, VIEW_ASK_LABELS[row.ask.kind])];
   return row.kind === "link" && row.viewLabel !== null ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : [];
@@ -2124,7 +1942,7 @@ function canUndoClose(closed, at, now, settleWindowMs) {
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 function hasRunningMark(page) {
-  return statusListRows(page).some((r) => (r.kind === "subject" || r.kind === "child") && r.isRunning);
+  return everyStatusRow(page).some((r) => (r.kind === "subject" || r.kind === "child") && r.isRunning);
 }
 
 // ../core/view/rows.ts
@@ -3647,6 +3465,204 @@ function endedLinkedPrs(s) {
   });
 }
 
+// ../core/view/status-links.ts
+var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
+var LINK_ROWS = 2;
+var MIN_SHARED_WORDS = 2;
+function namesFinding(name, title) {
+  const [a, b] = [[...stems(name)], [...stems(title)]];
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
+  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
+}
+var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
+function linksOf(work, targets, waitsOn = []) {
+  const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
+  const named = namedPrs(text, targets.knownPrs, targets.repo);
+  const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
+  const linked = new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
+  const prs = [...linked].map((pr) => ({
+    mark: "",
+    tone: null,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
+    state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
+    to: { tab: "prs", id: pr.id },
+    viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null
+  }));
+  const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
+    const { mark, tone } = FINDING_GROUPS[f.kind];
+    return { mark, tone, text: f.title, state: null, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+  });
+  return [...prs, ...findings].slice(0, LINK_ROWS);
+}
+function subjectLinksOf(x, isHeld, targets, waitsOn) {
+  const isWaiting = x.status === "waits-on-other" || isHeld;
+  const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
+  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
+  return linksOf(x, targets, holding);
+}
+var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
+var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
+  kind: "link",
+  id: linkRowId(parentId, link.to.id),
+  depth,
+  ...link,
+  branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
+}));
+
+// ../core/view/status-page-parts.ts
+var LISTED_NAMES = 2;
+var namedFoldMore = (n) => `+${n} more`;
+function namedList(names) {
+  const hidden = names.length - LISTED_NAMES;
+  return [...names.slice(0, LISTED_NAMES), ...hidden > 0 ? [namedFoldMore(hidden)] : []].join(", ");
+}
+var NAMED_FOLD_TEXT = { done: "Done: ", dropped: "Dropped: " };
+var closedAtOf = (w) => w.kind === "subject" ? w.subject.closedAt ?? w.subject.changedAt : w.child.endedAt ?? w.child.startedAt;
+var newestClosedFirst = (work) => [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x));
+var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) => {
+  const closed = named.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
+  return closed.length === 0 ? [] : [
+    {
+      kind: "fold",
+      id: `${prefix}also-${status}`,
+      depth,
+      ...SUBJECT_MARKS[status],
+      text: `${NAMED_FOLD_TEXT[status]}${namedList(closed.map((x) => x.name))}`,
+      workIds: closed.slice(0, LISTED_NAMES).map((x) => x.id)
+    }
+  ];
+});
+var CHILD_ROWS = 3;
+var CHILD_MARK = SUBJECT_MARKS.working;
+var MERGED_PREFIX = "merged in: ";
+function mergedLine(merged, fits) {
+  return `${MERGED_PREFIX}${cutAtPhrase(merged, (names) => fits(`${MERGED_PREFIX}${names}`))}`;
+}
+var STALL_GAP = " · ";
+var DAY_MS = 24 * 60 * 60000;
+function subjectStall(x, isHeld, isWorkRunning, now) {
+  if (isHeld)
+    return null;
+  const idleMs = now - x.changedAt;
+  const isIdle = isOpen(x) && !isWorkRunning && idleMs >= IDLE_AFTER_MS;
+  return isIdle ? { text: `idle ${Math.floor(idleMs / DAY_MS)}d`, tone: "muted" } : null;
+}
+function isChildWorking(c) {
+  return c.endedAt === null && c.delegateState !== "blocked";
+}
+var comparableName = (name) => name.toLowerCase().replace(/[\s\-_]+/g, "").replace(/[.!?:;,…]+$/, "");
+var isSettled = (row) => row.mark === SUBJECT_MARKS.done.mark;
+var textLevelOf = (row) => isSettled(row) ? "faint" : "muted";
+var foldLevelOf = (row) => isSettled(row) ? "faint" : "muted";
+var WAS_LEVEL = "faint";
+var nameLevelOf = (row, otherwise) => isSettled(row) ? "faint" : otherwise;
+var isSameName = (a, b) => comparableName(a) === comparableName(b);
+var textBeyondName = (name, text) => text && comparableName(text) !== comparableName(name) ? text : null;
+var childrenOf = (children, x) => children.filter((c) => c.subjectId === x.id);
+function isNamedLikeSubject(x, under) {
+  return under.length === 1 && isSameName(under[0].name, x.name);
+}
+function carriedByChild(c, isHeld) {
+  if (c.delegateState === "blocked")
+    return { ...WAITS_ON_YOU_MARK, isRunning: false };
+  if (c.delegateState === "finished" && !isHeld)
+    return { ...SUBJECT_MARKS.done, isRunning: false };
+  if (isChildWorking(c) && !isHeld)
+    return { ...SUBJECT_MARKS.working, isRunning: true };
+  return null;
+}
+function finishedLine(c, now) {
+  if (c.summary)
+    return c.summary;
+  if (c.endedAt === null)
+    return null;
+  const finished = ago(now - c.endedAt);
+  return `Ran ${duration(c.endedAt - c.startedAt)}, finished ${finished}`;
+}
+function childRow(c, branch, depth, text = null) {
+  const marks = c.delegateState === "finished" ? SUBJECT_MARKS.done : c.delegateState === "blocked" ? WAITS_ON_YOU_MARK : CHILD_MARK;
+  return {
+    kind: "child",
+    id: c.id,
+    depth,
+    ...marks,
+    isRunning: isChildWorking(c),
+    name: c.name,
+    text,
+    branch
+  };
+}
+function askWords(items, ask) {
+  const item = items.find((i) => i.id === ask?.id);
+  if (item === undefined)
+    return null;
+  return item.ask.replace(/\s+/g, " ").trim() || item.label?.trim() || (item.kind === "task" ? "Open task" : "Open question");
+}
+function askRows(parentId, ask, items, depth, branch) {
+  const text = askWords(items, ask);
+  if (ask === null || text === null)
+    return [];
+  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text, ask, branch }];
+}
+function partRows(shown, c, depth) {
+  const rows = [];
+  for (const x of shown) {
+    const children = childrenOf(c.running, x);
+    const isFinishedDrawn = !c.isFinishedApart || !isOpen(x);
+    const under = isFinishedDrawn ? children : children.filter((ch) => ch.delegateState !== "finished");
+    const shownUnder = under.slice(0, CHILD_ROWS);
+    const isMore = under.length > CHILD_ROWS;
+    const isRunning = x.status === "working" && !c.isHeld(x) && (c.isTurnRunning || under.some(isChildWorking));
+    const isIdle = x.status === "working" && !isRunning;
+    const isWorkRunning = isRunning || under.some((ch) => ch.endedAt === null);
+    const lone = isOpen(x) && isNamedLikeSubject(x, children) ? children[0] ?? null : null;
+    const isLoneDrawn = lone !== null && (isFinishedDrawn || lone.delegateState !== "finished");
+    const carried = isLoneDrawn ? carriedByChild(lone, c.isHeld(x)) : null;
+    const hasChildRows = under.length > 0 && lone === null;
+    const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? "mid" : "last");
+    const hasChildren = hasChildRows || links.length > 0;
+    const asks = askRows(x.id, c.askSettingMarkOf(x), c.items, depth + 1, hasChildren ? "mid" : "last");
+    const ownMark = isIdle ? IDLE_MARK : SUBJECT_MARKS[x.status];
+    const ownStall = subjectStall(x, c.isHeld(x), isWorkRunning, c.now);
+    rows.push({
+      kind: "subject",
+      id: x.id,
+      depth,
+      ...ownMark,
+      ...c.isHeld(x) ? { tone: heldToneOf(c.holdKindsOf(x)) } : {},
+      isRunning,
+      ...carried,
+      name: x.name,
+      text: c.isNew(x) || isOpen(x) ? textBeyondName(x.name, x.text) : null,
+      stall: asks.length === 0 && !carried ? ownStall : null,
+      merged: c.isNew(x) ? x.merged : null,
+      was: c.isNew(x) ? x.was : null,
+      hasChildren,
+      foldCount: lone === null ? under.length : 0,
+      standsFor: lone?.id ?? null,
+      ask: asks[0]?.ask ?? null
+    });
+    rows.push(...asks, ...links);
+    if (lone === null)
+      rows.push(...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1)));
+    const hidden = under.slice(CHILD_ROWS);
+    const live = hidden.filter((ch) => ch.delegateState !== "finished");
+    const isEveryHiddenRunning = live.length === hidden.length;
+    if (isMore)
+      rows.push({
+        kind: "more",
+        id: `${x.id}-more`,
+        depth: depth + 1,
+        text: `+ ${hidden.length} more${isEveryHiddenRunning ? " running" : ""}`,
+        branch: "last",
+        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? "last" : "mid", depth + 1)),
+        finishedCount: hidden.length - live.length
+      });
+  }
+  return rows;
+}
+
 // ../core/view/status-milestone-mark.ts
 var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
 var isChildWorkingFor = (m, o) => {
@@ -3797,7 +3813,11 @@ function goalPage(o, items, isTurnRunning) {
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
   const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
   const kept = drawn.filter((m) => m.status !== "dropped");
-  const shown = drawn.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
+  const isDropUnseen = (m) => {
+    const seenAt = workSeenAt(o, m.id);
+    return seenAt !== null && m.changedAt > seenAt;
+  };
+  const shown = drawn.filter((m) => m.status !== "dropped" || isDropUnseen(m));
   const isMet = g.metAt !== null;
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
@@ -4562,28 +4582,6 @@ function collapsedRows(s) {
   return Object.entries(s.collapsed ?? {}).flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
 }
 
-// ../core/domain/status-children.ts
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
-}
-function isChildShown(c, now, seenAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
-}
-var LOOK_MIN_MS = 5000;
-function workSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = workSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
-}
-
 // ../core/domain/status-prs.ts
 var NO_PRS = { open: [], ended: new Set };
 var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
@@ -4612,9 +4610,7 @@ function subjectInPlaceOf(o, m, items) {
   const [one, ...others] = alike;
   return one && others.length === 0 ? one : null;
 }
-function doneRepeatOf(o, m) {
-  return (x) => isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === "done" && isNamedAlike(m.name, x.name);
-}
+var widerName = (milestoneName, subjectName) => stems(subjectName).size > stems(milestoneName).size ? subjectName : milestoneName;
 function isTitleRepeated(title, subjects, rows) {
   const drawnIds = new Set(rows.flatMap((r) => r.kind === "subject" ? [r.id] : []));
   const work = subjects.filter((x) => x.into === null);
@@ -4627,7 +4623,7 @@ function headPart(head, goal, subjects, rows) {
     return [];
   const title = goal === null && isTitleRepeated(head.title, subjects, rows) ? null : head.title;
   const isPageSubject = goal === null && (head.description !== null || subjects.length > 0);
-  return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
+  return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description }] : [];
 }
 var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
 function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = []) {
@@ -4635,17 +4631,15 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = [
   if (row?.kind !== "subject")
     return m;
   const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark;
-  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark;
-  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen);
   const hasNoPieceStarted = row.mark === SUBJECT_MARKS.queued.mark && others.every((x) => x.status === "queued" || x.status === "dropped");
   const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark;
-  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m;
+  const { mark, tone } = isDelegateBlocked || isUnstarted ? row : m;
   const work = [...under.map((r) => ("branch" in r) ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
     mark,
     tone: isHeldTone(m.tone) ? m.tone : tone,
-    name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
+    name: widerName(m.name, row.name),
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,
@@ -4670,12 +4664,12 @@ function goalBar(milestones, isMet) {
 }
 
 // ../core/view/status-page-build.ts
-function openFoldRows(prefix, foldedOpen, ctx, depth) {
-  if (foldedOpen.length === 0)
-    return [];
-  if (foldedOpen.length === 1)
-    return partRows(foldedOpen, ctx, depth);
+function openWorkRows(prefix, { open, foldedOpen }, ctx, depth) {
+  const rows = partRows(open, ctx, depth);
+  if (foldedOpen.length < 2)
+    return [...rows, ...partRows(foldedOpen, ctx, depth)];
   return [
+    ...rows,
     {
       kind: "fold",
       id: `${prefix}open`,
@@ -4691,96 +4685,102 @@ function closedWorkRows(prefix, p, ctx, depth) {
   return [...rows, ...namedFolds(prefix, p.named, depth)];
 }
 function partWithFolds(prefix, p, ctx, depth) {
-  return [
-    ...partRows(p.open, ctx, depth),
-    ...openFoldRows(prefix, p.foldedOpen, ctx, depth),
-    ...closedWorkRows(prefix, p, ctx, depth)
-  ];
+  return [...openWorkRows(prefix, p, ctx, depth), ...closedWorkRows(prefix, p, ctx, depth)];
 }
-function buildOtherRows(args) {
-  const { other, looseRows, ctx, isUnneeded, pageOrder } = args;
-  const counted = other.foldedOpen.filter((x) => isUnneeded(x) && isCounted(x));
-  const counts = countsByMark(counted);
-  const neededFolded = other.foldedOpen.filter((x) => !isUnneeded(x));
-  return [
-    ...looseRows,
-    ...partRows(other.open, ctx, 0),
-    ...openFoldRows("other-", neededFolded, ctx, 0),
-    ...counts.length === 0 ? [] : [
-      {
-        kind: "counts",
-        id: "other-counts",
-        depth: 0,
-        counts,
-        rows: partRows([...counted].sort(pageOrder), ctx, 1)
-      }
-    ],
-    ...closedWorkRows("other-", other, ctx, 0)
-  ];
-}
-var withoutRepeatedNames = (rows, isRepeat) => rows.map((r) => r.kind === "subject" && isRepeat(r.id) && r.text ? { ...r, name: r.text, text: null } : r);
 function buildGoalWithRows(args) {
-  const { o, items, g, underMilestones, loose, looseRows, isNew, ctx } = args;
-  if (!g)
-    return null;
-  const looseCount = (m) => loose.filter((l) => l.milestoneId === m.id).length;
-  const workCount = (p) => p.open.length + p.closed.length + p.named.length + p.foldedOpen.length;
-  const milestoneOf = (m) => o?.milestones.find((x) => x.id === m.id);
-  const isSeenDone = (m, p) => {
-    const hasNoWorkLeft = workCount(p) + looseCount(m) === 0;
+  const { o, items, g, openMilestones, hasUnseenWork, ctx } = args;
+  const savedOf = (m) => o?.milestones.find((x) => x.id === m.id);
+  const isSeen = (m) => {
     const seenAt = o ? workSeenAt(o, m.id) : null;
-    const isSeen = seenAt !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= seenAt;
-    return m.place === "done" && isSeen && hasNoWorkLeft;
+    return seenAt !== null && (savedOf(m)?.changedAt ?? Infinity) <= seenAt;
   };
-  const withRows = (m, p) => {
-    const milestone = milestoneOf(m);
-    const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
-    const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
-    const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
-    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.milestoneLinksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
+  const withRows = ({ milestone: m, work, loose }) => {
+    const saved = savedOf(m);
+    const workRows = (w) => openWorkRows(`${m.id}-`, w, ctx, 1);
+    const ownLinks = (drawn) => linkRows(m.id, saved ? ctx.milestoneLinksOf(saved) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
     const hasOwnAsk = m.rows.length > 0;
-    const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
-    const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
-    const nameOnly = (row) => ({
-      ...row,
-      text: null,
-      isMuted: true,
-      foldCount: 0,
-      rows: []
-    });
+    const inPlace = o && saved && loose.length === 0 && !hasOwnAsk ? subjectInPlaceOf(o, saved, items) : null;
     if (inPlace) {
       const isOther = (x) => x.id !== inPlace.id;
-      const isOtherClosed = (w) => w.kind === "delegate" || isOther(w.subject);
-      const rest = {
-        open: p.open.filter(isOther),
-        closed: p.closed.filter(isOtherClosed),
-        named: p.named.filter(isOtherClosed),
-        foldedOpen: p.foldedOpen.filter(isOther)
-      };
-      const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
-      const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
+      const rest = { open: work.open.filter(isOther), foldedOpen: work.foldedOpen.filter(isOther) };
+      const subjectRows = partRows([inPlace], ctx, 0);
       const restRows = workRows(rest);
-      const others = o?.subjects.filter((x) => x.into === null && isOther(x) && o.serves[x.id] === m.id);
-      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest), others);
-      return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
+      return milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], rest.open.length + rest.foldedOpen.length, o?.subjects.filter((x) => x.into === null && isOther(x) && o.serves[x.id] === m.id));
     }
-    const work = workRows(p);
-    const rows = [...m.rows, ...ownLinks(work), ...looseRows(m.id, 1), ...work];
-    return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
+    const drawn = workRows(work);
+    const rows = [...m.rows, ...ownLinks(drawn), ...loose, ...drawn];
+    const workCount = work.open.length + work.foldedOpen.length + loose.length;
+    return { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount };
   };
-  const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
-  const milestones = g.milestones.map((m, n) => withRows(m, partOf(n)));
+  const milestones = openMilestones.map(withRows);
+  const isAllSeen = g.isMet && !hasUnseenWork && g.milestones.every(isSeen);
   return {
     ...g,
-    milestonesLine: g.isMet && g.milestones.every((m, n) => isSeenDone(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
-    bar: goalBar(milestones, g.isMet),
+    milestonesLine: isAllSeen ? metMilestonesLine(g.milestones) : null,
+    bar: goalBar(g.milestones.map((m) => milestones.find((x) => x.id === m.id) ?? m), g.isMet),
     milestones
   };
 }
 
+// ../core/view/status-work-folds.ts
+var FINISHED_ID = "finished-work";
+var MORE_OPEN_ID = "more-open-work";
+var isFinishedMilestone = (m) => m.place === "done" || m.place === "dropped";
+function finishedText(counted) {
+  const dropped = counted.filter((r) => r.kind === "subject" && r.mark === SUBJECT_MARKS.dropped.mark).length;
+  const done = counted.length - dropped;
+  return [...done > 0 ? [`${done} done`] : [], ...dropped > 0 ? [`${dropped} dropped`] : []].join(", ");
+}
+function workFold(id, rows) {
+  const counted = rows.filter((r) => r.depth === 0);
+  if (counted.length < 2)
+    return rows;
+  const text = id === FINISHED_ID ? finishedText(counted) : `${counted.length} more open`;
+  return [{ kind: "work-fold", id, depth: 0, text, rows }];
+}
+function finishedFold(args) {
+  const { o, items, milestones, work, ctx } = args;
+  const saved = milestones.flatMap((row) => {
+    const milestone = o.milestones.find((m) => m.id === row.id);
+    return milestone ? [{ row, milestone }] : [];
+  });
+  const newestFirst = saved.sort((x, y) => (y.milestone.closedAt ?? y.milestone.changedAt) - (x.milestone.closedAt ?? x.milestone.changedAt));
+  const sharing = new Set;
+  const milestoneRows = newestFirst.flatMap(({ row, milestone }) => {
+    const alike = subjectInPlaceOf(o, milestone, items);
+    const isAlikeUnseen = work.some((w) => w.kind === "subject" && w.subject.id === alike?.id);
+    if (alike && isAlikeUnseen) {
+      sharing.add(alike.id);
+      return partRows([alike], ctx, 0).map((r) => r.kind === "subject" && r.id === alike.id ? { ...r, id: milestone.id, name: widerName(milestone.name, r.name), standsFor: alike.id } : r);
+    }
+    const seenAt = workSeenAt(o, milestone.id);
+    const isSeen = seenAt !== null && milestone.changedAt <= seenAt;
+    return [
+      {
+        kind: "subject",
+        id: row.id,
+        depth: 0,
+        mark: row.mark,
+        tone: row.tone,
+        isRunning: false,
+        name: row.name,
+        text: isSeen ? null : row.text,
+        stall: null,
+        merged: null,
+        was: isSeen ? null : row.was,
+        hasChildren: false,
+        foldCount: 0,
+        standsFor: null,
+        ask: null
+      }
+    ];
+  });
+  const workRows = work.flatMap((w) => w.kind === "delegate" ? [childRow(w.child, null, 0, finishedLine(w.child, ctx.now))] : sharing.has(w.subject.id) ? [] : partRows([w.subject], ctx, 0));
+  return workFold(FINISHED_ID, [...milestoneRows, ...workRows]);
+}
+
 // ../core/view/status-page.ts
 var NEW_CLOSED_ROWS = 2;
-var OTHER_WORK = "Other work";
 var WAS_LABEL = "Prev: ";
 var WAS_MARK = "↩";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
@@ -4798,63 +4798,48 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
   const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt;
   const isTurnRunning = s.presence.isTurnRunning && turn.is === "fresh";
   const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
-  const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map((m) => m.id));
+  const finishedMilestones = (goalParts.goal?.milestones ?? []).filter(isFinishedMilestone);
+  const openMilestones = (goalParts.goal?.milestones ?? []).filter((m) => !isFinishedMilestone(m));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : undefined;
-  const milestoneOf = (x) => {
-    const to = servedBy(x);
-    return to !== undefined && milestoneIds.has(to) ? to : null;
+  const milestoneOf = (x) => openMilestones.find((m) => m.id === servedBy(x))?.id ?? null;
+  const servesFinished = (x) => finishedMilestones.some((m) => m.id === servedBy(x));
+  const isGoalOpen = goalParts.goal !== null && !goalParts.goal.isMet;
+  const isGoalWork = (holder) => isGoalOpen || holder !== undefined && (milestoneOf(holder) !== null || !isOpen(holder) && servesFinished(holder));
+  const isOutsideGoal = (holder) => {
+    if (!isGoalOpen || holder !== undefined && milestoneOf(holder) !== null)
+      return false;
+    const isUnneeded = holder !== undefined && (servedBy(holder) === "none" || servesFinished(holder));
+    return isUnneeded || openMilestones.length > 0;
   };
-  const hasMilestones = milestoneIds.size > 0;
-  const isUnneeded = (x) => servedBy(x) === "none";
-  const isOther = (x) => isUnneeded(x) || hasMilestones && milestoneOf(x) === null;
-  const running = (o?.children ?? []).filter((c) => isChildShown(c, now, o === null ? null : workSeenAt(o, c.id))).sort((x, y) => (y.lastActivityAt ?? y.startedAt) - (x.lastActivityAt ?? x.startedAt));
-  const hasChildRow = (x) => running.some((c) => c.subjectId === x.id);
-  const needed = subjects.filter((x) => !isUnneeded(x));
-  const main = needed.filter((x) => !isOther(x));
-  const other = subjects.filter(isOther);
+  const holderOf = (c) => subjects.find((x) => x.id === c.subjectId);
+  const shownChildren = (o?.children ?? []).filter((c) => isChildShown(c, now, o === null ? null : workSeenAt(o, c.id))).sort((x, y) => (y.lastActivityAt ?? y.startedAt) - (x.lastActivityAt ?? x.startedAt));
+  const live = shownChildren.filter((c) => isChildRunning(c, now));
+  const finished = shownChildren.filter((c) => !isChildRunning(c, now));
+  const hasChildRow = (x) => (isGoalWork(x) ? live : shownChildren).some((c) => c.subjectId === x.id);
   const canFold = (x) => !isHeld(x) && !isNew(x) && !hasChildRow(x);
-  const laterIds = new Set((goalParts.goal?.milestones ?? []).filter((m) => m.place === "later").map((m) => m.id));
+  const laterIds = new Set(openMilestones.filter((m) => m.place === "later").map((m) => m.id));
   const isFoldedUnderLater = (x) => laterIds.has(milestoneOf(x) ?? "") && canFold(x);
-  const open = needed.filter((x) => isOpen(x) && !isFoldedUnderLater(x)).sort(pageOrder);
+  const open = subjects.filter((x) => isOpen(x) && !isOutsideGoal(x) && !isFoldedUnderLater(x)).sort(pageOrder);
   const foldable = open.filter(canFold);
   const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open.length - foldable.length)));
-  const isFoldedOther = (x) => isUnneeded(x) ? canFold(x) : folded.includes(x);
-  const finishedAlone = running.flatMap((child) => {
-    const holder = subjects.find((x) => x.id === child.subjectId);
-    const isHeldByRow = holder !== undefined && (isOpen(holder) || isNew(holder));
-    return isChildRunning(child, now) || isHeldByRow ? [] : [{ child, milestoneId: holder === undefined ? null : milestoneOf(holder) }];
+  const isFolded = (x) => folded.includes(x) || isFoldedUnderLater(x);
+  const openIn = (part) => ({
+    open: part.filter((x) => isOpen(x) && !isFolded(x)).sort(pageOrder),
+    foldedOpen: part.filter((x) => isOpen(x) && isFolded(x)).sort(pageOrder)
   });
-  const finishedUnder = (milestoneId) => finishedAlone.filter((l) => l.milestoneId === milestoneId).map((l) => l.child);
-  const split = (part, finished, isFolded, isRepeat = () => false) => {
-    const newClosed = part.filter((x) => !isOpen(x) && isNew(x));
-    const asWork = (subject) => ({ kind: "subject", subject });
-    const unseenClosed = [
-      ...newestClosedFirst(newClosed.filter(isRepeat).map(asWork)),
-      ...newestClosedFirst([
-        ...newClosed.filter((x) => !isRepeat(x)).map(asWork),
-        ...finished.map((child) => ({ kind: "delegate", child }))
-      ])
-    ];
-    const openWork = part.filter(isOpen);
-    return {
-      open: openWork.filter((x) => !isFolded(x)).sort(pageOrder),
-      closed: unseenClosed.slice(0, NEW_CLOSED_ROWS),
-      named: unseenClosed.slice(NEW_CLOSED_ROWS),
-      foldedOpen: openWork.filter(isFolded)
+  const closedWork = (isIncluded) => {
+    const isStoodFor = (x) => isNamedLikeSubject(x, childrenOf(shownChildren, x));
+    const isApart = (c) => {
+      const holder = holderOf(c);
+      if (holder === undefined)
+        return true;
+      return isOpen(holder) ? isGoalWork(holder) && !isStoodFor(holder) : !isNew(holder);
     };
+    return newestClosedFirst([
+      ...subjects.filter((x) => !isOpen(x) && isNew(x) && isIncluded(x)).map((subject) => ({ kind: "subject", subject })),
+      ...finished.filter((c) => isApart(c) && isIncluded(holderOf(c))).map((child) => ({ kind: "delegate", child }))
+    ]);
   };
-  const isFoldedMain = (x) => folded.includes(x);
-  const finishedApart = finishedUnder(null);
-  const top = split(main.filter((x) => milestoneOf(x) === null), hasMilestones ? [] : finishedApart, isFoldedMain);
-  const underMilestones = (goalParts.goal?.milestones ?? []).map((m) => {
-    const milestone = o?.milestones.find((x) => x.id === m.id);
-    return split(main.filter((x) => milestoneOf(x) === m.id), finishedUnder(m.id), m.place === "later" ? (x) => isFoldedMain(x) || canFold(x) : isFoldedMain, o && milestone ? doneRepeatOf(o, milestone) : undefined);
-  });
-  const otherWork = split(other, hasMilestones ? finishedApart : [], isFoldedOther);
-  const shownIds = new Set([top, ...underMilestones, otherWork].flatMap((p) => [
-    ...p.open.map((x) => x.id),
-    ...p.closed.flatMap((w) => w.kind === "subject" ? [w.subject.id] : [])
-  ]));
   const ctx = {
     isNew,
     isHeld,
@@ -4863,49 +4848,69 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     items: s.ledger.items,
     linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
     milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
-    running,
+    running: shownChildren,
+    isFinishedApart: false,
     isTurnRunning,
     now
   };
-  const loose = running.flatMap((child) => {
-    if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
-      return [];
-    const holder = subjects.find((x) => x.id === child.subjectId);
-    return [{ child, milestoneId: holder === undefined ? null : milestoneOf(holder) }];
+  const goalCtx = { ...ctx, isFinishedApart: true };
+  const listClosed = closedWork((holder) => !isGoalWork(holder));
+  const drawnClosed = listClosed.slice(0, NEW_CLOSED_ROWS);
+  const loose = live.filter((c) => {
+    const holder = holderOf(c);
+    const isHolderDrawn = drawnClosed.some((w) => w.kind === "subject" && w.subject === holder);
+    return holder === undefined || !isOpen(holder) && !isHolderDrawn;
   });
-  const looseRows = (milestoneId, depth) => loose.filter((l) => l.milestoneId === milestoneId).map((l) => childRow(l.child, null, depth));
-  const otherRows = buildOtherRows({
-    other: otherWork,
-    looseRows: hasMilestones ? looseRows(null, 0) : [],
-    ctx,
-    isUnneeded,
-    pageOrder
+  const looseRows = (children, depth) => children.map((c) => childRow(c, null, depth));
+  const looseUnder = (milestoneId) => loose.filter((c) => {
+    const holder = holderOf(c);
+    return (holder === undefined ? null : milestoneOf(holder)) === milestoneId;
   });
-  const head = o?.head ? { title: o.head.title, description: textBeyondName(o.head.title, o.head.description) } : null;
-  const g = goalParts.goal;
-  const listRows = [
-    ...hasMilestones ? [] : looseRows(null, 0),
-    ...partWithFolds("", top, ctx, 0),
-    ...otherRows.length > 0 ? [
-      { kind: "part", id: "other", depth: 0, text: OTHER_WORK, description: null, isTitle: false },
-      ...otherRows
-    ] : []
-  ];
-  const headRows = headPart(head, g, subjects, listRows);
-  const rows = [
-    ...headRows,
-    ...headRows.length > 0 && listRows[0]?.id === "other" ? listRows.slice(1) : listRows
-  ];
-  const goal = buildGoalWithRows({
+  const goalWork = closedWork(isGoalWork);
+  const goal = goalParts.goal && buildGoalWithRows({
     o,
     items: s.ledger.items,
-    g,
-    underMilestones,
-    loose,
-    looseRows,
-    isNew,
-    ctx
+    g: goalParts.goal,
+    openMilestones: openMilestones.map((m) => ({
+      milestone: m,
+      work: openIn(subjects.filter((x) => milestoneOf(x) === m.id)),
+      loose: looseRows(looseUnder(m.id), 1)
+    })),
+    hasUnseenWork: goalWork.length > 0,
+    ctx: goalCtx
   });
+  const finishedRows = o === null || goal === null ? [] : finishedFold({
+    o,
+    items: s.ledger.items,
+    milestones: goal.milestonesLine === null ? finishedMilestones : [],
+    work: goalWork,
+    ctx: { ...goalCtx, running: finished }
+  });
+  const isBlocked = (c) => c.delegateState === "blocked";
+  const apart = looseUnder(null);
+  const looseOutside = apart.filter((c) => isOutsideGoal(holderOf(c)));
+  const outside = subjects.filter((x) => isOpen(x) && isOutsideGoal(x)).sort(pageOrder);
+  const waitsOnPerson = (x) => isHeld(x) || childrenOf(live, x).some(isBlocked);
+  const listed = openIn(subjects.filter((x) => milestoneOf(x) === null && !isOutsideGoal(x)));
+  const looseListed = looseRows(apart.filter((c) => !isOutsideGoal(holderOf(c))), 0);
+  const goalRows = () => [
+    ...looseListed,
+    ...partRows(listed.open, goalCtx, 0),
+    ...looseRows(looseOutside.filter(isBlocked), 0),
+    ...partRows(outside.filter(waitsOnPerson), goalCtx, 0),
+    ...workFold(MORE_OPEN_ID, [
+      ...looseRows(looseOutside.filter((c) => !isBlocked(c)), 0),
+      ...partRows([...listed.foldedOpen, ...outside.filter((x) => !waitsOnPerson(x))].sort(pageOrder), goalCtx, 0)
+    ]),
+    ...finishedRows
+  ];
+  const head = o?.head ? { title: o.head.title, description: textBeyondName(o.head.title, o.head.description) } : null;
+  const headedRows = () => {
+    const part = { ...listed, closed: drawnClosed, named: listClosed.slice(NEW_CLOSED_ROWS) };
+    const list = [...looseListed, ...partWithFolds("", part, ctx, 0)];
+    return [...finishedRows, ...headPart(head, goalParts.goal, subjects, list), ...list];
+  };
+  const rows = isGoalOpen ? goalRows() : headedRows();
   return withoutRepeatedNow({
     isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
     head,
@@ -5054,13 +5059,15 @@ var statusFoldsOf = (view) => {
   const page = view.statusPage;
   const milestones = shownMilestones(page.goal);
   const rows = [...milestones.flatMap((m) => m.rows), ...page.rows];
-  const listed = rows.flatMap((r) => r.kind === "counts" ? [r, ...r.rows] : [r]);
-  const foldIds = rows.filter((r) => r.kind === "counts").map((r) => r.id);
-  const parentIds = [
-    ...milestones.filter((m) => m.foldCount > 0).map((m) => m.id),
-    ...listed.filter((r) => r.kind === "subject" && r.foldCount > 0).map((r) => r.id)
-  ];
-  return { statusFolds: foldIds, parents: [...new Set(parentIds)] };
+  const workFolds = rows.filter((r) => r.kind === "work-fold");
+  const parentsIn = (list) => list.filter((r) => r.kind === "subject" && r.foldCount > 0).map((r) => r.id);
+  const inWorkFolds = parentsIn(workFolds.flatMap((f) => f.rows));
+  const parentIds = [...milestones.filter((m) => m.foldCount > 0).map((m) => m.id), ...parentsIn(rows), ...inWorkFolds];
+  return {
+    statusFolds: workFolds.map((f) => f.id),
+    parents: [...new Set(parentIds)],
+    parentsInWorkFolds: inWorkFolds
+  };
 };
 function tabFolds(view, tab) {
   const none = { statusFolds: [], parents: [], rows: [] };
@@ -5080,7 +5087,8 @@ function tabFolds(view, tab) {
 }
 function isAnyFoldOpen(folds, state) {
   const isOpen = (id) => !state.collapsed.includes(id);
-  return folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || folds.parents.some(isOpen) || folds.rows.some(isOpen);
+  const shownParents = folds.parents.filter((id) => !folds.parentsInWorkFolds?.includes(id));
+  return folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || shownParents.some(isOpen) || folds.rows.some(isOpen);
 }
 function isFoldAllOpening(isAnyOpen, isOpening) {
   return isOpening ?? !isAnyOpen;
@@ -6397,6 +6405,17 @@ function sessionDisplayName(raw, fallback) {
     return cleaned;
   const cleanedFallback = cleanDisplayCandidate(fallback);
   return cleanedFallback || "Session";
+}
+var HOME_FOLDER = /^(([a-z]:)?[/\\](users|home)[/\\][^/\\]+|\/root)[/\\]*$/i;
+function untitledSessionName(folder, agent) {
+  if (!folder || HOME_FOLDER.test(folder))
+    return agent;
+  return folder.split(/[/\\]/).findLast((part) => part !== "") ?? agent;
+}
+function nameUnderSession(name, above) {
+  const [, session, own] = name.match(/^(.+?)\s*\[(.+)\]$/) ?? [];
+  const isNamedAfterOne = above.some((a) => a.toLowerCase() === session?.toLowerCase());
+  return own?.trim() && isNamedAfterOne ? own.trim() : name;
 }
 function herdrSessionTitle(opts) {
   const explicit = cleanDisplayCandidate(opts.explicitTitle);
@@ -8365,7 +8384,8 @@ function coordinatorPage(view, rootKey, order, isOpening = false) {
   }));
   const byNeed = (a, b) => Number(a.isEnded) - Number(b.isEnded) || Number(b.isWaiting) - Number(a.isWaiting) || a.name.localeCompare(b.name) || a.sessionKey.localeCompare(b.sessionKey);
   const ordered = (lines) => inShownOrder(lines.sort(byNeed), (s) => s.sessionKey);
-  const lineOf = (node) => {
+  const lineOf = (node, above) => {
+    const name = sessionDisplayName(node.sessionName);
     const held = everyUnder(node);
     const isHelperBlocked = held.some((n) => holders.has(n.sessionKey));
     const waitMark = waitMarkOf(held.flatMap((n) => n.asks), isHelperBlocked);
@@ -8373,15 +8393,15 @@ function coordinatorPage(view, rootKey, order, isOpening = false) {
     const isEnded = node.state === "ended";
     return {
       sessionKey: node.sessionKey,
-      name: sessionDisplayName(node.sessionName),
+      name: nameUnderSession(name, above),
       mark: isReached && waitMark ? waitMark : sessionMark(node),
       isWaiting: waitMark !== null,
       isEnded,
       unread: unreadNoteOf([node], unreadable),
-      under: isEnded ? [] : ordered(runBy(node).map(lineOf))
+      under: isEnded ? [] : ordered(runBy(node).map((under) => lineOf(under, [...above, name])))
     };
   };
-  const sessions = ordered(roots.flatMap(runBy).map(lineOf));
+  const sessions = ordered(roots.flatMap((root) => runBy(root).map((node) => lineOf(node, [sessionDisplayName(root.sessionName)]))));
   const isRootUnread = roots.some((n) => n.sessionKey === rootKey && n.isUnread && n.state !== "ended");
   return {
     stops: asks.filter(holdsUp),
@@ -8419,11 +8439,17 @@ function helperNames(helpers, sessions) {
   const nameOf = new Map(sessions.flatMap(everyRunSession).map((s) => [s.sessionKey, s.name]));
   return new Map([...helpers].flatMap(([id, key]) => [nameOf.get(key)].flatMap((name) => name ? [[id, name]] : [])));
 }
-function withoutLooseHelpers(page, helperIds) {
-  const isLooseHelper = (row) => row.kind === "child" && row.branch === null && helperIds.has(row.id);
-  const kept = page.rows.filter((row) => !isLooseHelper(row));
-  if (kept.length === page.rows.length)
+function withoutLooseHelpers(page, children, helperIds) {
+  const isFinishedForWork = (id) => page.goal !== null && children.some((c) => c.id === id && c.subjectId !== null && c.delegateState === "finished");
+  const isLooseHelper = (row) => row.kind === "child" && row.branch === null && helperIds.has(row.id) && !isFinishedForWork(row.id);
+  const isAnyLoose = page.rows.some((row) => isLooseHelper(row) || row.kind === "work-fold" && row.rows.some(isLooseHelper));
+  if (!isAnyLoose)
     return page;
+  const kept = page.rows.flatMap((row) => {
+    if (row.kind !== "work-fold")
+      return isLooseHelper(row) ? [] : [row];
+    return workFold(row.id, row.rows.filter((r) => !isLooseHelper(r)));
+  });
   return {
     ...page,
     rows: kept.filter((row, n) => {
@@ -9120,6 +9146,7 @@ var REFUSAL_WHYS = [
   "work-open",
   "moved",
   "no-work",
+  "idle-work",
   "restates",
   "few-milestones"
 ];
@@ -9901,7 +9928,8 @@ function namedSubject(x, shownName, under, helpers, branch) {
   const childOf = (id) => helpers.children.find((c) => c.id === id);
   const carriedChild = childOf(x.standsFor);
   const carriedName = x.standsFor === null ? undefined : helpers.names.get(x.standsFor);
-  if (carriedChild && carriedName !== undefined && !isSameName(carriedName, shownName)) {
+  const isDrawnApart = helpers.isGoalOpen && carriedChild?.delegateState === "finished" && x.mark !== SUBJECT_MARKS.done.mark;
+  if (carriedChild && carriedName !== undefined && !isDrawnApart && !isSameName(carriedName, shownName)) {
     const own = childRow({ ...carriedChild, name: carriedName }, branch, x.depth + 1);
     return { row: { ...x, standsFor: null, hasChildren: true, foldCount: 1 }, under: onTreeLine([...rows, own]) };
   }
@@ -9933,7 +9961,7 @@ function namedRows(rows, helpers) {
     if (row.kind === "subject") {
       const subject = namedSubject(row, row.name, rows.slice(n + 1, end), helpers, "last");
       named.push(subject.row, ...subject.under);
-    } else if (row.kind === "counts")
+    } else if (row.kind === "work-fold")
       named.push({ ...row, rows: namedRows(row.rows, helpers) });
     else
       named.push(...withLiveChildren([row], helpers));
@@ -9954,7 +9982,7 @@ function namedMilestone(m, helpers) {
   return { ...m, subject: row, rows, foldCount: rows.length === 0 ? 0 : m.foldCount - x.foldCount + row.foldCount };
 }
 function withHelperNames(page, children, names) {
-  const helpers = { children, names };
+  const helpers = { children, names, isGoalOpen: page.goal !== null && !page.goal.isMet };
   const goal = page.goal && { ...page.goal, milestones: page.goal.milestones.map((m) => namedMilestone(m, helpers)) };
   return { ...page, goal, rows: namedRows(page.rows, helpers) };
 }
@@ -10053,7 +10081,7 @@ function coordinatorStatus(view, children, { sessions, host, terminals }) {
   const helpers = helperSessions(children, host, terminals);
   const listed = new Set([...helpers].flatMap(([id, key]) => run.has(key) ? [id] : []));
   const page = withHelperNames(view.statusPage, children, helperNames(helpers, sessions));
-  return { ...view, statusPage: withoutLooseHelpers(page, listed) };
+  return { ...view, statusPage: withoutLooseHelpers(page, children, listed) };
 }
 function sessionsInStatus(blocks, view, children, { sessions, host, terminals }) {
   const drawn = new Map(blocks.map((b) => [b.id, b]));
@@ -10656,6 +10684,10 @@ function statusGaps(rows) {
     const isPairOneLine = isOneLineStatusRow(prev) && isOneLineStatusRow(r);
     if (r.depth > 0)
       return isPairOneLine ? LIST_GAP_PT : CHILD_GAP_PT;
+    if (prev.kind === "work-fold")
+      return LIST_GAP_PT;
+    if (r.kind === "work-fold")
+      return ITEM_GAP_PT;
     const itemStart = rows.findLastIndex((p, k) => k < n && p.depth === 0);
     return isPairOneLine && itemStart === n - 1 ? LIST_GAP_PT : ITEM_GAP_PT;
   });
@@ -10765,20 +10797,16 @@ function rowBlocks(row, isUnfolded, isCollapsed) {
   if (row.kind === "part")
     return [
       { kind: "gap", id: `gap ${row.id}` },
-      { kind: "rule", id: row.id, text: row.text, ...row.isTitle && row.text ? { isTitle: true } : {} },
+      { kind: "rule", id: row.id, text: row.text, ...row.text ? { isTitle: true } : {} },
       ...row.description ? [{ ...note2(`${row.id} description`, row.description, "muted"), isAtEdge: true }] : []
     ];
-  if (row.kind === "counts")
+  if (row.kind === "work-fold")
     return [
       {
         kind: "fold",
         id: row.id,
         depth: row.depth,
-        text: countsText(row.counts),
-        counts: {
-          label: COUNTS_LABEL,
-          items: row.counts.map((c) => ({ mark: markOf3(c.mark, c.tone, false), text: c.text }))
-        },
+        text: row.text,
         isOpen: isUnfolded(row.id),
         change: { toggleFold: row.id }
       }
@@ -15251,8 +15279,11 @@ class SpentLeaves {
 
 // src/reshape-hold.ts
 var isTreeKind = (b) => b.kind === "status" || b.kind === "note" || b.kind === "card" || b.kind === "underway";
-var strokesOf = (b) => ["tree" in b ? b.tree : undefined, "path" in b ? b.path : undefined];
+var treeOf = (b) => ("tree" in b) ? b.tree : undefined;
+var pathOf = (b) => ("path" in b) ? b.path : undefined;
+var strokesOf = (b) => [treeOf(b), pathOf(b)];
 var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify(strokesOf(was)) !== JSON.stringify(strokesOf(b)));
+var reshapedAs = (was, b) => isReshaped(was, b) && isTreeKind(was) && isTreeKind(b) ? { ...was, depth: b.depth, tree: treeOf(b), path: pathOf(b) } : was;
 var holdsShape = (was, b, isHolding) => isHolding && isReshaped(was, b);
 
 // src/held-form.ts
@@ -16234,7 +16265,7 @@ function sessionsOf(stack, live) {
   const keys = [...stack.base === "home" ? homeKeys(live) : [], ...stack.opened];
   return keys.filter((key, at) => at === keys.length - 1 || keys.lastIndexOf(key) === at && isShowable(key, live));
 }
-function pathOf(stack, live) {
+function pathOf2(stack, live) {
   const keys = sessionsOf(stack, live);
   const top = keys.at(-1);
   const hasOthers = [...live.tree.byKey].some(([key, node]) => key !== top && node.summary.state !== "ended");
@@ -16245,7 +16276,7 @@ function pathOf(stack, live) {
   return pages.length > 0 ? pages : [{ is: "none" }];
 }
 function settled(next, live) {
-  const isHome = JSON.stringify(pathOf(next, live)) === JSON.stringify(pathOf(HOME, live));
+  const isHome = JSON.stringify(pathOf2(next, live)) === JSON.stringify(pathOf2(HOME, live));
   return isHome ? { ...HOME, leftKey: next.leftKey } : next;
 }
 function openSession(stack, key, live) {
@@ -16258,7 +16289,7 @@ function goBack(stack, live) {
     return { ...stack, isHelpShown: false };
   const keys = sessionsOf(stack, live);
   const leftKey = keys.at(-1);
-  if (leftKey === undefined || pathOf(stack, live).length < 2)
+  if (leftKey === undefined || pathOf2(stack, live).length < 2)
     return stack;
   const rest = keys.slice(0, -1);
   const homeAt = stack.base === "home" && live.followedKey !== null ? rest.indexOf(live.followedKey) : -1;
@@ -17309,7 +17340,7 @@ class PanePages {
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now);
     if (isMoved)
       this.stack = followTerminal(this.stack, this.sessions);
-    const isLeavingAll = this.top.is === "all" && pathOf(this.stack, this.sessions).at(-1)?.is !== "all";
+    const isLeavingAll = this.top.is === "all" && pathOf2(this.stack, this.sessions).at(-1)?.is !== "all";
     if (!isMoved && isLeavingAll && this.isReplyOpen)
       this.stack = { ...this.stack, base: "all" };
     this.settle("follow", cx);
@@ -17420,7 +17451,7 @@ class PanePages {
   settle(move, cx, tab) {
     const { stack, sessions, pane } = this;
     const now = Date.now();
-    this.path = pathOf(stack, sessions);
+    this.path = pathOf2(stack, sessions);
     for (const page of this.kept.values())
       page.entry = this.listedOf(page) ?? page.entry;
     const comesAs = move === "open" && this.isTurnedBack ? "back" : move;
@@ -18852,7 +18883,7 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
     if (blockSwap)
       blockSwaps.set(b.id, blockSwap);
     const waitsForBox = !isFirst && !isBoxAtRest && waitsForBoxRest(blockSwap, old?.block, b, old?.glide?.isShown === true, isInputTo(b.id));
-    const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b);
+    const given = waitsForBox && old ? reshapedAs(old.block, b) : swapDrawn(blockSwap, b);
     const opens = old !== undefined && targetOf(b) === "open" && targetOf(old.block) !== "open";
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding;
     const isClosedSettleUndone = old?.track.state === "settling" && old.swap !== null && !isOpenRow(old.swap.from) && b.kind === "row" && !b.settled && isInputTo(b.id);
@@ -18949,24 +18980,71 @@ var pageEvents = (host, drawnOn, place, takeKeys, by) => ({
 var ownTabCells = (view, under, ui) => tabCells(view && withUnshownReplies(view, ui.pressesOut), under, ui.tab);
 
 // src/paint-bar.ts
-import { div as div15 } from "gpui-kit";
+import { div as div16 } from "gpui-kit";
+import { h_flex as h_flex6 } from "gpui-base";
+
+// src/paint-chevron.ts
+import { PathBuilder as PathBuilder2, div as div15 } from "gpui-kit";
 import { h_flex as h_flex5 } from "gpui-base";
-var BACK_MAX_W = 130;
-var NARROW_BACK_MAX_W = 64;
-var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-var barButtonEl = (id, onClick, { t }) => h_flex5().id(id).flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
-function backEl(back, isBare, onBack, p) {
-  return barButtonEl("back", onBack, p).ml(-FILL_PAD_X_PT).mr(EDGE).accessibility_label(`Back to ${back.label}`).child(div15().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
+var SIZE_PX = 12;
+var STROKE_PX = 1;
+var GRID = 24;
+var CORNERS = {
+  folded: [
+    [9, 18],
+    [15, 12],
+    [9, 6]
+  ],
+  open: [
+    [6, 9],
+    [12, 15],
+    [18, 9]
+  ]
+};
+var pathOf3 = (isOpen) => {
+  const [first, ...rest] = CORNERS[isOpen ? "open" : "folded"].map(([x, y]) => [`${x / GRID * 100}%`, `${y / GRID * 100}%`]);
+  const path = PathBuilder2.stroke(STROKE_PX).move_to(first[0], first[1]);
+  return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build();
+};
+var FOLDED_PATH = pathOf3(false);
+var OPEN_PATH = pathOf3(true);
+function chevronEl(isOpen, t, isLive, color) {
+  const path = isOpen ? OPEN_PATH : FOLDED_PATH;
+  const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
+  return div15().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div15().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
 }
+function foldChevronEl(t, fold) {
+  const color = fold.level === "faint" ? faintOf(t) : t.muted;
+  return h_flex5().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
+    fold.count.fade(div15().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
+  ]);
+}
+var PAGE_ARROW_W = SPACE_UNIT;
+var PAGE_ARROW_H = 3 * SPACE_UNIT;
+var PAGE_ARROW_PATH = PathBuilder2.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
+var pageArrowEl = (color) => h_flex5().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
+var TERMINAL_ARROW = 2 * SPACE_UNIT;
+var TERMINAL_ARROW_PATH = PathBuilder2.stroke(STROKE_PX).move_to("12.5%", "87.5%").line_to("87.5%", "12.5%").move_to("25%", "12.5%").line_to("87.5%", "12.5%").line_to("87.5%", "75%").build();
+var terminalArrowEl = (color) => window.paint_path(TERMINAL_ARROW_PATH, color).flex_none().w(TERMINAL_ARROW).h(TERMINAL_ARROW);
+
+// src/paint-bar.ts
+var BACK_MAX_W = 130;
+var helpIconEl = (t, isSelected) => h_flex6().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
+var barButtonEl = (id, onClick, { t }) => h_flex6().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).ml(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+function backEl(back, onBack, p) {
+  const isBare = p.isNarrow && back.label !== BACK_TO_ALL;
+  return barButtonEl("back", onBack, p).flex_none().mr(EDGE).text_color(p.t.muted).accessibility_label(`Back to ${back.label}`).child(div16().flex_none().max_w(BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
+}
+var nameEl = (name) => div16().id("page-title").min_w(0).truncate().font_semibold().child(name);
+var goThereEl = (name, onGo, p) => barButtonEl("go-there", onGo, p).relative().min_w(0).gap(SMALL_GAP).accessibility_label(`${name}, go to its terminal`).child(nameEl(name)).child(terminalArrowEl(p.t.muted)).child(h_flex6().id("go-there bright").absolute().top(0).bottom(0).left(0).right(0).pr(FILL_PAD_X_PT).items_center().justify_end().opacity(0).hover((s) => s.opacity(1)).child(terminalArrowEl(p.t.foreground)));
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp, onGo } = parts;
   const { t } = p;
-  const isBackBare = p.isNarrow && onGo !== null && bar.back?.label !== BACK_TO_ALL;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, isBackBare, onBack, p)] : []).child(h_flex5().flex_1().min_w(0).items_center().gap_x(CONTROL_GAP).when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(div15().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).children(onGo ? [barButtonEl("go-there", onGo, p).child(GO_THERE)] : [])).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex6().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(h_flex6().flex_1().min_w(0).items_center().when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(onGo ? goThereEl(bar.title, onGo, p) : nameEl(bar.title))).child(h_flex6().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 
 // src/paint-screen.ts
-import { div as div16 } from "gpui-kit";
+import { div as div17 } from "gpui-kit";
 import { Textarea as Textarea2, v_flex as v_flex8 } from "gpui-base";
 function rootScreenEl(t, onWidth) {
   return v_flex8().id("inbox").size_full().min_h(0).relative().overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
@@ -18977,7 +19055,7 @@ var topEls = ({ bar, tabs, banners, note }, p) => [
   fitEl("chrome", p, v_flex8().children(banners.map((b) => bannerEl(b, p).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p))))
 ];
 var paneEl = ({ root, focus, own, onKey }, pages) => root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => onKey(event, own(cx))).children(pages);
-var heldFieldEl = (field) => div16().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
+var heldFieldEl = (field) => div17().absolute().top(0).left(0).w_full().h(0).overflow_hidden().opacity(0).child(Textarea2.new(field).w_full());
 var messagePageEls = ({ top, paint, message }) => [
   ...topEls(top, paint),
   ...message
@@ -19000,7 +19078,7 @@ function listPageEls(args) {
 }
 
 // src/paint-slide.ts
-import { div as div17 } from "gpui-kit";
+import { div as div18 } from "gpui-kit";
 import { v_flex as v_flex9 } from "gpui-base";
 var EDGE_LINE = 1;
 function nextPageMemory(host, pages, isShort, now) {
@@ -19015,8 +19093,8 @@ function nextPageMemory(host, pages, isShort, now) {
   return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), slide };
 }
 var stop = (_event, cx) => cx.stop_propagation();
-var coverEl = () => div17().id("leaving cover").absolute().inset_0().on_mouse_down("left", stop).on_mouse_up("left", stop).on_scroll_wheel(stop);
-var edgeEl = (t) => div17().absolute().top(0).bottom(0).left(-EDGE_LINE).w(EDGE_LINE).bg(t.border);
+var coverEl = () => div18().id("leaving cover").absolute().inset_0().on_mouse_down("left", stop).on_mouse_up("left", stop).on_scroll_wheel(stop);
+var edgeEl = (t) => div18().absolute().top(0).bottom(0).left(-EDGE_LINE).w(EDGE_LINE).bg(t.border);
 var slidingEl = (page, width, isSliding, isOver, t) => v_flex9().id(`page ${page.box}`).absolute().top(0).left(leftOf(page, width)).size_full().when(isSliding, (e) => e.bg(t.background).transition("left", { duration: SLIDE_MS, easing: "ease-out" })).when(isOver, (e) => e.child(edgeEl(t)));
 function slidingPage(parts) {
   const { memory, els, pane, width, t } = parts;
@@ -19107,47 +19185,6 @@ function markTintOf(r, p) {
 // src/paint-next-line.ts
 import { div as div19 } from "gpui-kit";
 import { h_flex as h_flex7, v_flex as v_flex10 } from "gpui-base";
-
-// src/paint-chevron.ts
-import { PathBuilder as PathBuilder2, div as div18 } from "gpui-kit";
-import { h_flex as h_flex6 } from "gpui-base";
-var SIZE_PX = 12;
-var STROKE_PX = 1;
-var GRID = 24;
-var CORNERS = {
-  folded: [
-    [9, 18],
-    [15, 12],
-    [9, 6]
-  ],
-  open: [
-    [6, 9],
-    [12, 15],
-    [18, 9]
-  ]
-};
-var pathOf2 = (isOpen) => {
-  const [first, ...rest] = CORNERS[isOpen ? "open" : "folded"].map(([x, y]) => [`${x / GRID * 100}%`, `${y / GRID * 100}%`]);
-  const path = PathBuilder2.stroke(STROKE_PX).move_to(first[0], first[1]);
-  return rest.reduce((p, [x, y]) => p.line_to(x, y), path).build();
-};
-var FOLDED_PATH = pathOf2(false);
-var OPEN_PATH = pathOf2(true);
-function chevronEl(isOpen, t, isLive, color) {
-  const path = isOpen ? OPEN_PATH : FOLDED_PATH;
-  const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
-  return div18().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div18().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
-}
-function foldChevronEl(t, fold) {
-  const color = fold.level === "faint" ? faintOf(t) : t.muted;
-  return h_flex6().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
-    fold.count.fade(div18().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
-  ]);
-}
-var PAGE_ARROW_W = SPACE_UNIT;
-var PAGE_ARROW_H = 3 * SPACE_UNIT;
-var PAGE_ARROW_PATH = PathBuilder2.stroke(1).move_to("12.5%", "25%").line_to("87.5%", "50%").line_to("12.5%", "75%").build();
-var pageArrowEl = (color) => h_flex6().flex_none().w(PAGE_ARROW_W).h(LINE_HEIGHT).items_center().child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H));
 
 // src/paint-session-link.ts
 var sessionLinkEl = (el, { key, line, tab }, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.open(key, cx, line, tab)));
@@ -20098,16 +20135,6 @@ function headingEl(b, p, isInert) {
   const buttons = h_flex22().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)));
   return h_flex22().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div38().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div38().flex_1()).when(b.aside !== undefined, (e) => e.child(div38().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div38().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div38().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
-var countsEl = (counts, chevron, t) => {
-  const items = counts.items.map((c, n) => h_flex22().flex_none().children([
-    div38().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
-    statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
-    ...n === counts.items.length - 1 ? [chevron] : []
-  ]));
-  const [first, ...rest] = items;
-  const head = h_flex22().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
-  return partedEl([head, ...rest], t.muted);
-};
 function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
   return h_flex22().flex_wrap().min_w(0).children([
@@ -20126,7 +20153,7 @@ function foldEl(b, p, isInert) {
     does: { is: "view", change: b.change }
   };
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert, level: "muted" });
-  const text = b.counts ? countsEl(b.counts, chevron, t) : namedFoldEl(b.text, chevron, t);
+  const text = namedFoldEl(b.text, chevron, t);
   const line = h_flex22().id(`fold press ${b.id}`).min_w(0).items_start().px(fillPadOf(b, p)).mx(-fillPadOf(b, p)).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
   return nestedEl(h_flex22(), `fold ${b.id}`, b.depth, p).pl(p.edge + MARK_W).py(padOf(b)).items_start().child(line);
 }
@@ -20225,7 +20252,7 @@ function isTabInFront(paneId, panes, spaces, tabId) {
 }
 function statusPlaced(blocks, heightOf, page, room) {
   const milestones = (page.goal?.milestones ?? []).map((m) => [m.id, seenMilestoneIds(m)]);
-  const work = new Map([...statusListRows(page).map((r) => [r.id, seenWorkIds(r)]), ...milestones]);
+  const work = new Map([...everyStatusRow(page).map((r) => [r.id, seenWorkIds(r)]), ...milestones]);
   const rows = [];
   let y = 0;
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -21407,7 +21434,7 @@ function terminalRecordsOf(listed, inSpaces) {
     for (const tab of space.tabs)
       tabById.set(tab.id, tab);
   }
-  return listed.map(({ address, parent, title, name, labels, program, foreground, state, status, report }) => {
+  return listed.map(({ address, parent, title, name, cwd, labels, program, foreground, state, status, report }) => {
     const tabId = labels?.["herdr.tab"];
     const tab = tabId ? tabById.get(tabId) : undefined;
     return {
@@ -21416,6 +21443,7 @@ function terminalRecordsOf(listed, inSpaces) {
       tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
       title: typeof title === "string" ? title : null,
       name: typeof name === "string" ? name : null,
+      cwd: typeof cwd === "string" ? cwd : null,
       labels,
       program,
       foreground,
@@ -21959,6 +21987,7 @@ class HerdrProvider {
       const sessionKey = sessionKeyOf2("herdr", hostOf(machine), sessionId);
       const tabId = t.labels?.["herdr.tab"];
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1);
+      const agent = agentNameOfApp(reportedApp(t)) ?? this.sessions.get(sessionKey)?.agent ?? "Agent";
       const name = herdrSessionTitle({
         explicitTitle: t.labels?.["inbox.title"],
         tabName: t.tabName,
@@ -21967,7 +21996,7 @@ class HerdrProvider {
         name: t.name,
         programName: t.program?.name,
         sharedTab,
-        fallback: sessionId
+        fallback: untitledSessionName(t.cwd, agent)
       });
       const claims = parentClaims(t);
       const role = claims.role;
@@ -21975,7 +22004,6 @@ class HerdrProvider {
       const explicitParentKey = parent !== null && parent.from !== "herdr" ? parent.key : null;
       const nativeParentKey = resolveRef(claims.herdr, machine, "herdr", null);
       const ended = t.program?.shell === true;
-      const agent = agentNameOfApp(reportedApp(t)) ?? "Agent";
       const { homeKey, labelledHome, place, queue } = this.homes.of(sessionKey, machine, appHome);
       const fileKey = fileKeyOf(machine, labelledHome, sessionId);
       const listed = this.sessions.get(sessionKey);

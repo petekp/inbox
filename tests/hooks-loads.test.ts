@@ -245,7 +245,7 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     notes: {},
     unfolded: ['task'],
     closedAll: [],
-    statusUnfolded: ['other-counts'],
+    statusUnfolded: ['more-open-work'],
     optionsShown: ['i1'],
     isHelpShown: false,
   }
@@ -274,7 +274,7 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     cursor: 'i2',
     typing: 'i2',
     drafts: { i2: { text: 'Python 3.12', since: 950_000 } },
-    statusUnfolded: ['other-counts'],
+    statusUnfolded: ['more-open-work'],
     optionsShown: ['i1'],
   })
   expect(await replyField(pane, 'i2')).toBeDefined()

@@ -1,6 +1,7 @@
 import { isSubjectSeen, workSeenAt } from '../core/domain/status-children'
 import { isOpen } from '../core/domain/status-limits'
-import { statusListRows } from '../core/view/status-folds'
+import { everyStatusRow } from '../core/view/status-folds'
+import { seenWorkIds } from '../core/view/status-page'
 import type { StatusRow } from '../core/view/status-page'
 import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { SessionStatus } from '../types'
@@ -61,14 +62,11 @@ export const FINISHED_RULES: Rule[] = [
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       if (!o) return []
-      const rows = statusListRows(result.page)
+      const rows = everyStatusRow(result.page)
       const lines = namedLines(rows)
       const names = new Map([...o.subjects, ...o.children].map(x => [x.id, x.name]))
       const nameOf = (id: string) => names.get(id) ?? id
-      const shownIds = new Set([
-        ...rows.flatMap(r => (r.kind === 'subject' || r.kind === 'child' ? [r.id] : [])),
-        ...lines.flatMap(l => l.workIds),
-      ])
+      const shownIds = new Set(rows.flatMap(seenWorkIds))
       const unnamed = lines
         .filter(l => l.text !== textNaming(l, nameOf))
         .map(

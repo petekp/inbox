@@ -281,7 +281,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     const withGoal = applyStatus(
       state.ledger.overview,
       parseStatus(
-        'NEW: working | Status page | drawn\nNEW: queued | Tab label | not started\nGOAL: Status tab shipped | done Page; queued Label',
+        'NEW: working | Status page | drawn\nNEW: queued | Tab label | not started\nGOAL: Status tab shipped | working Page; queued Label',
       )!,
       now,
       new Set(),
@@ -307,7 +307,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     context.mock.timers.tick(ROW_STATE_MS.leaving + 100)
     await new Promise<void>(resolve => setImmediate(resolve))
     assert.ok(root.querySelector('.part-title') === null)
-    assert.deepEqual(buttons(), ['Edit', 'Remove'])
+    assert.deepEqual(buttons(), ['Edit', 'Remove', '4 more open'])
     await click('Edit')
     assert.equal((root.querySelector('#type-goal') as HTMLTextAreaElement | null)?.value, 'Status tab shipped')
     assert.ok(root.querySelector('.status-head.goal h1') === null)
@@ -315,6 +315,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     await click('Cancel')
     assert.ok(root.querySelector('#type-goal') === null)
     assert.equal(root.querySelector('.status-head.goal h1')?.textContent, 'Status tab shipped')
+    await click('4 more open')
 
     state.ledger = {
       ...state.ledger,

@@ -15,6 +15,9 @@ antigravity/bun.lock
 # Built by omp/build.ts
 omp/dist/
 
+# Built by antigravity/build.mjs
+antigravity/plugin/
+
 # Built by herdr/build.ts
 herdr/mods/
 

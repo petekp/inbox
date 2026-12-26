@@ -2,7 +2,7 @@ import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { demo, herdr, only } from './seed-cases'
 
-/** A goal with two milestones and a subject under Other work comes in, and 300 ms later its second milestone finishes. */
+/** A goal with two milestones and a subject the goal does not need comes in, and 300 ms later its second milestone finishes. */
 const MILESTONE_AFTER_GOAL: Case = herdr(emptySession(), [
   { is: 'key', key: 'left' },
   { is: 'wait', ms: 300 },
@@ -133,7 +133,7 @@ export const STATUS_SEEDS: {
     },
   },
   {
-    name: 'a Status milestone that finishes 300 ms after the goal came in, with a subject under Other work',
+    name: 'a Status milestone that finishes 300 ms after the goal came in, with a subject the goal does not need',
     rule: 'motion-id',
     detail: 'stroke m1 path bottom became stroke m1 path top',
     issue: 980,

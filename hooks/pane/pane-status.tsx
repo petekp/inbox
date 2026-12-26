@@ -21,7 +21,6 @@ import {
   desktopButtonLines,
   desktopFrameLines,
   desktopSpaceLines,
-  desktopCountsFoldLines,
   desktopTextLines,
   exactly,
   inkLines,
@@ -34,7 +33,7 @@ import type { Drawn, RowTop } from './pane-status-tops'
 import { GOAL_KEYS_ID, statusKeyPlan, type StatusKeyTarget } from '../../core/view/status-keys'
 import { seenMilestoneIds, seenWorkIds, type StatusRow, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
-import { countsText, countsUnits, hasTreeDown, isParentCollapsed, unfoldedRows } from '../../core/view/status-folds'
+import { hasTreeDown, isParentCollapsed, unfoldedRows } from '../../core/view/status-folds'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import { statusRowPads } from '../../core/view/status-gaps'
 import { askSpan, levelSpan, SELECTION_BAR } from './terminal-text'
@@ -89,7 +88,6 @@ export function paneStatus(
     section,
     foldRow,
     foldButton,
-    desktopFoldLinesOf,
     statusUnfolded,
   } = ctx
   const { showRow, runPress, startTyping, selectStatusRow, setStatusFold, toggleParent } = handlers
@@ -369,33 +367,30 @@ export function paneStatus(
         tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,
         ...pad,
       })
-    if (r.kind === 'counts') {
+    if (r.kind === 'work-fold') {
       const key = foldKey(r.id)
       const toggle = () => toggleFold(r.id)
-      const text = countsText(r.counts)
-      const units = countsUnits(r.counts)
-      const glyph = foldGlyph(isUnfolded(r.id))
+      const line = `${r.text} ${foldGlyph(isUnfolded(r.id))}`
 
       return look === 'desktop'
         ? {
             el: (
               <Box key={`status-${r.id}`} paddingLeft={DESKTOP_MARK_CELLS * 2 * r.depth}>
-                {foldRow(key, text, isUnfolded(r.id), toggle, units)}
+                {foldRow(key, r.text, isUnfolded(r.id), toggle, pad)}
               </Box>
             ),
-            lines: desktopFoldLinesOf(desktopCountsFoldLines(units, statusTextWidth(r.depth), glyph)),
+            lines: plus(desktopTextLines(line, statusTextWidth(r.depth)), desktopFrameLines(pad.padY, pad.padBelow)),
           }
         : statusRowLine({
             key: `status-${r.id}`,
             depth: r.depth,
             mark: null,
-            content: plainText(foldButton(key, text, isUnfolded(r.id), toggle, units), text, r.depth),
+            content: plainText(foldButton(key, r.text, isUnfolded(r.id), toggle), line, r.depth),
             isSelected: r.id === statusKeyRow?.id,
             ...pad,
           })
     }
-    if (r.kind === 'part')
-      return statusPartLine(r.id, r.text, n === 0, r.isTitle ? { description: r.description } : undefined, rowAbovePad)
+    if (r.kind === 'part') return statusPartLine(r.id, r.text, n === 0, { description: r.description }, rowAbovePad)
     const fold = statusRowLine({
       key: `status-${r.id}`,
       depth: r.depth,
@@ -471,9 +466,8 @@ export function paneStatus(
       desktopSpaceLines(DESKTOP_SECTION_SPACE - goalTrim) +
       desktopSpaceLines(DESKTOP_SECTION_SPACE - sectionPadCells)
     const sectionGap = look === 'desktop' ? desktopSectionGap : TERMINAL_SECTION_GAP
-    // The goal's section and the list after it draw no hairline between them: Other work's own rule sets that list
-    // apart while the goal shows milestones, and nothing does while it shows none. With no goal, a heading's own rule
-    // sets the list apart.
+    // The goal's section and the list after it draw no hairline between them. With no goal, a heading's own rule sets
+    // the list apart.
     const isUnruledAfterGoal = (page.goal !== null || page.rows[0]?.kind === 'part') && rows.length > 0
 
     return {

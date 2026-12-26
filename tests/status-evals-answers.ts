@@ -30,3 +30,14 @@ export const CHOSEN_HELD_ANSWER = [
   'SERVES: CSV export | Export built',
   'SERVES: Date format | Export built',
 ].join('\n')
+
+export const IDLE_LEFTOVER_ANSWERS = [
+  [
+    'HEAD: Share links | Getting share links into 3.2',
+    'SET: s5 | working | can be turned off, build next',
+    'GOAL: Share links live in 3.2 | working Links shared: can be turned off; queued 3.2 published',
+    'SERVES: s5 | 3.2 published',
+    'SERVES: s2 | -',
+  ].join('\n'),
+  'DONE: s5 | live in 3.2\nDONE: Links shared | live\nDONE: 3.2 published | live in the store\nGOAL: -',
+]

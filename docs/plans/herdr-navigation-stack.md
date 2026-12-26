@@ -2,7 +2,7 @@
 
 Status: building
 
-The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with back, the page's name and ?, and Go there on another terminal's session. Pressing a session's name opens its inbox in the pane. A coordinator is a session that runs other sessions, and its page also holds what they have. This replaces the footer, the page of a coordinator's group and the "This session" link. Only the Herdr look changes, since the other looks show one session.
+The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with back, the page's name and ?. On another terminal's session, the name is a button that goes to that terminal. Pressing a session's name opens its inbox in the pane. A coordinator is a session that runs other sessions, and its page also holds what they have. This replaces the footer, the page of a coordinator's group and the "This session" link. Only the Herdr look changes, since the other looks show one session.
 
 ## The state
 
@@ -98,7 +98,7 @@ A press must reach the session it was drawn for:
 - All draws a card for each coordinator with up to three rows that wait, the other sessions, PRs, Finds and Quiet. A card's header, and the line that says how many more rows wait, open the coordinator's page. A heading that names a session is pressed whole and opens it, and so is any other session.
 - A session with a live session under it, or with the coordinator label, has a coordinator's page. It opens on Status, which ends with the sessions it runs. They follow under one heading, Sessions, the ones that wait on the person first. A session the Status shows under a piece of work opens from its row there and is not listed again. Asks, Finds and PRs add what every session under it has, after its own rows, and each such row names its session. Stopped turns, open dialogs and blocked helpers lead Asks.
 - When a session starts running others, their rows join its tabs and the tab shown does not change. When the last one ends, its rows leave. A row with an open reply stays until the reply is sent or closed.
-- Another terminal's session has Go there in the bar, right after its name.
+- Another terminal's session has a ↗ after its name in the bar, and the two are one button that goes to that terminal.
 
 A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to set an offset and asks for handles to be made in `init`. So the look makes a fixed set: All, Help, and four tabs for each of eight sessions. A ninth session on the stack takes the set used longest ago, and that page opens at its top.
 

@@ -17,7 +17,7 @@ export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: r
     for (const tab of space.tabs) tabById.set(tab.id, tab)
   }
 
-  return listed.map(({ address, parent, title, name, labels, program, foreground, state, status, report }) => {
+  return listed.map(({ address, parent, title, name, cwd, labels, program, foreground, state, status, report }) => {
     const tabId = labels?.['herdr.tab']
     const tab = tabId ? tabById.get(tabId) : undefined
     return {
@@ -26,6 +26,7 @@ export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: r
       tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
       title: typeof title === 'string' ? title : null,
       name: typeof name === 'string' ? name : null,
+      cwd: typeof cwd === 'string' ? cwd : null,
       labels,
       program,
       foreground,

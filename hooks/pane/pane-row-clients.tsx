@@ -52,13 +52,9 @@ export function foldClient(
 ) {
   const isNew = isClientNew(key)
   const { Box, Text } = elements
-  const labelText = line.units
-    .flat()
-    .map(part => part.text)
-    .join('')
   const props: FoldProps = {
     ...line,
-    labelCells: desktopTextPt(`${labelText}\u00a0${line.chevron}`) / DESKTOP_CELL_PT,
+    labelCells: desktopTextPt(`${line.label}\u00a0${line.chevron}`) / DESKTOP_CELL_PT,
     pad: DESKTOP_PILL_PAD_CELLS,
     fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
     frameInsetCells: DESKTOP_FRAME_BORDER_CELLS + FRAME_INSET_PT / DESKTOP_CELL_PT,

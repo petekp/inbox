@@ -63,7 +63,6 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
     step(withNone, now)
     const toMilestones = step(withMilestones, now + 10)
     assert.deepEqual(ids(toMilestones.rows), [
-      'other',
       's2',
       's2-ask',
       'c5',
@@ -73,10 +72,8 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
       's1-pr:acme/visor#31',
       'c1',
       'c3',
-      'c4',
       's5',
-      'c6',
-      's4',
+      'finished-work',
     ])
     assert.deepEqual(ids(toMilestones.later), ['m5'])
     assert.equal(drawnRows.get('later-m5')?.track.state, 'entering')
@@ -84,7 +81,6 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
     step(withMilestones, now + 5_000)
     const fromMilestones = step(withNone, now + 5_010)
     assert.deepEqual(ids(fromMilestones.rows), [
-      'other',
       's2',
       's2-ask',
       'c5',
@@ -94,10 +90,8 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
       's1-pr:acme/visor#31',
       'c1',
       'c3',
-      'c4',
       's5',
-      'c6',
-      's4',
+      'finished-work',
     ])
     assert.equal(drawnRows.get('later-m5')?.track.state, 'leaving')
   } finally {

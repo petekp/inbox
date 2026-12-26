@@ -46,7 +46,13 @@ function stepsBy(transcript: string, time: number): string {
   return transcript.slice(0, Math.max(0, start - 1))
 }
 
-type Relative = { state: AgyState; path: string; childPath: string }
+/**
+ * Reads the parent's id as the fork's, since the app writes the fork's id over it in some of the steps it copies, such
+ * as one that names a background task.
+ */
+const withForkId = (text: string, parentId: string, forkId: string) => text.replaceAll(parentId, forkId)
+
+type Relative = { state: AgyState; sessionId: string; path: string; childPath: string }
 
 /** The saved session, when its transcript and the one `id` has beside it start with the same step. */
 async function relativeOf(
@@ -67,7 +73,10 @@ async function relativeOf(
   childHeads.set(childPath, readChild)
   const [head, childHead] = await Promise.all([headOf(path), readChild])
 
-  return head !== null && head === childHead ? { state, path, childPath } : null
+  if (head === null || childHead === null) return null
+  const isSameStart = withForkId(head, sessionId, id) === withForkId(childHead, sessionId, id)
+
+  return isSameStart ? { state, sessionId, path, childPath } : null
 }
 
 /**
@@ -94,14 +103,17 @@ async function findAppParent(dir: string, id: string): Promise<AgyState | null> 
   if (childPath === undefined) return null
   const child = await transcriptAt(childPath)
   if (child === null) return null
-  const copied = stepsBy(child.text, child.createdAt)
+  const copiedSteps = stepsBy(child.text, child.createdAt)
   let parent: AgyState | null = null
-  for (const { state, path } of relatives) {
+  for (const { state, sessionId, path } of relatives) {
     const info = await stat(path).catch(() => null)
     if (!info || info.birthtimeMs >= child.createdAt) continue
     const text = await readFile(path, 'utf8').catch(() => null)
-    if (text === null || stepsBy(text, child.createdAt) !== copied) continue
-    if (stepsBy(text, info.birthtimeMs) === copied) continue
+    if (text === null) continue
+    const copied = withForkId(copiedSteps, sessionId, id)
+    const parentText = withForkId(text, sessionId, id)
+    if (stepsBy(parentText, child.createdAt) !== copied) continue
+    if (stepsBy(parentText, info.birthtimeMs) === copied) continue
     if (parent) return null
     parent = state
   }

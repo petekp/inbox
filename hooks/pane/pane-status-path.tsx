@@ -10,6 +10,7 @@ import {
   DESKTOP_TREE_AT,
   desktopPad,
   FRAME_INSET_PT,
+  NO_BUTTON_ROOM,
 } from './pane-sizes'
 import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { milestonePadPt } from '../../core/view/status-gaps'
@@ -93,7 +94,7 @@ export function paneStatusPath(
       ? parts
       : [
           stackedIn(
-            <Box key={key} flexDirection="column">
+            <Box key={key} flexDirection="column" {...NO_BUTTON_ROOM}>
               {parts.map(p => p.el)}
               {desktopLine(m, next)}
             </Box>,
@@ -124,7 +125,7 @@ export function paneStatusPath(
   const connectorDown = (key: string, milestone: Drawn, edge = statusFrameEdge): Drawn => ({
     ...milestone,
     el: (
-      <Box key={key} flexDirection="column" {...clip}>
+      <Box key={key} flexDirection="column" {...NO_BUTTON_ROOM} {...clip}>
         {milestone.el}
         {look === 'terminal' ? (
           lineEl('continues', milestone.isSelected)
@@ -199,7 +200,7 @@ export function paneStatusPath(
       : {
           ...row,
           el: (
-            <Box key={key} flexDirection="column" {...clip}>
+            <Box key={key} flexDirection="column" {...NO_BUTTON_ROOM} {...clip}>
               {row.el}
               {jointEl(joint, edge, row.isSelected)}
             </Box>

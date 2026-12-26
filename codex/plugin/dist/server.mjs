@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 // ../core/domain/status-limits.ts
 var GOAL_LEFT_MS = 30 * 6e4;
+var GOAL_HELD_MS = 4 * 60 * 6e4;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
 var CHILD_KEPT_MS = 24 * 60 * 6e4;
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
@@ -352,14 +353,6 @@ var MARK_LEGEND = [
     words: "Opportunity: something that could be better"
   }
 ];
-
-// ../core/view/status-page-parts.ts
-var CHILD_MARK = SUBJECT_MARKS.working;
-var STALL_GAP = " \xB7 ";
-var DAY_MS = 24 * 60 * 6e4;
-
-// ../core/view/status-folds.ts
-var COUNTS_GAP = STALL_GAP.replace(" ", "\xA0");
 
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;

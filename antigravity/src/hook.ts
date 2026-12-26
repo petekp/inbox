@@ -45,6 +45,8 @@ const TAIL_BYTES = 2 * 1024 * 1024
 export type HookDeps = {
   dir: string
   now: () => number
+  /** When this hook's process started, by default now. A turn stopped while its first hook runs is stopped after this. */
+  processStartedAt?: number
   run: Run
   /** Whether this agy process runs the host, decided once per process. */
   activation: () => Promise<Activation>
@@ -194,7 +196,9 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
         let x = withParent(isStart ? unreported(s) : s, parent)
         for (const event of events) {
-          const one = applyTurnEvent(x, event, { now: now(), ...options })
+          const isDesktopStart = isDesktop && (event.kind === 'turn-start' || event.kind === 'command-start')
+          const at = isDesktopStart ? (deps.processStartedAt ?? now()) : now()
+          const one = applyTurnEvent(x, event, { now: at, ...options })
           x = one.state
           applied.notes.push(...one.notes)
           if (one.sentBy?.deliveryId) applied.arrivals.push(one.sentBy.deliveryId)

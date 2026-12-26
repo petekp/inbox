@@ -1,5 +1,3 @@
-import { stat } from 'node:fs/promises'
-
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { startPress } from '../../core/runtime/host-press'
@@ -21,14 +19,14 @@ import type { Holds } from '../../core/view/timing'
 import type { Background } from '../../node-host/background'
 import { pageName } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
+import { unreportedTurnEnded } from './desktop-turn'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
 import { appForkParent, withParent } from './fork'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { didTranscriptTurnEnd } from './transcript-file'
+import { settleTranscriptArrivals } from './transcript-arrivals'
 
-const TRANSCRIPT_SETTLE_MS = 5_000
 const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 
 function refuseEarlierHeld(s: AgyState, reason: string): AgyState {
@@ -53,6 +51,7 @@ export type DesktopHostOptions = {
 
 export function createDesktopHandlers({
   dir,
+  home,
   now,
   after,
   comparePage,
@@ -69,6 +68,7 @@ export function createDesktopHandlers({
   log,
 }: {
   dir: string
+  home: string
   now: () => number
   after: (ms: number, fn: () => void) => () => void
   comparePage: string
@@ -252,18 +252,15 @@ export function createDesktopHandlers({
   async function reconcileTurn(id: string): Promise<void> {
     if (id === '' || stopped) return
     await recoverOnce(id)
-    const s = await storeOf(id).read()
-    if (stopped || !s.presence.isTurnRunning) return
-    if (s.turnProcess !== undefined && s.turnProcess !== desktop.process) {
-      if ((await ownerEnded(s.turnProcess)) && !stopped) await endIfCurrent(id, s)
-      return
+    const store = storeOf(id, 'existing')
+    const saved = await store.read()
+    if (stopped) return
+    const ended = await unreportedTurnEnded(saved, { process: desktop.process, ownerEnded, home, now, log })
+    if (stopped) return
+    if (ended) await endIfCurrent(id, saved)
+    if (!stopped && saved.sent.length > 0) {
+      await settleTranscriptArrivals({ store, commands: hostFor(id).commands, now, log })
     }
-    if (!s.transcriptPath) return
-    const info = await stat(s.transcriptPath).catch(() => null)
-    if (!info || now() - info.mtimeMs < TRANSCRIPT_SETTLE_MS) return
-    const minStep = s.turnStartStep ?? s.lastStepCount ?? 0
-    if (!(await didTranscriptTurnEnd(s.transcriptPath, minStep, log))) return
-    if (!stopped) await endIfCurrent(id, s)
   }
 
   async function onView(

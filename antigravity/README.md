@@ -23,15 +23,16 @@ You need:
   `claude-sonnet-5-5-low`.
 - For `agy` CLI only: the Herdr app, opened at least once so its settings
   folder exists.
-- Git, Node.js 22 or later, and npm.
+- Git, and Node.js 22 or later.
 
-Build the plugin from a clone and install it:
+After each reply, Inbox makes about two small model calls through your own `agy` sign-in, and they count toward your plan.
+[What it costs](#what-it-costs) says more.
+
+Install the plugin from a clone, which holds the built plugin:
 
 ```sh
 git clone https://github.com/petekp/inbox
 cd inbox
-npm ci --ignore-scripts
-npm --prefix antigravity run build
 node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 
@@ -118,12 +119,10 @@ for `Antigravity.app`, `~/.gemini/antigravity-cli/plugin_data/inbox/` for
 
 ## Update
 
-In your clone, pull the new version and repeat the build and install:
+In your clone, pull the new version and repeat the install:
 
 ```sh
 git pull
-npm ci --ignore-scripts
-npm --prefix antigravity run build
 node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 

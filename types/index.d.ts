@@ -129,13 +129,15 @@ export type GoalRefusal = {
     | 'moved'
     /** No open subject is outside the goal, so there is no work for a new one. */
     | 'no-work'
+    /** The only open work the GOAL line gives the new goal is idle, as a leftover from before the last goal was met. */
+    | 'idle-work'
     /** The GOAL line restates the goal, the goal before it or a removed goal. */
     | 'restates'
     /** The GOAL line names under `MILESTONES_MIN` milestones. */
     | 'few-milestones'
   /**
    * For a GOAL line that cut part of the goal, the ids of the open subjects it held that the line neither kept under a
-   * milestone it named again nor sent to Other work.
+   * milestone it named again nor marked as work the goal does not need.
    */
   unplaced?: string[]
 }

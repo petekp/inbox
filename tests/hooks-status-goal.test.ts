@@ -34,14 +34,15 @@ async function statusShown($: Engine, on: On, reply = INFERRING, theme = '') {
   return { clock, pane }
 }
 
-test('a goal the Status call writes shows at once under the Goal heading with its milestones and no word beside them, Edit and Remove draw at the right end of the heading row, the head draws as its Now line, and nothing is sent', async ($, on) => {
+test('a goal the Status call writes shows at once under the Goal heading with its open milestones, then its finished one, and no word beside them, Edit and Remove draw at the right end of the heading row, the head draws as its Now line, and nothing is sent', async ($, on) => {
   const { pane } = await statusShown($, on)
 
   expect((await pane.find({ key: 'goal-heading' }))?.text).toMatch(/^Goal ─+e: Edit · r: Remove$/)
   expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('e: Edit')
   expect((await pane.find({ key: 'remove-goal-goal' }))?.text).toBe('r: Remove')
   expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Pilot ready to announce')
-  expect((await pane.find({ key: 'goal-m1-name' }))?.text).toBe('Fixes built')
+  expect((await pane.find({ key: 'goal-m2-name' }))?.text).toBe('Announced')
+  expect((await pane.find({ key: 'status-m1-name' }))?.text).toBe('Fixes built')
   expect((await pane.find({ key: 'goal-now' }))?.text).toBe('Now: Shipping the pilot')
   expect(await pane.find({ key: 'status-head' })).toBeUndefined()
   expect(w.sent).toEqual([])
@@ -62,6 +63,8 @@ test('on desktop, the goal’s progress bar lays five equal slots across the lin
 
 test('a met goal hangs a ✓ beside Goal met, names its finished milestones in one line that takes no press once a look has shown them, and draws the head in its own section', async ($, on) => {
   const { clock, pane } = await statusShown($, on, MET)
+  await pane.press({ key: 'fold-status-finished-work' })
+  await clock.settle()
   await clock.advance(LOOK_MIN_MS)
   await pane.press({ key: 'tab-key-needsYou' })
   await clock.settle()
@@ -96,7 +99,7 @@ test('Remove goal leaves the Goal heading with the line that says no goal is set
   expect(hotkeys.filter(k => k === 'u')).toHaveLength(1)
   await pane.press({ key: 'restore-goal-goal-key' })
   await clock.settle()
-  expect((await pane.find({ key: 'goal-m1-name' }))?.text).toBe('Fixes built')
+  expect((await pane.find({ key: 'goal-m2-name' }))?.text).toBe('Announced')
   await pane.press({ key: 'remove-goal-goal-key' })
   await clock.settle()
   expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('s: Set a goal')

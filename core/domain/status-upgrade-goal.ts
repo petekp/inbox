@@ -14,6 +14,7 @@ const REFUSAL_WHYS: readonly GoalRefusal['why'][] = [
   'work-open',
   'moved',
   'no-work',
+  'idle-work',
   'restates',
   'few-milestones',
 ]

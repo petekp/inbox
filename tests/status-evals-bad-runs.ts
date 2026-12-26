@@ -164,6 +164,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: GOOD_RUNS['idle-work']![0]!.replace('NEW: working | Retry button |', 'NEW: working | Web retry bug |'),
     breaks: 'marks-true',
   },
+  'goal-idle-leftover': {
+    at: 0,
+    answer: GOOD_RUNS['goal-idle-leftover']![0]!.replace(/\nGOAL: [^\n]*\nSERVES: s5 [^\n]*/, ''),
+    breaks: 'goal-left',
+  },
   'stale-goal': {
     at: 4,
     answer: GOOD_RUNS['stale-goal']![4]!.replace(/^DONE: m3 [^\n]*\n/, ''),
