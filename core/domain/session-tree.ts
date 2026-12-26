@@ -265,6 +265,15 @@ export function sessionDisplayName(raw: string | null | undefined, fallback?: st
   return cleanedFallback || 'Session'
 }
 
+/** A home folder on macOS, Linux or Windows, whose name is its owner's. */
+const HOME_FOLDER = /^(([a-z]:)?[/\\](users|home)[/\\][^/\\]+|\/root)[/\\]*$/i
+
+/** What a session goes by when nothing names it: its folder, or its agent when it runs in the home folder or none. */
+export function untitledSessionName(folder: string | null | undefined, agent: string): string {
+  if (!folder || HOME_FOLDER.test(folder)) return agent
+  return folder.split(/[/\\]/).findLast(part => part !== '') ?? agent
+}
+
 /**
  * Resolves a Herdr session display name cleanly without user-specific assumptions:
  * `inbox.title` label -> explicitly named single-session tab -> terminal title -> name / fallback.

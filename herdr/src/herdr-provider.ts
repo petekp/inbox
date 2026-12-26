@@ -1,6 +1,12 @@
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import { herdrSessionTitle, sessionKeyOf, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
+import {
+  herdrSessionTitle,
+  sessionKeyOf,
+  untitledSessionName,
+  type SessionKey,
+  type SessionSummary,
+} from '../../core/domain/session-tree'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -37,6 +43,7 @@ export type HerdrTerminalRecord = {
   tabName?: string | null
   title?: string | null
   name?: string | null
+  cwd?: string | null
   labels?: Record<string, string | undefined> | null
   program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
 } & AgentTerminal
@@ -173,6 +180,7 @@ export class HerdrProvider {
       const sessionKey = sessionKeyOf('herdr', hostOf(machine), sessionId)
       const tabId = t.labels?.['herdr.tab']
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1)
+      const agent = agentNameOfApp(reportedApp(t)) ?? this.sessions.get(sessionKey)?.agent ?? 'Agent'
       const name = herdrSessionTitle({
         explicitTitle: t.labels?.['inbox.title'],
         tabName: t.tabName,
@@ -181,7 +189,7 @@ export class HerdrProvider {
         name: t.name,
         programName: t.program?.name,
         sharedTab,
-        fallback: sessionId,
+        fallback: untitledSessionName(t.cwd, agent),
       })
       const claims = parentClaims(t)
       const role = claims.role
@@ -194,7 +202,6 @@ export class HerdrProvider {
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
       const ended = t.program?.shell === true
-      const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
       const { homeKey, labelledHome, place, queue } = this.homes.of(sessionKey, machine, appHome)
       const fileKey = fileKeyOf(machine, labelledHome, sessionId)
       const listed = this.sessions.get(sessionKey)

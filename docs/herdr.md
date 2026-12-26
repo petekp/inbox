@@ -50,9 +50,9 @@ The pane shows one page at a time: **All sessions**, then a session, then a
 session it runs. All sessions lists what holds a session up first, then the
 questions and tasks under the name of the coordinator or session they belong
 to, then the active sessions. Answer a question where it stands. Press a
-session's name to open its inbox in the pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. A
-page from another terminal has **Go there** beside its name, which takes you to
-that terminal. A session a coordinator started in the background has no pane, so
+session's name to open its inbox in the pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. On a
+page from another terminal, press the session's name, which has a ↗ after it, to
+go to that terminal. A session a coordinator started in the background has no pane, so
 its terminal opens over the tab you are in.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and

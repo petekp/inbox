@@ -137,7 +137,7 @@ test('the session the person came back from is highlighted until their next move
   expect(leftOf(panel)).toBeNull()
 })
 
-test("only another terminal's page has Go there, which goes to that terminal", async () => {
+test("only another terminal's page has its name as a button, which goes to that terminal", async () => {
   const panel = await openedOn(LEAD)
   expect(isDrawn(panel, 'go-there')).toBe(false)
   openByName(panel, WORKER)
@@ -146,7 +146,9 @@ test("only another terminal's page has Go there, which goes to that terminal", a
   press(panel, 'back')
   const wentTo: (string | undefined)[] = []
   panel.panel.focusTerminal = terminal => void wentTo.push(terminal)
-  press(panel, 'go-there')
+  const name = found(panel.paint(), 'go-there')
+  expect([name.label, textOf(name)]).toEqual([`${WORKER.address}, go to its terminal`, WORKER.address])
+  panel.click(name)
   expect(wentTo).toEqual([WORKER.address])
   await goTo(panel, WORKER)
   expect(isDrawn(panel, 'go-there')).toBe(false)
