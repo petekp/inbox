@@ -38,7 +38,7 @@ const ENTRY_PART: [RegExp, RowPart][] = [
   [/^reason-options$/, 'reason'],
   [/^detail$/, 'detail'],
   [/^file$/, 'file'],
-  [/^status$/, 'status'],
+  [/^title-status$/, 'titleStatus'],
   [/^result$/, 'result'],
 ]
 
@@ -152,8 +152,8 @@ function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
 function expectedSpaces(look: Look, c: RowCase, row: RowView): string[] {
   const parts = rowParts(row, {
     answers: answersOf(row, c.isWide),
-    hasTitleStatus: false,
-    hasStatus: c.feedback === 'above',
+    hasTitleStatus: c.feedback === 'above',
+    hasStatus: false,
     hasButtons: true,
     isTyping: c.typing,
     hasResult: c.feedback === 'under',

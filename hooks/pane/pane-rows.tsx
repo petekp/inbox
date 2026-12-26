@@ -189,9 +189,18 @@ export function paneRows(
     const noteLines = row.fold?.note ? partedLines(row.fold.note.split(DOT), fitsStatusLine) : []
     const status = [
       ...noteLines.map(text => ({ text, color: pal.muted })),
-      ...(f && !f.isAfterTitle && !isStatusUnder ? [{ text: f.text, color: feedbackColor(f) }] : []),
       ...(isTyping && paneState.fieldWithoutKeys === row.id ? [{ text: ROW_COPY.clickField, color: pal.muted }] : []),
     ]
+
+    const titleStatus = f && !f.isAfterTitle && !isStatusUnder ? { text: f.text, color: feedbackColor(f) } : null
+    const titleEnd: RowPart = titleStatus ? 'titleStatus' : 'title'
+    const titleStatusBlock = titleStatus ? (
+      <Box key="title-status" marginTop={spaceBetween('title', 'titleStatus')}>
+        <Text color={titleStatus.color} wrap="wrap">
+          {titleStatus.text}
+        </Text>
+      </Box>
+    ) : null
 
     const titleWidth = textWidth - TERMINAL_SIDE_CELLS
     const fitsTitleLine = (text: string) =>
@@ -207,6 +216,7 @@ export function paneRows(
         ? e.props.scroll.bodyRows -
           2 * space.rowPad -
           titleLines -
+          (titleStatus ? lineCount(titleStatus.text, textWidth) : 0) -
           status.length -
           keyLines(keys, more, textWidth) -
           (isStatusUnder ? lineCount(f.text, textWidth) : 0)
@@ -219,11 +229,11 @@ export function paneRows(
           : (row.body ?? null)
     const isTrunkBridged = look === 'terminal' && isSelected && row.view !== undefined && hasTree(row.view, options)
     const descriptionsBlock = row.view ? askTree(row.view.id, descriptionEntries, textWidth, spaceBetween) : null
-    const bodyEnd: RowPart = body ? (row.bodyEnd ?? 'prText') : 'title'
+    const bodyEnd: RowPart = body ? (row.bodyEnd ?? 'prText') : titleEnd
     const treeEnd = (isDesktopTree ? treeEntries : descriptionEntries).at(-1)?.part ?? bodyEnd
     const actionsPart = isTyping ? 'field' : 'buttons'
     const bodyBlock = body ? (
-      <Box marginTop={spaceBetween('title', row.bodyEnd ? 'detail' : 'prText')}>{body}</Box>
+      <Box marginTop={spaceBetween(titleEnd, row.bodyEnd ? 'detail' : 'prText')}>{body}</Box>
     ) : null
     const trunked = (above: JSX.Element) =>
       isTrunkBridged ? (
@@ -303,6 +313,7 @@ export function paneRows(
         row,
         entries: treeEntries,
         title: desktopTitle,
+        titleStatus: titleStatusBlock,
         body: body ? { node: body, end: bodyEnd } : null,
         status,
         keys: keysBlock,
@@ -329,6 +340,7 @@ export function paneRows(
             children: [
               <Box key={`view-${row.id}`} position="absolute" top={0} bottom={0} left={0} width={1} />,
               desktopTitle,
+              titleStatusBlock,
               row.subtitle ?? null,
               bodyBlock,
               descriptionsBlock,
@@ -389,6 +401,7 @@ export function paneRows(
                     done: isStatusUnder ? null : f?.done,
                   },
                 )}
+                {titleStatusBlock}
                 {row.subtitle}
                 {bodyBlock}
               </Box>,
