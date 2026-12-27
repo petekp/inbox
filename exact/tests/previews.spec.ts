@@ -10,7 +10,8 @@ import { endPreview, openPreview, PREVIEW_TTL_MS, type Preview } from '../bridge
 const ORIGIN = 'http://127.0.0.1:8877'
 const binding = { source: 'codex' } as HostBinding
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 Version/26.2 Safari/604.1'
-const CHROME_ON_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 CriOS/170.0 Safari/604.1'
+const CHROME_ON_IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 CriOS/170.0 Safari/604.1'
 const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/170.0.0.0 Safari/537.36'
 
 let folder = ''
@@ -38,7 +39,8 @@ const load = (preview: Preview, path: string, headers: Record<string, string>) =
   previewFileRoute(new Request(`${ORIGIN}/api/previews/${preview.token}/${path}`, { headers }), ORIGIN)
 const page = (preview: Preview, agent = CHROME) =>
   load(preview, 'files/', { 'sec-fetch-dest': 'iframe', 'user-agent': agent })
-const beside = (preview: Preview, path: string, use = 'image') => load(preview, `files/${path}`, { 'sec-fetch-dest': use })
+const beside = (preview: Preview, path: string, use = 'image') =>
+  load(preview, `files/${path}`, { 'sec-fetch-dest': use })
 const policyOf = (response: Response) => response.headers.get('content-security-policy') ?? ''
 
 test('a page loads the files it and its styles name, and pictures in its own folder', async () => {
@@ -58,14 +60,31 @@ test('a page loads the files it and its styles name, and pictures in its own fol
 })
 
 test('a page cannot load a file it does not name, or one outside its folder, hidden, linked or of another kind', async () => {
-  const names = ['../outside.png', '.hidden.png', '.private/a.png', 'linked.png', 'linked-folder/a.png', 'notes.txt', 'data.json']
+  const names = [
+    '../outside.png',
+    '.hidden.png',
+    '.private/a.png',
+    'linked.png',
+    'linked-folder/a.png',
+    'notes.txt',
+    'data.json',
+  ]
   await put('site/page.html', names.map(name => `<img src="${name}">`).join(''))
   await Promise.all(['outside.png', 'other/a.png', 'site/.hidden.png', 'site/.private/a.png'].map(path => put(path)))
-  await Promise.all(['site/notes.txt', 'site/data.json', 'site/unnamed.js', 'site/deep/unnamed.png'].map(path => put(path)))
+  await Promise.all(
+    ['site/notes.txt', 'site/data.json', 'site/unnamed.js', 'site/deep/unnamed.png'].map(path => put(path)),
+  )
   await symlink(join(folder, 'outside.png'), join(folder, 'site/linked.png'))
   await symlink(join(folder, 'other'), join(folder, 'site/linked-folder'))
   const preview = await open('site/page.html')
-  const asked = [...names, '..%2Foutside.png', '%2e%2e/outside.png', join(folder, 'outside.png'), 'unnamed.js', 'deep/unnamed.png']
+  const asked = [
+    ...names,
+    '..%2Foutside.png',
+    '%2e%2e/outside.png',
+    join(folder, 'outside.png'),
+    'unnamed.js',
+    'deep/unnamed.png',
+  ]
   for (const path of asked) expect([path, (await beside(preview, path)).status]).toEqual([path, 404])
 })
 
@@ -95,7 +114,10 @@ test('the keyless address answers a page only in a frame, and a file only as par
     }
   expect((await load(preview, 'files/a.png', { 'sec-fetch-dest': 'iframe' })).status).toBe(404)
   expect((await load(preview, 'option', { 'sec-fetch-dest': 'iframe' })).status).toBe(404)
-  const post = new Request(`${ORIGIN}/api/previews/${preview.token}/files/`, { method: 'POST', headers: { 'sec-fetch-dest': 'iframe' } })
+  const post = new Request(`${ORIGIN}/api/previews/${preview.token}/files/`, {
+    method: 'POST',
+    headers: { 'sec-fetch-dest': 'iframe' },
+  })
   expect((await previewFileRoute(post, ORIGIN)).status).toBe(404)
 })
 
@@ -105,10 +127,18 @@ test('every answer seals its page: no Inbox origin, no network and no other addr
   const preview = await open('page.html')
   const own = `${ORIGIN}/api/previews/${preview.token}/files/`
   const shown = await page(preview)
-  const allowed = policyOf(shown).split('; ').filter(rule => rule.includes('//')).flatMap(rule => rule.split(' ').slice(1))
+  const allowed = policyOf(shown)
+    .split('; ')
+    .filter(rule => rule.includes('//'))
+    .flatMap(rule => rule.split(' ').slice(1))
   expect(new Set(allowed.filter(source => source.includes('//')))).toEqual(new Set([own]))
   expect(policyOf(shown)).not.toContain('connect-src')
-  const answers = [shown, await load(preview, 'frame', { 'sec-fetch-dest': 'iframe' }), await beside(preview, 'a.png'), await beside(preview, 'none.png')]
+  const answers = [
+    shown,
+    await load(preview, 'frame', { 'sec-fetch-dest': 'iframe' }),
+    await beside(preview, 'a.png'),
+    await beside(preview, 'none.png'),
+  ]
   for (const answer of answers) {
     expect(policyOf(answer)).toStartWith("default-src 'none'; base-uri 'none'; form-action 'none'; sandbox")
     expect(policyOf(answer)).not.toContain('allow-same-origin')
@@ -157,7 +187,10 @@ test('the tab names the file and its session, and says how many files were left 
   const preview = await open('<page>.html', { isInApp: false })
   await Promise.all(names.map(name => beside(preview, name)))
   const get = async (part = '') =>
-    (await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}${part}`, { headers: { 'user-agent': CHROME } }), ORIGIN)) ?? new Response()
+    (await previewTabRoute(
+      new Request(`${ORIGIN}/preview/${preview.token}${part}`, { headers: { 'user-agent': CHROME } }),
+      ORIGIN,
+    )) ?? new Response()
   const tab = await get()
   const html = await tab.text()
   expect(html).toContain('<h1>&lt;page&gt;.html</h1><p>Page from Garden</p>')
@@ -214,11 +247,16 @@ test('a previews page opens only the option files its question recorded, each at
 
 test('a page opens without the links that only prepare a connection, and keeps its styles and its other bytes', async () => {
   const kept = '<link rel="stylesheet" href="a.css"><p>café'
-  const removed = ['<link rel=preconnect href=//a.example>', '<LINK REL="DNS-Prefetch" href=//a.example>', '<link rel="&#112;reconnect" href=//a.example>']
+  const removed = [
+    '<link rel=preconnect href=//a.example>',
+    '<LINK REL="DNS-Prefetch" href=//a.example>',
+    '<link rel="&#112;reconnect" href=//a.example>',
+  ]
   const hidden = '<noscript><link rel=preconnect href=//a.example></noscript>'
   await put('page.html', Buffer.from(removed.join('') + hidden + kept, 'latin1'))
   const preview = await open('page.html', { isInApp: false })
-  const shown = async (agent: string) => Buffer.from(await (await page(preview, agent)).arrayBuffer()).toString('latin1')
+  const shown = async (agent: string) =>
+    Buffer.from(await (await page(preview, agent)).arrayBuffer()).toString('latin1')
   expect(await shown(SAFARI)).toBe('<div></div>' + kept)
   expect(await shown(CHROME)).toBe(hidden + kept)
 })

@@ -4,7 +4,16 @@ import { downloadOf } from './artifacts'
 import { filePressOf } from './local-actions'
 import { besideFile, endPreview, openPreview, previewAt, type Preview } from './previews'
 import { isUtf8 } from './preview-files'
-import { framePage, optionPage, picturePage, TAB_SCRIPT, tabPage, tabProblemPage, textPage, withoutConnections } from './preview-html'
+import {
+  framePage,
+  optionPage,
+  picturePage,
+  TAB_SCRIPT,
+  tabPage,
+  tabProblemPage,
+  textPage,
+  withoutConnections,
+} from './preview-html'
 
 /**
  * Whether a page's script runs in a browser that lets it open a WebRTC connection, which no header closes there. Such a
@@ -34,7 +43,12 @@ const runsScripts = (preview: Preview, request: Request) =>
 /** Every answer that shows a file or part of one. A policy starts from nothing allowed, and `policy` adds to it. */
 function answer(
   body: string | Buffer,
-  { type = 'text/html; charset=utf-8', policy = 'sandbox', status = 200, headers = {} }: {
+  {
+    type = 'text/html; charset=utf-8',
+    policy = 'sandbox',
+    status = 200,
+    headers = {},
+  }: {
     type?: string
     policy?: string
     status?: number

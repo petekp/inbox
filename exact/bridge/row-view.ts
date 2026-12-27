@@ -189,7 +189,12 @@ function projectActions(
     }
   })
   const fileButton = findingFileButton(binding, version, row, allowed)
-  if (fileButton) buttons.splice(buttons.findIndex(button => button.command === 'reply'), 0, fileButton)
+  if (fileButton)
+    buttons.splice(
+      buttons.findIndex(button => button.command === 'reply'),
+      0,
+      fileButton,
+    )
   const options: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
     if (!button) throw new Error('Missing button for answer option')

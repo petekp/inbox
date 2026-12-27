@@ -539,13 +539,16 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   expect(isRemoteRowDigest(openControl.version)).toBe(true)
   expect(resolveScopedAction(openControl.key, SCOPE_ALL_ID)).toBeUndefined()
   expect(resolveScopedAction(openControl.key, fleetId)?.rowId).toBe(openControl.row)
-  const localPrepared = await prepareLocal({
-    session: fleetId,
-    key: openControl.key,
-    operation: 'a'.repeat(32),
-    row: openControl.row,
-    version: openControl.version,
-  }, true)
+  const localPrepared = await prepareLocal(
+    {
+      session: fleetId,
+      key: openControl.key,
+      operation: 'a'.repeat(32),
+      row: openControl.row,
+      version: openControl.version,
+    },
+    true,
+  )
   expect(localPrepared.ok).toBe(true)
   expect(localPrepared.effects[0]?.kind).toBe('open')
 })

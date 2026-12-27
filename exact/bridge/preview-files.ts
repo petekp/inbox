@@ -110,7 +110,7 @@ fields=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
 if fields(before)!=fields(after) or len(data)!=before.st_size: raise ValueError('The file changed while being read.')
 print(json.dumps({'ownFolder':own(folder),'data':base64.b64encode(data).decode('ascii')}))`
 
-export type ReadFile = { bytes: Buffer; isOwnFolder: boolean }
+type ReadFile = { bytes: Buffer; isOwnFolder: boolean }
 
 /** A file larger than a preview shows. Its message is for the person. */
 export class TooLargeError extends Error {}
@@ -157,7 +157,6 @@ export async function readAgentFile(
       `This file is ${inMegabytes(value.size)} MB. Inbox shows files up to ${inMegabytes(limit)} MB${endpoint?.machineId ? ' from another machine' : ''}.`,
     )
   const { data, ownFolder } = value
-  if (typeof data !== 'string' || typeof ownFolder !== 'boolean')
-    throw new Error('The file could not be read.')
+  if (typeof data !== 'string' || typeof ownFolder !== 'boolean') throw new Error('The file could not be read.')
   return { bytes: Buffer.from(data, 'base64'), isOwnFolder: ownFolder }
 }

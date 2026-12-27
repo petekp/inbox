@@ -3,7 +3,12 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PRIVATE, SERVE_HEADERS, startFixture } from './fixture-server'
 
-const TAB_LOAD = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', accept: 'text/html' }
+const TAB_LOAD = {
+  'sec-fetch-site': 'cross-site',
+  'sec-fetch-mode': 'navigate',
+  'sec-fetch-dest': 'document',
+  accept: 'text/html',
+}
 const SEALED = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }
 
 let fixture: Awaited<ReturnType<typeof startFixture>>
@@ -47,9 +52,21 @@ test('a row’s file opens in a tab that needs the key, over a page that needs o
 test('a page cannot use what it knows to call the rest of the helper', async () => {
   const { tab } = await openTab()
   const token = tab.slice('/preview/'.length)
-  for (const path of ['/api/sessions', '/api/view', '/api/local', '/api/opened', '/', `/api/previews/${token}`, `/api/previews/${token}/../../sessions`])
+  for (const path of [
+    '/api/sessions',
+    '/api/view',
+    '/api/local',
+    '/api/opened',
+    '/',
+    `/api/previews/${token}`,
+    `/api/previews/${token}/../../sessions`,
+  ])
     for (const method of ['GET', 'POST'])
-      expect([path, method, (await send(path, { ...SEALED, origin: 'null' }, { method })).status]).toEqual([path, method, 403])
+      expect([path, method, (await send(path, { ...SEALED, origin: 'null' }, { method })).status]).toEqual([
+        path,
+        method,
+        403,
+      ])
   expect((await send(tab, { origin: 'null' }, { method: 'DELETE' })).status).toBe(403)
 })
 

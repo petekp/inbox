@@ -38,7 +38,9 @@ export function namedFiles(text: string, from = ''): Set<string> {
   const plain = text.replaceAll('&amp;', '&')
   const written = [...plain.matchAll(FILE_END)].flatMap(match => {
     const end = match.index + match[0].length
-    return besideType(match[0]) === null ? [] : [nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START)]
+    return besideType(match[0]) === null
+      ? []
+      : [nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START)]
   })
   const folder = posix.dirname(from)
   return new Set(

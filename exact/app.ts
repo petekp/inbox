@@ -201,7 +201,11 @@ const sources: Sources = {
       if (!record(value) || !strings(value, ['name', 'error'])) throw new Error('The browser tab could not be checked.')
       return { sequence, name: String(value.name), error: String(value.error) }
     } catch (error) {
-      return { sequence, name: '', error: error instanceof Error ? error.message : 'The browser tab could not be checked.' }
+      return {
+        sequence,
+        name: '',
+        error: error instanceof Error ? error.message : 'The browser tab could not be checked.',
+      }
     }
   },
   endPreview: async ([address]) => {

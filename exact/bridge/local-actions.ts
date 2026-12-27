@@ -94,7 +94,8 @@ function sourceOf(files: LocalAction['files'], path: string): PreviewSource {
 export async function filePressOf(value: unknown): Promise<{ source: PreviewSource; name: string }> {
   const { effects, files } = await requestedAction(identityOf(value))
   const [effect, ...others] = effects
-  if (effect?.kind !== 'open' || others.length > 0 || !opensFile([effect])) throw new Error('This button opens no file.')
+  if (effect?.kind !== 'open' || others.length > 0 || !opensFile([effect]))
+    throw new Error('This button opens no file.')
   return { source: sourceOf(files, effect.target), name: effect.name }
 }
 

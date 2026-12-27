@@ -14,7 +14,8 @@ export const formatLocal: typeof FormatLocal = ([sequence, session, row, version
   const planned: Extract<Effect, { kind: 'copy' | 'open' }>[] = effects.map(effect => {
     if (effect.kind === 'copy')
       return { kind: 'copy', text: effect.value, name: effect.name, isCommand: effect.isCommand }
-    if (['open', 'preview', 'pdf'].includes(effect.kind)) return { kind: 'open', target: effect.value, name: effect.name }
+    if (['open', 'preview', 'pdf'].includes(effect.kind))
+      return { kind: 'open', target: effect.value, name: effect.name }
     throw new Error('Unsupported local effect.')
   })
   const requested = planned.map((effect, index) => effect.kind === 'open' && !confirmsOpens && !errors[index])

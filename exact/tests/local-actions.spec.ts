@@ -238,7 +238,9 @@ test('opening a file shows it as it was then, and refuses a missing file, a link
 }, 15000)
 
 test('a comparison an agent wrote is drawn by Inbox’s own page', async () => {
-  const work = (await (await post('/api/local', request('Open sample-comparison.html'))).json()) as Result<'prepareLocal'>
+  const work = (await (
+    await post('/api/local', request('Open sample-comparison.html'))
+  ).json()) as Result<'prepareLocal'>
   const shown = await framedPage(read, work.effects[0])
   const html = await shown.text()
   const policy = shown.headers.get('content-security-policy')
