@@ -37,13 +37,22 @@ beforeEach(startedAfresh)
 const MINUTE = 60_000
 const demo = demoSession(NOW, AGENT)
 
-type Waiting = { asks?: readonly string[]; finds?: readonly string[]; at?: number; permission?: string }
+type Waiting = {
+  asks?: readonly string[]
+  finds?: readonly string[]
+  at?: number
+  permission?: string
+  hasStatus?: true
+}
 
-function save(a: Agent, { asks = [], finds = [], at = now() - MINUTE, permission }: Waiting = {}) {
+function save(a: Agent, { asks = [], finds = [], at = now() - MINUTE, permission, hasStatus }: Waiting = {}) {
   const base = emptySession()
   const items = demo.ledger.items.filter(i => asks.includes(i.id)).map(i => ({ ...i, at }))
   const findings = demo.ledger.findings.filter(f => finds.includes(f.id)).map(f => ({ ...f, at }))
-  const session: Session = { ...base, ledger: { ...base.ledger, items, findings } }
+  const session: Session = {
+    ...base,
+    ledger: { ...base.ledger, items, findings, ...(hasStatus && { overview: demo.ledger.overview }) },
+  }
   const envelope = {
     host: 'claude-code' as const,
     agent: AGENT,
@@ -203,6 +212,28 @@ test('a reply on the next session’s row stays open while the page’s own file
   panel.click(buttonOf(panel, row, 'Send'))
   await panel.settle()
   sentOnlyTo(WORKER, 'd11')
+})
+
+test('an open row that says what it holds up keeps its text in place as its answer is pressed', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'], hasStatus: true }]])
+  const row = scopedRow(WORKER, 'd11')
+  const context = 'A glance stays up until it times out'
+  const spaceAbove = () => {
+    let node = allOf(found(panel.paint(), row)).find(n => n.text?.startsWith(context)) ?? null
+    if (node === null) throw new Error('the context line is not drawn')
+    let space = 0
+    for (; node !== null && node.id !== row; node = node.parent) space += node.style.pt ?? 0
+    return space
+  }
+  buttonOf(panel, row, 'Flick')
+  settled(panel)
+  expect(textOf(found(panel.paint(), row))).toContain('Holds up')
+  const before = spaceAbove()
+
+  panel.click(buttonOf(panel, row, 'Flick'))
+  const after = spaceAbove()
+  expect(rowOn(panel, row).settled?.label).toBe('Sending: Flick')
+  expect(after).toBe(before)
 })
 
 test('a session at a permission prompt shows as a row that says once, open or closed, that it waits in its terminal', async () => {

@@ -89,7 +89,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     n => (hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null),
     el => panelFadeEl(r, m, p, el),
   )
-  const titleOrSource: RowPart = r.source !== undefined && r.isPlainSource ? 'holdsUp' : 'title'
+  const titleOrSource: RowPart = shown.source !== undefined && shown.isPlainSource ? 'holdsUp' : 'title'
   const titleEnd: RowPart = lines.length > 0 ? 'titleStatus' : titleOrSource
 
   return v_flex()
