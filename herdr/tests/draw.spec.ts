@@ -158,7 +158,7 @@ test('a selected question draws why it came up under its title, and a collapsed 
   expect(collapsed.body.some(l => l.text === question.contextLine)).toBe(false)
 })
 
-test('a selected question with described answers draws its Holds up line, context, earlier answer and answers on one tree, with the last answer ending it', () => {
+test('a selected question with described answers draws its context and earlier answer over its answers, and joins only the answers to the trunk, which the last one ends', () => {
   const screen = demoScreen()
   const question = screen.view.needsYou.questions.find(r => r.id === 'd11')!
   const selected = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id }))).find(
@@ -175,9 +175,10 @@ test('a selected question with described answers draws its Holds up line, contex
   const note = selected.body[texts.indexOf(pinch.id) + 1]!
   expect(note.tone).toBe('muted')
   expect(note.text).toContain('Recommended: a flick fires by accident while walking')
-  const trees = selected.body.filter(l => l.tree !== undefined).map(l => l.tree)
-  expect(trees.at(-1)).toBe('last')
-  expect(trees.slice(0, -1).every(t => t === 'tee' || t === 'trunk')).toBe(true)
+  const onTrunk = selected.body.filter(l => l.tree !== undefined)
+  expect(new Set(onTrunk.map(l => l.part))).toEqual(new Set(['answer', 'note']))
+  expect(onTrunk.at(-1)?.tree).toBe('last')
+  expect(onTrunk.slice(0, -1).every(l => l.tree === 'tee' || l.tree === 'trunk')).toBe(true)
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {

@@ -17,7 +17,7 @@ export function paintOf(
   isAtOnce: (key: string) => boolean,
   now: number,
   closedSeen: Map<string, number>,
-  rowTextRoom: number | undefined,
+  rowTextRoom: number = Infinity,
   fades: HeldFades,
   boxes: BoxAims,
   insets = new InsetWraps(),
@@ -26,7 +26,7 @@ export function paintOf(
 ): Paint {
   const noop = () => {}
 
-  const nesting = statusNesting(rowTextRoom === undefined ? Infinity : rowTextRoom + TEXT_X + EDGE, isGoalMet)
+  const nesting = statusNesting(rowTextRoom + TEXT_X + EDGE, isGoalMet)
 
   return {
     t: new Proxy({}, { get: () => '#808080' }),
@@ -64,6 +64,6 @@ export function paintOf(
     edge: EDGE,
     step: nesting.step,
     statusInset: nesting.inset,
-    ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
+    rowTextRoom,
   } as unknown as Paint
 }

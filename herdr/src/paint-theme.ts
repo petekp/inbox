@@ -1,4 +1,5 @@
 import {
+  BUTTON_LABEL,
   DARK_TONES,
   faintOver,
   FILLED_HOVER_STEP,
@@ -142,6 +143,10 @@ export function supportingOf(t: Theme, under: Theme[keyof Theme] = t.background)
 
   return supportingOver(flatten(t.muted, page), flatten(t.foreground, page)) as Color
 }
+
+/** The label of a quiet button, at the level `BUTTON_LABEL` names. */
+export const quietLabelOf = (t: Theme, under?: Theme[keyof Theme]): Color =>
+  ({ supporting: supportingOf })[BUTTON_LABEL.quietLevel](t, under)
 
 /** A line's text color under a row's title: the supporting level for a part `isSupportingPart` names, else its tone. */
 export const bodyTextColor = (t: Theme, l: { part?: RowPart; tone: Tone }, under: Theme[keyof Theme]): Color =>

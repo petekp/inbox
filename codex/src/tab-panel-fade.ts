@@ -87,26 +87,14 @@ export function fadeFaintWhileGrowing(
   holdFaintWith(box, retime)
 }
 
-/** A panel's Holds up line, the first branch of its tree, which the closed line draws in the same place. */
-const HOLDS_UP = '.branch.holds-up'
+/** A panel's Holds up line, the first line under its title, which the closed line draws in the same place. */
+const HOLDS_UP = '.tree > .holds-up'
 
 /** A row's Holds up line in its closed form, which the row draws under its line while it draws its panel. */
 const CLOSED_HOLDS_UP = ':scope > .content > .holds-up'
 
 /** A panel's Holds up line, or none. */
 const holdsUpOf = (part: HTMLElement): HTMLElement[] => [...part.querySelectorAll<HTMLElement>(HOLDS_UP)]
-
-/**
- * The trunk the row's mark draws beside its title, over the row's panel `part`. It fades with the panel, so the tree
- * comes and goes whole with the lines it joins. A closing row's Holds up line fades out on its own, in `closeHoldsUp`,
- * and takes the trunk it hangs from with it.
- */
-export function trunkBeside(part: HTMLElement, isClosing = false): HTMLElement[] {
-  const trunk = part.parentElement?.querySelector<HTMLElement>(':scope > .mark > .trunk')
-  if (!trunk || (isClosing && part.querySelector(HOLDS_UP))) return []
-
-  return [trunk]
-}
 
 /** The parts of a closing row's panel that fade out with it: all of it but its Holds up line, which `closeHoldsUp` fades. */
 export function fadingParts(el: HTMLElement): HTMLElement[] {
@@ -139,8 +127,6 @@ export const isFaintShort = (el: HTMLElement, shown: HTMLElement, from: SpringSt
 export function fadeFaintPanel(part: HTMLElement) {
   const held = opacityOf(part)
   fade(part, held, held, 0, true)
-  for (const trunk of trunkBeside(part, true))
-    fadeThrough(trunk, opacityOf(trunk), faintCloseFades(opacityOf(trunk)), 0)
   for (const p of fadingParts(part)) {
     const own = p === part ? 1 : opacityOf(p)
     const scale = p === part ? 1 : held
@@ -150,9 +136,9 @@ export function fadeFaintPanel(part: HTMLElement) {
 }
 
 /**
- * Fades a closing row's Holds up line from its open form, the first branch of the panel `part`'s tree, to its closed
+ * Fades a closing row's Holds up line from its open form, in the panel `part`, to its closed
  * form, cut to one line, as `titleFades` times a title's. The closed form fades in over the whole fade, and the open
- * form and the trunk it hangs from fade out over its second half, so the words the two forms share never dim. With
+ * form fades out over its second half, so the words the two forms share never dim. With
  * `isFaded` false, as for a panel that showed nothing yet, the closed form shows at once.
  */
 export function closeHoldsUp(part: HTMLElement, isFaded: boolean) {
@@ -161,8 +147,7 @@ export function closeHoldsUp(part: HTMLElement, isFaded: boolean) {
   if (!row || !closed) return
   const { taken, left } = titleFades(false)
   fade(closed, fadeShown(closed) ?? 0, 1, isFaded ? taken.ms : 0, true)
-  const trunk = row.querySelector<HTMLElement>(':scope > .mark > .trunk')
-  for (const el of [...holdsUpOf(part), ...(trunk ? [trunk] : [])])
+  for (const el of holdsUpOf(part))
     fade(el, opacityOf(el), 0, isFaded ? left.ms : 0, true, false, isFaded ? left.delayMs : 0)
 }
 
@@ -204,21 +189,20 @@ export function openPanel(
   if (!wasDrawn && (leftShown > 0.01 || isFaint) && row) {
     if (!isFaint && leftShown > FAINT_OPACITY) {
       const steps = turnBackFades(target, from, leftShown)
-      for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
+      fadeThrough(part, leftShown, steps, delay)
       openHoldsUp(part, delay)
       return
     }
-    const shown = [part, ...trunkBeside(part)].map(el => [el, leftShown] as const)
-    fadeFaintWhileGrowing(row, shown, target, from, delay, undefined, fullAt => openHoldsUp(part, fullAt))
+    fadeFaintWhileGrowing(row, [[part, leftShown]], target, from, delay, undefined, fullAt => openHoldsUp(part, fullAt))
     return
   }
   if (!wasDrawn) {
     const shows = delay + enterDelayMs(target, from)
-    for (const el of [part, ...trunkBeside(part)]) fade(el, 0, 1, ENTER_FADE_MS, false, false, shows)
+    fade(part, 0, 1, ENTER_FADE_MS, false, false, shows)
     openHoldsUp(part, shows)
     return
   }
-  for (const el of new Set([part, ...fadingParts(part), ...trunkBeside(part)])) {
+  for (const el of new Set([part, ...fadingParts(part)])) {
     const opacity = opacityOf(el)
     if (opacity < 0.99) fadeThrough(el, opacity, turnBackFades(target, from, opacity), delay)
     else stopFadeOut(el)

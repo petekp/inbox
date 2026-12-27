@@ -145,7 +145,7 @@ test('a press during a turn reads Queued until its prompt enters, a refused repl
   await pane.input({ key: await replyKey(pane, 'i2'), text: 'yes' })
   await clock.advance(SETTLED_MS)
   await clock.advance(QUEUED_AFTER_MS)
-  expect(await pane.find({ text: /Queued reply: yes/ })).toBeDefined()
+  expect(await pane.find({ text: /↳ Queued: yes/ })).toBeDefined()
   await arrive($)
   await clock.settle()
   await selectRow(pane, 'i1')
@@ -219,7 +219,7 @@ test('a reply another plugin rewrote to the text of a pending press reads Not co
   w.submitAnswer = { rewrite: w.held[0]!.text }
   await pane.input({ key: await replyKey(pane, 'i2'), text: 'greet is fine' })
   await clock.advance(SETTLED_MS)
-  expect(await pane.find({ text: /Reply not confirmed: greet is fine/ })).toBeDefined()
+  expect(await pane.find({ text: /↳ Not confirmed: greet is fine/ })).toBeDefined()
   expect(drafts).toEqual({ i2: { text: 'greet is fine', since: expect.any(Number) } })
   await arrive($)
 })

@@ -41,7 +41,7 @@ test('a question Claude closes while the person types an answer stays in place w
   await clock.settle()
   expect(await replyField(pane, 'i2')).toBeUndefined()
   expect(await pane.find({ key: 'settled-i2' })).toBeDefined()
-  expect(await pane.find({ text: /^Sending reply: Call it hello$/ })).toBeDefined()
+  expect(await pane.find({ text: /^↳ Sending: Call it hello$/ })).toBeDefined()
   await clock.advance(9000)
   expect(w.sent.at(-1)).toBe('Re "Name the command greet?": Call it hello')
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()

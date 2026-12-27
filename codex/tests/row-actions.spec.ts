@@ -163,7 +163,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
 
     const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-    assert.match(root.querySelector('.row.settled')?.textContent ?? '', /Sending reply: Waiting for access/)
+    assert.match(root.querySelector('.row.settled')?.textContent ?? '', /Sending: Waiting for access/)
+    assert.equal(root.querySelector('.row.settled .response-arrow')?.getAttribute('aria-label'), 'Your reply')
     deliver('queued')
     await until(() => root.querySelector('.row .line') !== null)
     root.querySelector<HTMLElement>('.row .line')!.click()

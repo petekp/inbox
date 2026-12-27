@@ -1,0 +1,14 @@
+use responseArrow, responseGap, responseIcon, responseIconTop, responseLead, responseName, responseStroke from "./motion.contract"
+
+component ResultText
+  props
+    line: string
+    color: string
+    testId: string
+  derive isResponse = line.startsWith(responseLead())
+  view
+    row gap=responseGap() align-items="start" flex=1 min-width=0
+      if isResponse
+        svg width=responseIcon() height=responseIcon() margin-top=responseIconTop() flex-shrink=0 viewBox="0 0 12 12" role="img" aria-label=responseName()
+          path d=responseArrow() fill="none" stroke=color stroke-width=responseStroke() stroke-linecap="round" stroke-linejoin="round"
+      text (isResponse ? line.slice(responseLead().length) : line) flex=1 min-width=0 color=color testId=testId

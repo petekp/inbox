@@ -23,7 +23,7 @@ export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
   mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE)
 
 /** Where the path's line runs: under the middle of a milestone's mark. */
-export const PATH_X = EDGE + 4
+const PATH_X = EDGE + 4
 
 /** How far block `b` draws in from its place: a met goal's milestones' inset when it `isAtText`. */
 export const insetOf = (b: Block, p: Pick<Paint, 'statusInset'>): number => (b.isAtText ? p.statusInset : 0)

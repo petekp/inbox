@@ -1,4 +1,5 @@
 use HostBanner from "./model.contract"
+use buttonWeight from "./motion.contract"
 
 component ErrorBanner
   props
@@ -28,7 +29,7 @@ component ActionBanner
         button press=onPress disabled=disabled appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(disabled ? 0.4 : 1)
           :active
             background-color="surface.key-pressed"
-          text label white-space="nowrap"
+          text label font-weight=buttonWeight() white-space="nowrap"
 
 component InboxHeader
   props

@@ -1,8 +1,9 @@
 import './gpui-stand-in'
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import { partPairs, partPt, rowParts } from '../../core/view/row-parts'
-import type { AnswersForm } from '../../core/view/row-parts'
+import { openRowColumns } from '../../core/view/layout'
+import { isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-parts'
+import type { AnswersForm, RowPart } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { caseName, caseRow, rowCases } from '../../tests/row-part-cases'
@@ -12,6 +13,8 @@ import { demoScreen, uiOn } from './fixtures'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
+const { edgesOf } = await import('./box-edges')
+const { BUTTON_LABEL_X, EDGE, LINE_HEIGHT, MARK_W } = await import('../src/paint-theme')
 
 setDefaultTimeout(60_000)
 
@@ -28,7 +31,34 @@ function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
   return { is: 'stacked', hasNotes: options.map(o => o.note !== null) }
 }
 
-function drawnGaps(c: RowCase): number[] {
+const isIn = (n: Painted, box: Painted): boolean => {
+  for (let up: Painted | null = n; up; up = up.parent) if (up === box) return true
+  return false
+}
+
+const rootOf = (n: Painted): Painted => (n.parent ? rootOf(n.parent) : n)
+
+function leftsOf(parts: Painted[]): number[] {
+  const [first] = parts
+  if (!first) return []
+  const fadingIn = parts.filter(part => part.style.opacity === 0)
+  for (const part of fadingIn) part.style.opacity = 1
+  const drawn = edgesOf(rootOf(first), LINE_HEIGHT)
+
+  return parts.map(part => {
+    const lefts = drawn
+      .filter(({ node }) => isIn(node, part))
+      .flatMap(({ node, left, inner }) => {
+        const isFramed = node.box.borders.left > 0 && node.style.w !== 1
+        const start = isFramed ? left : node.text !== null ? inner.left : null
+        return start ?? []
+      })
+
+    return Math.min(...lefts) - EDGE
+  })
+}
+
+function drawnParts(c: RowCase): { gaps: number[]; lefts: number[] } {
   const screen = demoScreen()
   const all = [...screen.view.needsYou.questions, ...screen.view.needsYou.tasks, ...screen.view.findings.rows]
   const row = caseRow(
@@ -55,10 +85,16 @@ function drawnGaps(c: RowCase): number[] {
   const top = (n: Painted) => placed.get(n)!.top + (n.style.pt ?? 0)
   const bottom = (n: Painted) => placed.get(n)!.top + placed.get(n)!.height - (n.style.pb ?? 0)
 
-  return parts.slice(1).map((n, i) => top(n) - bottom(parts[i]!))
+  const below = parts.slice(1)
+  const gaps = below.flatMap((n, i) => {
+    const above = parts[i]
+    return above ? [top(n) - bottom(above)] : []
+  })
+
+  return { gaps, lefts: leftsOf(below) }
 }
 
-function expectedGaps(c: RowCase): number[] {
+function plannedParts(c: RowCase): RowPart[] {
   const screen = demoScreen()
   const all = [...screen.view.needsYou.questions, ...screen.view.needsYou.tasks, ...screen.view.findings.rows]
   const row = caseRow(
@@ -66,7 +102,8 @@ function expectedGaps(c: RowCase): number[] {
     all.find(r => r.id === BASE_ID[c.kind])!,
     screen.now,
   )
-  const parts = rowParts(row, {
+
+  return rowParts(row, {
     answers: answersOf(row, c.isWide),
     hasTitleStatus: c.feedback === 'above',
     hasStatus: false,
@@ -75,15 +112,35 @@ function expectedGaps(c: RowCase): number[] {
     hasResult: c.feedback === 'under',
     hasCopy: false,
   })
+}
 
-  return partPairs(parts).map(([above, below]) => partPt(above, below))
+const expectedGaps = (c: RowCase) => partPairs(plannedParts(c)).map(([above, below]) => partPt(above, below))
+
+function expectedLeft(part: RowPart, c: RowCase): number {
+  const { step } = openRowColumns(c.isWide ? WIDE_ROOM : NARROW_ROOM)
+  const isUnderButton = part === 'note' || part === 'reason'
+
+  return MARK_W + (isSteppedIn(part) ? step : 0) + (isUnderButton ? BUTTON_LABEL_X : 0)
 }
 
 test('each part of an open question, task and finding sits partGap under the part above, wide and narrow', () => {
   const cases = rowCases()
 
-  expect(cases.map(c => ({ name: caseName(c), gaps: drawnGaps(c) }))).toEqual(
+  expect(cases.map(c => ({ name: caseName(c), gaps: drawnParts(c).gaps }))).toEqual(
     cases.map(c => ({ name: caseName(c), gaps: expectedGaps(c) })),
+  )
+})
+
+test('the text that explains an open row starts at its title’s left edge, and its answers and buttons one step in', () => {
+  const cases = rowCases()
+
+  expect(cases.map(c => ({ name: caseName(c), lefts: drawnParts(c).lefts }))).toEqual(
+    cases.map(c => ({
+      name: caseName(c),
+      lefts: plannedParts(c)
+        .slice(1)
+        .map(part => expectedLeft(part, c)),
+    })),
   )
 })
 

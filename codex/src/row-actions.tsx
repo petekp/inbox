@@ -242,13 +242,11 @@ export function RowActions({
   keys,
   more,
   reply,
-  followsAnswers = false,
   part = {},
 }: {
   keys: RowAction[]
   more: RowAction[]
   reply: Reply | null
-  followsAnswers?: boolean
   /** The attributes that place the actions as a part of an open row, `partGap` under the part above. */
   part?: Record<string, unknown>
 }) {
@@ -281,7 +279,7 @@ export function RowActions({
   return (
     <div class="actions" {...part}>
       {keys.length + more.length > 0 ? (
-        <div class={followsAnswers ? 'keys follows-answers' : 'keys'}>
+        <div class="keys">
           {keys.map(action => (
             <ActionButton action={action} />
           ))}

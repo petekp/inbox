@@ -89,7 +89,7 @@ test('while the store is full, a typed reply and an answer button still reach Cl
   await clock.advance(SETTLED_MS)
   expect(w.sent).toEqual(['Re "Use Node or Python?": Node', 'Re "Name the command greet?": Call it hello'])
   await clock.settle()
-  expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/✓ Replied: Call it hello/)
+  expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/✓ ↳ Call it hello/)
 })
 
 test('a full store makes room by dropping the shared PR views no fetch reads any more, and the save lands', async ($, on) => {
