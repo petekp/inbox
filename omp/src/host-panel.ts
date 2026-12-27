@@ -100,6 +100,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
 
   async function releasePanel(id: string, reason?: 'clear') {
     const wasOpen = openPanels.delete(id)
+    typedSaves.delete(id)
     const shown = takeShownRows(id)
     if (reason === 'clear') {
       uiStates.delete(id)
@@ -129,8 +130,8 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
   function typedChanged(ctx: OmpContext, id: string, ui: UiState) {
     if (ui.typing === null) return saveTyped(id)
     if (typedSaves.has(id)) return
-    typedSaves.add(id)
     ctx.setTimeout(() => saveTyped(id), TYPED_SAVE_MS)
+    typedSaves.add(id)
   }
 
   const inbox: Inbox = {

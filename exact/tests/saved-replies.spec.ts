@@ -35,7 +35,7 @@ const sentReply = (row: string, text: string, revision = 0) => ({
 })
 type PlanInput = Parameters<typeof planReplies>[0][0]
 const EMPTY: PlanInput = {
-  ...{ drafts: [], sent: [], session: SESSION, openDraft: '', isDeliveryStuck: false, settledRows: [] },
+  ...{ drafts: [], sent: [], session: SESSION, openDraft: '', isDeliveryStuck: false, settled: [] },
 }
 const linesOf = (input: Partial<PlanInput>) =>
   planReplies([{ ...EMPTY, ...input }]).lines.map(
@@ -67,12 +67,15 @@ test('a goal opened and left as it was is not listed, and one typed back after a
   ).toEqual(['goal unsent: Ship A', 'goal sent: Ship B'])
 })
 
-test('words typed on a row that settled stay listed, and the row itself shows the reply sent on it', () => {
-  const settledRows = ['q1', 'q2']
-  const drafts = [draft('q1', 'Wait for the audit'), draft('q2', 'Ship it')]
-  expect(linesOf({ drafts, sent: [sentReply('q2', 'Ship it')], settledRows })).toEqual([
-    'q1 unsent: Wait for the audit',
-  ])
+test('words on a row that settled stay listed, unless the row itself shows them as the reply that closed it', () => {
+  const settled = [
+    { id: 'q1', feedback: 'Closed by the agent' },
+    { id: 'q2', feedback: '↳ Sending: Ship it' },
+    { id: 'q3', feedback: 'Closed by the agent' },
+  ]
+  const drafts = [draft('q1', 'Wait for the audit'), draft('q2', 'Ship it'), draft('q3', 'Tag it')]
+  const sent = [sentReply('q2', 'Ship it'), sentReply('q3', 'Tag it')]
+  expect(linesOf({ drafts, sent, settled })).toEqual(['q1 unsent: Wait for the audit', 'q3 sent: Tag it'])
 })
 
 test('a reply whose delivery is stuck is listed while its field holds newer words or none', () => {

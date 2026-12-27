@@ -17,7 +17,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { withTypedWords } from '../../core/view/typed-words'
 import type { TypedWords } from '../../types'
 import { earliestOf } from '../../core/view/timing'
-import { keptUiStates, restoredUi } from '../../core/view/ui-controller'
+import { keptUiStates, restoredUi, withoutDemo } from '../../core/view/ui-controller'
 import { nextWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi, type UiCommand, type UiEvent, type UiState } from '../../core/view/ui-controller-types'
 
@@ -139,7 +139,7 @@ async function runUiCommand(m: UiLoopCalls, c: UiCommand, surface?: UiPressArgum
 export function leaveUi(m: UiLoopCalls, id: string) {
   return inUiQueue(async () => {
     const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
-    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui, shownAt: now } }, null)
+    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: withoutDemo(ui), shownAt: now } }, null)
     paneState.listInput = null
     forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))

@@ -13,6 +13,7 @@ import { tabState } from './tab-state'
 import { TAB_CONFIG } from './tab-config'
 import { dispatch, drawnTab, read, resetView } from './tab-ui'
 import { swapPage } from './tab-swap'
+import { saveTyped } from './tab-typed'
 import { pulseInStep, MarkGlyph, markClassOf, GroupTitle, Banner } from './tab-parts'
 import { HerdrAskBanner, herdrAskBannerOf } from './tab-herdr-ask'
 import { bannerMotion, lineMotion } from './tab-line-steps'
@@ -192,8 +193,9 @@ export function TabBar({ v }: { v: View }) {
 }
 
 export async function toggleDemo() {
-  resetView()
+  saveTyped()
   tabState.isDemo = !tabState.isDemo
+  resetView()
   tabState.readError = null
   tabState.pollFailures = 0
   tabState.draw()

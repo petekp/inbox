@@ -26,6 +26,7 @@ import { catchUpNow } from './mod-updates'
 import { upgradeState } from './mod-upgrade'
 import { tabPrs } from '../../core/domain/pr-fetch'
 import { upgradeSession } from '../../core/view/session-files'
+import { asDrafts } from '../../core/view/typed-words'
 import { forkedFrom, statusChanged } from '../../core/runtime/session-status'
 import { cutOffTurn } from '../../core/runtime/session-turns'
 
@@ -282,10 +283,11 @@ export async function readAgain(m: Mod) {
   if (conversation.id !== id) return
   sessionState.isReadingAgain = false
   if (saved !== null) {
-    await bringTypedBack(m, saved.session?.typed)
-    await m.atoms.unreadable.update(() => null)
     const current = (await m.atoms.session.read()).ledger
     const hasRun = current.turn !== 0 || !isBlankLedger(current)
+    const typed = saved.session?.typed
+    await bringTypedBack(m, hasRun ? asDrafts(typed, await m.clock.now()) : typed)
+    await m.atoms.unreadable.update(() => null)
     if (hasRun && saved.session) await restore(m, saved.session)
     else await bringBack(m, saved.session, () => conversation.id === id)
     const { ledger } = await m.atoms.session.read()

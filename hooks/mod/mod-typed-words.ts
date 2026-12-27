@@ -4,6 +4,7 @@ import { currentOwner, isCurrent, type Owner } from './mod-sessions'
 import { paneState } from './mod-state'
 import { heldReplies } from '../../core/view/timing'
 import { isSameTyped, TYPED_SAVE_MS, typedWords } from '../../core/view/typed-words'
+import { withoutDemo } from '../../core/view/ui-controller'
 import type { UiState } from '../../types'
 
 type TypedCalls = Parameters<typeof changeSession>[0]
@@ -27,10 +28,10 @@ function endTypedSave() {
 
 /** The drawn pane's state when it holds typed words the drawn session lacks, or null. The demo's words are never saved. */
 async function unsavedTyped(m: TypedCalls): Promise<UiState | null> {
-  const [ui, demo, session] = await Promise.all([readUi(m), m.atoms.demo.read(), m.atoms.session.read()])
-  const isSaved = isSameTyped(session.typed ?? null, typedWords(ui, session.lastActions))
+  const [drawn, session] = await Promise.all([readUi(m), m.atoms.session.read()])
+  const ui = withoutDemo(drawn)
 
-  return demo !== null || isSaved ? null : ui
+  return isSameTyped(session.typed ?? null, typedWords(ui, session.lastActions)) ? null : ui
 }
 
 async function saveTyped(m: TypedCalls) {

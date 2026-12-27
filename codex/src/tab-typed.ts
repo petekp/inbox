@@ -1,5 +1,5 @@
 import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
-import { TYPED_SAVE_MS, typedChanges, typedWords, withTypedWords } from '../../core/view/typed-words'
+import { TYPED_SAVE_MS, typedChanges, typedWords, withTypedChanges, withTypedWords } from '../../core/view/typed-words'
 import type { TypedWords, UiState } from '../../types'
 import type { TabView as View } from './core'
 import { callTool, cancelTimer, later } from './tab-host'
@@ -53,8 +53,9 @@ export function saveTyped() {
     { press: { action: 'keep-typed', rows }, thread: before.thread },
     PRESS_TIMEOUT_MS,
   ).catch(() => {
-    if (kept !== saving) return
-    kept = before
+    if (kept?.thread !== saving.thread) return
+    // A later save can be out by now, so only the rows of this one count as unsaved again.
+    kept = { ...kept, typed: withTypedChanges(kept.typed, typedChanges(typed, before.typed) ?? {}) }
     seen = null
   })
 }

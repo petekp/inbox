@@ -17,6 +17,8 @@ export type TypedIo = {
   /** Deletes the file, unless it has text by now. */
   removeEmpty(path: string): Promise<unknown>
   names(): Promise<string[]>
+  /** When the file last changed, or null when that can't be read. */
+  changedAt(path: string): Promise<number | null>
 }
 
 const TYPED_FORMAT = 1
@@ -40,8 +42,8 @@ export type TypedFile = {
   seenAt: number
   isRead: boolean
   isRunning: boolean
-  /** The look that has a sent reply on its way, by row. Until it knows how the reply went, no other shows its words. */
-  readonly senders: Map<string, object>
+  /** The look that has a sent reply on its way, by row, and when its pane last ran. No other look shows its words. */
+  readonly senders: Map<string, { look: object; at: number }>
 }
 
 type SessionPlace = Pick<CachedSession, 'machine' | 'sessionId' | 'place' | 'ended'>
@@ -53,13 +55,17 @@ export function typedFileName({ machine, sessionId, place }: Omit<SessionPlace, 
   return [hostOf(machine), place.appHome(), file].map(encodeURIComponent).join('@')
 }
 
-function parsed(text: string | null): { typed: TypedWords | null; seenAt: number } {
+/** What a file's text holds, or null for one another version of the look wrote, which stays as it is. */
+function parsed(text: string | null): { typed: TypedWords | null; seenAt: number | null } | null {
+  const nothing = { typed: null, seenAt: null }
   try {
-    const file = JSON.parse(text || '{}') as { rows?: unknown; seenAt?: unknown }
+    const file = JSON.parse(text || 'null') as { format?: unknown; rows?: unknown; seenAt?: unknown } | null
+    if (file === null) return nothing
+    if (file.format !== TYPED_FORMAT) return null
     const rows = typedRowsOf(file.rows)
-    return { typed: rows && withTypedChanges(null, rows), seenAt: typeof file.seenAt === 'number' ? file.seenAt : 0 }
+    return { typed: rows && withTypedChanges(null, rows), seenAt: typeof file.seenAt === 'number' ? file.seenAt : null }
   } catch {
-    return { typed: null, seenAt: 0 }
+    return nothing
   }
 }
 
@@ -97,8 +103,10 @@ export class TypedFiles {
     if (file.isRead) return
     const text = await this.io.read(file.path).catch(() => undefined)
     if (text === undefined || file.isRead) return
-    const { typed, seenAt } = parsed(text)
-    Object.assign(file, { text, saved: typed, typed, seenAt, isRead: true })
+    const held = parsed(text)
+    if (held === null) return
+    const { typed, seenAt } = held
+    Object.assign(file, { text, saved: typed, typed, seenAt: seenAt ?? 0, isRead: true })
   }
 
   private isDue(file: TypedFile, now: number): boolean {
@@ -150,9 +158,10 @@ export class TypedFiles {
       return true
     }
     const theirs = parsed(text)
+    if (theirs === null) return false
     const changes = typedChanges(file.saved, file.typed)
     const typed = changes === null ? theirs.typed : withTypedChanges(theirs.typed, changes)
-    Object.assign(file, { text, saved: theirs.typed, seenAt: theirs.seenAt, typed })
+    Object.assign(file, { text, saved: theirs.typed, seenAt: theirs.seenAt ?? 0, typed })
     return true
   }
 
@@ -169,7 +178,9 @@ export class TypedFiles {
         const path = this.io.pathOf(name)
         if (kept.has(path)) continue
         const text = await this.io.read(path)
-        if (text === null || now - parsed(text).seenAt < TYPED_KEEP_MS) continue
+        if (text === null) continue
+        const seenAt = parsed(text)?.seenAt ?? (await this.io.changedAt(path))
+        if (seenAt === null || now - seenAt < TYPED_KEEP_MS) continue
         await this.io.write(path, '', text)
         await this.io.removeEmpty(path)
         const file = this.files.get(path)

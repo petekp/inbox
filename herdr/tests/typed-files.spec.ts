@@ -132,39 +132,64 @@ test('the file goes once the last words in it are emptied', async () => {
   expect(await filesKept()).toEqual([])
 })
 
-test('words typed while a reply is on its way outlast its arrival and a restart', async () => {
-  const panel = await startedApp()
+/** Publishes the session once its host took the reply of press file `path`, with its delivery. */
+async function publishReply(delivery: LastAction['delivery'], path: string, id: string) {
+  later(1_000)
+  takenFiles.add(path)
+  const envelope = JSON.parse(fileOf(HERE, now()))
+  const reply = { kind: 'handoff', action: 'type', text: 'Reply', reply: WORDS, at: now(), delivery }
+  const lastActions = { ...envelope.session.lastActions, [ROW]: reply }
+  const session = { ...envelope.session, lastActions }
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...envelope, lastPress: { id, outcome: 'applied' }, session }))
+}
+
+async function sendOnPage(panel: Panel) {
   await typeOn(panel, pageRow(ROW), WORDS)
   panel.click(buttonOf(panel, pageRow(ROW), 'Send'))
   await panel.settle()
-  await saved(panel)
+  panel.panel.scopes.typed?.sync(panel.cx as never)
   const file = writtenFiles.at(-1)
   const id = file?.path.match(/([^/]+)\.json$/)?.[1]
   if (file === undefined || id === undefined) throw new Error('no press file written')
+  return { path: file.path, id }
+}
+
+test('a reply sent on a session page that then fails shows its words on the All page', async () => {
+  const panel = await startedApp()
+  const { path, id } = await sendOnPage(panel)
+  toAll(panel)
+  await publishReply({ state: 'failed', reason: 'closed' }, path, id)
+  for (let reads = 0; reads < 2; reads += 1) {
+    await reread(panel)
+    panel.panel.scopes.typed?.sync(panel.cx as never)
+  }
+
+  expect(onAll(panel)).toBe(WORDS)
+})
+
+test('a reply that failed after its pane went without closing shows its words in another pane', async () => {
+  const store = new SessionStore(herdrIo(calls).typedIo)
+  const { path, id } = await sendOnPage(await openedOn(HERE, () => openPanel(undefined, store)))
+  const other = await openedOn(HERE, () => openPanel(undefined, store))
+  await publishReply({ state: 'failed', reason: 'closed' }, path, id)
+  for (let reads = 0; reads < 2; reads += 1) {
+    await reread(other)
+    later(20_000)
+    other.panel.scopes.typed?.sync(other.cx as never)
+  }
+
+  expect(onPage(other)).toBe(WORDS)
+})
+
+test('words typed while a reply is on its way outlast its arrival and a restart', async () => {
+  const panel = await startedApp()
+  const { path, id } = await sendOnPage(panel)
+  await saved(panel)
 
   const next = await startedApp()
   await saved(next)
   await typeOn(next, pageRow(ROW), 'And by region')
-  later(1_000)
-  takenFiles.add(file.path)
-  const envelope = JSON.parse(fileOf(HERE, now()))
-  const reply: LastAction = {
-    kind: 'handoff',
-    action: 'type',
-    text: 'Reply',
-    reply: WORDS,
-    at: now(),
-    delivery: { state: 'arrived' },
-  }
-  const lastActions = { ...envelope.session.lastActions, [ROW]: reply }
-  sessionFiles.set(
-    pathOf(HERE),
-    JSON.stringify({
-      ...envelope,
-      lastPress: { id, outcome: 'applied' },
-      session: { ...envelope.session, lastActions },
-    }),
-  )
+  await publishReply({ state: 'arrived' }, path, id)
   await reread(next)
   await saved(next)
 
@@ -221,4 +246,24 @@ test('words of a session last seen running 30 days ago are deleted, and those of
   expect(await filesKept()).toHaveLength(2)
   await tidy(now() + TYPED_KEEP_MS + DAY_MS)
   expect(await filesKept()).toEqual(['s1.json'])
+})
+
+test('a file another version wrote is neither overwritten nor deleted before its 30 days', async () => {
+  const newer = JSON.stringify({ format: 2, words: 'Ship it' })
+  const files = new TypedFiles(herdrIo(calls).typedIo)
+  await files.read(HERE_ENTRY)
+  files.at(HERE_ENTRY).typed = drafts({ [ROW]: WORDS })
+  await files.saveNow([HERE_ENTRY])
+  const path = join(folder(), 's1.json')
+  await writeFile(path, newer)
+
+  const fresh = new TypedFiles(herdrIo(calls).typedIo)
+  await fresh.read(HERE_ENTRY)
+  fresh.at(HERE_ENTRY).typed = drafts({ [ROW]: WORDS })
+  await fresh.saveNow([HERE_ENTRY])
+  const work: Promise<unknown>[] = []
+  const cx = { notify() {}, spawn: (run: (cx: never) => Promise<unknown>) => void work.push(run(cx as never)) }
+  fresh.tidy([], cx as never, Date.now() + DAY_MS)
+  await Promise.all(work)
+  expect(await textAt(path)).toBe(newer)
 })

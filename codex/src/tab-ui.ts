@@ -482,7 +482,7 @@ export async function poll() {
 
 /** Starts over on the demo or the real inbox: no state of the other carries over. */
 export function resetView() {
-  dispatch([{ type: 'reset' }], { isDrawn: false })
+  dispatch([{ type: 'demo', isShown: tabState.isDemo }], { isDrawn: false })
   clearView()
 }
 

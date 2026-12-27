@@ -53,3 +53,46 @@ test('a new process shows the words an earlier one saved when Reply opens, sends
   await clock.settle()
   expect(storedTyped()).toBe(null)
 })
+
+test('words typed on the sample are never saved to the real session', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await promptIn($, 'session-1')
+  await clock.settle()
+  await $.command.run({ command: 'inbox', args: 'demo' } as never)
+  const pane = await $.ui.mount(PANE)
+  await clock.advance(SETTLED_MS)
+  await pane.press({ key: 'title-d17' })
+  await clock.advance(SETTLED_MS)
+  await pane.press({ key: 'typekey-d17' })
+  await pane.input({ key: await replyKey(pane, 'd17'), text: 'Sample words', kind: 'change' })
+  await clock.advance(TYPED_SAVE_MS * 2)
+  await pane.press({ key: 'hide-demo' })
+  await clock.advance(TYPED_SAVE_MS * 2)
+  await clock.settle()
+  expect(storedTyped() ?? null).toBe(null)
+})
+
+test('a sent reply that never arrived is back in its field once the saved session can be read again', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  const reply = { isConfirmed: false, atBefore: null, isDraftCleared: true, text: 'Use Deno' }
+  w.stored.set('s:session-1', JSON.stringify({ ...SAVED_SESSION, typed: { drafts: {}, sent: { i1: reply } } }))
+  w.storeRefusal = 'the store is busy'
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await promptIn($, 'session-1')
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  w.ledgerReply = 'NONE'
+  await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  w.storeRefusal = undefined
+  await pane.press({ key: 'read-again' })
+  await clock.advance(SETTLED_MS)
+  await clock.settle()
+  expect(storedTyped()?.drafts.i1?.text).toBe('Use Deno')
+  await pane.press({ key: 'typekey-i1' })
+  expect((await replyField(pane, 'i1'))?.props.value).toBe('Use Deno')
+})

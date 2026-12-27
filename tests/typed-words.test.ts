@@ -93,3 +93,16 @@ test('two looks that save words on one session keep each other’s rows', () => 
   expect(withTypedChanges(both, cleared)?.drafts).toEqual({ i2: words('Two') })
   expect(typedPressOf({ action: 'keep-typed', rows: { i1: { draft: { text: 4 }, sent: null } } })).toBe(null)
 })
+
+test('the sample shows none of the words typed in the real inbox, which are back once it is hidden, without the sample’s', () => {
+  const s = sessionWith({ items: [question('i1'), question('i2')] })
+  const sent = send(openOn(s).ui, s, { type: 'edit-draft', id: 'i1', text: 'Maybe' }, T0 + 10)
+  const typed = { ...sent.ui, sentReplies: { i2: { pressId: 1, text: 'Yes', atBefore: null, isConfirmed: false } } }
+  const demo = send(typed, s, { type: 'demo', isShown: true }, T0 + 20)
+  expect([demo.ui.drafts, demo.ui.sentReplies]).toEqual([{}, {}])
+  const again = send(demo.ui, s, { type: 'demo', isShown: true }, T0 + 30)
+  const sampled = send(again.ui, s, { type: 'edit-draft', id: 'i1', text: 'Sample words' }, T0 + 40)
+  const real = send(sampled.ui, s, { type: 'demo', isShown: false }, T0 + 50)
+  expect(real.ui.drafts.i1?.text).toBe('Maybe')
+  expect(real.ui.sentReplies.i2?.text).toBe('Yes')
+})

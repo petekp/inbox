@@ -6,7 +6,7 @@ The UI controller decides how a look's tabs, cursor, fields and presses change. 
 
 | File | Role |
 | --- | --- |
-| `core/view/ui-controller.ts` | Shared module. `reduceUi` takes a look's state, the view, an event and the time, and returns the new state, the commands the host runs and when to wake it. `restoredUi` is the state to go on from after a reload. `rowErrorOf` and `noticeOf` give a refused press's text while it shows, and `keptUiStates` picks the other sessions' states a host keeps. |
+| `core/view/ui-controller.ts` | Shared module. `reduceUi` takes a look's state, the view, an event and the time, and returns the new state, the commands the host runs and when to wake it. `restoredUi` is the state to go on from after a reload. The `demo` event sets aside what the person typed in the real inbox while the sample shows, and `withoutDemo` gives it. `rowErrorOf` and `noticeOf` give a refused press's text while it shows, and `keptUiStates` picks the other sessions' states a host keeps. |
 | `core/view/ui-controller-types.ts` | Shared module. The controller's state, events and commands, `LookConfig` for the differences on purpose it reads, and `freshUi`. |
 | `core/view/ui-controller-tabs.ts` | Shared module. The tab a look shows: the move an open makes, following rows that arrive while the shown tab is empty, holding them while the list is in use, and the records of new and closed rows for the title tint. |
 | `core/view/ui-controller-selection.ts` | Shared module. Each row tab's cursor: the row it is on, how it moves when its row closes or rows arrive, the press guard, title presses, collapses, folds and the row an Undo or Cancel brings back, with a cancelled reply's words. |

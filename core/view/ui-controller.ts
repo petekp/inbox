@@ -93,6 +93,20 @@ function resetUi(ui: UiState, now: number): UiState {
   }
 }
 
+/** `ui` with what the person typed in the real inbox, without what they typed on the sample. */
+export function withoutDemo(ui: UiState): UiState {
+  return ui.beforeDemo ? { ...ui, typing: null, ...ui.beforeDemo, beforeDemo: null } : ui
+}
+
+/** Starts the look over on the sample, or on the real inbox. Neither shows what the person typed on the other. */
+function demoShown(ui: UiState, isShown: boolean, now: number): UiState {
+  const real = withoutDemo(ui)
+  if (!isShown) return { ...resetUi(real, now), sentReplies: real.sentReplies }
+  const { drafts, discarded, sentReplies } = real
+
+  return { ...resetUi(real, now), drafts: {}, discarded: {}, beforeDemo: { drafts, discarded, sentReplies } }
+}
+
 /** The state to go on from after a reload or a page swap. No press's answer or timer survives one. */
 export function restoredUi(ui: UiState): UiState {
   return {
@@ -183,6 +197,8 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withCommands(closed(ui))
     case 'reset':
       return withCommands(resetUi(ui, now))
+    case 'demo':
+      return withCommands(demoShown(ui, e.isShown, now))
     case 'read':
       return read(ui, view, e.host, now)
     case 'visible':

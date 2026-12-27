@@ -31,13 +31,19 @@ export function typedWords(ui: Pick<UiState, 'drafts' | 'sentReplies'>, lastActi
   return settledTyped({ drafts, sent }, lastActions)
 }
 
+/** How row `row`'s sent reply went, as `lastActions` shows it while its press `isOut` or not, or null when it has none. */
+export function typedFate(typed: TypedWords | null, row: string, lastActions: LastActions, isOut = false) {
+  const reply = typed?.sent[row]
+  const text = typed ? sentTextOf(typed, row) : undefined
+
+  return reply && text !== undefined ? replyFate({ ...reply, text, pressId: 0 }, lastActions[row], isOut) : null
+}
+
 /** `typed` without the replies `lastActions` shows arrived, or whose row is gone after its reply was confirmed. */
 export function settledTyped(typed: TypedWords | null, lastActions: LastActions): TypedWords | null {
   if (typed === null) return null
-  const arrived = Object.entries(typed.sent).filter(([row, reply]) => {
-    const text = sentTextOf(typed, row)
-    return text === undefined || replyFate({ ...reply, text, pressId: 0 }, lastActions[row], false) === 'release'
-  })
+  const isOver = (row: string) => [null, 'release'].includes(typedFate(typed, row, lastActions))
+  const arrived = Object.entries(typed.sent).filter(([row]) => isOver(row))
   if (arrived.length === 0) return orNull(typed)
   const [drafts, sent] = [{ ...typed.drafts }, { ...typed.sent }]
   for (const [row, reply] of arrived) {
@@ -46,6 +52,16 @@ export function settledTyped(typed: TypedWords | null, lastActions: LastActions)
   }
 
   return orNull({ drafts, sent })
+}
+
+/** `typed` with each sent reply as a draft, for a session that no longer knows how its replies went. */
+export function asDrafts(typed: TypedWords | null | undefined, now: number): TypedWords | null {
+  if (!typed) return null
+  const sent = Object.entries(typed.sent).flatMap(([row, { text }]) =>
+    text === undefined || typed.drafts[row] ? [] : [[row, { text, since: now }] as const],
+  )
+
+  return orNull({ drafts: { ...typed.drafts, ...Object.fromEntries(sent) }, sent: {} })
 }
 
 /**

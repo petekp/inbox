@@ -110,6 +110,10 @@ function typedIoOn(calls: HerdrCalls): TypedIo {
     write: calls.writeTextFile,
     make: async path => (await run(['sh', ...MAKE_PRIVATE, path], opts)).code === 0,
     removeEmpty: path => run(['sh', '-c', 'test -s "$1" || rm -f "$1"', 'sh', path], opts),
+    changedAt: async path => {
+      const { code, stdout } = await run(['stat', '-f', '%m', path], opts)
+      return code === 0 && stdout.trim() !== '' ? Number(stdout) * 1_000 : null
+    },
     names: async () => (await run(['ls', folder()], opts)).stdout.split('\n').filter(name => name.endsWith('.json')),
   }
 }

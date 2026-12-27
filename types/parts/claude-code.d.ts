@@ -102,6 +102,8 @@ export type UiState = {
   typing: string | null
   drafts: Record<string, Draft>
   discarded: Record<string, number>
+  /** While the sample shows, what the person typed in the real inbox. The rows of both can share an id. */
+  beforeDemo?: Pick<UiState, 'drafts' | 'discarded' | 'sentReplies'> | null
   pressesOut: Record<number, PressOut>
   nextPressId: number
   sentReplies: Record<string, SentReply>

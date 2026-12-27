@@ -1,5 +1,12 @@
 import type { SessionView } from '../../core/view/session-view'
-import { settledTyped, typedChanges, typedWords, withTypedChanges, withTypedWords } from '../../core/view/typed-words'
+import {
+  settledTyped,
+  typedChanges,
+  typedFate,
+  typedWords,
+  withTypedChanges,
+  withTypedWords,
+} from '../../core/view/typed-words'
 import type { TypedChanges, TypedWords } from '../../types'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
@@ -9,6 +16,9 @@ import type { SessionPage } from './session-page'
 import type { TypedFile, TypedFiles } from './typed-files'
 
 type RowWords = TypedChanges[string]
+
+/** How long after its pane last ran a look still counts as the sender of a reply, since a pane can go without closing. */
+const SENDER_LEASE_MS = 10_000
 
 /** Where the person types a session's replies: its own page, or a list of several sessions' rows. */
 type Look = {
@@ -110,24 +120,39 @@ export class TypedSaves {
   private give(look: Look, seen: TypedWords | null, file: TypedFile, now: number): void {
     for (const [row, words] of changedRows(seen, look.words)) {
       const isOver = words.draft === null && words.sent === null
-      if (words.sent === null && file.senders.get(row) === look.owner) file.senders.delete(row)
+      if (words.sent === null && file.senders.get(row)?.look === look.owner) file.senders.delete(row)
       if (isOver && !isSameRow(at(seen, row), at(file.typed, row))) continue
       const draft = words.draft && { ...words.draft, since: words.draft.since || now }
       file.typed = withTypedChanges(file.typed, { [row]: { ...words, draft } })
-      if (words.sent) file.senders.set(row, look.owner)
+      if (words.sent) file.senders.set(row, { look: look.owner, at: now })
       else file.senders.delete(row)
+    }
+  }
+
+  /**
+   * Lets every look show a sent reply's words once the session says they did not arrive. The look that sent it may not
+   * hear of that, since a page behind another takes no reads.
+   */
+  private freeEnded(looks: readonly Look[], entry: CachedSession, view: SessionView, file: TypedFile, now: number) {
+    for (const [row, sender] of file.senders) {
+      const isHere = looks.some(l => l.owner === sender.look)
+      if (isHere) sender.at = now
+      const isOut = !isHere || entry.queue.outs.some(o => o.rowId === row)
+      const fate = typedFate(file.typed, row, view.lastActions, isOut)
+      const isOnItsWay = fate === 'wait' || fate === 'release'
+      if (!isOnItsWay || now - sender.at > SENDER_LEASE_MS) file.senders.delete(row)
     }
   }
 
   /** Brings `look` what another one changed. Gives whether that was anything. */
   private take(look: Look, file: TypedFile): boolean {
-    const isElsewhere = (row: string) => file.senders.has(row) && file.senders.get(row) !== look.owner
+    const isElsewhere = (row: string) => file.senders.has(row) && file.senders.get(row)?.look !== look.owner
     const hidden = Object.keys(file.typed?.sent ?? {}).filter(isElsewhere)
     const shown = withTypedChanges(
       file.typed,
       Object.fromEntries(hidden.map(row => [row, { draft: null, sent: null }])),
     )
-    const isBusy = (row: string) => row === look.typing || file.senders.get(row) === look.owner
+    const isBusy = (row: string) => row === look.typing || file.senders.get(row)?.look === look.owner
     const changes = changedRows(look.words, shown).filter(([row]) => !isBusy(row))
     if (changes.length === 0) return false
     look.take(Object.fromEntries(changes))
@@ -143,7 +168,10 @@ export class TypedSaves {
       const looks = this.looksAt(entry, cx)
       for (const look of looks) this.give(look, this.seenBy(look.owner).get(file.path) ?? null, file, now)
       const { view } = entry
-      if (view !== null) file.typed = settledTyped(file.typed, view.lastActions)
+      if (view !== null) {
+        file.typed = settledTyped(file.typed, view.lastActions)
+        this.freeEnded(looks, entry, view, file, now)
+      }
       for (const look of looks) isTaken = this.take(look, file) || isTaken
       for (const { owner, words } of this.looksAt(entry)) this.seenBy(owner).set(file.path, words)
     }
@@ -169,7 +197,7 @@ export class TypedSaves {
     const { every } = this.pane.provider
     const owners = new Set<object>([...this.pane.pages(), ...this.pane.lists()])
     for (const { senders } of every.map(entry => this.files.at(entry)))
-      for (const [row, owner] of senders) if (owners.has(owner)) senders.delete(row)
+      for (const [row, { look }] of senders) if (owners.has(look)) senders.delete(row)
     await this.files.saveNow(every)
   }
 }

@@ -1,4 +1,4 @@
-use isUndoAction, terminalReceipt, hasOpenRow, settledRows, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, rowVersionOf from "./model.contract"
+use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, rowVersionOf from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -28,7 +28,7 @@ members App
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   derive isDeliveryStuck = disconnected or mutationError != "" or (submittedSession == selectedSession and receiptId != "" and receiptError != "")
-  resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible ? replyId : ""), isDeliveryStuck=isDeliveryStuck, settledRows=(matchingInbox ? settledRows(inbox) : []))) as shape ReplyPlan else empty() transient
+  resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible ? replyId : ""), isDeliveryStuck=isDeliveryStuck, settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
   state apartReply = ""
   derive replyRowSettles = matchingInbox and settledRows(inbox).includes(activeDraft.row)
   derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))

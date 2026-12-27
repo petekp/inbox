@@ -419,13 +419,17 @@ shape SavedReplyLine
   text: string
   isSent: bool
 
+shape SettledRow
+  id: string
+  feedback: string
+
 shape ReplyInput
   drafts: Draft[]
   sent: QueuedReply[]
   session: string
   openDraft: string
   isDeliveryStuck: bool
-  settledRows: string[]
+  settled: SettledRow[]
 
 shape ReplyPlan
   lines: SavedReplyLine[]
@@ -559,6 +563,7 @@ shape VisualFrame
 
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
 fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state != "settled").length > 0
+fn settledFeedback(inbox: Inbox): SettledRow[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => SettledRow(id=r.id, feedback=r.feedback))
 fn settledRows(inbox: Inbox): string[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => r.id)
 
 shape LegendLine
