@@ -16,7 +16,8 @@
 # `claude plugin test`. Then that no Status replay pattern's short last word also matches longer words, with
 # scripts/check-replay-patterns.ts. Then the Codex plugin in codex/, the omp extension in
 # omp/, the Herdr look in herdr/, the Antigravity host in antigravity/ (each
-# built into the working tree), the Exact client tests in exact/tests, and, when the Herdr app is installed, a load of
+# built into the working tree), the Exact client tests in exact/tests, a reply sent in the built Exact web app, with
+# exact/tools/send-check.ts, and, when the Herdr app is installed, a load of
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
 # main, that the branch's commits change no built bundle, with
@@ -213,6 +214,15 @@ elif [ -d "$DIR/exact/tests" ]; then
         check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
     fi
     check "exact tests" bun test --cwd "$DIR/exact" tests
+
+    # Builds the web app, opens it on made-up sessions in a browser with no window, types a reply and presses Send.
+    if [ ! -d "$DIR/.derived-data/exact-framework" ]; then
+        echo "  - exact web send: skipped, the Exact framework is not installed here. Set it up once: $exact_setup"
+    elif missing=$(bun "$DIR/exact/tools/send-check.ts" --missing 2>/dev/null) && [ -n "$missing" ]; then
+        echo "  - exact web send: skipped, $missing"
+    else
+        check "exact web send" bun "$DIR/exact/tools/send-check.ts"
+    fi
 fi
 
 # The Herdr app's own check loads the built mod once in the app's runtime, which lacks globals Bun has, such as Intl.
