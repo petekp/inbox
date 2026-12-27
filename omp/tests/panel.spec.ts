@@ -120,7 +120,7 @@ test('the recommended option wraps "(recommended)" under its label where its but
   expect(has(tight)).toBe(true)
   const wrapped = text(screen, onRow(row), tight - 1).split('\n')
   const at = wrapped.findIndex(l => l.includes(`↵ ${row.item!.rec}`))
-  expect(wrapped[at + 1]).toMatch(/^ │  │\s+\(recommended\)/)
+  expect(wrapped[at + 1]).toMatch(/^ │ {5}│\s+\(recommended\)/)
   const moved = drawn(screen, keys(screen, onRow(row), 'right'), tight - 1).join('\n')
   expect(moved).toContain(`${ESC}4m${row.item!.rec}${ESC}24m`)
   expect(moved).not.toContain(`${ESC}4m(recommended)`)

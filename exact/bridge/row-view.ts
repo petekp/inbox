@@ -219,9 +219,7 @@ function projectRow(
   const { buttons: allActions, options: allOptions } = expanded
   const settled = row.state.is === 'settled' ? row.state : null
   const ageAt = settled ? null : rowAgeAt(row.feedback, row.at)
-  const shownFeedback = settled
-    ? settledLabel(settled.label, settled.delivery, settled.reply)
-    : (rowFeedbackText(row, 'codex') ?? '')
+  const shownFeedback = settled ? settledLabel(settled) : (rowFeedbackText(row, 'codex') ?? '')
   const stoppedWarning = settled ? null : rowPlanWarning(plan, isSendHeld, shownFeedback || null)
   if (stoppedWarning) {
     const target = shownActions.find(

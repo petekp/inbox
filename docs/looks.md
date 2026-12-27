@@ -26,7 +26,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [Shared modules for Herdr](looks/files-shared-herdr.md)
 - [Shared modules for scoped inboxes](looks/files-shared-scoped.md)
 - [Shared Node host adapters](looks/files-node-host.md)
-- [Shared modules for a question's body and previews](looks/files-shared-questions.md)
+- [Shared modules for a question's body, previews and earlier answers](looks/files-shared-questions.md)
 - [Shared modules for the band, sync state and press checks](looks/files-shared-sync.md)
 - [Shared modules for MCP App tabs](looks/files-shared-mcp-tab.md)
 - [Shared parity record](looks/files-shared-clients.md)

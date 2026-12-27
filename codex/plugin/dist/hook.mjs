@@ -115,8 +115,8 @@ function forgeOfRef(ref) {
   return ref.includes("!") ? "gitlab" : "github";
 }
 function splitRef(ref) {
-  const at = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
-  return at === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at), number: ref.slice(at + 1) };
+  const at2 = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
+  return at2 === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at2), number: ref.slice(at2 + 1) };
 }
 function prNumberText(ref, number = splitRef(ref).number) {
   return `${SEPARATORS[forgeOfRef(ref)]}${number}`;
@@ -934,8 +934,8 @@ function idNumber(id) {
   return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
 }
 function inIdOrder(open3, entry) {
-  const at = open3.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
-  return at < 0 ? [...open3, entry] : [...open3.slice(0, at), entry, ...open3.slice(at)];
+  const at2 = open3.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
+  return at2 < 0 ? [...open3, entry] : [...open3.slice(0, at2), entry, ...open3.slice(at2)];
 }
 function reopenItem(ledger, id) {
   const record2 = ledger.closed.findLast((c) => c.id === id);
@@ -1510,11 +1510,11 @@ var NOT_SEEN = "not seen yet";
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
+function isEndedAfter(c, at2) {
+  return c.endedAt !== null && (at2 === null || c.endedAt > at2);
 }
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
+function isFinishedAfter(c, at2) {
+  return c.delegateState === "finished" && isEndedAfter(c, at2);
 }
 function isChildShown(c, now, seenAt) {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
@@ -1540,15 +1540,15 @@ function changedChild(o, ref, change) {
   if (!o || !known) return o;
   return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
 }
-function childEnded(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
+function childEnded(o, ref, at2) {
+  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at2 }));
 }
-function subjectTouched(o, id, at) {
-  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
+function subjectTouched(o, id, at2) {
+  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at2 } : { ...s, changedAt: at2 };
   return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
 }
-function childActive(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
+function childActive(o, ref, at2) {
+  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at2, at2) }));
 }
 function workSeenAt(o, id) {
   return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
@@ -1765,13 +1765,13 @@ function offersUndo(c) {
 function isUndoable(c) {
   return offersUndo(c) && !c.isSentToAgent;
 }
-function pendingResult(effects, at, pressId) {
+function pendingResult(effects, at2, pressId) {
   return {
     state: "pending",
     parts: effects.flatMap(
       (e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]
     ),
-    at,
+    at: at2,
     ...pressId ? { pressId } : {}
   };
 }
@@ -1822,26 +1822,26 @@ function pendingDeliveryAt(last, now) {
   return isQueuedAt(last, now) ? "queued" : "sending";
 }
 var FOLD_QUIET_MS = 1e3;
-function isListInUseSince(input, at, now) {
-  return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at;
+function isListInUseSince(input, at2, now) {
+  return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at2;
 }
-function isUnseenAt(at, timesAway) {
-  return timesAway?.some(({ from, to }) => at >= from && (to === null || at < to)) ?? false;
+function isUnseenAt(at2, timesAway) {
+  return timesAway?.some(({ from, to }) => at2 >= from && (to === null || at2 < to)) ?? false;
 }
 var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null };
-function isShownSince(at, shownSince) {
-  return shownSince !== null && at >= shownSince;
+function isShownSince(at2, shownSince) {
+  return shownSince !== null && at2 >= shownSince;
 }
-function isSeenAt(at, { shownSince, timesAway }) {
-  return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+function isSeenAt(at2, { shownSince, timesAway }) {
+  return isShownSince(at2, shownSince) && !isUnseenAt(at2, timesAway);
 }
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
   const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
   return isTypedSince && !state.canUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt;
 }
-function isPressOutSince(pressOutSince, at) {
-  return pressOutSince !== null && pressOutSince <= at;
+function isPressOutSince(pressOutSince, at2) {
+  return pressOutSince !== null && pressOutSince <= at2;
 }
 function earliestOf(times) {
   const known = times.filter((t) => t !== null);
@@ -1857,11 +1857,11 @@ function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, li
   const isWaiting = now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
   return isWaitingOnItsMessage || isSeenAt(state.at, { shownSince, timesAway }) && isWaiting;
 }
-function isUndoLeft(at, now, settleWindowMs) {
-  return now - at < settleWindowMs;
+function isUndoLeft(at2, now, settleWindowMs) {
+  return now - at2 < settleWindowMs;
 }
-function canUndoClose(closed, at, now, settleWindowMs) {
-  return isUndoable(closed) && isUndoLeft(at, now, settleWindowMs);
+function canUndoClose(closed, at2, now, settleWindowMs) {
+  return isUndoable(closed) && isUndoLeft(at2, now, settleWindowMs);
 }
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
@@ -2118,7 +2118,7 @@ function fromLists(o) {
 }
 function missedOf(saved, ids) {
   const entries = typeof saved === "object" && saved !== null ? Object.entries(saved) : [];
-  return Object.fromEntries(entries.filter(([id, at]) => ids.has(id) && (at === null || time2(at) !== null)));
+  return Object.fromEntries(entries.filter(([id, at2]) => ids.has(id) && (at2 === null || time2(at2) !== null)));
 }
 function newestEnd(children) {
   const ends = children.flatMap((c) => c.endedAt === null ? [] : [c.endedAt]);
@@ -2290,8 +2290,8 @@ function answerableBatch(ledger, promptTurn) {
 function batchNumbers(batch) {
   const hasLabels = batch.some((i) => numberOf(i.label) !== null);
   const byNumber = /* @__PURE__ */ new Map();
-  batch.forEach((item, at) => {
-    const n = hasLabels ? numberOf(item.label) : at + 1;
+  batch.forEach((item, at2) => {
+    const n = hasLabels ? numberOf(item.label) : at2 + 1;
     if (n !== null && !byNumber.has(n)) byNumber.set(n, item);
   });
   return byNumber;
@@ -2562,8 +2562,8 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
 }
 var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
 function rankOf(pr, ranked) {
-  const at = ranked.indexOf(pr.ref);
-  return at === -1 || pr.state !== "OPEN" ? null : at;
+  const at2 = ranked.indexOf(pr.ref);
+  return at2 === -1 || pr.state !== "OPEN" ? null : at2;
 }
 function inPrOrder(prs, ranked = []) {
   const place = (pr) => rankOf(pr, ranked) ?? Infinity;
@@ -2803,20 +2803,38 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/view/response.ts
+var RESPONSE_MARK = "\u21B3";
+var RESPONSE_ARROW = {
+  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
+  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
+  stroke: 1.2
+};
+var at = ([x, y]) => `${x} ${y}`;
+var RESPONSE_ARROW_D = (({ stem: stem2, head }) => `M${at(stem2.from)}L${at(stem2.to)}Q${at(stem2.control)} ${at(stem2.corner)}L${at(stem2.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(
+  RESPONSE_ARROW
+);
+var responseLine = (words3) => `${RESPONSE_MARK} ${words3}`;
+function responseWords(line) {
+  return /^↳\s(.*)$/s.exec(line)?.[1] ?? null;
+}
+
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
-function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
-  const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
+function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
+  const isResponse = closed.how === "answered" && closed.askedAs === void 0;
+  const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at2, now, settleWindowMs);
   return {
     is: "settled",
     label: outcomeLabel(closed),
-    at,
-    canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
+    at: at2,
+    canUndo: canUndoAnswer || canUndoClose(closed, at2, now, settleWindowMs),
     offersUndo: isPressedAnswer || offersUndo(closed),
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
-    delivery
+    delivery,
+    ...isResponse ? { isResponse } : {}
   };
 }
 var isTerminalLike = (look) => look === "terminal" || look === "omp";
@@ -2859,20 +2877,7 @@ function allRows(v) {
 function replyLine(words3) {
   return words3.replace(/\s+/g, " ").trim();
 }
-function deliveryLabel(step, label, reply) {
-  if (reply !== void 0) {
-    const words3 = replyLine(reply);
-    switch (step) {
-      case "sending":
-        return `Sending reply: ${words3}`;
-      case "queued":
-        return `Queued reply: ${words3}`;
-      case "unconfirmed":
-        return `Reply not confirmed: ${words3}`;
-      case "arrived":
-        return `Replied: ${words3}`;
-    }
-  }
+function deliveryLabel(step, label) {
   switch (step) {
     case "sending":
       return `Sending: ${label}`;
@@ -2883,6 +2888,9 @@ function deliveryLabel(step, label, reply) {
     default:
       return label;
   }
+}
+function responseLabel(step, words3) {
+  return responseLine(deliveryLabel(step, replyLine(words3)));
 }
 var MAX_OUTCOME_CHARS = 120;
 function shortOutcome(outcome) {
@@ -3123,11 +3131,11 @@ function dialogWaitText(agent, kind) {
 // ../core/domain/children.ts
 var ACTIVITY_SAVE_MS = 3e4;
 var NAME_CHARS = 80;
-function childStarted(o, { ref, kind, name }, at, delegateState = null, isSameWork = false) {
+function childStarted(o, { ref, kind, name }, at2, delegateState = null, isSameWork = false) {
   return withChild(
     o,
-    { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState },
-    at,
+    { ref, kind, name: childName(name), startedAt: at2, endedAt: null, lastActivityAt: at2, delegateState },
+    at2,
     isSameWork
   );
 }
@@ -3138,15 +3146,15 @@ function nameInWords(name) {
   const words3 = name.replace(/([a-z]{2,})(?=[A-Z][a-z])/g, "$1 ").split(/[-_\s]+/).filter(Boolean);
   return words3.join(" ") || name;
 }
-function childWorked(o, ref, at) {
+function childWorked(o, ref, at2) {
   const saved = o?.children.find((c) => c.ref === ref)?.lastActivityAt ?? null;
-  const isSavedRecently = saved !== null && at - saved < ACTIVITY_SAVE_MS;
-  return isSavedRecently ? o : childActive(o, ref, at);
+  const isSavedRecently = saved !== null && at2 - saved < ACTIVITY_SAVE_MS;
+  return isSavedRecently ? o : childActive(o, ref, at2);
 }
-function childrenEnded(o, isEnded, at) {
+function childrenEnded(o, isEnded, at2) {
   const isEnding = (c) => c.endedAt === null && isEnded(c);
   if (!o?.children.some(isEnding)) return o;
-  return { ...o, children: o.children.map((c) => isEnding(c) ? { ...c, endedAt: at } : c) };
+  return { ...o, children: o.children.map((c) => isEnding(c) ? { ...c, endedAt: at2 } : c) };
 }
 var HERDR2 = /(?:^|[;&|\n]\s*)herdr agent (start|prompt|wait) ([A-Za-z0-9_-]+)([^;&|\n]*)/g;
 function delegateSteps(command) {
@@ -3159,7 +3167,7 @@ function delegateSteps(command) {
   }));
 }
 var delegateRef = (name) => `herdr:${name}`;
-function delegateRunning(o, step, at) {
+function delegateRunning(o, step, at2) {
   const ref = delegateRef(step.name);
   const known = o?.children.find((c) => c.ref === ref);
   const isRunning2 = known !== void 0 && known.endedAt === null;
@@ -3167,28 +3175,28 @@ function delegateRunning(o, step, at) {
     return childStarted(
       o,
       { ref, kind: "delegate", name: known && known.name !== step.name ? known.name : nameInWords(step.name) },
-      at,
+      at2,
       step.isPrompt ? "working" : null,
       step.isWait
     );
-  const active = childActive(o, ref, at);
+  const active = childActive(o, ref, at2);
   return step.isPrompt ? delegateStateSet(active, ref, "working") : active;
 }
 function delegateStateSet(o, ref, delegateState) {
   if (!o?.children.some((c) => c.ref === ref && c.delegateState !== delegateState)) return o;
   return { ...o, children: o.children.map((c) => c.ref === ref ? { ...c, delegateState } : c) };
 }
-function delegatesStarted(o, command, at) {
-  return delegateSteps(command).reduce((x, step) => delegateRunning(x, step, at), o);
+function delegatesStarted(o, command, at2) {
+  return delegateSteps(command).reduce((x, step) => delegateRunning(x, step, at2), o);
 }
-function delegateWaitsEnded(o, command, at) {
-  return delegateSteps(command).filter((step) => step.isWaitForEnd && !step.hasTimeLimit).reduce((x, step) => childEnded(x, delegateRef(step.name), at), o);
+function delegateWaitsEnded(o, command, at2) {
+  return delegateSteps(command).filter((step) => step.isWaitForEnd && !step.hasTimeLimit).reduce((x, step) => childEnded(x, delegateRef(step.name), at2), o);
 }
 function delegateRefs(command) {
   return new Set(delegateSteps(command).map((step) => delegateRef(step.name)));
 }
-function delegateRowsTakenBack(o, refs, before, at) {
-  const isStartedByCommand = (c) => refs.has(c.ref) && c.startedAt === at;
+function delegateRowsTakenBack(o, refs, before, at2) {
+  const isStartedByCommand = (c) => refs.has(c.ref) && c.startedAt === at2;
   if (!o?.children.some(isStartedByCommand)) return o;
   const children = o.children.flatMap((c) => {
     if (!isStartedByCommand(c)) return [c];
@@ -3201,10 +3209,10 @@ var HERDR_PROMPT_SETTLE_MS = 15e3;
 function hasRunningDelegate(o) {
   return o?.children.some((c) => c.kind === "delegate" && c.endedAt === null) ?? false;
 }
-function delegatesSettled(o, agents, at) {
-  return delegatesListed(delegatesEnded(o, agents, at), agents, at);
+function delegatesSettled(o, agents, at2) {
+  return delegatesListed(delegatesEnded(o, agents, at2), agents, at2);
 }
-function delegatesEnded(o, agents, at) {
+function delegatesEnded(o, agents, at2) {
   if (!o) return o;
   const byRef = new Map([...agents].map(([name, agent]) => [delegateRef(name), agent]));
   const settled = (running) => {
@@ -3218,30 +3226,30 @@ function delegatesEnded(o, agents, at) {
     const c = isRenamed || isNoted ? { ...running, name: focus ?? running.name, summary: note ?? running.summary } : running;
     const isShownWorking = status === "working" || status === "blocked";
     if (isShownWorking) return c.delegateState === status ? c : { ...c, delegateState: status };
-    const isSettling = at - (c.lastActivityAt ?? c.startedAt) < HERDR_PROMPT_SETTLE_MS;
+    const isSettling = at2 - (c.lastActivityAt ?? c.startedAt) < HERDR_PROMPT_SETTLE_MS;
     if (status === "unknown" || isSettling) return c;
     const isReady = status === "idle" || status === "done";
     const hasFinished = isReady && c.delegateState !== null;
-    return { ...c, endedAt: at, delegateState: hasFinished ? "finished" : c.delegateState };
+    return { ...c, endedAt: at2, delegateState: hasFinished ? "finished" : c.delegateState };
   };
   const children = o.children.map(settled);
   if (children.every((c, n) => c === o.children[n])) return o;
   const finished = children.filter(
     (c, n) => c.delegateState === "finished" && o.children[n].delegateState !== "finished"
   );
-  return finished.reduce((x, c) => subjectTouched(x, c.subjectId, at), { ...o, children });
+  return finished.reduce((x, c) => subjectTouched(x, c.subjectId, at2), { ...o, children });
 }
-function delegatesListed(o, agents, at) {
+function delegatesListed(o, agents, at2) {
   return [...agents].reduce((x, [name, agent]) => {
     const isShownWorking = agent.status === "working" || agent.status === "blocked";
     const ref = delegateRef(name);
     const isRunning2 = x?.children.some((c) => c.ref === ref && c.endedAt === null) ?? false;
     if (!agent.isChild || !isShownWorking || isRunning2) return x;
-    return childStarted(x, { ref, kind: "delegate", name: nameInWords(name) }, at, agent.status);
+    return childStarted(x, { ref, kind: "delegate", name: nameInWords(name) }, at2, agent.status);
   }, o);
 }
-function childrenCutOff(o, at) {
-  return childrenEnded(o, (c) => c.kind !== "delegate", at);
+function childrenCutOff(o, at2) {
+  return childrenEnded(o, (c) => c.kind !== "delegate", at2);
 }
 
 // ../core/remote/herdr-labels.ts
@@ -3934,15 +3942,15 @@ function noteText() {
 }
 function withArrival(lastActions, message2, pressedAt, deliveryId) {
   const isWaiting = (a) => (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && a.delivery.message === message2;
-  let at = pressedAt;
-  if (!deliveryId && at === void 0) {
+  let at2 = pressedAt;
+  if (!deliveryId && at2 === void 0) {
     for (const action of Object.values(lastActions)) {
-      if (isWaiting(action) && action.delivery.id === void 0) at = Math.min(at ?? Infinity, action.at);
+      if (isWaiting(action) && action.delivery.id === void 0) at2 = Math.min(at2 ?? Infinity, action.at);
     }
   }
   let next = lastActions;
   for (const [id, action] of Object.entries(lastActions)) {
-    const current = isWaiting(action) && (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === void 0 && action.at === at);
+    const current = isWaiting(action) && (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === void 0 && action.at === at2);
     const prior = action.priorReply;
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
     if (!current && !earlier) continue;
@@ -3984,7 +3992,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
   if (pending === "queued" || pending === "unconfirmed")
-    return { is: pending, label: deliveryLabel(pending, last.text, last.reply), at: last.at };
+    return { is: pending, label: pressLabel(pending, last), at: last.at };
   if (delivery?.state === "failed") return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
   const isAwaiting = isAwaitingReply(last, turns);
   const isUnreported = last.action === "compare" && !(reportedAt !== void 0 && reportedAt >= last.at);
@@ -4002,7 +4010,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   if (pending === "sending")
     return {
       is: "sending",
-      label: deliveryLabel("sending", last.text, last.reply),
+      label: pressLabel("sending", last),
       at: last.at,
       sentAt: queuedSentAt(last)
     };
@@ -4011,7 +4019,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   const isHandedStep = last.kind === "handoff" && last.action.startsWith("step-");
   return {
     is: "done",
-    label: deliveryLabel("arrived", doneLabel(last), last.reply),
+    label: pressLabel("arrived", last),
     at: last.at,
     ...isHandedStep ? { isHandedStep: true } : {},
     ...STILL_WAITING_AFTER.has(last.action) ? { isStillWaiting: true } : {}
@@ -4060,6 +4068,11 @@ var DONE_LABELS = {
 };
 function doneLabel(last) {
   return DONE_LABELS[last.action]?.(last.text) ?? last.text;
+}
+function pressLabel(step, last) {
+  const sent = last.reply ?? (last.action === "answer" ? last.text : void 0);
+  if (sent !== void 0) return responseLabel(step, sent);
+  return deliveryLabel(step, step === "arrived" ? doneLabel(last) : last.text);
 }
 var STILL_WAITING_AFTER = /* @__PURE__ */ new Set(["check-fix"]);
 function isFailure(f) {
@@ -4122,6 +4135,7 @@ function feedbackText(f, look, there = null) {
     case "notSent":
       return `Not sent: ${f.reason}`;
     case "done":
+      if (responseWords(f.label) !== null) return f.label;
       return f.isHandedStep ? `\u2713 Handed off: ${f.label}` : `\u2713 ${f.label}`;
     case "working":
       return f.label;
@@ -4275,7 +4289,7 @@ var latest = (...times) => Math.max(-Infinity, ...times.filter((t) => typeof t =
 function newsByRow({ ledger, prViews, lastActions }) {
   const pressed2 = (id) => lastActions[id]?.at;
   const prs = Object.values(prViews.views);
-  const timed = (at, untimedUrl = null) => ({ at, untimedUrl, waiting: [] });
+  const timed = (at2, untimedUrl = null) => ({ at: at2, untimedUrl, waiting: [] });
   return new Map([
     ...ledger.items.map((i) => [i.id, timed(latest(i.reportedAt, pressed2(i.id)))]),
     ...ledger.findings.map((f) => [f.id, timed(latest(f.reopenedAt, pressed2(f.id)))]),
@@ -4710,8 +4724,8 @@ function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
   const isViewKept = (ref) => {
     if (tracked.has(ref)) return true;
     if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true;
-    const at = dismissedAt(lastActions, ref);
-    return at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince));
+    const at2 = dismissedAt(lastActions, ref);
+    return at2 !== null && (now - at2 < DISMISSED_VIEW_KEPT_MS || isShownSince(at2, shownSince));
   };
   const kept = entries.filter(([ref]) => isViewKept(ref));
   return kept.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept) };
@@ -4873,7 +4887,7 @@ var MIN_SHARED_WORDS = 2;
 function namesFinding(name, title) {
   const [a, b] = [[...stems(name)], [...stems(title)]];
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
+  const isRunIn = long.some((_, at2) => short.every((word, n) => long[at2 + n] === word));
   return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
 }
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
@@ -5405,8 +5419,8 @@ function inboxView({
     findings: placingOn(earliestOf(findingPresses))
   };
   const deliveryOf = (last) => last && isUnconfirmedSendRunning(last, sent) ? "sending" : pendingDeliveryAt(last, now);
-  const isInPlace = (id, at, canUndo, last, sentAt) => isSettledInPlace(
-    { at, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
+  const isInPlace = (id, at2, canUndo, last, sentAt) => isSettledInPlace(
+    { at: at2, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
     findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
     id
   );
@@ -5439,11 +5453,11 @@ function inboxView({
     return last !== void 0 && isHeldHandoff(last) && isInPlace(id, last.at, true, last);
   };
   const isPlaced = (c) => {
-    const at = closedAt(c);
+    const at2 = closedAt(c);
     return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(
       c.id,
-      at,
-      isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs),
+      at2,
+      isAnswerHeld(c) || canUndoClose(c, at2, now, settleWindowMs),
       pressedSend(c),
       doneSentAt(c)
     ));
@@ -5480,7 +5494,7 @@ function inboxView({
     if (last && pressedLabel !== void 0 && isHeldHandoff(last)) return handOffState(last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
-      const at = closedAt(closed);
+      const at2 = closedAt(closed);
       const reply = replyAfter(closed);
       if (reply)
         return {
@@ -5495,9 +5509,9 @@ function inboxView({
           ...reply.reply !== void 0 ? { reply: reply.reply } : {}
         };
       if (isHeld(closed))
-        return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at };
+        return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at: at2 };
       const send = pressedSend(closed);
-      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed));
+      const state = closedRowState(closed, at2, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed));
       return withSentAt(state, send);
     }
     if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last);
@@ -5586,7 +5600,7 @@ function inboxView({
   };
 }
 function heldLabel(c, unconfirmed, isDrafted) {
-  if (unconfirmed) return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
+  if (unconfirmed) return pressLabel("unconfirmed", unconfirmed);
   const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
   return isDrafted ? `${why} \xB7 ${ROW_COPY.draftKept}` : why;
 }
@@ -6428,15 +6442,15 @@ var newest = (outcomes) => Object.fromEntries(
   Object.entries(outcomes).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT_OUTCOMES)
 );
 function pressTime(name) {
-  const at = Number(/^(\d{1,15})-/.exec(name)?.[1]);
-  return Number.isSafeInteger(at) ? at : null;
+  const at2 = Number(/^(\d{1,15})-/.exec(name)?.[1]);
+  return Number.isSafeInteger(at2) ? at2 : null;
 }
 async function isPressUnsettled(files2, stateFolder, sessionId, outcomes, now) {
   const names = await files2.list(localPressFolder(stateFolder, sessionId));
   return names.some((name) => {
     const id = name.slice(0, Math.max(0, name.indexOf(".json")));
-    const at = pressTime(name);
-    return name.endsWith(".taken") && at !== null && now - at < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
+    const at2 = pressTime(name);
+    return name.endsWith(".taken") && at2 !== null && now - at2 < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
   });
 }
 async function writeSessionSummary(files2, stateFolder, source, s, view, now, pid, outcomes = {}) {
@@ -7180,22 +7194,22 @@ function uncertainArrival(s, firstAt, sameText) {
   );
   return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null };
 }
-function turnStarted(s, at) {
-  const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
+function turnStarted(s, at2) {
+  const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at2 : at2;
   const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
   return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } };
 }
-function turnEnded(s, at, clock) {
-  const lastReplyAt = at ?? s.presence.lastReplyAt;
-  const endedAt = at ?? clock;
+function turnEnded(s, at2, clock) {
+  const lastReplyAt = at2 ?? s.presence.lastReplyAt;
+  const endedAt = at2 ?? clock;
   return {
     ...s,
     lastActions: endedAt === void 0 ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
     presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt }
   };
 }
-function messageTyped(s, at) {
-  return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } };
+function messageTyped(s, at2) {
+  return { ...s, presence: { ...s.presence, lastTypedMessageAt: at2 } };
 }
 function cutOffTurn(s, now) {
   if (!s.presence.isTurnRunning) return s;
@@ -7726,7 +7740,7 @@ function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdr
     await withLock(summaryLock(dir, id), async () => {
       const s = await host.read(id);
       if (s.endedAt === null) {
-        const at = now();
+        const at2 = now();
         const source = {
           client: host.client,
           sessionId: id,
@@ -7736,7 +7750,7 @@ function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdr
           openDialog: host.openDialog(s),
           env
         };
-        await writeSessionSummary(files2, folder, source, s, host.view(s, at), at, await pid, outcomes?.of(id) ?? {});
+        await writeSessionSummary(files2, folder, source, s, host.view(s, at2), at2, await pid, outcomes?.of(id) ?? {});
       }
       const isEnded = s.endedAt !== null || (await host.read(id)).endedAt !== null;
       if (isEnded) await removeSessionSummary(files2, folder, host.client, id);
@@ -8009,7 +8023,7 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)
       read: (id) => readState(dir, id),
       projectFolder: (s) => s.root || null,
       openDialog: () => null,
-      view: (s, at) => viewOf(s, at)
+      view: (s, at2) => viewOf(s, at2)
     },
     pid,
     outcomes,
@@ -8360,13 +8374,13 @@ var pressReadsPath = (dir, terminal) => join8(dir, "press-reads", `${encodeURICo
 async function savedPressReadAt(dir, terminal) {
   const text3 = await readFile6(pressReadsPath(dir, terminal), "utf8").catch(() => null);
   try {
-    const at = JSON.parse(text3 ?? "null")?.at;
-    return typeof at === "number" ? at : void 0;
+    const at2 = JSON.parse(text3 ?? "null")?.at;
+    return typeof at2 === "number" ? at2 : void 0;
   } catch {
     return void 0;
   }
 }
-var savePressReadAt = (dir, terminal, at) => atomicWritePrivateFile(pressReadsPath(dir, terminal), JSON.stringify({ at }));
+var savePressReadAt = (dir, terminal, at2) => atomicWritePrivateFile(pressReadsPath(dir, terminal), JSON.stringify({ at: at2 }));
 
 // ../node-host/herdr-terminal.ts
 var END_LOCK_WAIT_MS = 1500;
@@ -8454,8 +8468,8 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
       ]);
       if (s.endedAt !== null) return;
       const commands = await commandsOf(host.commands(id), s);
-      const at = now();
-      const seq = s.writtenAt ?? at;
+      const at2 = now();
+      const seq = s.writtenAt ?? at2;
       const appHome = target.kind === "terminal" ? target.appHome : null;
       const isPublished = appHome !== null && await publishedSession(
         nodePublishFiles,
@@ -8469,7 +8483,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
           sessionId: id,
           terminal: target.kind === "terminal" ? target.terminal : "",
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
-          isNotTakingPresses: isNotTakingPresses(pressesReadAt, at),
+          isNotTakingPresses: isNotTakingPresses(pressesReadAt, at2),
           isNextBuild
         },
         s,
@@ -8479,11 +8493,11 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
         await unpublishSession(nodePublishFiles, appHome, id);
         return;
       }
-      const view = sessionView(s, at, host.settleWindowMs);
+      const view = sessionView(s, at2, host.settleWindowMs);
       const failedAt = s.herdrPanelFailedAt ?? null;
       const isAskToOpenAt = (row) => isWaitingRow(row) && (failedAt === null || (row.at ?? 0) > failedAt);
       const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isAskToOpenAt);
-      const isShown = viewedTab(viewers.leases, at) !== null;
+      const isShown = viewedTab(viewers.leases, at2) !== null;
       const isFirstAsk = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk;
       if (isFirstAsk) await host.save(id, (saved) => ({ ...saved, herdrPanelOpened: true }));
       isPanelDue = isFirstAsk && !isShown;
@@ -8680,11 +8694,11 @@ async function withMissedTurns(s, { reads, currentTurnId, canMarkBehind = true, 
 }
 
 // src/delegate-calls.ts
-function delegateCallNoted(s, command, at) {
+function delegateCallNoted(s, command, at2) {
   const refs = delegateRefs(command);
   const before = (s.ledger.overview?.children ?? []).filter((c) => refs.has(c.ref));
-  const noted = { ...s, delegateCalls: [...s.delegateCalls, { command, at, before }] };
-  return statusChanged(noted, (o) => delegatesStarted(o, command, at));
+  const noted = { ...s, delegateCalls: [...s.delegateCalls, { command, at: at2, before }] };
+  return statusChanged(noted, (o) => delegatesStarted(o, command, at2));
 }
 function unranDelegatesTakenBack(s, refs) {
   if (refs.length === 0) return s;
@@ -9053,15 +9067,15 @@ function* linesOfTurn(lines, turnId) {
   const spans = [];
   let wanted = turnId;
   let end = lines.length;
-  for (let at = end - 1; at >= 0; at--) {
-    const line = lines[at];
+  for (let at2 = end - 1; at2 >= 0; at2--) {
+    const line = lines[at2];
     if (!line?.includes('"task_started"')) continue;
     const event = turnEventOfRow(jsonRecord(line));
     if (event?.kind !== "started" || !event.id) continue;
     const id = event.id;
     wanted ??= id;
-    if (id === wanted) spans.push({ start: at + 1, end });
-    end = at;
+    if (id === wanted) spans.push({ start: at2 + 1, end });
+    end = at2;
   }
   if (end === lines.length || wanted === "") spans.push({ start: 0, end });
   for (const span of spans.reverse()) {
@@ -9540,8 +9554,8 @@ async function handleHook(input, deps) {
       const withShellLine = (s) => line !== null && callId !== void 0 && NAMES_PATCH.test(command) ? { ...s, shellLines: { ...s.shellLines, [callId]: line } } : s;
       const agentId = input.agent_id;
       const isDelegateCommand = agentId === void 0 && delegateSteps(command).length > 0;
-      const at = now();
-      const withWork = (s) => agentId ? statusChanged(s, (o) => childWorked(o, agentId, at)) : isDelegateCommand ? delegateCallNoted(s, command, at) : s;
+      const at2 = now();
+      const withWork = (s) => agentId ? statusChanged(s, (o) => childWorked(o, agentId, at2)) : isDelegateCommand ? delegateCallNoted(s, command, at2) : s;
       const hasWork = line !== null || agentId !== void 0 || isDelegateCommand;
       const isMainActivity = line !== null && agentId === void 0;
       let isClaimed = false;

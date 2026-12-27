@@ -3,6 +3,7 @@ import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { MIN_TEXT_COLUMN_PT, SPACE_UNIT, TEXT_END_BEARING_PT } from '../../core/view/layout'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
+import { BUTTON_LABEL } from '../../core/view/tones'
 import type { Block } from './blocks'
 import type { UnderwayBlock } from './card-block'
 import { fillOf } from './paint-frame'
@@ -10,7 +11,7 @@ import { firstLineAt, padOf } from './paint-gaps'
 import { nestedEl } from './paint-parts'
 import { pressLayers } from './paint-press-layers'
 import { partsOf } from './paint-status-line'
-import { INSET, LINE_HEIGHT, MARK_W, colorOf, faintOf } from './paint-theme'
+import { INSET, LINE_HEIGHT, MARK_W, colorOf, faintOf, quietLabelOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 const DOT_SIZE = 2 * SPACE_UNIT
@@ -46,7 +47,7 @@ export function underwayEl(b: UnderwayBlock & Block, p: Paint, isInert: boolean)
   const textRoom = Math.max(0, p.rowTextRoom - b.depth * p.step)
   const sentence = () => div().flex_1().min_w(Math.min(MIN_TEXT_COLUMN_PT, textRoom)).whitespace_normal().child(b.text)
   const goThereEl = (label: string, color: Color) =>
-    div().flex_none().mr(-TEXT_END_BEARING_PT).text_color(color).child(label)
+    div().flex_none().mr(-TEXT_END_BEARING_PT).font_weight(BUTTON_LABEL.weight).text_color(color).child(label)
   const lineOf = (mark: Element, texts: Element[]) =>
     h_flex()
       .flex_1()
@@ -61,7 +62,7 @@ export function underwayEl(b: UnderwayBlock & Block, p: Paint, isInert: boolean)
     .child(
       lineOf(partEl('mark', dotEl(b.isWorking, t)), [
         partEl('name', sentence().text_color(b.isWorking ? t.foreground : t.muted)),
-        ...(goThere ? [partEl('buttons', goThereEl(goThere.label, t.muted))] : []),
+        ...(goThere ? [partEl('buttons', goThereEl(goThere.label, quietLabelOf(t)))] : []),
       ]),
     )
   const row = div().relative().line_height(`${LINE_HEIGHT}px`)

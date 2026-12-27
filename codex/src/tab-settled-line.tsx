@@ -1,12 +1,14 @@
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cutLine } from '../../core/domain/text'
-import { MIN_TEXT_COLUMN_PT } from '../../core/view/layout'
+import { MIN_TEXT_COLUMN_PT, RESPONSE_LEAD_PT } from '../../core/view/layout'
+import { responseWords } from '../../core/view/response'
 import { settledLabel, type SettledState } from '../../core/view/rows'
 import { settledLine } from '../../core/view/settled-line'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import { Sep } from './tab-parted'
 import { UndoPlace, type UndoLook } from './tab-parts'
+import { ResponseArrow } from './tab-response'
 import { isUndoing } from './tab-press'
 import { isUndoLeft } from './settle'
 
@@ -52,7 +54,10 @@ type Button = { start: number; look: UndoLook; isGoing: boolean; onUndo: (by: In
  * the first measure, CSS truncates the result.
  */
 function SettledResult({ state, button }: { state: SettledState; button: Button }) {
-  const text = settledLabel(state.label, state.delivery, state.reply)
+  const line = settledLabel(state)
+  const words = responseWords(line)
+  const isResponse = words !== null
+  const text = words ?? line
   const ref = useRef<HTMLSpanElement>(null)
   const [fitted, setFitted] = useState<{ cut: string | null; isButtonUnder: boolean }>({
     cut: null,
@@ -76,14 +81,14 @@ function SettledResult({ state, button }: { state: SettledState; button: Button 
             minResult: MIN_TEXT_COLUMN_PT,
           })
         : { isButtonUnder: false, resultRoom: room }
-      setFitted({ cut: labelCutOf(label, text, resultRoom), isButtonUnder })
+      setFitted({ cut: labelCutOf(label, text, resultRoom - (isResponse ? RESPONSE_LEAD_PT : 0)), isButtonUnder })
     }
     fit()
     const watch = new ResizeObserver(fit)
     watch.observe(line)
 
     return () => watch.disconnect()
-  }, [text, state.offersUndo, state.undoLabel])
+  }, [text, isResponse, state.offersUndo, state.undoLabel])
   const isOnOwnLine = fitted.cut !== null || fitted.isButtonUnder
 
   return (
@@ -92,6 +97,7 @@ function SettledResult({ state, button }: { state: SettledState; button: Button 
       class={`part settled-result${isOnOwnLine ? ' own-line' : ''}${fitted.isButtonUnder ? ' button-under' : ''}`}
     >
       <Sep />
+      {isResponse ? <ResponseArrow /> : null}
       <span class="outcome-label">{fitted.cut ?? text}</span>
       <UndoPlace {...state} {...button} />
     </span>

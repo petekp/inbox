@@ -1,13 +1,20 @@
-use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowExit, textPillInset, controlReach from "./motion.contract"
+use partStep, rowLayout, rowPanelFade, rowBgFade, rowEntry, rowExit, textPillInset, controlReach from "./motion.contract"
 use Inbox, isPrRow, VisualPr from "./model.contract"
 use ClampedInlineText, SelectableText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
+use ResultText from "./result-text.contract"
 use ErrorBanner from "./inbox-header.contract"
 
 fn isPrOpen(v: VisualPr, selected: string): bool = isPrRow(v.row) and v.target != "gone" and selected == v.row.id
+
+fn isUnderButtons(v: VisualPr, selected: string): bool = v.row.kind == "block" or isPrOpen(v, selected)
+
+fn isSendingPr(v: VisualPr, sending: bool, key: string): bool = sending and v.row.controls.map(c => c.key).includes(key)
+
+fn resultLine(v: VisualPr, sending: bool, key: string): string = v.localText != "" ? v.localText : isSendingPr(v, sending, key) ? "Sending…" : v.row.feedback
 
 component PrPane
   props
@@ -98,21 +105,18 @@ component PrPane
               text v.row.detail color=(v.row.kind == "block" ? v.row.color : "ink.muted")
           column padding-left=(isPrRow(v.row) ? 24 : 0) padding-bottom=(isPrOpen(v, selected) ? controlReach() : 0) margin-bottom=(isPrOpen(v, selected) ? -controlReach() : 0) gap=6 height=(not isPrRow(v.row) or isPrOpen(v, selected) ? "auto" : "0px") overflow="hidden" inert=(isPrRow(v.row) and not isPrOpen(v, selected)) aria-hidden=(isPrRow(v.row) and not isPrOpen(v, selected)) opacity=(not isPrRow(v.row) or isPrOpen(v, selected) ? 1 : 0) transition=rowPanelFade(reduced)
             if v.panel.quote.length > 0
-              column white-space="pre-line" color="ink.primary"
+              column white-space="pre-line" color="ink.primary" padding-left=partStep("prText")
                 SelectableText(para=`${v.row.id}-quote`, parts=v.panel.quote, onSelection=noteSelection)
             if v.panel.openDetail != ""
-              text v.panel.openDetail selectionchange=noteSelection(`${v.row.id}-detail`) color="ink.muted" white-space="pre-line"
+              text v.panel.openDetail selectionchange=noteSelection(`${v.row.id}-detail`) color="ink.muted" white-space="pre-line" padding-left=partStep("prText")
             if v.panel.reply.length > 0
-              column white-space="pre-line" color="ink.primary"
+              column white-space="pre-line" color="ink.primary" padding-left=partStep("prText")
                 SelectableText(para=`${v.row.id}-reply`, parts=v.panel.reply, onSelection=noteSelection)
             if v.panel.controls.length > 0
-              row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2
+              row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2 padding-left=(v.row.kind == "block" or isPrRow(v.row) ? partStep("buttons") : 0)
                 for control in v.panel.controls key=control.key
                   PressGuard(answer=false)
                     ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or busy or (control.scope == "row" and (guarded or v.guarded or not isPrOpen(v, selected))) or (control.command == "local" and localActive) or (sending and submittedKey == control.key)), dimmed=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
-          if v.localText != ""
-            text v.localText padding-left=(isPrRow(v.row) ? 24 : 0) color=(v.localFailed ? "tone.error" : "ink.muted")
-          else if sending and v.row.controls.map(c => c.key).includes(submittedKey)
-            text "Sending…" padding-left=(isPrRow(v.row) ? 24 : 0) color="ink.muted"
-          else if v.row.feedback != ""
-            text v.row.feedback padding-left=(isPrRow(v.row) ? 24 : 0) color=(v.row.failed ? "tone.error" : "ink.muted")
+          if resultLine(v, sending, submittedKey) != ""
+            row margin-left=((isPrRow(v.row) ? 24 : 0) + partStep(isUnderButtons(v, selected) ? "result" : "titleStatus")) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced))
+              ResultText(line=resultLine(v, sending, submittedKey), color=(v.localText != "" and v.localFailed or v.localText == "" and v.row.failed and not isSendingPr(v, sending, submittedKey) ? "tone.error" : "ink.muted"), testId="")

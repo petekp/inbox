@@ -61,8 +61,8 @@ function forgeOfRef(ref) {
   return ref.includes("!") ? "gitlab" : "github";
 }
 function splitRef(ref) {
-  const at = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
-  return at === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at), number: ref.slice(at + 1) };
+  const at2 = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
+  return at2 === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at2), number: ref.slice(at2 + 1) };
 }
 function prNumberText(ref, number = splitRef(ref).number) {
   return `${SEPARATORS[forgeOfRef(ref)]}${number}`;
@@ -1131,8 +1131,8 @@ function idNumber(id) {
   return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
 }
 function inIdOrder(open3, entry) {
-  const at = open3.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
-  return at < 0 ? [...open3, entry] : [...open3.slice(0, at), entry, ...open3.slice(at)];
+  const at2 = open3.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
+  return at2 < 0 ? [...open3, entry] : [...open3.slice(0, at2), entry, ...open3.slice(at2)];
 }
 function reopenItem(ledger, id) {
   const record2 = ledger.closed.findLast((c) => c.id === id);
@@ -1765,11 +1765,11 @@ var NOT_SEEN = "not seen yet";
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
+function isEndedAfter(c, at2) {
+  return c.endedAt !== null && (at2 === null || c.endedAt > at2);
 }
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
+function isFinishedAfter(c, at2) {
+  return c.delegateState === "finished" && isEndedAfter(c, at2);
 }
 function isChildShown(c, now, seenAt) {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
@@ -2494,13 +2494,13 @@ function offersUndo(c) {
 function isUndoable(c) {
   return offersUndo(c) && !c.isSentToAgent;
 }
-function pendingResult(effects, at, pressId) {
+function pendingResult(effects, at2, pressId) {
   return {
     state: "pending",
     parts: effects.flatMap(
       (e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]
     ),
-    at,
+    at: at2,
     ...pressId ? { pressId } : {}
   };
 }
@@ -2551,26 +2551,26 @@ function pendingDeliveryAt(last, now) {
   return isQueuedAt(last, now) ? "queued" : "sending";
 }
 var FOLD_QUIET_MS = 1e3;
-function isListInUseSince(input, at, now) {
-  return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at;
+function isListInUseSince(input, at2, now) {
+  return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at2;
 }
-function isUnseenAt(at, timesAway) {
-  return timesAway?.some(({ from, to }) => at >= from && (to === null || at < to)) ?? false;
+function isUnseenAt(at2, timesAway) {
+  return timesAway?.some(({ from, to }) => at2 >= from && (to === null || at2 < to)) ?? false;
 }
 var NO_HOLDS = { replies: {}, discarded: {}, shownSince: null, listInput: null };
-function isShownSince(at, shownSince) {
-  return shownSince !== null && at >= shownSince;
+function isShownSince(at2, shownSince) {
+  return shownSince !== null && at2 >= shownSince;
 }
-function isSeenAt(at, { shownSince, timesAway }) {
-  return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+function isSeenAt(at2, { shownSince, timesAway }) {
+  return isShownSince(at2, shownSince) && !isUnseenAt(at2, timesAway);
 }
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
   const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
   return isTypedSince && !state.canUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt;
 }
-function isPressOutSince(pressOutSince, at) {
-  return pressOutSince !== null && pressOutSince <= at;
+function isPressOutSince(pressOutSince, at2) {
+  return pressOutSince !== null && pressOutSince <= at2;
 }
 function earliestOf(times) {
   const known = times.filter((t) => t !== null);
@@ -2586,11 +2586,11 @@ function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, li
   const isWaiting = now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
   return isWaitingOnItsMessage || isSeenAt(state.at, { shownSince, timesAway }) && isWaiting;
 }
-function isUndoLeft(at, now, settleWindowMs) {
-  return now - at < settleWindowMs;
+function isUndoLeft(at2, now, settleWindowMs) {
+  return now - at2 < settleWindowMs;
 }
-function canUndoClose(closed, at, now, settleWindowMs) {
-  return isUndoable(closed) && isUndoLeft(at, now, settleWindowMs);
+function canUndoClose(closed, at2, now, settleWindowMs) {
+  return isUndoable(closed) && isUndoLeft(at2, now, settleWindowMs);
 }
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
@@ -3148,7 +3148,7 @@ function fromLists(o) {
 }
 function missedOf(saved, ids) {
   const entries = typeof saved === "object" && saved !== null ? Object.entries(saved) : [];
-  return Object.fromEntries(entries.filter(([id, at]) => ids.has(id) && (at === null || time2(at) !== null)));
+  return Object.fromEntries(entries.filter(([id, at2]) => ids.has(id) && (at2 === null || time2(at2) !== null)));
 }
 function newestEnd(children) {
   const ends = children.flatMap((c) => c.endedAt === null ? [] : [c.endedAt]);
@@ -3383,8 +3383,8 @@ function answerableBatch(ledger, promptTurn) {
 function batchNumbers(batch) {
   const hasLabels = batch.some((i) => numberOf(i.label) !== null);
   const byNumber = /* @__PURE__ */ new Map();
-  batch.forEach((item, at) => {
-    const n = hasLabels ? numberOf(item.label) : at + 1;
+  batch.forEach((item, at2) => {
+    const n = hasLabels ? numberOf(item.label) : at2 + 1;
     if (n !== null && !byNumber.has(n)) byNumber.set(n, item);
   });
   return byNumber;
@@ -3540,8 +3540,8 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
 }
 var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
 function rankOf(pr, ranked) {
-  const at = ranked.indexOf(pr.ref);
-  return at === -1 || pr.state !== "OPEN" ? null : at;
+  const at2 = ranked.indexOf(pr.ref);
+  return at2 === -1 || pr.state !== "OPEN" ? null : at2;
 }
 function inPrOrder(prs, ranked = []) {
   const place = (pr) => rankOf(pr, ranked) ?? Infinity;
@@ -3652,20 +3652,38 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/view/response.ts
+var RESPONSE_MARK = "\u21B3";
+var RESPONSE_ARROW = {
+  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
+  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
+  stroke: 1.2
+};
+var at = ([x, y]) => `${x} ${y}`;
+var RESPONSE_ARROW_D = (({ stem: stem3, head }) => `M${at(stem3.from)}L${at(stem3.to)}Q${at(stem3.control)} ${at(stem3.corner)}L${at(stem3.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(
+  RESPONSE_ARROW
+);
+var responseLine = (words3) => `${RESPONSE_MARK} ${words3}`;
+function responseWords(line) {
+  return /^↳\s(.*)$/s.exec(line)?.[1] ?? null;
+}
+
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
-function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
-  const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
+function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
+  const isResponse = closed.how === "answered" && closed.askedAs === void 0;
+  const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at2, now, settleWindowMs);
   return {
     is: "settled",
     label: outcomeLabel(closed),
-    at,
-    canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
+    at: at2,
+    canUndo: canUndoAnswer || canUndoClose(closed, at2, now, settleWindowMs),
     offersUndo: isPressedAnswer || offersUndo(closed),
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
-    delivery
+    delivery,
+    ...isResponse ? { isResponse } : {}
   };
 }
 var isTerminalLike = (look) => look === "terminal" || look === "omp";
@@ -3708,20 +3726,7 @@ function allRows(v) {
 function replyLine(words3) {
   return words3.replace(/\s+/g, " ").trim();
 }
-function deliveryLabel(step, label, reply) {
-  if (reply !== void 0) {
-    const words3 = replyLine(reply);
-    switch (step) {
-      case "sending":
-        return `Sending reply: ${words3}`;
-      case "queued":
-        return `Queued reply: ${words3}`;
-      case "unconfirmed":
-        return `Reply not confirmed: ${words3}`;
-      case "arrived":
-        return `Replied: ${words3}`;
-    }
-  }
+function deliveryLabel(step, label) {
   switch (step) {
     case "sending":
       return `Sending: ${label}`;
@@ -3732,6 +3737,9 @@ function deliveryLabel(step, label, reply) {
     default:
       return label;
   }
+}
+function responseLabel(step, words3) {
+  return responseLine(deliveryLabel(step, replyLine(words3)));
 }
 var MAX_OUTCOME_CHARS = 120;
 function shortOutcome(outcome) {
@@ -3815,9 +3823,9 @@ function apiErrorOf(detail) {
   if (detail === "overloaded") return { cause: "overloaded", text: null };
   return { cause: "other", text: detail || null };
 }
-function withSignInStop(s, refusedForSignIn, at) {
+function withSignInStop(s, refusedForSignIn, at2) {
   if (!refusedForSignIn || s.stop !== null || s.presence.isTurnRunning) return s;
-  return { ...s, stop: { kind: "sign-in", apiError: null, detail: "authentication_failed", resets: null, at } };
+  return { ...s, stop: { kind: "sign-in", apiError: null, detail: "authentication_failed", resets: null, at: at2 } };
 }
 function withApiError(stop) {
   const apiError = stop.apiError === void 0 ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
@@ -4666,7 +4674,7 @@ function exchangeChecked(ledger, update, exchanges) {
   const isFinding = (id) => ledger.findings.some((f) => f.id === id);
   const closed = isFromAgent ? update.closed.filter((c) => isFinding(c.id) || !isPersonsAnswer(c.outcome)) : update.closed;
   const isSaid = saidIn(exchanges);
-  const unsaidRecs = new Set(update.added.flatMap((a, at) => a.rec !== null && !isSaid(a.rec) ? [at] : []));
+  const unsaidRecs = new Set(update.added.flatMap((a, at2) => a.rec !== null && !isSaid(a.rec) ? [at2] : []));
   return { ...update, closed, updated: groundedUpdates(ledger, update.updated, isSaid), unsaidRecs };
 }
 function saidIn(exchanges) {
@@ -4724,7 +4732,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
   if (pending === "queued" || pending === "unconfirmed")
-    return { is: pending, label: deliveryLabel(pending, last.text, last.reply), at: last.at };
+    return { is: pending, label: pressLabel(pending, last), at: last.at };
   if (delivery?.state === "failed") return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
   const isAwaiting = isAwaitingReply(last, turns);
   const isUnreported = last.action === "compare" && !(reportedAt !== void 0 && reportedAt >= last.at);
@@ -4742,7 +4750,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   if (pending === "sending")
     return {
       is: "sending",
-      label: deliveryLabel("sending", last.text, last.reply),
+      label: pressLabel("sending", last),
       at: last.at,
       sentAt: queuedSentAt(last)
     };
@@ -4751,7 +4759,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   const isHandedStep = last.kind === "handoff" && last.action.startsWith("step-");
   return {
     is: "done",
-    label: deliveryLabel("arrived", doneLabel(last), last.reply),
+    label: pressLabel("arrived", last),
     at: last.at,
     ...isHandedStep ? { isHandedStep: true } : {},
     ...STILL_WAITING_AFTER.has(last.action) ? { isStillWaiting: true } : {}
@@ -4800,6 +4808,11 @@ var DONE_LABELS = {
 };
 function doneLabel(last) {
   return DONE_LABELS[last.action]?.(last.text) ?? last.text;
+}
+function pressLabel(step, last) {
+  const sent = last.reply ?? (last.action === "answer" ? last.text : void 0);
+  if (sent !== void 0) return responseLabel(step, sent);
+  return deliveryLabel(step, step === "arrived" ? doneLabel(last) : last.text);
 }
 var STILL_WAITING_AFTER = /* @__PURE__ */ new Set(["check-fix"]);
 function isFailure(f) {
@@ -4862,6 +4875,7 @@ function feedbackText(f, look, there = null) {
     case "notSent":
       return `Not sent: ${f.reason}`;
     case "done":
+      if (responseWords(f.label) !== null) return f.label;
       return f.isHandedStep ? `\u2713 Handed off: ${f.label}` : `\u2713 ${f.label}`;
     case "working":
       return f.label;
@@ -5002,7 +5016,7 @@ var latest = (...times) => Math.max(-Infinity, ...times.filter((t) => typeof t =
 function newsByRow({ ledger, prViews, lastActions }) {
   const pressed2 = (id) => lastActions[id]?.at;
   const prs = Object.values(prViews.views);
-  const timed = (at, untimedUrl = null) => ({ at, untimedUrl, waiting: [] });
+  const timed = (at2, untimedUrl = null) => ({ at: at2, untimedUrl, waiting: [] });
   return new Map([
     ...ledger.items.map((i) => [i.id, timed(latest(i.reportedAt, pressed2(i.id)))]),
     ...ledger.findings.map((f) => [f.id, timed(latest(f.reopenedAt, pressed2(f.id)))]),
@@ -5433,8 +5447,8 @@ function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
   const isViewKept = (ref) => {
     if (tracked.has(ref)) return true;
     if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true;
-    const at = dismissedAt(lastActions, ref);
-    return at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince));
+    const at2 = dismissedAt(lastActions, ref);
+    return at2 !== null && (now - at2 < DISMISSED_VIEW_KEPT_MS || isShownSince(at2, shownSince));
   };
   const kept = entries.filter(([ref]) => isViewKept(ref));
   return kept.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept) };
@@ -5673,8 +5687,8 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
       addedIds.push(null);
       continue;
     }
-    const at = matchOpen(items, a, created, turn);
-    const restated = items[at];
+    const at2 = matchOpen(items, a, created, turn);
+    const restated = items[at2];
     if (restated && recordedSince.has(restated.id)) {
       addedIds.push(restated.id);
       continue;
@@ -5682,7 +5696,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     if (restated) {
       const isRecKept = restated.from === "record" && u.unsaidRecs?.has(place) === true;
       const isNewResults = restated.kind === "task" && restated.options.length === 0 && a.options.length > 0;
-      items[at] = {
+      items[at2] = {
         ...withRec(restated, isRecKept ? restated.rec : restatedRec(restated.options, restated.rec, a.rec)),
         ...isNewResults ? { options: a.options } : {},
         helps: a.helps.reduce((all, h) => withHelp(all, h), restated.helps),
@@ -5786,7 +5800,7 @@ var MIN_SHARED_WORDS = 2;
 function namesFinding(name, title) {
   const [a, b] = [[...stems(name)], [...stems(title)]];
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
+  const isRunIn = long.some((_, at2) => short.every((word, n) => long[at2 + n] === word));
   return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
 }
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
@@ -6318,8 +6332,8 @@ function inboxView({
     findings: placingOn(earliestOf(findingPresses))
   };
   const deliveryOf = (last) => last && isUnconfirmedSendRunning(last, sent) ? "sending" : pendingDeliveryAt(last, now);
-  const isInPlace = (id, at, canUndo, last, sentAt) => isSettledInPlace(
-    { at, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
+  const isInPlace = (id, at2, canUndo, last, sentAt) => isSettledInPlace(
+    { at: at2, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
     findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
     id
   );
@@ -6352,11 +6366,11 @@ function inboxView({
     return last !== void 0 && isHeldHandoff(last) && isInPlace(id, last.at, true, last);
   };
   const isPlaced = (c) => {
-    const at = closedAt(c);
+    const at2 = closedAt(c);
     return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(
       c.id,
-      at,
-      isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs),
+      at2,
+      isAnswerHeld(c) || canUndoClose(c, at2, now, settleWindowMs),
       pressedSend(c),
       doneSentAt(c)
     ));
@@ -6393,7 +6407,7 @@ function inboxView({
     if (last && pressedLabel !== void 0 && isHeldHandoff(last)) return handOffState(last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
-      const at = closedAt(closed);
+      const at2 = closedAt(closed);
       const reply = replyAfter(closed);
       if (reply)
         return {
@@ -6408,9 +6422,9 @@ function inboxView({
           ...reply.reply !== void 0 ? { reply: reply.reply } : {}
         };
       if (isHeld(closed))
-        return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at };
+        return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at: at2 };
       const send = pressedSend(closed);
-      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed));
+      const state = closedRowState(closed, at2, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed));
       return withSentAt(state, send);
     }
     if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last);
@@ -6499,7 +6513,7 @@ function inboxView({
   };
 }
 function heldLabel(c, unconfirmed, isDrafted) {
-  if (unconfirmed) return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
+  if (unconfirmed) return pressLabel("unconfirmed", unconfirmed);
   const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
   return isDrafted ? `${why} \xB7 ${ROW_COPY.draftKept}` : why;
 }
@@ -7372,15 +7386,15 @@ var newest = (outcomes) => Object.fromEntries(
   Object.entries(outcomes).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT_OUTCOMES)
 );
 function pressTime(name) {
-  const at = Number(/^(\d{1,15})-/.exec(name)?.[1]);
-  return Number.isSafeInteger(at) ? at : null;
+  const at2 = Number(/^(\d{1,15})-/.exec(name)?.[1]);
+  return Number.isSafeInteger(at2) ? at2 : null;
 }
 async function isPressUnsettled(files2, stateFolder, sessionId, outcomes, now) {
   const names2 = await files2.list(localPressFolder(stateFolder, sessionId));
   return names2.some((name) => {
     const id = name.slice(0, Math.max(0, name.indexOf(".json")));
-    const at = pressTime(name);
-    return name.endsWith(".taken") && at !== null && now - at < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
+    const at2 = pressTime(name);
+    return name.endsWith(".taken") && at2 !== null && now - at2 < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
   });
 }
 async function writeSessionSummary(files2, stateFolder, source, s, view, now, pid, outcomes = {}) {
@@ -8514,16 +8528,16 @@ function lineLeftOut(before, correction) {
   const lines = before.filter((line) => names(keyword, line) && !kept.some((word) => names(word, line)));
   return lines.length === 1 ? lines[0]?.op ?? null : null;
 }
-function partBefore(text3, at) {
-  const clause = text3.slice(0, at).split(/[.,;:!?—–]|\s+-\s+/).at(-1) ?? "";
+function partBefore(text3, at2) {
+  const clause = text3.slice(0, at2).split(/[.,;:!?—–]|\s+-\s+/).at(-1) ?? "";
   const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
   return clause.slice(starts.at(-1) ?? 0);
 }
 function saysEarlierLinesStand(correction) {
   return EARLIER_LINES_STAND.flatMap((re) => Array.from(correction.matchAll(re))).some((m) => {
-    const at = m.index ?? 0;
-    const isNegatedBefore = NEGATION.test(partBefore(correction, at)) || NEGATION.test(m[1] ?? "");
-    const isNegatedAfter = NEGATION_AFTER_VERB.test(correction.slice(at + m[0].length));
+    const at2 = m.index ?? 0;
+    const isNegatedBefore = NEGATION.test(partBefore(correction, at2)) || NEGATION.test(m[1] ?? "");
+    const isNegatedAfter = NEGATION_AFTER_VERB.test(correction.slice(at2 + m[0].length));
     return !isNegatedBefore && !isNegatedAfter;
   });
 }
@@ -9353,13 +9367,13 @@ async function heardCall(ask, prompt, system, kind, now) {
   const asked = await askedCall(ask, prompt, system, kind);
   return { ...asked, startedAt, ms: await now() - startedAt };
 }
-function failureOf(kind, heard, isParsed, at) {
+function failureOf(kind, heard, isParsed, at2) {
   if (heard.text !== null && isParsed) return null;
   const { report, thrown, text: text3 } = heard;
   const reason = thrown ?? report?.error ?? null;
   const cause = text3 !== null ? "unparseable" : thrown !== null ? "error" : report?.cause ?? (reason ? "error" : "no-reply");
   return {
-    at,
+    at: at2,
     call: kind.call,
     reads: kind.reads,
     isRetry: "isRetry" in kind ? kind.isRetry : null,
@@ -9371,11 +9385,11 @@ function failureOf(kind, heard, isParsed, at) {
     process: text3 === null ? report?.process ?? null : null
   };
 }
-function withAnswer(s, kind, heard, isParsed, at, turn) {
+function withAnswer(s, kind, heard, isParsed, at2, turn) {
   if (heard.text === null) return s;
   const { text: text3 } = heard;
   const answer = {
-    at,
+    at: at2,
     startedAt: heard.startedAt,
     turn,
     reads: kind.reads,
@@ -9385,12 +9399,12 @@ function withAnswer(s, kind, heard, isParsed, at, turn) {
   };
   return { ...s, lastAnswers: { ...s.lastAnswers, [kind.call]: answer } };
 }
-function withCall(s, kind, heard, isParsed, at) {
+function withCall(s, kind, heard, isParsed, at2) {
   const record2 = s.callFailures[kind.call];
-  const failure2 = failureOf(kind, heard, isParsed, at);
+  const failure2 = failureOf(kind, heard, isParsed, at2);
   const isRecovery = !failure2 && record2.lastFailure !== null && record2.recoveredAt === null;
   if (!failure2 && !isRecovery) return s;
-  const next = failure2 ? { lastFailure: failure2, recoveredAt: null } : { ...record2, recoveredAt: at };
+  const next = failure2 ? { lastFailure: failure2, recoveredAt: null } : { ...record2, recoveredAt: at2 };
   return { ...s, callFailures: { ...s.callFailures, [kind.call]: next } };
 }
 
@@ -9414,8 +9428,8 @@ var sweptAt = /* @__PURE__ */ new Map();
 function recordsFolderName(session) {
   return session.replace(/[^A-Za-z0-9_-]/g, "_") || "_";
 }
-function recordFileName(at, kind) {
-  return `${String(at).padStart(13, "0")}-${kind}.jsonl`;
+function recordFileName(at2, kind) {
+  return `${String(at2).padStart(13, "0")}-${kind}.jsonl`;
 }
 async function writeStatusRecord(records, record2) {
   const { files: files2, folder } = records;
@@ -9448,8 +9462,8 @@ function attemptOf({ text: text3, report, thrown, ms }, prompt) {
   };
 }
 async function readForStatus(host) {
-  const at = await host.now();
-  return { s: await host.read(), at };
+  const at2 = await host.now();
+  return { s: await host.read(), at: at2 };
 }
 async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAfter) {
   if (!isStatusCallCurrent(s, appliedAfter)) return;
@@ -9703,18 +9717,18 @@ async function runUpdates(host) {
                 continue;
               }
               const parsed4 = reply.kind === "reply" ? parseReply(reply.text, reply.source) : null;
-              const at = await host.now();
+              const at2 = await host.now();
               const noted = (x) => reply.heard ? withSignInStop(
                 withAnswer(
-                  withCall(x, CATCH_UP_CALL, reply.heard, parsed4 !== null, at),
+                  withCall(x, CATCH_UP_CALL, reply.heard, parsed4 !== null, at2),
                   CATCH_UP_CALL,
                   reply.heard,
                   parsed4 !== null,
-                  at,
+                  at2,
                   x.ledger.turn
                 ),
                 reply.heard.report?.cause === "sign-in",
-                at
+                at2
               ) : x;
               let isApplied2 = true;
               const below2 = parsed4 ? await readBelow() : [];
@@ -9728,7 +9742,7 @@ async function runUpdates(host) {
                   conversation: reply.kind === "reply" ? reply.conversation : null,
                   askedAt
                 };
-                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below2));
+                return paged(appliedCatchUp(noted(x), s, answer, at2, isDelegate, below2));
               });
               if (!isApplied2 || !parsed4) return "stop";
               await host.previews?.write(after2.ledger);
@@ -9744,24 +9758,24 @@ async function runUpdates(host) {
             const below = parsed3 ? await readBelow() : [];
             let isApplied = false;
             const after = await host.update(async (current) => {
-              const at = await host.now();
-              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt };
+              const at2 = await host.now();
+              const heard = { ...asked, startedAt: promptAt, ms: at2 - promptAt };
               const x = withSignInStop(
                 withAnswer(
-                  withCall(current, kind, heard, parsed3 !== null, at),
+                  withCall(current, kind, heard, parsed3 !== null, at2),
                   kind,
                   heard,
                   parsed3 !== null,
-                  at,
+                  at2,
                   next.ex.turn
                 ),
                 asked.report?.cause === "sign-in",
-                at
+                at2
               );
               isApplied = false;
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x;
               isApplied = parsed3 !== null;
-              return paged(applied(x, parsed3, at, promptAt, isDelegate, below));
+              return paged(applied(x, parsed3, at2, promptAt, isDelegate, below));
             });
             if (isApplied) {
               await host.previews?.write(after.ledger);
@@ -9988,7 +10002,7 @@ function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdr
     await withLock(summaryLock(dir, id), async () => {
       const s = await host.read(id);
       if (s.endedAt === null) {
-        const at = now();
+        const at2 = now();
         const source = {
           client: host.client,
           sessionId: id,
@@ -9998,7 +10012,7 @@ function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdr
           openDialog: host.openDialog(s),
           env
         };
-        await writeSessionSummary(files2, folder, source, s, host.view(s, at), at, await pid, outcomes?.of(id) ?? {});
+        await writeSessionSummary(files2, folder, source, s, host.view(s, at2), at2, await pid, outcomes?.of(id) ?? {});
       }
       const isEnded = s.endedAt !== null || (await host.read(id)).endedAt !== null;
       if (isEnded) await removeSessionSummary(files2, folder, host.client, id);
@@ -10225,7 +10239,7 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)
       read: (id) => readState(dir, id),
       projectFolder: (s) => s.root || null,
       openDialog: () => null,
-      view: (s, at) => viewOf(s, at)
+      view: (s, at2) => viewOf(s, at2)
     },
     pid,
     outcomes,
@@ -10559,8 +10573,8 @@ var pressReadsPath = (dir, terminal) => join9(dir, "press-reads", `${encodeURICo
 async function savedPressReadAt(dir, terminal) {
   const text3 = await readFile6(pressReadsPath(dir, terminal), "utf8").catch(() => null);
   try {
-    const at = JSON.parse(text3 ?? "null")?.at;
-    return typeof at === "number" ? at : void 0;
+    const at2 = JSON.parse(text3 ?? "null")?.at;
+    return typeof at2 === "number" ? at2 : void 0;
   } catch {
     return void 0;
   }
@@ -10601,8 +10615,8 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
       ]);
       if (s.endedAt !== null) return;
       const commands = await commandsOf(host.commands(id), s);
-      const at = now();
-      const seq = s.writtenAt ?? at;
+      const at2 = now();
+      const seq = s.writtenAt ?? at2;
       const appHome = target2.kind === "terminal" ? target2.appHome : null;
       const isPublished = appHome !== null && await publishedSession(
         nodePublishFiles,
@@ -10616,7 +10630,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
           sessionId: id,
           terminal: target2.kind === "terminal" ? target2.terminal : "",
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
-          isNotTakingPresses: isNotTakingPresses(pressesReadAt, at),
+          isNotTakingPresses: isNotTakingPresses(pressesReadAt, at2),
           isNextBuild
         },
         s,
@@ -10626,11 +10640,11 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
         await unpublishSession(nodePublishFiles, appHome, id);
         return;
       }
-      const view = sessionView(s, at, host.settleWindowMs);
+      const view = sessionView(s, at2, host.settleWindowMs);
       const failedAt = s.herdrPanelFailedAt ?? null;
       const isAskToOpenAt = (row) => isWaitingRow(row) && (failedAt === null || (row.at ?? 0) > failedAt);
       const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isAskToOpenAt);
-      const isShown = viewedTab(viewers.leases, at) !== null;
+      const isShown = viewedTab(viewers.leases, at2) !== null;
       const isFirstAsk = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk;
       if (isFirstAsk) await host.save(id, (saved) => ({ ...saved, herdrPanelOpened: true }));
       isPanelDue = isFirstAsk && !isShown;

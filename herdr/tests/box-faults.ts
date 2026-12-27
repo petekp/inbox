@@ -2,7 +2,7 @@ import { type Drawn, edgesOf } from './box-edges'
 import type { Painted } from './gpui-stand-in'
 import { fills, newBox } from './stand-in-box'
 
-const { TEXT_END_BEARING_PT, CARD_BORDER_PT, CARD_RADIUS_PT } = await import('../../core/view/layout')
+const { TEXT_END_BEARING_PT, CARD_BORDER_PT, CARD_RADIUS_PT, RESPONSE_LEAD_PT } = await import('../../core/view/layout')
 const {
   BOX_RADIUS,
   BUTTON_H,
@@ -247,6 +247,12 @@ const isUnderLabel = (text: Drawn, drawn: Drawn[]) =>
     return isPill && isNext && left !== null && text.inner.left === left + BUTTON_LABEL_X
   })
 
+const isAfterArrow = (text: Drawn, drawn: Drawn[], lines: Lines[]) =>
+  drawn.some(
+    ({ node, left }) =>
+      node.box.isShape && left !== null && isStart(left, lines) && less(text.inner.left, left) === RESPONSE_LEAD_PT,
+  )
+
 const isSectionTitle = (n: Painted) => n.style.isSemibold === true && /^drawing (scoped-)?group/.test(idAbove(n) ?? '')
 const isMarkColumn = (n: Painted) => n.id?.startsWith('mark ') === true
 
@@ -265,7 +271,8 @@ function textFaults(d: Drawn, drawn: Drawn[], lines: Lines[]): string[][] {
   const icon = isSectionTitle(d.node) ? iconUnder(d, drawn) : null
   if (left !== null && icon !== null && differ(left, icon))
     faults.push(['title', `starts at ${left}, and the icon under it at ${icon}`])
-  if (left !== null && !isStart(left, lines) && !isUnderLabel(d, drawn)) faults.push(['text', `starts at ${left}`])
+  if (left !== null && !isStart(left, lines) && !isUnderLabel(d, drawn) && !isAfterArrow(d, drawn, lines))
+    faults.push(['text', `starts at ${left}`])
   if (right !== null && right < EDGE + MARK_W && !isEnd(right, lines)) faults.push(['text', `ends at ${right}`])
 
   return faults

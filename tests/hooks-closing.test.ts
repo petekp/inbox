@@ -53,7 +53,7 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   )
   expect(await pane.find({ key: 'row-i1' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-i1' })).toBeDefined()
-  expect(await pane.find({ text: /^Deno$/ })).toBeDefined()
+  expect(await pane.find({ text: /^↳ Deno$/ })).toBeDefined()
   expect((await close({ id: 'i2', reason: 'no longer applies' })).result).toBe(
     'Closed "Name the command greet?". The user sees it in the /inbox pane with its outcome. Name it by what it says, never by its id.',
   )
@@ -81,7 +81,7 @@ test('Claude closes an item or finding that no longer applies, by the id it read
 
   await clock.advance(9000)
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
-  expect(await pane.find({ text: /^Deno$/ })).toBeUndefined()
+  expect(await pane.find({ text: /^↳ Deno$/ })).toBeUndefined()
 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ key: 'row-f3' })).toBeUndefined()

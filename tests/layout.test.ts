@@ -9,6 +9,8 @@ import {
   CHILD_GAP_PT,
   EDGE_PT,
   indentStep,
+  openRowCells,
+  openRowColumns,
   statusRowsInsetPt,
   MARK_PT,
   MIN_STEP_PT,
@@ -61,6 +63,16 @@ test('in whole cells, a nested Status row takes the full step while its deepest 
   expect([19, 18, 10].map(c => stepAt(c, false))).toEqual([full, narrow, narrow])
   expect([22, 21, 10].map(c => stepAt(c, true))).toEqual([full, narrow, narrow])
   expect(19 - 3 - STATUS_DEEPEST_DEPTH * full).toBe(MIN_TEXT_COLUMN_CELLS)
+})
+
+test('an open row’s answers and buttons sit the Status page’s step in, and the step shrinks in a narrow pane without a jump', () => {
+  const rooms = Array.from({ length: 300 }, (_, n) => openRowColumns(60 + n))
+
+  expect(openRowColumns(360)).toEqual({ step: MARK_PT, trunk: 6, armEnd: MARK_PT - 4 })
+  expect(openRowColumns(60).step).toBe(MIN_STEP_PT)
+  expect(rooms.every(({ step, trunk, armEnd }) => 0 < trunk && trunk < armEnd && armEnd < step)).toBe(true)
+  expect(rooms.every(({ step }, n) => Math.abs(step - (rooms[n - 1]?.step ?? step)) <= 1)).toBe(true)
+  expect([60, 10].map(columns => openRowCells(columns, 3))).toEqual([STATUS_STEP_CELLS.full, STATUS_STEP_CELLS.narrow])
 })
 
 test('in points, a nested Status row shrinks its step, then a met goal’s inset down to a step', () => {

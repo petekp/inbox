@@ -249,7 +249,7 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
     settled:
       state.is === 'settled'
         ? {
-            label: settledLabel(state.label, state.delivery, state.reply),
+            label: settledLabel(state),
             markTint: closedMarkTone(state) === 'done' ? 'done' : null,
             offersUndo: state.offersUndo,
             undo: undo ? undo.press : null,

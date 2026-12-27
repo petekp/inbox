@@ -17,6 +17,7 @@ import {
   TASK_MARK,
   WAITS_ON_YOU_MARK,
 } from './help'
+import { responseLine } from './response'
 import { canUndoClose, isUndoLeft } from './timing'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -56,8 +57,10 @@ export type RowState =
       /** When the close's message left, once the host has recorded it. It reads Queued `QUEUED_AFTER_MS` after that. */
       sentAt?: number
       closedAs: ClosedState
-      /** The words of a reply sent after the close, which the label reads with. */
+      /** The words of a reply sent after the close, which the row reads in place of its label. */
       reply?: string
+      /** The label is what the person sent: an answer they picked or gave in words. */
+      isResponse?: true
     }
 
 export type SettledState = Extract<RowState, { is: 'settled' }>
@@ -75,6 +78,7 @@ export function closedRowState(
   delivery: ClosedDelivery,
   isPressedAnswer = false,
 ): SettledState {
+  const isResponse = closed.how === 'answered' && closed.askedAs === undefined
   const canUndoAnswer = isPressedAnswer && delivery === 'held' && isUndoLeft(at, now, settleWindowMs)
 
   return {
@@ -86,6 +90,7 @@ export function closedRowState(
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery,
+    ...(isResponse ? { isResponse } : {}),
   }
 }
 
@@ -368,7 +373,7 @@ export function shortAgo(ms: number): string {
  * A message's step on its way to the agent, as its row reads it. A held one is sending. `arrived` covers a message with
  * no delivery record.
  */
-type SendStep = 'sending' | 'queued' | 'unconfirmed' | 'arrived'
+export type SendStep = 'sending' | 'queued' | 'unconfirmed' | 'arrived'
 
 function sendStepOf(delivery: ClosedDelivery): SendStep {
   if (delivery === 'held') return 'sending'
@@ -381,25 +386,8 @@ function replyLine(words: string): string {
   return words.replace(/\s+/g, ' ').trim()
 }
 
-/**
- * What a press reads at each step of its message's way. `label` is what it reads at rest: the answer chosen, or its
- * done label, as "Replied". A reply reads with the words the person typed in every step, and names itself, since
- * free words have no button on the row to recognize them by. An answer's option is one of the row's own buttons.
- */
-export function deliveryLabel(step: SendStep, label: string, reply?: string): string {
-  if (reply !== undefined) {
-    const words = replyLine(reply)
-    switch (step) {
-      case 'sending':
-        return `Sending reply: ${words}`
-      case 'queued':
-        return `Queued reply: ${words}`
-      case 'unconfirmed':
-        return `Reply not confirmed: ${words}`
-      case 'arrived':
-        return `Replied: ${words}`
-    }
-  }
+/** What a press reads at each step of its message's way. `label` is what it reads at rest, as "Fix" or "Explained". */
+export function deliveryLabel(step: SendStep, label: string): string {
   switch (step) {
     case 'sending':
       return `Sending: ${label}`
@@ -410,6 +398,11 @@ export function deliveryLabel(step: SendStep, label: string, reply?: string): st
     default:
       return label
   }
+}
+
+/** The same for what the person sent, a typed reply or a picked answer: its words after the arrow, as "↳ Sending: Yes". */
+export function responseLabel(step: SendStep, words: string): string {
+  return responseLine(deliveryLabel(step, replyLine(words)))
 }
 
 /**
@@ -432,9 +425,12 @@ export function closedMarkTone(state: Pick<SettledState, 'closedAs'>): 'done' | 
   return state.closedAs === 'handled' ? 'done' : 'muted'
 }
 
-/** A settled row's label with its message's step, as "Queued: Yes", or a reply's words as "Replied: Call it hello". */
-export function settledLabel(label: string, delivery: ClosedDelivery, reply?: string): string {
-  return deliveryLabel(sendStepOf(delivery), label, reply)
+/** A settled row's label with its message's step, as "Queued: Fix", or what the person sent as "↳ Queued: Yes". */
+export function settledLabel(state: Pick<SettledState, 'label' | 'delivery' | 'reply' | 'isResponse'>): string {
+  const step = sendStepOf(state.delivery)
+  const sent = state.reply ?? (state.isResponse ? state.label : undefined)
+
+  return sent === undefined ? deliveryLabel(step, state.label) : responseLabel(step, sent)
 }
 
 const MAX_OUTCOME_CHARS = 120

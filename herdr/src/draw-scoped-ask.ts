@@ -8,7 +8,7 @@ import { holdsUp } from '../../core/view/scoped-cards'
 import { rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
-import { answerBranches, onTree, sideBySideOf } from './answer-lines'
+import { answerLines, sideBySideOf } from './answer-lines'
 import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
 import { answerButtonId, fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
@@ -108,17 +108,15 @@ export function askRowBlock(
   const isAllShown = ui.optionsShown.has(blockId)
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
-  const onTrunk = answerTree ? { tree: 'trunk' as const } : {}
   const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource
   const source = isNamedByFromLine ? null : (card?.source ?? null)
-  const contextLine = (text: string | null): BodyLine[] =>
-    text ? [{ part: 'context', text, tone: 'muted', ...onTrunk }] : []
+  const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const body: BodyLine[] = isOpen
     ? [
         ...contextLine(o.context),
         ...contextLine(row.ask.context),
-        ...onTree(answerBranches(answers)).flat(),
+        ...answerLines(answers),
         ...(row.ask.recReason && !answerTree
           ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
           : []),

@@ -183,7 +183,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     runsOutAt: state.at + SETTLED_MS,
   }
   const mark = settledMark(state).text
-  const label = settledLabel(state.label, state.delivery, state.reply)
+  const label = settledLabel(state)
 
   return {
     kind: 'row',

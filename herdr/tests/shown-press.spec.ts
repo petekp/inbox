@@ -333,9 +333,7 @@ for (const what of ['Explain', 'Reply'] as const)
           draw()
         }
 
-        expect([...new Set(told)]).toEqual(
-          what === 'Explain' ? ['Sending…', 'Explaining…'] : ['Sending reply: Ship it'],
-        )
+        expect([...new Set(told)]).toEqual(what === 'Explain' ? ['Sending…', 'Explaining…'] : ['↳ Sending: Ship it'])
       })
 
 test('a page with a draft never shows a press as unpressed on the way back from All, when its host answered it meanwhile', async () => {

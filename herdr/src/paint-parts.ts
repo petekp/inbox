@@ -3,13 +3,13 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { TASK_MARK } from '../../core/view/help'
+import { BUTTON_LABEL } from '../../core/view/tones'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { actionLabel } from '../../core/view/rows'
 import type { Button, Mark } from './blocks'
 import {
   BUTTON_H,
-  BUTTON_LABEL_X,
   BUTTON_PAD_X,
   BUTTON_PAD_Y,
   CONTROL_GAP,
@@ -22,7 +22,7 @@ import {
   filledHoverOf,
   filledPressedOf,
   pressedFillOf,
-  supportingOf,
+  quietLabelOf,
 } from './paint-theme'
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -47,8 +47,8 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
- * that fill as `under`: its label while its press is out takes the supporting text level over it, since a faded muted
- * label is hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
+ * that fill as `under`: its label while its press is out draws muted and does not fade, since a faded muted label is
+ * hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
  */
 export function buttonEl(
   planned: Button,
@@ -73,6 +73,7 @@ export function buttonEl(
     .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
+    .font_weight(BUTTON_LABEL.weight)
     .when(isPill, e => e.justify_center())
     .when(!b.isSpent, e => e.accessibility_label(b.label))
     .when(runsOutAt !== undefined, e => e.relative())
@@ -103,14 +104,14 @@ export function buttonEl(
     runsOutAt === undefined
       ? el.opacity(opacity)
       : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
-  if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
+  if (b.isOut && under) return shaped.border_color(t.input).text_color(t.muted).disabled(true)
   if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(t.muted), OUT_OPACITY, 0).disabled(true)
   const inTone =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
       : b.emphasis === 'normal'
         ? shaped.border_color(t.input).text_color(t.foreground)
-        : shaped.text_color(t.muted)
+        : shaped.text_color(quietLabelOf(t, under))
   if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
   const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
   if (isInert) return shownEl(inTone)
@@ -175,6 +176,7 @@ export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
             .opacity(0)
             .h(0)
             .whitespace_nowrap()
+            .font_weight(BUTTON_LABEL.weight)
             .px(BUTTON_PAD_X)
             .border_1()
             .child(b.label)
@@ -224,20 +226,18 @@ export const buttonsEl = (
   p: Paint,
   indent: number,
   isInert: boolean | ((b: Button) => boolean) = false,
-  followsAnswers = false,
   above: number = CONTROL_GAP,
   shown: (b: Button, el: Element) => Element = (_, el) => el,
   width?: number,
   endGap?: number,
 ): Element => {
   const inertOf = (b: Button) => (typeof isInert === 'boolean' ? isInert : isInert(b))
-  const outdent = followsAnswers ? BUTTON_LABEL_X : 0
   const followUps = buttons.filter(b => b.isFollowUp)
   const others = buttons.filter(b => !b.isFollowUp)
   const lastPill = others.findLastIndex(b => b.emphasis !== 'quiet')
   const upToLastPill = others.slice(0, lastPill + 1)
   const recommended = others.filter(b => b.unmarkedLabel !== undefined)
-  const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent))
+  const room = width === undefined ? undefined : Math.max(0, width - indent)
 
   const quietCount = others.length - upToLastPill.length
   const isGroupOneButton = quietCount + followUps.length === 1
@@ -246,27 +246,18 @@ export const buttonsEl = (
   const areWidthsRead = canSplitGroup && !isAnyTimed && room !== undefined
   const fitCount = areWidthsRead ? besidePillCount(others, lastPill, p, room) : null
   const besidePill = canSplitGroup ? (fitCount ?? quietCount) : 0
-  // Before its button's width is in, a quiet button that wraps would draw `outdent` left of its place.
-  const isPlaceUnknown = areWidthsRead && fitCount === null && outdent > 0
   const firstLines = others.slice(0, upToLastPill.length + besidePill)
   const quietAtEnd = others.slice(firstLines.length)
-  const firstInGroup = quietAtEnd[0] ?? followUps[0]
-  const outdentOf = (b: Button) => (b === firstInGroup ? outdent : 0)
 
   const otherEl = (b: Button) => {
     const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, e =>
       e.on_size_change(p.sizeReport(buttonWidthKey(b), true)),
     )
 
-    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined, undefined, outdentOf(b))
+    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined)
   }
-  const firstLinesEl = (b: Button) => {
-    const isUnseen = isPlaceUnknown && !upToLastPill.includes(b)
-
-    return shown(b, otherEl(b).pb(CONTROL_GAP).mb(0)).when(isUnseen, e => e.opacity(0))
-  }
-  const followUpEl = (b: Button) =>
-    shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0, outdentOf(b)))
+  const firstLinesEl = (b: Button) => shown(b, otherEl(b).pb(CONTROL_GAP).mb(0))
+  const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
   const followUpsEl = h_flex()
     .relative()
     .flex_wrap()
@@ -281,7 +272,7 @@ export const buttonsEl = (
     .items_start()
     .gap_x(CONTROL_GAP)
     .pt(above)
-    .pl(indent - outdent)
+    .pl(indent)
     .mb((endGap ?? 0) - CONTROL_GAP)
     .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
     .children(firstLines.map(firstLinesEl))
@@ -291,7 +282,6 @@ export const buttonsEl = (
           .flex_wrap()
           .items_start()
           .min_w(0)
-          .ml(outdent)
           .gap(CONTROL_GAP)
           .pb(endGap === undefined ? CONTROL_GAP : 0)
           .children(quietAtEnd.map(b => shown(b, otherEl(b))))

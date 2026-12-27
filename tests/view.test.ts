@@ -9,7 +9,7 @@ import { sessionView } from '../core/view/session-view'
 import { applyPrPress, checkActions } from '../core/view/pr-tab'
 import { footerError, inboxView, perTurnStatus } from '../core/view/view'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
-import { deliveryLabel, outcomeLabel, rowMark, settledLabel } from '../core/view/rows'
+import { deliveryLabel, outcomeLabel, responseLabel, rowMark, settledLabel } from '../core/view/rows'
 import { allRows } from '../core/view/rows'
 import type { RowView } from '../core/view/rows'
 import { cellWidth } from '../core/domain/text'
@@ -216,29 +216,27 @@ test('a folded row stays folded: a press on another row, a Talk press or list in
   )
 })
 
-test('a reply reads with the words the person typed at every step of its way, on one line, and an answer reads as its option', () => {
+test('what the person sent reads after an arrow at every step of its way, on one line, and a press reads as its label', () => {
   const words = 'Go with Redis,\n  it survives restarts.\n\nKeep the  old API.'
   const line = 'Go with Redis, it survives restarts. Keep the old API.'
-  expect(deliveryLabel('sending', 'Reply', words)).toBe(`Sending reply: ${line}`)
-  expect(deliveryLabel('queued', 'Reply', words)).toBe(`Queued reply: ${line}`)
-  expect(deliveryLabel('unconfirmed', 'Reply', words)).toBe(`Reply not confirmed: ${line}`)
-  expect(deliveryLabel('arrived', 'Replied', words)).toBe(`Replied: ${line}`)
+  expect(responseLabel('sending', words)).toBe(`↳ Sending: ${line}`)
+  expect(responseLabel('queued', words)).toBe(`↳ Queued: ${line}`)
+  expect(responseLabel('unconfirmed', words)).toBe(`↳ Not confirmed: ${line}`)
+  expect(responseLabel('arrived', words)).toBe(`↳ ${line}`)
 
-  expect(deliveryLabel('sending', 'Yes')).toBe('Sending: Yes')
-  expect(deliveryLabel('queued', 'Yes')).toBe('Queued: Yes')
-  expect(deliveryLabel('unconfirmed', 'Yes')).toBe('Not confirmed: Yes')
-  expect(deliveryLabel('arrived', 'Yes')).toBe('Yes')
-
-  expect(deliveryLabel('queued', 'Reply')).toBe('Queued: Reply')
-  expect(deliveryLabel('arrived', 'Replied')).toBe('Replied')
+  expect(deliveryLabel('sending', 'Fix')).toBe('Sending: Fix')
+  expect(deliveryLabel('queued', 'Fix')).toBe('Queued: Fix')
+  expect(deliveryLabel('unconfirmed', 'Fix')).toBe('Not confirmed: Fix')
+  expect(deliveryLabel('arrived', 'Fix')).toBe('Fix')
 })
 
-test('a settled row reads its reply’s words with its message’s step', () => {
-  expect(settledLabel('Replied', 'queued', 'Call it hello')).toBe('Queued reply: Call it hello')
-  expect(settledLabel('Replied', 'sending', 'Call it hello')).toBe('Sending reply: Call it hello')
-  expect(settledLabel('Replied', null, 'Call it hello')).toBe('Replied: Call it hello')
-  expect(settledLabel('Yes', 'held')).toBe('Sending: Yes')
-  expect(settledLabel('Yes', 'unconfirmed')).toBe('Not confirmed: Yes')
+test('a settled row reads what the person sent after an arrow, with its message’s step', () => {
+  const reply = { label: 'Replied', reply: 'Call it hello' }
+  expect(settledLabel({ ...reply, delivery: 'queued' })).toBe('↳ Queued: Call it hello')
+  expect(settledLabel({ ...reply, delivery: 'sending' })).toBe('↳ Sending: Call it hello')
+  expect(settledLabel({ ...reply, delivery: null })).toBe('↳ Call it hello')
+  expect(settledLabel({ label: 'Yes', delivery: 'held', isResponse: true })).toBe('↳ Sending: Yes')
+  expect(settledLabel({ label: 'Dismissed', delivery: 'unconfirmed' })).toBe('Not confirmed: Dismissed')
 })
 
 const dismissedAt = (at: number, now: number, undoOut: string[]) => {

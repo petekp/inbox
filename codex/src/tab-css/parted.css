@@ -33,3 +33,26 @@
   text-indent: 0;
   color: var(--muted);
 }
+/* What the person sent: the arrow, then their words, which wrap after it. The first line's baseline is the row's. */
+.response {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  text-indent: 0;
+  gap: var(--response-gap);
+  align-items: baseline;
+}
+.response > :last-child {
+  min-width: 0;
+}
+.response-arrow {
+  flex: none;
+  align-self: flex-start;
+  width: var(--response-icon);
+  height: var(--response-icon);
+  margin-top: calc((var(--line) - var(--response-icon)) / 2);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -138,8 +138,8 @@ const pages = {
   'the empty page of another session': onEmptyPage,
 }
 const presses = [
-  { what: 'an answer', press: answers, row: ROW, id: 'd11', label: 'Sending: Flick', draft: null },
-  { what: 'a typed reply', press: replies, row: ROW, id: 'd11', label: 'Sending reply: Ship it', draft: 'Ship it' },
+  { what: 'an answer', press: answers, row: ROW, id: 'd11', label: '↳ Sending: Flick', draft: null },
+  { what: 'a typed reply', press: replies, row: ROW, id: 'd11', label: '↳ Sending: Ship it', draft: 'Ship it' },
   { what: 'a Fix', press: fixes, row: FINDING, id: 'd22', label: 'Sending: Fix', draft: null },
 ]
 

@@ -196,7 +196,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           mark: settledMark(state),
           title: pr.title,
           settled: {
-            label: settledLabel(state.label, state.delivery, state.reply),
+            label: settledLabel(state),
             markTint: null,
             offersUndo: state.offersUndo,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,

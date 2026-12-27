@@ -3,7 +3,7 @@ use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
-use rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
+use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
 
 component StatusPane
   props
@@ -69,7 +69,7 @@ component StatusPane
                       background-color="transparent"
                     :active
                       background-color="surface.pressed"
-                    text a.label color="ink.muted" font-size=(compact ? 13 : 14)
+                    text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)
           column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
             if isGoalSending
               row gap=6 align-items="center" animation=rowEntry(reduced, true)

@@ -295,7 +295,7 @@ function handedOffScreen() {
   const handedOff: RowView = {
     ...row,
     state: { is: 'handedOff' },
-    feedback: { is: 'queued', label: 'Queued reply: go with B', at: NOW },
+    feedback: { is: 'queued', label: '↳ Queued: go with B', at: NOW },
   }
   const questions = base.view.needsYou.questions.map(r => (r.id === row.id ? handedOff : r))
 
@@ -305,8 +305,8 @@ function handedOffScreen() {
 test('an opened handed-off row whose reply waits in the agent’s queue starts the status under its buttons with the still queued mark', () => {
   const { row, screen } = handedOffScreen()
   const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
-  const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
-  expect(lines[status]).toContain('○ Queued reply: go with B')
+  const status = lines.findIndex(l => l.includes('↳ Queued: go with B'))
+  expect(lines[status]).toContain('○ ↳ Queued: go with B')
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
 })
 
@@ -341,7 +341,7 @@ test('a reply folds its row to its title and a line with its mark, label and Can
   const { row, screen } = await afterReply()
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
-  expect(lines[at + 1]).toMatch(/[●◉◎] Sending reply: go with B +u Cancel $/)
+  expect(lines[at + 1]).toMatch(/[●◉◎] ↳ Sending: go with B +u Cancel $/)
   expect(lines[at + 2]).not.toContain('↵')
 
   const read = {
