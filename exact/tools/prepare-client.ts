@@ -1,3 +1,4 @@
+import { isGoalBarShown } from '../../core/view/goal-bar'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { ANSWER_REACH_PT, CENTERED_MARK_LEFT_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
@@ -118,6 +119,7 @@ export async function prepareClient(): Promise<void> {
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
+    `fn showsGoalBar(typing: bool, saving: bool): bool = typing ? ${isGoalBarShown('typing')} : saving ? ${isGoalBarShown('saving')} : ${isGoalBarShown(null)}`,
     '',
   ].join('\n')
   const formaPath = resolve(import.meta.dir, '../app.forma')

@@ -1,5 +1,7 @@
 import { milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
+import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { GoalBar } from '../../core/view/goal-bar'
+import { goalEditOf } from '../../core/view/status-keys'
 import { goalNotes } from '../../core/view/status-goal-page'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
@@ -72,7 +74,7 @@ function goalHead(page: StatusPage): TextLine[] {
 export function stepStatus(page: StatusPage, now: number, changed: Set<string>, kept: Set<string>): DrawnStatus {
   const last = tabState.lastStatus
   const metLine = page.goal?.milestonesLine ?? null
-  const bar = page.goal?.bar ?? null
+  const bar = isGoalBarShown(goalEditOf(tabState.ui)) ? (page.goal?.bar ?? null) : null
   const milestones = shownMilestones(page.goal)
 
   const goal = stepLines(milestoneLines(milestones), last?.goal, goalLineMotion, now, changed, kept)

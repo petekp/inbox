@@ -32,6 +32,15 @@ const stateOf = (m: MilestoneRow): GoalSegmentState =>
 
 const heldTone = (m: MilestoneRow): StatusTone => (m.tone === 'needsYou' || m.tone === 'tasks' ? m.tone : null)
 
+/** What the person does with the goal's text: `typing` while its field is open, `saving` while the goal they typed is on its way to the session, else null. */
+export type GoalEdit = 'typing' | 'saving' | null
+
+/**
+ * Whether a look draws the goal's bar. It counts the milestones of the goal the field would replace, so it goes as the
+ * field opens and stays away until the typed goal shows.
+ */
+export const isGoalBarShown = (edit: GoalEdit): boolean => edit === null
+
 /** The bar of a goal with `milestones`. A dropped milestone counts in none of it. Null while no milestone is left. */
 export function goalBar(milestones: readonly MilestoneRow[], isMet: boolean): GoalBar | null {
   const kept = milestones.filter(m => m.place !== 'dropped')

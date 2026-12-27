@@ -1,6 +1,6 @@
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
-import { SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
-import type { GoalBar, GoalSegment } from '../../core/view/goal-bar'
+import { isGoalBarShown, SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
+import type { GoalBar, GoalEdit, GoalSegment } from '../../core/view/goal-bar'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { seenMilestoneIds, STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
@@ -36,7 +36,7 @@ import { cellWidth } from '../../core/domain/text'
  */
 export type GoalPart =
   | { is: 'heading'; text: string; mark: GoalBlock['mark']; page: StatusPage | null }
-  | { is: 'title'; goal: GoalBlock | null; isTyping: boolean }
+  | { is: 'title'; goal: GoalBlock | null; edit: GoalEdit }
   | { is: 'milestones-line'; text: string }
   | { is: 'milestone'; row: MilestoneRow }
   | { is: 'keys'; keys: StatusKey[] }
@@ -65,8 +65,7 @@ const goalEntry = (part: GoalPart): Entry => ({ kind: 'goal', part })
  * column from each milestone to the next. While the person types a goal, the field takes the text's place, and the
  * buttons leave.
  */
-export function goalSection(page: StatusPage, typing: string | null, isCollapsed: IsCollapsed): Entry[] {
-  const isTyping = typing === GOAL_KEYS_ID
+export function goalSection(page: StatusPage, edit: GoalEdit, isCollapsed: IsCollapsed): Entry[] {
   const g = page.goal
   const milestones = shownMilestones(g)
   const milestonesLine = g?.milestonesLine ?? null
@@ -79,9 +78,9 @@ export function goalSection(page: StatusPage, typing: string | null, isCollapsed
       is: 'heading',
       text: g?.label ?? GOAL_HEADING,
       mark: g?.mark ?? null,
-      page: isTyping ? null : page,
+      page: edit === 'typing' ? null : page,
     }),
-    goalEntry({ is: 'title', goal: g, isTyping }),
+    goalEntry({ is: 'title', goal: g, edit }),
     ...(milestonesLine === null ? [] : [goalEntry({ is: 'milestones-line', text: milestonesLine })]),
     ...milestones.flatMap((row, n) => {
       const rows = milestoneRows(row, isCollapsed)
@@ -244,11 +243,14 @@ export function drawGoalPart(part: GoalPart, d: Draw, isSelected: boolean): stri
   if (part.is === 'later') return [partHeading(LATER_TEXT, width, s)]
   if (part.is === 'title') {
     const g = part.goal
-    const text = part.isTyping ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity)
+    const text =
+      part.edit === 'typing' ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity)
 
     const notes = goalNotes(g).flatMap(n => at(n.kind === 'was' ? `${WAS_PREFIX}${n.text}` : n.text, s.dim))
 
-    return [...text, ...(g?.bar ? [barLine(g.bar, textAt, d)] : []), ...notes]
+    const bar = g?.bar && isGoalBarShown(part.edit) ? [barLine(g.bar, textAt, d)] : []
+
+    return [...text, ...bar, ...notes]
   }
   if (part.is === 'milestone') return milestoneLines(part.row, d, isSelected)
   if (part.is === 'keys') return pageButtonLines({ id: GOAL_KEYS_ID, keys: part.keys }, d, isSelected, PAGE_MARK_AT)
