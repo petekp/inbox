@@ -57,10 +57,29 @@ members App
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
-  task replyCovered when webKeyboard > 0 and replyVisible and focusedField == replyField key=`${replyField}:${webKeyboard}`
+  // Safari reports a shorter keyboard, or none, while the page is zoomed in. So the space kept for the keyboard only
+  // grows while the reply has focus, unless the phone turns and the page gets wider.
+  state keyboardSpace = 0
+  state keyboardPageWidth = 0
+  derive isReplyFocused = replyVisible and focusedField == replyField
+  derive needsKeyboardSpace = isReplyFocused and webKeyboard > 0 and (webKeyboard > keyboardSpace or viewport.width > keyboardPageWidth)
+  derive isKeyboardGone = keyboardSpace > 0 and webKeyboard == 0 and not isReplyFocused
+  task keyboardShown when needsKeyboardSpace
+    after(1, makeKeyboardSpace)
+  action makeKeyboardSpace
+    if needsKeyboardSpace
+      keyboardSpace = webKeyboard
+      keyboardPageWidth = viewport.width
+  task keyboardHidden when isKeyboardGone
+    after(1, removeKeyboardSpace)
+  action removeKeyboardSpace
+    if isKeyboardGone
+      keyboardSpace = 0
+      keyboardPageWidth = 0
+  task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${keyboardPageWidth}`
     after(1, showReplyButtons)
   action showReplyButtons
-    if webKeyboard > 0
+    if keyboardSpace > 0
       scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
   action placeCaretAtEnd
     isReplyJustOpened = false

@@ -95,19 +95,31 @@ export function withoutSelectors(css: string, isDropped: (selector: string) => b
   return out
 }
 
-/** Stops the build when the framework no longer has a listed selector, since a reworded one would be slow again. */
+function hasButtonStateInHas(selector: string): boolean {
+  for (let at = selector.indexOf(':has('); at >= 0; at = selector.indexOf(':has(', at + 1)) {
+    const open = at + ':has('.length
+    if (/:(disabled|enabled)\b/.test(selector.slice(open, indexOutside(selector, open, /\)/)))) return true
+  }
+  return false
+}
+
+/** Stops the build when the framework adds, rewords or removes a selector that is slow. */
 export function withoutSlowSelectors(css: string): string {
   const missing = new Set(DROPPED.flatMap(group => group.selectors))
   const listed = new Set(missing)
+  const unlisted: string[] = []
   const result = withoutSelectors(css, selector => {
     const name = selectorName(selector)
     missing.delete(name)
+    if (!listed.has(name) && hasButtonStateInHas(selector)) unlisted.push(name)
     return listed.has(name)
   })
-  if (missing.size > 0)
-    throw new Error(
-      ['The framework changed these selectors. Update DROPPED in exact/tools/web-styles.ts.', ...missing].join('\n  '),
-    )
+  const problems = [
+    ...[...missing].map(name => `no longer in the style sheet: ${name}`),
+    ...unlisted.map(name => `slow and not listed: ${name}`),
+  ]
+  if (problems.length > 0)
+    throw new Error(['Slow selectors changed. Update DROPPED in exact/tools/web-styles.ts.', ...problems].join('\n  '))
   return result
 }
 

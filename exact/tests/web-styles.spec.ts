@@ -15,6 +15,16 @@ test('a listed selector the framework no longer has stops the build', () => {
   expect(() => withoutSlowSelectors('.a{color:red}')).toThrow(first)
 })
 
+test('a slow selector that is not listed stops the build', () => {
+  for (const added of [
+    '[data-listrows]>i:has(>button:not(:disabled))',
+    '.row:not(:has(>a,:is(.b:enabled,.c)))',
+    '.a:has(>i):has(+button:disabled)',
+  ])
+    expect(() => withoutSlowSelectors(`${added}{color:red}`)).toThrow('slow and not listed: ')
+  expect(() => withoutSlowSelectors('.a:has(>i):not(:disabled){color:red}')).not.toThrow('slow and not listed: ')
+})
+
 test('a view that draws something whose rules are dropped stops the build', () => {
   const plainList = '    list id="a" scrollTop=top\n      flex=1\n      appearance="none"\n      column\n'
   expect(() => checkDroppedParts([{ name: 'plain.contract', source: plainList }])).not.toThrow()
