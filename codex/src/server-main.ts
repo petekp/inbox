@@ -21,9 +21,10 @@ type Handler = ReturnType<typeof createHandler>
 const here = dirname(fileURLToPath(import.meta.url))
 const pluginRoot = dirname(here)
 const dir = dataDir(process.env, pluginRoot)
+const log = herdrLog(dir)
 const BUNDLE = join('dist', 'server-handler.mjs')
 
-await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir))
+await withoutSharedTerminal(process.env, run, process.ppid, log)
 
 const exists = (path: string) =>
   stat(path).then(
@@ -60,6 +61,16 @@ async function installedBundle(): Promise<string | null> {
   return null
 }
 
+// A dev handler has no updater. Both handlers use the updater from the currently installed plugin.
+function startUpdate(sessionId: string) {
+  void installedBundle()
+    .then(path => {
+      if (!path) throw new Error('The installed Inbox plugin is missing.')
+      detachedUpdate(dir, process.env, join(dirname(path), 'update.mjs'))(sessionId)
+    })
+    .catch(error => log(`Could not start the inbox update: ${String(error)}`))
+}
+
 async function handlerPath(): Promise<string | null> {
   const server = (await devBuild(dir))?.server
   if (server && (await exists(server))) return server
@@ -70,23 +81,17 @@ async function handlerPath(): Promise<string | null> {
 const loader = handlerLoader<{ createHandler: typeof createHandler }, Handler>({
   bundle: handlerPath,
   missing: `no ${BUNDLE} in ${dirname(pluginRoot)}`,
-  create: (module): Handler =>
-    module.createHandler(
-      dir,
-      loader.loadError,
-      loader.isBundleGone,
-      detachedUpdate(dir, process.env, join(here, 'update.mjs')),
-    ),
+  create: (module): Handler => module.createHandler(dir, loader.loadError, loader.isBundleGone, startUpdate),
 })
 
 const companion = herdrTarget(process.env)
   ? Promise.resolve(async () => {})
-  : startCompanion(dir, async () => (await loader.current()).companion, herdrLog(dir)).catch(error => {
-      herdrLog(dir)(error instanceof Error ? error.message : 'Companion could not start.')
+  : startCompanion(dir, async () => (await loader.current()).companion, log).catch(error => {
+      log(error instanceof Error ? error.message : 'Companion could not start.')
       return async () => {}
     })
 process.stdin.once('end', () => {
-  void companion.then(stop => stop())
+  void companion.then(stop => stop()).catch(error => log(String(error)))
 })
 
 serveLines(loader.current)

@@ -1,4 +1,3 @@
-import { preconditionsOf } from '../../core/domain/preconditions'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { startPress } from '../../core/runtime/host-press'
@@ -10,22 +9,21 @@ import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { withAttemptsUncertain, withHolds } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
-import { holdsOf, isMcpPress, replyTooLongError, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
+import { replyTooLongError } from '../../core/view/mcp-tab'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
-import { noteText } from '../../core/view/press-reducer'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
 import type { Background } from '../../node-host/background'
-import { pageName, stamped } from '../../node-host/mcp-tab'
+import { pageName } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
-import { endUnreportedTurn } from './desktop-turn'
+import { unreportedTurnEnded } from './desktop-turn'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
 import type { ServerAbout } from './desktop-view'
 import { appForkParent, withParent } from './fork'
-import { isModelMeta, paneSessionOf } from './server-tools'
+import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { settleTranscriptArrivals } from './transcript-arrivals'
@@ -60,6 +58,7 @@ export function createDesktopHandlers({
   after,
   comparePage,
   desktop,
+  ownerEnded,
   work,
   storeOf,
   hostFor,
@@ -76,8 +75,9 @@ export function createDesktopHandlers({
   after: (ms: number, fn: () => void) => () => void
   comparePage: string
   desktop: DesktopHostOptions
+  ownerEnded(owner: string): Promise<boolean>
   work: Background
-  storeOf: (id: string) => Pick<UpdateHost<AgyState>, 'read' | 'update' | 'exclusive'>
+  storeOf: (id: string, mode?: 'existing') => Pick<UpdateHost<AgyState>, 'read' | 'update' | 'exclusive'>
   hostFor: (id: string) => Omit<SessionHost<AgyState>, 'ask'>
   wake: (id: string) => Promise<void>
   wakeAfterPress: (id: string, outcome: PressOutcome) => void
@@ -86,6 +86,7 @@ export function createDesktopHandlers({
   isGhMissing: () => boolean
   log: (text: string) => void
 }) {
+  let stopped = false
   const deliveries = new Map<string, ReturnType<typeof desktopDelivery<AgyState>>>()
   const inFlightSends = new Map<string, Promise<unknown>>()
   const waking = new Map<string, Promise<void>>()
@@ -146,6 +147,7 @@ export function createDesktopHandlers({
   const sendKey = (id: string, deliveryId: string) => `${id}\0${deliveryId}`
 
   function deliveryOf(id: string) {
+    if (stopped) throw new Error('The Inbox server stopped.')
     const known = deliveries.get(id)
     if (known) return known
     const made = desktopDelivery<AgyState>({
@@ -159,10 +161,11 @@ export function createDesktopHandlers({
   }
 
   function wakeInBackground(id: string): Promise<void> {
+    if (stopped) return Promise.resolve()
     const existing = waking.get(id)
     if (existing) return existing
-    const started = recoverOnce(id)
-      .then(() => wake(id))
+    const started = recoverOnce(id, 'watch')
+      .then(() => (stopped ? undefined : wake(id)))
       .catch(() => undefined)
       .finally(() => {
         if (waking.get(id) === started) waking.delete(id)
@@ -172,13 +175,19 @@ export function createDesktopHandlers({
     return started
   }
 
-  function recoverOnce(id: string): Promise<void> {
+  async function recoverOnce(id: string, source: 'watch' | 'open' = 'open'): Promise<void> {
     if (id === '') return Promise.resolve()
     const existing = recovered.get(id)
-    if (existing) return existing
+    if (existing) {
+      await existing
+      if (source === 'watch' || recovered.get(id) === existing) return
+      return recoverOnce(id)
+    }
+    let found = false
     const run = appForkParent(dir, id)
       .then(parent =>
-        storeOf(id).update(s => {
+        storeOf(id, parent && source === 'open' ? undefined : 'existing').update(s => {
+          found = true
           const live = deliveries.get(id)
           const unconfirmed = withAttemptsUncertain(
             withParent(s, parent),
@@ -189,21 +198,29 @@ export function createDesktopHandlers({
           return refuseEarlierHeld(unconfirmed, desktop.startedAt, PANE_CLOSED_BEFORE_SEND)
         }),
       )
-      .then(() => undefined)
-      .catch(() => undefined)
+      .then(() => {
+        if (source === 'watch' && !found) recovered.delete(id)
+      })
+      .catch(error => {
+        recovered.delete(id)
+        throw error
+      })
     recovered.set(id, run)
     return run
   }
 
-  async function viewOf(id: string, holds: Holds = NO_HOLDS, known?: AgyState): Promise<McpTabView<AgyState>> {
+  async function viewOf(
+    id: string,
+    holds: Holds = NO_HOLDS,
+    known?: AgyState,
+    offerMessages = true,
+  ): Promise<McpTabView<AgyState>> {
     const devPage = pageName(await desktop.currentPage())
     if (id === '') return blankDesktopView(now(), devPage, desktop.about())
     const delivery = deliveryOf(id)
     const saved = known && !delivery.hasQueued() ? known : await agyStore.readState(dir, id)
-    const current = saved.presence.isUpdating
-      ? await reconcileUpdateStatus(storeOf(id)).then(() => storeOf(id).read())
-      : saved
-    const pendingMessages = delivery.pendingFor(current, now())
+    const current = saved.presence.isUpdating ? await reconcileUpdateStatus(storeOf(id, 'existing')) : saved
+    const pendingMessages = offerMessages ? delivery.pendingFor(current, now()) : []
 
     return buildDesktopView(current, id, now(), holds, false, {
       about: desktop.about(),
@@ -214,11 +231,36 @@ export function createDesktopHandlers({
     })
   }
 
+  async function endIfCurrent(id: string, seen: AgyState) {
+    await storeOf(id, 'existing').update(s => {
+      const sameTurn =
+        s.presence.isTurnRunning &&
+        s.turnProcess === seen.turnProcess &&
+        s.presence.turnsStarted === seen.presence.turnsStarted &&
+        s.presence.turnStartedAt === seen.presence.turnStartedAt
+      return sameTurn
+        ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
+        : s
+    })
+  }
+
+  async function endOwnTurn(id: string) {
+    const s = await storeOf(id).read()
+    if (s.presence.isTurnRunning && s.turnProcess === desktop.process) await endIfCurrent(id, s)
+  }
+
   async function reconcileTurn(id: string): Promise<void> {
-    if (id === '') return
+    if (id === '' || stopped) return
     await recoverOnce(id)
-    await endUnreportedTurn(id, { store: storeOf(id), process: desktop.process, home, now, log })
-    await settleTranscriptArrivals({ store: storeOf(id), commands: hostFor(id).commands, now, log })
+    const store = storeOf(id, 'existing')
+    const saved = await store.read()
+    if (stopped) return
+    const ended = await unreportedTurnEnded(saved, { process: desktop.process, ownerEnded, home, now, log })
+    if (stopped) return
+    if (ended) await endIfCurrent(id, saved)
+    if (!stopped && saved.sent.length > 0) {
+      await settleTranscriptArrivals({ store, commands: hostFor(id).commands, now, log })
+    }
   }
 
   async function onView(
@@ -273,6 +315,10 @@ export function createDesktopHandlers({
       pressedAt,
     }: { demo: boolean; thread: unknown; holds: Holds; when: readonly Precondition[]; pressedAt?: number },
   ): Promise<McpPressReply<AgyState>> {
+    if (!isDemo && id && thread !== id) {
+      const view = await viewOf(id, holds, undefined, false)
+      return { view, copy: null, error: null, note: 'stale', pendingMessages: [] }
+    }
     if ('action' in p && p.action === 'collapse') {
       if (isDemo) {
         const view = await demo.collapseDemo(id, p.id, p.isCollapsed, holds)
@@ -287,10 +333,6 @@ export function createDesktopHandlers({
           note: null,
           pendingMessages: [],
         }
-      }
-      if (thread !== id) {
-        const view = await viewOf(id, holds)
-        return { view, copy: null, error: null, note: 'stale', pendingMessages: view.pendingMessages }
       }
       const view = await viewOf(id, holds, await storeOf(id).update(s => withCollapse(s, p.id, p.isCollapsed, now())))
       return { view, copy: null, error: null, note: null, pendingMessages: view.pendingMessages }
@@ -313,7 +355,7 @@ export function createDesktopHandlers({
       return { view, copy: null, error: tooLong, note: null, pendingMessages: view.pendingMessages }
     }
     await recoverOnce(id)
-    const started = await startPress(hostFor(id), pressInput, thread !== id, holds, undefined, when, pressedAt)
+    const started = await startPress(hostFor(id), pressInput, false, holds, undefined, when, pressedAt)
     const hasSend = started.effects?.some(e => e.kind === 'send') === true
     const deliveryId = started.deliveryId
     if (!hasSend || deliveryId === undefined || (!isPrPress(pressInput) && pressInput.action === 'undo')) {
@@ -390,7 +432,7 @@ export function createDesktopHandlers({
         await waitForRecorded(id, deliveryId)
       }
     }
-    const view = await viewOf(id, holds)
+    const view = await viewOf(id, holds, undefined, settled)
 
     return {
       view,
@@ -411,6 +453,7 @@ export function createDesktopHandlers({
     deliveryOf,
     wakeInBackground,
     reconcileTurn,
+    endOwnTurn,
     onSaved: (id: string, s: AgyState) => deliveries.get(id)?.onSaved(s),
     onAfterUpdate,
     onView,
@@ -418,79 +461,13 @@ export function createDesktopHandlers({
     onDelivery,
     isAwaitingArrival: () => [...deliveries.values()].some(delivery => delivery.isAwaitingArrival()),
     stop: () => {
+      stopped = true
       for (const delivery of deliveries.values()) delivery.stop()
       for (const done of [...stopListeners]) done()
+      deliveries.clear()
+      recovered.clear()
       stopListeners.clear()
       afterUpdateListeners.clear()
     },
   }
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
-const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
-
-/** Routes Antigravity desktop `aux_pane` RPC tool calls (`inbox_tab_page`, `inbox_view`, `inbox_press`, `inbox_delivery`). */
-export async function callDesktopTool(
-  name: string,
-  args: Record<string, unknown>,
-  params: unknown,
-  {
-    currentPage,
-    prepare,
-    sessions,
-  }: {
-    currentPage: () => Promise<string>
-    prepare: (id: string) => void
-    sessions: {
-      onDesktopView: ReturnType<typeof createDesktopHandlers>['onView']
-      onDesktopPress: ReturnType<typeof createDesktopHandlers>['onPress']
-      onDesktopDelivery: ReturnType<typeof createDesktopHandlers>['onDelivery']
-    }
-  },
-) {
-  if (name !== 'inbox_tab_page' && name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery')
-    return null
-  if (isModelMeta(params)) return { ...text('Not done: pane tools cannot be called by the agent.'), isError: true }
-  if (name === 'inbox_tab_page')
-    return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
-  const id = paneSessionOf(params)
-  if (id === null) return { ...text('Not done: this call names no valid conversation.'), isError: true }
-  if (name === 'inbox_view') {
-    if (id !== '') prepare(id)
-    const view = await sessions.onDesktopView(id, {
-      demo: args.demo === true,
-      sentTab: shownTabOf(args.tab),
-      holds: holdsOf(args),
-      shownRows: shownRowsOf(args),
-    })
-    return { ...text(args.demo === true ? 'Inbox demo' : 'Inbox view'), structuredContent: view }
-  }
-  if (name === 'inbox_press') {
-    if (id !== '') prepare(id)
-    const asked = isRecord(args.press) ? args.press : null
-    const when = preconditionsOf(args.when)
-    if (when === null) return { ...text('when is not a list of known checks'), isError: true }
-    const isCollapse = asked?.action === 'collapse' && typeof asked.id === 'string' && asked.id !== ''
-    if (!isCollapse && !isMcpPress(asked)) return { ...text('Not done: invalid press.'), isError: true }
-    const p = isCollapse
-      ? { action: 'collapse' as const, id: asked.id as string, isCollapsed: asked.isCollapsed === true }
-      : (asked as RowPress | PrPress)
-    const reply = await sessions.onDesktopPress(id, p, {
-      demo: args.demo === true,
-      thread: args.thread,
-      holds: holdsOf(args),
-      when,
-      pressedAt: typeof args.pressedAt === 'number' ? args.pressedAt : undefined,
-    })
-    return { ...text(reply.error ?? (reply.note ? noteText() : 'Done')), structuredContent: reply }
-  }
-  const deliveryId = typeof args.deliveryId === 'string' ? args.deliveryId : ''
-  const raw = isRecord(args.outcome) ? args.outcome : null
-  const state = raw?.state
-  if (deliveryId === '' || (state !== 'accepted' && state !== 'rejected' && state !== 'unconfirmed'))
-    return { ...text('Not done: invalid delivery report.'), isError: true }
-  const reason = typeof raw?.reason === 'string' && raw.reason ? raw.reason : 'The host refused the message.'
-  const outcome = state === 'accepted' ? ({ state: 'accepted', queuedId: null } as const) : ({ state, reason } as const)
-  const reply = await sessions.onDesktopDelivery(id, deliveryId, outcome, holdsOf(args), args.demo === true)
-  return { ...text(reply.error ?? 'Done'), structuredContent: reply }
 }

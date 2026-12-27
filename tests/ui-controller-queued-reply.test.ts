@@ -1,6 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { withArrival } from '../core/view/press-reducer'
+import { recordPress } from '../core/view/pressed'
 import { allRows } from '../core/view/rows'
 import type { SettledOutcome } from '../core/view/ui-controller-types'
 import type { LastAction, Session } from '../types'
@@ -100,4 +102,72 @@ test('Discard on the empty field of a queued reply that did not arrive puts the 
   ).ui
   expect(left.drafts.i1?.text).toBe('Use Node')
   expect(allRows(viewOf(closed, left, T0 + 60)).find(r => r.id === 'i1')?.state?.is).toBe('held')
+})
+
+test('opening Reply while its press is out starts empty, and a refusal restores only an unedited draft', () => {
+  const queued = withReply({ state: 'queued', message: 'Use Node' })
+  const sending = withReply({ state: 'unconfirmed', message: 'Use Node' })
+  for (const current of [S, sending]) {
+    const opened = send(sent().ui, current, { type: 'open-field', id: 'i1' }, T0 + 40).ui
+    expect(opened.drafts.i1?.text).toBe('')
+    const published = read(opened, queued, T0 + 45).ui
+    expect(published.drafts.i1?.text).toBe('')
+    const refused = withReply({ state: 'failed', reason: 'Not available' })
+    for (const text of ['', 'Keep this']) {
+      const edited = send(published, queued, { type: 'edit-draft', id: 'i1', text }, T0 + 50).ui
+      const failed = read(edited, refused, T0 + 60).ui
+      const closed = send(failed, refused, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 70).ui
+      expect(closed.drafts.i1?.text).toBe(text || 'Use Node')
+    }
+  }
+})
+
+test('an Explain after a reply keeps its draft until the matching delivery arrives', () => {
+  const sending: Session = {
+    ...withReply({ state: 'unconfirmed', message: 'Use Node', id: 'delivery-1' }),
+    sent: [
+      {
+        deliveryId: 'delivery-1',
+        row: 'i1',
+        text: 'Use Node',
+        at: T0 + 35,
+        phase: 'attempting',
+        pressedAt: T0 + 35,
+        press: null,
+        queuedId: null,
+      },
+    ],
+  }
+  const saved = read(sent().ui, sending, T0 + 40).ui
+  const settled = send(saved, sending, { type: 'press-settled', pressId: 1, outcome: OK }, T0 + 45).ui
+  const reopened = send(settled, sending, { type: 'open-field', id: 'i1' }, T0 + 47).ui
+  expect(reopened.drafts.i1?.text).toBe('')
+  const lost: Session = { ...sending, sent: sending.sent.map(x => ({ ...x, phase: 'uncertain' })) }
+  const retry = send(settled, lost, { type: 'open-field', id: 'i1' }, T0 + 48).ui
+  expect(retry.drafts.i1?.text).toBe('Use Node')
+  const explained = recordPress('talk', 'explain', 'Explain', { now: T0 + 50, turnsStarted: 1 }, sending.lastActions.i1)
+  const replacement = withLastAction(S, 'i1', explained)
+  const left = send(reopened, replacement, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 58).ui
+  expect(left.drafts.i1?.text).toBe('Use Node')
+  const kept = read(settled, replacement, T0 + 60).ui
+  expect(kept.drafts.i1?.text).toBe('Use Node')
+  for (const id of ['different', 'delivery-1']) {
+    const arrived = { ...replacement, lastActions: withArrival(replacement.lastActions, 'Use Node', T0 + 35, id) }
+    const closed = closedByAgent(arrived, 'i1', T0 + 65)
+    const shown = read(kept, closed, T0 + 70).ui
+    const row = allRows(viewOf(closed, shown, T0 + 70)).find(row => row.id === 'i1')
+    expect(shown.drafts.i1?.text).toBe(id === 'different' ? 'Use Node' : undefined)
+    expect(row?.state.is === 'held').toBe(id === 'different')
+  }
+})
+
+test('a late arrival does not clear the same words typed into a reopened field', () => {
+  const queued = withReply({ state: 'queued', message: 'Use Node' })
+  const unconfirmed = withReply({ state: 'unconfirmed', message: 'Use Node' })
+  const opened = send(read(sent().ui, queued, T0 + 40).ui, queued, { type: 'open-field', id: 'i1' }, T0 + 50).ui
+  const edited = send(opened, queued, { type: 'edit-draft', id: 'i1', text: 'Use Node' }, T0 + 60).ui
+  const closed = send(edited, unconfirmed, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 70).ui
+  const arrived = read(closed, withReply({ state: 'arrived' }), T0 + 80).ui
+  expect(arrived.drafts.i1?.text).toBe('Use Node')
+  expect(arrived.sentReplies.i1).toBeUndefined()
 })

@@ -16,7 +16,9 @@ type SessionMeta = {
 /** The rollout's first row, `session_meta`. Null when the file or the row cannot be read. */
 export async function readSessionMeta(path: string): Promise<SessionMeta | null> {
   try {
-    const first = (await firstBytes(path, 64 * 1024)).toString('utf8').split('\n')[0] ?? ''
+    const buf = await firstBytes(path, 64 * 1024)
+    const newline = buf.indexOf('\n')
+    const first = buf.toString('utf8', 0, newline === -1 ? buf.length : newline)
     const meta = JSON.parse(first) as SessionMeta
 
     return meta.type === 'session_meta' ? meta : null

@@ -5,19 +5,42 @@ import { isSnapshot, record, strings } from './client-view'
 const FILE = 'app:/data/views.json'
 const MAX_BYTES = 4 * 1024 * 1024
 const MAX_VIEWS = 32
-const admitted = new Map<string, number>()
-const nextRequest = (key: string) => {
-  const value = (admitted.get(key) ?? 0) + 1
-  admitted.set(key, value)
-  return value
-}
 const statusOf = (error: unknown) =>
   error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : null
 const accessRefused = (error: unknown) =>
   (error instanceof ConnectionError && error.reason === 'access-refused') || [401, 403].includes(statusOf(error) ?? 0)
 const incompatibleHelper = (error: unknown) => [404, 405, 415].includes(statusOf(error) ?? 0)
 type Saved = { origin: string; directory?: Result<'loadSessions'>; views: Result<'loadInbox'>[] }
-const states = new WeakMap<Storage, { loaded: Promise<Saved>; writing: Promise<void>; saved: string }>()
+type Cache = {
+  origin: string
+  loaded: Promise<Saved>
+  writing: Promise<void>
+  saved: string
+  requests: Map<string, symbol>
+}
+const states = new WeakMap<Storage, Cache>()
+
+const viewBytes = new WeakMap<Result<'loadInbox'>, number>()
+
+function measureView(view: Result<'loadInbox'>): number {
+  const bytes = new TextEncoder().encode(JSON.stringify(view)).byteLength
+  viewBytes.set(view, bytes)
+  return bytes
+}
+
+function fitViews(saved: Saved): boolean {
+  let bytes = new TextEncoder().encode(JSON.stringify({ ...saved, views: [] })).byteLength
+  if (bytes > MAX_BYTES) return false
+  for (const [index, view] of saved.views.entries()) {
+    const comma = index === 0 ? 0 : 1
+    bytes += comma + (viewBytes.get(view) ?? measureView(view))
+    if (bytes > MAX_BYTES) {
+      saved.views.length = index
+      break
+    }
+  }
+  return true
+}
 
 function isDirectory(value: unknown): value is Result<'loadSessions'> {
   return (
@@ -38,8 +61,10 @@ function isDirectory(value: unknown): value is Result<'loadSessions'> {
 
 function stateFor(storage: Storage, origin: string) {
   let state = states.get(storage)
-  if (!state) {
+  if (state?.origin !== origin) {
+    const writing = state?.writing.catch(() => undefined) ?? Promise.resolve()
     const loaded = (async (): Promise<Saved> => {
+      await writing
       try {
         const bytes = await storage.fs.readFile(FILE)
         if (bytes.byteLength > MAX_BYTES) throw new Error('Oversized saved views')
@@ -55,27 +80,37 @@ function stateFor(storage: Storage, origin: string) {
       } catch {}
       return { origin, views: [] }
     })()
-    state = { loaded, writing: Promise.resolve(), saved: '' }
+    state = { origin, loaded, writing, saved: '', requests: new Map() }
     states.set(storage, state)
   }
   return state
 }
 
-async function save(storage: Storage, origin: string, update: (saved: Saved) => void) {
+function begin(storage: Storage, origin: string, key: string) {
   const state = stateFor(storage, origin)
+  const token = Symbol()
+  state.requests.set(key, token)
+  const isCurrent = () => states.get(storage) === state && state.requests.get(key) === token
+  return {
+    loaded: () => state.loaded,
+    save: (update: (saved: Saved) => void) => save(storage, state, update, isCurrent),
+    done: () => {
+      if (state.requests.get(key) === token) state.requests.delete(key)
+    },
+  }
+}
+
+async function save(storage: Storage, state: Cache, update: (saved: Saved) => void, isCurrent: () => boolean) {
+  const { origin } = state
+  if (!isCurrent()) return
   state.writing = state.writing
     .catch(() => {})
     .then(async () => {
       const previous = await state.loaded
-      if (previous.origin !== origin) return
+      if (!isCurrent()) return
       const saved = { ...previous, views: [...previous.views] }
       update(saved)
-      let bytes = new TextEncoder().encode(JSON.stringify(saved))
-      while (bytes.byteLength > MAX_BYTES && saved.views.length > 0) {
-        saved.views.pop()
-        bytes = new TextEncoder().encode(JSON.stringify(saved))
-      }
-      if (bytes.byteLength > MAX_BYTES) return
+      if (!fitViews(saved)) return
       state.loaded = Promise.resolve(saved)
       const fingerprint = JSON.stringify({
         origin,
@@ -94,6 +129,8 @@ async function save(storage: Storage, origin: string, update: (saved: Saved) => 
         ]),
       })
       if (fingerprint === state.saved) return
+      const bytes = new TextEncoder().encode(JSON.stringify(saved))
+      if (bytes.byteLength > MAX_BYTES) return
       await storage.fs.atomicWriteFile(FILE, bytes)
       state.saved = fingerprint
     })
@@ -116,19 +153,17 @@ export async function loadCachedInbox(
   session: string,
   load: () => Promise<unknown>,
 ): Promise<Result<'loadInbox'>> {
-  const requestKey = JSON.stringify([origin, session])
-  const generation = nextRequest(requestKey)
+  const request = begin(storage, origin, session)
   try {
     const value = await load()
     if (!isSnapshot(value) || value.key !== session)
       throw Object.assign(new Error('The local Inbox helper returned an invalid view.'), { status: 400 })
-    if (value.connected && new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_BYTES / 2)
-      await save(storage, origin, saved => {
-        if (admitted.get(requestKey) === generation)
-          saved.views = [value, ...saved.views.filter(v => v.key !== session)].slice(0, MAX_VIEWS)
+    if (value.connected && measureView(value) <= MAX_BYTES / 2)
+      await request.save(saved => {
+        saved.views = [value, ...saved.views.filter(v => v.key !== session)].slice(0, MAX_VIEWS)
       })
     else if (value.connectionState === 'disconnected' || value.connectionState === 'unavailable') {
-      const saved = await stateFor(storage, origin).loaded
+      const saved = await request.loaded()
       const prior = saved.origin === origin ? saved.views.find(v => v.key === session) : undefined
       if (prior) return offline(prior, value.failure, value.connectionState)
     }
@@ -140,7 +175,7 @@ export async function loadCachedInbox(
       else if ([426, 502, 503, 504].includes(statusOf(error) ?? 0))
         error = classifyTransportFailure(error, { origin, onLine: true })
     }
-    const saved = await stateFor(storage, origin).loaded
+    const saved = await request.loaded()
     const prior = saved.origin === origin ? saved.views.find(v => v.key === session) : undefined
     if (prior) {
       const cachedReason = error instanceof ConnectionError ? error.reason : 'network-error'
@@ -151,6 +186,8 @@ export async function loadCachedInbox(
       )
     }
     throw error
+  } finally {
+    request.done()
   }
 }
 
@@ -159,18 +196,17 @@ export async function loadCachedDirectory(
   origin: string,
   load: () => Promise<unknown>,
 ): Promise<Result<'loadSessions'>> {
-  const requestKey = JSON.stringify([origin, 'directory'])
-  const generation = nextRequest(requestKey)
+  const request = begin(storage, origin, 'directory')
   try {
     const value = await load()
     if (!isDirectory(value)) throw Object.assign(new Error('The session list could not be read.'), { status: 400 })
-    await save(storage, origin, saved => {
-      if (admitted.get(requestKey) === generation) saved.directory = value
+    await request.save(saved => {
+      saved.directory = value
     })
     return value
   } catch (error) {
     if (accessRefused(error)) throw error
-    const saved = await stateFor(storage, origin).loaded
+    const saved = await request.loaded()
     if (saved.origin !== origin || !saved.directory || saved.directory.entries.length === 0) throw error
     const reason =
       error instanceof ConnectionError
@@ -188,5 +224,7 @@ export async function loadCachedDirectory(
         attention: '',
       })),
     }
+  } finally {
+    request.done()
   }
 }

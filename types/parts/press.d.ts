@@ -15,6 +15,8 @@ export type LastAction = {
   text: string
   /** The words the person typed, on a reply. Missing on a reply saved before the inbox kept them, which reads without them. */
   reply?: string
+  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
+  priorReply?: { id: string; arrived: boolean }
   at: number
   /** Order of presses in the Claude host while their saves may overlap. */
   pressOrder?: number

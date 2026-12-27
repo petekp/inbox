@@ -48,7 +48,8 @@ import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
 import { hasUserMessageSince, newestTurnEvent, turnIn, withCurrentRollout } from './transcript'
 import { isAppSession } from './rollout-rows'
 import { reconcileUpdateStatus } from './update'
-import { delegatesSettled } from '../../core/domain/children'
+import { rememberRecent } from '../../core/runtime/recent'
+import { delegatesSettled, onceEvery } from '../../core/domain/children'
 import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
 import { statusChanged } from '../../core/runtime/session-status'
 
@@ -156,11 +157,9 @@ export function makeSessionHost(
   }
 
   /** When each chat last looked for a rollout Codex moved. A miss walks every day folder, and the tab polls often. */
-  const rolloutLookups = new Map<string, number>()
+  const isLookupDue = onceEvery(ROLLOUT_LOOKUP_MS)
   const currentRollout = async (s: SessionState): Promise<SessionState> => {
-    const last = rolloutLookups.get(s.sessionId)
-    if (last !== undefined && now() - last < ROLLOUT_LOOKUP_MS) return s
-    rolloutLookups.set(s.sessionId, now())
+    if (!isLookupDue(s.sessionId, now())) return s
 
     return withCurrentRollout(s)
   }
@@ -182,7 +181,7 @@ export function makeSessionHost(
         const { turnReadFailedAt: _failedAt, ...read } = arrived
         const s: SessionState = isTurnUnread ? { ...read, turnReadFailedAt: arrived.turnReadFailedAt ?? now() } : read
         if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
-        newestTurns.set(id, newest.id)
+        rememberRecent(newestTurns, id, newest.id)
         const isRunning = newest.kind === 'started'
         if (isRunning === s.presence.isTurnRunning) return withLostQueue(isFailureChanged ? s : arrived, now())
 

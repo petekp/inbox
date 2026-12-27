@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import { SESSION_VERSION } from '../../core/domain/session-version'
 import { withCommandLog } from '../src/command-log'
-import { exclusiveRun, pruneSessions, readState, statePath, updateState } from '../src/state'
+import { exclusiveRun, pruneSessions, readState, statePath, statusCallsInOrder, updateState } from '../src/state'
 import type { OmpState } from '../src/state'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { OMP_LOOK } from '../src/panel'
@@ -81,14 +81,16 @@ test('a save leaves the session file readable only by its owner, also when an ol
   expect(mode()).toBe(0o600)
 })
 
-test('a second exclusive run is refused while one holds the session', async () => {
+test('a resume waits for a busy session while ordinary overlapping updates are skipped', async () => {
   const dir = tempDir()
   let release = () => {}
   const first = exclusiveRun(dir, 's1', () => new Promise<string>(resolve => (release = () => resolve('first'))))
   expect(await exclusiveRun(dir, 's1', async () => 'second')).toEqual({ acquired: false })
   expect(await exclusiveRun(dir, 's2', async () => 'other')).toEqual({ acquired: true, value: 'other' })
+  const resume = exclusiveRun(dir, 's1', async () => 'resumed', 'wait')
   release()
   expect(await first).toEqual({ acquired: true, value: 'first' })
+  expect(await resume).toEqual({ acquired: true, value: 'resumed' })
   expect(await exclusiveRun(dir, 's1', async () => 'again')).toEqual({ acquired: true, value: 'again' })
 })
 
@@ -166,9 +168,9 @@ test('pruning removes the oldest sessions beyond the kept count and never the cu
   expect(await present(`s${total - 1}`)).toBe(true)
 })
 
-test('pruning leaves a session while a change to its command log is in flight, then removes it', async () => {
+test('pruning waits for command log changes and Status calls to finish', async () => {
   const dir = tempDir()
-  const total = KEPT_SESSIONS + 2
+  const total = KEPT_SESSIONS + 3
   for (let n = 0; n < total; n++) {
     await updateState(dir, `s${n}`, withTurns(n))
     const at = new Date(1_700_000_000_000 + n * 1000)
@@ -176,13 +178,15 @@ test('pruning leaves a session while a change to its command log is in flight, t
   }
   let release = () => {}
   const inFlight = withCommandLog(dir, 's1', () => new Promise<void>(resolve => (release = resolve)))
-  await pruneSessions(dir, 's0')
+  await statusCallsInOrder(dir, 's2', () => pruneSessions(dir, 's0'))
   expect(existsSync(statePath(dir, 's1'))).toBe(true)
-  expect(existsSync(statePath(dir, 's2'))).toBe(false)
+  expect(existsSync(statePath(dir, 's2'))).toBe(true)
+  expect(existsSync(statePath(dir, 's3'))).toBe(false)
   release()
   await inFlight
   await pruneSessions(dir, 's0')
   expect(existsSync(statePath(dir, 's1'))).toBe(false)
+  expect(existsSync(statePath(dir, 's2'))).toBe(false)
 })
 
 test('a session 0.6.0 saved loads with its ledger and held rows, and with no kept panel state', async () => {

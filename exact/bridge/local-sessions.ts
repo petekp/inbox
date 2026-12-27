@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readdir, readFile, rename } from 'node:fs/promises'
+import { missingAsNull } from '../../core/view/session-files'
+import { removeFile, writePrivateFile } from '../../node-host/atomic-write'
 import { join } from 'node:path'
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
-import { createLocalProvider, localStateFolder, type LocalProviderFiles } from '../../core/remote/local-provider'
+import {
+  createLocalProvider,
+  localStateFolder,
+  type LocalProvider,
+  type LocalProviderFiles,
+} from '../../core/remote/local-provider'
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
 import { isPidRunning } from '../../node-host/pid'
@@ -29,30 +35,11 @@ const nodeLocalFiles: LocalProviderFiles = {
       throw error
     }
   },
-  async read(path: string): Promise<string | null> {
-    try {
-      return await readFile(path, 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-      throw error
-    }
-  },
-  async write(path: string, text: string): Promise<void> {
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeFile(path, text, { encoding: 'utf8', mode: 0o600 })
-  },
-  async move(from: string, to: string): Promise<void> {
-    await mkdir(dirname(to), { recursive: true, mode: 0o700 })
-    await rename(from, to)
-  },
+  read: path => readFile(path, 'utf8').catch(missingAsNull),
+  write: writePrivateFile,
+  move: (from, to) => rename(from, to),
   moveNoReplace,
-  async remove(path: string): Promise<void> {
-    try {
-      await unlink(path)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-  },
+  remove: removeFile,
   async livePids(pids: readonly number[]): Promise<ReadonlySet<number>> {
     return new Set(pids.filter(isPidRunning))
   },
@@ -73,6 +60,7 @@ type BridgeLocalProvider = {
     press: RowPress | PrPress,
     preconditions: readonly Precondition[],
     now?: number,
+    beforePublish?: (pressId: string) => Promise<void>,
   ): Promise<PressOutcome>
 }
 
@@ -93,7 +81,7 @@ export function entryAttention(counts: { asks: number; findings: number; prs: nu
   ].join(' · ')
 }
 
-function summaryToDirectoryEntry(s: SessionSummary, _duplicateNames?: ReadonlySet<string>): DirectoryEntry {
+function summaryToDirectoryEntry(s: SessionSummary): DirectoryEntry {
   const id = localCatalogId(s.sessionKey)
   return {
     id,
@@ -127,7 +115,7 @@ export function createBridgeLocalProvider(opts?: {
   const byCatalogId = new Map<string, SessionSummary>()
   const bySessionKey = new Map<SessionKey, SessionSummary>()
 
-  const inner: SessionProvider = stateFolder
+  const inner: LocalProvider = stateFolder
     ? createLocalProvider({
         files: opts?.files ?? nodeLocalFiles,
         stateFolder,
@@ -165,12 +153,8 @@ export function createBridgeLocalProvider(opts?: {
       return result
     },
     async directory(): Promise<DirectoryEntry[]> {
-      const { summaries } = await inner.list()
-      syncMaps(summaries)
-      const counts = new Map<string, number>()
-      for (const s of summaries) counts.set(s.name, (counts.get(s.name) ?? 0) + 1)
-      const duplicates = new Set([...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name))
-      return summaries.map(s => summaryToDirectoryEntry(s, duplicates))
+      const { summaries } = await this.list()
+      return summaries.map(summaryToDirectoryEntry)
     },
     summaryByCatalogId(id: string): SessionSummary | undefined {
       return byCatalogId.get(id)
@@ -197,8 +181,8 @@ export function createBridgeLocalProvider(opts?: {
       const text = await (opts?.files ?? nodeLocalFiles).read(join(folder, sessionId, `${pressId}.json`))
       return text === null
     },
-    apply(sessionKey: SessionKey, press: RowPress | PrPress, preconditions: readonly Precondition[], now = Date.now()) {
-      return inner.apply(sessionKey, press, preconditions, now)
+    apply(sessionKey, press, preconditions, now = Date.now(), beforePublish) {
+      return inner.apply(sessionKey, press, preconditions, now, beforePublish)
     },
   }
 }
@@ -226,6 +210,7 @@ export async function applyLocalScopedPress(o: {
   press: RowPress | PrPress
   now?: number
   provider?: BridgeLocalProvider
+  beforePublish?: (saved: LocalPressSaved) => Promise<void>
 }): Promise<{ saved: LocalPressSaved } | { refused: string }> {
   const local = o.provider ?? bridgeLocalProvider
   const localTarget = await local.findBySessionKey(o.sessionKey)
@@ -243,21 +228,28 @@ export async function applyLocalScopedPress(o: {
     rowVersion ? [{ kind: 'row-version', row: o.rowId, version: rowVersion }] : [],
     localNow,
   )
-  const outcome = await local.apply(o.sessionKey, o.press, preconditions, localNow)
-  if (outcome.is === 'not-taken') return { refused: outcome.reason }
-  const saved: LocalPressSaved = {
-    ok: outcome.is === 'taken',
+  const pending = (pressId: string): LocalPressSaved => ({
+    ok: false,
     id: o.id,
-    state: outcome.is === 'taken' ? 'submitted' : 'unconfirmed',
-    error: outcome.is === 'taken' ? '' : outcome.reason,
+    state: 'unconfirmed',
+    error: 'Delivery is not confirmed. Your reply is kept.',
     localSessionKey: o.sessionKey,
     key: o.requestKey,
     text: o.requestText,
     session: localTarget.sessionId,
     press: o.press,
     submittedAt: localNow,
-    sent: { pressId: outcome.pressId, rowId: o.rowId },
-  }
+    sent: { pressId, rowId: o.rowId },
+  })
+  const outcome = await local.apply(o.sessionKey, o.press, preconditions, localNow, async pressId => {
+    await o.beforePublish?.(pending(pressId))
+  })
+  if (outcome.is === 'not-taken') return { refused: outcome.reason }
+  const receipt = pending(outcome.pressId)
+  const saved: LocalPressSaved =
+    outcome.is === 'taken'
+      ? { ...receipt, ok: true, state: 'submitted', error: '' }
+      : { ...receipt, error: outcome.reason }
   return { saved }
 }
 

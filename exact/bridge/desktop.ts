@@ -71,8 +71,9 @@ export async function desktopRequest(
     throw new Error('The desktop connection is not private.')
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(binding.socket)
-    let bytes = Buffer.alloc(0),
-      settled = false
+    const chunks: Buffer[] = []
+    let size = 0
+    let settled = false
     const finish = (error: Error | null, value?: unknown) => {
       if (settled) return
       settled = true
@@ -91,12 +92,17 @@ export async function desktopRequest(
       if (!settled) finish(new Error('The desktop host closed without an answer.'))
     })
     socket.on('data', chunk => {
-      bytes = Buffer.concat([bytes, typeof chunk === 'string' ? Buffer.from(chunk) : chunk])
-      if (bytes.length > 4 * 1024 * 1024 + 1024) return finish(new Error('The desktop response is too large.'))
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      size += bytes.length
+      if (size > 4 * 1024 * 1024 + 1024) return finish(new Error('The desktop response is too large.'))
       const end = bytes.indexOf(10)
-      if (end < 0) return
+      if (end < 0) {
+        chunks.push(bytes)
+        return
+      }
+      chunks.push(bytes.subarray(0, end))
       try {
-        const response = JSON.parse(bytes.subarray(0, end).toString('utf8'))
+        const response = JSON.parse(Buffer.concat(chunks).toString('utf8'))
         if (!response || response.ok !== true)
           throw new Error(
             typeof response?.error === 'string' ? response.error : 'The desktop host refused the request.',

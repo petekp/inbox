@@ -73,6 +73,8 @@ const promptTurn = (s: World, conversation: string, lastUserInput: string) =>
 
 test('a newer build waits until a pressed answer reached the agent, then sends nothing again', async () => {
   const { s, id } = await withQuestion()
+  const startupDeadline = performance.now() + 1_000
+  while (!s.server.isIdle() && performance.now() < startupDeadline) await Bun.sleep(5)
   expect(s.server.isIdle()).toBe(true)
 
   await answer(s, id)

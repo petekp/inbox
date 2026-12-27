@@ -20,9 +20,8 @@ import type { HostDeps } from './server-host'
 import { serverFollowers } from './server-follow'
 import type { Running } from './server-follow'
 import type { EventStream } from './server-terminal'
-import { agentSessionOf, conversationOf, HERDR_TOOLS, paneSessionOf } from './server-tools'
+import { agentSessionOf, callDesktopTool, conversationOf, HERDR_TOOLS, paneSessionOf } from './server-tools'
 import { sidePane } from './side-pane'
-import { callDesktopTool } from './desktop-host'
 import type { ServerAbout } from './desktop-view'
 import { openWork } from './open-work'
 import { applyTurnEvent } from './session'
@@ -103,10 +102,10 @@ type Server = ((m: Message) => Promise<Record<string, unknown> | null>) & {
 }
 
 export function makeServer(given: ServerDeps): Server {
-  const { onWrite } = given
-  const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => void onWrite(s).catch(() => undefined)) }
-  const { dir, now } = deps
   const work = makeBackground()
+  const { onWrite } = given
+  const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => work.track(onWrite(s))) }
+  const { dir, now } = deps
   const open = openWork(deps.after)
   const sessionDeps = { ...deps, after: open.after, during: open.during }
   const stops: (() => void)[] = []
@@ -117,9 +116,9 @@ export function makeServer(given: ServerDeps): Server {
   let host: Running | null = null
 
   function prepare(r: Running, id: string): void {
-    if (prepared.has(id)) return
+    if (isStopped || prepared.has(id)) return
     prepared.add(id)
-    work.track(reconcileUpdateStatus(r.sessions.storeOf(id)))
+    work.track(reconcileUpdateStatus(r.sessions.storeOf(id, 'existing')))
     if (r.mode === 'desktop') work.track(r.sessions.reconcileDesktopTurn(id))
     work.track(agyStore.pruneSessions(dir, id))
   }
@@ -247,7 +246,7 @@ export function makeServer(given: ServerDeps): Server {
     let isUnseenAsk = false
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        deps.delegate?.(id).catch(() => null) ?? null,
+        name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
         name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
@@ -340,9 +339,17 @@ export function makeServer(given: ServerDeps): Server {
     return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } }
   }
 
-  async function endSession(): Promise<void> {
+  function stop(): void {
+    if (isStopped) return
+    isStopped = true
     stopRetry?.()
+    followers.stop()
+    pane.stop()
     for (const stop of stops.splice(0)) stop()
+  }
+
+  async function endSession(): Promise<void> {
+    stop()
     const r = await ready
     let timer: ReturnType<typeof setTimeout> | undefined
     const waited = new Promise<void>(resolve => (timer = setTimeout(resolve, END_WAIT_MS)))
@@ -350,18 +357,7 @@ export function makeServer(given: ServerDeps): Server {
     clearTimeout(timer)
     if (!r) return
     if (r.mode === 'desktop') {
-      for (const id of prepared) {
-        const store = r.sessions.storeOf(id)
-        const saved = await store.read().catch(() => null)
-        if (saved?.presence.isTurnRunning !== true) continue
-        await store
-          .update(s =>
-            s.presence.isTurnRunning
-              ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-              : s,
-          )
-          .catch(() => undefined)
-      }
+      for (const id of prepared) await r.sessions.endDesktopTurn(id).catch(error => deps.log(message(error)))
       return
     }
     const id = await currentRoot(r)
@@ -372,19 +368,17 @@ export function makeServer(given: ServerDeps): Server {
     await deps.removeSummary?.(id)
   }
 
-  return Object.assign((m: Message) => open.during(() => handle(m)), {
+  const receive = (m: Message) => {
+    if (isStopped) return Promise.resolve(null)
+    const reply = open.during(() => handle(m))
+    work.track(reply)
+    return reply
+  }
+  return Object.assign(receive, {
     ready: ready.then(r => r !== null),
-    end: () => {
-      isStopped = true
-      return (ending ??= endSession())
-    },
+    end: () => (ending ??= endSession()),
     isIdle: () => open.isIdle() && work.isIdle() && host?.sessions.isAwaitingArrival() !== true,
     handover: () => ({ activation: decided, prepared: [...prepared] }),
-    stop: () => {
-      isStopped = true
-      stopRetry?.()
-      followers.stop()
-      for (const stop of stops.splice(0)) stop()
-    },
+    stop,
   })
 }

@@ -1,8 +1,9 @@
 import { loadSavedNavigation, storeNavigation } from '../client-navigation'
 import { pruneExpiredReceipts } from '../bridge/commands'
-import { VIEW_REQUEST_BYTES } from '../view-limits'
+import { VIEW_SCHEMA } from '../wire-schema'
+import { SCOPE_ALL_ID, VIEW_REQUEST_BYTES } from '../view-limits'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { access, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadCachedInbox, loadCachedDirectory } from '../client-cache'
@@ -110,6 +111,16 @@ test('saved views survive restart as read-only and never cross host or session b
   await loadCachedDirectory(shared, origin, async () => oversized)
   expect((await loadCachedInbox(shared, origin, session, unavailable)).name).toBe('Reconnected session')
   expect((await loadCachedDirectory(shared, origin, unavailable)).error.length).toBeLessThan(1000)
+  const other = origin + '/other'
+  const slow = Promise.withResolvers<unknown>()
+  const prior = loadCachedInbox(shared, origin, session, () => slow.promise)
+  const replacement = { ...live, name: 'Other host' }
+  await loadCachedInbox(shared, other, session, async () => replacement)
+  slow.resolve(reopened)
+  await prior
+  expect((await loadCachedInbox(shared, other, session, unavailable)).name).toBe('Other host')
+  expect((await loadCachedInbox(storage(), other, session, unavailable)).name).toBe('Other host')
+  await expect(loadCachedInbox(shared, origin, session, unavailable)).rejects.toThrow('Offline')
   await writeFile(cacheFile, '{broken')
   await expect(loadCachedInbox(storage(), origin, session, unavailable)).rejects.toThrow('Offline')
 })
@@ -155,6 +166,39 @@ test('an upgrade leaves the removed demo for the previous real session without l
   expect(await loadSavedNavigation(storage)).toEqual(restored)
   await writeFile(path, JSON.stringify({ ...saved, places: [sample] }))
   expect(await loadSavedNavigation(storage)).toMatchObject({ selected: '', tab: 'sessions', places: [] })
+})
+
+test('recovering an unknown Resume all operation leaves every stop in place', async () => {
+  const f = await startFixture({ stopped: true })
+  try {
+    const url = new URL('/api/view', f.origin)
+    url.searchParams.set('session', SCOPE_ALL_ID)
+    url.searchParams.set('schema', String(VIEW_SCHEMA))
+    const all = (await fetch(url).then(r => r.json())) as Result<'loadInbox'>
+    const action = all.askGroups.find(g => g.id === 'api-error-stops')?.actions[0]
+    if (!action) throw new Error('Expected Resume all')
+    const before = await readFile(join(f.root, 'state.json'), 'utf8')
+    const send = async (recover: boolean) =>
+      fetch(f.origin + '/api/press', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          session: SCOPE_ALL_ID,
+          key: action.key,
+          operation: 'a'.repeat(32),
+          text: '',
+          recover,
+          shownSince: 0,
+        }),
+      }).then(r => r.json()) as Promise<Result<'press'>>
+    const refused = await send(true)
+    expect(refused.state).toBe('refused')
+    expect(await send(false)).toEqual(refused)
+    expect(await readdir(join(f.root, 'receipts'))).toEqual([refused.id + '.json'])
+    expect(await readFile(join(f.root, 'state.json'), 'utf8')).toBe(before)
+  } finally {
+    await f.stop()
+  }
 })
 
 test('recovery never publishes a reply the helper did not previously accept', async () => {
@@ -270,6 +314,36 @@ test('a deliberate legacy retry can replace a refusal without replaying during r
     expect(retry).toMatchObject({ state: 'submitted' })
   } finally {
     await fixture.stop()
+  }
+})
+
+test('an interrupted Resume all expires without expiring a single session’s Resume', async () => {
+  const dir = join(root, 'receipts')
+  await mkdir(dir, { recursive: true })
+  const old = Date.now() - 25 * 60 * 60_000
+  const group = {
+    ok: false,
+    session: SCOPE_ALL_ID,
+    state: 'unconfirmed',
+    press: { action: 'resume', id: 'session' },
+    error: 'Unknown',
+  }
+  const states = [
+    { ...group, submittedAt: old },
+    group,
+    { ...group, submittedAt: Date.now() },
+    { ...group, session, submittedAt: old },
+  ]
+  for (const [i, value] of states.entries()) {
+    const id = String(i).repeat(64)
+    const path = join(dir, id + '.json')
+    await writeFile(path, JSON.stringify({ ...value, id }))
+    if (i === 1) await utimes(path, new Date(old), new Date(old))
+    const response = await fetch(origin + '/api/receipt?id=' + id)
+    expect(response.status).toBe(200)
+    const state = i < 2 ? 'expired' : 'unconfirmed'
+    expect(await response.json()).toMatchObject({ ok: false, id, state })
+    expect(JSON.parse(await readFile(path, 'utf8')).state).toBe(state)
   }
 })
 

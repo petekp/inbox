@@ -7,6 +7,7 @@ import { press, startPress, wakeAfterSettle } from '../core/runtime/host-press'
 import { recorded } from '../core/runtime/session-presses'
 import { NO_HOLDS } from '../core/view/timing'
 import type { Session } from '../types'
+import { orderedKeys } from '../core/runtime/session-host'
 import { fakeHost } from './session-fake-host'
 
 test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes with its row and a late refusal marks it Not sent', async () => {
@@ -72,6 +73,29 @@ test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes wi
 
   expect(events).toEqual(['Fix sent with its row', 'Discuss sent with its row', 'Discuss pressed'])
   expect(failedReason).toBe('the session was stopped')
+})
+
+test('two simultaneous typed replies reach the same row in order', async () => {
+  const base = fakeHost(async () => null)
+  const updates = orderedKeys()
+  let now = 1_000_000
+  const host = {
+    ...base.host,
+    now: () => now,
+    update: (change: (s: Session) => Session | Promise<Session>) => updates.run('chat', () => base.host.update(change)),
+  }
+  const input = { kind: 'task', ask: 'Sign in to staging' }
+  await host.update(s => recorded(CLAUDE_CODE, s, 'record', input, now, TOOL_FIELDS, null).state)
+  const id = (await host.read()).ledger.items[0]?.id
+  if (!id) throw new Error('Expected the task')
+  const send = (text: string) => press(host, { action: 'type', id, text }, false, NO_HOLDS)
+  await Promise.all([send('Which account?'), send('What about staging?')])
+  now += host.settleWindowMs
+  await wakeAfterSettle(host)
+  expect(base.delivered.map(text => text.split('\n').at(-1))).toEqual([
+    'My question about it: Which account?',
+    'My question about it: What about staging?',
+  ])
 })
 
 async function turnRunning() {

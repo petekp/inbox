@@ -104,11 +104,16 @@ export function recordPress(
   ctx: { now: number; turnsStarted: number },
   previous?: LastAction,
 ): LastAction {
+  const priorReply =
+    previous?.action === 'type' && previous.delivery?.state === 'unconfirmed' && previous.delivery.id
+      ? { id: previous.delivery.id, arrived: false }
+      : previous?.priorReply
   return {
     kind,
     action,
     text,
     at: ctx.now,
+    ...(action !== 'type' && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
     ...keptExplanation(previous),

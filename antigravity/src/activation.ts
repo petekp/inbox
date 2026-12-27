@@ -158,6 +158,17 @@ export function activation(f: ActivationFacts): Activation {
   }
 }
 
+const processKey = (owner: AgyProcess) => `${owner.pid}-${owner.startedAt.replace(/[^\w]+/g, '-')}`
+
+/** A server can still be winding down while the replacement owns a live turn. */
+export async function hasProcessEnded(run: Run, owner: string, isRunning: (pid: number) => boolean): Promise<boolean> {
+  const pid = Number(owner.split('-')[0])
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  if (!isRunning(pid)) return true
+  const current = await readAgyProcess(run, pid)
+  return current !== null && processKey(current) !== owner
+}
+
 /** `program` is undefined when `ps -o comm=` failed, and null when it printed nothing. */
 type AgyProcess = { pid: number; startedAt: string; command: string; program: string | null | undefined }
 
@@ -273,7 +284,7 @@ export async function hostActivation({
 }): Promise<Activation> {
   const agy = await readAgyProcess(run, agyPid)
   if (agy === null) return { isHost: false, why: 'the parent process is not agy', isUndecided: true }
-  const processId = `${agy.pid}-${agy.startedAt.replace(/[^\w]+/g, '-')}`
+  const processId = processKey(agy)
   const fileName = `${processId}.json`
   const saved = join(dir, fileName)
   const decided = await readFile(saved, 'utf8')

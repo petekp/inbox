@@ -57,10 +57,19 @@ export function watchedPresses(folder: string, isRecursive: boolean, isPrivate: 
     let isStopped = false
     let watcher: FSWatcher | null = null
     let startRead: ReturnType<typeof setTimeout> | null = null
+    let pending: ReturnType<typeof setImmediate> | null = null
+    const changed = () => {
+      if (pending || isStopped) return
+      pending = setImmediate(() => {
+        pending = null
+        if (!isStopped) wake()
+      })
+      pending.unref()
+    }
     void (isPrivate ? ensurePrivateDir(folder) : mkdir(folder, { recursive: true }))
       .then(() => {
         if (isStopped) return
-        watcher = watch(folder, { recursive: isRecursive }, () => wake())
+        watcher = watch(folder, { recursive: isRecursive }, changed)
         watcher.on('error', err => log(`Presses not watched: ${message(err)}`))
         wake()
         startRead = setTimeout(wake, WATCH_START_MS)
@@ -72,6 +81,7 @@ export function watchedPresses(folder: string, isRecursive: boolean, isPrivate: 
       isStopped = true
       watcher?.close()
       if (startRead) clearTimeout(startRead)
+      if (pending) clearImmediate(pending)
     }
   }
 }

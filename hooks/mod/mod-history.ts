@@ -1,7 +1,8 @@
 import type { Session } from '../../types'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
+import { mapFiles } from '../../core/runtime/file-batches'
 import { historyStep, isHistoryStepNeeded, recordMatches } from '../../core/runtime/history-store'
-import type { HistoryPlace } from '../../core/runtime/history-store'
+import type { HistoryPlace, HistoryStep } from '../../core/runtime/history-store'
 import { historyFolder } from '../../core/domain/question-history'
 import { upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
@@ -14,6 +15,7 @@ export type HistoryEngine = Pick<SaveEngine, 'store' | 'now'> & {
   stateEnv: () => Promise<{ XDG_STATE_HOME: string | undefined; HOME: string | undefined }>
   fs: {
     list: (folder: string) => Promise<readonly { name: string; kind: string; mtimeMs: number }[]>
+    exists: (path: string) => Promise<boolean>
     read: (path: string) => Promise<string>
     write: (path: string, text: string) => Promise<void>
   }
@@ -33,17 +35,15 @@ function historyPlace(e: HistoryEngine): Promise<HistoryPlace | null> {
           (await e.fs.list(dir).catch(() => []))
             .filter(e => e.kind === 'file')
             .map(e => ({ name: e.name, mtimeMs: e.mtimeMs })),
-        read: path => e.fs.read(path),
+        read: async path => ((await e.fs.exists(path)) ? e.fs.read(path) : null),
         write: (path, text) => e.fs.write(path, text),
       },
       keptSessions: async () => {
         const ids = (await e.store.keys()).flatMap(k => SESSION_KEY.exec(k)?.slice(1, 2) ?? [])
-        const read = await Promise.all(
-          ids.map(async id => {
-            const saved = (await e.store.get(`s:${id}`).catch(() => undefined)) as SavedSession | undefined
-            return saved ? { id, session: upgradeSession(saved) } : null
-          }),
-        )
+        const read = await mapFiles(ids, async id => {
+          const saved = (await e.store.get(`s:${id}`).catch(() => undefined)) as SavedSession | undefined
+          return saved ? { id, session: upgradeSession(saved) } : null
+        })
         return read.filter(x => x !== null)
       },
     }
@@ -52,23 +52,17 @@ function historyPlace(e: HistoryEngine): Promise<HistoryPlace | null> {
   return place
 }
 
-/**
- * `change` followed by the question history's step for the session of conversation `id`, as `historyStep` says. A
- * change that gives the step nothing to do makes no engine call, and a change that returns at once still does.
- */
-export function withHistory(
-  e: HistoryEngine,
+export async function withHistory(
+  e: HistoryEngine | undefined,
   id: string,
-  change: (s: Session) => Session | Promise<Session>,
-): (s: Session) => Session | Promise<Session> {
-  return s => {
-    const step = (after: Session) =>
-      isHistoryStepNeeded(s, after)
-        ? (async () => historyStep(await historyPlace(e), id, s, after, await e.now()))().catch(() => after)
-        : after
-    const changed = change(s)
-
-    return changed instanceof Promise ? changed.then(step) : step(changed)
+  before: Session,
+  after: Session,
+): Promise<HistoryStep<Session>> {
+  if (!e || !isHistoryStepNeeded(before, after)) return { session: after }
+  try {
+    return await historyStep(await historyPlace(e), id, before, after, await e.now())
+  } catch {
+    return { session: after }
   }
 }
 

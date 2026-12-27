@@ -6,7 +6,8 @@ import { demoSession } from '../../core/view/demo'
 import { pressed, savesLastAction } from '../../core/view/pressed'
 import { GIVE_UP_MS, settleOuts } from '../src/out'
 import { AGENT, NOW } from './fixtures'
-import { outOn, rowId, view } from './queue-fixtures'
+import { PressQueue } from '../src/press-queue'
+import { endedOf, fakeIo, NEVER, opts, outOn, rowId, target, view } from './queue-fixtures'
 
 test('a press waits for a host to take its file, even once its row changed, and by the give-up time reads not confirmed if taken, else goes back', () => {
   const changed = outOn(rowId, { before: 'other' })
@@ -123,4 +124,23 @@ test('each press the look checks by its row’s last action saves one named for 
     { action: 'undo', id: question.id },
   ]
   expect(marks.map(savesLastAction)).toEqual([false, false, false])
+})
+
+test('a stalled file write ends uncertain and a late completion cannot settle or wake it again', async () => {
+  const write = Promise.withResolvers<null>()
+  const { io, clock, woken } = fakeIo({ write: () => write.promise })
+  const queue = new PressQueue(io)
+  const sent = queue.send(target, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1))
+  if (sent.is !== 'sent') throw new Error('Expected a started press')
+  const finishing = sent.finish(
+    async (_effects, pending) => pending,
+    () => undefined,
+  )
+  expect(queue.nextCheckAt()).not.toBeNull()
+  clock.now += GIVE_UP_MS
+  await queue.settle(view, null, AGENT, NEVER)
+  expect(endedOf(queue).map(e => e.outcome.isUnconfirmed)).toEqual([true])
+  write.resolve(null)
+  await finishing
+  expect([queue.outs, endedOf(queue), woken]).toEqual([[], [], []])
 })

@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { NO_HOLDS } from '../../core/view/timing'
 import { notePrompt, viewOf } from '../src/core'
 import { makeServer } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
-import { readState, statePath, updateState } from '../src/state'
-import { ANSWER, pollTab, setup } from './server-fixtures'
+import { readState, updateState } from '../src/state'
+import { ANSWER, blockSessionWrites, pollTab, setup } from './server-fixtures'
 
-test('an accepted queue survives a failed final state write as an unconfirmed press', async () => {
+test('an accepted queue survives a failed final state write as an unconfirmed press', async t => {
   const { dir } = await setup(0)
   let accepted = false
   let at = 100
@@ -20,7 +19,7 @@ test('an accepted queue survives a failed final state write as an unconfirmed pr
     exec: async args => {
       if (args[1] === 'queue') {
         accepted = true
-        mkdirSync(`${statePath(dir, 's1')}.${process.pid}.tmp`)
+        blockSessionWrites(t, dir)
         return { code: 0, stdout: 'Queued message q1\n', stderr: '' }
       }
       return { code: 1, stdout: '', stderr: '' }

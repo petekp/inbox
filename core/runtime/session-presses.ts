@@ -2,7 +2,7 @@ import { isResumable, isResumeRequested, RESUME_TEXT } from '../view/banners'
 import { settledCollapses } from '../view/collapse'
 import { remoteHeldRows } from './remote-viewers'
 import type { SessionHost } from './session-host'
-import { pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
+import { appliedCommands, pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
 import type { CarriedCommands, CommandRunner, CommandStore } from './remote-command-state'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
@@ -13,10 +13,11 @@ import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
-import { isViewKept } from '../view/pr-views'
+import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
+import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import { actionId } from '../domain/press-labels'
 import {
   applyPress,
@@ -134,7 +135,14 @@ export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActi
   s: S,
   isQuit: (x: Session['sent'][number]) => boolean = () => true,
 ): S {
-  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && !x.commandIds?.length && isQuit(x)
+  return markInterrupted(s, x => !x.commandIds?.length && isQuit(x))
+}
+
+function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions'>>(
+  s: S,
+  interrupted: (x: Session['sent'][number]) => boolean,
+): S {
+  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && interrupted(x)
   if (!s.sent.some(isCutOff)) return s
   const cutOffIds = new Set(s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : [])))
   const lastActions = Object.fromEntries(
@@ -171,25 +179,35 @@ export const attemptRunner = (commands: CommandStore | undefined): { runner?: Co
  * Marks as uncertain each attempt whose sending process no longer runs, for a host whose processes name themselves. An
  * attempt that names no process was saved by a build from before attempts named theirs, so its process has quit.
  */
-export async function recoverStrandedAttempts<S extends Session>(host: {
-  commands?: CommandStore
-  read(): Promise<S>
-  update(change: (s: S) => S | Promise<S>): Promise<S>
-}): Promise<void> {
+export async function recoverStrandedAttempts<S extends Session>(
+  host: {
+    commands?: CommandStore
+    update(change: (s: S) => S | Promise<S>): Promise<S>
+  },
+  current: S,
+): Promise<S> {
   const store = host.commands
-  if (!store) return
+  if (!store) return current
   const keyOf = (r: CommandRunner) => `${r.id}:${r.startedAt}`
   const runners = new Map<string, CommandRunner>()
   let hasUnnamed = false
-  for (const x of (await host.read()).sent) {
-    if (x.phase !== 'attempting' || x.commandIds?.length) continue
+  for (const x of current.sent) {
+    if (x.phase !== 'attempting') continue
     if (x.runner) runners.set(keyOf(x.runner), x.runner)
     else hasUnnamed = true
   }
   const quit = new Set<string>()
   for (const [key, runner] of runners) if (!(await store.isRunning(runner))) quit.add(key)
-  if (quit.size > 0 || hasUnnamed)
-    await host.update(s => withAttemptsUncertain(s, x => !x.runner || quit.has(keyOf(x.runner))))
+  if (!quit.size && !hasUnnamed) return current
+  const applied = current.sent.some(x => x.commandIds?.length)
+    ? await appliedCommands(store, current)
+    : new Set<string>()
+  return host.update(s =>
+    markInterrupted(s, x => {
+      const senderQuit = !x.runner || quit.has(keyOf(x.runner))
+      return senderQuit && (!x.commandIds?.length || x.commandIds.every(id => applied.has(id)))
+    }),
+  )
 }
 
 export async function recordDelivery<S extends Session>(
@@ -308,7 +326,13 @@ export function recorded<S extends Session>(
 
 /** `s` with the rows a look holds in place and the start of its showing, which `pruned` keeps the records of. */
 export function withHolds<S extends Session>(s: S, holds: Holds): S {
-  return { ...s, heldRows: Object.keys(holds.replies), shownSince: holds.shownSince }
+  const heldRows = Object.keys(holds.replies)
+  const unchanged =
+    s.shownSince === holds.shownSince &&
+    heldRows.length === s.heldRows.length &&
+    heldRows.every((id, i) => id === s.heldRows[i])
+
+  return unchanged ? s : { ...s, heldRows, shownSince: holds.shownSince }
 }
 
 /**
@@ -320,15 +344,17 @@ export function rowsInPlace(
   now = Date.now(),
   viewers: Parameters<typeof remoteHeldRows>[0] = {},
 ): Set<string> {
-  const sending = Object.entries(s.lastActions).flatMap(([id, a]) =>
-    isSendOnItsWay(pendingDeliveryAt(a, now)) ? [id] : [],
-  )
-  const since = [
-    ...Object.entries(s.lastActions).map(([id, a]) => ({ id, at: a.at })),
-    ...[...s.ledger.closed, ...s.ledger.closedFindings].map(c => ({ id: c.id, at: closedAt(c) })),
-  ].flatMap(x => (isShownSince(x.at, s.shownSince) ? [x.id] : []))
+  const rows = new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s)])
+  for (const [id, last] of Object.entries(s.lastActions)) {
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent)
+    if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id)
+  }
+  if (s.shownSince !== null) {
+    for (const records of [s.ledger.closed, s.ledger.closedFindings])
+      for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id)
+  }
 
-  return new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s), ...sending, ...since])
+  return rows
 }
 
 /**
@@ -337,17 +363,10 @@ export function rowsInPlace(
  * `settledCollapses` says.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
-  const views = Object.fromEntries(
-    Object.entries(s.prViews.views).filter(([ref]) =>
-      isViewKept(s.prViews, s.ledger, s.lastActions, ref, s.shownSince, now),
-    ),
-  )
-  const isViewDropped = Object.keys(views).length < Object.keys(s.prViews.views).length
-
   return settledCollapses({
     ...s,
     ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
-    prViews: isViewDropped ? { ...s.prViews, views } : s.prViews,
+    prViews: keptPrViews(s, now),
   })
 }
 

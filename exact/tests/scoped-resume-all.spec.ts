@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionSummary, SummaryAsk } from '../../core/domain/session-tree'
@@ -89,12 +89,14 @@ test('Resume all in the All scope sends each session its Resume and reports each
 
     const sent: string[] = []
     const labelsWhileSending: string[] = []
+    const groupStates: string[] = []
     const receipt = await publishResumeAll(
       'r1',
       join(root, 'receipts', 'r1.json'),
       { key, text: '', session: SCOPE_ALL_ID, operation: 'f'.repeat(32) },
       offer,
       async request => {
+        groupStates.push(JSON.parse(readFileSync(join(root, 'receipts', 'r1.json'), 'utf8')).state)
         sent.push(request.key)
         labelsWhileSending.push(
           groupOf(sessions, now)
@@ -109,6 +111,7 @@ test('Resume all in the All scope sends each session its Resume and reports each
     expect(receipt).toMatchObject({ ok: true, state: 'confirmed' })
     expect(sent).toEqual(offer.resumes.map(t => t.key))
     expect(new Set(sent).size).toBe(2)
+    expect(groupStates).toEqual(['unconfirmed', 'unconfirmed'])
     expect(labelsWhileSending).toEqual(['Resuming 2…', 'Resuming 2…'])
     expect(resolveResumeAll(key, SCOPE_ALL_ID)).toBeUndefined()
 

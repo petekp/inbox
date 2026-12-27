@@ -1,5 +1,6 @@
 import { ENTER_FADE_MS, enterDelayMs, LEAVE_FADE_MS, leaveFaintMs, titleFades } from '../../core/view/row-motion'
 import { fade, fadeShown, glides, isRunning, opacityOf } from './tab-glide'
+import { formHolds } from './tab-state'
 import { fadeFaintWhileGrowing } from './tab-panel-fade'
 
 /** The form a row leaves as it settles or as Undo brings it back, drawn over the form it takes. */
@@ -31,19 +32,16 @@ export function takenPartsShown(el: HTMLElement): number[] {
   return taken ? partsOf(taken, null).map(opacityOf) : []
 }
 
-/** Each row's form change, by its `since`, and how long its height holds (`formHoldMs`). */
-const holds = new Map<string, { since: number; ms: number }>()
-
 /**
  * How long a row's form change from `since` holds its height: until the form it leaves shows under `FAINT_OPACITY`,
  * from the opacity its parts showed as the change started, `partsShown`, as in Herdr. A change whose form showed
  * nothing yet holds for none.
  */
 export function formHoldMs(key: string, since: number, partsShown: number[] | undefined): number {
-  const held = holds.get(key)
+  const held = formHolds.get(key)
   if (held?.since === since) return held.ms
   const ms = leaveFaintMs(partsShown?.length ? Math.max(...partsShown) : 1)
-  holds.set(key, { since, ms })
+  formHolds.set(key, { since, ms })
 
   return ms
 }

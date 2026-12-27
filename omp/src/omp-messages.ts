@@ -1,5 +1,5 @@
 import type { Turn } from '../../core/domain/conversation'
-import { dialogActivity } from '../../core/domain/catch-up-text'
+import { dialogActivity, type DialogOutcome } from '../../core/domain/catch-up-text'
 import { clip } from '../../core/domain/text'
 import { activityOf, askOutcome, askQuestions } from './tool-calls'
 import type { Stop } from '../../types'
@@ -64,7 +64,7 @@ export function userText(content: unknown): string {
   return typeof content === 'string' ? content : textOfBlocks(content)
 }
 
-type Entry = { type?: unknown; message?: unknown }
+type Entry = { type?: unknown; message?: Message }
 
 type Message = {
   role?: unknown
@@ -76,15 +76,26 @@ type Message = {
   details?: unknown
 }
 
+function recordedAsk(result: Message | undefined): DialogOutcome | null {
+  if (!result) return { kind: 'open' }
+  if (!Array.isArray(result.content)) throw new TypeError('An omp ask result has no content blocks.')
+
+  return askOutcome({ content: result.content, isError: result.isError === true, details: result.details })
+}
+
 /** The conversation of a session branch as turns, from the last `/clear` on. omp's own `/new` starts another session. */
 export function conversationOf(entries: readonly unknown[]): Turn[] {
-  const path = entries as Entry[]
-  const messages = path
-    .slice(path.findLastIndex(e => e.type === 'reset_boundary') + 1)
-    .flatMap(e => (e.type === 'message' && e.message ? [e.message as Message] : []))
-  const results = new Map(
-    messages.flatMap(m => (m.role === 'toolResult' && typeof m.toolCallId === 'string' ? [[m.toolCallId, m]] : [])),
-  )
+  const path = entries as readonly Entry[]
+  const start = path.findLastIndex(e => e.type === 'reset_boundary') + 1
+  const messages: Message[] = []
+  const results = new Map<string, Message>()
+  for (let i = start; i < path.length; i++) {
+    const entry = path[i]
+    if (entry?.type !== 'message' || !entry.message) continue
+    const m = entry.message
+    if (m.role !== 'toolResult') messages.push(m)
+    else if (typeof m.toolCallId === 'string') results.set(m.toolCallId, m)
+  }
 
   return messages.flatMap((m): Turn[] => {
     if (m.role === 'user' && m.synthetic !== true) return [{ role: 'person', text: userText(m.content), activity: [] }]
@@ -95,17 +106,12 @@ export function conversationOf(entries: readonly unknown[]): Turn[] {
       (block: { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown }) => {
         if (block.type !== 'toolCall' || typeof block.name !== 'string') return []
         const input = (block.arguments ?? {}) as Record<string, unknown>
-        const result = typeof block.id === 'string' ? results.get(block.id) : undefined
-        const outcome =
-          block.name === 'ask' && result
-            ? askOutcome({ ...result, content: result.content as never, isError: result.isError === true })
-            : { kind: 'open' as const }
-        const line =
-          block.name !== 'ask'
-            ? activityOf(block.name, input)
-            : outcome
-              ? dialogActivity(askQuestions(input), outcome)
-              : null
+        if (block.name !== 'ask') {
+          const line = activityOf(block.name, input)
+          return line ? [line] : []
+        }
+        const outcome = recordedAsk(typeof block.id === 'string' ? results.get(block.id) : undefined)
+        const line = outcome ? dialogActivity(askQuestions(input), outcome) : null
 
         return line ? [line] : []
       },

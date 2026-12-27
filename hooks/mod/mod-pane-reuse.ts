@@ -1,6 +1,7 @@
 import type { RenderElement, RenderInput, SiteScroll } from 'claude-code'
 
 import type { UiState } from '../../core/view/ui-controller-types'
+import { followUpPresses } from '../pane/pane-keys'
 import { lookOf } from '../pane/palettes'
 import type { Mod } from './mod-ports'
 import { paneState, sessionState } from './mod-state'
@@ -16,6 +17,12 @@ type PlaceTree = (scroll: SiteScroll, now: number) => RenderElement
 const REUSE_MS = 1000
 
 const builds = new Map<RenderInput<'Pane'>['surface'], { inputs: string; at: number; place: PlaceTree }>()
+
+export function forgetPaneBuilds() {
+  builds.clear()
+  followUpPresses.clear()
+  paneState.paintedVersions = null
+}
 
 /** The versions of the state the pane reads, for the look it draws in. Read them in the same batch as the values. */
 export function paneVersions(m: Pick<Mod, 'atoms'>, e: RenderInput<'Pane'>): Promise<string> {

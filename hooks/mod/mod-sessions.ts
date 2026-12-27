@@ -30,10 +30,15 @@ export const conversation: { id: string; root: string; generation: number; loade
   loadedBy: 'mod-start',
 }
 
-export type Owner = { id: string; generation: number }
+export type Owner = Readonly<{ id: string; generation: number }>
 
+let owner: Owner | undefined
+
+/** One identity per load generation, also used for its pending saves. */
 export function currentOwner(): Owner {
-  return { id: conversation.id, generation: conversation.generation }
+  if (!owner || !isCurrent(owner)) owner = { id: conversation.id, generation: conversation.generation }
+
+  return owner
 }
 
 export function isCurrent(owner: Owner): boolean {

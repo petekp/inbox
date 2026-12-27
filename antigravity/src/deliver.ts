@@ -191,9 +191,11 @@ export function agyDelivery<S extends Holding>({
     const s = await read()
     if (s.endedAt !== null || isStopped) return false
     const first = s.held[0]
-    if (!first) return false
+    if (!first || joining.has(first.deliveryId)) return false
     if (!waiters.has(first.deliveryId)) {
-      await refuse([first.deliveryId], RESTARTED_REASON)
+      const uncertain = s.sent.some(send => send.deliveryId === first.deliveryId && send.phase === 'uncertain')
+      if (uncertain) await unhold(first.deliveryId)
+      else await refuse([first.deliveryId], RESTARTED_REASON)
       return true
     }
     // The unrecognized-prompt window counts unbroken reads only, so a turn or a lock wait restarts it.
@@ -287,10 +289,11 @@ export function agyDelivery<S extends Holding>({
     launched = true
     // A person can start another draft after the last check while hc is still waiting to type.
     let guard: ReturnType<typeof setTimeout> | undefined
+    let guarding = true
     // hc refuses a blocked terminal, and agy reports a waiting plan as blocked though its prompt takes the answer.
     const isForced = current.terminal?.status.reading.state === 'plan-review'
     const guardPrompt = () => {
-      if (!readPrompt || abort.signal.aborted || sending?.abort !== abort) return
+      if (!guarding || !readPrompt || abort.signal.aborted || sending?.abort !== abort) return
       guard = setTimeout(async () => {
         const prompt = await promptNow(program)
         // With `--force`, hc would type into a dialog or a plan's review that opened since.
@@ -300,52 +303,61 @@ export function agyDelivery<S extends Holding>({
       }, recheckMs)
       guard.unref?.()
     }
-    guardPrompt()
-    const r = await exec([program, 'send', ...(isForced ? ['--force'] : []), terminal, first.text], abort.signal)
-      .then(
-        x => readExit(program, x),
-        (e: unknown): SendResult => ({ kind: 'failed', reason: message(e) }),
-      )
-      .finally(() => {
-        sending = null
-        clearTimeout(guard)
-        unwatch?.()
+    try {
+      guardPrompt()
+      const r = await exec([program, 'send', ...(isForced ? ['--force'] : []), terminal, first.text], abort.signal)
+        .then(
+          x => readExit(program, x),
+          (e: unknown): SendResult => ({ kind: 'failed', reason: message(e) }),
+        )
+        .finally(() => {
+          guarding = false
+          clearTimeout(guard)
+          unwatch?.()
+        })
+      if (isStopped) return false
+      const next = await update(x => {
+        if (x.endedAt !== null) return x
+        const held =
+          r.kind === 'blocked'
+            ? x.held.map(h =>
+                h.deliveryId === first.deliveryId ? { ...h, waitsFor: 'dialog' as const, blockedAt: statusBefore } : h,
+              )
+            : x.held.filter(h => h.deliveryId !== first.deliveryId)
+
+        return { ...x, held }
       })
-    if (isStopped) return false
-    const next = await update(x => {
-      if (x.endedAt !== null) return x
-      const held =
-        r.kind === 'blocked'
-          ? x.held.map(h =>
-              h.deliveryId === first.deliveryId ? { ...h, waitsFor: 'dialog' as const, blockedAt: statusBefore } : h,
-            )
-          : x.held.filter(h => h.deliveryId !== first.deliveryId)
+      if (isStopped) return false
+      if (next.endedAt !== null) {
+        left(first.deliveryId)
+        return false
+      }
+      if (isArrived(next, first.deliveryId)) {
+        settle(first.deliveryId, { state: 'accepted', queuedId: null })
+        return true
+      }
+      if (r.kind === 'blocked') return false
+      if (r.kind === 'failed' && !abort.signal.aborted) {
+        settle(first.deliveryId, { state: 'rejected', reason: r.reason })
+        return true
+      }
+      const timer = setTimeout(() => {
+        arriving = null
+        settle(first.deliveryId, { state: 'unconfirmed', reason: 'agy did not show the message starting a turn' })
+        void drainInBackground()
+      }, arrivalWaitMs)
+      timer.unref?.()
+      arriving = { deliveryId: first.deliveryId, timer }
 
-      return { ...x, held }
-    })
-    if (isStopped) return false
-    if (next.endedAt !== null) {
-      left(first.deliveryId)
       return false
+    } catch (error) {
+      // The terminal can have accepted the paste even if removing the hold failed.
+      settle(first.deliveryId, { state: 'unconfirmed', reason: message(error) })
+      await unhold(first.deliveryId).catch(() => undefined)
+      return false
+    } finally {
+      sending = null
     }
-    if (isArrived(next, first.deliveryId)) {
-      settle(first.deliveryId, { state: 'accepted', queuedId: null })
-      return true
-    }
-    if (r.kind === 'blocked') return false
-    if (r.kind === 'failed' && !abort.signal.aborted) {
-      settle(first.deliveryId, { state: 'rejected', reason: r.reason })
-      return true
-    }
-    const timer = setTimeout(() => {
-      arriving = null
-      settle(first.deliveryId, { state: 'unconfirmed', reason: 'agy did not show the message starting a turn' })
-      void drainInBackground()
-    }, arrivalWaitMs)
-    timer.unref?.()
-    arriving = { deliveryId: first.deliveryId, timer }
-
-    return false
   }
 
   const drain = async (): Promise<void> => {
@@ -373,19 +385,26 @@ export function agyDelivery<S extends Holding>({
     if (hc() === null) return { state: 'rejected', reason: 'hc was not found' }
     const outcome = new Promise<SendOutcome>(resolve => waiters.set(deliveryId, resolve))
     joining.add(deliveryId)
-    let isEnded = false
-    await update(x => {
-      isEnded = x.endedAt !== null
-      if (isEnded) return x
-      const held = [...x.held.filter(h => h.deliveryId !== deliveryId), { text, deliveryId, waitsFor: 'turn' as const }]
-
-      return { ...x, held }
-    }).finally(() => joining.delete(deliveryId))
-    if (isStopped) return outcome
-    // The hooks may have ended the session after this message joined, while `onSaved` still counted it as joining.
-    const isLeft = isEnded || ((await read()).endedAt !== null && !isInFlight(deliveryId))
-    if (isLeft) left(deliveryId)
-    else void drainInBackground()
+    try {
+      const added = await update(x => {
+        if (x.endedAt !== null) return x
+        const held = [
+          ...x.held.filter(h => h.deliveryId !== deliveryId),
+          { text, deliveryId, waitsFor: 'turn' as const },
+        ]
+        return { ...x, held }
+      })
+      if (isStopped) return outcome
+      const current = added.endedAt === null ? await read() : added
+      const stillHeld = current.held.some(h => h.deliveryId === deliveryId)
+      if (current.endedAt !== null || !stillHeld) left(deliveryId)
+    } catch (error) {
+      waiters.delete(deliveryId)
+      return { state: 'rejected', reason: message(error) }
+    } finally {
+      joining.delete(deliveryId)
+    }
+    if (waiters.has(deliveryId)) void drainInBackground()
 
     return outcome
   }
@@ -445,6 +464,9 @@ export function agyDelivery<S extends Holding>({
     isStopped = true
     cancelRetry()
     unwatchAll?.()
+    unwatchAll = null
+    waiters.clear()
+    joining.clear()
     sending?.abort.abort()
     if (arriving) clearTimeout(arriving.timer)
     arriving = null

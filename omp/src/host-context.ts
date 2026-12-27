@@ -20,6 +20,7 @@ export type OmpContext = {
   cwd: string
   sessionManager: { getSessionId(): string; getBranch(): readonly unknown[] }
   setTimeout(callback: () => void, ms: number): unknown
+  clearTimer?(handle: unknown): void
 }
 
 export type Memory = {
@@ -28,6 +29,7 @@ export type Memory = {
   prShared: PrShared
   /** The session omp shows now. Only it reports to the pane. */
   shownId: string | null
+  session: AbortController
   /** The session the main agent runs. A `task:subagent:*` frame names no session, and only the main agent's own subagents send one here. */
   framesFor: string | null
   /** The working folder of the session omp shows, read when asked, which its presses open paths against. */
@@ -83,6 +85,16 @@ export function isUnattended(ctx: OmpContext): boolean {
 }
 
 export const sessionIdOf = (ctx: OmpContext) => ctx.sessionManager.getSessionId()
+
+/** omp retargets the same session manager before notifying extensions of a switch. */
+export function sessionOwner(ctx: OmpContext, memory: Memory) {
+  const id = sessionIdOf(ctx)
+  const { signal } = memory.session
+  const isCurrent = () =>
+    !signal.aborted && sessionIdOf(ctx) === id && (memory.shownId === null || memory.shownId === id)
+
+  return { id, signal, isCurrent }
+}
 
 /**
  * Whether an `agent_end` ends a loop that omp follows with another loop of the same run by itself, such as a retry.

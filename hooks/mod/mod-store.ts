@@ -42,7 +42,7 @@ export function isReleaseSince(release: string, since: readonly [number, number,
 export const hasStoreVersions = (release: string) => isReleaseSince(release, STORE_VERSIONS_SINCE)
 
 /** How many times a versioned change reads and changes a key again after another session wrote it first. */
-const VERSION_MISS_TRIES = 5
+export const VERSION_MISS_TRIES = 5
 
 /** The store calls `changeKey` makes. `versions` resolves null on Claude Code before 2.1.333. */
 type KeyStore = {

@@ -229,6 +229,11 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
     }
     const isPassed = lastPress !== null && lastPress.id > out.pressId
     const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS
+    if (!out.isWritten && out.isUnsure && isGivenUp) {
+      settled.lines[out.rowId] = unconfirmedLine(out, now)
+      end(out, UNCONFIRMED)
+      continue
+    }
     const isHandled = out.isWritten && out.isTaken && (isPassed || isGivenUp)
     const isOpenOverdue = !out.isWritten && out.result === null && isGivenUp
     if (isOpenOverdue && out.behind === null && rowSignature(view, out.rowId) !== out.before) {

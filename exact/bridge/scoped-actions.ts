@@ -29,14 +29,6 @@ type StatusLine = Inbox['statusRows'][number]
 type ScopedButton = ScopedRow['actions'][number]
 type ScopedPrLine = Inbox['prLines'][number]
 
-export function linkRowNeighbors(rows: ScopedRow[]): void {
-  if (rows.length === 0) return
-  for (let i = 0; i < rows.length; i++) {
-    rows[i]!.next = rows[(i + 1) % rows.length]!.id
-    rows[i]!.previous = rows[(i - 1 + rows.length) % rows.length]!.id
-  }
-}
-
 export function makeStatusLine(id: string, title: string, values: Partial<StatusLine> = {}): StatusLine {
   return {
     id,

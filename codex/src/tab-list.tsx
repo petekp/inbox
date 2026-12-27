@@ -17,7 +17,7 @@ import type { TabView as View } from './core'
 import { drawsPanel, enteredByPress, stepFormLeft, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { SENDING } from '../../core/view/unshown-press'
-import { tabState, copies, entering, drawnRows } from './tab-state'
+import { tabState, copies, entering, drawnRows, formHolds } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from './tab-ui'
@@ -119,6 +119,7 @@ export function stepLists(v: View): {
   }
   lists.findingGroups = drawnFindingGroups(lists)
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
+  for (const id of formHolds.keys()) if (!drawnRows.has(id)) formHolds.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
   for (const id of [...drawnParts.keys()]) if (!drawnRows.has(id)) drawnParts.delete(id)
   for (const id of [...leftPanelLines.keys()]) if (!drawnRows.has(id)) leftPanelLines.delete(id)

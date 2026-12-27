@@ -337,18 +337,33 @@ export function followPresses(
   read: () => void = () => undefined,
 ): () => void {
   const failed = (err: unknown) => log(`Herdr presses not read: ${message(err)}`)
+  let stopped = false
   const wake = (found: PressFound) => {
+    if (stopped) return
     try {
-      void drain(found).then(read, failed)
+      void drain(found)
+        .then(() => {
+          if (!stopped) read()
+        })
+        .catch(failed)
     } catch (err) {
       failed(err)
     }
   }
-  wake('start')
   const stopPoll = every(PRESS_POLL_MS, () => wake('poll'))
-  const stopWakes = wakes(() => wake('wake'))
+  wake('start')
+  let stopWakes: () => void
+  try {
+    stopWakes = wakes(() => wake('wake'))
+  } catch (err) {
+    stopped = true
+    stopPoll()
+    throw err
+  }
 
   return () => {
+    if (stopped) return
+    stopped = true
     stopPoll()
     stopWakes()
   }

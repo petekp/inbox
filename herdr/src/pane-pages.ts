@@ -121,6 +121,7 @@ export class PanePages {
       [this.page, this.pane.page, this.leftPage],
       page => this.listedOf(page) !== undefined,
     )
+    this.pane.scopes.dropClosed(new Set([...this.kept.values()].map(page => page.key)))
   }
 
   /** The row whose text field is open on the page, for a session that can still take it, or null. */
@@ -263,8 +264,8 @@ export class PanePages {
 
     const { page, top } = this
     const { key } = page
-    const runs = key === null ? null : pane.scopes.runBy(key)
     const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key)
+    const runs = key === null ? null : runsOthers ? pane.scopes.runBy(key) : pane.scopes.existingList(key)
     const isReplying = runs !== null && runs.typing !== null
     this.under =
       key !== null && runs !== null && (runsOthers || isReplying)
@@ -282,6 +283,8 @@ export class PanePages {
 
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
   turned(from: PanePages): void {
+    // The person can already have turned back while this intermediate page waited to be drawn.
+    if (from.page !== this.page && from.page.isCurrent()) return
     const isListLeft = from.list !== this.list
     if (isListLeft && from.list !== null) {
       from.list.leave()

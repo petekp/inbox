@@ -66,6 +66,21 @@ function hash(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16)
 }
 
+function indexedRows(ledger: RowSource['ledger']) {
+  const byId = <T extends { id: string }>(rows: readonly T[], which: 'first' | 'last') => {
+    const found = new Map<string, T>()
+    for (const row of rows) if (which === 'last' || !found.has(row.id)) found.set(row.id, row)
+    return found
+  }
+
+  return {
+    items: byId(ledger.items, 'first'),
+    findings: byId(ledger.findings, 'first'),
+    closed: byId(ledger.closed, 'last'),
+    closedFindings: byId(ledger.closedFindings, 'last'),
+  }
+}
+
 /**
  * Row `id` as the person sees it, which a press checks before it acts: its open item without the Codex dialog it
  * copies, its finding, and its newest closed record and closed finding. Its last press is left out, so a second press
@@ -74,6 +89,10 @@ function hash(text: string): string {
  * many turns started, so a Resume drawn for one stop never continues past another.
  */
 export function rowFields(s: RowSource, id: string): unknown[] {
+  return fieldsOf(s, id)
+}
+
+function fieldsOf(s: RowSource, id: string, rows?: ReturnType<typeof indexedRows>): unknown[] {
   if (id === 'session') return [s.stop, s.presence.turnsStarted]
   const l = s.ledger
   if (id === 'goal') {
@@ -81,19 +100,34 @@ export function rowFields(s: RowSource, id: string): unknown[] {
 
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null]
   }
-  const item = l.items.find(row => row.id === id)
+  const item = rows ? rows.items.get(id) : l.items.find(row => row.id === id)
 
   return [
     item ? { ...item, dialog: undefined } : null,
-    l.findings.find(row => row.id === id) ?? null,
-    l.closed.findLast(row => row.id === id) ?? null,
-    l.closedFindings.findLast(row => row.id === id) ?? null,
+    (rows ? rows.findings.get(id) : l.findings.find(row => row.id === id)) ?? null,
+    (rows ? rows.closed.get(id) : l.closed.findLast(row => row.id === id)) ?? null,
+    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast(row => row.id === id)) ?? null,
   ]
+}
+
+const versionOf = (fields: unknown[]) => hash(canonical(fields))
+
+export function rowFieldReader(s: RowSource, ids: ReadonlySet<string>) {
+  const ordinary = ids.size - Number(ids.has('session')) - Number(ids.has('goal'))
+  const rows = ordinary > 1 ? indexedRows(s.ledger) : undefined
+  return (id: string) => fieldsOf(s, id, rows)
+}
+
+/** The versions of every row in one draw, using the same first open and last closed records as a single press. */
+export function rowVersions(s: RowSource, ids: readonly string[]): Record<string, string> {
+  const unique = new Set(ids)
+  const read = rowFieldReader(s, unique)
+  return Object.fromEntries(Array.from(unique, id => [id, versionOf(read(id))]))
 }
 
 /** A short hash of row `id`'s `rowFields`, which a look's press carries. */
 export function rowVersion(s: RowSource, id: string): string {
-  return hash(canonical(rowFields(s, id)))
+  return versionOf(rowFields(s, id))
 }
 
 /**

@@ -147,6 +147,72 @@ test('remote PR re-runs refresh their checks and retain the outcome across resta
   assert.deepEqual(f.delivered, [])
 })
 
+test('a completed command with an interrupted send is uncertain after restart and never resent', async () => {
+  const f = fixture(() => false)
+  const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }
+  await f.run(done)
+  f.advance(f.host.settleWindowMs + 1)
+  let release = () => {}
+  const sending = new Promise<void>(resolve => {
+    release = resolve
+  })
+  let notify = () => {}
+  const sent = new Promise<void>(resolve => {
+    notify = resolve
+  })
+  const running = wakeAfterSettle({
+    ...f.host,
+    deliver: async () => {
+      notify()
+      await sending
+      return { state: 'unconfirmed', reason: 'interrupted' }
+    },
+  })
+  await sent
+  f.restart()
+  await wakeAfterSettle(f.host)
+  const recovered = f.state()
+  const receipt = await f.receipt(done.id)
+  const logged = (await f.commands.read()).commands[done.id]
+  release()
+  await running
+  assert.equal(recovered.sent.find(x => x.commandIds?.includes(done.id))?.phase, 'uncertain')
+  assert.equal(recovered.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.equal(receipt?.state, 'uncertain')
+  assert.equal(logged?.state, 'uncertain')
+  assert.ok(receipt?.deliveryId)
+  await markArrived(f.commands, receipt.deliveryId)
+  assert.equal((await f.receipt(done.id))?.delivered, true)
+  assert.deepEqual(f.delivered, [])
+})
+
+test('a deferred Done that cannot confirm its saved attempt reopens the task without sending', async () => {
+  const f = fixture()
+  const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }
+  await f.run(done)
+  assert.equal((await f.receipt(done.id))?.pendingDelivery, true)
+  f.advance(f.host.settleWindowMs + 1)
+  const unreadable = {
+    ...f.host,
+    readDurable: async () => {
+      throw new Error('store unavailable')
+    },
+  }
+  await wakeAfterSettle(unreadable)
+  f.restart()
+  await wakeAfterSettle(f.host)
+  assert.equal(
+    f.state().ledger.items.some(row => row.id === 'i1'),
+    true,
+  )
+  assert.equal(
+    f.state().sent.some(row => row.commandIds?.includes(done.id)),
+    false,
+  )
+  assert.equal((await f.receipt(done.id))?.state, 'failed')
+  assert.deepEqual(f.delivered, [])
+})
+
 test('remote PR commands reject changed sibling checks and extra payload fields', async () => {
   const f = fixture()
   await f.host.update(s => ({
