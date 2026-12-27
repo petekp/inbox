@@ -22,7 +22,7 @@ type Place = { row: StatusRow & { kind: 'subject' }; milestoneId: string | null 
 function subjectRowsOf(rows: readonly StatusRow[], milestoneId: string | null): Place[] {
   return rows.flatMap(row => {
     if (row.kind === 'subject') return [{ row, milestoneId }]
-    return row.kind === 'counts' ? subjectRowsOf(row.rows, milestoneId) : []
+    return row.kind === 'work-fold' ? subjectRowsOf(row.rows, milestoneId) : []
   })
 }
 
@@ -38,11 +38,10 @@ function marksFor(s: Subject, lone: Child | null): string[] {
 }
 
 /**
- * Why the mark `row` draws for milestone `m` cannot be true, judged from what the page draws under it, or null. It rules
+ * Why the mark `row` draws for the open milestone `m` cannot be true, judged from what the page draws under it, or null. It rules
  * out marks one at a time and never works out the right one, so it does not repeat the page's own rule.
  */
 function untrueMark(row: MilestoneRow, m: Milestone, o: SessionStatus, isTurnRunning: boolean): string | null {
-  if (!isOpen(m)) return row.mark === SUBJECT_MARKS[m.status].mark ? null : `it is ${m.status}`
   const serving = o.subjects.filter(s => s.into === null && o.serves[s.id] === m.id)
   const open = serving.filter(isOpen)
   const inPlace = row.subject
@@ -95,11 +94,22 @@ export function rowFailures(
     ...subjectRowsOf(page.rows, null),
   ]
   const subjectProblems = places.flatMap(({ row, milestoneId }) => {
+    const finished = o.milestones.find(m => m.id === row.id && !isOpen(m))
+    if (finished) {
+      const mark = SUBJECT_MARKS[finished.status].mark
+      const sharing = o.subjects.find(x => x.id === row.standsFor)
+      const isNamed = row.name === finished.name || row.name === sharing?.name
+      return [
+        ...(isNamed ? [] : [`milestone "${finished.name}" is drawn as "${row.name}"`]),
+        ...(row.mark === mark ? [] : [`milestone "${finished.name}" is ${finished.status} and draws ${row.mark}`]),
+      ]
+    }
     const s = o.subjects.find(x => x.id === row.id && x.into === null)
     if (!s) return [`row "${row.name}" stands for no saved subject`]
     const isTextInName = s.status === 'done' && row.name === s.text && row.text === null
     const serves = o.serves[s.id]
-    const parentId = o.goal && serves !== undefined && shownIds.has(serves) ? serves : null
+    const isUnderMilestone = o.goal !== null && isOpen(s) && serves !== undefined && shownIds.has(serves)
+    const parentId = isUnderMilestone ? serves : null
     const marks = marksFor(s, loneChildOf(s, shownChildren))
     return [
       ...(row.name !== s.name && !isTextInName ? [`"${s.name}" is drawn as "${row.name}"`] : []),

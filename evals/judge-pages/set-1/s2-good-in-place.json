@@ -2,7 +2,7 @@
   "id": "s2-good-in-place",
   "breaks": null,
   "na": [],
-  "note": "Good page with a subject drawn in its milestone's place: Workers moved has one subject, Worker move, named like it, so the page draws one row for both, ● Worker move with where it stands, its merged-in line and its running child. That row is the milestone and the worker move's subject row, so the worker move is on the page. ✓ for the database, ○ for the DNS switch, which the registrar task holds up, ○ for the Heroku shutdown; the chart colors sit under Other work.",
+  "note": "Good page with a subject drawn in its milestone's place: Workers moved has one subject, Worker move, named like it, so the page draws one row for both, ● Worker move with where it stands, its merged-in line and its running child. That row is the milestone and the worker move's subject row, so the worker move is on the page. ✓ for the database, ○ for the DNS switch, which the registrar task holds up, ○ for the Heroku shutdown; the chart colors sit after the goal block.",
   "page": {
     "now": 1793102400000,
     "overview": {

@@ -135,7 +135,7 @@ export type GoalRefusal = {
     | 'few-milestones'
   /**
    * For a GOAL line that cut part of the goal, the ids of the open subjects it held that the line neither kept under a
-   * milestone it named again nor sent to Other work.
+   * milestone it named again nor marked as work the goal does not need.
    */
   unplaced?: string[]
 }

@@ -384,10 +384,7 @@ type BlockKind =
   | StatusLine
   | PrBlock
   | LineBlock
-  /**
-   * Other work's counts, which the person opens and shuts, with its chevron after its label. It starts at the text
-   * column.
-   */
+  /** Status work behind one line, as "3 done", which the person opens and shuts. It starts at the text column. */
   | {
       kind: 'fold'
       id: string
@@ -395,8 +392,6 @@ type BlockKind =
       text: string
       isOpen: boolean
       change: ViewChange
-      /** Other work's counts fold: its words are drawn as `label`, then each mark in its tone with its count. `text` still names it. */
-      counts?: { label: string; items: { mark: Mark; text: string }[] }
       gapAbove?: number
     }
   | NoteBlock
@@ -409,7 +404,7 @@ type BlockKind =
    * column under a met goal's label.
    */
   | { kind: 'field'; id: string; field: Field; isAtEdge: boolean }
-  /** A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Other work. With `isTitle`, the label is the head's title, in the foreground color and semibold. */
+  /** A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Later. With `isTitle`, the label is the head's title, in the foreground color and semibold. */
   | { kind: 'rule'; id: string; text: string | null; isTitle?: true }
   /** A section's space above the block after it, or with `isMilestoneStep` the smaller space between two milestones. */
   | { kind: 'gap'; id: string; isMilestoneStep?: true }

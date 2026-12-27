@@ -40,7 +40,6 @@ import { feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
 import { countFade } from './count-left'
 import type { CountLeft } from './count-left'
-import { NO_BREAK_SPACE } from './styled-words'
 
 /**
  * A PR's title, with its number muted at the line's right end, then where it stands and
@@ -169,33 +168,6 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
 }
 
 /**
- * Other work's counts: the label, then each mark in its tone with its count, as parts so a count stays with its mark,
- * and the fold's chevron in the last count's part, so it stays with that count.
- */
-const countsEl = (
-  counts: NonNullable<Extract<Block, { kind: 'fold' }>['counts']>,
-  chevron: Element,
-  t: Theme,
-): Element => {
-  const items = counts.items.map((c, n) =>
-    h_flex()
-      .flex_none()
-      .children([
-        div().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
-        statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
-        ...(n === counts.items.length - 1 ? [chevron] : []),
-      ]),
-  )
-  const [first, ...rest] = items
-  const head = h_flex()
-    .flex_wrap()
-    .min_w(0)
-    .children([...wordEls(counts.label, t.muted), first ?? chevron])
-
-  return partedEl([head, ...rest], t.muted)
-}
-
-/**
  * A fold's name as the words of a wrapping row, its last word and the chevron one item (`lastWordEl`), so the chevron
  * follows the last word on that word's line, or drops below a word that fills its line.
  */
@@ -222,7 +194,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     does: { is: 'view', change: b.change },
   }
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert, level: 'muted' })
-  const text = b.counts ? countsEl(b.counts, chevron, t) : namedFoldEl(b.text, chevron, t)
+  const text = namedFoldEl(b.text, chevron, t)
 
   const line = h_flex()
     .id(`fold press ${b.id}`)

@@ -13,6 +13,7 @@ import { scopedAskMark } from '../core/view/scoped-plan'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
 import type { StatusPage } from '../core/view/status-page'
 import { childRow } from '../core/view/status-page-parts'
+import { MORE_OPEN_ID, workFold } from '../core/view/status-work-folds'
 import { ask, damaged, helper, keyOf, session, terminal } from './scoped-sessions'
 
 type Reading = {
@@ -134,46 +135,49 @@ describe('coordinator-page', () => {
     ])
   })
 
-  test('takes the listed helpers that serve no work out of a Status, with the heading they leave empty', () => {
-    const row = (id: string, branch: 'last' | null) =>
-      childRow(
-        {
-          id,
-          ref: id,
-          kind: 'delegate',
-          name: id,
-          subjectId: null,
-          startedAt: 0,
-          endedAt: null,
-          lastActivityAt: null,
-          delegateState: 'working',
-        },
-        branch,
-        0,
-      )
-    const other = {
-      kind: 'part',
-      id: 'other',
-      depth: 0,
-      text: 'Other work',
-      description: null,
-      isTitle: false,
-    } as const
-    const rowsWithout = (rows: StatusPage['rows'], ids: string[]) => {
+  test('takes the listed helpers that serve no work out of a Status, with the line that folds them, counts the open work left, and shows the row when one is left', () => {
+    const working = (id: string) => ({
+      id,
+      ref: id,
+      kind: 'delegate' as const,
+      name: id,
+      subjectId: null,
+      startedAt: 0,
+      endedAt: null,
+      lastActivityAt: null,
+      delegateState: 'working' as const,
+    })
+    const row = (id: string, branch: 'last' | null) => childRow(working(id), branch, 0)
+    const rows = [
+      row('under work', 'last'),
+      ...workFold(MORE_OPEN_ID, [row('Docks', null), row('Sails', null), row('Cranes', null)]),
+    ]
+    const shownWithout = (ids: string[], goal: StatusPage['goal'] = null, finishedFor: string[] = []) => {
       const page = {
         isEmpty: false,
         head: null,
-        goal: null,
+        goal,
         canRestoreGoal: false,
         sync: { is: 'fresh' },
         syncText: null,
+        rows,
       }
-      return withoutLooseHelpers({ ...page, rows } as StatusPage, new Set(ids)).rows.map(r => r.id)
+      const children = finishedFor.map(id => ({ ...working(id), subjectId: 's1', delegateState: 'finished' as const }))
+      return withoutLooseHelpers(page as StatusPage, children, new Set(ids)).rows.map(r =>
+        r.kind === 'work-fold' ? [r.text, ...r.rows.map(x => x.id)] : r.id,
+      )
     }
-    const rows = [row('under work', 'last'), other, row('Docks', null), row('Sails', null)]
 
-    expect(rowsWithout(rows, ['under work', 'Docks'])).toEqual(['under work', 'other', 'Sails'])
-    expect(rowsWithout(rows, ['under work', 'Docks', 'Sails'])).toEqual(['under work'])
+    const openGoal = { isMet: false, milestones: [] } as unknown as StatusPage['goal']
+
+    expect(shownWithout(['under work', 'Docks'])).toEqual(['under work', ['2 more open', 'Sails', 'Cranes']])
+    expect(shownWithout(['Docks', 'Sails'])).toEqual(['under work', 'Cranes'])
+    expect(shownWithout(['Docks', 'Sails', 'Cranes'])).toEqual(['under work'])
+    expect(shownWithout(['Docks', 'Sails'], openGoal, ['Docks'])).toEqual([
+      'under work',
+      ['2 more open', 'Docks', 'Cranes'],
+    ])
+    expect(shownWithout(['Docks', 'Sails'], null, ['Docks'])).toEqual(['under work', 'Cranes'])
   })
 
   test('gives a blocked helper of the coordinator a row that opens no page, and one of a child that child’s page', () => {

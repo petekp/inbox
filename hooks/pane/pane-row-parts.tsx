@@ -1,20 +1,17 @@
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { closedMarkTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import type { CountsUnits } from '../../core/view/status-folds'
+import { PANE_PAD_PER_CLIENT_PAD } from './client-copy'
 import { foldClient } from './pane-row-clients'
 import { TAB_COUNT_GAP } from './tabs-client'
 import { heldClients } from './held-clients'
-import { CENTERED_MARK_LEFT_PT, LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { CENTERED_MARK_LEFT_PT, LIST_MARGIN_PT } from '../../core/view/layout'
 import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { settledScrollKey } from './pane-selection'
 import {
   DESKTOP_CELL_PT,
   DESKTOP_HAIR_LINES,
-  DESKTOP_LINE_PT,
-  DESKTOP_ROW_PT,
   DESKTOP_MARK_CELLS,
-  DESKTOP_ROW_PAD,
   DESKTOP_SECTION_SPACE,
   desktopPad,
   TERMINAL_SECTION_GAP,
@@ -23,7 +20,6 @@ import {
   ROW_COLUMNS,
   TREE_LINE_AT,
 } from './pane-sizes'
-import { exactly, type Lines } from './pane-status-tops'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import {
@@ -163,32 +159,32 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       label
     )
   /** The terminal's fold control: `label`, a space and the chevron, one Button. */
-  const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void, units: CountsUnits) => (
+  const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void) => (
     <Button plain dimColor key={`fold-${key}`} label={`${label}\u00a0${foldGlyph(isUnfolded)}`} onPress={toggle}>
-      {[
-        ...units.flat().map((part, n) => (
-          <Text key={`${n}`} {...(unitColor(part.tone) ? { color: unitColor(part.tone)! } : {})}>
-            {part.text}
-          </Text>
-        )),
-        `\u00a0${foldGlyph(isUnfolded)}`,
-      ]}
+      {`${label}\u00a0${foldGlyph(isUnfolded)}`}
     </Button>
   )
-  /** A counts fold's mark draws in its tone; its other words, and a mark with no tone, in the fold's color. */
-  const unitColor = (tone: CountsUnits[number][number]['tone']) =>
-    tone === 'plain' || tone === null ? null : pal.mark[tone]
   // On desktop a Client takes a click on every cell of the line, where a Button takes one only on its label.
-  /** A fold's line: `label`, then the chevron. Desktop posts its click under `fold-` and `key`. */
-  const foldRow = (key: string, label: string, isUnfolded: boolean, toggle: () => void, units: CountsUnits) =>
+  /**
+   * A fold's line: `label`, then the chevron. Desktop posts its click under `fold-` and `key`, and pads the line by
+   * `pad`, as written on a pane Box.
+   */
+  const foldRow = (
+    key: string,
+    label: string,
+    isUnfolded: boolean,
+    toggle: () => void,
+    pad: { padY: number; padBelow: number },
+  ) =>
     hasClient ? (
       <Box key={`fold-row-${key}`} position="relative" width="100%">
         {foldClient(elements, `fold-${key}`, {
           markCells: DESKTOP_MARK_CELLS,
-          units: units.map(unit => unit.map(part => ({ text: part.text, color: unitColor(part.tone) }))),
+          label,
           isUnfolded,
           chevron: foldGlyph(isUnfolded),
-          padY: DESKTOP_ROW_PAD,
+          padY: pad.padY / PANE_PAD_PER_CLIENT_PAD,
+          padBelow: pad.padBelow / PANE_PAD_PER_CLIENT_PAD,
           colors: {
             rest: isInline ? null : (pal.card ?? null),
             text: pal.age,
@@ -201,15 +197,12 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       treeRow(
         null,
         null,
-        <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle, units)}</Box>,
+        <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle)}</Box>,
         `fold-row-${key}`,
         0,
         ROW_COLUMNS.tree.textAt,
       )
     )
-  /** The lines a desktop fold row takes: its chevron's height, in the pane's scroll rows. */
-  const desktopFoldLinesOf = (lines: number, padPt = ROW_PAD_PT): Lines | null =>
-    hasClient && 'Svg' in elements ? exactly((2 * padPt + lines * DESKTOP_LINE_PT) / DESKTOP_ROW_PT) : null
   const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   /**
    * A terminal settled row: its title in the color it had while open, then its result line, which its button ends at the
@@ -357,7 +350,6 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     titleGap,
     foldButton,
     foldRow,
-    desktopFoldLinesOf,
     desktopSettled,
     settledContent,
     settledRow,

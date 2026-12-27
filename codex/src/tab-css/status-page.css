@@ -98,19 +98,21 @@
   padding-right: 0;
 }
 /* A met goal's lines start at the text column, under its heading's title. They slide there on `left` rather than
-   padding, so the words wrap at the new width once instead of on every frame of the move. They wrap at the narrower
-   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. The
+   padding, so the words wrap at the new width once instead of on every frame of the move. Their right margin takes what
+   they slide from the move's start until the slide back has settled, so no word or box passes the tab's right edge. The
    place comes from `data-goal-at`, which `tab-goal-place.ts` sets once each line that wraps taller has room. */
 .status-page .status-head.goal {
   position: relative;
   left: 0;
+  /* Cuts the empty end of the goal's bar, which keeps its full width while its segments shrink. */
+  overflow-x: clip;
   transition:
     left var(--settle),
-    padding-right 0s var(--settle-time);
+    margin-right 0s var(--settle-time);
 }
 html[data-goal-at='text'] .status-page .status-head.goal {
   left: calc(var(--text-x) - var(--mark-x));
-  padding-right: calc(var(--edge) + var(--text-x) - var(--mark-x));
+  margin-right: calc(var(--text-x) - var(--mark-x));
   transition: left var(--settle);
 }
 /* While the tab measures where a goal move wraps its lines tallest, the goal's place and the step do not transition,
@@ -136,12 +138,12 @@ html[data-goal-measure] .status-page .list.milestones {
   left: 0;
   transition:
     left var(--settle),
-    padding-right 0s var(--settle-time),
+    margin-right 0s var(--settle-time),
     margin-top var(--settle) var(--list-gap-wait);
 }
 html[data-goal-at='text'] .status-page .list.milestones {
   left: var(--mark);
-  padding-right: var(--mark);
+  margin-right: var(--mark);
   transition:
     left var(--settle),
     margin-top var(--settle) var(--list-gap-wait);
@@ -364,8 +366,8 @@ html[data-goal-at='text'] .status-page .list.milestones {
 .status-page .milestone-name .bold .stall {
   font-weight: 400;
 }
-/* "Other work" at the mark column, as the Goal heading is, then a solid rule to the tab's edge. The head's title takes its place, with its
-   description under it. It sits `section` under the item above and `head` over the row under it, each side counting the
+/* The head's title at the mark column, as the Goal heading is, then a solid rule to the tab's edge, with its description
+   under it. It sits `section` under the item above and `head` over the row under it, each side counting the
    rows' padding, which the list sets as `--row-above-pad` and `--row-below-pad`. */
 .status-page .row.part-line {
   padding-left: 0;
@@ -417,7 +419,7 @@ html[data-goal-at='text'] .status-page .list.milestones {
   width: 100%;
   margin-inline: auto;
 }
-/* Other work's counts fold draws its counts at the text column and its chevron after them. */
+/* A fold of work draws its words at the text column and its chevron after them. */
 .status-page .row.fold-row {
   display: block;
 }

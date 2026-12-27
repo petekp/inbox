@@ -170,7 +170,7 @@ test('in the terminal, a Status head description that fills one line from the ma
   expect(await seenUnderHead($, on, ONE_LINE_DESCRIPTION, 12)).toEqual(['s1'])
 })
 
-const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop') => {
+const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop', isFoldOpened: boolean) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -204,6 +204,10 @@ const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop')
     surface === 'terminal' ? pane.press({ key: `tab-key-${tab}` }) : pane.post({ tab }, { in: 'tabs' })
   await showTab('overview')
   await clock.settle()
+  const foldKey = 'fold-status-finished-work'
+  if (isFoldOpened && surface === 'terminal') await pane.press({ key: foldKey })
+  if (isFoldOpened && surface === 'desktop') await pane.post({ isUnfolded: true }, { in: foldKey })
+  await clock.settle()
   await clock.advance(LOOK_MIN_MS)
   await showTab('needsYou')
   await clock.settle()
@@ -212,10 +216,18 @@ const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop')
   return o.subjects.filter(x => isSubjectSeen(o, x)).map(x => x.id)
 }
 
-test('a look at the terminal Status counts as seen the finished work it drew as rows and the work it named in one line', async ($, on) => {
-  expect(await seenAfterLook($, on, 'terminal')).toEqual(expect.arrayContaining(['s2', 's3', 's4', 's5']))
+test('a look at the terminal Status counts finished work as seen once the line that folds it was open', async ($, on) => {
+  expect(await seenAfterLook($, on, 'terminal', true)).toEqual(expect.arrayContaining(['s2', 's3', 's4', 's5']))
 })
 
-test('a look at the desktop Status counts as seen the finished work it drew as rows and the work it named in one line', async ($, on) => {
-  expect(await seenAfterLook($, on, 'desktop')).toEqual(expect.arrayContaining(['s2', 's3', 's4', 's5']))
+test('a look at the terminal Status with the line of finished work shut counts none of that work as seen', async ($, on) => {
+  expect(await seenAfterLook($, on, 'terminal', false)).toEqual(['s1'])
+})
+
+test('a look at the desktop Status counts finished work as seen once the line that folds it was open', async ($, on) => {
+  expect(await seenAfterLook($, on, 'desktop', true)).toEqual(expect.arrayContaining(['s2', 's3', 's4', 's5']))
+})
+
+test('a look at the desktop Status with the line of finished work shut counts none of that work as seen', async ($, on) => {
+  expect(await seenAfterLook($, on, 'desktop', false)).toEqual(['s1'])
 })

@@ -15,12 +15,12 @@ const goalText = () => {
   return el
 }
 
-const headPadOf = (el: Element) => {
+const headMarginOf = (el: Element) => {
   const head = el.closest('.status-head.goal')
   if (!head) throw new Error('the goal text has no goal head')
   head.toggleAttribute('data-restyled')
   head.toggleAttribute('data-restyled')
-  return getComputedStyle(head).paddingRight
+  return getComputedStyle(head).marginRight
 }
 
 type GoalMoves = {
@@ -38,8 +38,8 @@ async function inNarrowStatus(context: TestContext, run: (moves: GoalMoves) => P
       .join('\n')
     window.document.head.appendChild(style)
     const countedHeight = window.HTMLElement.prototype.getBoundingClientRect
-    let openPad: string | null = null
-    const isNarrowed = (el: HTMLElement) => openPad !== null && headPadOf(el) !== openPad
+    let openMargin: string | null = null
+    const isNarrowed = (el: HTMLElement) => openMargin !== null && headMarginOf(el) !== openMargin
     const textHeight = (el: HTMLElement) => countedHeight.call(el).height + (isNarrowed(el) ? WRAPPED_LINE : 0)
     window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       const rect = countedHeight.call(this)
@@ -60,7 +60,7 @@ async function inNarrowStatus(context: TestContext, run: (moves: GoalMoves) => P
     Object.defineProperty(document.body, 'clientWidth', { value: NARROW_TAB, configurable: true })
     const reread = await openStatus({}, settle, after)
     await after(2 * HEIGHT_SETTLE_MS)
-    openPad = headPadOf(goalText())
+    openMargin = headMarginOf(goalText())
 
     const short: string[] = []
     const started = Date.now()

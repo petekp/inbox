@@ -9,6 +9,8 @@ type TabConfig = {
   agent: string
   connectError: string
   goneText: string
+  /** Shown once the part of the server that never reloads is older than the installed build. */
+  restartText?: string
   maxReplyChars?: number
 }
 
@@ -27,7 +29,9 @@ const CONFIGS: Record<TabHostId, TabConfig> = {
     agent: 'Antigravity',
     connectError: 'The inbox could not connect to Antigravity.',
     goneText:
-      'Restart the inbox MCP server in Antigravity to load the installed inbox. Its files were moved or removed, so it still runs the version Antigravity started with.',
+      'Quit and reopen Antigravity to load the installed inbox. Its files were moved or removed, so it still runs the version Antigravity started with.',
+    restartText:
+      'Quit and reopen Antigravity to finish updating the inbox. Until then, part of its server is from the version Antigravity started with.',
     maxReplyChars: MAX_MCP_REPLY_CHARS,
   },
 }

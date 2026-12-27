@@ -70,7 +70,7 @@ npm test
 ```
 
 After a build, reinstall with `codex plugin add inbox@inbox`. Restart Codex
-if you changed the loader in `src/server-main.ts`.
+if you changed the loader in `src/server-main.ts` or `../node-host/handler-loader.ts`.
 
 To change the tab or the server while you watch them, run `npm run dev`. On
 each save it rebuilds the tab's page and the server's handler, and points the
@@ -79,7 +79,7 @@ within a few seconds, and the server's next call runs the new handler. The
 tab can swap only if its own page came from a build that has this feature.
 
 Codex can keep a plugin's server process running across reinstalls. That
-process is a small loader, `src/server-main.ts`, which imports the
+process is a small loader, `src/server-main.ts`, which uses `../node-host/handler-loader.ts` to import the
 handler, `dist/server-handler.mjs`, again whenever its file changes. Codex
 installs each version in its own folder and deletes the old one on update, so
 once the loader's own folder is gone it imports the handler from the newest

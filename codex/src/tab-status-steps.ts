@@ -9,7 +9,7 @@ import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { isParentFolded } from './tab-status-fold'
 import { stepLines } from './tab-line-steps'
 import type { TextLine } from './tab-line-steps'
-import { stepFolded } from './tab-counts-fold-steps'
+import { stepFolded } from './tab-work-fold-steps'
 
 /** A line of the goal's list: a milestone, or a row under one. */
 type GoalLine = { id: string; milestone: MilestoneRow } | { id: string; row: StatusRow }

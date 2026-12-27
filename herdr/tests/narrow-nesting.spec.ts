@@ -120,7 +120,7 @@ function metGoalSession() {
   const met = {
     ...o,
     goal: { ...o.goal, metAt: NOW },
-    milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
+    milestones: o.milestones.map(m => (m.id === 'm2' ? m : { ...m, status: 'done' as const })),
     lastLookAt: 0,
   }
 
@@ -182,7 +182,7 @@ function metGoalLinesAt(paneWidth: number) {
   return { milestone: leftOf('m2'), child: leftOf('c1') }
 }
 
-test("in the smallest pane, a met goal's milestones and the rows under them each step in by the smallest step, so a deep row keeps whole words", () => {
+test("in the smallest pane, a met goal's open milestone and the rows under it each step in by the smallest step, so a deep row keeps whole words", () => {
   expect(metGoalLinesAt(WIDE_PANE)).toEqual({ milestone: MARK_W, child: MARK_W + 2 * MARK_W })
   expect(metGoalLinesAt(SMALLEST_PANE)).toEqual({ milestone: MIN_STEP_PT, child: MIN_STEP_PT + 2 * MIN_STEP_PT })
 })

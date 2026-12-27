@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 
 import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
 import { goalKeyPlan, statusKeyRows } from '../../core/view/status-keys'
-import { countsText } from '../../core/view/status-folds'
 import { sessionView } from '../../core/view/session-view'
 import type { SessionStatus } from '../../types'
 import { demoState } from '../src/demo'
@@ -101,7 +100,7 @@ test('Remove presses the goal by its key and selects the goal’s place, where U
   expect(removed.ui).toMatchObject({ statusSelection: 'goal', pageReveal: 'goal' })
 })
 
-test('a set goal draws Edit and Remove at the right end of its Goal heading row, then its text, the head as its Now line, and its milestones as a path, the next on the line under a done one drawn as its name, with the work on the line after the milestone’s text joined to it by a connector', () => {
+test('a set goal draws Edit and Remove at the right end of its Goal heading row, then its text, the head as its Now line, and its open milestones as a path, with the work on the line after a milestone’s text joined to it by a connector, then one line that counts what is finished', () => {
   const screen = withGoal()
   const page = screen.view.statusPage
   expect(goalKeyPlan(page).map(k => k.label)).toEqual(['Edit', 'Remove'])
@@ -113,18 +112,14 @@ test('a set goal draws Edit and Remove at the right end of its Goal heading row,
     'Goal ─',
     'Pilot ready to announce',
     `Now: ${page.head!.description}`,
-    '✓ Fixes built',
     '◌ Announced',
     'after deploy',
     '◌ Glasses trial',
+    ' done ›',
   ]
   const at = order.map(s => lineAt(lines, s))
   expect(at).toEqual([...at].sort((a, b) => a - b))
-  expect(['✓ Fixes built', '◌ Announced', '◌ Glasses trial'].map(s => lines[lineAt(lines, s) - 1])).toEqual([
-    '',
-    ' ✓ Fixes built',
-    ' │ after deploy',
-  ])
+  expect(['◌ Announced', '◌ Glasses trial'].map(s => lines[lineAt(lines, s) - 1])).toEqual(['', ' │ after deploy'])
   expect(lines[lineAt(lines, '◌ Glasses trial')]).toMatch(/^ └─ ◌ Glasses trial/)
   expect(lines.slice(at[0]! + 1).some(l => l.includes('Edit'))).toBe(false)
   expect(lineAt(lines, page.head!.title)).toBe(-1)
@@ -167,10 +162,10 @@ test('Set a goal is the only button on a page with no goal and no held subject, 
   expect(lines.some(l => /esc Cancel.*↵ Set\s*$/.test(l))).toBe(true)
 })
 
-test('with a goal set, subjects that serve none of its milestones draw under the Other work rule, and the seen open ones fold into a count by mark after the open rows, with the unseen done one after them', () => {
-  const s = demoState(NOW)
-  const serves = Object.fromEntries(s.ledger.overview!.subjects.map(x => [x.id, 'none']))
-  const screen = screenWith({
+const unneededScreen = () => {
+  const serves = Object.fromEntries((demoState(NOW).ledger.overview?.subjects ?? []).map(x => [x.id, 'none']))
+
+  return screenWith({
     serves,
     goal: {
       text: 'Pilot ready to announce',
@@ -181,57 +176,43 @@ test('with a goal set, subjects that serve none of its milestones draw under the
       source: 'typed',
     },
   })
-  const lines = text(screen, onPage, 60).split('\n')
-  const rule = lines.find(l => l.includes('Other work'))!
-  expect(rule).toMatch(/^ Other work ─{4,}$/)
-  expect(rule.length).toBeLessThanOrEqual(60)
-  const counts = screen.view.statusPage.rows.find(r => r.kind === 'counts')
-  expect(lines.find(l => l.includes('1 waiting'))).toBe(
-    `   ${counts?.kind === 'counts' ? countsText(counts.counts) : ''} ›`,
-  )
-  expect(lines.slice(lineAt(lines, '1 waiting') + 1, lineAt(lines, '1 waiting') + 3)).toEqual([
-    ' ✓ Fade-out',
-    '   dismissed glances fade',
+}
+
+test('with a goal set, work outside it that waits on the person keeps its row, and one line counts the other open work and one the finished work after it, each opening in place', () => {
+  const screen = unneededScreen()
+  const shut = text(screen, onPage, 60).split('\n')
+  const doneAt = lineAt(shut, '3 done ›')
+  const open = keys(screen, withCursorOn({ ...onPage }, 'finished-work'), 'enter')
+  const opened = text(screen, open, 60).split('\n')
+
+  expect(shut.slice(doneAt - 2, doneAt + 1)).toEqual([
+    ' └─ ◆ Tune how hard a pinch must be',
+    '   3 more open ›',
+    '   3 done ›',
   ])
-  expect(lineAt(lines, '1 waiting')).toBeGreaterThan(lineAt(lines, 'Other work'))
-  expect(lines.some(l => /\d+ (more )?done/.test(l))).toBe(false)
+  expect(lineAt(shut, 'Fade-out')).toBe(-1)
+  expect(opened[doneAt]).toBe('   3 done v')
+  expect(lineAt(opened, ' ✓ Fade-out')).toBeGreaterThan(doneAt)
+  expect(lineAt(opened, ' ✓ Fade-out')).toBeGreaterThan(lineAt(opened, '3 more open ›'))
 })
 
-test('in a narrow panel, Other work’s counts and their chevron end a cell short of the edge, wrap at whole words and keep the chevron on the last', () => {
-  const s = demoState(NOW)
-  const serves = Object.fromEntries(s.ledger.overview!.subjects.map(x => [x.id, 'none']))
-  const screen = screenWith({
-    serves,
-    goal: {
-      text: 'Pilot ready to announce',
-      setAt: NOW - 60 * MIN,
-      metAt: null,
-      was: null,
-      isAwaitingMilestones: true,
-      source: 'typed',
-    },
-  })
-  const countsLinesAt = (width: number) => {
+test('in a narrow panel, the lines that fold work and their chevrons end a cell short of the edge, wrap at whole words and keep the chevron on the last', () => {
+  const screen = unneededScreen()
+  const foldLinesAt = (width: number) => {
     const lines = text(screen, onPage, width).split('\n')
+    const from = lineAt(lines, '3 more')
 
-    return lines.slice(lineAt(lines, 'Other work') + 1, lineAt(lines, '✓ Fade-out'))
+    return lines.slice(
+      from,
+      lines.findIndex((l, n) => n > from && l.startsWith('─')),
+    )
   }
   const widths = Array.from({ length: 30 }, (_, n) => 14 + n)
 
-  expect(
-    widths.flatMap(w =>
-      countsLinesAt(w)
-        .filter(l => l.length >= w)
-        .map(l => `${w}: ${l}`),
-    ),
-  ).toEqual([])
-  const countsBlockAt = (width: number) => {
-    const lines = countsLinesAt(width)
-
-    return lines.slice(lineAt(lines, 'Also open:')).map(l => l.trim())
-  }
-  for (const width of [14, 15, 16]) expect(countsBlockAt(width)).toEqual(['Also open:', '◌ 1', 'waiting ›'])
-  expect(countsBlockAt(20)).toEqual(['Also open:', '◌ 1 waiting ›'])
+  expect(widths.flatMap(w => foldLinesAt(w).filter(l => l.length >= w))).toEqual([])
+  for (const width of [14, 15, 16])
+    expect(foldLinesAt(width).map(l => l.trim())).toEqual(['3 more', 'open ›', '3 done ›'])
+  expect(foldLinesAt(20).map(l => l.trim())).toEqual(['3 more open ›', '3 done ›'])
 })
 
 test('in a short panel, after Remove its Set a goal shows, even from a page scrolled past it', () => {

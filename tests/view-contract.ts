@@ -139,9 +139,8 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     id: KEY,
     text: text(r => [r.text]),
     description: text(r => [r.description]),
-    isTitle: STYLE,
   },
-  counts: { depth: STYLE, kind: KEY, id: KEY, counts: text(r => r.counts.map(c => c.text)), rows: NESTED },
+  'work-fold': { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), rows: NESTED },
 }
 
 const MILESTONE_FIELDS: Rules<MilestoneRow> = {
@@ -225,7 +224,7 @@ export function statusTexts(page: StatusPage, d: Drawn, isUnfolded: (id: string)
 }
 
 export function statusFoldIds(page: StatusPage): string[] {
-  return page.rows.flatMap(r => (r.kind === 'counts' ? [r.id] : []))
+  return page.rows.flatMap(r => (r.kind === 'work-fold' ? [r.id] : []))
 }
 
 export function textFields(): FieldName[] {

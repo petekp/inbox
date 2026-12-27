@@ -40,7 +40,7 @@ test('the Status page shows the head’s title and description, then its rows in
   const order = [
     page.head!.title,
     page.head!.description!,
-    ...page.rows.filter(r => !(r.kind === 'part' && r.isTitle)).map(labelOf),
+    ...page.rows.filter(r => !(r.kind === 'part')).map(labelOf),
   ].map(at)
   expect(order.every(n => n >= 0)).toBe(true)
   expect(order).toEqual([...order].sort((a, b) => a - b))
@@ -61,12 +61,11 @@ test('the Status page shows the head’s title and description, then its rows in
 test('on the Status page, the rows under a subject hang from its mark, ├─ for each and └─ for the last, and the line runs beside each wrapped line', () => {
   const lines = text(screenOf(), onPage, 28).split('\n')
   const at = (s: string) => lines.findIndex(l => l.includes(s))
-  const [subject, link, first, mid, last, next] = [
+  const [subject, link, first, last, next] = [
     at('Dismiss gesture'),
     at('#31 Add'),
     at('Review the'),
     at('Tune how hard'),
-    at('Time the'),
     at('Beta build'),
   ]
   const col = lines[subject]!.indexOf('Dismiss gesture') - 2
@@ -75,9 +74,8 @@ test('on the Status page, the rows under a subject hang from its mark, ├─ fo
   expect(subject).toBeLessThan(link)
   expect(glyphs(subject + 1, link).every(g => g.startsWith('│'))).toBe(true)
   expect(glyphs(link, first)).toEqual(['├─', ...Array<string>(first - link - 1).fill('│ ')])
-  expect(glyphs(first, mid)).toEqual(['├─', ...Array<string>(mid - first - 1).fill('│ ')])
-  expect(glyphs(mid, last)).toEqual(['├─', ...Array<string>(last - mid - 1).fill('│ ')])
-  expect(last - mid).toBeGreaterThan(1)
+  expect(glyphs(first, last)).toEqual(['├─', ...Array<string>(last - first - 1).fill('│ ')])
+  expect(last - first).toBeGreaterThan(1)
   expect(glyphs(last, next).map(g => g.trim())).toEqual(['└─', ...Array<string>(next - last - 1).fill('')])
 })
 
@@ -86,7 +84,7 @@ test('on the Status page, a blocked delegate, running work and work waiting on s
   expect(wide.some(l => l.includes('◆') && l.includes('Tune how hard a pinch must be') && !l.includes(' · '))).toBe(
     true,
   )
-  expect(wide.some(l => l.includes('Time the fade-out') && !l.includes(' · '))).toBe(true)
+  expect(wide.some(l => l.includes('Review the gesture code') && !l.includes(' · '))).toBe(true)
   expect(wide.some(l => l.includes('Search the pairing errors') && !l.includes(' · '))).toBe(true)
   expect(wide.some(l => l.includes('Glasses trial') && !l.includes(' · '))).toBe(true)
 
@@ -96,7 +94,7 @@ test('on the Status page, a blocked delegate, running work and work waiting on s
   }
 })
 
-test('on the Status page, the list after the goal’s milestones starts with Other work’s labelled rule, and no bare rule falls between rows', () => {
+test('on the Status page, no bare rule falls between the goal’s milestones and the list after them, or between rows', () => {
   const bareRules = (screen: ReturnType<typeof screenOf>) => {
     const rule = new RegExp(`^ {${PAGE_TEXT_AT}}─+$`)
 
@@ -104,10 +102,8 @@ test('on the Status page, the list after the goal’s milestones starts with Oth
       .split('\n')
       .filter(l => rule.test(l))
   }
-  const screen = screenOf()
 
-  expect(screen.view.statusPage.rows[0]!.kind).toBe('part')
-  expect(bareRules(screen)).toEqual([])
+  expect(bareRules(screenOf())).toEqual([])
   expect(bareRules(noGoalScreen())).toEqual([])
 })
 

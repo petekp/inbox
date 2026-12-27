@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
 
 // src/install-main.ts
-import { copyFile as copyFile2, mkdir as mkdir4, rm as rm3 } from "node:fs/promises";
+import { copyFile as copyFile2, mkdir as mkdir4, readFile as readFile2, rm as rm3 } from "node:fs/promises";
 import { dirname as dirname4, join as join2, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -315,14 +315,6 @@ var MARK_LEGEND = [
     words: "Opportunity: something that could be better"
   }
 ];
-
-// ../core/view/status-page-parts.ts
-var CHILD_MARK = SUBJECT_MARKS.working;
-var STALL_GAP = " \xB7 ";
-var DAY_MS = 24 * 60 * 6e4;
-
-// ../core/view/status-folds.ts
-var COUNTS_GAP = STALL_GAP.replace(" ", "\xA0");
 
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
@@ -791,7 +783,7 @@ shall may might must not no yes now still also just again already instead yet an
 about after before when while which what who whom why how where whether there here let lets get got have has had
 pr prs`.split(/\s+/)
 );
-var DAY_MS2 = 24 * 60 * 6e4;
+var DAY_MS = 24 * 60 * 6e4;
 
 // src/hooks-registration.ts
 var HOOK_TIMEOUT_SECONDS = 30;
@@ -815,13 +807,14 @@ var BUILT_FILES = [
   "herdr-mod/main.js",
   "hook.mjs",
   "approve.mjs",
-  "server.mjs",
   "update.mjs",
   "run-node.sh",
   "compare-page.html",
   "skills/inbox/SKILL.md",
   "skills/report/SKILL.md",
-  "assets/logo.svg"
+  "assets/logo.svg",
+  "server-handler.mjs",
+  "server.mjs"
 ];
 async function copyBuilt(built, dist) {
   await mkdir3(join(dist, "herdr-mod"), { recursive: true });
@@ -873,12 +866,15 @@ async function main() {
   const root = pluginFolder(resolve(home));
   const built = dirname4(fileURLToPath(import.meta.url));
   const dist = join2(root, "dist");
-  await copyBuilt(built, dist);
-  await atomicWritePrivateFile(join2(dist, "node-path"), `${process.execPath}
-`);
+  const replacedServer = await readFile2(join2(dist, "server.mjs"), "utf8").catch(() => null);
+  const isRestartNeeded = replacedServer !== null && !replacedServer.includes("cc1c167f14cb");
+  await mkdir4(root, { recursive: true });
   await copyFile2(join2(dirname4(built), NEXT_BUILD_MARK), join2(root, NEXT_BUILD_MARK)).catch(
     () => rm3(join2(root, NEXT_BUILD_MARK), { force: true })
   );
+  await copyBuilt(built, dist);
+  await atomicWritePrivateFile(join2(dist, "node-path"), `${process.execPath}
+`);
   const runNode = join2(dist, "run-node.sh");
   const command = (...args) => `exec ${["/bin/sh", runNode, ...args].map(shellQuoted).join(" ")}`;
   const json = (value) => `${JSON.stringify(value, null, 2)}
@@ -907,6 +903,10 @@ async function main() {
     json({ mcpServers: { inbox: { command: "/bin/sh", args: [runNode, join2(dist, "server.mjs")] } } })
   );
   console.log(`Installed inbox ${"0.10.1"} for agy in ${root}`);
+  if (isRestartNeeded)
+    console.log(
+      "Quit and reopen Antigravity, and each running agy, once. This update changes a part of the inbox that only a restart loads."
+    );
   console.log(await installHerdrMod(resolve(home), join2(built, "herdr-mod"), process.argv.includes(FORCE_HERDR_MOD)));
 }
 main().catch((err) => {

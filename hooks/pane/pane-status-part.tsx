@@ -6,7 +6,7 @@ import { desktopSpaceLines, desktopTextLines, exactly, inkLines, stackedIn } fro
 import type { Drawn } from './pane-status-tops'
 import { cellWidth } from '../../core/domain/text'
 
-/** A Status part's line, such as Other work: the space above it, its name or the head's title, and its rule. */
+/** A Status part's line: the space above it, the Later label or the head's title, and its rule. */
 export function paneStatusPart({
   look,
   Box,
@@ -18,7 +18,7 @@ export function paneStatusPart({
   desktopBlockWidth,
 }: Pick<PaneBase, 'look' | 'Box' | 'Text' | 'pal' | 'listColumns'> &
   Pick<PaneStatusLines, 'statusMarkAt' | 'statusFrameEdge' | 'desktopBlockWidth'>) {
-  // A Status part's name, such as Later or Other work, starts at the mark column, where the Goal heading starts. In
+  // A Status part's name starts at the mark column, where the Goal heading starts. In
   // the terminal its rule stops at the end of the list's columns. On desktop it runs to the pane's edge.
   const statusRuleAt = statusMarkAt
   const statusRuleCells = Math.max(0, listColumns - statusRuleAt)
@@ -40,8 +40,8 @@ export function paneStatusPart({
     return oneLine(<Box key={key} height={look === 'desktop' ? lines : 1} />, lines)
   }
   /**
-   * Other work's line: the space above it, its name, then a solid rule to the end of the list's columns. The head's
-   * title draws in place of the name, in bold, with its description muted on the line under it, at the same column. A
+   * The Later label's line: the space above it, the label, then a solid rule to the end of the list's columns. The head's
+   * title draws in place of the label, in bold, with its description muted on the line under it, at the same column. A
    * part with no text draws the rule alone.
    */
   const statusPartLine = (
