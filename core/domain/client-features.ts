@@ -136,8 +136,8 @@ export type Client = { support: Record<FeatureId, Support> }
 
 /**
  * A look with no host of its own: it draws the session a host publishes, so a host's id never names it. Exact's web and
- * iOS clients join this list as `exact-web` and `exact-ios` (private / not yet publicly announced), each with its own
- * table and Differences on purpose parts named `differences-<id>`.
+ * iOS clients, an early alpha, join this list as `exact-web` and `exact-ios`, each with its own table and Differences on
+ * purpose parts named `differences-<id>`.
  */
 export type PublishedLookId = 'herdr' | 'exact-web' | 'exact-ios'
 

@@ -2689,7 +2689,7 @@ var ANTIGRAVITY = {
     "fault-report": { kind: "full" },
     "next-session": {
       kind: "different",
-      reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the line for the sessions of the agy CLI."
+      reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI."
     }
   }
 };
@@ -6389,6 +6389,7 @@ function optionNote(o) {
 function rowHandle(row) {
   return row.number === null ? "\u2022" : `${row.number})`;
 }
+var holdsUpLineOf = (names) => names.length > 0 ? `Holds up ${names.join(", ")}` : null;
 function rowTitle(row, look) {
   return isTerminalLike(look) && row.number !== null ? `${rowHandle(row)} ${row.title}` : row.title;
 }
@@ -12038,7 +12039,6 @@ function actionLines(keys, more, { width, gap, separator }) {
 }
 
 // ../core/view/view.ts
-var HOLDS_UP_TEXT = "Holds up";
 function needsYouOrder(ledger) {
   const questions = [];
   const tasks = [];
@@ -12233,7 +12233,7 @@ function inboxView({
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
-      holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map((s) => s.name).join(", ")}` : null,
+      holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
     };
@@ -15550,11 +15550,29 @@ function resumeNote(stopAt, resumed, unsaved) {
 var EMPTY_TITLES = {
   needsYou: NOTHING_NEEDED_TEXT,
   findings: "No findings yet",
+  needsYouFirst: "Nothing needed yet",
+  needsYouHere: "Nothing needed in this session",
+  findingsHere: "No findings in this session",
+  needsYouAnywhere: "Nothing needed in any session",
+  findingsAnywhere: "No findings in any session",
   prs: "No PRs",
   prsFetching: "Checking for PRs\u2026"
 };
 function readingSessionsText(unread) {
   return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
+}
+var workingText = (working) => working === 0 ? "No sessions are working." : working === 1 ? "1 session is working." : `${working} sessions are working.`;
+function textWithElsewhere(tab, elsewhere, explains) {
+  const { isNextDrawn, isNothingAnywhere, working, unread, isFirstTime } = elsewhere;
+  const isAsks = tab === "needsYou";
+  const here = isAsks ? EMPTY_TITLES.needsYouHere : EMPTY_TITLES.findingsHere;
+  if (isNextDrawn)
+    return { title: here, hint: null };
+  if (!isNothingAnywhere)
+    return { title: here, hint: unread > 0 ? readingSessionsText(unread) : null };
+  if (isFirstTime)
+    return { title: isAsks ? EMPTY_TITLES.needsYouFirst : EMPTY_TITLES.findings, hint: explains };
+  return { title: isAsks ? EMPTY_TITLES.needsYouAnywhere : EMPTY_TITLES.findingsAnywhere, hint: workingText(working) };
 }
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
@@ -15598,8 +15616,9 @@ function emptyTab(view, look) {
   const unread = look.unreadSessions ?? 0;
   if (unread > 0)
     return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
-  const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
-  return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
+  const shown = look.elsewhere ? textWithElsewhere(look.tab, look.elsewhere, hint) : { title: EMPTY_TITLES[look.tab], hint };
+  const { text, isChecking } = nothingText(view.sync.ledger, shown.title);
+  return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } };
 }
 
 // ../core/view/shown-groups.ts

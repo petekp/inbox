@@ -2796,6 +2796,7 @@ function optionDescriptionsOf(item, actions) {
     return described ? [{ ...described, isFolded: a.isFolded }] : [];
   });
 }
+var holdsUpLineOf = (names) => names.length > 0 ? `Holds up ${names.join(", ")}` : null;
 function isWaitingRow(row) {
   return row.state.is === "open";
 }
@@ -5269,7 +5270,6 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
 var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1;
 
 // ../core/view/view.ts
-var HOLDS_UP_TEXT = "Holds up";
 function needsYouOrder(ledger) {
   const questions = [];
   const tasks = [];
@@ -5473,7 +5473,7 @@ function inboxView({
       feedback,
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
-      holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map((s) => s.name).join(", ")}` : null,
+      holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
     };

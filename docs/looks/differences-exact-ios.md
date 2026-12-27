@@ -1,8 +1,8 @@
-# Differences on purpose: the Exact iOS look (private)
+# Differences on purpose: the Exact iOS look (early alpha)
 
 Part of [the look map](../looks.md#differences-on-purpose).
 
-Status note: Exact iOS is a private look (not yet publicly announced). This table compares it with the Codex tab, the nearest look.
+Status note: Exact iOS is an early alpha. This table compares it with the Codex tab, the nearest look.
 
 | Topic | Exact iOS look | Why | Where |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
-# Exact Inbox (Web and iOS — private / unannounced)
+# Exact Inbox: early alpha web and iPhone apps
 
-Inbox runs as a privately installed web and native iOS app (not yet publicly announced). A local helper lists compatible agent sessions under the configured Herdr Core. Both clients can browse their inboxes. It can follow the isolated demo or an explicitly selected existing Herdr session. The existing Inbox plugin owns the session's ledger, model updates and actions.
+The web and iPhone apps are an early alpha. You build and run them from a clone, and they have rough edges. A local helper lists compatible agent sessions under the configured Herdr Core. Both clients can browse their inboxes. It can follow the isolated demo or an explicitly selected existing Herdr session. The existing Inbox plugin owns the session's ledger, model updates and actions.
 
 The source here includes Asks, Finds, Status and PRs. You can open a
 question inline on Status, switch between sessions or browse a fleet.

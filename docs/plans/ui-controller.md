@@ -113,7 +113,7 @@ Row motion and the leaving-row wait stay in the look. `Kept` goes to version 3 a
 
 ### Exact web and iOS
 
-The private Exact clients are one TypeScript app, built for web and for iOS. When their Milestones 4–5 UI starts, they call `reduceUi` directly, with their own `LookConfig`. They take the reserved `exact-web` and `exact-ios` parity slots, which join `PUBLISHED_LOOKS` in `core/domain/clients.ts` as [the look map](../looks.md) describes. Their first step is to check that the iOS build can bundle an import from `hooks/`.
+The Exact clients are one TypeScript app, built for web and for iOS. When their Milestones 4–5 UI starts, they call `reduceUi` directly, with their own `LookConfig`. They take the reserved `exact-web` and `exact-ios` parity slots, which join `PUBLISHED_LOOKS` in `core/domain/clients.ts` as [the look map](../looks.md) describes. Their first step is to check that the iOS build can bundle an import from `hooks/`.
 
 ## Other sessions' state
 
