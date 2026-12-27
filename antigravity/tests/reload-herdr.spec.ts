@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { rowVersion } from '../../core/domain/preconditions'
 import type { ApplyPress } from '../../core/remote/herdr-app'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -81,6 +82,7 @@ async function herdrServer(dir: string, clock: { now: number }, handover: Handov
         id: `press-${clock.now}`,
         pressedAt: clock.now,
         press: { ...press, id },
+        when: [{ kind: 'row-version', row: id, version: rowVersion(await agyStore.readState(dir, ROOT), id) }],
         holds: NO_HOLDS,
       }
       const started = await applyPress(ROOT, file as unknown as Parameters<ApplyPress>[1])

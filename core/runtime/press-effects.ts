@@ -36,7 +36,7 @@ export const NOT_RUN_BY_LOOK =
   'This press says the inbox you pressed in already ran it, which only an open or a copy can say. Nothing was sent. Press again.'
 
 /** Whether a press on `s` did nothing, as a repeat of a press still out or a reply with no text. */
-export const changesNothing = ({ effects, ledger, lasts, drop }: Pressed, s: { ledger: Ledger }): boolean =>
+const changesNothing = ({ effects, ledger, lasts, drop }: Pressed, s: { ledger: Ledger }): boolean =>
   effects.length === 0 && ledger === s.ledger && Object.keys(lasts).length === 0 && drop.length === 0
 
 /**
