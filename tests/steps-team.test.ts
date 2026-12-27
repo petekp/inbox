@@ -76,7 +76,7 @@ function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
     unreadSessionKeys: unread.map(keyOf),
   })
   const page = coordinatorPage(scoped, keyOf(ROOT), [])
-  const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome)
+  const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome, false)
 
   return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team)
 }

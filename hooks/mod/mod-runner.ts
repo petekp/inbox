@@ -13,10 +13,24 @@ const PS_TIMEOUT_MS = 5_000
 /** The first process, which always runs, so a `ps` answer without it cannot be trusted. */
 const FIRST_PID = 1
 
+/** The host's name, and on Linux the set of process ids a process sees, which is a container's own. */
+const MACHINE_LOOKUP = 'uname -n; readlink /proc/self/ns/pid || true'
+
 let own: Runner | null = null
+let machine: string | null = null
 
 /** This Claude Code process, or null until `findRunner` found it. */
 export const ownRunner = () => own
+
+/** The machine or container whose process ids this process sees, or null when it cannot be read. */
+async function thisMachine({ commands }: Pick<RunnerCalls, 'commands'>): Promise<string | null> {
+  if (machine !== null) return machine
+  const r = await commands.run(['sh', '-c', MACHINE_LOOKUP], { cwd: '/', timeoutMs: PS_TIMEOUT_MS }).catch(() => null)
+  const name = r?.exitCode === 0 ? r.stdout.trim().split(/\s+/).join(' ') : ''
+  machine = name || null
+
+  return machine
+}
 
 /** When each of `pids` started, by pid, without the ones that do not run. Null when `ps` cannot tell. */
 async function startsOf(m: Pick<RunnerCalls, 'commands'>, pids: number[]): Promise<Map<number, number | null> | null> {
@@ -58,13 +72,17 @@ export async function findRunner(m: RunnerCalls): Promise<void> {
   if (own !== null) return
   const pid = await ownPid(m)
   if (pid === null) return
-  const starts = await startsOf(m, [pid])
-  own ??= { pid, startedAt: starts?.get(pid) ?? null }
+  const [starts, name] = await Promise.all([startsOf(m, [pid]), thisMachine(m)])
+  if (name === null) return
+  own ??= { pid, startedAt: starts?.get(pid) ?? null, machine: name }
 }
 
-/** Whether the process that ran a saved turn has ended. False when it is not known, or when `ps` cannot tell. */
+/**
+ * Whether the process that ran a saved turn has ended. False when it is not known, when it ran on another machine or in
+ * a container, or when `ps` cannot tell.
+ */
 export async function isRunnerGone(m: Pick<RunnerCalls, 'commands'>, runner: ActiveTurn['runner']): Promise<boolean> {
-  if (runner === null) return false
+  if (!runner?.machine || runner.machine !== (await thisMachine(m))) return false
   const starts = await startsOf(m, [runner.pid])
   if (starts === null) return false
   if (!starts.has(runner.pid)) return true

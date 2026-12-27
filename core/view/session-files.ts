@@ -3,6 +3,7 @@ import { TOLD_NOTHING } from '../domain/inbox-text'
 import { upgradeLastActions } from '../domain/last-actions'
 import { upgradeHostTasks } from '../domain/host-tasks'
 import { withCheckKeys } from './saved-check-keys'
+import { savedPresence } from './saved-presence'
 import { withApiError } from '../domain/stops'
 import type {
   ApiError,
@@ -121,15 +122,6 @@ function savedToolFields(saved: unknown): ToolFields | null {
     : null
 }
 
-/** A saved presence without `statedStep`, which a build of the Progress tab saved and nothing reads. */
-function withoutStatedStep(presence: SavedSession['presence']): SavedSession['presence'] {
-  const { statedStep: _statedStep, ...rest } = (presence ?? {}) as Partial<Session['presence']> & {
-    statedStep?: unknown
-  }
-
-  return rest
-}
-
 /**
  * A saved session's shared fields in the current shape. A sent record saved before the
  * row and delivery fields existed changes no row when its message arrives.
@@ -168,7 +160,7 @@ function sessionFields(saved: SavedSession, views: Record<string, PrView>): Sess
       : base.ledger,
     turn: { ...base.turn, ...saved.turn },
     told: { ...base.told, ...saved.told },
-    presence: { ...base.presence, ...withoutStatedStep(saved.presence) },
+    presence: { ...base.presence, ...savedPresence(saved.presence) },
     place: saved.place ?? null,
     pending: (saved.pending ?? []).map(p => ({ ...p, ex: { ...p.ex, tasks: p.ex.tasks ?? [] } })),
     sent: (saved.sent ?? []).map(x => ({

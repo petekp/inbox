@@ -147,6 +147,7 @@ export const undrawableReadView = (
       isReadFailed: read.isReadFailed,
       isFetchingPrs: read.isFetchingPrs,
       turnReadFailedAt: read.turnReadFailedAt,
+      openDialog: read.openDialog?.kind ?? null,
     },
     machine === null
       ? null
@@ -207,6 +208,7 @@ export function screenOf(
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
+    isOutOfTouch: unreachable !== null,
     session: read.session,
     under,
     next: o.next ?? null,

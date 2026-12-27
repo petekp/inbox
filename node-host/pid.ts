@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { readlinkSync } from 'node:fs'
+import { hostname } from 'node:os'
 
 import { etimeSeconds } from '../core/remote/ps-etime'
 
@@ -8,8 +10,26 @@ const PS_TIMEOUT_MS = 2000
 /** How late a process's start may read: `ps` gives its age in whole seconds, and takes a moment to answer. */
 const START_SLACK_MS = 2000
 
-/** This process, as `isProcessRunning` finds it from another one. */
-export const THIS_PROCESS = { pid: process.pid, startedAt: Math.round(Date.now() - process.uptime() * 1000) }
+/** Linux names here the set of process ids this process sees, which is a container's own. */
+const PID_NAMESPACE = '/proc/self/ns/pid'
+
+function pidNamespace(): string {
+  try {
+    return readlinkSync(PID_NAMESPACE)
+  } catch {
+    return ''
+  }
+}
+
+/** The machine or container whose process ids this process sees. */
+export const THIS_MACHINE = `${hostname()} ${pidNamespace()}`.trim()
+
+/** This process, as `isProcessRunning` finds it from another one on the same machine. */
+export const THIS_PROCESS = {
+  pid: process.pid,
+  startedAt: Math.round(Date.now() - process.uptime() * 1000),
+  machine: THIS_MACHINE,
+}
 
 /** Whether process `pid` runs. A process this one may not signal runs. */
 export function isPidRunning(pid: number): boolean {

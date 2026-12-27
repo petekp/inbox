@@ -5,7 +5,7 @@ import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
 import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { answer, fileCommand, fileLookup, isFileLookup, isParentLookup, psCommand } from './hooks-world-files'
+import { fileCommand, fileLookup, isFileLookup, ownLookup, psCommand } from './hooks-world-files'
 import type { GhAnswer, PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -439,7 +439,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   })
   on('process.run', async (_$, e) => {
     if (e.argv[0] === 'ps') return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w) }
-    if (isParentLookup(e.argv)) return { value: answer(0, '', `${w.ownPid}\n`) }
+    const own = ownLookup(e.argv, w.ownPid)
+    if (own) return { value: own }
     w.ran.push([...e.argv])
     const cwd = e.init?.cwd
     w.ranIn.push({ argv: [...e.argv], cwd })

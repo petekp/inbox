@@ -8,14 +8,17 @@ import { handleHook } from '../src/hook'
 import type { HookInput } from '../src/hook'
 import { makeServer } from '../src/server'
 import { readState } from '../src/state'
+import { THIS_MACHINE } from '../../node-host/pid'
+import type { ActiveTurn } from '../../types'
 import { fakeRunner, hookDeps, input, tempDir, turnRow } from './helpers'
 
-const HERE = { pid: process.pid, startedAt: null }
-const ENDED = { pid: 2_147_483_000, startedAt: 1 }
+const HERE = { pid: process.pid, startedAt: null, machine: THIS_MACHINE }
+const ENDED = { pid: 2_147_483_000, startedAt: 1, machine: THIS_MACHINE }
+const { machine: _machine, ...ENDED_UNNAMED } = ENDED
 
 type Rows = Parameters<typeof turnRow>[]
 
-async function chat(runner: typeof HERE | typeof ENDED) {
+async function chat(runner: NonNullable<ActiveTurn['runner']>) {
   const dir = tempDir()
   const path = join(dir, 'rollout.jsonl')
   let clock = 1_000_000
@@ -105,6 +108,15 @@ test('a turn whose Codex still runs, a chat opened again beside it, and /clear s
   const cleared = await chat(ENDED)
   await cleared.hook('SessionStart', { source: 'clear' })
   assert.equal(await cleared.now(), 'idle')
+})
+
+test('a turn whose Codex ran on another machine, or that names none, says nothing', async () => {
+  for (const runner of [{ ...ENDED, machine: 'other-mac' }, ENDED_UNNAMED]) {
+    const c = await chat(runner)
+    assert.equal(await c.view(), 'running')
+    await c.hook('SessionStart', { source: 'resume' })
+    assert.equal(await c.now(), 'idle')
+  }
 })
 
 test('a compaction in the middle of a turn leaves it running', async () => {

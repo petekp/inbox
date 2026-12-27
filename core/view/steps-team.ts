@@ -28,6 +28,8 @@ export type StepsTeam = {
   running: readonly { id: string; name: string }[]
   /** Whether every session was read, so the page can say that nothing needs the person. */
   isAllRead: boolean
+  /** Whether a PR that waits on the person is on no PRs tab but those of these sessions. */
+  hasPrForPerson: boolean
 }
 
 /** The helper that leads to each session, by the session's key: its own, or the one that runs it at any depth. */
@@ -65,6 +67,7 @@ export function teamOf(
   host: string,
   terminals: readonly LiveTerminal[],
   isMissingSome: boolean,
+  hasPrForPerson: boolean,
 ): StepsTeam {
   const { sessions } = page
   const helpers = helperSessions(children, host, terminals)
@@ -120,6 +123,7 @@ export function teamOf(
       .filter(s => !s.isEnded && !helperKeys.has(s.sessionKey) && isWorking(s))
       .map(s => ({ id: `run ${s.sessionKey}`, name: s.name })),
     isAllRead: page.unreadSessions === 0 && !isMissingSome,
+    hasPrForPerson,
   }
 }
 

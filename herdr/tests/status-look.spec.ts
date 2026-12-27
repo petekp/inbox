@@ -15,7 +15,7 @@ const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, uiOn } = await import('./fixtures')
 
 const BLOCK_HEIGHT = 40
-const SHOWN_WORK = ['c3', 'm2', 'm3', 'm5']
+const SHOWN_WORK = ['c3', 'm2', 'm3', 'm5', 's5']
 
 afterEach(() => setSystemTime())
 
@@ -28,7 +28,7 @@ function demoPlaced(room: number) {
   return placed
 }
 
-test('every step, and each delegate under one, counts as on screen when the whole list fits between the edge fades', () => {
+test('every step, and the work under one, counts as on screen when the whole list fits between the edge fades', () => {
   const placed = demoPlaced(100_000)
   expect(inViewAt({ ...placed, room: placed.height }, 0).sort()).toEqual(SHOWN_WORK)
 })

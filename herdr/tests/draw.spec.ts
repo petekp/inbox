@@ -247,9 +247,10 @@ test('the Status page draws each step with who has it, and a connector from it d
     undefined,
     { text: 'You', tone: 'needsYou' },
   ])
-  expect(steps.map(b => b.tree)).toEqual([[{ depth: 0, is: 'down' }], undefined, [{ depth: 0, is: 'down' }]])
-  expect(['m2-pr:acme/visor#31', 'c3', 'm3-d11'].map(id => statusOf(id).tree)).toEqual([
+  expect(steps.map(b => b.tree)).toEqual(steps.map(() => [{ depth: 0, is: 'down' }]))
+  expect(['m2-pr:acme/visor#31', 'c3', 's5', 'm3-d11'].map(id => statusOf(id).tree)).toEqual([
     [{ depth: 0, is: 'mid' }],
+    [{ depth: 0, is: 'last' }],
     [{ depth: 0, is: 'last' }],
     [{ depth: 0, is: 'last' }],
   ])
