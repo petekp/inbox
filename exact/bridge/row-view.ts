@@ -186,6 +186,8 @@ function projectActions(
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
   })
+  const fileButton = findingFileButton(binding, version, row, allowed)
+  if (fileButton) buttons.splice(buttons.findIndex(button => button.command === 'reply'), 0, fileButton)
   const options: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
     if (!button) throw new Error('Missing button for answer option')
@@ -200,6 +202,40 @@ function projectActions(
   })
 
   return { plan, buttons, options }
+}
+
+/** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
+export function withoutLocalActions(buttons: readonly Button[]): Button[] {
+  return buttons.map(button =>
+    button.command === 'local'
+      ? { ...button, disabled: true, reason: 'Open this from the agent’s computer.' }
+      : { ...button },
+  )
+}
+
+/** The button that opens the file a finding is about, which the shared plan only names. */
+function findingFileButton(binding: ViewIdentity, version: string, row: RowView, allowed: Allowed): Button | null {
+  const path = row.state.is === 'open' ? (row.finding?.path ?? null) : null
+  if (path === null) return null
+  const label = 'Open file'
+  const press: RowPress = { action: 'step', id: row.id, step: 0, label }
+  const localEffects = [{ kind: 'open' as const, target: path, name: row.fileName ?? path }]
+  const key = keyFor(binding, version, row, press, 'finding-file')
+  allowed.set(key, { press, disabled: false, localEffects })
+  return {
+    key,
+    label,
+    emphasis: 'normal',
+    primary: false,
+    out: false,
+    disabled: false,
+    input: false,
+    reason: '',
+    command: 'local',
+    icon: '',
+    hotkey: '',
+    pendingText: feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex'),
+  }
 }
 
 function projectRow(
@@ -251,11 +287,7 @@ function projectRow(
     hasTree,
     state: row.state.is,
     mark: mark?.text ?? '',
-    actions: allActions.map(action =>
-      action.command === 'local'
-        ? { ...action, disabled: true, reason: 'Open this from the agent’s computer.' }
-        : action,
-    ),
+    actions: withoutLocalActions(allActions),
     shownActions,
     allActions,
     titleParts: inlineParts(row.title),

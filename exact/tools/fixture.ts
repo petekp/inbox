@@ -144,6 +144,10 @@ artifactTask.helps = [
   { kind: 'open', path: join(root, 'sample-note.txt') },
   { kind: 'open', path: join(root, 'sample-comparison.html') },
 ]
+const fileFinding = state.ledger.findings[0]
+if (!fileFinding) throw new Error('The fixture has no finding.')
+fileFinding.path = join(root, 'sample-finding.txt')
+await writeFile(fileFinding.path, 'A private fixture finding.')
 const previewQuestion = state.ledger.items.find(item => item.previewPage)
 if (previewQuestion) {
   const compareTemplate = await readFile(join(repo, 'hooks/compare-page.html'), 'utf8')

@@ -394,11 +394,12 @@ test('All names a live Herdr session whose published inbox says its host is not 
   }
   const read = readSession(JSON.stringify({ ...herdrEnvelope(source, emptySession()), isNotTakingPresses: true }))
   if (read.is !== 'read') throw new Error('the published inbox did not read')
-  const published: Omit<CurrentView, 'snapshot'> = {
+  const published = {
     ...{ binding, projectFolder: 'inbox', canPublish: true, session: read.session, envelope: read.envelope },
     ...{ view: sessionView(read.session, 10_000, 0), versions: new Map(), allowed: new Map() },
+    snapshot: { asks: [], findings: [] },
   }
-  publishedView = published as CurrentView
+  publishedView = published as unknown as CurrentView
 
   try {
     const all = await federatedScopedView({

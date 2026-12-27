@@ -199,7 +199,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       const target = resolveScopedAction(request.key, request.session)
       if (!target) return refuse('stale', 'This changed before your press. Refresh and try again.')
       if (target.readOnly) return refuse('refused', 'This session is read-only.')
-      if (target.localEffects) return refuse('refused', 'This action runs on the viewing device.')
+      const runsOnDevice = target.localEffects !== undefined || target.sessionButton !== undefined
+      if (runsOnDevice) return refuse('refused', 'This action runs on the viewing device.')
       const resolved = applyReplyText(target.press, request.text)
       if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
       press = resolved.press
