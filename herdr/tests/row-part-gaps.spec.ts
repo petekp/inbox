@@ -85,7 +85,13 @@ function drawnParts(c: RowCase): { gaps: number[]; lefts: number[] } {
   const top = (n: Painted) => placed.get(n)!.top + (n.style.pt ?? 0)
   const bottom = (n: Painted) => placed.get(n)!.top + placed.get(n)!.height - (n.style.pb ?? 0)
 
-  return { gaps: parts.slice(1).map((n, i) => top(n) - bottom(parts[i]!)), lefts: leftsOf(parts.slice(1)) }
+  const below = parts.slice(1)
+  const gaps = below.flatMap((n, i) => {
+    const above = parts[i]
+    return above ? [top(n) - bottom(above)] : []
+  })
+
+  return { gaps, lefts: leftsOf(below) }
 }
 
 function plannedParts(c: RowCase): RowPart[] {

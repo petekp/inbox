@@ -47,7 +47,7 @@ import type { CountLeft } from './count-left'
  */
 function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
-  const { step } = openRowColumns(p.rowTextRoom + MARK_W)
+  const { step } = openRowColumns(p.rowTextRoom)
   const title = h_flex()
     .items_start()
     .child(div().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title))
