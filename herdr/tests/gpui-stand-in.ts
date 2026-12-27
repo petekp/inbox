@@ -150,7 +150,10 @@ function standInContext() {
     }),
     spawn: (run: (cx: unknown) => unknown) => tasks.spawn(cx, run),
     sleep: (ms?: number) => tasks.sleep(ms),
-    timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
+    timer: {
+      every: (ms: number, fn: (cx: unknown) => void) => tasks.every(cx, ms, fn),
+      after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn),
+    },
     write_to_clipboard() {},
     new: (View: NestedViewClass, props: unknown) => {
       if (isRendering) throw new Error('cx.new cannot run during render or layout')
@@ -379,7 +382,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
 type InboxClass = typeof import('../src/main').default
 
-export async function openPanel(built?: InboxClass) {
+export async function openPanel(built?: InboxClass, store = new SessionStore()) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
   focusTerminal('t1')
@@ -397,7 +400,7 @@ export async function openPanel(built?: InboxClass) {
     isReadHeld: false,
     isZoomed: false,
   })
-  Inbox.store = new SessionStore()
+  Inbox.store = store
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)

@@ -1,6 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 import { DESKTOP_CHARS_PER_CELL, DESKTOP_CLIP_CHARS_PER_CELL, desktopTextPt } from './desktop-metrics'
-import { MUTED_MARK, mutedMarkSvg, RUNNING_SVG_CELLS, runningSvg, toneSvg, WORKING_MARK } from './desktop-svg'
+import { mutedMarkSvg, RUNNING_SVG_CELLS, runningSvg, svgColorsOf, toneSvg } from './desktop-svg'
+import { paneResultText } from './pane-result-text'
 import { textMark } from '../../core/view/marks'
 import { toneColors, type ToneName } from '../../core/view/tones'
 import { WORKING } from './palettes'
@@ -29,6 +30,7 @@ import {
   TERMINAL_SIDE_CELLS,
   TREE_LINE_AT,
 } from './pane-sizes'
+import { responseLeadCells } from '../../core/view/response'
 import type { RowProps } from './row-client'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, type ResultMark, rowMark, rowResultMark, type RowView, shortAgo } from '../../core/view/rows'
@@ -42,6 +44,7 @@ import {
   type TreePos,
   treeText,
   wrapped,
+  wrappedResult,
 } from './terminal-text'
 import { ago, cellWidth, clipLabel } from '../../core/domain/text'
 import { resultGlyph, runningMark } from '../../core/view/timing'
@@ -119,14 +122,8 @@ export function paneRowLines({
   /** A press's result line on the PRs tab: its text in its result color, then its age, faint. */
   const pressLine = (id: string) => {
     const f = feedbackLabel(id)
-    if (!f) return null
 
-    return (
-      <Text color={f.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">
-        {withDoneTint(f.text, f.done)}
-        {f.age ? <Text color={pal.faint}>{`${DOT}${f.age}`}</Text> : null}
-      </Text>
-    )
+    return f && resultText(f.text, feedbackColor(f), f.age ? <Text color={pal.faint}>{`${DOT}${f.age}`}</Text> : null)
   }
   /** A press result's color: the error color, its tint while that lasts, or muted. */
   const feedbackColor = (f: NonNullable<ReturnType<typeof feedbackLabel>>) =>
@@ -270,7 +267,7 @@ export function paneRowLines({
       return (cellWidth(end) < room ? end : '').padStart(room)
     }
     const filled = (line: string, color: string | undefined) =>
-      (cellWidth(line) <= b.width ? [line] : wrapped(line, b.width)).flatMap(l => [
+      (cellWidth(line) <= b.width ? [line] : wrappedResult(line, b.width)).flatMap(l => [
         '\n',
         <Text color={color}>{l}</Text>,
         toEdge(cellWidth(l)),
@@ -384,8 +381,7 @@ export function paneRowLines({
     const rest = mark?.tone ? pal.mark[mark.tone] : (feedbackLabel(row.id, row)?.done?.color ?? pal.muted)
     return mark ? markGlyph(mark, `gutter-${row.id}`, rest) : null
   }
-  const svgColorsOf = (color: string) =>
-    color.startsWith('#') ? { light: color, dark: color } : color === WORKING ? WORKING_MARK : MUTED_MARK
+  const { responseArrow, resultText } = paneResultText({ Box, Text }, svgCell)
   const runningDot = (id: string, glyph: string, color: string) =>
     svgCell(runningSvg(now, svgColorsOf(color)), glyph, `${id}-mark`, RUNNING_SVG_CELLS) ?? (
       <Text color={color}>{look === 'terminal' ? runningMark(now) : glyph}</Text>
@@ -422,6 +418,7 @@ export function paneRowLines({
       titleColor: titleColor ?? null,
       after: after?.text ?? '',
       isAfterUnder: after?.isUnder ?? false,
+      afterLead: responseLeadCells(status),
       note: holdsUpLineOf(row.view) ?? '',
       side: sideAge(row),
       padY: DESKTOP_ROW_PAD,
@@ -472,6 +469,8 @@ export function paneRowLines({
   return {
     feedbackLabel,
     pressLine,
+    resultText,
+    responseArrow,
     pressedAge,
     branch,
     desktopHairline,

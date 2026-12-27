@@ -4,7 +4,7 @@ import { atEndGlides, closedLineHeight, closeTitle, showGrownAfters, LINE } from
 import type { DrawnLine } from './tab-title-motion'
 import { fade, glide, glides, isRunning, opacityOf, springOf } from './tab-glide'
 import type { Glide } from './tab-glide'
-import { closeHoldsUp, fadeFaintPanel, fadingParts, isFaintShort, shownPanel, trunkBeside } from './tab-panel-fade'
+import { closeHoldsUp, fadeFaintPanel, fadingParts, isFaintShort, shownPanel } from './tab-panel-fade'
 
 /** How far a part sits below the top of its entry `el`, in px. */
 export const topIn = (el: HTMLElement, part: Element) =>
@@ -67,9 +67,8 @@ export function collapse(
   const lineFrom = drawn && drawn.el === line ? drawn.from : lineNow
   if (part && state === 'settling' && openTop !== null) keepTop(el, part, openTop)
   if (shown && isShort) fadeFaintPanel(shown)
-  else if (shown)
-    for (const p of [...fadingParts(shown), ...trunkBeside(shown, true)]) fade(p, opacityOf(p), 0, LEAVE_FADE_MS, true)
-  else if (part && state === 'closing') for (const p of [part, ...trunkBeside(part, true)]) fade(p, 0, 0, 0, true)
+  else if (shown) for (const p of fadingParts(shown)) fade(p, opacityOf(p), 0, LEAVE_FADE_MS, true)
+  else if (part && state === 'closing') fade(part, 0, 0, 0, true)
   if (part && state === 'closing') closeHoldsUp(part, shown !== null)
   const opacity = opacityOf(el)
   const shrinksAfter = Math.max(delay, shown && !isShort ? LEAVE_FADE_MS : 0)

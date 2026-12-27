@@ -3,11 +3,11 @@ import type { RowPress } from '../../core/domain/presses'
 import { holdsOf, isMcpPress, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
 import { noteText } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
-import { paneDrafts, savePaneDraft } from '../../node-host/reply-drafts'
+import { typedPressOf } from '../../core/view/typed-words'
 import { stamped } from '../../node-host/mcp-tab'
 import type { createDesktopHandlers } from './desktop-host'
 import { agentTools } from '../../core/runtime/tools'
-import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, SAVE_DRAFT_TOOL, TAB_ADDRESS } from '../../core/view/mcp-tab'
+import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, TAB_ADDRESS } from '../../core/view/mcp-tab'
 import { isSessionFile } from '../../core/view/session-files'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
 
@@ -56,8 +56,6 @@ export const DESKTOP_TOOLS = [
         demo: { type: 'boolean' },
         tab: { type: 'string' },
         shownRows: { type: 'object' },
-        draftsFor: { type: 'string' },
-        draftGeneration: { type: 'integer' },
         ...HOLDS_SCHEMA_PROPERTIES,
       },
     },
@@ -100,7 +98,6 @@ export const DESKTOP_TOOLS = [
     },
     _meta: APP_ONLY,
   },
-  SAVE_DRAFT_TOOL,
   {
     name: 'inbox_tab_page',
     description: 'The tab page the server serves now.',
@@ -110,6 +107,7 @@ export const DESKTOP_TOOLS = [
 ]
 
 /**
+ * The conversation id for an agent tool call (`record`, `close`, `order_prs`).
  * Herdr CLI preserves root-only routing so child calls fall back to the tracked root; desktop falls back to
  * `conversation_id` when `root_conversation_id` is absent.
  */
@@ -139,6 +137,7 @@ export function isModelMeta(params: unknown): boolean {
 }
 
 /**
+ * The conversation id for an `aux_pane` RPC call (`inbox_view`, `inbox_press`, `inbox_delivery`).
  * Refuses any call carrying `root_conversation_id` (model-shaped calls), returns `''` only for an explicitly blank new
  * chat before its first message, and `null` when missing or invalid as a session filename.
  */
@@ -154,53 +153,51 @@ export function paneSessionOf(params: unknown): string | null {
 
 const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
 
+/** Routes Antigravity desktop `aux_pane` RPC tool calls (`inbox_tab_page`, `inbox_view`, `inbox_press`, `inbox_delivery`). */
 export async function callDesktopTool(
   name: string,
   args: Record<string, unknown>,
   params: unknown,
   {
-    dir,
     currentPage,
     prepare,
     sessions,
   }: {
-    dir: string
     currentPage: () => Promise<string>
     prepare: (id: string) => void
     sessions: {
       onDesktopView: ReturnType<typeof createDesktopHandlers>['onView']
       onDesktopPress: ReturnType<typeof createDesktopHandlers>['onPress']
       onDesktopDelivery: ReturnType<typeof createDesktopHandlers>['onDelivery']
+      onDesktopTyped: ReturnType<typeof createDesktopHandlers>['onTyped']
     }
   },
 ) {
-  const isPaneCall = ['inbox_tab_page', 'inbox_view', 'inbox_press', 'inbox_delivery', 'inbox_save_draft'].includes(
-    name,
-  )
-  if (!isPaneCall) return null
+  if (name !== 'inbox_tab_page' && name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery')
+    return null
   if (isModelMeta(params)) return { ...text('Not done: pane tools cannot be called by the agent.'), isError: true }
   if (name === 'inbox_tab_page')
     return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
   const id = paneSessionOf(params)
   if (id === null) return { ...text('Not done: this call names no valid conversation.'), isError: true }
-  if (name === 'inbox_save_draft') return savePaneDraft(dir, id, args)
   if (name === 'inbox_view') {
-    const { holds, drafts } = await paneDrafts(dir, id, args, holdsOf(args))
     if (id !== '') prepare(id)
     const view = await sessions.onDesktopView(id, {
       demo: args.demo === true,
       sentTab: shownTabOf(args.tab),
-      holds,
+      holds: holdsOf(args),
       shownRows: shownRowsOf(args),
     })
-    return {
-      ...text(args.demo === true ? 'Inbox demo' : 'Inbox view'),
-      structuredContent: drafts ? { ...view, replyDrafts: drafts } : view,
-    }
+    return { ...text(args.demo === true ? 'Inbox demo' : 'Inbox view'), structuredContent: view }
   }
   if (name === 'inbox_press') {
     if (id !== '') prepare(id)
     const asked = isRecord(args.press) ? args.press : null
+    const typedRows = typedPressOf(asked)
+    if (typedRows && typeof args.thread === 'string' && isSafeId(args.thread)) {
+      await sessions.onDesktopTyped(args.thread, typedRows)
+      return { ...text('Done'), structuredContent: { isSaved: true } }
+    }
     const when = preconditionsOf(args.when)
     if (when === null) return { ...text('when is not a list of known checks'), isError: true }
     const isCollapse = asked?.action === 'collapse' && typeof asked.id === 'string' && asked.id !== ''

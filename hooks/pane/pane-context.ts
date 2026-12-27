@@ -10,6 +10,7 @@ import type {
 import type { Tab } from '../../types'
 import type { Draft, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
+import type { GoalEdit } from '../../core/view/goal-bar'
 import type { statusSelected } from '../../core/view/status-keys'
 import type { PressState } from '../../core/view/feedback'
 import type { helpKeys } from '../../core/view/help'
@@ -107,6 +108,7 @@ export type PaneBase = {
   isUnread: boolean
   now: number
   typing: string | null
+  goalEdit: GoalEdit
   drafts: Record<string, Draft>
   statusUnfolded: string[]
   isHelpShown: boolean

@@ -195,6 +195,13 @@ test('blank chat returns empty view, and record + inbox_view + inbox_press + inb
   ).structuredContent
   expect(blankCollapse.error).toBe('Send a message first to start this conversation.')
 
+  const draft = { text: 'Only at night', since: 5 }
+  const keepTyped = { press: { action: 'keep-typed', rows: { [qid]: { draft, sent: null } } }, thread: CONV_A }
+  await s.tool('inbox_press', keepTyped, { [CONV_META]: CONV_A })
+  expect((await agyStore.readState(s.dir, CONV_A)).typed).toEqual({ drafts: { [qid]: draft }, sent: {} })
+  const byAgent = (await s.tool('inbox_press', keepTyped, { [ROOT_META]: CONV_A, [CONV_META]: CONV_A }))?.result
+  expect((byAgent as { isError?: boolean }).isError).toBe(true)
+
   const conflictingMeta = (
     await s.tool(
       'inbox_view',
@@ -386,39 +393,4 @@ test('a stale tab and an unknown delivery report leave the queued message for th
   } finally {
     await s.server.end()
   }
-})
-
-test('the first pane view after restart holds a closed question with a draft without submitting it', async () => {
-  const s = await makeDesktopServer(folders)
-  const pane = { [CONV_META]: CONV_A }
-  const model = { ...pane, [ROOT_META]: CONV_A }
-  await s.tool('record', { kind: 'question', ask: 'Ship it?', options: ['Yes', 'No'] }, model)
-  const draft = { text: 'Keep\nthis edit', since: NOW }
-  const write = { thread: CONV_A, edit: { row: 'i1', before: null, after: draft } }
-  await s.tool('inbox_save_draft', write, pane)
-  const clear = { thread: CONV_A, edit: { row: 'i1', before: draft, after: null } }
-  await s.tool('inbox_save_draft', clear, model)
-  await s.tool('inbox_save_draft', clear, { [CONV_META]: CONV_B })
-  await s.tool('inbox_save_draft', { ...clear, demo: true }, pane)
-  s.advance(200)
-  await s.tool('close', { id: 'i1', reason: 'Already shipped' }, model)
-  await s.server.end()
-
-  const reopened = await makeDesktopServer(folders, { dir: s.dir, clock0: NOW + 90_000, process: '93111-new' })
-  const result = (await reopened.tool('inbox_view', { tab: 'needsYou', draftsFor: '' }, pane))?.result as {
-    structuredContent: {
-      replyDrafts?: unknown
-      pendingMessages: unknown[]
-      source: { session: { heldRows: string[] } }
-    }
-  }
-  expect(result.structuredContent.replyDrafts).toEqual({ i1: draft })
-  expect(result.structuredContent.source.session.heldRows).toContain('i1')
-  expect(result.structuredContent.pendingMessages).toEqual([])
-  expect(JSON.stringify(result.structuredContent.source.session)).not.toContain('this edit')
-  expect(JSON.stringify(await reopened.tool('inbox_view', { draftsFor: '' }, model))).not.toContain('this edit')
-  expect(JSON.stringify(await reopened.tool('inbox_view', { draftsFor: '' }, { [CONV_META]: CONV_B }))).not.toContain(
-    'this edit',
-  )
-  await reopened.server.end()
 })

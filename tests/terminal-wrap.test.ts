@@ -17,18 +17,18 @@ test('a collapsed row’s title parted by a full-width space takes one line when
 
 test('a narrow row’s sending label names what goes out on up to two lines with Cancel under them, and a wide row’s has Cancel beside it', () => {
   const withButton = { hasMark: false, hasButton: true }
-  const label = 'Sending reply: I have an account but I am not an admin on it'
+  const label = '↳ Sending: I have an account but I am not an admin on it'
   const narrow = terminalSettledLabel(label, 30, withButton)
   expect(narrow.isButtonUnder).toBe(true)
   expect(narrow.lines.length).toBe(2)
   expect(narrow.lines.every(line => line.length <= 30)).toBe(true)
-  expect(narrow.lines[0]).toContain('Sending reply: I have')
+  expect(narrow.lines[0]).toContain('↳ Sending: I have')
   expect(terminalSettledLabel(label, 90, withButton)).toEqual({ lines: [label], isButtonUnder: false })
   expect(terminalSettledLabel('Sending: Fix', 30, withButton).lines).toEqual(['Sending: Fix'])
   const answer = 'Sending: Fix it in this branch now'
   const at46Columns = terminalSettledLabel(answer, terminalSettledCells(46), withButton)
   expect(at46Columns.lines.join(' ')).toBe(answer)
-  const unspaced = terminalSettledLabel(`Sending reply: ${'検索'.repeat(20)}`, 30, withButton).lines
+  const unspaced = terminalSettledLabel(`↳ Sending: ${'検索'.repeat(20)}`, 30, withButton).lines
   expect(unspaced.length).toBe(2)
   expect(unspaced[1]).toMatch(/検索.*…$/)
 })

@@ -1,3 +1,4 @@
+import type { SessionKey } from '../../core/domain/session-tree'
 import { pressRowId } from '../../core/view/pr-press'
 import { drawnPreconditions } from '../../core/view/press-preconditions'
 import type { SessionView } from '../../core/view/session-view'
@@ -35,7 +36,7 @@ export interface PressPane {
   readonly blocks: Block[]
   /** The view of `page` on screen, or null when the pane shows another page. */
   viewDrawn(page: PressedPage): SessionView | null
-  scopes: { provider: Pick<HerdrProvider, 'send'> }
+  scopes: { provider: Pick<HerdrProvider, 'send'>; saveTyped(key: SessionKey, cx: LookContext): Promise<void> }
   hereIo(projectFolder: string | null, machine: string | null, cx: LookContext): HereIo
   /** Tells the person why a press on row `blockId` was not applied, once its row is no longer shown. */
   refused(blockId: string, reason: string): void
@@ -99,6 +100,7 @@ export function sendPress(
   if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
   const send = async (cx: LookContext) => {
+    await pane.scopes.saveTyped(entry.sessionKey, cx)
     await sent.finish(
       (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
       () => cx.notify(),

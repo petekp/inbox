@@ -10,6 +10,8 @@ export type TitleProps = {
   after: string
   /** Whether `after` draws on lines of its own under the title, rather than beside it. A line feed starts a new line. */
   isAfterUnder: boolean
+  /** How many characters lead `after` before the words of what the person sent, which wrap after them, or 0. */
+  afterLead: number
   /** Cells the fill and hit area reach past the text on each side. The Client's region starts this far before the text. */
   pad: number
   /** The rounded fill's Box props, `roundedFill(pad)`. */
@@ -49,7 +51,23 @@ export function titleTree(
         ],
       }),
       ...(props.isAfterUnder
-        ? props.after.split('\n').map(line => Text({ wrap: 'wrap', ...colored(props.colors.after), children: line }))
+        ? props.after.split('\n').map((line, n) => {
+            const lead = n === 0 ? props.afterLead : 0
+            const words = Text({ wrap: 'wrap', ...colored(props.colors.after), children: line.slice(lead) })
+            if (lead === 0) return words
+
+            return Box({
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              children: [
+                Box({
+                  flexShrink: 0,
+                  children: Text({ ...colored(props.colors.after), children: line.slice(0, lead) }),
+                }),
+                Box({ flexShrink: 1, children: words }),
+              ],
+            })
+          })
         : []),
     ],
   })

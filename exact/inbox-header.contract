@@ -1,4 +1,5 @@
 use HostBanner from "./model.contract"
+use buttonWeight from "./motion.contract"
 
 component ErrorBanner
   props
@@ -8,19 +9,46 @@ component ErrorBanner
     row padding="8px 12px" border-radius=10 border-width=1 border-style="solid" border-color="banner.error.line" background-color="banner.error.fill"
       text text color="tone.error" testId=testId
 
+component ActionBanner
+  props
+    tone: string
+    title: string
+    body: string
+    label: string
+    disabled: bool
+    testId: string
+    onPress: action
+  view
+    row gap=12 align-items="center" padding="8px 12px" border-radius=10 border-width=1 border-style="solid" border-color=(tone == "error" ? "banner.error.line" : tone == "warning" ? "banner.warning.line" : "banner.notice.line") background-color=(tone == "error" ? "banner.error.fill" : tone == "warning" ? "banner.warning.fill" : "banner.notice.fill") testId=testId
+      column flex=1 min-width=0 gap=2
+        if title != ""
+          text title font-weight=600 color=(tone == "error" ? "tone.error" : tone == "warning" ? "tone.needsYou" : "tone.key")
+        if body != ""
+          text body color="ink.muted"
+      if label != ""
+        button press=onPress disabled=disabled appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(disabled ? 0.4 : 1)
+          :active
+            background-color="surface.key-pressed"
+          text label font-weight=buttonWeight() white-space="nowrap"
+
 component InboxHeader
   props
     banners: HostBanner[]
     busy: bool
     onAction: action
     connection: string
+    canRetry: bool
+    onRetry: action
+    disconnected: bool
     readOnly: bool
     wideWeb: bool
     readError: string
     mutationError: string
     receiptError: string
     tab: string
-  derive showStatusStrip = not wideWeb and (readOnly or (connection != "" and connection != "Connected"))
+  derive connectionInStrip = connection != "" and connection != "Connected"
+  derive bannerNamesConnection = readError != "" and disconnected and not wideWeb
+  derive showStatusStrip = not wideWeb and not bannerNamesConnection and (readOnly or connectionInStrip)
   derive visibleBanners = banners.filter(b => b.id != "update-failed" or (tab != "prs" and tab != "status"))
   derive hasContent = showStatusStrip or readError != "" or mutationError != "" or receiptError != "" or visibleBanners.length > 0
   view
@@ -30,23 +58,14 @@ component InboxHeader
           row gap=8 align-items="center"
             if readOnly
               text "Read-only" font-size=12 color="ink.faint" white-space="nowrap"
-            if connection != ""
+            if connectionInStrip
               text connection font-size=12 color="ink.muted" white-space="nowrap" testId=`connection-${tab}`
         if readError != ""
-          ErrorBanner(text=readError, testId=`read-error-${tab}`)
+          ActionBanner(tone="error", title=(bannerNamesConnection ? connection : ""), body=readError, label=(canRetry ? "Try again" : ""), disabled=false, testId=`read-error-${tab}`, onPress=onRetry)
         if mutationError != ""
           ErrorBanner(text=mutationError, testId=`press-error-${tab}`)
         if receiptError != ""
           ErrorBanner(text=receiptError, testId="")
 
         for banner in visibleBanners key=banner.id
-          row gap=12 align-items="center" padding="8px 12px" border-radius=10 border-width=1 border-style="solid" border-color=(banner.tone == "error" ? "banner.error.line" : banner.tone == "warning" ? "banner.warning.line" : "banner.notice.line") background-color=(banner.tone == "error" ? "banner.error.fill" : banner.tone == "warning" ? "banner.warning.fill" : "banner.notice.fill")
-            column flex=1 min-width=0 gap=2
-              text banner.title font-weight=600 color=(banner.tone == "error" ? "tone.error" : banner.tone == "warning" ? "tone.needsYou" : "tone.key")
-              if banner.body != ""
-                text banner.body color="ink.muted"
-            if banner.key != ""
-              button press=onAction(banner.key, false, "session", banner.label) disabled=(banner.disabled or readOnly or busy) appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" opacity=(banner.disabled or readOnly or busy ? 0.4 : 1)
-                :active
-                  background-color="surface.key-pressed"
-                text banner.label
+          ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly or busy), testId="", onPress=onAction(banner.key, false, "session", banner.label))

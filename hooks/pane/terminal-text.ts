@@ -11,6 +11,8 @@ import {
 import { UNDO_KEY } from '../../core/view/help'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, ROW_COPY, settledLabel, type SettledState, type UndoLabel } from '../../core/view/rows'
+import { RESPONSE_LEAD_PT } from '../../core/view/layout'
+import { responseLeadCells, responseWords } from '../../core/view/response'
 import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
@@ -146,6 +148,16 @@ export function wrapped(text: string, width: number): string[] {
   return lines
 }
 
+/** `text` wrapped as `wrapped` does, with the lines of what the person sent lined up after its arrow. */
+export function wrappedResult(text: string, width: number): string[] {
+  const lead = responseLeadCells(text)
+  if (lead === 0) return wrapped(text, width)
+
+  return wrapped(text.slice(lead), width - lead).map(
+    (l, n) => `${n === 0 ? text.slice(0, lead) : ' '.repeat(lead)}${l}`,
+  )
+}
+
 export const glued = (after: string) => after.replace(/(?<=.)[ \u2002]/gs, c => (c === ' ' ? '\u00a0' : '\u2007'))
 
 /**
@@ -259,17 +271,33 @@ export function desktopSettledLine(title: string, state: SettledState, listColum
   const rowPt = textPtBeside(1)
   const sidePt = (state.offersUndo ? UNDO_CELLS : DESKTOP_SIDE_CELLS) * DESKTOP_CELL_PT
   const fitsIn = (widthPt: number) => (text: string) => desktopTextPt(text) <= widthPt
-  const label = settledLabel(state.label, state.delivery, state.reply)
-  const beside = statusAfterTitle(`${DOT}${label}`, title, fitsIn(rowPt - sidePt))
-  if (!beside.isUnder) return { title, result: beside.text, isResultUnder: false, isButtonUnder: false }
-  const line = settledLine(rowPt, { button: sidePt, gap: DESKTOP_CELL_PT, minResult: DESKTOP_RESULT_MIN_PT })
-  const resultPt = state.offersUndo ? line.resultRoom : rowPt
+  const line = settledLabel(state)
+  const words = responseWords(line)
+  const isResponse = words !== null
+  const label = words ?? line
+  const arrowPt = isResponse ? RESPONSE_LEAD_PT : 0
+  const beside = statusAfterTitle(`${DOT}${label}`, title, fitsIn(rowPt - sidePt - arrowPt))
+  if (!beside.isUnder)
+    return {
+      title,
+      result: isResponse ? glued(label) : beside.text,
+      isResponse,
+      isResultUnder: false,
+      isButtonUnder: false,
+    }
+  const { isButtonUnder, resultRoom } = settledLine(rowPt, {
+    button: sidePt,
+    gap: DESKTOP_CELL_PT,
+    minResult: DESKTOP_RESULT_MIN_PT,
+  })
+  const resultPt = (state.offersUndo ? resultRoom : rowPt) - arrowPt
 
   return {
     title: cutLine(title, fitsIn(textPtBeside(DESKTOP_SIDE_CELLS))),
     result: glued(cutLine(label, fitsIn(resultPt))),
+    isResponse,
     isResultUnder: true,
-    isButtonUnder: state.offersUndo && line.isButtonUnder,
+    isButtonUnder: state.offersUndo && isButtonUnder,
   }
 }
 
@@ -323,9 +351,9 @@ export function terminalSettledLabel(
       })
     : { isButtonUnder: false, resultRoom: lineCells }
   const mostLines = isButtonUnder ? 2 : 1
-  const cut = cutLabel(label, resultRoom, text => wrapped(text, resultRoom).length <= mostLines)
+  const cut = cutLabel(label, resultRoom, text => wrappedResult(text, resultRoom).length <= mostLines)
 
-  return { lines: wrapped(cut, resultRoom), isButtonUnder }
+  return { lines: wrappedResult(cut, resultRoom), isButtonUnder }
 }
 
 /** A Status name or line as one span at its level: plain, muted or faint, on the selection color when `isOnSelection`. */

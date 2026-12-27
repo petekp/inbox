@@ -38,7 +38,7 @@ export async function setDemo(m: DemoCalls, isShown: boolean, isRecording = fals
   paneState.demoSends.clear()
   // The sample closes a row as it starts, at `now`, so its showing starts then too and the row stays in place. The
   // pane shows the sample or opens on it next.
-  await m.sendUi(isShown ? [{ type: 'reset' }, { type: 'opened' }, 'read'] : [{ type: 'reset' }, 'read'])
+  await m.sendUi([{ type: 'demo', isShown }, ...(isShown ? [{ type: 'opened' } as const] : []), 'read'])
   await m.syncLook(true)
   if ((await readUi(m)).tab === 'prs') await findPrs(m)
 }

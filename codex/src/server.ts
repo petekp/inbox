@@ -1,5 +1,3 @@
-import type { ReplyDrafts } from '../../core/view/reply-drafts'
-import { paneDrafts, savePaneDraft } from '../../node-host/reply-drafts'
 import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
 import type { RunWithInput } from '../../node-host/run'
@@ -14,6 +12,7 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { LocalApply } from '../../node-host/local-presses'
 import { withCollapse } from '../../core/view/collapse'
+import { typedPressOf, withTypedChanges } from '../../core/view/typed-words'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
@@ -160,7 +159,6 @@ export function makeServer(given: ServerDeps): Server {
     args: Record<string, unknown>,
     id: string | null,
     turn: string | null | undefined,
-    fromTab: boolean,
   ) {
     if (!id) return { ...text('Not done: this call carries no session id.'), isError: true }
     const heard = (s: SessionState) => (turn === undefined ? s : noteToolCall(s, turn, now()))
@@ -197,12 +195,8 @@ export function makeServer(given: ServerDeps): Server {
         const s = turn === undefined ? await readState(dir, id) : await updateState(dir, id, heard, now)
         return text(inboxToolText(viewOf(s, now())))
       }
-      case 'inbox_save_draft':
-        if (!fromTab) return { ...text('Only the Inbox tab can save a draft.'), isError: true }
-        return savePaneDraft(dir, id, args)
       case 'inbox_view': {
-        let holds = holdsOf(args)
-        let drafts: ReplyDrafts | undefined
+        const holds = holdsOf(args)
         if (args.demo === true)
           return { ...text('Inbox demo'), structuredContent: await served(demoOf(id), id, true, holds) }
         await wakeAfterSettle(id).catch(() => undefined)
@@ -211,12 +205,7 @@ export function makeServer(given: ServerDeps): Server {
         const s = await updateState(
           dir,
           id,
-          async s => {
-            if (fromTab) {
-              const initial = await paneDrafts(dir, id, args, holds, s.draftGeneration)
-              holds = initial.holds
-              drafts = initial.drafts
-            }
+          s => {
             const shownTab = sentTab ?? s.shownTab
 
             const looked = lookOnView(s, shownTab, now(), shownRowsOf(args))
@@ -226,8 +215,7 @@ export function makeServer(given: ServerDeps): Server {
         )
         fetchPrsWhenDue(id, s)
         checkDelegatesWhenDue(id, s)
-        const view = await served(s, id, false, holds)
-        return { ...text('Inbox view'), structuredContent: drafts ? { ...view, replyDrafts: drafts } : view }
+        return { ...text('Inbox view'), structuredContent: await served(s, id, false, holds) }
       }
       case 'inbox_tab_page':
         return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
@@ -236,6 +224,14 @@ export function makeServer(given: ServerDeps): Server {
         if (asked.action === 'herdr-ask' && deps.herdrAsk) {
           const r = await deps.herdrAsk.answer(asked.isYes === true)
           return { ...text(r.failure ?? 'Done'), structuredContent: r }
+        }
+        const typedRows = typedPressOf(asked)
+        if (typedRows && typeof args.thread === 'string') {
+          await sessionStore(dir, args.thread, now, deps.onWrite).update(s => ({
+            ...s,
+            typed: withTypedChanges(s.typed, typedRows),
+          }))
+          return { ...text('Done'), structuredContent: { isSaved: true } }
         }
         if (asked.action === 'collapse' && typeof asked.id === 'string' && asked.id !== '') {
           const [row, isCollapsed, holds] = [asked.id, asked.isCollapsed === true, holdsOf(args)]
@@ -288,9 +284,7 @@ export function makeServer(given: ServerDeps): Server {
         const args = (params?.arguments ?? {}) as Record<string, unknown>
         const session = sessionOf(params)
         try {
-          const meta = params?._meta
-          const fromTab = typeof meta === 'object' && meta !== null && !('x-codex-turn-metadata' in meta)
-          const result = ok(await callTool(name, args, session, turnOf(params), fromTab))
+          const result = ok(await callTool(name, args, session, turnOf(params)))
           if (session && !prunedFor.has(session)) {
             prunedFor.add(session)
             background.track(pruneSessions(dir, session))

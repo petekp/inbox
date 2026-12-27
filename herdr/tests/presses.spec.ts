@@ -229,9 +229,9 @@ test('a settled answer keeps the place of its spent Cancel for as long as its me
     drawn(queued, NOW),
     drawn(queued, NOW + 60_000),
   ]).toEqual([
-    ['Sending: Pinch', ['spent Cancel']],
-    ['Queued: Pinch', ['spent Cancel']],
-    ['Queued: Pinch', ['spent Cancel']],
+    ['↳ Sending: Pinch', ['spent Cancel']],
+    ['↳ Queued: Pinch', ['spent Cancel']],
+    ['↳ Queued: Pinch', ['spent Cancel']],
   ])
 })
 

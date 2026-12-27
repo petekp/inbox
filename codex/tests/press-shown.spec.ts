@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import type { RowPress } from '../../core/domain/presses'
 import { viewWithPresses } from '../src/core'
 import type { TabView } from '../src/core'
-import { readState, updateState } from '../src/state'
-import { builtTab, reopenTab } from './built-tab'
+import { updateState } from '../src/state'
+import { builtTab } from './built-tab'
 import { task as taskState } from './row-actions-fixtures'
 import { setup } from './server-fixtures'
 
@@ -152,54 +152,3 @@ test('the built tab takes a row back to its settled form when the server refuses
     await tab.close()
   }
 })
-
-for (const fault of ['missing acknowledgements', 'a failed first save']) {
-  test(`a cold tab restores the edit after ${fault} and leaves a cleared field empty`, async () => {
-    const first = await builtTab(taskState().ledger.items, {})
-    const open = async (tab: typeof first) => {
-      const button = () => [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Reply')
-      await tab.until(() => Boolean(button()))
-      button()?.click()
-      await tab.until(() => Boolean(tab.document.querySelector('textarea')))
-      const field = tab.document.querySelector('textarea')
-      if (!field) throw new Error('Reply did not open a field')
-      return field
-    }
-    const type = async (tab: typeof first, text: string, expected: string) => {
-      const field = await open(tab)
-      assert.equal(field.value, expected)
-      const host = tab.document.defaultView
-      if (!host) throw new Error('Missing tab window')
-      const changes = text ? ['w', text] : ['']
-      const rejectFirst = text && fault === 'a failed first save'
-      if (rejectFirst) tab.rejectNextDraft()
-      else if (text) tab.holdDraftAnswers()
-      for (const value of changes) {
-        field.value = value
-        field.dispatchEvent(new host.Event('input', { bubbles: true }))
-      }
-      await tab.until(() => tab.savedDrafts() === (rejectFirst ? 1 : changes.length))
-    }
-    const draft = '  wait for the checks\nbefore tagging  '
-    try {
-      await type(first, draft, '')
-    } finally {
-      await first.close()
-    }
-    const next = await reopenTab(first.dir)
-    try {
-      await type(next, '', draft)
-    } finally {
-      await next.close()
-    }
-    const last = await reopenTab(first.dir)
-    try {
-      assert.equal((await open(last)).value, '')
-      const state = await readState(first.dir, 'renderer')
-      assert.deepEqual(state.sent, [])
-      assert.deepEqual(state.lastActions, {})
-    } finally {
-      await last.close()
-    }
-  })
-}

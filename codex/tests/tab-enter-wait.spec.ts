@@ -189,10 +189,7 @@ test('a row that enters while another leaves keeps the rest of its wait and its 
     )
     await after(ROW_STATE_MS.opening + 50)
     fades.length = 0
-    assert.ok(
-      rowOf(pressed.id).querySelector('.panel .branch.holds-up') !== null,
-      `${pressed.id} draws no Holds up line`,
-    )
+    assert.ok(rowOf(pressed.id).querySelector('.panel .holds-up') !== null, `${pressed.id} draws no Holds up line`)
     const third = item('i7', 'Answer the review', 7)
     state.ledger = { ...state.ledger, items: [...state.ledger.items, third] }
     await read()

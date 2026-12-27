@@ -1,4 +1,5 @@
 import { resolveScope, type Scope, type SessionKey, type SessionTree } from '../../core/domain/session-tree'
+import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
@@ -7,7 +8,9 @@ import { ReadGate } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
 import type { SessionStore } from './session-store'
+import type { SessionPage } from './session-page'
 import { ScopedList, type ListHost } from './scoped-list'
+import { TypedSaves } from './typed-saves'
 
 const SCOPED_REFRESH_MS = 3_000
 
@@ -26,6 +29,8 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   hasPage?(homeKey: HomeKey): boolean
   /** The sessions every pane in the app draws. */
   store?: SessionStore
+  /** The session pages the pane keeps. */
+  pages?(): Iterable<SessionPage>
 }
 
 /** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each session's page. */
@@ -36,12 +41,21 @@ export class ScopeController implements ListHost {
   private readonly runs = new Map<SessionKey, ScopedList>()
   private pollStarted = false
   private readonly refreshes = new ReadGate()
+  /** What saves the words typed in the pane, or null when the look saves none. */
+  readonly typed: TypedSaves | null
 
   constructor(
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
     private readonly hooks: ScopeHooks = {},
   ) {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store)
+    const pane = {
+      provider: this.provider,
+      lists: () => this.lists,
+      pages: () => hooks.pages?.() ?? [],
+      nextPressId: () => this.presses.nextId++,
+    }
+    this.typed = hooks.store?.typed ? new TypedSaves(pane, hooks.store.typed) : null
   }
 
   init(isChecking: boolean, isVisible: () => boolean, cx: ScopeContext): void {
@@ -51,6 +65,7 @@ export class ScopeController implements ListHost {
       if (isVisible()) this.refresh(tickCx)
       else for (const list of this.lists) list.rest()
     })
+    cx.timer.every(TYPED_SAVE_MS, saveCx => this.typed?.save(saveCx))
   }
 
   /** The rows of other sessions on the page of session `rootKey`. */
@@ -91,6 +106,11 @@ export class ScopeController implements ListHost {
     for (const list of this.lists) if (!shown.some(s => s.list === list)) list.settled.leave()
 
     return shown.some(({ list, entries }) => list.settled.buildPart(entries, cx))
+  }
+
+  async saveTyped(key: SessionKey, cx: ScopeContext): Promise<void> {
+    const entry = this.provider.entryOf(key)
+    if (entry !== undefined) await this.typed?.saveBeforeSend(entry, cx)
   }
 
   onField(isMove: boolean): void {

@@ -23,6 +23,7 @@ import {
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import {
+  DOT,
   type ResultMark,
   rowTitle,
   type RowView,
@@ -33,6 +34,7 @@ import {
 import {
   SETTLED_BUTTON_CELLS,
   desktopSettledLine,
+  glued,
   terminalSettledCells,
   terminalSettledLabel,
   terminalSettledTitle,
@@ -61,6 +63,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     treeRow,
     desktopHairline,
     markGlyph,
+    responseArrow,
   } = ctx
   /**
    * A group's title. On desktop it starts where its rows' checkbox does, or under a PR at the text column. The terminal
@@ -216,9 +219,9 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     undo: RowPress | PrPress | null,
     { textCells, markColor = pal.muted }: { textCells: number; markColor?: string | undefined },
   ) => {
-    const { label, at, delivery, reply, undoLabel, offersUndo } = state
+    const { at, undoLabel, offersUndo } = state
     const mark = settledMark(state)
-    const line = terminalSettledLabel(settledLabel(label, delivery, reply), textCells, {
+    const line = terminalSettledLabel(settledLabel(state), textCells, {
       hasMark: mark !== null,
       hasButton: offersUndo,
     })
@@ -273,7 +276,15 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   ) => {
     const line = desktopSettledLine(title, state, listColumns)
     const place = undoPlace(id, undo, state)
-    const result = <Text color={pal.muted}>{line.result}</Text>
+    const words = <Text color={pal.muted}>{line.result}</Text>
+    const result = line.isResponse ? (
+      <Box flexDirection="row">
+        {responseArrow(pal.muted)}
+        {words}
+      </Box>
+    ) : (
+      words
+    )
     const frame = {
       key,
       markCells: DESKTOP_MARK_CELLS,
@@ -285,7 +296,15 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         ...frame,
         side: place,
         isSideCentered: true,
-        children: (
+        children: line.isResponse ? (
+          <Box flexDirection="row">
+            <Text>
+              {drawTitle(line.title)}
+              <Text color={pal.muted}>{glued(DOT)}</Text>
+            </Text>
+            {result}
+          </Box>
+        ) : (
           <Text wrap="wrap">
             {drawTitle(line.title)}
             {result}

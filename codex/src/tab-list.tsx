@@ -36,6 +36,7 @@ import { tabBanners, tabCountLines } from './tab-chrome'
 import type { DrawnStatus } from './tab-status-steps'
 import { markClassOf, MarkGlyph, pulseInStep, ResultMarkView } from './tab-parts'
 import { ResultTint, TitleTint } from './tab-title-tint'
+import { ResultText } from './tab-response'
 import { SettledTitlePart, TitlePart } from './tab-title-cut'
 import { SettledLine, undoLook } from './tab-settled-line'
 import { StatusLines } from './tab-status-part'
@@ -182,7 +183,6 @@ export function ListRow({
 }) {
   const isClosing = drawsPanel(track) && (track.state === 'closing' || track.state === 'leaving')
   const isSelected = drawsPanel(track) && !isClosing
-  const isTreeHung = row.hasTree && (isSelected || isClosing)
   /** An Asks or Finds row's mark says how its result stands, unless it has a tone of its own, as ? does. */
   const isResultMark = row.isMarkDone ?? row.handleTone === undefined
   const glyph = (
@@ -192,19 +192,12 @@ export function ListRow({
   )
   const handle = (
     <span
-      class={`${markClassOf(row.handleTone ?? null, row.isHandleRunning ?? false)}${isTreeHung ? ' has-tree' : ''}`}
-      ref={row.isHandleRunning && !isTreeHung ? pulseInStep : undefined}
+      class={markClassOf(row.handleTone ?? null, row.isHandleRunning ?? false)}
+      ref={row.isHandleRunning ? pulseInStep : undefined}
     >
       <TitleTint row={newRowIn(newRowsOf(tabState.ui), row.id, drawnTab())} tone="key">
-        {isTreeHung ? (
-          <span class="glyph" ref={row.isHandleRunning ? pulseInStep : undefined}>
-            {glyph}
-          </span>
-        ) : (
-          glyph
-        )}
+        {glyph}
       </TitleTint>
-      {isTreeHung ? <span class="trunk" /> : null}
     </span>
   )
 
@@ -255,7 +248,7 @@ export function ListRow({
         <Sep />
         <span class={lastTone === 'muted' ? 'after' : `after tone-${lastTone}`}>
           <ResultTint id={row.id} f={result}>
-            {text}
+            <ResultText text={text} />
           </ResultTint>
         </span>
       </span>
@@ -359,7 +352,6 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
           part={partAttrs(actionsAbove, actionsPart)}
           keys={keys}
           more={more}
-          followsAnswers={row.options.length > 0 && keys[0]?.emphasis !== 'quiet'}
           reply={
             isTyping && row.typing
               ? {
@@ -387,7 +379,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
           {...(kept ? {} : lineMotion(pressMotion(l.id)))}
         >
           <ResultTint id={l.id} f={l.result}>
-            {l.text}
+            <ResultText text={l.text} />
           </ResultTint>
         </div>
       ))}

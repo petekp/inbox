@@ -171,7 +171,6 @@ export function fieldEl(
     p,
     0,
     b => isInert || (isLeaving && b.does.is === 'leave'),
-    false,
     undefined,
     (b, el) => (label && b.does.is === 'leave' ? fadedLabel(div().child(el), `exit label ${place}`, label, p) : el),
   )

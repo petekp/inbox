@@ -34,6 +34,7 @@ import type { AgentTool } from './tools'
 import type { ToolAnswer } from './tool-answer'
 import { allRows } from '../view/rows'
 import { isSendOnItsWay, isShownSince, pendingDeliveryAt } from '../view/timing'
+import { settledTyped } from '../view/typed-words'
 import { outAction, pressFeedbackIn } from '../view/feedback'
 import type { Holds } from '../view/timing'
 import type { RowState } from '../view/rows'
@@ -336,7 +337,7 @@ export function withHolds<S extends Session>(s: S, holds: Holds): S {
 }
 
 /**
- * The rows a look still draws in place: the rows `heldRows` names, the rows closed or pressed since `shownSince`, the
+ * The rows a look still draws in place: the rows `heldRows` names or a saved draft is for, the rows closed or pressed since `shownSince`, the
  * rows whose message is still on its way, and the rows the live viewer leases in `viewers` hold.
  */
 export function rowsInPlace(
@@ -344,7 +345,12 @@ export function rowsInPlace(
   now = Date.now(),
   viewers: Parameters<typeof remoteHeldRows>[0] = {},
 ): Set<string> {
-  const rows = new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s)])
+  const rows = new Set([
+    ...s.heldRows,
+    ...Object.keys(s.typed?.drafts ?? {}),
+    ...remoteHeldRows(viewers, s, now),
+    ...pendingCommandRows(s),
+  ])
   for (const [id, last] of Object.entries(s.lastActions)) {
     const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent)
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id)
@@ -367,6 +373,7 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
     ...s,
     ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
     prViews: keptPrViews(s, now),
+    typed: settledTyped(s.typed, s.lastActions),
   })
 }
 

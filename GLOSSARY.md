@@ -84,7 +84,7 @@ A row is held when its reply field is open or its draft holds unsent words,
 and the reply began before the close. It shows why it closed, does not count
 toward Asks, and offers Reply and Discard. After its reply sends, it
 becomes a settled row. When that reply is not confirmed, it stays held and
-reads "Reply not confirmed" with the reply's words. After Discard, it folds at once.
+reads "Not confirmed: …" with the reply's words after an arrow. After Discard, it folds at once.
 
 **Settled row**:
 A row drawn in place with its result after the person pressed it or the agent

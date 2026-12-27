@@ -18,6 +18,7 @@ import type { PaneStatusPath } from './pane-status-path'
 import type { GoalBar } from '../../core/view/goal-bar'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
+import { isGoalBarShown } from '../../core/view/goal-bar'
 import { paneGoalBar } from './pane-goal-bar'
 import { paneGoalField, uncounted } from './pane-status-goal-field'
 import { GOAL_KEYS_ID, goalKeyPlan, type StatusKey } from '../../core/view/status-keys'
@@ -52,6 +53,7 @@ export function paneStatusGoal(
     pal,
     Input,
     typing,
+    goalEdit,
     drafts,
     listColumns,
     statusKeyRow,
@@ -380,7 +382,7 @@ export function paneStatusGoal(
     const wasColor = isSelected(GOAL_KEYS_ID) ? (pal.selectionFaint ?? pal.faint) : pal[WAS_LEVEL]
     const under = [
       ...(isTypingGoal ? field(mark === null ? 0 : markInset, page) : [goalText]),
-      ...(g?.bar ? [goalBarLine(g.bar, width)] : []),
+      ...(g?.bar && isGoalBarShown(goalEdit) ? [goalBarLine(g.bar, width)] : []),
       ...goalNotes(g).map(n =>
         n.kind === 'was'
           ? muted('goal-was', `${WAS_PREFIX}${n.text}`, width, wasColor)

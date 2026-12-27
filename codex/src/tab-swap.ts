@@ -9,6 +9,7 @@ import { tabState, inboxWindow, handoff, root, CODEX_LOOK } from './tab-state'
 import type { Kept, CandidatePage, PageHandoff } from './tab-state'
 import { later, cancelTimer, dispose, callTool, READ_TIMEOUT_MS } from './tab-host'
 import { applyPageVariables } from './tab-page-variables'
+import { saveTyped } from './tab-typed'
 
 const KEPT_KEY = 'inbox-tab-kept'
 
@@ -20,8 +21,6 @@ const KEPT_KEY = 'inbox-tab-kept'
 export function keptOf(ui: UiState, isDemo: boolean): Kept {
   return {
     version: isRowTab(ui.tab) ? 1 : 2,
-    thread: tabState.thread,
-    draftGeneration: tabState.draftGeneration,
     isDemo,
     tab: ui.tab,
     selection: {
@@ -71,12 +70,6 @@ export function restoreState(incoming?: Kept): boolean {
     } catch {}
   }
   if (kept?.version !== 1 && kept?.version !== 2) return false
-  if (kept.thread) {
-    const isOther = kept.thread !== tabState.thread || (kept.draftGeneration ?? 0) !== tabState.draftGeneration
-    if (tabState.thread && isOther) return false
-    tabState.thread = kept.thread
-    tabState.draftGeneration = kept.draftGeneration ?? 0
-  }
   tabState.isDemo = kept.isDemo
   tabState.ui = uiOfKept(kept, Date.now())
   tabState.focusField = tabState.ui.typing
@@ -179,6 +172,7 @@ export async function swapPage(target: string) {
       if (isCurrent || tries >= PREPARE_TRIES - 1) break
     }
     if (tabState.isDisposed || tabState.requestedPage !== target || staged.aborted) return
+    saveTyped()
     const kept = keptOf(tabState.ui, tabState.isDemo)
     root.replaceWith(nextRoot)
     try {

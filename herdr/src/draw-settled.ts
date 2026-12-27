@@ -47,7 +47,7 @@ export function settledRowBlock(row: RowView, state: SettledState, place: Settle
     isAgeHidden: true,
     feedback: text && feedback ? { text, tone: feedbackTone(feedback), source: feedback } : null,
     settled: {
-      label: settledLabel(state.label, state.delivery, state.reply),
+      label: settledLabel(state),
       markTint: markTone === 'muted' ? null : markTone,
       at: state.at,
     },

@@ -15,11 +15,12 @@ import { pollPrs } from './mod-prs'
 import { followLocalPresses } from './mod-local-presses'
 import { herdrPress, localPress } from './mod-publish'
 import { replaceDrawn } from './mod-session-write'
-import { AWAY_MS, conversation, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
+import { AWAY_MS, conversation, currentOwner, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
 import { liftSendHold } from './mod-consent'
 import { forgetPaneBuilds } from './mod-pane-reuse'
 import { mod, paneState, resetTurn, sessionState } from './mod-state'
 import { registerAgentTools } from './mod-tools'
+import { typedAtEnd } from './mod-typed-words'
 import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
 import { cleared } from '../../core/runtime/session-turns'
@@ -171,15 +172,14 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
   // registered during this hook are sure to be offered on the first prompt, so a session the app started turns on
   // here too. -p, the SDK and VS Code draw nothing, so the mod stays off there.
   const isDesktop = (await m.setup.surfaces()).includes('desktop') || (await isStartedByDesktopApp(m))
-  mod.isDesktop = isDesktop
   if (isInteractive || isDesktop) await turnOn(m)
 }
 
 /** The session ends its conversation: at exit, and at /clear, /resume and /branch, which go on with another. */
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   const wasOn = mod.isOn
-  if (wasOn && mod.isDesktop) await paneState.uiQueue
   const previous = conversation.id
+  const owner = currentOwner()
   const isLeaving = reason !== 'clear' && reason !== 'resume'
   if (isLeaving) {
     mod.isOn = false
@@ -196,8 +196,9 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   sessionState.loadRevision++
   liftSendHold()
   if (wasOn) {
+    const typed = await typedAtEnd(m, owner)
     await Promise.all([
-      paneState.draftWriter?.flush(),
+      isLeaving ? typed.saving : null,
       // A sign-in stop stays for the next process, which uses the same login.
       replaceDrawn(m, s => (s.stop && s.stop.kind !== 'sign-in' ? { ...s, stop: null } : s)),
       m.atoms.dialogs.update(() => []),
@@ -206,7 +207,6 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
       m.publishStatus(true, isExitReason(reason)),
     ])
   }
-  paneState.draftWriter = undefined
   // /clear, /resume and /branch (which reports resume) go on in this process with another conversation.
   if (mod.isOn && (reason === 'clear' || reason === 'resume')) {
     stopConversationTimers()

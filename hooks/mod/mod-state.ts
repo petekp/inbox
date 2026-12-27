@@ -1,4 +1,3 @@
-import type { desktopDraftWriter } from './mod-reply-drafts'
 import type { Timer } from 'claude-code'
 import type { PendingUndoScroll } from '../pane/pane-selection'
 import type { DemoSent } from '../../core/runtime/press-effects'
@@ -14,11 +13,12 @@ import type { Resumed } from '../../core/view/banners'
 import { resumeNote, type UnsavedResume } from '../../core/view/scoped-resume'
 
 class PaneState {
-  draftWriter?: ReturnType<typeof desktopDraftWriter>
   /** The shared controller's events run one batch at a time, each on the state the last batch saved. */
   uiQueue: Promise<void> = Promise.resolve()
   /** The one timer the controller asks for. `isRead` when the view changes then, not only a drawn frame. */
   uiWake: { at: number; isRead: boolean; timer: Timer } | null = null
+  /** The save of what the person typed that is due, or null. */
+  typedSave: Timer | null = null
   /** The terminal look draws the pane, so the timer keeps its frames and steps while desktop draws beside it. */
   drawsTerminal = false
   /** The terminal drew the last frame. A frame due before then waits for that render, so no frame supersedes it. */
@@ -137,7 +137,6 @@ export function resetTurn() {
 }
 
 class ModState {
-  isDesktop = false
   isOn = false
   turningOn: Promise<void> | null = null
   intervals: Timer[] = []

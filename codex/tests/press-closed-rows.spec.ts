@@ -136,7 +136,7 @@ test('a row Codex closes while the person types a reply stays held in place, out
         q.state,
         q.actions.map(a => a.label),
       ]),
-      [[{ is: 'held', label: 'Reply not confirmed: Fix add.js after all', at: 50 }, ['Reply', 'Discard']]],
+      [[{ is: 'held', label: '↳ Not confirmed: Fix add.js after all', at: 50 }, ['Reply', 'Discard']]],
     )
   assert.deepEqual(viewOf(unconfirmed, later + 1, { ...NO_HOLDS, discarded: { i1: 80 } }).needsYou.questions, [])
   assert.deepEqual(

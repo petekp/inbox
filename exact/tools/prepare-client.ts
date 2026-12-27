@@ -1,7 +1,23 @@
+import { isGoalBarShown } from '../../core/view/goal-bar'
+import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { ANSWER_REACH_PT, CENTERED_MARK_LEFT_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
+  ANSWER_REACH_PT,
+  CENTERED_MARK_LEFT_PT,
+  CONTROL_REACH_PT,
+  LINE_PT,
+  MARK_PT,
+  OPEN_ARM_GAP_PT,
+  OPEN_TRUNK_TOP_PT,
+  OPEN_TRUNK_X_PT,
+  RESPONSE_GAP_PT,
+  RESPONSE_ICON_PT,
+  TEXT_PILL_PAD_X_PT,
+} from '../../core/view/layout'
+import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseLine } from '../../core/view/response'
+import {
+  BUTTON_LABEL,
   DARK_TONES,
   fadedOver,
   faintAtContrast,
@@ -93,6 +109,11 @@ export function buildForma(): string {
   ].join('\n')
 }
 
+const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
+  .filter(part => !isSteppedIn(part))
+  .map(part => `part == "${part}"`)
+  .join(' or ')
+
 export async function prepareClient(): Promise<void> {
   const layout = `${HEIGHT_SPRING.response}ms cubic-bezier(0.22, 1, 0.36, 1)`
   const motion = [
@@ -118,6 +139,20 @@ export async function prepareClient(): Promise<void> {
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
+    `fn partStep(part: string): number = ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn openTrunk(): number = ${OPEN_TRUNK_X_PT}`,
+    `fn openTrunkTop(): number = ${OPEN_TRUNK_TOP_PT}`,
+    `fn openArmEnd(): number = ${MARK_PT - OPEN_ARM_GAP_PT}`,
+    `fn buttonWeight(): number = ${BUTTON_LABEL.weight}`,
+    `fn quietLabelInk(): string = "ink.${BUTTON_LABEL.quietLevel}"`,
+    `fn responseLead(): string = ${JSON.stringify(responseLine(''))}`,
+    `fn responseName(): string = ${JSON.stringify(RESPONSE_NAME)}`,
+    `fn responseArrow(): string = ${JSON.stringify(RESPONSE_ARROW_D)}`,
+    `fn responseStroke(): number = ${RESPONSE_ARROW.stroke}`,
+    `fn responseIcon(): number = ${RESPONSE_ICON_PT}`,
+    `fn responseGap(): number = ${RESPONSE_GAP_PT}`,
+    `fn responseIconTop(): number = ${(LINE_PT - RESPONSE_ICON_PT) / 2}`,
+    `fn showsGoalBar(typing: bool, saving: bool): bool = typing ? ${isGoalBarShown('typing')} : saving ? ${isGoalBarShown('saving')} : ${isGoalBarShown(null)}`,
     '',
   ].join('\n')
   const formaPath = resolve(import.meta.dir, '../app.forma')

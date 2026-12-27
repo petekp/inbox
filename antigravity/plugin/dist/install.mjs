@@ -393,6 +393,17 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/view/response.ts
+var RESPONSE_ARROW = {
+  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
+  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
+  stroke: 1.2
+};
+var at = ([x, y]) => `${x} ${y}`;
+var RESPONSE_ARROW_D = (({ stem: stem2, head }) => `M${at(stem2.from)}L${at(stem2.to)}Q${at(stem2.control)} ${at(stem2.corner)}L${at(stem2.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(
+  RESPONSE_ARROW
+);
+
 // ../core/view/rows.ts
 var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
 
@@ -455,11 +466,11 @@ var answerPath = (appHome) => joinPath(appHome, "inbox", "herdr-mod.json");
 async function savedRecord(files, appHome) {
   try {
     const saved = JSON.parse(await files.read(answerPath(appHome)));
-    const at = typeof saved?.at === "number" ? saved.at : null;
+    const at2 = typeof saved?.at === "number" ? saved.at : null;
     const isNewerFormat = Number.isInteger(saved?.format) && saved.format > ANSWER_FORMAT;
-    if (isNewerFormat) return { answer: "newer", at };
+    if (isNewerFormat) return { answer: "newer", at: at2 };
     const answer = saved?.format === ANSWER_FORMAT ? saved.answer : null;
-    return answer === "yes" || answer === "no" || answer === "installed" ? { answer, at } : null;
+    return answer === "yes" || answer === "no" || answer === "installed" ? { answer, at: at2 } : null;
   } catch {
     return null;
   }
@@ -469,11 +480,11 @@ async function herdrModNow(files, appHome) {
   const [installed, record] = await Promise.all([installedMod(files, appHome), savedRecord(files, appHome)]);
   return { installed: installed.is, answer: record?.answer ?? null, answeredAt: record?.at ?? null };
 }
-var temporaryName = (name, at) => `${name}.${Math.round(at)}-${Math.random().toString(36).slice(2)}.tmp`;
-async function saveAnswer(files, appHome, answer, at) {
+var temporaryName = (name, at2) => `${name}.${Math.round(at2)}-${Math.random().toString(36).slice(2)}.tmp`;
+async function saveAnswer(files, appHome, answer, at2) {
   const path = answerPath(appHome);
-  const temporary = temporaryName(path, at);
-  await files.write(temporary, `${JSON.stringify({ format: ANSWER_FORMAT, answer, at })}
+  const temporary = temporaryName(path, at2);
+  await files.write(temporary, `${JSON.stringify({ format: ANSWER_FORMAT, answer, at: at2 })}
 `);
   await files.move(temporary, path);
 }
@@ -897,8 +908,8 @@ async function installHerdrMod(home, bundledFolder, isForced) {
   return `The inbox mod in Herdr in ${folder} is current.`;
 }
 async function main() {
-  const at = process.argv.indexOf("--home");
-  const home = at === -1 ? void 0 : process.argv[at + 1];
+  const at2 = process.argv.indexOf("--home");
+  const home = at2 === -1 ? void 0 : process.argv[at2 + 1];
   if (!home) throw new Error("Name the agy home to install into: install.mjs --home <folder>");
   const major = Number(process.versions.node.split(".")[0]);
   if (major < 22)

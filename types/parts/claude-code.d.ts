@@ -1,4 +1,4 @@
-import type { Draft, LastAction, RowNote, SentPrompt } from './press'
+import type { Draft, LastAction, RowNote, SentPrompt, SentReply } from './press'
 import type { Ledger } from './ledger'
 import type { Away, Cursor, DemoCopy, Dialog, OldPresence, PageTab, PrViews, Session, Stop, Tab } from './session'
 
@@ -55,19 +55,6 @@ export type PressOut = {
   by: InputKind
 }
 
-/** A sent reply whose draft waits for the view to say how the reply went. */
-export type SentReply = {
-  pressId: number
-  draftSince?: number
-  text: string
-  /** The row's last action's `at` when the reply was pressed, or null when it had none. */
-  atBefore: number | null
-  isConfirmed: boolean
-  deliveryId?: string
-  /** Whether its words left the row's draft while a host held them. They come back when the reply does not arrive. */
-  isDraftCleared?: boolean
-}
-
 /** A look's interaction state, which the shared controller in `core/view/ui-controller.ts` keeps. */
 export type UiState = {
   config: LookConfig
@@ -115,6 +102,8 @@ export type UiState = {
   typing: string | null
   drafts: Record<string, Draft>
   discarded: Record<string, number>
+  /** While the sample shows, what the person typed in the real inbox. The rows of both can share an id. */
+  beforeDemo?: Pick<UiState, 'drafts' | 'discarded' | 'sentReplies'> | null
   pressesOut: Record<number, PressOut>
   nextPressId: number
   sentReplies: Record<string, SentReply>

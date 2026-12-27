@@ -1,7 +1,8 @@
 import { PathBuilder, div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
-import { SPACE_UNIT } from '../../core/view/layout'
+import { RESPONSE_ICON_PT, RESPONSE_LEAD_PT, SPACE_UNIT } from '../../core/view/layout'
+import { RESPONSE_ARROW, RESPONSE_NAME } from '../../core/view/response'
 import { LINE_HEIGHT, SMALL_GAP, faintOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 import type { TextLevel } from '../../core/view/status-page-parts'
@@ -103,6 +104,28 @@ export function foldChevronEl(
           ],
     )
 }
+
+const pct = (at: number): `${number}%` => `${(at / RESPONSE_ICON_PT) * 100}%`
+const { stem, head } = RESPONSE_ARROW
+const RESPONSE_PATH = PathBuilder.stroke(RESPONSE_ARROW.stroke)
+  .move_to(pct(stem.from[0]), pct(stem.from[1]))
+  .line_to(pct(stem.to[0]), pct(stem.to[1]))
+  .curve_to(pct(stem.corner[0]), pct(stem.corner[1]), pct(stem.control[0]), pct(stem.control[1]))
+  .line_to(pct(stem.tip[0]), pct(stem.tip[1]))
+  .move_to(pct(head.from[0]), pct(head.from[1]))
+  .line_to(pct(head.tip[0]), pct(head.tip[1]))
+  .line_to(pct(head.to[0]), pct(head.to[1]))
+  .build()
+
+/** The arrow before what the person sent, with the space after it, on the first line of its text. */
+export const responseArrowEl = (color: Color): Element =>
+  h_flex()
+    .flex_none()
+    .w(RESPONSE_LEAD_PT)
+    .h(LINE_HEIGHT)
+    .items_center()
+    .accessibility_label(RESPONSE_NAME)
+    .child(window.paint_path(RESPONSE_PATH, color).w(RESPONSE_ICON_PT).h(RESPONSE_ICON_PT))
 
 /** The › is as wide as its line, so it ends where the ages under it do. */
 export const PAGE_ARROW_W = SPACE_UNIT

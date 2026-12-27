@@ -27,6 +27,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-title-cut.tsx` | Codex adapter. A row's title part, whose clamped form cuts the title at a word (`cutLine`), measured in a hidden copy at the part's width, and a settled row's title part, cut at a word to one line. |
 | `codex/src/tab-settled-line.tsx` | Codex adapter. A settled row's or PR's line: its title, then its result with Cancel or Undo at the end, beside the title when all three fit and on a line of their own when they do not. |
 | `codex/src/tab-title-tint.tsx` | Codex adapter. A row's title in a span whose tint a Web Animation fades from the clock's point, so a row drawn again mid-fade does not start over. |
+| `codex/src/tab-response.tsx` | Codex adapter. The arrow before what the person sent, as an icon a screen reader names, and a press's result whose words wrap after it. |
 | `codex/src/tab-motion-keys.ts` | Codex adapter. The motion keys of the Status page's rows, and which row draws the same line in the other list. |
 | `codex/src/tab-line-move.ts` | Codex adapter. Moves a Status row that enters while the row for the same line in the other list leaves, as a subject does when Remove or Undo on the goal moves it, from the leaving row's box to its place, with its tree lines. |
 | `codex/src/tab-line-holds.ts` | Codex adapter. Holds rows and tree lines out of sight during line glides or distant Status list shifts, keeps cleared rows faded across redraws, and restores them once glides settle. |
@@ -42,12 +43,12 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-swap.ts` | Codex adapter. The swap to the server's newer page, and the state the old page hands to it. |
 | `codex/src/tab-server-note.ts` | Codex adapter. `serverNoteOf`: the banner that says what keeps the server from running the installed build, or the page from matching it. |
 | `codex/src/tab-ui.ts` | Codex adapter. Runs the tab on the shared controller: `dispatch` sends each event to `reduceUi` and runs the commands it returns, `read` and `poll` read the view, `pressRow` sends a press, and one timer wakes the tab at the controller's `nextWakeAt`. A press on a row waits behind a press drawn applied on it. |
-| `codex/src/tab-drafts.ts` | Codex and Antigravity tabs. Restores the current conversation’s drafts once and sends edits to its app-only save tool. |
 | `codex/src/tab-press.ts` | Codex adapter. Reads of the presses out in the controller's state that need no rows: the press out on a row, the Undos under way, and when the oldest press began. |
+| `codex/src/tab-typed.ts` | Codex adapter. Sends the words the person typed to the server to save, with the same timing as the mod, and draws the saved words again on a fresh page. Antigravity's pane uses it too. |
 | `codex/src/tab-shown-press.ts` | Codex adapter. The tab view with the presses the tab draws applied before the server answers them, kept for as long as the view and those presses stay the same. |
 | `codex/src/tab-rows.tsx` | Codex adapter. Each tab's rows, built from the view, with the actions each row's buttons press. |
 | `codex/src/tab-part-gap.ts` | Codex adapter. `partAttrs` names a part of an open row and sets its top padding, and `--above` for the tree's strokes, from `partGap`. |
-| `codex/src/tab-ask-tree.tsx` | Codex adapter. An open row's Holds up line, context and option lines as the `.tree` its ? or □ starts. |
+| `codex/src/tab-ask-tree.tsx` | Codex adapter. An open row's Holds up line, context and earlier answer, then its answers on the trunk under them, as the panel's `.tree`. |
 | `codex/src/tab-parts.tsx` | Codex adapter. Parts several views draw: marks, group titles, banners, key buttons, the Undo place, inline text, and a row's feedback. |
 | `codex/src/tab-parted.tsx` | Codex adapter. `Sep`, the ` · ` that leads each part of a `.parted` line, so a part that starts a line hides its dot. Its layout is in `tab-css/parted.css`. |
 | `codex/src/tab-list.tsx` | Codex adapter. A list's rows: the motion state of each, the row line, its open panel, and settled rows with Undo. |

@@ -1,5 +1,6 @@
 import type { Result, Storage } from './app.contract'
 import { classifyTransportFailure, ConnectionError, helperOlderError } from './client-connection'
+import { REPLIES_KEPT } from './connection-copy'
 import { isSnapshot, record, strings } from './client-view'
 
 const FILE = 'app:/data/views.json'
@@ -144,7 +145,7 @@ const offline = (view: Result<'loadInbox'>, reason = '', connectionState = 'disc
   running: false,
   fresh: false,
   connectionState,
-  failure: `${reason || 'Can’t reach your agent.'} Showing the last loaded Inbox. Your saved replies are kept.`,
+  failure: `${reason || 'Can’t reach your agent.'} Showing the last loaded Inbox.${REPLIES_KEPT}`,
 })
 
 export async function loadCachedInbox(
@@ -189,6 +190,14 @@ export async function loadCachedInbox(
   } finally {
     request.done()
   }
+}
+
+/** The goal a session's last loaded Inbox shows, or '' when none was saved. */
+export async function cachedGoal(storage: Storage, origin: string, session: string): Promise<string> {
+  const { views } = await stateFor(storage, origin).loaded
+  const view = views.find(v => v.key === session)
+
+  return view?.statusActions.find(action => action.action === 'type-goal')?.text ?? ''
 }
 
 export async function loadCachedDirectory(

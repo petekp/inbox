@@ -7,11 +7,10 @@ import { ActionButton } from './row-actions'
 import { partAttrs } from './tab-part-gap'
 import type { Key, Row } from './tab-state'
 
-/** A line of the tree, the part `part`. `isBranch` joins it to the trunk with an arm. */
+/** A line of text over the answers, the part `part`. */
 type Entry = {
   part: 'holdsUp' | 'context' | 'earlier'
-  isBranch: boolean
-  draw: (place: string, above: RowPart) => ComponentChildren
+  draw: (above: RowPart) => ComponentChildren
 }
 
 type AnswersProps = {
@@ -84,14 +83,14 @@ export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal:
 }
 
 /**
- * A question's answers, the last branches of its tree. When `answerRow` lets them, and their buttons last fit one line
+ * A question's answers, the branches of its tree. When `answerRow` lets them, and their buttons last fit one line
  * of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
  * branch with its note under it. `settleAnswers` measures them.
  */
 function Answers({ rowId, options, answerRow, above }: AnswersProps) {
   if (isSideBySide(rowId, answerRow))
     return (
-      <p class="option-choice option-row tree-last" {...partAttrs(above, 'answers')}>
+      <p class="option-choice option-row" {...partAttrs(above, 'answers')}>
         <span class="option-button">
           {options.map((o, n) => (
             <ActionButton key={n} action={o} />
@@ -110,7 +109,7 @@ function Answers({ rowId, options, answerRow, above }: AnswersProps) {
       {options.map((o, n) => (
         <p
           key={n}
-          class={`option-choice tree-${n === options.length - 1 ? 'last' : 'before'}`}
+          class="option-choice"
           {...partAttrs(n === 0 ? above : options[n - 1]!.note ? 'note' : 'answer', 'answer')}
         >
           <span class="option-button">
@@ -138,28 +137,22 @@ function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null):
 }
 
 /**
- * An open question's Holds up line, context, earlier answer and answers, in that order, as the body of its panel. With
- * a Holds up line or an answer, they hang from the ?, ◆ or □ in the row's mark column as one tree. The trunk ends at the last
- * branch, and a line after it hangs from nothing.
+ * An open question's Holds up line, context, earlier answer and answers, in that order, as the body of its panel. The
+ * answers hang from a trunk that starts under the text over them and ends at the last one.
  */
-export function askTree(
-  r: RowView,
-  options: Key[],
-  answerRow: AnswerRow | null,
-): Pick<Row, 'body' | 'bodyEnd' | 'hasTree'> {
+export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
-  const hasTree = options.length > 0 || holdsUp !== null
   const earlier = r.earlierLine
-  if (!hasTree && !r.contextLine && !earlier) return {}
+  const hasAnswers = options.length > 0
+  if (!hasAnswers && !holdsUp && !r.contextLine && !earlier) return {}
 
   const entries: Entry[] = [
     ...(holdsUp
       ? [
           {
             part: 'holdsUp' as const,
-            isBranch: true,
-            draw: (place: string, above: RowPart) => (
-              <p class={`branch holds-up supporting tree-${place}`} {...partAttrs(above, 'holdsUp')}>
+            draw: (above: RowPart) => (
+              <p class="holds-up supporting" {...partAttrs(above, 'holdsUp')}>
                 {holdsUp}
               </p>
             ),
@@ -170,9 +163,8 @@ export function askTree(
       ? [
           {
             part: 'context' as const,
-            isBranch: false,
-            draw: (place: string, above: RowPart) => (
-              <p class={`context-line supporting tree-${place}`} {...partAttrs(above, 'context')}>
+            draw: (above: RowPart) => (
+              <p class="context-line supporting" {...partAttrs(above, 'context')}>
                 {r.contextLine}
               </p>
             ),
@@ -183,9 +175,8 @@ export function askTree(
       ? [
           {
             part: 'earlier' as const,
-            isBranch: false,
-            draw: (place: string, above: RowPart) => (
-              <p class={`context-line muted tree-${place}`} {...partAttrs(above, 'earlier')}>
+            draw: (above: RowPart) => (
+              <p class="context-line muted" {...partAttrs(above, 'earlier')}>
                 {earlier.lead}
                 <strong class="option-label">{earlier.answer}</strong>
                 {earlier.rest}
@@ -195,17 +186,12 @@ export function askTree(
         ]
       : []),
   ]
-  const hasAnswers = options.length > 0
-  const lastBranch = hasAnswers ? entries.length : entries.findLastIndex(e => e.isBranch)
   const textEnd: RowPart = entries.at(-1)?.part ?? 'title'
 
   return {
-    hasTree,
     body: () => (
-      <div class={hasTree ? 'tree' : 'tree plain'} {...(answerRow ? { [ANSWERS_ATTRIBUTE]: r.id } : {})}>
-        {entries.map((e, n) =>
-          e.draw(n === lastBranch ? 'last' : n > lastBranch ? 'after' : 'before', entries[n - 1]?.part ?? 'title'),
-        )}
+      <div class="tree" {...(answerRow ? { [ANSWERS_ATTRIBUTE]: r.id } : {})}>
+        {entries.map((e, n) => e.draw(entries[n - 1]?.part ?? 'title'))}
         {hasAnswers ? <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} /> : null}
       </div>
     ),

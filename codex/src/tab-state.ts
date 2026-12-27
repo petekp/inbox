@@ -49,8 +49,6 @@ export type Row = {
   meta?: string
   /** The open subjects an ask holds up, as "Holds up Offline sync, Hotfix release". */
   holdsUp?: string
-  /** Whether the open row draws a tree under its title, which its ?, ◆ or □ in the mark column starts. */
-  hasTree?: boolean
   age?: string
   /** Draws the open row's body at each render, so a decision a draw makes after rendering, such as whether a question's answers fit one line, reaches it. */
   body?: () => JSX.Element
@@ -102,8 +100,6 @@ export const drawnRows = new Map<string, DrawnRow>()
 export const formHolds = new Map<string, { since: number; ms: number }>()
 
 export type Kept = {
-  thread?: string | null
-  draftGeneration?: number
   /**
    * 2 while a page tab shows. A page before the Status page reads only version 1, so it drops the whole kept state
    * instead of a tab it cannot draw. The fields up to `statusUnfolded` are what pages before `ui` read.
@@ -164,7 +160,6 @@ export type Lists = DrawnLists<Row>
 class TabState {
   view: View | null = null
   thread: string | null = null
-  draftGeneration = 0
   isDemo = false
   readError: string | null = null
   serverNote: ServerNote | null = null

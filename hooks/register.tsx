@@ -204,7 +204,6 @@ export const register: Register = on => {
   })
 
   on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
-    mod.isDesktop = true
     await ensureOn(modOf($))
 
     return next(e)

@@ -1,5 +1,6 @@
 import { earlierLineText } from '../core/domain/earlier-answers'
 import { rowFeedbackText } from '../core/view/feedback'
+import { responseWords } from '../core/view/response'
 import type { Look, RowView } from '../core/view/rows'
 import { rowTitle, settledLabel, shortAgo } from '../core/view/rows'
 import type { GoalBlock, MilestoneRow } from '../core/view/status-goal-page'
@@ -49,7 +50,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   otherMachine: notText('It sets what the buttons do and what their results name, which steps and feedback show.'),
   state: text(r =>
     r.state.is === 'settled'
-      ? [settledLabel(r.state.label, r.state.delivery, r.state.reply)]
+      ? [responseWords(settledLabel(r.state)) ?? settledLabel(r.state)]
       : r.state.is === 'held'
         ? [r.state.label]
         : [],

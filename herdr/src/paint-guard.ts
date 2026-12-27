@@ -46,8 +46,7 @@ const sideReach = (first: Button) => ({
 })
 
 /**
- * A button's guard. `isWrapping` says its label may wrap, so the guard narrows to its line with it. `moreLeft` is
- * empty space before the button that the guard covers too.
+ * A button's guard. `isWrapping` says its label may wrap, so the guard narrows to its line with it.
  */
 export const buttonGuardEl = (
   el: Element,
@@ -56,12 +55,10 @@ export const buttonGuardEl = (
   isInert: boolean,
   isWrapping: boolean,
   reachY = CONTROL_REACH_PT,
-  moreLeft = 0,
 ) => {
   const box = isWrapping ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none()
-  const { left, right } = sideReach(b)
 
-  return guardBox(box, el, { left: left + moreLeft, right, y: reachY }, p, isInert)
+  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert)
 }
 
 /** An answer's guard, which reaches further above and below, to meet the next answer's. */

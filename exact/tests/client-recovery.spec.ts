@@ -7,6 +7,7 @@ import {
   prepareSubmission,
   readPending,
   nextRecovery,
+  loadSavedReplies,
   settlePending,
   storeDrafts,
   loadSavedDrafts,
@@ -135,7 +136,7 @@ test('a replaced unconfirmed reply does not come back as a saved reply once its 
     const storage = diskStorage(root)
     const draft = {
       ...{ id: 'draft-i1', row: 'i1', session: 'a'.repeat(64), title: 'Question' },
-      ...{ key: 'b'.repeat(64), version: '', revision: 0, text: 'old' },
+      ...{ key: 'b'.repeat(64), version: '', start: '', revision: 0, text: 'old' },
     }
     await storeDrafts(storage, [draft])
     const reply = { session: draft.session, key: draft.key, row: draft.row, draft: draft.id }
@@ -225,7 +226,7 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
   try {
     const storage = diskStorage(root)
     const old = {
-      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', revision: 0 },
+      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', start: '', revision: 0 },
       ...{ title: 'Question', text: 'Earlier text' },
     }
     await storeDrafts(storage, [old])
@@ -292,6 +293,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       title: 'Question',
       key: 'b'.repeat(64),
       version: '',
+      start: '',
       revision: 0,
       text: 'Discard this pending reply',
     }
@@ -329,6 +331,7 @@ test('a restarted client keeps pending replies separate through a failure and a 
       title: row,
       text: 'Reply ' + row,
       version: '',
+      start: '',
       revision: 0,
     }))
     await storeDrafts(storage, drafts)
@@ -349,10 +352,20 @@ test('a restarted client keeps pending replies separate through a failure and a 
     const restarted = diskStorage(root)
     const pending = await nextRecovery(restarted, session, first, async () => 'submitted')
     expect(pending.queued.map(d => [d.draft, d.text]).sort()).toEqual(drafts.map(d => [d.id, d.text]))
+    const unconfirmedReplies = async () =>
+      (
+        await loadSavedReplies(
+          restarted,
+          async () => ({ entries: [] }),
+          async () => '',
+        )
+      ).sent
+    expect((await unconfirmedReplies()).map(d => [d.draft, d.text]).sort()).toEqual(drafts.map(d => [d.id, d.text]))
     const mixed = await nextRecovery(restarted, session, second, async a => (a.id === first ? 'failed' : 'submitted'))
     expect(mixed.queued.map(d => d.id)).toEqual([second])
     await settlePending(restarted, first, false)
     await settlePending(restarted, second, true)
+    expect(await unconfirmedReplies()).toEqual([])
     expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual(drafts.slice(0, 1))
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -373,6 +386,7 @@ test.each(['', '  \n'])(
         key: 'b'.repeat(64),
         title: 'Plan',
         version: '',
+        start: '',
         text: 'Use plan A',
         revision: 1,
       }
@@ -409,6 +423,7 @@ test('retyping the same words on two waiting rows keeps both new drafts after th
       title: row,
       text: 'Keep these words',
       version: '',
+      start: '',
       revision: 1,
     }))
     await storeDrafts(storage, drafts)

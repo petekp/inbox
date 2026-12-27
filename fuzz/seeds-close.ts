@@ -86,7 +86,7 @@ export const CLOSE_SEEDS: {
   {
     name: 'Send soon after the agent closes the row being replied to, read for a status swap',
     rule: 'swap-in-place',
-    detail: '"Sending reply: n"',
+    detail: '"Sending: n"',
     issue: 1291,
     isOpen: false,
     case: herdr(only(['d13']), [

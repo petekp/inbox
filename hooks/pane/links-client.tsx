@@ -18,10 +18,10 @@ export type LinksProps = {
   slack: number
   /** The region's width before its first layout, when `surface.columns` is still 0. */
   fallbackColumns: number
-  /** While the row ignores clicks, as just after it opens, every label stays muted. */
+  /** While the row ignores clicks, as just after it opens, no label brightens under the pointer. */
   isGuarded: boolean
   /** A null color is the theme's own. */
-  colors: { muted: string | null; hover: string | null; pressed: string | null }
+  colors: { rest: string | null; hover: string | null; pressed: string | null }
 }
 
 /** The link under the pointer, and the link a press went down on while its button stays down. */
@@ -97,7 +97,7 @@ export function linksTree(
           const isLive = !props.isGuarded && !link.isOut
           const isHovered = link.key === hover && isLive
           const isPressed = link.key === pressed && isLive && props.colors.pressed !== null
-          const color = isHovered || isPressed ? props.colors.hover : props.colors.muted
+          const color = isHovered || isPressed ? props.colors.hover : props.colors.rest
 
           return Box({
             key: link.key,

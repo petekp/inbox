@@ -386,6 +386,17 @@ var MARK_LEGEND = [
   }
 ];
 
+// ../core/view/response.ts
+var RESPONSE_ARROW = {
+  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
+  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
+  stroke: 1.2
+};
+var at = ([x, y]) => `${x} ${y}`;
+var RESPONSE_ARROW_D = (({ stem: stem2, head }) => `M${at(stem2.from)}L${at(stem2.to)}Q${at(stem2.control)} ${at(stem2.corner)}L${at(stem2.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(
+  RESPONSE_ARROW
+);
+
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
 function listInputOf(raw) {
@@ -566,7 +577,7 @@ var PRESS_TARGETS = {
   "pr-clear-finished": null
 };
 var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var isTimes = (x) => isRecord2(x) && Object.values(x).every((at) => typeof at === "number");
+var isTimes = (x) => isRecord2(x) && Object.values(x).every((at2) => typeof at2 === "number");
 function pressProblem(press) {
   if (!isRecord2(press) || typeof press.action !== "string") return "press has no action";
   if (!Object.hasOwn(PRESS_TARGETS, press.action)) return `unknown action ${press.action}`;

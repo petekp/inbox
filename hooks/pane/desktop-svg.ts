@@ -1,7 +1,10 @@
 import { CLOSED_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from '../../core/view/help'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { markShape, mutedMarkShape } from '../../core/view/marks'
+import { RESPONSE_ICON_PT, RESPONSE_LEAD_PT } from '../../core/view/layout'
+import { RESPONSE_ARROW, RESPONSE_ARROW_D } from '../../core/view/response'
 import { DARK_TONES, LIGHT_TONES, toneColors, type ToneName } from '../../core/view/tones'
+import { WORKING } from './palettes'
 import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, DESKTOP_TREE_AT, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
 
 /**
@@ -72,7 +75,7 @@ const findingMarkShape = (mark: string): string =>
 const CHECKBOX_SCALE = 1.25
 /**
  * A toned mark's shape on desktop, or null for one the Svg draws as text from its left edge. An open question's ? and
- * an open task's □ are centred on the trunk as ◆ is, since a tree hangs from each.
+ * an open task's □ are centred where ◆ is.
  */
 export function desktopMarkShape(mark: string): string | null {
   if (mark === WAITS_ON_YOU_MARK.mark) return waitsMarkShape(DESKTOP_LINE_PT / 2)
@@ -85,9 +88,12 @@ export function desktopMarkShape(mark: string): string | null {
   return `<g transform="translate(${TRUNK_MID_PT - 4 * CHECKBOX_SCALE} ${mid * (1 - CHECKBOX_SCALE)}) scale(${CHECKBOX_SCALE})">${shape}</g>`
 }
 /** A muted mark's color in an Svg, in the light and dark appearances. */
-export const MUTED_MARK = { light: '#595959', dark: '#a8a8a8' }
+const MUTED_MARK = { light: '#595959', dark: '#a8a8a8' }
 /** A working mark's color in an Svg, which cannot read the theme's text key. */
-export const WORKING_MARK = { light: LIGHT_TONES.working, dark: DARK_TONES.working }
+const WORKING_MARK = { light: LIGHT_TONES.working, dark: DARK_TONES.working }
+/** A pane color in an Svg, which cannot read a theme key: a key other than the working mark's draws muted. */
+export const svgColorsOf = (color: string): { light: string; dark: string } =>
+  color.startsWith('#') ? { light: color, dark: color } : color === WORKING ? WORKING_MARK : MUTED_MARK
 /** A mark in an Svg `cells` wide: its `shape` when it has one, else its text. */
 function markSvg(mark: string, shape: string | null, lightMark: string, darkMark: string, cells = 1): string {
   const width = cells * DESKTOP_CELL_PT
@@ -102,6 +108,17 @@ function markSvg(mark: string, shape: string | null, lightMark: string, darkMark
       : `<g class="mark">${shape}</g>`) +
     `</svg>`
   )
+}
+/** The cells the arrow before what the person sent takes, with the space after it. */
+const RESPONSE_SVG_CELLS = RESPONSE_LEAD_PT / DESKTOP_CELL_PT
+/** That arrow, in the color of its line. */
+export function responseSvg({ light, dark }: { light: string; dark: string }): { source: string; cells: number } {
+  const top = (DESKTOP_LINE_PT - RESPONSE_ICON_PT) / 2
+  const shape =
+    `<path transform="translate(0 ${top})" d="${RESPONSE_ARROW_D}" fill="none" stroke="currentColor" ` +
+    `stroke-width="${RESPONSE_ARROW.stroke}" stroke-linecap="round" stroke-linejoin="round"/>`
+
+  return { source: markSvg('', shape, light, dark, RESPONSE_SVG_CELLS), cells: RESPONSE_SVG_CELLS }
 }
 /** The pane's ● and ○ glyphs, as measured in the app: 11 pt across, centred 6.55 pt into the mark column. */
 const MARK_GLYPH_PT = 11

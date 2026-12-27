@@ -32,7 +32,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { Child, PressKind } from '../../types'
-import { answerBranches, onTree, sideBySideOf } from './answer-lines'
+import { answerLines, sideBySideOf } from './answer-lines'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
@@ -150,17 +150,14 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
   }
 }
 
-function rowBody(row: RowView, answers: ReturnType<typeof answerBranches>): BodyLine[] {
-  const holdsUp: BodyLine[][] = row.holdsUpLine ? [[{ part: 'holdsUp', text: row.holdsUpLine, tone: 'muted' }]] : []
-  const branches = onTree([...holdsUp, ...answers])
-  const contextTree = answers.length > 0 ? { tree: 'trunk' as const } : {}
+function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
   const lines: BodyLine[] = [
-    ...branches.slice(0, holdsUp.length).flat(),
-    { part: 'context', text: row.contextLine ?? '', tone: 'muted', ...contextTree },
-    { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted', ...contextTree },
+    { part: 'holdsUp', text: row.holdsUpLine ?? '', tone: 'muted' },
+    { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
+    { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted' },
     { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
-    ...branches.slice(holdsUp.length).flat(),
+    ...answers,
   ]
 
   return lines.filter(l => l.text || l.lead || l.optionId)
@@ -206,7 +203,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     isSelectable: true,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: plan ? rowBody(row, answerBranches(answers)) : [],
+    body: plan ? rowBody(row, answerLines(answers)) : [],
     ...(plan ? sideBySideOf(answers, plan.answerRow) : {}),
     buttons: isTyping ? buttons.filter(b => b.isOption) : buttons,
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,

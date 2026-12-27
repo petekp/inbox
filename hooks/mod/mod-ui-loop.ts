@@ -1,4 +1,3 @@
-import type { LastAction } from '../../types'
 import type { UiPressArgument } from 'claude-code'
 
 import { demoReply } from './mod-demo'
@@ -9,20 +8,23 @@ import { forgetPaneBuilds } from './mod-pane-reuse'
 import { revealRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { runPress } from './mod-press-run'
-import { currentOwner, isCurrent } from './mod-sessions'
-import { mod, paneState } from './mod-state'
-import { desktopDraftWriter, restoreReplyDrafts } from './mod-reply-drafts'
+import { isCurrent } from './mod-sessions'
+import { typedChanged } from './mod-typed-words'
+import { paneState } from './mod-state'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
 import { openFields } from '../pane/pane-keys'
 import type { SessionView } from '../../core/view/session-view'
+import { withTypedWords } from '../../core/view/typed-words'
+import type { TypedWords } from '../../types'
 import { earliestOf } from '../../core/view/timing'
-import { keptUiStates, restoredUi } from '../../core/view/ui-controller'
+import { keptUiStates, restoredUi, withoutDemo } from '../../core/view/ui-controller'
 import { nextWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi, type UiCommand, type UiEvent, type UiState } from '../../core/view/ui-controller-types'
 
 type UiLoopCalls = Pick<
   Mod,
   | 'atoms'
+  | 'writeSession'
   | 'clock'
   | 'pane'
   | 'saves'
@@ -58,9 +60,7 @@ const withoutListInput = (ui: UiState) => JSON.stringify({ ...ui, listInput: nul
  * commands it started.
  */
 export function sendUi(m: UiLoopCalls, events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) {
-  const editsDraft = mod.isDesktop && events.some(e => e !== 'read' && e.type === 'edit-draft')
-  const owner = editsDraft ? currentOwner() : null
-  return inUiQueue(async () => (owner && !isCurrent(owner) ? [] : applyUi(m, events, surface)))
+  return inUiQueue(() => applyUi(m, events, surface))
 }
 
 async function applyUi(
@@ -68,7 +68,6 @@ async function applyUi(
   events: (UiEvent | 'read')[],
   surface?: UiPressArgument['surface'],
 ): Promise<readonly UiCommand[]> {
-  const owner = currentOwner()
   const [drawn, isPaneShownNow] = await Promise.all([drawnState(m), isPaneShown(m)])
   const isPaneOpen = isPaneShownNow && paneState.loadingRevision === null
   const host = hostFactsOf(drawn)
@@ -81,11 +80,7 @@ async function applyUi(
   paneState.listInput = applied.ui.listInput
   paneState.nextPressId = applied.ui.nextPressId
   if (withoutListInput(applied.ui) !== withoutListInput(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
-  const savesDrafts = mod.isDesktop && !drawn.isDemo && !drawn.isUnread && owner.id !== '' && isCurrent(owner)
-  if (savesDrafts) {
-    paneState.draftWriter ??= desktopDraftWriter(m.saves, owner.id)
-    void paneState.draftWriter.update(drawn.ui, applied.ui)
-  }
+  typedChanged(m, drawn.ui, applied.ui)
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
 
@@ -144,28 +139,45 @@ async function runUiCommand(m: UiLoopCalls, c: UiCommand, surface?: UiPressArgum
 export function leaveUi(m: UiLoopCalls, id: string) {
   return inUiQueue(async () => {
     const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
-    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui, shownAt: now } }, null)
+    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: withoutDemo(ui), shownAt: now } }, null)
     paneState.listInput = null
     forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))
   })
 }
 
+/** Gives the pane the words a session saved once the store reads it again, beside those typed meanwhile. */
+export function bringTypedBack(m: UiLoopCalls, typed: TypedWords | null | undefined) {
+  return inUiQueue(() => m.atoms.ui.update(ui => (ui ? withTypedWords(ui, typed) : ui)))
+}
+
 /**
- * Takes the state kept for conversation `id`, else goes on from the current one. No press's answer survives a load.
- * The pane opens on the conversation once the load ends.
+ * Gives the pane's state `change`, then runs `replaceRows`, which puts other rows under it, with no event between. The
+ * pane then starts over, closed, with the words `change` left.
  */
-export function enterUi(m: UiLoopCalls, id: string, lastActions?: Record<string, LastAction>) {
+export function changeUiWithRows(
+  m: UiLoopCalls,
+  change: (ui: UiState) => UiState,
+  replaceRows: () => Promise<unknown>,
+) {
+  return inUiQueue(async () => {
+    await m.atoms.ui.update(ui => (ui ? change(ui) : ui))
+    openFields.clear()
+    await replaceRows()
+    await applyUi(m, [{ type: 'reset' }])
+  })
+}
+
+/**
+ * Takes the state kept for conversation `id`, else goes on from the current one with the words `typed` its session
+ * saved. No press's answer survives a load. The pane opens on the conversation once the load ends.
+ */
+export function enterUi(m: UiLoopCalls, id: string, typed: TypedWords | null | undefined) {
   return inUiQueue(async () => {
     const { [id]: kept, ...others } = paneState.keptUi
     paneState.keptUi = others
-    const current = restoredUi(kept?.ui ?? (await readUi(m)))
-    const writer = mod.isDesktop && id !== '' ? desktopDraftWriter(m.saves, id) : undefined
-    paneState.draftWriter = writer
-    const ui =
-      writer && !kept && !(await m.atoms.demo.read())
-        ? await restoreReplyDrafts(m.saves, id, current, writer, lastActions)
-        : current
+    const ui = restoredUi(kept?.ui ?? withTypedWords(await readUi(m), typed))
+    paneState.nextPressId = Math.max(paneState.nextPressId, ui.nextPressId)
     openFields.clear()
     await m.atoms.ui.update(() => ({ ...ui, shownSince: null }))
   })

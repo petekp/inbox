@@ -14,49 +14,7 @@ import {
   type ConnectionInput,
   type ConnectionView,
 } from '../tools/connection-rules'
-
-const BASE: ConnectionInput = {
-  selectedSession: 's1',
-  pageCurrent: true,
-  pageVisible: true,
-  pageOnLine: true,
-  originKnown: true,
-  localApi: false,
-  matchingInbox: false,
-  inboxConnected: false,
-  inboxConnectionState: '',
-  inboxRunning: false,
-  inboxFailureText: '',
-  inboxPending: false,
-  inboxFailed: false,
-  inboxFailReason: '',
-  inboxFailMessage: '',
-  lastInboxReason: '',
-  lastInboxMessage: '',
-  dirCurrent: false,
-  dirPending: false,
-  dirFailed: false,
-  dirError: '',
-  dirFailReason: '',
-  dirFailMessage: '',
-  lastDirReason: '',
-  lastDirMessage: '',
-  draftsFailed: false,
-  verifiedSession: '',
-  foregroundReconnecting: false,
-  retryStep: 0,
-  receiptId: '',
-  receiptPending: false,
-}
-
-const ACTIVE = { connected: true, connectionState: 'active' }
-const LIVE: Partial<ConnectionInput> = {
-  matchingInbox: true,
-  inboxConnected: true,
-  inboxConnectionState: 'active',
-  verifiedSession: 's1',
-  dirCurrent: true,
-}
+import { ACTIVE, BASE, LIVE } from './connection-input'
 
 type DraftItem = { id: string; session: string; row: string; text: string }
 
@@ -271,8 +229,7 @@ test('keeps failure reason and message across retries for uncached inbox and ses
   expect(driver.view()).toMatchObject({
     label: 'Connecting…',
     readError: '',
-    showAutoReconnect: false,
-    showReconnecting: false,
+    canRetry: false,
   })
 
   driver.advance(10_000)
@@ -282,8 +239,7 @@ test('keeps failure reason and message across retries for uncached inbox and ses
     label: 'Disconnected',
     readError: macAsleep,
     dirError: macAsleep,
-    showAutoReconnect: true,
-    showReconnecting: false,
+    canRetry: true,
   })
 
   driver.advance(RETRY_FAST_MS)
@@ -292,8 +248,7 @@ test('keeps failure reason and message across retries for uncached inbox and ses
     label: 'Reconnecting…',
     readError: macAsleep,
     dirError: macAsleep,
-    showReconnecting: true,
-    showAutoReconnect: false,
+    canRetry: true,
   })
 
   driver.advance(10_000)
@@ -474,11 +429,11 @@ test('uses session list failure when no session is selected and keeps Update nee
     label: 'Disconnected',
     readError: 'Mac asleep',
     dirError: 'Mac asleep',
-    showAutoReconnect: true,
+    canRetry: true,
     retryFast: true,
   })
   noSession.advance(RETRY_FAST_MS)
-  expect(noSession.view()).toMatchObject({ label: 'Reconnecting…', readError: 'Mac asleep', showReconnecting: true })
+  expect(noSession.view()).toMatchObject({ label: 'Reconnecting…', readError: 'Mac asleep', canRetry: true })
   noSession.settleDirFailure('app-version', 'Update app to reconnect.')
   expect(noSession.view()).toMatchObject({ label: 'Update needed', readError: 'Update app to reconnect.' })
   noSession.settleDirSuccess()

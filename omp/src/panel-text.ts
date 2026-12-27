@@ -4,6 +4,7 @@ import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { Style } from './panel'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
+import { responseLeadCells } from '../../core/view/response'
 import { inFieldOrder } from '../../core/view/field-buttons'
 
 const ANSI = /\x1b\[[0-9;]*m/g
@@ -66,6 +67,14 @@ export function wrapText(text: string, width: number): string[] {
   return out
 }
 
+/** `text` wrapped as `wrapText` does, with the words of what the person sent lined up after its arrow. */
+export function wrapResult(text: string, width: number): string[] {
+  const lead = responseLeadCells(text)
+  if (lead === 0) return wrapText(text, width)
+
+  return wrapText(text.slice(lead), width - lead).map((l, n) => (n === 0 ? text.slice(0, lead) : ' '.repeat(lead)) + l)
+}
+
 /**
  * A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
  * at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
@@ -117,7 +126,7 @@ export function indented(
   paint: (s: string) => string,
 ): string[] {
   const room = Math.max(10, width - indent - 1)
-  const wrapped = wrapText(text, room)
+  const wrapped = wrapResult(text, room)
   const shown = wrapped.slice(0, maxLines)
   if (wrapped.length > maxLines)
     shown[maxLines - 1] = `${cutForEllipsis(shown[maxLines - 1]!, t => cellWidth(t) <= room)}…`

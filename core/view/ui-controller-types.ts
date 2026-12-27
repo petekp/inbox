@@ -35,6 +35,7 @@ export type UiEvent =
   | { type: 'opened'; isFirst?: boolean }
   | { type: 'closed' }
   | { type: 'reset' }
+  | { type: 'demo'; isShown: boolean }
   | { type: 'read'; host: HostFacts }
   | { type: 'visible'; isVisible: boolean }
   | { type: 'show-tab'; tab: ShownTab }
@@ -102,6 +103,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     typing: null,
     drafts: {},
     discarded: {},
+    beforeDemo: null,
     pressesOut: {},
     nextPressId: 1,
     sentReplies: {},

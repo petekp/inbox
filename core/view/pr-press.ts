@@ -258,8 +258,15 @@ export function lastPressOf(presses: PressState, rowId: string, fetchedAt?: numb
   return isChecking ? { last, pressing: last.action, out: last.action } : { last, pressing, out }
 }
 
+const AGAIN = ' again'
+
 export function again(row: LastPress, action: PrActionId, label: string): string {
-  return isAgain(row.last, action, row.pressing === action) ? `${label} again` : label
+  return isAgain(row.last, action, row.pressing === action) ? `${label}${AGAIN}` : label
+}
+
+/** The label a button takes once it can be pressed again, so a look can keep room for it before the press. */
+export function longestLabel(label: string): string {
+  return label.endsWith(AGAIN) ? label : `${label}${AGAIN}`
 }
 
 export function withOut(row: LastPress, actions: PlannedPrAction[]): PrAction[] {
