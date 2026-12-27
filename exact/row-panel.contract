@@ -61,7 +61,7 @@ component RowPanel
           RowActions(item=panel, optionsShown=optionsOpen, compact=compact, session=session, disconnected=disconnected, pending=(pending or guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=onSelection)
         if replyShown
           column padding-top=8
-            ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend and not guarded, canDiscard=not pending and not guarded, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend and not guarded, canDiscard=not pending and not guarded, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
         if panel.state != "settled"
           for a in panel.shownActions.filter(x => x.reason != "") key=a.key
             text a.reason selectionchange=onSelection(a.key) font-size=12 color="ink.muted" padding-top=4
