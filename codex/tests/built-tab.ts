@@ -21,6 +21,10 @@ export async function builtTab(
     heard: { ...state.heard, startAt: 1 },
     presence: { ...state.presence, turnsStarted: 1, turnsApplied: 1 },
   }))
+  return reopenTab(dir, isPressHeld)
+}
+
+export async function reopenTab(dir: string, isPressHeld = false) {
   const runner = fakeRunner(() => ({ code: 1, stdout: '', stderr: 'No external commands in this test' }))
   const handle = makeServer({
     comparePage: '/plugin/dist/compare-page.html',
@@ -43,6 +47,9 @@ export async function builtTab(
   })
   const heldPresses: { action: string | undefined; answer: () => void }[] = []
   let answeredPresses = 0
+  let savedDrafts = 0
+  let holdDraftAnswers = false
+  let rejectDraft = false
   let answeredViews = 0
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
@@ -50,6 +57,12 @@ export async function builtTab(
     const params = request.params as { name?: string; arguments?: { press?: { action?: string } } } | undefined
     const name = params?.name
     const isPress = name === 'inbox_press'
+    if (name === 'inbox_save_draft' && rejectDraft) {
+      rejectDraft = false
+      const data = { jsonrpc: '2.0', id: request.id, error: { message: 'Save interrupted' } }
+      queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))
+      return
+    }
     const answer = () => {
       const response =
         request.method === 'ui/initialize'
@@ -57,6 +70,11 @@ export async function builtTab(
           : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
       void response.then(data =>
         queueMicrotask(() => {
+          if (name === 'inbox_save_draft') {
+            const result = data?.result as { structuredContent?: { saved?: boolean } } | undefined
+            if (result?.structuredContent?.saved) savedDrafts++
+            if (holdDraftAnswers) return
+          }
           host.dispatchEvent(new host.MessageEvent('message', { data }))
           if (isPress) answeredPresses++
           if (name === 'inbox_view') answeredViews++
@@ -97,6 +115,13 @@ export async function builtTab(
     releasePresses: () => heldPresses.splice(0).forEach(held => held.answer()),
     releaseNewestPress: () => heldPresses.pop()?.answer(),
     answeredViews: () => answeredViews,
+    savedDrafts: () => savedDrafts,
+    rejectNextDraft: () => {
+      rejectDraft = true
+    },
+    holdDraftAnswers: () => {
+      holdDraftAnswers = true
+    },
     close,
   }
 }

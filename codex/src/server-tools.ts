@@ -2,6 +2,7 @@ import { agentTools } from '../../core/runtime/tools'
 import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import {
   HOLDS_SCHEMA_PROPERTIES,
+  SAVE_DRAFT_TOOL,
   holdsOf,
   MCP_TAB_ICONS,
   shownRowsOf,
@@ -33,6 +34,8 @@ export const TOOLS = [
         demo: { type: 'boolean' },
         tab: { type: 'string' },
         shownRows: { type: 'object' },
+        draftsFor: { type: 'string' },
+        draftGeneration: { type: 'integer' },
         ...HOLDS_SCHEMA_PROPERTIES,
       },
     },
@@ -56,6 +59,7 @@ export const TOOLS = [
     },
     _meta: APP_ONLY,
   },
+  SAVE_DRAFT_TOOL,
   {
     name: 'inbox_tab_page',
     description: 'The tab page the server serves now.',

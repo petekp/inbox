@@ -3,11 +3,11 @@ import { mapFiles } from '../../core/runtime/file-batches'
 import type { SaveEngine } from './mod-saves'
 import type { SavedRecord } from './mod-sessions'
 import { isStoreFull, largestKeys, whileLockHeld } from './mod-store'
+import { draftKey } from './mod-reply-drafts'
 import { dropUnreadSharedViews } from './mod-pr-shared'
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** Deletes the saved sessions at `keys`, and the command logs of their conversations. */
 async function deleteSaves(e: SaveEngine, keys: string[]) {
   const errors = await mapFiles(keys, async key => {
     try {
@@ -17,6 +17,9 @@ async function deleteSaves(e: SaveEngine, keys: string[]) {
     }
     if (key.startsWith('s:')) {
       const id = key.slice('s:'.length)
+      await whileLockHeld(e, () => e.store.delete(draftKey(id))).catch(() =>
+        e.log('inbox: could not remove reply drafts'),
+      )
       await e
         .commands?.(id)
         .remove()

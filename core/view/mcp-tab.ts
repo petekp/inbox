@@ -1,4 +1,5 @@
 import type { RowNote, Session } from '../../types'
+import type { ReplyDrafts } from './reply-drafts'
 import type { RowPress } from '../domain/presses'
 import type { OpenHerdrAsk } from '../remote/herdr-ask'
 import type { HooksTrust } from './hooks-trust'
@@ -20,6 +21,17 @@ export const HOLDS_SCHEMA_PROPERTIES = {
   listInput: { type: ['object', 'null'] },
   undoShown: { type: 'array' },
   undoOut: { type: 'array' },
+} as const
+
+export const SAVE_DRAFT_TOOL = {
+  name: 'inbox_save_draft',
+  description: 'Save an edit to a reply in the Inbox pane.',
+  inputSchema: {
+    type: 'object',
+    properties: { thread: { type: 'string' }, draftGeneration: { type: 'integer' }, edit: { type: 'object' } },
+    required: ['thread', 'edit'],
+  },
+  _meta: { ui: { visibility: ['app'] } },
 } as const
 
 const hasExactKeys = (obj: Record<string, unknown>, allowed: readonly string[]) => {
@@ -128,6 +140,7 @@ export type McpTabView<S extends Session = Session> = SessionView & {
   /** The question before the tab installs the inbox's Herdr mod, while no host has answered it. */
   herdrAsk?: OpenHerdrAsk
   thread: string
+  replyDrafts?: ReplyDrafts
   devPage: string
   serverBuild?: string
   serverLoadError?: string

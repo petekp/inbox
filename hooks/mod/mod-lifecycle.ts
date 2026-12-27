@@ -171,12 +171,14 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
   // registered during this hook are sure to be offered on the first prompt, so a session the app started turns on
   // here too. -p, the SDK and VS Code draw nothing, so the mod stays off there.
   const isDesktop = (await m.setup.surfaces()).includes('desktop') || (await isStartedByDesktopApp(m))
+  mod.isDesktop = isDesktop
   if (isInteractive || isDesktop) await turnOn(m)
 }
 
 /** The session ends its conversation: at exit, and at /clear, /resume and /branch, which go on with another. */
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   const wasOn = mod.isOn
+  if (wasOn && mod.isDesktop) await paneState.uiQueue
   const previous = conversation.id
   const isLeaving = reason !== 'clear' && reason !== 'resume'
   if (isLeaving) {
@@ -195,6 +197,7 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   liftSendHold()
   if (wasOn) {
     await Promise.all([
+      paneState.draftWriter?.flush(),
       // A sign-in stop stays for the next process, which uses the same login.
       replaceDrawn(m, s => (s.stop && s.stop.kind !== 'sign-in' ? { ...s, stop: null } : s)),
       m.atoms.dialogs.update(() => []),
@@ -203,6 +206,7 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
       m.publishStatus(true, isExitReason(reason)),
     ])
   }
+  paneState.draftWriter = undefined
   // /clear, /resume and /branch (which reports resume) go on in this process with another conversation.
   if (mod.isOn && (reason === 'clear' || reason === 'resume')) {
     stopConversationTimers()

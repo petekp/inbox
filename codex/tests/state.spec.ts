@@ -10,6 +10,7 @@ import { SESSION_VERSION } from '../../core/domain/session-version'
 import { commandsLockPath } from '../../node-host/command-log'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { withLock } from '../../node-host/lock'
+import { savePaneDraft } from '../../node-host/reply-drafts'
 import { viewersLockPath } from '../../node-host/viewer-files'
 import { notePrompt } from '../src/core'
 import { pruneSessions, readState, statePath, updateState, useQuestionHistory } from '../src/state'
@@ -188,9 +189,26 @@ test('pruning keeps the newest saved sessions and the current one', async t => {
   const dir = tempDir()
   t.after(() => rm(dir, { recursive: true, force: true }))
   const ids = await savedSessions(dir, KEPT_SESSIONS + 5)
-  await pruneSessions(dir, ids[0]!)
-  const kept = ids.slice(6).map(id => `${id}.json`)
-  assert.deepEqual(await remaining(dir), [`${ids[0]}.json`, ...kept].sort())
+  const [current, stale] = ids
+  if (!current || !stale) throw new Error('Missing saved sessions')
+  const write = (thread: string) =>
+    savePaneDraft(dir, thread, {
+      thread,
+      edit: { row: 'i1', before: null, after: { text: 'Keep this', since: 2 } },
+    })
+  const fixture = await setup(0)
+  const { ledger } = await readState(fixture.dir, 's1')
+  for (const [i, id] of [current, stale].entries()) {
+    await updateState(dir, id, state => ({ ...state, ledger }))
+    await utimes(statePath(dir, id), 1000 + i, 1000 + i)
+    await write(id)
+  }
+  assert.equal((await stat(join(dir, 'drafts', stale + '.json'))).mode & 0o777, 0o600)
+  await pruneSessions(dir, current)
+  await write(stale)
+  assert.deepEqual(await readdir(join(dir, 'drafts')), [current + '.json'])
+  const kept = ids.slice(6).map(id => id + '.json')
+  assert.deepEqual(await remaining(dir), [current + '.json', ...kept].sort())
 })
 
 test('pruning leaves a session while its state, update, Status, command log or viewer lock is held', async t => {

@@ -82,7 +82,12 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
 }
 
 export function editDraft(ui: UiState, id: string, text: string, now: number): UiState {
-  return { ...ui, drafts: { ...ui.drafts, [id]: { text, since: ui.drafts[id]?.since ?? now } } }
+  const previous = ui.drafts[id]
+  const drafts = { ...ui.drafts, [id]: { text, since: previous?.since ?? now } }
+  const isEditingSentText = previous?.text !== text && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared
+  if (!isEditingSentText) return { ...ui, drafts }
+  const { [id]: _sent, ...sentReplies } = ui.sentReplies
+  return { ...ui, drafts, sentReplies }
 }
 
 export function closeField(ui: UiState, view: SessionView, id: string, isDiscard: boolean, now: number): UiStep {
@@ -154,12 +159,13 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   }
   if (isReply) {
     const text = p.text.trim()
-    const sent = { pressId, text, atBefore, isConfirmed: false }
+    const since = ui.drafts[rowId]?.since ?? now
+    const sent = { pressId, text, atBefore, isConfirmed: false, draftSince: since }
     next = {
       ...next,
       typing: next.typing === rowId ? null : next.typing,
       handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
-      drafts: { ...next.drafts, [rowId]: { text: p.text, since: next.drafts[rowId]?.since ?? now } },
+      drafts: { ...next.drafts, [rowId]: { text: p.text, since } },
       sentReplies: { ...next.sentReplies, [rowId]: sent },
     }
   }

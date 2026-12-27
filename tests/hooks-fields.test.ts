@@ -4,7 +4,7 @@ import { DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { click, PANE, selectRow, replyField, replyKey } from './hooks-helpers'
+import { click, PANE, selectRow, replyField, replyKey, SAVED_SESSION } from './hooks-helpers'
 
 test('t opens a field for the person’s own words: a question’s words go to Claude, which closes it once they answer it, and a reply hands a finding to Claude', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -328,4 +328,31 @@ test('a desktop Send stays out until the pane draws without its field, so its Bu
   await sending
   await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toContain('Ship Friday')
+})
+
+test('a desktop conversation restores its own unsent reply and removes it when cleared without sending', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  w.surfaces = ['desktop']
+  w.paneState = { isShown: true, isFocused: true }
+  const text = 'Keep the\n  latest draft'
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.stored.set('drafts:session-1', JSON.stringify({ i1: { text, since: 940_000 } }))
+  w.stored.set('drafts:other', JSON.stringify({ i1: { text: 'Another reply', since: 940_000 } }))
+  await $.session.start({ cwd: '/tmp/project', surface: null, isInteractive: false })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'typekey-i1' })
+  expect((await replyField(pane, 'i1'))?.props.value).toBe(text)
+  const key = await replyKey(pane, 'i1')
+  await pane.input({ key, text: 'Unsaved words', kind: 'change' })
+  await clock.settle()
+  expect(w.stored.get('drafts:session-1')).toContain('Unsaved words')
+  expect(w.stored.get('s:session-1')).not.toContain('Unsaved words')
+  await pane.input({ key, text: '', kind: 'change' })
+  await clock.settle()
+  expect(w.stored.get('drafts:session-1')).not.toContain('Unsaved words')
+  expect(w.stored.get('drafts:other')).toContain('Another reply')
+  expect(w.sent).toEqual([])
 })

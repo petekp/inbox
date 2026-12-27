@@ -186,7 +186,7 @@ async function loadConversationRows(
   const [current] = await Promise.all([upgradeState(m), syncTheme(m)])
   const loadedAt = await m.clock.now()
   // The pane now shows another conversation, so it opens on it as on a new showing.
-  await enterUi(m, id)
+  await enterUi(m, id, saved?.session?.lastActions)
   const turns = await earlierTurns(m)
   const cutOff = (s: Session) => {
     const loaded = statusChanged(cutOffTurn(cutOffUpdate(s), loadedAt), o => childrenCutOff(o, loadedAt))

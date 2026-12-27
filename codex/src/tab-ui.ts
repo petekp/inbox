@@ -34,6 +34,7 @@ import { POLL_MS } from './settle'
 import { closingFolds, copies, drawnRows, formHolds, entering, instanceAbort, localOuts, tabState } from './tab-state'
 import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
 import { revealRow } from './tab-wake'
+import { draftsFor, resetDrafts, restoreDrafts, saveDrafts } from './tab-drafts'
 import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
 import { noteReadDrawn, noteSight } from './tab-sight'
@@ -153,6 +154,7 @@ function step(events: UiEvent[], v: View, now: number) {
     commands.push(...r.commands)
     wakeAt = r.nextWakeAt
   }
+  saveDrafts(tabState.ui, ui)
   tabState.ui = ui
   tabState.view = drawnView(v, ui)
   schedule(wakeAt, v)
@@ -376,11 +378,15 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     return
   }
   let appliedAnswers = answers
-  if (tabState.thread !== null && next.thread !== tabState.thread) {
+  const generation = next.source?.session.draftGeneration ?? 0
+  const isOther = next.thread !== tabState.thread || generation !== tabState.draftGeneration
+  if (tabState.thread !== null && isOther) {
     resetForConversation()
     appliedAnswers = []
   }
   tabState.thread = next.thread
+  tabState.draftGeneration = generation
+  restoreDrafts(next)
   tabState.shown = seq
   tabState.readError = null
   tabState.pollFailures = 0
@@ -425,7 +431,14 @@ export async function read() {
   try {
     const next = await callTool<View>(
       'inbox_view',
-      { demo: tabState.isDemo, tab: tabState.ui.tab, ...readHolds(), shownRows: takeShownRows() },
+      {
+        demo: tabState.isDemo,
+        tab: tabState.ui.tab,
+        draftsFor: draftsFor(),
+        draftGeneration: tabState.draftGeneration,
+        ...readHolds(),
+        shownRows: takeShownRows(),
+      },
       READ_TIMEOUT_MS,
     )
     if (tabState.isDisposed || generation !== tabState.viewGeneration) return
@@ -498,6 +511,7 @@ function clearView() {
   localOuts.clear()
   shownAnswers.clear()
   foldSaves.clear()
+  resetDrafts()
   clearDelivered()
   tabState.lastLists = null
 }

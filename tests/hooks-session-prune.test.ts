@@ -49,11 +49,13 @@ test('a prune keeps every running session’s save however many run, and the new
   const logOf = (id: string) => `/state/inbox/claude-code/${id}.commands.json`
   const logged = ['exited', 'ended-2', 'ended-3', 'running-1']
   logged.forEach(id => {
+    w.stored.set('drafts:' + id, JSON.stringify({ i1: { text: 'Check', since: 50 } }))
     w.written[logOf(id)] = '{}'
   })
 
   await firstSave($, clock)
   expect(logged.filter(id => logOf(id) in w.written)).toEqual(['ended-3', 'running-1'])
+  expect(logged.filter(id => w.stored.has('drafts:' + id))).toEqual(['ended-3', 'running-1'])
   expect(running.filter(id => !w.stored.has(`s:${id}`))).toEqual([])
   expect(['exited', ...ended].filter(id => !w.stored.has(`s:${id}`))).toEqual(['exited', 'ended-1', 'ended-2'])
   expect(w.stored.has('s:session-1')).toBe(true)

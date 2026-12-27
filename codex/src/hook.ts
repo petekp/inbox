@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { removeReplyDrafts } from '../../node-host/reply-drafts'
 import { resolve } from 'node:path'
 
 import {
@@ -190,8 +191,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const reopenable = ({ herdrPanelOpened: _, herdrPanelFailedAt: __, ...s }: SessionState): SessionState => s
       const isNewRun = input.source !== 'compact'
       await deps.herdrTerminal?.start(id)
-      const s = await write(async s =>
-        noteHook(
+      const s = await write(async s => {
+        if (input.source === 'clear') await removeReplyDrafts(dir, id)
+        return noteHook(
           withHost(
             await withHistory(
               endsTurn(
@@ -199,15 +201,17 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
                   ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
                   root,
                   endedAt: null,
-                  ...(input.source === 'clear' ? { untaggedPrompts: [] } : {}),
+                  ...(input.source === 'clear'
+                    ? { untaggedPrompts: [], draftGeneration: (s.draftGeneration ?? 0) + 1 }
+                    : {}),
                 }),
               ),
             ),
           ),
           'start',
           now(),
-        ),
-      )
+        )
+      })
       if (isMarkedBehind) deps.startUpdate(id)
 
       const context = startContext(CODEX, s, input.source)

@@ -15,6 +15,7 @@ import { herdrLog } from './herdr-log'
 import { tryWithLock, withLock } from './lock'
 import { readViewers, removeViewers, viewersLockPath } from './viewer-files'
 import { atomicWritePrivateFile } from './atomic-write'
+import { removeReplyDrafts } from './reply-drafts'
 import { sessionsToPrune, statePath } from './session-files'
 
 export { statePath }
@@ -126,6 +127,7 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
                   await unlink(path)
                   await removeViewers(dir, sessionId)
                   await removeCommands(dir, sessionId)
+                  await removeReplyDrafts(dir, sessionId)
                 }),
               ),
             ),

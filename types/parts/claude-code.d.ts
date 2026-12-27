@@ -58,6 +58,7 @@ export type PressOut = {
 /** A sent reply whose draft waits for the view to say how the reply went. */
 export type SentReply = {
   pressId: number
+  draftSince?: number
   text: string
   /** The row's last action's `at` when the reply was pressed, or null when it had none. */
   atBefore: number | null

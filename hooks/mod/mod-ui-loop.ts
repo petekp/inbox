@@ -1,3 +1,4 @@
+import type { LastAction } from '../../types'
 import type { UiPressArgument } from 'claude-code'
 
 import { demoReply } from './mod-demo'
@@ -8,8 +9,9 @@ import { forgetPaneBuilds } from './mod-pane-reuse'
 import { revealRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { runPress } from './mod-press-run'
-import { isCurrent } from './mod-sessions'
-import { paneState } from './mod-state'
+import { currentOwner, isCurrent } from './mod-sessions'
+import { mod, paneState } from './mod-state'
+import { desktopDraftWriter, restoreReplyDrafts } from './mod-reply-drafts'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
 import { openFields } from '../pane/pane-keys'
 import type { SessionView } from '../../core/view/session-view'
@@ -56,7 +58,9 @@ const withoutListInput = (ui: UiState) => JSON.stringify({ ...ui, listInput: nul
  * commands it started.
  */
 export function sendUi(m: UiLoopCalls, events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) {
-  return inUiQueue(() => applyUi(m, events, surface))
+  const editsDraft = mod.isDesktop && events.some(e => e !== 'read' && e.type === 'edit-draft')
+  const owner = editsDraft ? currentOwner() : null
+  return inUiQueue(async () => (owner && !isCurrent(owner) ? [] : applyUi(m, events, surface)))
 }
 
 async function applyUi(
@@ -64,6 +68,7 @@ async function applyUi(
   events: (UiEvent | 'read')[],
   surface?: UiPressArgument['surface'],
 ): Promise<readonly UiCommand[]> {
+  const owner = currentOwner()
   const [drawn, isPaneShownNow] = await Promise.all([drawnState(m), isPaneShown(m)])
   const isPaneOpen = isPaneShownNow && paneState.loadingRevision === null
   const host = hostFactsOf(drawn)
@@ -76,6 +81,11 @@ async function applyUi(
   paneState.listInput = applied.ui.listInput
   paneState.nextPressId = applied.ui.nextPressId
   if (withoutListInput(applied.ui) !== withoutListInput(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
+  const savesDrafts = mod.isDesktop && !drawn.isDemo && !drawn.isUnread && owner.id !== '' && isCurrent(owner)
+  if (savesDrafts) {
+    paneState.draftWriter ??= desktopDraftWriter(m.saves, owner.id)
+    void paneState.draftWriter.update(drawn.ui, applied.ui)
+  }
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
 
@@ -145,11 +155,17 @@ export function leaveUi(m: UiLoopCalls, id: string) {
  * Takes the state kept for conversation `id`, else goes on from the current one. No press's answer survives a load.
  * The pane opens on the conversation once the load ends.
  */
-export function enterUi(m: UiLoopCalls, id: string) {
+export function enterUi(m: UiLoopCalls, id: string, lastActions?: Record<string, LastAction>) {
   return inUiQueue(async () => {
     const { [id]: kept, ...others } = paneState.keptUi
     paneState.keptUi = others
-    const ui = restoredUi(kept?.ui ?? (await readUi(m)))
+    const current = restoredUi(kept?.ui ?? (await readUi(m)))
+    const writer = mod.isDesktop && id !== '' ? desktopDraftWriter(m.saves, id) : undefined
+    paneState.draftWriter = writer
+    const ui =
+      writer && !kept && !(await m.atoms.demo.read())
+        ? await restoreReplyDrafts(m.saves, id, current, writer, lastActions)
+        : current
     openFields.clear()
     await m.atoms.ui.update(() => ({ ...ui, shownSince: null }))
   })

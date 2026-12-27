@@ -8,6 +8,8 @@ import { screenText } from '../../core/domain/inbox-text'
 import { CODEX } from '../src/texts'
 import { pageName } from '../src/server-tools'
 import { readState, updateState } from '../src/state'
+import { handleHook } from '../src/hook'
+import { hookDeps, input, rolloutAt, tempDir } from './helpers'
 import { setup } from './server-fixtures'
 
 test('the tab opens from the app-only inbox_view tool, and the model’s inbox tool mounts nothing', async () => {
@@ -204,4 +206,66 @@ test('a press in the demo changes only the demo, sends nothing into the conversa
   assert.deepEqual(stateOf(unhelped.id), ['open', 'stillOpen'])
   assert.deepEqual(calls, [])
   assert.deepEqual(await readState(dir, 's1'), before)
+})
+
+test('only the tab for the saved thread can read and change its private reply drafts', async () => {
+  const { call, dir } = await setup(0)
+  const tab = { thread_id: 's1' }
+  const model = { ...tab, 'x-codex-turn-metadata': { session_id: 's1', turn_id: 'turn-1' } }
+  const original = { text: 'First draft', since: 50 }
+  const edited = { text: 'Latest\nedit ', since: 50 }
+  const first = { thread: 's1', edit: { row: 'i1', before: null, after: original } }
+  const second = { thread: 's1', edit: { row: 'i1', before: original, after: edited } }
+  const remove = { thread: 's1', edit: { row: 'i1', before: original, after: null } }
+  const drafts = async (meta = tab) => {
+    const answer = await call('inbox_view', { draftsFor: '' }, meta)
+    const view = answer.result.structuredContent
+    return 'replyDrafts' in view ? view.replyDrafts : undefined
+  }
+
+  const future = { thread: 's1', edit: { ...first.edit, row: 'i77' } }
+  const invalid = await call('inbox_save_draft', future, tab)
+  assert.equal('isError' in invalid.result && invalid.result.isError, true)
+  await call('inbox_save_draft', first, tab)
+  assert.deepEqual(await drafts(), { i1: original })
+  const other = { thread_id: 's2' }
+  await call('inbox_save_draft', second, other)
+  await call('inbox_save_draft', second, model)
+  await call('inbox_save_draft', { ...second, demo: true }, tab)
+  assert.deepEqual(await drafts(), { i1: original })
+  assert.deepEqual(await drafts(other), {})
+  assert.equal(await drafts(model), undefined)
+  assert.doesNotMatch(JSON.stringify(await call('inbox_view', {}, tab)), /First draft/)
+  assert.doesNotMatch(JSON.stringify(await call('inbox', {}, model)), /First draft/)
+  assert.doesNotMatch(JSON.stringify(await readState(dir, 's1')), /First draft/)
+
+  await call('inbox_save_draft', second, tab)
+  const stale = await call('inbox_save_draft', remove, tab)
+  assert.deepEqual(stale.result.structuredContent, { saved: false, current: edited })
+  assert.deepEqual(await drafts(), { i1: edited })
+  await call('inbox_save_draft', { thread: 's1', edit: { row: 'i1', before: edited, after: null } }, tab)
+  assert.deepEqual(await drafts(), {})
+})
+
+test('clearing a thread prevents a late save from attaching a private answer to its next question', async () => {
+  const { call, dir } = await setup(0)
+  const tab = { thread_id: 's1' }
+  const edit = { row: 'i1', before: null, after: { text: 'Old reply', since: 50 } }
+  const request = { thread: 's1', edit }
+  await call('inbox_save_draft', request, tab)
+  const transcript = rolloutAt(tempDir(), 's1')
+  await handleHook(input('SessionStart', { source: 'clear', transcript_path: transcript }), hookDeps(dir))
+  await call('record', { kind: 'question', ask: 'Which branch?', options: ['main', 'next'] }, tab)
+  const state = await readState(dir, 's1')
+  assert.equal(state.ledger.items[0]?.id, 'i1')
+  assert.equal(state.ledger.items[0]?.ask, 'Which branch?')
+  const late = await call('inbox_save_draft', request, tab)
+  assert.equal('isError' in late.result && late.result.isError, true)
+  const reopened = await call('inbox_view', { draftsFor: 's1', draftGeneration: 0 }, tab)
+  assert.doesNotMatch(JSON.stringify(reopened), /Old reply/)
+  const changed = { ...edit, after: { text: 'New reply', since: 1150 } }
+  await call('inbox_save_draft', { thread: 's1', edit: changed, draftGeneration: state.draftGeneration }, tab)
+  const recent = await call('inbox_view', { draftsFor: '' }, tab)
+  const view = recent.result.structuredContent
+  assert.deepEqual('replyDrafts' in view && view.replyDrafts, { i1: changed.after })
 })

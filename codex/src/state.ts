@@ -67,6 +67,7 @@ function callFailureOf(f: SavedModelFailure): CallFailure {
 export type SessionState = Session & {
   version: typeof SESSION_VERSION
   sessionId: string
+  draftGeneration?: number
   root: string
   /** The session's rollout file, from the latest hook input that named one. Null until a hook does. */
   transcriptPath: string | null

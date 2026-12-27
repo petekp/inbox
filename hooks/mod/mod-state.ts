@@ -1,3 +1,4 @@
+import type { desktopDraftWriter } from './mod-reply-drafts'
 import type { Timer } from 'claude-code'
 import type { PendingUndoScroll } from '../pane/pane-selection'
 import type { DemoSent } from '../../core/runtime/press-effects'
@@ -13,6 +14,7 @@ import type { Resumed } from '../../core/view/banners'
 import { resumeNote, type UnsavedResume } from '../../core/view/scoped-resume'
 
 class PaneState {
+  draftWriter?: ReturnType<typeof desktopDraftWriter>
   /** The shared controller's events run one batch at a time, each on the state the last batch saved. */
   uiQueue: Promise<void> = Promise.resolve()
   /** The one timer the controller asks for. `isRead` when the view changes then, not only a drawn frame. */
@@ -135,6 +137,7 @@ export function resetTurn() {
 }
 
 class ModState {
+  isDesktop = false
   isOn = false
   turningOn: Promise<void> | null = null
   intervals: Timer[] = []

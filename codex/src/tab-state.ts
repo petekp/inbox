@@ -102,6 +102,8 @@ export const drawnRows = new Map<string, DrawnRow>()
 export const formHolds = new Map<string, { since: number; ms: number }>()
 
 export type Kept = {
+  thread?: string | null
+  draftGeneration?: number
   /**
    * 2 while a page tab shows. A page before the Status page reads only version 1, so it drops the whole kept state
    * instead of a tab it cannot draw. The fields up to `statusUnfolded` are what pages before `ui` read.
@@ -162,6 +164,7 @@ export type Lists = DrawnLists<Row>
 class TabState {
   view: View | null = null
   thread: string | null = null
+  draftGeneration = 0
   isDemo = false
   readError: string | null = null
   serverNote: ServerNote | null = null

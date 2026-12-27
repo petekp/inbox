@@ -238,6 +238,7 @@ export function makeServer(given: ServerDeps): Server {
       if (name === OPEN_TOOL) return openPane(params)
       if (name === 'inbox_view' && !isModelMeta(params)) pane.shown(paneSessionOf(params) ?? '')
       const reply = await callDesktopTool(name, args, params, {
+        dir,
         currentPage,
         prepare: id => prepare(r, id),
         sessions: r.sessions,
