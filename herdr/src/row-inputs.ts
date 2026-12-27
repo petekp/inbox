@@ -4,6 +4,7 @@ import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
+import type { NextByTab } from './draw-next-row'
 import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
@@ -22,12 +23,21 @@ export type RowSession = Readonly<
   >
 > & { readonly queue: RowQueue }
 
-/** Where a coordinator's page draws the rows of the sessions it runs. */
+/** Where a session's page draws rows of other sessions: those of the sessions it runs, and the next one that needs the person. */
 export type TabRows = {
   /** The tab it shows, which has only its own rows built. */
   tab: ShownTab
-  /** Whether the coordinator has a row of its own there, which the cursor is on until the person moves it. */
+  /** Whether the page has a row of its own there, which the cursor is on until the person moves it. */
   hasOwnRow: boolean
+  /** Whether the page's session runs others, whose rows it draws among its own. */
+  hasRuns: boolean
+  /**
+   * Which row of the sessions the page does not list it draws: none, the one it shows while the person uses it, or on a
+   * tab with no row of the page's session any that waits.
+   */
+  nextUse: 'none' | 'kept' | 'any'
+  /** Whether Herdr saved that some session once had a row for the tab. */
+  wasTabUsed: boolean
 }
 
 /**
@@ -62,6 +72,8 @@ export type RowInputs = TabRows & {
   resumeAll: ResumeAllDraw
   /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
   lastRowIds: readonly string[]
+  /** The next session's row the last finished draws showed on each tab, which stays while it waits. */
+  lastNextByTab: NextByTab
 }
 
 export function sessionInputs(
@@ -150,6 +162,9 @@ const INPUTS: Rules<RowInputs> = {
   scope: byText,
   tab: replaced,
   hasOwnRow: replaced,
+  hasRuns: replaced,
+  nextUse: replaced,
+  wasTabUsed: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
@@ -171,6 +186,7 @@ const INPUTS: Rules<RowInputs> = {
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
   /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
+  lastNextByTab: byText,
 }
 
 const heldQueue = mapOf<RowSession>({

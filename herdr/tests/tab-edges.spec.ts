@@ -8,6 +8,7 @@ import { demoScreen, uiOn } from './fixtures'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
+const { emptyBlock } = await import('../src/blocks')
 
 const OLDER = 'Older PRs from before this session are not listed.'
 
@@ -44,30 +45,14 @@ test('the older-PRs line starts where a PR title starts', () => {
   expect(startOf(lines, OLDER)).toBe(startOf(lines, first.pr.title))
 })
 
-test('an empty Asks or Finds tab’s title has growing room on each side that differs only in its least width, whether its running mark shows or hides, and the room after it never narrows below the gap and the mark', () => {
-  const cases = [
-    {
-      tab: 'needsYou' as const,
-      change: (v: SessionView) => ({
-        ...v,
-        needsYou: { ...v.needsYou, count: 0, questions: [], tasks: [] },
-      }),
-    },
-    {
-      tab: 'findings' as const,
-      change: (v: SessionView) => ({ ...v, findings: { ...v.findings, count: 0, rows: [] } }),
-    },
-  ]
+test('an empty Asks or Finds tab’s centred title has growing room on each side that differs only in its least width, whether its running mark shows or hides, and the room after it never narrows below the gap and the mark', () => {
   const textUnder = (n: Painted): string => (n.text ?? '') + n.kids.map(textUnder).join('')
-  for (const { tab, change } of cases) {
+  for (const tab of ['needsYou', 'findings'] as const) {
     const sides = (['fresh', 'checking'] as const).map(is => {
-      const screen = demoScreen()
-      const view = change(screen.view)
-      const checked = { ...view, sync: { ...view.sync, ledger: { is } } }
-      const { placed } = layoutAtRest(tabBlocks({ ...screen, view: checked }, uiOn(tab, {})))
-      const title = [...placed.keys()].find(
-        n => n.style.isSemibold === true && /^(Nothing needed|No findings yet)$/.test(n.text ?? ''),
-      )
+      const text = { title: 'Nothing needed', hint: null }
+      const empty = { ...text, under: null, titleMark: { isRunning: is === 'checking' } }
+      const { placed } = layoutAtRest([emptyBlock(tab, empty)])
+      const title = [...placed.keys()].find(n => n.text === text.title)
       const [before, at, after, ...more] = title?.parent?.kids ?? []
       if (!title || !before || !after || at !== title || more.length > 0)
         throw new Error(`no title between two spaces on the empty ${tab} tab`)

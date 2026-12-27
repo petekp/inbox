@@ -13,7 +13,15 @@ import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput, TimeAway } from './timing'
-import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, deliveryLabel, ROW_COPY } from './rows'
+import {
+  closedRowState,
+  optionDescriptionsOf,
+  isWaitingRow,
+  shortOutcome,
+  deliveryLabel,
+  holdsUpLineOf,
+  ROW_COPY,
+} from './rows'
 import type { RowView, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn, rowAgeAt } from './feedback'
 import type { ShownTab } from './tabs'
@@ -82,8 +90,6 @@ export type InboxView = {
   /** The rows that draw collapsed, by id. Each look draws a collapsed row closed, even while it is selected. */
   collapsed: string[]
 }
-
-const HOLDS_UP_TEXT = 'Holds up'
 
 function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
   const questions: Item[] = []
@@ -345,7 +351,7 @@ export function inboxView({
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
-      holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map(s => s.name).join(', ')}` : null,
+      holdsUpLine: holdsUpLineOf(held.map(s => s.name)),
       contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
       earlierLine: state.is === 'open' ? earlierLineOf(row.item?.earlier, now) : null,
     }

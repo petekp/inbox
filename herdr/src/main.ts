@@ -1,5 +1,4 @@
-import { View } from 'gpui-kit'
-import type { Context, Element, FocusHandle } from 'gpui-kit'
+import { View, type Context, type Element, type FocusHandle } from 'gpui-kit'
 import {
   appHome,
   exec,
@@ -56,6 +55,7 @@ import { LookReports } from './look-reports'
 import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
 import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
+import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
@@ -106,6 +106,7 @@ export default class Inbox extends View implements PagePane {
   })
   private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
+  usedTabs = new UsedTabs(herdr)
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
@@ -447,9 +448,7 @@ export default class Inbox extends View implements PagePane {
         hereIo,
         isAll: by.isAll,
       })
-      const { list: all, under } = this.pages
-      if (list !== all && list !== under?.list) list.leave()
-      return
+      return this.pages.leaveUnshown(list)
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
     if (does.is === 'copy') return page.queue.copies.copy(does, cx)

@@ -55,7 +55,7 @@ export type CoordinatorRows = {
 }
 
 /** The ids a press on `block` can name: its own, and those of its buttons and its field's. */
-const idsIn = (block: Block): string[] => [
+export const idsIn = (block: Block): string[] => [
   block.id,
   ...('buttons' in block ? (block.buttons ?? []) : []).map(b => b.id),
   ...(block.kind === 'row' ? (block.field?.buttons ?? []) : []).map(b => b.id),
@@ -230,15 +230,21 @@ const lineOf = (id: string, text: string, isStrong: boolean): Block => ({
 })
 
 /**
- * The page of a coordinator whose own inbox can't show, as while it is read or once its file is damaged: `message`,
- * which says why, then what the sessions it runs have on `tab`.
+ * The page of a session whose own inbox can't show, as while it is read or once its file is damaged: `message`, which
+ * says why, then what the sessions it runs have on `tab`, then `next`, the row of another session the person uses.
  */
-export function messagePageBlocks(message: Message, under: CoordinatorRows, tab: ShownTab): Block[] {
+export function messagePageBlocks(
+  message: Message,
+  under: CoordinatorRows | null,
+  next: Block[],
+  tab: ShownTab,
+): Block[] {
   const said = [
     lineOf('message title', message.title, true),
     ...(message.hint === null ? [] : [lineOf('message hint', message.hint, false)]),
-    ...under.notices,
+    ...(under?.notices ?? []),
   ]
+  if (under === null) return [...said, ...next]
   if (tab === 'overview') return withRunSessions(said, null, [], under)
   if (tab === 'prs')
     return [
@@ -253,5 +259,5 @@ export function messagePageBlocks(message: Message, under: CoordinatorRows, tab:
     return rows.length === 0 ? [] : [groupHeading(g, openCount(rows)), ...rows]
   })
 
-  return [...said, ...(tab === 'needsYou' ? under.top : []), ...groups]
+  return [...said, ...(tab === 'needsYou' ? under.top : []), ...groups, ...next]
 }

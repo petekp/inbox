@@ -1,99 +1,90 @@
-import {
-  compareSummaryAsks,
-  sessionDisplayName,
-  type SessionKey,
-  type SessionSummary,
-  type SessionTree,
-  type TreeNode,
-} from '../domain/session-tree'
-import { plural } from '../domain/text'
+import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
+import type { Ledger } from '../../types'
+import type { NextTab } from './empty-tab'
+import { blockedAgentsOf, everyUnder, isOpenRow, type CardRow } from './scoped-cards'
+import { scopedAskId } from './scoped-plan'
+import type { ScopedFindingRow, ScopedView } from './scoped-view'
 
-/** The tabs whose empty text can name another session. */
-export type NextTab = 'needsYou' | 'findings'
+/** The next row the last draw showed. While the person uses it, it stays also when its session can't be read or reached. */
+export type KeptNext = { id: string; isInUse: boolean }
 
-/** The session an empty tab points to, with what waits there and since when, or null for findings and an unknown time. */
-export type NextSession = { sessionKey: SessionKey; name: string; what: string; at: number | null }
-
-export const NEXT_SESSION_HEADING: Record<NextTab, string> = {
-  needsYou: 'Waiting in another session',
-  findings: 'Finds in another session',
+/** The one row of another session that an empty tab leads with, by the id its block has. */
+export type NextRow = (CardRow | { is: 'finding'; id: string; row: ScopedFindingRow }) & {
+  sessionKey: SessionKey
+  sessionName: string
 }
 
-/** A stopped turn or an open dialog is named alone, since it holds the whole session up. */
-function asksIn({ asks }: SessionSummary): { what: string; at: number } | null {
-  const [oldest] = [...asks].sort((a, b) => a.at - b.at)
-  if (oldest === undefined) return null
-  const stop = asks.find(ask => ask.kind === 'stop')
-  if (stop) return { what: 'Stopped', at: stop.at }
-  const dialog = asks.find(ask => ask.kind === 'permission' || ask.kind === 'dialog')
-  if (dialog) return { what: 'Waits in its terminal', at: dialog.at }
-  const questions = asks.filter(ask => ask.kind === 'question').length
-  const tasks = asks.length - questions
-  if (tasks === 0) return { what: plural(questions, 'question', 'questions'), at: oldest.at }
-  if (questions === 0) return { what: plural(tasks, 'task', 'tasks'), at: oldest.at }
-
-  return { what: `${asks.length} asks`, at: oldest.at }
-}
-
-function findsIn({ findings }: SessionSummary): string | null {
-  const issues = findings.filter(f => f.kind === 'issue').length
-  if (issues > 0) return plural(issues, 'issue', 'issues')
-
-  return findings.length > 0 ? plural(findings.length, 'opportunity', 'opportunities') : null
-}
-
-/** What `tab` holds in the session of `summary`, or null when nothing there waits. */
-export function waitingIn(summary: SessionSummary, tab: NextTab): NextSession | null {
-  const session = { sessionKey: summary.sessionKey, name: sessionDisplayName(summary.name) }
-  if (tab === 'findings') {
-    const what = findsIn(summary)
-    return what === null ? null : { ...session, what, at: null }
-  }
-  const waiting = asksIn(summary)
-
-  return waiting && { ...session, what: waiting.what, at: waiting.at > 0 ? waiting.at : null }
-}
-
-const withAllUnder = (node: TreeNode): SessionKey[] => [node.summary.sessionKey, ...node.children.flatMap(withAllUnder)]
-
-/** The session that leads All's order of asks: the one whose ask waits longest. */
-function longestWaiting(sessions: readonly SessionSummary[]): SessionSummary | null {
-  const asks = sessions.flatMap(s => s.asks.map(ask => ({ sessionKey: s.sessionKey, ask, session: s })))
-
-  return asks.sort((a, b) => compareSummaryAsks(a, b, 'desktop'))[0]?.session ?? null
+/** What the sessions a page does not list have for one of its tabs. */
+type Elsewhere = {
+  next: NextRow | null
+  /** Whether every session was read and none of them, the page's own included, has a row that waits. */
+  isNothingAnywhere: boolean
+  /** How many sessions work now, the page's own included. */
+  working: number
+  unread: number
 }
 
 /** A session with an open issue comes before one with only opportunities, then the one with the oldest finding of that kind. */
-function firstToFix(sessions: readonly SessionSummary[]): SessionSummary | null {
-  const finds = sessions.flatMap(s => s.findings.map(finding => ({ finding, session: s })))
-  const [first] = finds.sort(
-    (a, b) =>
-      Number(b.finding.kind === 'issue') - Number(a.finding.kind === 'issue') ||
-      a.finding.at - b.finding.at ||
-      a.session.sessionKey.localeCompare(b.session.sessionKey),
-  )
+const byNeed = (a: ScopedFindingRow, b: ScopedFindingRow): number =>
+  Number(b.finding.kind === 'issue') - Number(a.finding.kind === 'issue') ||
+  a.finding.at - b.finding.at ||
+  a.sessionKey.localeCompare(b.sessionKey)
 
-  return first?.session ?? null
+function rowsOf(view: ScopedView, tab: NextTab): NextRow[] {
+  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
+  const from = (sessionKey: SessionKey) => ({
+    sessionKey,
+    sessionName: sessionDisplayName(nodes.get(sessionKey)?.sessionName),
+  })
+  if (tab === 'findings')
+    return [...view.findings.toSorted(byNeed), ...view.settled.findings].map(row => ({
+      is: 'finding',
+      id: `scoped:${row.key}`,
+      row,
+      ...from(row.sessionKey),
+    }))
+  const agents = blockedAgentsOf(nodes, view.terminals)
+
+  return [
+    ...view.asks.map(row => ({ is: 'ask' as const, id: scopedAskId(row), row, ...from(row.sessionKey) })),
+    ...agents.map(agent => ({ is: 'agent' as const, id: agent.id, agent, ...from(agent.opens) })),
+    ...view.settled.asks.map(row => ({ is: 'ask' as const, id: scopedAskId(row), row, ...from(row.sessionKey) })),
+  ]
 }
+
+/** Whether `row` waits on the person, rather than keeping its place after a press settled it. */
+export const isNextOpen = (row: NextRow): boolean => (row.is === 'finding' ? !row.row.settled : isOpenRow(row))
 
 /**
- * The one session the empty `tab` of session `pageKey` points to, or null when nothing waits in another. The page
- * already lists what waits in the sessions under its own.
+ * What the sessions of `view`, which holds every session, have for `tab` of session `pageKey`'s page. The page lists
+ * its own session and those under it. Asks come in All's order, then the agents that wait in their own terminal. The
+ * row `kept` stays the next one while it is there, so the row does not change under the person.
  */
-export function nextSession(
-  { tree, isUnreadable }: { tree: SessionTree; isUnreadable: (key: SessionKey) => boolean },
-  pageKey: SessionKey,
-  tab: NextTab,
-): NextSession | null {
-  const page = tree.byKey.get(pageKey)
-  const onPage = new Set(page ? withAllUnder(page) : [pageKey])
-  const others = [...tree.byKey.values()]
-    .map(node => node.summary)
-    .filter(s => {
-      const isAnswering = s.state !== 'ended' && s.state !== 'unreachable'
-      return isAnswering && !onPage.has(s.sessionKey) && !isUnreadable(s.sessionKey)
-    })
-  const next = tab === 'needsYou' ? longestWaiting(others) : firstToFix(others)
+export function elsewhereOf(view: ScopedView, pageKey: SessionKey, tab: NextTab, kept: KeptNext | null): Elsewhere {
+  const nodes = view.status.nodes.flatMap(everyUnder)
+  const page = nodes.find(n => n.sessionKey === pageKey)
+  const onPage = new Set([pageKey, ...(page ? everyUnder(page).map(n => n.sessionKey) : [])])
+  const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
+  const unreachable = new Set(nodes.filter(n => n.state === 'unreachable').map(n => n.sessionKey))
+  const rows = rowsOf(view, tab)
+  const canBeNext = ({ id, sessionKey }: NextRow): boolean => {
+    const isReadNow = !unreadable.has(sessionKey) && !unreachable.has(sessionKey)
+    return !onPage.has(sessionKey) && (isReadNow || (kept?.isInUse === true && id === kept.id))
+  }
+  const others = rows.filter(canBeNext)
+  const next = others.find(r => r.id === kept?.id) ?? others.find(isNextOpen) ?? null
+  const isEveryRead = view.unreadSessions === 0 && unreadable.size === 0 && unreachable.size === 0
 
-  return next && waitingIn(next, tab)
+  return {
+    next,
+    isNothingAnywhere: next === null && isEveryRead && !rows.some(isNextOpen),
+    working: nodes.filter(n => n.isWorking).length,
+    unread: view.unreadSessions,
+  }
 }
+
+/** Whether a session has ever had a row for `tab`, from what it still holds and what closed. */
+export const hasHadRows = (
+  { items, closed, findings, closedFindings }: Pick<Ledger, 'items' | 'closed' | 'findings' | 'closedFindings'>,
+  tab: NextTab,
+): boolean => (tab === 'needsYou' ? items.length + closed.length > 0 : findings.length + closedFindings.length > 0)

@@ -11,6 +11,11 @@ import { screenTabOf } from './tabs'
 const EMPTY_TITLES = {
   needsYou: NOTHING_NEEDED_TEXT,
   findings: 'No findings yet',
+  needsYouFirst: 'Nothing needed yet',
+  needsYouHere: 'Nothing needed in this session',
+  findingsHere: 'No findings in this session',
+  needsYouAnywhere: 'Nothing needed in any session',
+  findingsAnywhere: 'No findings in any session',
   prs: 'No PRs',
   prsFetching: 'Checking for PRs…',
 } as const
@@ -29,10 +34,27 @@ type EmptyUnder =
  */
 export type EmptyTab = EmptyText & { under: EmptyUnder | null; titleMark: { isRunning: boolean } | null }
 
+/** The tabs that can point to another session's row while they are empty. */
+export type NextTab = 'needsYou' | 'findings'
+
+/** What the sessions a page does not list have for its empty tab. */
+export type EmptyElsewhere = {
+  /** Whether the look draws the next session's row under the text. */
+  isNextDrawn: boolean
+  /** Whether every session was read and none has a row for the tab. */
+  isNothingAnywhere: boolean
+  /** How many sessions work now, the page's own included. */
+  working: number
+  /** How many sessions are not read yet. */
+  unread: number
+  /** Whether no session has had a row for the tab before, so the text explains the tab. */
+  isFirstTime: boolean
+}
+
 /** What a look knows about a tab that the shared view does not. */
 type EmptyTabLook =
   | {
-      tab: 'needsYou' | 'findings'
+      tab: NextTab
       /** The agent's name in the hints, as in "Claude's questions". Null in a scoped look, which shows many agents. */
       agent: string | null
       /** More than 0 while the look draws a row or a settled row in place on the tab. */
@@ -43,6 +65,8 @@ type EmptyTabLook =
       hostText?: EmptyText | null
       /** Sessions the look shows that it has not read yet. */
       unreadSessions?: number
+      /** For a look that leads an empty tab with the next session's row. Null while it has not looked at the others. */
+      elsewhere?: EmptyElsewhere | null
     }
   | {
       tab: 'prs'
@@ -58,6 +82,25 @@ type EmptyTabLook =
 /** An empty tab's title while some of its sessions are not read yet, in place of one that says the tab is empty. */
 export function readingSessionsText(unread: number): string {
   return `Reading ${unread} ${unread === 1 ? 'session' : 'sessions'}…`
+}
+
+const workingText = (working: number): string =>
+  working === 0
+    ? 'No sessions are working.'
+    : working === 1
+      ? '1 session is working.'
+      : `${working} sessions are working.`
+
+/** The text of an empty tab that also tells of the other sessions. `explains` is the sentence that says what the tab is for. */
+function textWithElsewhere(tab: NextTab, elsewhere: EmptyElsewhere, explains: string): EmptyText {
+  const { isNextDrawn, isNothingAnywhere, working, unread, isFirstTime } = elsewhere
+  const isAsks = tab === 'needsYou'
+  const here = isAsks ? EMPTY_TITLES.needsYouHere : EMPTY_TITLES.findingsHere
+  if (isNextDrawn) return { title: here, hint: null }
+  if (!isNothingAnywhere) return { title: here, hint: unread > 0 ? readingSessionsText(unread) : null }
+  if (isFirstTime) return { title: isAsks ? EMPTY_TITLES.needsYouFirst : EMPTY_TITLES.findings, hint: explains }
+
+  return { title: isAsks ? EMPTY_TITLES.needsYouAnywhere : EMPTY_TITLES.findingsAnywhere, hint: workingText(working) }
 }
 
 /** The empty Status tab's text. Its title is the tab's name. */
@@ -113,7 +156,10 @@ export function emptyTab(view: SessionView, look: EmptyTabLook): EmptyTab | null
         : `${look.agent} flags issues and opportunities it spots beyond your task.`
   const unread = look.unreadSessions ?? 0
   if (unread > 0) return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } }
-  const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab])
+  const shown = look.elsewhere
+    ? textWithElsewhere(look.tab, look.elsewhere, hint)
+    : { title: EMPTY_TITLES[look.tab], hint }
+  const { text, isChecking } = nothingText(view.sync.ledger, shown.title)
 
-  return { title: text, hint, under: null, titleMark: { isRunning: isChecking } }
+  return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } }
 }

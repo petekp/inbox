@@ -22,7 +22,7 @@ import { pressReadingBlocks } from './draw-press-reading'
 import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
-import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
+import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import type { SessionView } from '../../core/view/session-view'
@@ -37,6 +37,7 @@ import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, type CoordinatorRows } from './draw-coordinator'
+import type { NextRows } from './draw-next-row'
 import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
@@ -88,6 +89,8 @@ export type LookScreen = {
   helpers: readonly Child[]
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null
+  /** The row of the next session that needs the person, or null on a tab that draws none. */
+  next?: NextRows | null
 }
 
 /** What a row's press does. A Local step lists its opens and copies, which the look runs itself. */
@@ -246,6 +249,10 @@ function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: n
   }))
 }
 
+/** Whether `tab` has nothing of the page's own session, so another session's row can lead it. */
+export const isOwnTabEmpty = (view: SessionView, tab: NextTab, shownSince: number, stop: StopScreen | null): boolean =>
+  !(tab === 'needsYou' && stop !== null) && groupsOf(view, tab, shownSince).every(g => g.rows.length === 0)
+
 const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
   groups
     .flatMap(g => g.rows)
@@ -261,7 +268,7 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)
-  const { under } = screen
+  const { under, next } = screen
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.unreadSessions ?? 0
@@ -271,8 +278,10 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
+    elsewhere: next?.elsewhere ?? null,
   })
-  if (empty) return [emptyBlock(tab, empty)]
+  const nextBlocks = next?.blocks ?? []
+  if (empty) return [emptyBlock(tab, empty, null, true), ...nextBlocks]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 
   return [
@@ -282,6 +291,7 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
       ...groupBlocks(g, ui, ui.selected, screen),
     ]),
     ...(mayGetGroup ? [readingNote(unreadSessions)] : []),
+    ...(nextBlocks.length > 0 ? [{ kind: 'rule', id: 'rule next', text: null } as const, ...nextBlocks] : []),
   ]
 }
 
