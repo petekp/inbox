@@ -2,14 +2,16 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { segmentCells, SEGMENT_GAP_CELLS } from '../core/view/goal-bar'
+import { isGoalBarShown, segmentCells, SEGMENT_GAP_CELLS } from '../core/view/goal-bar'
 import type { GoalBar } from '../core/view/goal-bar'
 import { emptySession } from '../core/view/session-files'
+import { GOAL_KEYS_ID, goalEditOf } from '../core/view/status-keys'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import { EMPTY } from '../core/domain/ledger'
 import type { SessionStatus } from '../types'
 import { after, askItem, page } from './status-helpers'
+import { openOn, question, send, sessionWith, T0 } from './ui-controller-helpers'
 
 const START = 'HEAD: Import | Lining up the Friday demo\nNEW: working | CSV import | bad rows skipped'
 const GOAL =
@@ -82,6 +84,21 @@ test('no bar draws without a goal or while a typed goal waits for its milestones
 
   expect(page(noGoal, 90).goal?.bar ?? null).toBeNull()
   expect(page(setTypedGoal(withGoal(), 'Ship 2.6 with import', 20), 90).goal).toMatchObject({ bar: null })
+})
+
+test('the bar hides while the goal is typed and while the typed goal is on its way, and shows else', () => {
+  const s = sessionWith({ items: [question('i1')] })
+  const { ui } = openOn(s, T0, 'overview')
+  const typing = send(ui, s, { type: 'open-field', id: GOAL_KEYS_ID }, T0 + 10).ui
+  const cancelled = send(typing, s, { type: 'close-field', id: GOAL_KEYS_ID, isDiscard: true }, T0 + 20).ui
+  const press = { action: 'type', id: GOAL_KEYS_ID, text: 'Ship 2.6 with import' } as const
+  const saving = send(typing, s, { type: 'press', press, by: 'key' }, T0 + 2000).ui
+  const answered = { error: null, note: null, isUnconfirmed: false }
+  const pressId = Number(Object.keys(saving.pressesOut)[0])
+  const saved = send(saving, s, { type: 'press-settled', pressId, outcome: answered }, T0 + 3000).ui
+  const isShown = [ui, typing, cancelled, saving, saved].map(u => isGoalBarShown(goalEditOf(u)))
+
+  expect(isShown).toEqual([true, false, true, false, true])
 })
 
 test('a full bar spans the line, and a segment keeps a cell in a line too narrow for the bar', () => {

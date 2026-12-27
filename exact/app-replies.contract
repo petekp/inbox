@@ -1,6 +1,26 @@
 use isUndoAction, terminalReceipt, QueuedReply, UnconfirmedDrafts, Draft, Place, draftFor, rowVersionOf from "./model.contract"
+use showsGoalBar from "./motion.contract"
 
 members App
+  state goalSettles = false
+  state barHidIn = ""
+  derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((submittedText != "" and isSendingRow) or goalSettles)
+  derive isGoalBarShown = showsGoalBar(replyVisible and replyIsGoal, savingGoal)
+  derive isGoalBarArriving = barHidIn != "" and barHidIn == selectedSession
+  task goalBarHid when not isGoalBarShown and nav.tab == "status" and not isGoalBarArriving
+    after(1, noteBarHid)
+  action noteBarHid
+    if not isGoalBarShown and nav.tab == "status"
+      barHidIn = selectedSession
+  task statusLeft when barHidIn != "" and (nav.tab != "status" or barHidIn != selectedSession)
+    after(1, forgetBarHid)
+  action forgetBarHid
+    barHidIn = ""
+  task goalSettled when goalSettles and not pending(inbox)
+    after(1, settleGoal)
+  action settleGoal
+    if not pending(inbox)
+      goalSettles = false
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   resource unconfirmed = findUnconfirmed(drafts, unsettledReplies.concat(submittedReply)) as shape UnconfirmedDrafts else empty() transient
@@ -118,6 +138,7 @@ members App
         if replyId == submittedDraft
           replyId = ""
       send forgotten = forgetPending(receiptId, true)
+      goalSettles = submittedRow == "goal" and submittedText != ""
       receiptId = ""
       submittedDraft = ""
       submittedText = ""

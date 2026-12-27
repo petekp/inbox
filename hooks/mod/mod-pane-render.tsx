@@ -46,7 +46,7 @@ import { paneText } from '../pane/pane-text'
 import { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import { prNeedsYou } from '../../core/domain/prs'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
-import { statusKeyRows, statusSelected } from '../../core/view/status-keys'
+import { goalEditOf, statusKeyRows, statusSelected } from '../../core/view/status-keys'
 import { isRowTab, type ShownTab, shownTabs, tabBadge } from '../../core/view/tabs'
 import { glued } from '../pane/terminal-text'
 import { cellWidth } from '../../core/domain/text'
@@ -188,6 +188,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     isUnread,
     now,
     typing,
+    goalEdit: goalEditOf(ui),
     drafts,
     statusUnfolded,
     isHelpShown,

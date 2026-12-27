@@ -4,6 +4,7 @@ import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
+import { isGoalBarShown } from '../../core/view/goal-bar'
 import { deliveryLabel } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
@@ -286,7 +287,8 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
  * line reads the press under way, how the look's own opens went, or why a press ended unreported, in place of the line
  * the publish gave. While the press is out, its line reads as the press under way, wherever a look places that, unless
  * its kind holds the row's status, as `holdsStatusWhileOut` says, or a later press on its row was refused, which reads
- * why it was not sent. A shown press draws as applied, so its row draws no press out.
+ * why it was not sent. A shown press draws as applied, so its row draws no press out. The goal's bar hides while a typed
+ * goal is out, as `isGoalBarShown` says, since the session still holds the old goal.
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
   if (outs.length === 0 && Object.keys(lines).length === 0) return blocks
@@ -300,7 +302,11 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
     return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
   }
 
-  return blocks.map((b): Block => {
+  const isSavingGoal = byRow.get(GOAL_KEYS_ID)?.action === 'type'
+  const isBarShown = isGoalBarShown(isSavingGoal ? 'saving' : null)
+  const shown = isBarShown ? blocks : blocks.filter(b => !(b.kind === 'note' && b.bar))
+
+  return shown.map((b): Block => {
     if (b.kind === 'row' || b.kind === 'pr' || b.kind === 'line' || b.kind === 'banner') {
       const line = lineOf(b.id)
       return { ...b, buttons: withOutButtons(b.buttons, outs), ...(line ? { feedback: line } : {}) }
