@@ -532,7 +532,7 @@ ${CUT.replace(/[[\]]/g, "\\$&")}
 (?:${FENCE}
 )?(?=
 |$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(

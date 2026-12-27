@@ -1,19 +1,81 @@
 // Built by codex/build.mjs from codex/src and core/. Do not edit.
 
 // src/hook-main.ts
-import { dirname as dirname5, join as join13 } from "node:path";
+import { dirname as dirname6, join as join14 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
+import { dirname as dirname2, resolve } from "node:path";
+
+// ../node-host/herdr-log.ts
+import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join2 } from "node:path";
+
+// ../node-host/atomic-write.ts
+import { randomUUID } from "node:crypto";
+import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+async function ensurePrivateDir(dir) {
+  await mkdir(dir, { recursive: true, mode: 448 });
+}
+async function writePrivateFile(path, text3) {
+  try {
+    await writeFile(path, text3, { mode: 384 });
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+    await ensurePrivateDir(dirname(path));
+    await writeFile(path, text3, { mode: 384 });
+  }
+}
+async function removeFile(path) {
+  await rm(path, { force: true });
+}
+async function atomicWritePrivateFile(path, text3) {
+  const tmp = join(dirname(path), `.inbox-${randomUUID()}.tmp`);
+  try {
+    await writePrivateFile(tmp, text3);
+    await rename(tmp, path);
+  } catch (error) {
+    await unlink(tmp).catch(() => void 0);
+    throw error;
+  }
+}
+var nodePublishFiles = {
+  write: writePrivateFile,
+  move: (from, to) => rename(from, to),
+  remove: removeFile,
+  removeFolder: (path) => rm(path, { recursive: true, force: true })
+};
+
+// ../node-host/herdr-log.ts
+var HERDR_LOG_BYTES = 64 * 1024;
+function herdrLog(dir) {
+  const path = join2(dir, "herdr.log");
+  return (text3) => void (async () => {
+    const size = await stat(path).then(
+      (s) => s.size,
+      () => 0
+    );
+    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text3}
+`;
+    await ensurePrivateDir(dir);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
+  })().catch(() => void 0);
+}
+
+// ../node-host/detached-update.ts
 var STATUS_REFRESH = "status-refresh";
 function detachedUpdate(dir, env, script) {
+  const path = resolve(script);
   return (sessionId, mode) => {
-    const child = spawn(process.execPath, [script, sessionId, ...mode ? [mode] : []], {
+    const child = spawn(process.execPath, [path, sessionId, ...mode ? [mode] : []], {
+      cwd: dirname2(path),
       detached: true,
       stdio: "ignore",
       env: { ...env, INBOX_DATA: dir }
     });
+    child.once("error", (error) => herdrLog(dir)(`Could not start the inbox update: ${error.message}`));
     child.unref();
   };
 }
@@ -168,23 +230,44 @@ function hash(text3) {
   h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
-function rowFields(s, id) {
+function indexedRows(ledger) {
+  const byId = (rows, which) => {
+    const found = /* @__PURE__ */ new Map();
+    for (const row of rows) if (which === "last" || !found.has(row.id)) found.set(row.id, row);
+    return found;
+  };
+  return {
+    items: byId(ledger.items, "first"),
+    findings: byId(ledger.findings, "first"),
+    closed: byId(ledger.closed, "last"),
+    closedFindings: byId(ledger.closedFindings, "last")
+  };
+}
+function fieldsOf(s, id, rows) {
   if (id === "session") return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
-  const item = l.items.find((row) => row.id === id);
+  const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
   return [
     item ? { ...item, dialog: void 0 } : null,
-    l.findings.find((row) => row.id === id) ?? null,
-    l.closed.findLast((row) => row.id === id) ?? null,
-    l.closedFindings.findLast((row) => row.id === id) ?? null
+    (rows ? rows.findings.get(id) : l.findings.find((row) => row.id === id)) ?? null,
+    (rows ? rows.closed.get(id) : l.closed.findLast((row) => row.id === id)) ?? null,
+    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
   ];
 }
-function rowVersion(s, id) {
-  return hash(canonical(rowFields(s, id)));
+var versionOf = (fields) => hash(canonical(fields));
+function rowFieldReader(s, ids) {
+  const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
+  const rows = ordinary > 1 ? indexedRows(s.ledger) : void 0;
+  return (id) => fieldsOf(s, id, rows);
+}
+function rowVersions(s, ids) {
+  const unique = new Set(ids);
+  const read = rowFieldReader(s, unique);
+  return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
 }
 
 // ../core/domain/field-limits.ts
@@ -230,15 +313,21 @@ function isPlainObject(value) {
 function withDrawableText(value, isKept) {
   if (typeof value === "string") return drawableText(value);
   if (Array.isArray(value)) {
-    const drawn2 = value.map((v) => withDrawableText(v, isKept));
-    return drawn2.some((v, i) => v !== value[i]) ? drawn2 : value;
+    let drawn2 = null;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const next = withDrawableText(item, isKept);
+      if (next !== item) (drawn2 ??= value.slice())[i] = next;
+    }
+    return drawn2 ?? value;
   }
   if (!isPlainObject(value)) return value;
   let drawn = null;
-  for (const [key, v] of Object.entries(value)) {
+  for (const key of Object.keys(value)) {
     if (isKept(key)) continue;
-    const d = withDrawableText(v, isKept);
-    if (d !== v) (drawn ??= { ...value })[key] = d;
+    const item = value[key];
+    const next = withDrawableText(item, isKept);
+    if (next !== item) (drawn ??= { ...value })[key] = next;
   }
   return drawn ?? value;
 }
@@ -281,7 +370,9 @@ var GRAPHEME = new RegExp(
   String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
   "gu"
 );
+var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
 function graphemesOf(text3) {
+  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
   return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
 }
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
@@ -802,35 +893,42 @@ function reopenAskedFindings(ledger, closes) {
       findings: reopened.findings.map((f) => {
         if (!replaced.has(f.id)) return f;
         const { askedAs: _askedAs, ...rest } = f;
-        return { ...rest, reopenedAt: c.at };
+        return { ...rest, reopenedAt: c.at, reopenedBy: c.id };
       })
     };
   }, ledger);
 }
 function pruneClosed(ledger, keep) {
-  const pruned2 = (records) => records.filter((r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed");
-  return { ...ledger, closed: pruned2(ledger.closed), closedFindings: pruned2(ledger.closedFindings) };
+  const pruned2 = (records, linked2) => {
+    if (records.length <= MAX_CLOSED) return records;
+    return records.filter(
+      (r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed" || r.askedAs !== void 0 && linked2?.has(r.askedAs)
+    );
+  };
+  const closed = pruned2(ledger.closed);
+  const linked = ledger.closedFindings.length > MAX_CLOSED ? new Set([...ledger.items, ...closed].map((item) => item.id)) : void 0;
+  const closedFindings = pruned2(ledger.closedFindings, linked);
+  return closed === ledger.closed && closedFindings === ledger.closedFindings ? ledger : { ...ledger, closed, closedFindings };
 }
 function idNumber(id) {
   return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
 }
-function inIdOrder(open2, entry) {
-  const at = open2.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
-  return at < 0 ? [...open2, entry] : [...open2.slice(0, at), entry, ...open2.slice(at)];
+function inIdOrder(open3, entry) {
+  const at = open3.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
+  return at < 0 ? [...open3, entry] : [...open3.slice(0, at), entry, ...open3.slice(at)];
 }
 function reopenItem(ledger, id) {
   const record2 = ledger.closed.findLast((c) => c.id === id);
   const item = record2?.item;
   if (!record2 || !item || ledger.items.some((i) => i.id === id)) return ledger;
+  const restored = (f) => f.reopenedBy === id && f.reopenedAt === record2.at;
   const reopened = {
     ...ledger,
     items: inIdOrder(ledger.items, item),
     closed: ledger.closed.filter((c) => c.id !== id),
-    closedFindings: ledger.closedFindings.map(
-      (f) => f.how === "dismissed" && f.reopenedAt === record2.at ? { ...f, askedAs: id } : f
-    )
+    closedFindings: ledger.closedFindings.map((f) => f.how === "dismissed" && restored(f) ? { ...f, askedAs: id } : f)
   };
-  return reopened.findings.filter((f) => f.reopenedAt === record2.at).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record2.at, id), reopened);
+  return reopened.findings.filter(restored).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record2.at, id), reopened);
 }
 function reopenFinding(ledger, id) {
   const record2 = ledger.closedFindings.findLast((f) => f.id === id);
@@ -921,12 +1019,12 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
       }
     ];
   });
-  const open2 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
+  const open3 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
   const byKey = new Map(saved);
   for (const c of s.ledger.closed)
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
   for (const q of answered) byKey.set(keyOf(q), q);
-  const questions = [...byKey.values()].filter((q) => !open2.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
+  const questions = [...byKey.values()].filter((q) => !open3.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
   return {
     version: HISTORY_VERSION,
     host: place.host,
@@ -945,7 +1043,12 @@ function isHistoryChanged(previous, next) {
 function upgradeHistoryFile(raw) {
   if (!raw || typeof raw !== "object") return null;
   const f = raw;
-  if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== "string") return null;
+  const knownFile = f.version === HISTORY_VERSION && typeof f.session === "string" && typeof f.host === "string" && Number.isFinite(f.created);
+  if (!knownFile || !Array.isArray(f.questions)) return null;
+  const readable = f.questions.every(
+    (q) => typeof q?.id === "string" && typeof q.ask === "string" && typeof q.answer === "string" && Number.isFinite(q.answeredAt)
+  );
+  if (!readable) return null;
   return f;
 }
 function historyDocs(files2, now) {
@@ -999,6 +1102,16 @@ function topologyFromEnv(env) {
     explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
     role: normalizeSessionRole(env.INBOX_ROLE)
   };
+}
+
+// ../core/runtime/file-batches.ts
+var FILE_BATCH_SIZE = 8;
+async function mapFiles(files2, read) {
+  const result = [];
+  for (let i = 0; i < files2.length; i += FILE_BATCH_SIZE) {
+    result.push(...await Promise.all(files2.slice(i, i + FILE_BATCH_SIZE).map(read)));
+  }
+  return result;
 }
 
 // ../core/domain/step-forms.ts
@@ -1196,14 +1309,14 @@ function gitlabProjectOf(path, known, repo) {
   return named ? `${named}/${rest.join("/")}` : null;
 }
 function gitlabHostsIn(known, repo) {
-  const repos2 = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
-  const hosts = repos2.filter((r) => forgeOfRepo(r) === "gitlab").map((r) => r.split("/")[0]?.toLowerCase() ?? "");
+  const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  const hosts = repos.filter((r) => forgeOfRepo(r) === "gitlab").map((r) => r.split("/")[0]?.toLowerCase() ?? "");
   return ["gitlab.com", ...hosts];
 }
 function gitlabHostOf(path, known, repo) {
   const isSame = (r) => forgeOfRepo(r) === "gitlab" && gitlabParts(r).path.toLowerCase() === path.toLowerCase();
-  const repos2 = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
-  return repos2.find(isSame)?.split("/")[0] ?? null;
+  const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  return repos.find(isSame)?.split("/")[0] ?? null;
 }
 function hasTwinIn(known, n) {
   return known.filter((ref) => parseRef(ref).number === n).length > 1;
@@ -1225,17 +1338,17 @@ function helpLabel(help) {
 }
 function steps(helps) {
   const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
-  const open2 = helps.find((h) => h.kind === "open");
-  if (!copy || !open2 || copy.kind !== "copy" || open2.kind !== "open")
+  const open3 = helps.find((h) => h.kind === "open");
+  if (!copy || !open3 || copy.kind !== "copy" || open3.kind !== "open")
     return helps.map((h) => ({ label: helpLabel(h), step: [h] }));
   return helps.filter((h) => h !== copy).map(
-    (h) => h === open2 ? { label: `Copy ${copy.name ?? "snippet"} and open ${baseName(open2.path)}`, step: [copy, open2] } : { label: helpLabel(h), step: [h] }
+    (h) => h === open3 ? { label: `Copy ${copy.name ?? "snippet"} and open ${baseName(open3.path)}`, step: [copy, open3] } : { label: helpLabel(h), step: [h] }
   );
 }
-function prLinkName(ref, isTracked2, repo) {
+function prLinkName(ref, isTracked, repo) {
   const { repo: refRepo, name } = parseRef(ref);
   const isSessionRepo = refRepo.toLowerCase() === repo?.toLowerCase();
-  return isTracked2 ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`;
+  return isTracked ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`;
 }
 var GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/;
 var GITLAB_MR_URL = /^https?:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/;
@@ -1252,8 +1365,8 @@ function withLinkName(help, { tracked, repo }) {
   if (help.kind !== "link") return help;
   const ref = linkRef(help.url);
   if (ref && (GITHUB_PR_OR_ISSUE_PAGE.test(help.url) || !help.name)) {
-    const isTracked2 = tracked.some((pr) => isSameRef(pr.ref, ref));
-    return { ...help, name: prLinkName(ref, isTracked2, repo) };
+    const isTracked = tracked.some((pr) => isSameRef(pr.ref, ref));
+    return { ...help, name: prLinkName(ref, isTracked, repo) };
   }
   const name = help.name?.replace(LEADING_OPEN, "") || null;
   return name === help.name ? help : { ...help, name };
@@ -2029,6 +2142,13 @@ function upgradeShape(ledger) {
     card,
     ...rest
   } = ledger;
+  const closed = rest.closed ?? decided ?? [];
+  const withOrigin = (finding) => {
+    if (finding.reopenedAt === void 0 || finding.reopenedBy !== void 0) return finding;
+    const matches = closed.filter((item) => item.at === finding.reopenedAt);
+    const [only] = matches;
+    return { ...finding, reopenedBy: only && matches.length === 1 ? only.id : null };
+  };
   const updates = typeof rest.updates === "number" ? rest.updates : card ? 1 : 0;
   return {
     ...rest,
@@ -2037,11 +2157,11 @@ function upgradeShape(ledger) {
     // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []],
+    findings: [...rest.findings ?? [], ...notes ?? []].map(withOrigin),
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
-    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
+    closedFindings: (rest.closedFindings ?? []).map((f) => withOrigin(upgradeClosedFinding(f))),
     items: rest.items.map(upgradeItem),
-    closed: (rest.closed ?? decided ?? []).map((d) => ({
+    closed: closed.map((d) => ({
       ...d,
       kind: readKind(d.kind),
       how: d.how ?? howFromOutcome(d.outcome),
@@ -2171,10 +2291,10 @@ function findingLine(finding) {
 function statusSummaryLines(ledger) {
   const head = ledger.overview?.head ?? null;
   const focus = head ? [head.title, head.description].filter(Boolean).join(": ") : "";
-  const open2 = (ledger.overview?.subjects ?? []).filter(isOpen);
+  const open3 = (ledger.overview?.subjects ?? []).filter(isOpen);
   return [
     ...focus ? [`Working on: ${focus}`] : [],
-    ...open2.length > 0 ? ["Where it stands:", ...open2.map((s) => `- ${s.name}: ${s.text || "-"} (${s.status})`)] : []
+    ...open3.length > 0 ? ["Where it stands:", ...open3.map((s) => `- ${s.name}: ${s.text || "-"} (${s.status})`)] : []
   ];
 }
 function carryText(ledger, title, unsent = /* @__PURE__ */ new Set()) {
@@ -2352,7 +2472,7 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
   const { pass: passing, fail: failing, pending } = checkCounts(pr);
   const cancelled = blockingChecks(pr).length - failing;
   const waiting = waitingThreads(pr);
-  const open2 = threadsOnYou(pr, isSent).length;
+  const open3 = threadsOnYou(pr, isSent).length;
   const sent = waiting.filter((t) => isSent(pr, t)).length;
   const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
   const isPresent = (b) => b !== null;
@@ -2364,7 +2484,7 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
     row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
     blocker?.isOnPerson ? blocker.text : null
   ];
-  const threadsOnPerson = row(open2 > 0 ? threadsWaiting(open2) : null);
+  const threadsOnPerson = row(open3 > 0 ? threadsWaiting(open3) : null);
   const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
   const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
   const changes = isChangesRequested ? "changes requested" : null;
@@ -2601,9 +2721,11 @@ function isLeftOut(prState, ref, made = []) {
 function splitLinked(prState, links) {
   const ranked = new Set(links.prOrder?.refs ?? []);
   const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
+  if (shown.length <= MAX_PRS) return { tracked: shown, older: [] };
   const unranked = shown.filter((ref) => !ranked.has(ref));
   const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
-  return { tracked: shown.filter((ref) => !older.includes(ref)), older };
+  const olderRefs = new Set(older);
+  return { tracked: shown.filter((ref) => !olderRefs.has(ref)), older };
 }
 function olderPrsText(prState, links) {
   const { older } = splitLinked(prState, links);
@@ -3726,12 +3848,18 @@ ${CUT.replace(/[[\]]/g, "\\$&")}
 (?:${FENCE}
 )?(?=
 |$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
-var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
+function withoutAgentMessages(text3, keepPositions) {
+  return text3.replace(AGENT_MESSAGE, (message2, end) => {
+    if (!end) return message2;
+    return keepPositions ? message2.replace(/[^\n]/g, " ") : "";
+  });
+}
 function isAgentMessage(person) {
   const text3 = person ?? "";
-  const typed = text3.replace(AGENT_MESSAGE, "");
-  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
+  const typed = withoutAgentMessages(text3, false);
+  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
 }
 
 // ../core/domain/ledger-update-checks.ts
@@ -3752,17 +3880,22 @@ function noteText() {
 }
 function withArrival(lastActions, message2, pressedAt, deliveryId) {
   const isWaiting = (a) => (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && a.delivery.message === message2;
-  const waiting = Object.values(lastActions).filter(
-    (a) => isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0)
-  );
-  if (waiting.length === 0) return lastActions;
-  const at = pressedAt ?? Math.min(...waiting.map((a) => a.at));
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0 && a.at === at) ? { ...a, delivery: { state: "arrived" } } : a
-    ])
-  );
+  let at = pressedAt;
+  if (!deliveryId && at === void 0) {
+    for (const action of Object.values(lastActions)) {
+      if (isWaiting(action) && action.delivery.id === void 0) at = Math.min(at ?? Infinity, action.at);
+    }
+  }
+  let next = lastActions;
+  for (const [id, action] of Object.entries(lastActions)) {
+    const current = isWaiting(action) && (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === void 0 && action.at === at);
+    const prior = action.priorReply;
+    const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
+    if (!current && !earlier) continue;
+    if (next === lastActions) next = { ...lastActions };
+    next[id] = earlier ? { ...action, priorReply: { id: earlier.id, arrived: true } } : { ...action, delivery: { state: "arrived" } };
+  }
+  return next;
 }
 function withUnconfirmed(lastActions, message2, pressedAt, deliveryId) {
   return Object.fromEntries(
@@ -4011,7 +4144,8 @@ function remoteCommandState(log, s) {
     const state = delivery?.state === "failed" ? "failed" : command.state;
     if (deliveryId === command.deliveryId && delivered === command.delivered && pendingDelivery === command.pendingDelivery && error === command.error && state === command.state)
       continue;
-    commands = { ...commands, [id]: { ...command, deliveryId, delivered, pendingDelivery, error, state } };
+    if (commands === log.commands) commands = { ...commands };
+    commands[id] = { ...command, deliveryId, delivered, pendingDelivery, error, state };
   }
   for (const closed of s.ledger.closed) {
     const id = closed.commandId;
@@ -4020,8 +4154,18 @@ function remoteCommandState(log, s) {
       continue;
     const deliveryId = closed.doneNotification?.id ?? command.deliveryId;
     const pendingDelivery = !command.delivered && awaitsDoneNotice(closed, s);
-    if (deliveryId !== command.deliveryId || pendingDelivery !== command.pendingDelivery)
-      commands = { ...commands, [id]: { ...command, deliveryId, pendingDelivery } };
+    if (deliveryId === command.deliveryId && pendingDelivery === command.pendingDelivery) continue;
+    if (commands === log.commands) commands = { ...commands };
+    commands[id] = { ...command, deliveryId, pendingDelivery };
+  }
+  for (const send of s.sent) {
+    if (send.phase !== "uncertain" || !send.deliveryId) continue;
+    for (const id of send.commandIds ?? []) {
+      const command = commands[id];
+      if (command?.state !== "applied" || command.delivered || command.deliveryId !== send.deliveryId) continue;
+      if (commands === log.commands) commands = { ...commands };
+      commands[id] = { ...command, state: "uncertain", runner: null };
+    }
   }
   return commands === log.commands ? log : { ...log, commands };
 }
@@ -4029,7 +4173,7 @@ async function commandsOf(store2, s) {
   return remoteCommandState(withLegacy(store2 ? await store2.read() : EMPTY_LOG, s), s);
 }
 function hasCommandRows(s) {
-  return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0);
+  return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0) || s.sent.some((send) => send.phase === "uncertain" && send.commandIds?.length);
 }
 function pendingCommandRows(s) {
   const rows = Object.entries(s.lastActions).flatMap(([row, last]) => {
@@ -4095,14 +4239,19 @@ function newsByRow({ ledger, prViews, lastActions }) {
 }
 var isUnchanged = (news, c) => news !== void 0 && news.at <= c.at && news.untimedUrl === (c.untimedUrl ?? null) && news.waiting.every((id) => c.waiting?.includes(id));
 function collapsedRows(s) {
+  if (!s.collapsed) return [];
+  const entries = Object.entries(s.collapsed);
+  if (entries.length === 0) return [];
   const news = newsByRow(s);
-  return Object.entries(s.collapsed ?? {}).flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
+  return entries.flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
 }
 function settledCollapses(s) {
-  if (s.collapsed === void 0) return s;
+  if (!s.collapsed) return s;
+  const entries = Object.entries(s.collapsed);
+  if (entries.length === 0) return s;
   const news = newsByRow(s);
   let isChanged = false;
-  const kept = Object.entries(s.collapsed).flatMap(([id, c]) => {
+  const kept = entries.flatMap(([id, c]) => {
     const n = news.get(id);
     if (!isUnchanged(n, c)) {
       isChanged = true;
@@ -4476,11 +4625,10 @@ function prRefreshActions(row) {
 var PR_DISMISSED_LABEL = "Dismissed";
 var PR_MERGED_LABEL = "Merged";
 var PR_CLOSED_LABEL = "Closed";
-function isTracked(prState, links, ref) {
-  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
-}
-function keepsView(prState, links, ref) {
-  return isTracked(prState, links, ref) || tabPrs(links).includes(ref) && isLeftOut(prState, ref, links.madePrs);
+function trackedPrRefs(prState, links) {
+  const refs = new Set(splitLinked(prState, links).tracked);
+  if (prState.branchRef !== null) refs.add(prState.branchRef);
+  return refs;
 }
 function dismissal(lastActions, ref) {
   const mark = lastActions[prMarkId(ref)];
@@ -4493,10 +4641,19 @@ function isDismissed(lastActions, ref) {
   return dismissedAt(lastActions, ref) !== null;
 }
 var DISMISSED_VIEW_KEPT_MS = 6e4;
-function isViewKept(prState, links, lastActions, ref, shownSince, now) {
-  const at = dismissedAt(lastActions, ref);
-  const isDismissedLately = at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince));
-  return keepsView(prState, links, ref) || isDismissedLately;
+function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
+  const entries = Object.entries(prViews.views);
+  if (entries.length === 0) return prViews;
+  const tracked = trackedPrRefs(prViews, ledger);
+  const linked = new Set(tabPrs(ledger));
+  const isViewKept = (ref) => {
+    if (tracked.has(ref)) return true;
+    if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true;
+    const at = dismissedAt(lastActions, ref);
+    return at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince));
+  };
+  const kept = entries.filter(([ref]) => isViewKept(ref));
+  return kept.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept) };
 }
 function openPrViews(drawn) {
   return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
@@ -4513,8 +4670,12 @@ function settledPrState(mark, now, settleWindowMs, isUndoOut) {
 function drawnPrs(prState, links, lastActions, placing) {
   const { now, settleWindowMs } = placing;
   const ranked = links.prOrder?.refs ?? [];
-  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr) => {
-    if (isTracked(prState, links, pr.ref)) return [{ pr, state: { is: "open" } }];
+  const views = Object.values(prState.views);
+  if (views.length === 0) return [];
+  const tracked = trackedPrRefs(prState, links);
+  const candidates = views.filter((pr) => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
+  const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
+    if (tracked.has(pr.ref)) return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
     if (mark === null) return [];
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
@@ -5033,12 +5194,13 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== void 0 && !isFirstExplanationOut;
   const action = (press, label, kind, flags = {}) => {
     const pressAction = actionId(press);
+    const icon = press.action === "done" ? "done" : press.action === "step" ? stepIconKind(steps2[press.step]) : void 0;
     return {
       press,
       label: press.action !== "type" && isAgain(last, pressAction, pressing === pressAction) ? `${label} again` : label,
       kind,
       emphasis: flags.isPrimary || press.action === "address" ? "primary" : press.action === "type" || press.action === "discuss" || press.action === "explain" || press.action === "show-explanation" || press.action === "compare" || press.action === "dismiss" || press.action === "discard" ? "quiet" : "normal",
-      ...press.action === "done" ? { icon: "done" } : press.action === "step" && stepIconKind(steps2[press.step]) ? { icon: stepIconKind(steps2[press.step]) } : {},
+      ...icon ? { icon } : {},
       isPrimary: flags.isPrimary ?? false,
       isFolded: flags.isFolded ?? false,
       isFollowUp: FOLLOW_UPS.has(press.action),
@@ -5102,8 +5264,14 @@ var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_
 // ../core/view/view.ts
 var HOLDS_UP_TEXT = "Holds up";
 function needsYouOrder(ledger) {
-  const newestReplyFirst = (kind) => ledger.items.filter((i) => i.kind === kind).sort((a, b) => b.turn - a.turn);
-  return { questions: newestReplyFirst("question"), tasks: newestReplyFirst("task") };
+  const questions = [];
+  const tasks = [];
+  for (const item of ledger.items) {
+    if (item.kind === "question") questions.push(item);
+    else if (item.kind === "task") tasks.push(item);
+  }
+  const newestReplyFirst = (a, b) => b.turn - a.turn;
+  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) };
 }
 var withSentAt = (state, send) => {
   const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
@@ -5132,14 +5300,36 @@ function inboxView({
   canScrollConversation = false,
   otherMachine = null
 }) {
-  const isFindingId = (id) => ledger.findings.some((f) => f.id === id) || ledger.closedFindings.some((f) => f.id === id);
-  const isItemId = (id) => ledger.items.some((i) => i.id === id) || ledger.closed.some((c) => c.id === id);
-  const reportedAtOf = (id) => (ledger.items.find((i) => i.id === id) ?? ledger.closed.find((c) => c.id === id)?.item)?.reportedAt;
-  const pressOutSinceWhere = (isOnTab) => earliestOf(
-    Object.entries(lastActions).map(
-      ([id, last]) => isOnTab(id) ? pressUnderWaySince(feedbackOf(id, last, void 0, turns, now, reportedAtOf(id))) : null
-    )
-  );
+  const actions = Object.entries(lastActions);
+  const hasClosed = ledger.closed.length > 0 || ledger.closedFindings.length > 0;
+  const openIds = /* @__PURE__ */ new Set();
+  const items = /* @__PURE__ */ new Map();
+  const findingIds = /* @__PURE__ */ new Set();
+  if (hasClosed || actions.length > 0) {
+    for (const item of ledger.items) {
+      if (hasClosed) openIds.add(item.id);
+      if (actions.length && !items.has(item.id)) items.set(item.id, item);
+    }
+    if (actions.length)
+      for (const { id, item } of ledger.closed) {
+        if (!items.has(id)) items.set(id, item);
+      }
+    for (const { id } of ledger.findings) {
+      if (hasClosed) openIds.add(id);
+      findingIds.add(id);
+    }
+    for (const { id } of ledger.closedFindings) findingIds.add(id);
+  }
+  const itemPresses = [];
+  const findingPresses = [];
+  for (const [id, last] of actions) {
+    const isItem2 = items.has(id);
+    const isFinding = findingIds.has(id);
+    if (!isItem2 && !isFinding) continue;
+    const since = pressUnderWaySince(feedbackOf(id, last, void 0, turns, now, items.get(id)?.reportedAt));
+    if (isItem2) itemPresses.push(since);
+    if (isFinding) findingPresses.push(since);
+  }
   const placingOn = (pressOutSince) => ({
     shownSince,
     timesAway,
@@ -5151,13 +5341,13 @@ function inboxView({
     pressOutSince
   });
   const placingFor = {
-    needsYou: placingOn(pressOutSinceWhere(isItemId)),
-    findings: placingOn(pressOutSinceWhere(isFindingId))
+    needsYou: placingOn(earliestOf(itemPresses)),
+    findings: placingOn(earliestOf(findingPresses))
   };
   const deliveryOf = (last) => last && isUnconfirmedSendRunning(last, sent) ? "sending" : pendingDeliveryAt(last, now);
   const isInPlace = (id, at, canUndo, last, sentAt) => isSettledInPlace(
     { at, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
-    isFindingId(id) ? placingFor.findings : placingFor.needsYou,
+    findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
     id
   );
   const pressedSend = (c) => {
@@ -5168,7 +5358,6 @@ function inboxView({
     const delivery = c.how === "done" ? pressedSend(c)?.delivery : void 0;
     return delivery && "sentAt" in delivery ? delivery.sentAt : void 0;
   };
-  const isOpen2 = (id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
   const unconfirmedReply = (c) => {
     const last = lastActions[c.id];
     return last?.action === "type" && last.at >= closedAt(c) && last.delivery?.state === "unconfirmed" ? last : null;
@@ -5200,7 +5389,7 @@ function inboxView({
     ));
   };
   const placedItems = new Map(
-    ledger.closed.filter((d) => d.item && !isOpen2(d.id) && isPlaced(d)).map((d) => [d.id, d])
+    ledger.closed.filter((d) => d.item && !openIds.has(d.id) && isPlaced(d)).map((d) => [d.id, d])
   );
   const isFixSettled = (id) => {
     const last = lastActions[id];
@@ -5208,7 +5397,7 @@ function inboxView({
     return hasLeft2 && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
   };
   const placedFindings = new Map(
-    ledger.closedFindings.filter((f) => !isOpen2(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
+    ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
   );
   const placed2 = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks } = needsYouOrder(placed2);
@@ -5226,8 +5415,8 @@ function inboxView({
   });
   const stateOf2 = (id) => {
     const last = lastActions[id];
-    const finding = placed2.findings.find((f) => f.id === id);
-    const pressedLabel = finding && last?.action === "address" ? fixLabel(finding) : last?.text;
+    const finding = last?.action === "address" ? placed2.findings.find((f) => f.id === id) : void 0;
+    const pressedLabel = finding ? fixLabel(finding) : last?.text;
     if (last && pressedLabel !== void 0 && isHeldHandoff(last)) return handOffState(last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
@@ -5258,7 +5447,7 @@ function inboxView({
     const state = stateOf2(row.id);
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
-    const actions = actionsOf(
+    const actions2 = actionsOf(
       row,
       last,
       state,
@@ -5271,8 +5460,8 @@ function inboxView({
       ...row,
       state,
       feedback,
-      actions,
-      optionDescriptions: optionDescriptionsOf(row.item, actions),
+      actions: actions2,
+      optionDescriptions: optionDescriptionsOf(row.item, actions2),
       holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map((s) => s.name).join(", ")}` : null,
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
@@ -5418,7 +5607,7 @@ function viewSync(s, now, inputs) {
 // ../core/view/press-preconditions.ts
 function drawnVersions(s, rowIds, prs) {
   return {
-    rows: Object.fromEntries(rowIds.map((id) => [id, rowVersion(s, id)])),
+    rows: rowVersions(s, rowIds),
     prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]]))
   };
 }
@@ -5504,8 +5693,8 @@ function goalBar(milestones, isMet) {
 }
 
 // ../core/view/status-page-build.ts
-function openWorkRows(prefix, { open: open2, foldedOpen }, ctx, depth) {
-  const rows = partRows(open2, ctx, depth);
+function openWorkRows(prefix, { open: open3, foldedOpen }, ctx, depth) {
+  const rows = partRows(open3, ctx, depth);
   if (foldedOpen.length < 2) return [...rows, ...partRows(foldedOpen, ctx, depth)];
   return [
     ...rows,
@@ -5675,9 +5864,9 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
   const canFold = (x) => !isHeld(x) && !isNew(x) && !hasChildRow(x);
   const laterIds = new Set(openMilestones.filter((m) => m.place === "later").map((m) => m.id));
   const isFoldedUnderLater = (x) => laterIds.has(milestoneOf2(x) ?? "") && canFold(x);
-  const open2 = subjects.filter((x) => isOpen(x) && !isOutsideGoal(x) && !isFoldedUnderLater(x)).sort(pageOrder);
-  const foldable = open2.filter(canFold);
-  const folded2 = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open2.length - foldable.length)));
+  const open3 = subjects.filter((x) => isOpen(x) && !isOutsideGoal(x) && !isFoldedUnderLater(x)).sort(pageOrder);
+  const foldable = open3.filter(canFold);
+  const folded2 = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open3.length - foldable.length)));
   const isFolded = (x) => folded2.includes(x) || isFoldedUnderLater(x);
   const openIn = (part) => ({
     open: part.filter((x) => isOpen(x) && !isFolded(x)).sort(pageOrder),
@@ -5802,6 +5991,7 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "collapsed",
   "press",
   "drawnVersions",
+  "sendingReplies",
   "item",
   "finding",
   "option"
@@ -5817,13 +6007,14 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
   const collapsed = collapsedRows(s);
+  const linked = sessionPrs(s);
   const inbox = inboxView({
     ledger: l,
     lastActions,
     sent: s.sent,
     notes,
     turns: s.presence,
-    sessionPrs: sessionPrs(s),
+    sessionPrs: linked,
     settleWindowMs,
     status: perTurnStatus(sync.ledger),
     now,
@@ -5834,9 +6025,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const { tracked, repo } = sessionPrs(s);
+  const { tracked, repo } = linked;
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
+  const sendingReplies = s.sent.flatMap((send) => {
+    const last = send.row ? lastActions[send.row] : void 0;
+    const isSending = send.phase === "attempting" && last?.action === "type" && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
+    return isSending && send.row ? [send.row] : [];
+  });
   const undrawable = {
+    ...sendingReplies.length > 0 && { sendingReplies },
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -5916,26 +6113,22 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
 
 // ../core/runtime/session-presses.ts
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
-  const sending = Object.entries(s.lastActions).flatMap(
-    ([id, a]) => isSendOnItsWay(pendingDeliveryAt(a, now)) ? [id] : []
-  );
-  const since = [
-    ...Object.entries(s.lastActions).map(([id, a]) => ({ id, at: a.at })),
-    ...[...s.ledger.closed, ...s.ledger.closedFindings].map((c) => ({ id: c.id, at: closedAt(c) }))
-  ].flatMap((x) => isShownSince(x.at, s.shownSince) ? [x.id] : []);
-  return /* @__PURE__ */ new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s), ...sending, ...since]);
+  const rows = /* @__PURE__ */ new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s)]);
+  for (const [id, last] of Object.entries(s.lastActions)) {
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
+    if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
+  }
+  if (s.shownSince !== null) {
+    for (const records of [s.ledger.closed, s.ledger.closedFindings])
+      for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id);
+  }
+  return rows;
 }
 function pruned(s, now = Date.now(), viewers = {}) {
-  const views = Object.fromEntries(
-    Object.entries(s.prViews.views).filter(
-      ([ref]) => isViewKept(s.prViews, s.ledger, s.lastActions, ref, s.shownSince, now)
-    )
-  );
-  const isViewDropped = Object.keys(views).length < Object.keys(s.prViews.views).length;
   return settledCollapses({
     ...s,
     ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
-    prViews: isViewDropped ? { ...s.prViews, views } : s.prViews
+    prViews: keptPrViews(s, now)
   });
 }
 
@@ -6261,58 +6454,6 @@ async function removeSessionSummary(files2, stateFolder, client, sessionId, pid)
 }
 var PRESS_FOLDER_AGE_MS = 5 * REMOTE_PRESS_EXPIRY_MS;
 
-// ../node-host/herdr-log.ts
-import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
-import { join } from "node:path";
-
-// ../node-host/atomic-write.ts
-import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-async function ensurePrivateDir(dir) {
-  await mkdir(dir, { recursive: true, mode: 448 });
-}
-async function writePrivateFile(path, text3) {
-  await ensurePrivateDir(dirname(path));
-  await writeFile(path, text3, { mode: 384 });
-}
-async function removeFile(path) {
-  await rm(path, { force: true });
-}
-var tmpCount = 0;
-async function atomicWritePrivateFile(path, text3) {
-  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
-  await ensurePrivateDir(dirname(path));
-  try {
-    await writeFile(tmp, text3, { mode: 384 });
-    await rename(tmp, path);
-  } catch (error) {
-    await unlink(tmp).catch(() => void 0);
-    throw error;
-  }
-}
-var nodePublishFiles = {
-  write: writePrivateFile,
-  move: (from, to) => rename(from, to),
-  remove: removeFile,
-  removeFolder: (path) => rm(path, { recursive: true, force: true })
-};
-
-// ../node-host/herdr-log.ts
-var HERDR_LOG_BYTES = 64 * 1024;
-function herdrLog(dir) {
-  const path = join(dir, "herdr.log");
-  return (text3) => void (async () => {
-    const size = await stat(path).then(
-      (s) => s.size,
-      () => 0
-    );
-    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text3}
-`;
-    await ensurePrivateDir(dir);
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
-  })().catch(() => void 0);
-}
-
 // ../node-host/summary-files.ts
 import { constants } from "node:fs";
 import { copyFile, link, readdir, readFile, rename as rename2, rmdir, unlink as unlink2 } from "node:fs/promises";
@@ -6341,10 +6482,10 @@ function isPidRunning(pid) {
 }
 function processStartedAt(pid) {
   if (pid === process.pid) return Promise.resolve(Date.now() - process.uptime() * 1e3);
-  return new Promise((resolve4) => {
+  return new Promise((resolve5) => {
     execFile("ps", ["-o", "etime=", "-p", String(pid)], { timeout: PS_TIMEOUT_MS }, (err, stdout) => {
       const seconds = err ? null : etimeSeconds(stdout);
-      resolve4(seconds === null ? null : Date.now() - seconds * 1e3);
+      resolve5(seconds === null ? null : Date.now() - seconds * 1e3);
     });
   });
 }
@@ -6386,13 +6527,13 @@ var summaryFiles = (log) => ({
 
 // ../node-host/lock.ts
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID as randomUUID2 } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink3 } from "node:fs/promises";
-import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
+import { basename, dirname as dirname3, isAbsolute, join as join3, resolve as resolve2 } from "node:path";
 var LOCK_WAIT_MS = 1e4;
 var LOCK_CHILD = "held";
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var sleep = (ms) => new Promise((resolve5) => setTimeout(resolve5, ms));
 var LockBusyError = class extends Error {
 };
 var bootSession = null;
@@ -6424,8 +6565,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat7 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat7.slice(stat7.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat8 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat8.slice(stat8.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -6445,7 +6586,7 @@ async function lockTarget(path) {
 }
 async function removeOwnedLock(path, target, owner, source) {
   const identity = processIdentity(process.pid);
-  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const claimed = `${owner}.recover-${process.pid}-${randomUUID2()}${identity ? `-${identity}` : ""}`;
   const isDirectory = await lstat(source).then(
     (s) => s.isDirectory(),
     (err) => {
@@ -6467,31 +6608,31 @@ async function removeOwnedLock(path, target, owner, source) {
 async function recoverLock(path, observedLiveAt) {
   const target = await lockTarget(path);
   if (!target || !isAbsolute(target)) return false;
-  const owner = basename(target) === LOCK_CHILD ? dirname2(target) : target;
-  if (target !== owner && target !== join2(owner, LOCK_CHILD)) return false;
+  const owner = basename(target) === LOCK_CHILD ? dirname3(target) : target;
+  if (target !== owner && target !== join3(owner, LOCK_CHILD)) return false;
   const prefix = `${basename(path)}.owner-`;
   if (!basename(owner).startsWith(prefix)) return false;
-  if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
+  if (await realpath(dirname3(owner)).catch(() => null) !== dirname3(path)) return false;
   const holder = lockOwner(basename(owner).slice(prefix.length));
   if (!holder || isLive(holder, owner, observedLiveAt)) return false;
   if (await removeOwnedLock(path, target, owner, owner)) return true;
   const recoverPrefix = `${basename(owner)}.recover-`;
-  const entries = await readdir2(dirname2(path));
+  const entries = await readdir2(dirname3(path));
   for (const entry of entries) {
     if (!entry.startsWith(recoverPrefix)) continue;
     const recovering = lockOwner(entry.slice(recoverPrefix.length));
     if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
-    if (await removeOwnedLock(path, target, owner, join2(dirname2(path), entry))) return true;
+    if (await removeOwnedLock(path, target, owner, join3(dirname3(path), entry))) return true;
   }
   return false;
 }
 async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
-  path = resolve(path);
-  await mkdir2(dirname2(path), { recursive: true });
-  path = join2(await realpath(dirname2(path)), basename(path));
+  path = resolve2(path);
+  await mkdir2(dirname3(path), { recursive: true });
+  path = join3(await realpath(dirname3(path)), basename(path));
   const identity = processIdentity(process.pid);
-  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const target = join2(owner, LOCK_CHILD);
+  const owner = `${path}.owner-${process.pid}-${randomUUID2()}${identity ? `-${identity}` : ""}`;
+  const target = join3(owner, LOCK_CHILD);
   await mkdir2(owner);
   const until = Date.now() + waitMs;
   const observedLiveAt = /* @__PURE__ */ new Map();
@@ -6533,8 +6674,16 @@ async function tryWithLock(path, fn, waitMs = 0) {
 }
 
 // ../node-host/session-state.ts
-import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink4, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { readFile as readFile5, stat as stat3, unlink as unlink4 } from "node:fs/promises";
+
+// ../core/runtime/recent.ts
+function rememberRecent(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size <= KEPT_SESSIONS) return;
+  const oldest = cache.keys().next();
+  if (!oldest.done) cache.delete(oldest.value);
+}
 
 // ../core/runtime/command-store.ts
 function commandLogPath(folder, sessionId) {
@@ -6555,7 +6704,7 @@ function parsedLog(text3, now) {
   })();
   return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
-var tmpCount2 = 0;
+var tmpCount = 0;
 function fileCommandStore(files2, path, process2, opts) {
   return {
     runner: process2.runner,
@@ -6564,19 +6713,20 @@ function fileCommandStore(files2, path, process2, opts) {
     update: async (change) => {
       const result = await files2.lock(path, async () => {
         const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`;
-          await files2.move(path, aside);
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
-        }
+        const previous = await files2.read(path);
+        const { log, isUnreadable } = parsedLog(previous, now);
         const next = await change(log);
         if (next === log && !isUnreadable) return { log, isChanged: false };
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
         const text3 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
         try {
           await files2.write(tmp, text3);
+          if (isUnreadable && previous !== null) {
+            const aside = `${path}.unreadable-${now}`;
+            await files2.write(aside, previous);
+            opts.log(`inbox: copied an unreadable command log to ${aside}`);
+          }
           await files2.move(tmp, path);
         } catch (err) {
           await files2.remove?.(tmp).catch(() => void 0);
@@ -6602,9 +6752,15 @@ async function movedLegacyCommands(store2, s, log) {
 }
 var followed = /* @__PURE__ */ new Map();
 async function followCommandRows(store2, key, s, log) {
-  if (!hasCommandRows(s)) return;
+  if (!hasCommandRows(s)) {
+    followed.delete(key);
+    return;
+  }
   const facts = JSON.stringify([
     s.ledger.turn,
+    s.sent.flatMap(
+      (send) => send.phase === "uncertain" && send.commandIds?.length ? [[send.deliveryId, send.commandIds]] : []
+    ),
     Object.entries(s.lastActions).flatMap(
       ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
     ),
@@ -6613,20 +6769,20 @@ async function followCommandRows(store2, key, s, log) {
   if (followed.get(key) === facts) return;
   try {
     await store2.update((current) => remoteCommandState(current, s));
-    followed.set(key, facts);
+    rememberRecent(followed, key, facts);
   } catch (err) {
+    followed.delete(key);
     log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
   }
 }
 
 // ../core/runtime/history-store.ts
-var caches = /* @__PURE__ */ new Map();
-var repos = /* @__PURE__ */ new Map();
-function cacheOf(folder) {
-  const known = caches.get(folder);
+var caches = /* @__PURE__ */ new WeakMap();
+function cacheOf(place) {
+  const known = caches.get(place);
   if (known) return known;
-  const made = { files: /* @__PURE__ */ new Map(), index: null, isSeeded: false };
-  caches.set(folder, made);
+  const made = { repos: /* @__PURE__ */ new Map() };
+  caches.set(place, made);
   return made;
 }
 var parsed = (text3) => {
@@ -6636,29 +6792,47 @@ var parsed = (text3) => {
     return null;
   }
 };
-async function readHistory(place) {
-  const cache = cacheOf(place.folder);
+async function scan(place, previous, now) {
   const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
-  const names = new Set(listed.map((e) => e.name));
-  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
-  await Promise.all(
-    listed.map(async (e) => {
-      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text3 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text3 === null ? null : parsed(text3) });
-    })
-  );
-  return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
+  const current = previous && now >= previous.readAt ? previous : void 0;
+  const unchanged2 = current && now <= current.validThrough && current.files.size === listed.length && listed.every((e) => current.files.get(e.name)?.mtimeMs === e.mtimeMs);
+  if (unchanged2) return current;
+  const entries = await mapFiles(listed, async ({ name, mtimeMs }) => {
+    const cached = current?.files.get(name);
+    if (current && cached?.mtimeMs === mtimeMs) {
+      if (now <= current.validThrough) return [name, cached];
+      const docs = cached.docs.filter((d) => now - d.at <= HISTORY_KEEP_MS);
+      return [name, { ...cached, docs }];
+    }
+    const text3 = await place.fs.read(`${place.folder}/${name}`).catch(() => null);
+    const file = text3 === null ? null : parsed(text3);
+    if (!file) return null;
+    return [name, { mtimeMs, created: file.created, docs: historyDocs([file], now) }];
+  });
+  const files2 = new Map(entries.filter((x) => x !== null));
+  let validThrough = Infinity;
+  for (const file of files2.values())
+    for (const doc of file.docs) validThrough = Math.min(validThrough, doc.at + HISTORY_KEEP_MS);
+  return { files: files2, start: historyStart([...files2.values()], now), readAt: now, validThrough };
 }
-var DAY_MS4 = 24 * 60 * 6e4;
-function indexOf(place, files2, now) {
-  const cache = cacheOf(place.folder);
-  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
-  const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
-  if (cache.index?.said === said) return cache.index.index;
-  const index = answerIndex(historyDocs(files2, now));
-  cache.index = { said, index };
-  return index;
+async function readHistory(place, now) {
+  const cache = cacheOf(place);
+  if (cache.reading) {
+    const shared = await cache.reading;
+    if (now >= shared.readAt && now <= shared.validThrough) return shared;
+  }
+  const reading = scan(place, cache.history, now);
+  cache.reading = reading;
+  try {
+    const history = await reading;
+    if (cache.reading === reading) cache.history = history;
+    return history;
+  } finally {
+    if (cache.reading === reading) cache.reading = void 0;
+  }
+}
+function indexOf(history) {
+  return history.index ??= answerIndex([...history.files.values()].flatMap((file) => file.docs));
 }
 var parentOf = (path) => path.replace(/\/+[^/]*\/*$/, "") || "/";
 var baseName2 = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
@@ -6671,11 +6845,12 @@ function resolved(from, to) {
   }
   return parts.join("/") || "/";
 }
-function repoName(fs, folder) {
+function repoName(place, folder) {
+  const { repos } = cacheOf(place);
   const known = repos.get(folder);
   if (known) return known;
-  const found = findRepo(fs, folder).catch(() => null);
-  repos.set(folder, found);
+  const found = findRepo(place.fs, folder).catch(() => null);
+  rememberRecent(repos, folder, found);
   return found;
 }
 async function findRepo(fs, folder) {
@@ -6696,49 +6871,66 @@ async function findRepo(fs, folder) {
   }
   return null;
 }
-async function writeHistory(place, id, s, now) {
-  const path = `${place.folder}/${historyFileName(place.host, id)}`;
-  const previous = parsed(await place.fs.read(path).catch(() => ""));
+async function writeHistory(place, id, s, now, isSeed = false) {
+  const name = historyFileName(place.host, id);
+  const path = `${place.folder}/${name}`;
+  const text3 = await place.fs.read(path);
+  const previous = text3 === null ? null : parsed(text3);
+  if (text3 !== null && (isSeed || !previous || previous.session !== id || previous.host !== place.host)) return;
   const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
   if (isNothingToWrite) return;
-  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
+  const repo = s.place?.folder ? await repoName(place, s.place.folder) : null;
   const isReuse = s.ledger.closed.some((c) => mayReuseEarlier(c, s));
-  const index = isReuse ? indexOf(place, await readHistory(place), now) : null;
+  const index = isReuse ? indexOf(await readHistory(place, now)) : null;
   const listedFor = (item) => index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map((m) => m.doc) : [];
   const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor);
-  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
+  if (!isHistoryChanged(previous, next)) return;
+  await place.fs.write(path, JSON.stringify(next));
+  const cache = cacheOf(place);
+  cache.reading = void 0;
+  if (cache.history?.files.has(name)) {
+    const files2 = new Map(cache.history.files);
+    files2.delete(name);
+    cache.history = { ...cache.history, files: files2, index: void 0, start: historyStart([...files2.values()], now) };
+  }
 }
-async function seeded(place, now) {
-  const cache = cacheOf(place.folder);
-  if (cache.isSeeded) return;
+function seeded(place, now) {
+  const cache = cacheOf(place);
+  return cache.seed ??= seed(place, now).catch((error) => {
+    cache.seed = void 0;
+    throw error;
+  });
+}
+async function seed(place, now) {
   const listed = await place.fs.list(place.folder);
-  if (!listed.some((e) => e.name.startsWith(`${place.host}-`)))
-    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now);
-  cache.isSeeded = true;
+  if (listed.some((e) => e.name.startsWith(`${place.host}-`))) return;
+  for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now, true);
 }
 function addedQuestions(before, after) {
+  if (before.ledger.items === after.ledger.items) return [];
   const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
   return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
 }
 var inFlightOf = (s) => [...answersInFlight(s.ledger.closed, s)].join(" ");
 function isAnswersChanged(before, after) {
-  return before.ledger.closed !== after.ledger.closed || inFlightOf(before) !== inFlightOf(after);
-}
-function isHistoryStepNeeded(before, after) {
-  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0;
+  if (before.ledger.closed !== after.ledger.closed) return true;
+  if (before.sent === after.sent && before.lastActions === after.lastActions) return false;
+  return inFlightOf(before) !== inFlightOf(after);
 }
 async function historyStep(place, id, before, after, now) {
-  if (!place || !isHistoryStepNeeded(before, after)) return after;
+  if (!place) return { session: after };
   const added = addedQuestions(before, after);
+  const record2 = isAnswersChanged(before, after);
+  if (!record2 && !added.length) return { session: after };
   await seeded(place, now).catch(() => void 0);
-  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => void 0);
-  return tagged;
+  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
+  if (!record2) return { session };
+  return { session, record: (saved) => writeHistory(place, id, saved, now).catch(() => void 0) };
 }
 async function withEarlier(place, id, s, added, now) {
-  const files2 = await readHistory(place);
-  const index = indexOf(place, files2, now);
-  const isShown = isEarlierShown(historyStart(files2, now), now);
+  const history = await readHistory(place, now);
+  const index = indexOf(history);
+  const isShown = isEarlierShown(history.start, now);
   const matches = new Map(
     added.flatMap((item) => {
       const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
@@ -6746,7 +6938,10 @@ async function withEarlier(place, id, s, added, now) {
     })
   );
   if (matches.size === 0) return s;
-  const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
+  const items = s.ledger.items.map((i) => {
+    const earlier = matches.get(i.id);
+    return earlier ? { ...i, earlier } : i;
+  });
   return { ...s, ledger: { ...s.ledger, items } };
 }
 var RECORD_MATCHES = 3;
@@ -6755,9 +6950,9 @@ async function recordMatches(place, input, now) {
   if (!place || input.kind !== "question" || ask === "") return [];
   const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
   try {
-    const files2 = await readHistory(place);
-    if (now - historyStart(files2, now) < ROW_MEASUREMENT_MS) return [];
-    return rankedEarlier(indexOf(place, files2, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
+    const history = await readHistory(place, now);
+    if (now - history.start < ROW_MEASUREMENT_MS) return [];
+    return rankedEarlier(indexOf(history), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
   } catch {
     return [];
   }
@@ -7268,7 +7463,7 @@ function orderedKeys() {
 
 // ../node-host/command-log.ts
 import { readFile as readFile2, rename as rename4 } from "node:fs/promises";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
 var START_SLACK_MS = 2e3;
 async function isRunning(runner) {
@@ -7278,7 +7473,7 @@ async function isRunning(runner) {
   return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS;
 }
 function commandsPath(dir, sessionId) {
-  return commandLogPath(join3(dir, "sessions"), sessionId);
+  return commandLogPath(join4(dir, "sessions"), sessionId);
 }
 function commandsLockPath(dir, sessionId) {
   return `${commandsPath(dir, sessionId)}.lock`;
@@ -7308,10 +7503,10 @@ function removeCommands(dir, sessionId) {
 
 // ../node-host/viewer-files.ts
 import { readFile as readFile3, rm as rm2 } from "node:fs/promises";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 var NO_LEASES = { writtenAt: 0, leases: {} };
 function leasesPath(dir, sessionId) {
-  return join4(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
+  return join5(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
 function viewersLockPath(dir, sessionId) {
   return `${leasesPath(dir, sessionId)}.lock`;
@@ -7325,10 +7520,34 @@ function removeViewers(dir, sessionId) {
   return rm2(leasesPath(dir, sessionId), { force: true });
 }
 
-// ../node-host/session-state.ts
+// ../node-host/session-files.ts
+import { readdir as readdir3, readFile as readFile4, stat as stat2 } from "node:fs/promises";
+import { join as join6 } from "node:path";
 function statePath(dir, sessionId) {
-  return join5(dir, "sessions", sessionFile(sessionId));
+  return join6(dir, "sessions", sessionFile(sessionId));
 }
+async function sessionsToPrune(dir, keep, upgrade) {
+  const folder = join6(dir, "sessions");
+  const names = (await readdir3(folder).catch(missingAsNull) ?? []).filter(isSessionFile);
+  if (names.length <= KEPT_SESSIONS) return [];
+  const readable = await mapFiles(names, async (name) => {
+    const path = join6(folder, name);
+    const sessionId = name.slice(0, -".json".length);
+    try {
+      const { mtimeMs } = await stat2(path);
+      upgrade(JSON.parse(await readFile4(path, "utf8")), sessionId);
+      return { name, path, sessionId, mtimeMs };
+    } catch {
+      return null;
+    }
+  });
+  return staleSessionFiles(
+    readable.filter((f) => f !== null),
+    keep
+  );
+}
+
+// ../node-host/session-state.ts
 function lockedCommandStore(dir, sessionId, now, onChange) {
   return nodeCommandStore(dir, sessionId, now, (_path, fn) => withLock(commandsLockPath(dir, sessionId), fn), onChange);
 }
@@ -7337,7 +7556,7 @@ function sessionFileStore({
   upgrade
 }) {
   async function readSaved(dir, sessionId) {
-    const saved = await readFile4(statePath(dir, sessionId), "utf8").catch(missingAsNull);
+    const saved = await readFile5(statePath(dir, sessionId), "utf8").catch(missingAsNull);
     return saved === null ? { state: empty(sessionId), isSaved: false } : { state: upgrade(JSON.parse(saved), sessionId), isSaved: true };
   }
   async function readState2(dir, sessionId) {
@@ -7350,11 +7569,18 @@ function sessionFileStore({
   function recordMatchesNow2(input, now) {
     return recordMatches(questionHistory2, input, now);
   }
-  async function updateState2(dir, sessionId, change, now = Date.now) {
+  async function updateState2(dir, sessionId, change, now = Date.now, mode = "create") {
     const path = statePath(dir, sessionId);
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir, sessionId);
-      const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
+      if (!isSaved && mode === "existing") return current;
+      const { session: changed, record: record2 } = await historyStep(
+        questionHistory2,
+        sessionId,
+        current,
+        await change(current),
+        Date.now()
+      );
       if (isSaved && changed === current) return current;
       const commands = lockedCommandStore(dir, sessionId, now);
       const log = herdrLog(dir);
@@ -7363,47 +7589,30 @@ function sessionFileStore({
         pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
         log
       );
-      const tmp = `${path}.${process.pid}.tmp`;
-      await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
-      await rename5(tmp, path);
+      await atomicWritePrivateFile(path, JSON.stringify(next));
+      await record2?.(changed);
       await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
       return next;
     });
   }
   async function pruneSessions2(dir, keep) {
-    const folder = join5(dir, "sessions");
-    const names = (await readdir3(folder)).filter(isSessionFile);
-    if (names.length <= KEPT_SESSIONS) return;
-    const readable = await Promise.all(
-      names.map(async (name) => {
-        const path = join5(folder, name);
-        try {
-          const { mtimeMs } = await stat2(path);
-          upgrade(JSON.parse(await readFile4(path, "utf8")), name.slice(0, -".json".length));
-          return { name, path, mtimeMs };
-        } catch {
-          return null;
-        }
-      })
-    );
-    for (const { name, path, mtimeMs } of staleSessionFiles(
-      readable.filter((f) => f !== null),
-      keep
-    )) {
-      const sessionId = name.slice(0, -".json".length);
+    for (const { sessionId, path, mtimeMs } of await sessionsToPrune(dir, keep, upgrade)) {
       try {
         await tryWithLock(
           `${path}.updating`,
           () => tryWithLock(
-            `${path}.lock`,
+            `${path}.results`,
             () => tryWithLock(
-              commandsLockPath(dir, sessionId),
-              () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
-                if ((await stat2(path)).mtimeMs !== mtimeMs) return;
-                await unlink4(path);
-                await removeViewers(dir, sessionId);
-                await removeCommands(dir, sessionId);
-              })
+              `${path}.lock`,
+              () => tryWithLock(
+                commandsLockPath(dir, sessionId),
+                () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                  if ((await stat3(path)).mtimeMs !== mtimeMs) return;
+                  await unlink4(path);
+                  await removeViewers(dir, sessionId);
+                  await removeCommands(dir, sessionId);
+                })
+              )
             )
           )
         );
@@ -7412,23 +7621,27 @@ function sessionFileStore({
       }
     }
   }
-  function sessionStore2(dir, sessionId, now, onWrite) {
+  function sessionStore2(dir, sessionId, now, onWrite, mode = "create") {
     const read = () => readState2(dir, sessionId);
     return {
       now,
       read,
       readDurable: read,
       update: async (change) => {
+        let publish = false;
         const s = await updateState2(
           dir,
           sessionId,
-          onWrite ? async (current) => ({
-            ...await change(current),
-            writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1)
-          }) : change,
-          now
+          async (current) => {
+            const changed = await change(current);
+            if (!onWrite || mode === "existing" && changed === current) return changed;
+            publish = true;
+            return { ...changed, writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1) };
+          },
+          now,
+          mode
         );
-        await onWrite?.(s);
+        if (publish) await onWrite?.(s);
         return s;
       },
       exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
@@ -7495,8 +7708,9 @@ function isTabOpen(tabSeenAt, now) {
 var DIALOG_TOOL = "request_user_input_async";
 var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
 function parsed2(text3) {
+  if (typeof text3 !== "string") return null;
   try {
-    return JSON.parse(typeof text3 === "string" ? text3 : "");
+    return JSON.parse(text3);
   } catch {
     return null;
   }
@@ -7740,12 +7954,12 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)
 }
 
 // src/host.ts
-import { dirname as dirname3 } from "node:path";
+import { dirname as dirname4 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ../node-host/herdr-publish.ts
 import { existsSync } from "node:fs";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -7857,8 +8071,8 @@ function isNotTakingPresses(readAt, now) {
 }
 
 // ../node-host/herdr-panel.ts
-import { stat as stat3 } from "node:fs/promises";
-import { join as join6 } from "node:path";
+import { stat as stat4 } from "node:fs/promises";
+import { join as join7 } from "node:path";
 
 // ../core/remote/herdr-open.ts
 var HERDR_APP_TIMEOUT_MS = 5e3;
@@ -7989,18 +8203,18 @@ async function openHerdrPanel(allCalls, target, remembered, takesFocus) {
   if (split.code === TIMED_OUT_CODE) return { is: "unsure", why: failure(split) };
   return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
 }
-function herdrOpenText(open2, hasOwnInbox = true) {
-  if (open2.is === "not-opened")
-    return hasOwnInbox ? `Opened the inbox here, since ${open2.why}.` : `Couldn't open the inbox: ${open2.why}.`;
-  if (open2.is === "unsure")
-    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open2.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open2.why}.`;
-  if (open2.is === "opened") return "Opened the inbox in Herdr, to the right of this terminal.";
-  return open2.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
+function herdrOpenText(open3, hasOwnInbox = true) {
+  if (open3.is === "not-opened")
+    return hasOwnInbox ? `Opened the inbox here, since ${open3.why}.` : `Couldn't open the inbox: ${open3.why}.`;
+  if (open3.is === "unsure")
+    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open3.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open3.why}.`;
+  if (open3.is === "opened") return "Opened the inbox in Herdr, to the right of this terminal.";
+  return open3.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
 }
 function herdrPanelOpener({ hasOwnInbox = true } = {}) {
   let remembered = null;
   let pending = null;
-  const open2 = async (calls, target, takesFocus) => {
+  const open3 = async (calls, target, takesFocus) => {
     const opened = await openHerdrPanel(calls, target, remembered, takesFocus).catch((err) => ({
       is: "not-opened",
       why: err instanceof Error ? err.message : String(err)
@@ -8015,7 +8229,7 @@ function herdrPanelOpener({ hasOwnInbox = true } = {}) {
   let pendingTakesFocus = false;
   const start = (calls, target, takesFocus) => {
     pendingTakesFocus = takesFocus;
-    const started = open2(calls, target, takesFocus).finally(() => {
+    const started = open3(calls, target, takesFocus).finally(() => {
       if (pending === started) pending = null;
     });
     pending = started;
@@ -8038,16 +8252,16 @@ var OPENING_ELSEWHERE = {
 };
 var nodeCalls = (run2) => ({
   run: run2,
-  isFile: (path) => stat3(path).then(
+  isFile: (path) => stat4(path).then(
     (s) => s.isFile(),
     () => false
   )
 });
 function openPanelIn(run2, target, outside, takesFocus = true) {
   if (target?.kind !== "terminal") return Promise.resolve({ isShown: false, mayBeShown: false, text: outside });
-  const open2 = () => openPanel(nodeCalls(run2), target, takesFocus);
-  if (target.appHome === null) return open2();
-  return tryWithLock(join6(target.appHome, "inbox", `open-${target.terminal}`), open2, OPEN_LOCK_WAIT_MS).then(
+  const open3 = () => openPanel(nodeCalls(run2), target, takesFocus);
+  if (target.appHome === null) return open3();
+  return tryWithLock(join7(target.appHome, "inbox", `open-${target.terminal}`), open3, OPEN_LOCK_WAIT_MS).then(
     (held) => held.acquired ? held.value : OPENING_ELSEWHERE,
     (e) => ({
       isShown: false,
@@ -8059,8 +8273,8 @@ function openPanelIn(run2, target, outside, takesFocus = true) {
 var openPanelBeside = (env, run2, outside) => openPanelIn(run2, herdrTarget(env), outside);
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir4, readFile as readFile6, rm as rm3 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { readdir as readdir4, readFile as readFile7, rm as rm3 } from "node:fs/promises";
+import { join as join9 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
@@ -8074,11 +8288,11 @@ async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
 }
 
 // ../node-host/press-reads-file.ts
-import { readFile as readFile5 } from "node:fs/promises";
-import { join as join7 } from "node:path";
-var pressReadsPath = (dir, terminal) => join7(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
+import { readFile as readFile6 } from "node:fs/promises";
+import { join as join8 } from "node:path";
+var pressReadsPath = (dir, terminal) => join8(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
 async function savedPressReadAt(dir, terminal) {
-  const text3 = await readFile5(pressReadsPath(dir, terminal), "utf8").catch(() => null);
+  const text3 = await readFile6(pressReadsPath(dir, terminal), "utf8").catch(() => null);
   try {
     const at = JSON.parse(text3 ?? "null")?.at;
     return typeof at === "number" ? at : void 0;
@@ -8091,10 +8305,10 @@ var savePressReadAt = (dir, terminal, at) => atomicWritePrivateFile(pressReadsPa
 // ../node-host/herdr-terminal.ts
 var END_LOCK_WAIT_MS = 1500;
 var CLAIM_LOCK_WAIT_MS = 1e3;
-var claimPath = (dir, terminal) => join8(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
+var claimPath = (dir, terminal) => join9(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
-  const text3 = await readFile6(claimPath(dir, terminal), "utf8").catch(() => null);
+  const text3 = await readFile7(claimPath(dir, terminal), "utf8").catch(() => null);
   try {
     const c = JSON.parse(text3 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
@@ -8108,7 +8322,7 @@ var hasLeft = (claim, isRunning2) => claim.isEnded || claim.pid !== null && !isR
 var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessionId === sessionId ? !claim.isEnded : hasLeft(claim, isRunning2));
 var files = {
   list: (folder) => readdir4(folder),
-  read: (path) => readFile6(path, "utf8"),
+  read: (path) => readFile7(path, "utf8"),
   remove: (path) => rm3(path, { force: true }),
   removeFolder: (path) => rm3(path, { recursive: true, force: true })
 };
@@ -8160,7 +8374,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target = herdrTarget(env);
   if (!target) return void 0;
   const report = herdrReporter(log);
-  const isNextBuild = existsSync(join9(host.pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync(join10(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
     let isPanelDue = false;
@@ -8248,7 +8462,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
       }),
       dialogs: () => [],
       settleWindowMs: SETTLE_WINDOW_MS,
-      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url))),
+      pluginRoot: dirname4(dirname4(fileURLToPath(import.meta.url))),
       opensPanelAtFirstAsk: true
     },
     log
@@ -8331,17 +8545,17 @@ async function withoutSharedTerminal(env, run2, pid, log) {
 
 // src/hook.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { resolve as resolve3 } from "node:path";
+import { resolve as resolve4 } from "node:path";
 
 // src/dialogs.ts
 function dialogLines(d, isDismissed2 = false) {
   const isAnswered = (index) => d.answers[index] !== void 0;
   const answered = d.questions.filter((_, index) => isAnswered(index));
-  const open2 = d.questions.filter((_, index) => !isAnswered(index));
+  const open3 = d.questions.filter((_, index) => !isAnswered(index));
   const pairs = d.questions.flatMap((q, index) => isAnswered(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
   return [
     ...answered.length > 0 ? [dialogActivity(answered, { kind: "answered", answer: pairs.join(", ") })] : [],
-    ...open2.length > 0 ? [dialogActivity(open2, { kind: isDismissed2 ? "dismissed" : "open" })] : []
+    ...open3.length > 0 ? [dialogActivity(open3, { kind: isDismissed2 ? "dismissed" : "open" })] : []
   ];
 }
 function noteTurnDialogs(s, dialogs) {
@@ -8420,11 +8634,12 @@ function unranDelegatesTakenBack(s, refs) {
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
-import { open, stat as stat4 } from "node:fs/promises";
+import { open as open2, stat as stat5 } from "node:fs/promises";
 import * as zlib from "node:zlib";
-var canReadZstd = typeof zlib.createZstdDecompress === "function";
-var isCompressed = (path) => path.endsWith(".zst");
-async function plainBytesBefore(path, bytes, end) {
+
+// ../node-host/transcript-file.ts
+import { open } from "node:fs/promises";
+async function plainBytesBefore(path, bytes, end = Infinity) {
   const file = await open(path, "r");
   try {
     const stop = Math.min(end, (await file.stat()).size);
@@ -8436,6 +8651,15 @@ async function plainBytesBefore(path, bytes, end) {
     await file.close();
   }
 }
+function transcriptText({ buf, start }) {
+  if (start === 0) return buf.toString("utf8");
+  const newline = buf.indexOf("\n");
+  return newline < 0 ? null : buf.toString("utf8", newline + 1);
+}
+
+// src/rollout-file.ts
+var canReadZstd = typeof zlib.createZstdDecompress === "function";
+var isCompressed = (path) => path.endsWith(".zst");
 async function compressedBytesBefore(path, bytes, end) {
   if (!canReadZstd) throw new Error("This Node cannot read zstd");
   const kept = [];
@@ -8467,7 +8691,7 @@ var TAIL_KEPT_BYTES = 8 * 1024 * 1024;
 async function bytesBefore(path, bytes, end = Infinity) {
   if (!isCompressed(path)) return plainBytesBefore(path, bytes, end);
   if (end !== Infinity || bytes > TAIL_KEPT_BYTES) return compressedBytesBefore(path, bytes, end);
-  const info = await stat4(path);
+  const info = await stat5(path);
   const version = `${info.size}:${info.mtimeMs}`;
   let known = tails.get(path);
   if (known?.version !== version) {
@@ -8482,7 +8706,7 @@ async function bytesBefore(path, bytes, end = Infinity) {
 }
 async function firstBytes(path, bytes) {
   if (!isCompressed(path)) {
-    const file = await open(path, "r");
+    const file = await open2(path, "r");
     try {
       const buf = Buffer.alloc(bytes);
       const { bytesRead } = await file.read(buf, 0, bytes, 0);
@@ -8497,7 +8721,9 @@ async function firstBytes(path, bytes) {
 // src/rollout-rows.ts
 async function readSessionMeta(path) {
   try {
-    const first = (await firstBytes(path, 64 * 1024)).toString("utf8").split("\n")[0] ?? "";
+    const buf = await firstBytes(path, 64 * 1024);
+    const newline = buf.indexOf("\n");
+    const first = buf.toString("utf8", 0, newline === -1 ? buf.length : newline);
     const meta = JSON.parse(first);
     return meta.type === "session_meta" ? meta : null;
   } catch {
@@ -8536,7 +8762,7 @@ var jsonRecord = (raw) => {
 };
 
 // src/rollout-commands.ts
-import { resolve as resolve2 } from "node:path";
+import { resolve as resolve3 } from "node:path";
 var SHELL_CALLS = /* @__PURE__ */ new Set(["shell", "shell_command", "exec_command", "container.exec"]);
 function commandText2(command) {
   if (isText(command)) return command;
@@ -8590,7 +8816,7 @@ var shellLines = (command) => {
   const line = command === "" ? null : toolActivity("Bash", { command });
   return line ? [line] : [];
 };
-var editLines = (patch, cwd) => patchFiles(patch).map((file) => `edited ${resolve2(cwd || "/", file)}`);
+var editLines = (patch, cwd) => patchFiles(patch).map((file) => `edited ${resolve3(cwd || "/", file)}`);
 function callLines(p, hasCommandRows2, cwd) {
   const name = textOf3(p.name);
   if (p.type === "local_shell_call") return hasCommandRows2 ? [] : shellLines(callCommand(p));
@@ -8757,6 +8983,28 @@ function turnTriggers(lines) {
   }
   return triggers;
 }
+function* linesOfTurn(lines, turnId) {
+  const spans = [];
+  let wanted = turnId;
+  let end = lines.length;
+  for (let at = end - 1; at >= 0; at--) {
+    const line = lines[at];
+    if (!line?.includes('"task_started"')) continue;
+    const event = turnEventOfRow(jsonRecord(line));
+    if (event?.kind !== "started" || !event.id) continue;
+    const id = event.id;
+    wanted ??= id;
+    if (id === wanted) spans.push({ start: at + 1, end });
+    end = at;
+  }
+  if (end === lines.length || wanted === "") spans.push({ start: 0, end });
+  for (const span of spans.reverse()) {
+    for (let i = span.start; i < span.end; i++) {
+      const line = lines[i];
+      if (line) yield line;
+    }
+  }
+}
 function turnOf(lines, turnId) {
   const none = {
     dialogs: [],
@@ -8767,8 +9015,7 @@ function turnOf(lines, turnId) {
     unranDelegates: []
   };
   try {
-    const byTurn = /* @__PURE__ */ new Map();
-    const newTurn = () => ({
+    const turn = {
       dialogs: [],
       executions: [],
       calls: /* @__PURE__ */ new Map(),
@@ -8777,10 +9024,8 @@ function turnOf(lines, turnId) {
       itemTexts: [],
       messageTexts: [],
       rows: []
-    });
-    let current = "";
-    let newest2 = "";
-    for (const line of lines) {
+    };
+    for (const line of linesOfTurn(lines, turnId)) {
       if (!MARKERS.some((m) => line.includes(m))) continue;
       let row;
       try {
@@ -8790,25 +9035,17 @@ function turnOf(lines, turnId) {
       }
       const p = row.payload;
       if (!p) continue;
-      if (row.type === "event_msg" && p.type === "task_started" && p.turn_id) {
-        current = p.turn_id;
-        newest2 = current;
-        if (!byTurn.has(current)) byTurn.set(current, newTurn());
-        continue;
-      }
-      const turn2 = byTurn.get(current) ?? newTurn();
-      byTurn.set(current, turn2);
-      turn2.rows.push(row);
+      turn.rows.push(row);
       if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "CommandExecution") {
         if (p.item.status === "declined") continue;
         const output = p.item.aggregated_output;
-        turn2.executions.push({ command: commandText2(p.item.command), output: isText(output) ? output : "" });
+        turn.executions.push({ command: commandText2(p.item.command), output: isText(output) ? output : "" });
       } else if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "AgentMessage") {
-        turn2.itemTexts.push(contentText(p.item.content));
+        turn.itemTexts.push(contentText(p.item.content));
       } else if (row.type === "response_item" && p.type === "message" && p.role === "assistant") {
-        turn2.messageTexts.push(contentText(p.content));
+        turn.messageTexts.push(contentText(p.content));
       } else if (row.type === "response_item" && p.type === "function_call" && p.name === PLAN_TOOL) {
-        turn2.plan = codexPlanOf(p.arguments) ?? turn2.plan;
+        turn.plan = codexPlanOf(p.arguments) ?? turn.plan;
       } else if (row.type === "response_item" && p.type === "function_call" && p.name === DIALOG_TOOL) {
         let args;
         try {
@@ -8816,7 +9053,7 @@ function turnOf(lines, turnId) {
         } catch {
           continue;
         }
-        turn2.dialogs.push({
+        turn.dialogs.push({
           callId: p.call_id ?? null,
           questions: dialogQuestions(args.questions),
           isFollowedByMessage: false,
@@ -8824,22 +9061,19 @@ function turnOf(lines, turnId) {
         });
       } else if (row.type === "response_item" && p.type === "message" && p.role === "user") {
         const replies = dialogAnswersOf(contentText(p.content));
-        turn2.dialogs = turn2.dialogs.map((d) => {
+        turn.dialogs = turn.dialogs.map((d) => {
           const given = replies.filter((r) => r.callId === d.callId).map((r) => [r.index, r.answer]);
           return { ...d, isFollowedByMessage: true, answers: { ...d.answers, ...Object.fromEntries(given) } };
         });
       } else if (row.type === "response_item" && (p.type === "function_call" || p.type === "local_shell_call")) {
         const command = callCommand(p);
-        if (command !== "" && p.call_id) turn2.calls.set(p.call_id, { command, output: "" });
+        if (command !== "" && p.call_id) turn.calls.set(p.call_id, { command, output: "" });
       } else if (row.type === "response_item" && p.type === "function_call_output" && p.call_id) {
-        const call = turn2.calls.get(p.call_id);
+        const call = turn.calls.get(p.call_id);
         const output = outputText(p.output);
-        if (call && !isUnranOutput(output)) turn2.called.push({ command: call.command, output });
+        if (call && !isUnranOutput(output)) turn.called.push({ command: call.command, output });
       }
     }
-    const wanted = newest2 === "" ? "" : turnId ?? newest2;
-    const turn = byTurn.get(wanted);
-    if (!turn) return none;
     const unran = unranCalls(turn.rows);
     return {
       dialogs: turn.dialogs.filter((d) => d.questions.length > 0),
@@ -8854,16 +9088,14 @@ function turnOf(lines, turnId) {
   }
 }
 var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf3(record(record(row.payload).item).type));
-function dialogAnswersIn(rows) {
-  const answers = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    const p = record(row.payload);
-    const isUserMessage = row.type === "response_item" && p.type === "message" && p.role === "user";
-    const text3 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
-    for (const reply of dialogAnswersOf(text3))
-      answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer });
-  }
-  return answers;
+function recordDialogAnswers(answers, row) {
+  const p = record(row.payload);
+  let text3;
+  if (isItem(row, "UserMessage")) text3 = contentText(record(p.item).content);
+  else if (row.type === "response_item" && p.type === "message" && p.role === "user") text3 = contentText(p.content);
+  else return;
+  for (const reply of dialogAnswersOf(text3))
+    answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer });
 }
 function turnsOf(rows, cwd, answers, isInterrupted) {
   const hasMessageRows = rows.some((row) => isItem(row, "UserMessage", "AgentMessage"));
@@ -8906,6 +9138,7 @@ function turnsOf(rows, cwd, answers, isInterrupted) {
   return turns;
 }
 function rolloutTurns(lines, cwd) {
+  const answers = /* @__PURE__ */ new Map();
   const groups = [];
   for (const line of lines) {
     let row;
@@ -8923,9 +9156,11 @@ function rolloutTurns(lines, cwd) {
     const group = groups.at(-1);
     if (event?.kind === "completed") group.isComplete = true;
     else if (event?.kind === "aborted") group.isInterrupted = true;
-    else group.rows.push(row);
+    else {
+      recordDialogAnswers(answers, row);
+      group.rows.push(row);
+    }
   }
-  const answers = dialogAnswersIn(groups.flatMap((g) => g.rows));
   return groups.map((g) => ({
     id: g.id,
     isComplete: g.isComplete,
@@ -8954,37 +9189,45 @@ function rolloutOfLines(lines, cwd, currentTurnId) {
 }
 
 // src/transcript.ts
-import { readdir as readdir5, stat as stat5 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join10 } from "node:path";
+import { readdir as readdir5, stat as stat6 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname5, join as join11 } from "node:path";
 async function namesIn(dir, pattern) {
   const names = await readdir5(dir).catch(() => []);
   return names.filter((n) => pattern.test(n)).sort().reverse();
 }
 var ROLLOUT_NAME = canReadZstd ? /^rollout-.+\.jsonl(\.zst)?$/ : /^rollout-.+\.jsonl$/;
 var plainName = (name) => name.replace(/\.zst$/, "");
-async function rolloutsIn(folder, isWanted) {
-  const names = (await namesIn(folder, ROLLOUT_NAME)).filter((n) => isWanted(plainName(n)));
-  const byNewest = (a, b) => plainName(b).localeCompare(plainName(a)) || a.length - b.length;
-  return names.sort(byNewest);
+async function newestRolloutIn(folder, isWanted) {
+  const names = await readdir5(folder).catch(() => []);
+  let newest2 = null;
+  for (const name of names) {
+    if (!ROLLOUT_NAME.test(name)) continue;
+    const plain = plainName(name);
+    if (!isWanted(plain)) continue;
+    if (newest2 === null) {
+      newest2 = name;
+      continue;
+    }
+    const order = plain.localeCompare(plainName(newest2)) || newest2.length - name.length;
+    if (order > 0 || order === 0 && name > newest2) newest2 = name;
+  }
+  return newest2 === null ? null : join11(folder, newest2);
 }
 async function newestRollout(codexHome, isWanted) {
-  const sessions = join10(codexHome, "sessions");
+  const sessions = join11(codexHome, "sessions");
   for (const year of await namesIn(sessions, /^\d{4}$/))
-    for (const month of await namesIn(join10(sessions, year), /^\d{2}$/))
-      for (const day of await namesIn(join10(sessions, year, month), /^\d{2}$/)) {
-        const folder = join10(sessions, year, month, day);
-        const [name] = await rolloutsIn(folder, isWanted);
-        if (name !== void 0) return join10(folder, name);
+    for (const month of await namesIn(join11(sessions, year), /^\d{2}$/))
+      for (const day of await namesIn(join11(sessions, year, month), /^\d{2}$/)) {
+        const found = await newestRolloutIn(join11(sessions, year, month, day), isWanted);
+        if (found !== null) return found;
       }
-  const archive = join10(codexHome, "archived_sessions");
-  const [archived] = await rolloutsIn(archive, isWanted);
-  return archived === void 0 ? null : join10(archive, archived);
+  return newestRolloutIn(join11(codexHome, "archived_sessions"), isWanted);
 }
 function codexHomeOf(path) {
-  const folder = dirname4(path);
-  if (basename2(folder) === "archived_sessions") return dirname4(folder);
-  const sessions = dirname4(dirname4(dirname4(folder)));
-  return basename2(sessions) === "sessions" ? dirname4(sessions) : null;
+  const folder = dirname5(path);
+  if (basename2(folder) === "archived_sessions") return dirname5(folder);
+  const sessions = dirname5(dirname5(dirname5(folder)));
+  return basename2(sessions) === "sessions" ? dirname5(sessions) : null;
 }
 async function historyBase(path) {
   const base = (await readSessionMeta(path))?.payload?.history_base;
@@ -9000,10 +9243,9 @@ async function historyBase(path) {
 }
 var TAIL_BYTES = 4 * 1024 * 1024;
 async function linesBefore(path, bytes, end = Infinity) {
-  const { buf, start } = await bytesBefore(path, bytes, end);
-  const lines = buf.toString("utf8").split("\n");
-  if (start > 0) lines.shift();
-  return { lines, start, read: buf.length };
+  const window = await bytesBefore(path, bytes, end);
+  const lines = transcriptText(window)?.split("\n") ?? [];
+  return { lines, start: window.start, read: window.buf.length };
 }
 var TURN_ROW_BYTES = 64 * 1024;
 async function tailLines(path, bytes) {
@@ -9218,7 +9460,7 @@ async function handleHook(input, deps) {
       const toolInput = input.tool_input ?? {};
       const command = typeof toolInput.command === "string" ? toolInput.command : "";
       if (tool === "apply_patch") {
-        const files2 = patchFiles(command).map((f) => resolve3(input.cwd || "/", f));
+        const files2 = patchFiles(command).map((f) => resolve4(input.cwd || "/", f));
         await write(
           (s) => files2.reduce(
             (x, f) => noteActivity(x, `edited ${f}`),
@@ -9311,18 +9553,18 @@ async function handleHook(input, deps) {
 
 // src/data-dir.ts
 import { homedir as homedir2 } from "node:os";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 function dataDir(env, pluginRoot) {
   const fromEnv = env.INBOX_DATA || env.PLUGIN_DATA;
   if (fromEnv) return fromEnv;
   const m = pluginRoot.match(/^(.*)\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+$/);
   if (m) return `${m[1]}/plugins/data/${m[3]}-${m[2]}`;
-  return join11(homedir2(), ".codex", "inbox-dev");
+  return join12(homedir2(), ".codex", "inbox-dev");
 }
 
 // ../node-host/run.ts
 import { execFile as execFile2 } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve4) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve5) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile2(
@@ -9340,7 +9582,7 @@ var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve
         const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
-        resolve4({
+        resolve5({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
@@ -9354,7 +9596,7 @@ var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve
     child.stdin?.end(input);
   } catch (err) {
     const errorCode = err.code;
-    resolve4({
+    resolve5({
       code: UNSTARTABLE_CODE,
       stdout: "",
       stderr: err instanceof Error ? err.message : String(err),
@@ -9369,20 +9611,18 @@ function exitCodeOf(err) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir6, readFile as readFile7, stat as stat6 } from "node:fs/promises";
-import { join as join12 } from "node:path";
+import { readdir as readdir6, readFile as readFile8, stat as stat7 } from "node:fs/promises";
+import { join as join13 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
-    const names = await readdir6(folder).catch(() => []);
-    const listed = await Promise.all(
-      names.map(async (name) => {
-        const info = await stat6(join12(folder, name)).catch(() => null);
-        return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
-      })
-    );
+    const names = (await readdir6(folder).catch(missingAsNull) ?? []).filter((name) => name.endsWith(".json"));
+    const listed = await mapFiles(names, async (name) => {
+      const info = await stat7(join13(folder, name)).catch(() => null);
+      return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
+    });
     return listed.filter((x) => x !== null);
   },
-  read: (path) => readFile7(path, "utf8"),
+  read: (path) => readFile8(path, "utf8").catch(missingAsNull),
   write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState2) {
@@ -9393,14 +9633,12 @@ function questionHistoryPlace(env, dir, host, readState2) {
     folder,
     host,
     keptSessions: async () => {
-      const names = (await readdir6(join12(dir, "sessions")).catch(() => [])).filter(isSessionFile);
-      const read = await Promise.all(
-        names.map(async (name) => {
-          const id = name.slice(0, -".json".length);
-          const session = await readState2(dir, id).catch(() => null);
-          return session ? { id, session } : null;
-        })
-      );
+      const names = (await readdir6(join13(dir, "sessions")).catch(() => [])).filter(isSessionFile);
+      const read = await mapFiles(names, async (name) => {
+        const id = name.slice(0, -".json".length);
+        const session = await readState2(dir, id).catch(() => null);
+        return session ? { id, session } : null;
+      });
       return read.filter((x) => x !== null);
     }
   };
@@ -9410,11 +9648,11 @@ function questionHistoryPlace(env, dir, host, readState2) {
 async function main() {
   let raw = "";
   for await (const chunk of process.stdin) raw += chunk;
-  const dist = dirname5(fileURLToPath2(import.meta.url));
-  const dir = dataDir(process.env, dirname5(dist));
+  const dist = dirname6(fileURLToPath2(import.meta.url));
+  const dir = dataDir(process.env, dirname6(dist));
   const isInSharedDaemon = await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
-  const startUpdate = detachedUpdate(dir, process.env, join13(dist, "update.mjs"));
+  const startUpdate = detachedUpdate(dir, process.env, join14(dist, "update.mjs"));
   const input = JSON.parse(raw);
   const codexPid = input.hook_event_name === "SessionStart" ? (await ancestorCodex(run, process.ppid))?.pid ?? null : null;
   const out = await handleHook(input, {

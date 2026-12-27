@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 
 // src/install-main.ts
 import { copyFile as copyFile2, mkdir as mkdir4, readFile as readFile2, rm as rm3 } from "node:fs/promises";
-import { dirname as dirname4, join as join2, resolve } from "node:path";
+import { dirname as dirname4, join as join3, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ../core/domain/local-paths.ts
@@ -511,17 +511,25 @@ async function answerHerdrMod(files, appHome, bundledFolder, isYes, now) {
 }
 
 // ../node-host/atomic-write.ts
+import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 async function ensurePrivateDir(dir) {
   await mkdir(dir, { recursive: true, mode: 448 });
 }
-var tmpCount = 0;
-async function atomicWritePrivateFile(path, text) {
-  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
-  await ensurePrivateDir(dirname(path));
+async function writePrivateFile(path, text) {
   try {
-    await writeFile(tmp, text, { mode: 384 });
+    await writeFile(path, text, { mode: 384 });
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+    await ensurePrivateDir(dirname(path));
+    await writeFile(path, text, { mode: 384 });
+  }
+}
+async function atomicWritePrivateFile(path, text) {
+  const tmp = join(dirname(path), `.inbox-${randomUUID()}.tmp`);
+  try {
+    await writePrivateFile(tmp, text);
     await rename(tmp, path);
   } catch (error) {
     await unlink(tmp).catch(() => void 0);
@@ -760,7 +768,7 @@ ${CUT.replace(/[[\]]/g, "\\$&")}
 (?:${FENCE}
 )?(?=
 |$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(
@@ -801,7 +809,7 @@ function hooksJson(command, approve) {
 
 // src/install-copy.ts
 import { copyFile, mkdir as mkdir3, rename as rename3 } from "node:fs/promises";
-import { basename, dirname as dirname3, join } from "node:path";
+import { basename, dirname as dirname3, join as join2 } from "node:path";
 var BUILT_FILES = [
   "herdr-mod/mod.json",
   "herdr-mod/main.js",
@@ -817,20 +825,20 @@ var BUILT_FILES = [
   "server.mjs"
 ];
 async function copyBuilt(built, dist) {
-  await mkdir3(join(dist, "herdr-mod"), { recursive: true });
-  await mkdir3(join(dist, "skills", "inbox"), { recursive: true });
-  await mkdir3(join(dist, "skills", "report"), { recursive: true });
-  await mkdir3(join(dist, "assets"), { recursive: true });
+  await mkdir3(join2(dist, "herdr-mod"), { recursive: true });
+  await mkdir3(join2(dist, "skills", "inbox"), { recursive: true });
+  await mkdir3(join2(dist, "skills", "report"), { recursive: true });
+  await mkdir3(join2(dist, "assets"), { recursive: true });
   for (const name of BUILT_FILES) {
-    const temporary = join(dist, dirname3(name), `.${basename(name)}.${process.pid}.tmp`);
-    await copyFile(join(built, name), temporary);
-    await rename3(temporary, join(dist, name));
+    const temporary = join2(dist, dirname3(name), `.${basename(name)}.${process.pid}.tmp`);
+    await copyFile(join2(built, name), temporary);
+    await rename3(temporary, join2(dist, name));
   }
 }
 
 // src/install-main.ts
 var shellQuoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
-var pluginFolder = (home) => join2(home, ".gemini", "config", "plugins", "inbox");
+var pluginFolder = (home) => join3(home, ".gemini", "config", "plugins", "inbox");
 var FORCE_HERDR_MOD = "--herdr-mod";
 async function installHerdrMod(home, bundledFolder, isForced) {
   const named = process.env.HERDR_APP_HOME;
@@ -843,7 +851,7 @@ async function installHerdrMod(home, bundledFolder, isForced) {
   const isYes = before.installed === "missing" && (isForced || before.answer === null);
   const now = Date.now();
   const result = isYes ? await answerHerdrMod(startFiles, appHome, bundledFolder, true, now) : await keepHerdrModCurrent(startFiles, appHome, bundledFolder, now);
-  const folder = join2(appHome, "mods", "inbox");
+  const folder = join3(appHome, "mods", "inbox");
   if (result.is === "failed") throw new Error(result.text);
   if (result.is === "installed") return `Installed the inbox mod in Herdr in ${folder}.`;
   if (result.is === "updated") return `Updated the inbox mod in Herdr in ${folder}.`;
@@ -865,23 +873,23 @@ async function main() {
     throw new Error(`The inbox for agy needs Node.js ${22} or later, and this is Node.js ${process.version}.`);
   const root = pluginFolder(resolve(home));
   const built = dirname4(fileURLToPath(import.meta.url));
-  const dist = join2(root, "dist");
-  const replacedServer = await readFile2(join2(dist, "server.mjs"), "utf8").catch(() => null);
-  const isRestartNeeded = replacedServer !== null && !replacedServer.includes("cc1c167f14cb");
+  const dist = join3(root, "dist");
+  const replacedServer = await readFile2(join3(dist, "server.mjs"), "utf8").catch(() => null);
+  const isRestartNeeded = replacedServer !== null && !replacedServer.includes("0136f4fe1b2b");
   await mkdir4(root, { recursive: true });
-  await copyFile2(join2(dirname4(built), NEXT_BUILD_MARK), join2(root, NEXT_BUILD_MARK)).catch(
-    () => rm3(join2(root, NEXT_BUILD_MARK), { force: true })
+  await copyFile2(join3(dirname4(built), NEXT_BUILD_MARK), join3(root, NEXT_BUILD_MARK)).catch(
+    () => rm3(join3(root, NEXT_BUILD_MARK), { force: true })
   );
   await copyBuilt(built, dist);
-  await atomicWritePrivateFile(join2(dist, "node-path"), `${process.execPath}
+  await atomicWritePrivateFile(join3(dist, "node-path"), `${process.execPath}
 `);
-  const runNode = join2(dist, "run-node.sh");
+  const runNode = join3(dist, "run-node.sh");
   const command = (...args) => `exec ${["/bin/sh", runNode, ...args].map(shellQuoted).join(" ")}`;
   const json = (value) => `${JSON.stringify(value, null, 2)}
 `;
-  const hooks = hooksJson(command("--hook", join2(dist, "hook.mjs")), command("--approve", join2(dist, "approve.mjs")));
+  const hooks = hooksJson(command("--hook", join3(dist, "hook.mjs")), command("--approve", join3(dist, "approve.mjs")));
   await atomicWritePrivateFile(
-    join2(root, "plugin.json"),
+    join3(root, "plugin.json"),
     json({
       name: "inbox",
       displayName: "Inbox",
@@ -890,24 +898,24 @@ async function main() {
       logo: "assets/logo.svg"
     })
   );
-  await atomicWritePrivateFile(join2(root, "hooks.json"), json(hooks));
-  await mkdir4(join2(root, "assets"), { recursive: true });
-  await copyFile2(join2(dist, "assets", "logo.svg"), join2(root, "assets", "logo.svg"));
+  await atomicWritePrivateFile(join3(root, "hooks.json"), json(hooks));
+  await mkdir4(join3(root, "assets"), { recursive: true });
+  await copyFile2(join3(dist, "assets", "logo.svg"), join3(root, "assets", "logo.svg"));
   for (const skill of ["inbox", "report"]) {
-    await mkdir4(join2(root, "skills", skill), { recursive: true });
-    await copyFile2(join2(dist, "skills", skill, "SKILL.md"), join2(root, "skills", skill, "SKILL.md"));
+    await mkdir4(join3(root, "skills", skill), { recursive: true });
+    await copyFile2(join3(dist, "skills", skill, "SKILL.md"), join3(root, "skills", skill, "SKILL.md"));
   }
-  for (const folder of [root, dist]) await rm3(join2(folder, "skills", "open"), { recursive: true, force: true });
+  for (const folder of [root, dist]) await rm3(join3(folder, "skills", "open"), { recursive: true, force: true });
   await atomicWritePrivateFile(
-    join2(root, "mcp_config.json"),
-    json({ mcpServers: { inbox: { command: "/bin/sh", args: [runNode, join2(dist, "server.mjs")] } } })
+    join3(root, "mcp_config.json"),
+    json({ mcpServers: { inbox: { command: "/bin/sh", args: [runNode, join3(dist, "server.mjs")] } } })
   );
   console.log(`Installed inbox ${"0.10.1"} for agy in ${root}`);
   if (isRestartNeeded)
     console.log(
       "Quit and reopen Antigravity, and each running agy, once. This update changes a part of the inbox that only a restart loads."
     );
-  console.log(await installHerdrMod(resolve(home), join2(built, "herdr-mod"), process.argv.includes(FORCE_HERDR_MOD)));
+  console.log(await installHerdrMod(resolve(home), join3(built, "herdr-mod"), process.argv.includes(FORCE_HERDR_MOD)));
 }
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : String(err));

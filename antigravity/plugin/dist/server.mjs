@@ -24,7 +24,8 @@ function handlerLoader({
   let failed = null;
   let loadError = null;
   let isBundleGone = false;
-  let turn = Promise.resolve();
+  let loading = null;
+  const active = () => running?.handler ?? null;
   async function newest() {
     const path = await bundle2();
     isBundleGone = path === null;
@@ -60,12 +61,12 @@ function handlerLoader({
   return {
     /** The handler for the next message, from the newest build that may run. Calls resolve in the order they came. */
     current() {
-      const next = turn.then(newest);
-      turn = next.catch(() => void 0);
-      return next;
+      return loading ??= newest().finally(() => {
+        loading = null;
+      });
     },
     /** The handler that runs once the calls to `current` so far ended. It loads none. */
-    running: () => turn.then(() => running?.handler ?? null),
+    running: () => loading ? loading.then(active, active) : Promise.resolve(active()),
     loadError: () => loadError,
     isBundleGone: () => isBundleGone
   };
@@ -104,7 +105,7 @@ var loader = handlerLoader({
   missing: `no ${bundle}`,
   create: (module, replaced) => module.createHandler({
     startedAt,
-    loaderBuild: "cc1c167f14cb",
+    loaderBuild: "0136f4fe1b2b",
     handover: replaced?.handover() ?? null,
     loadError: loader.loadError,
     isBundleGone: loader.isBundleGone

@@ -637,23 +637,23 @@ function parse(value) {
   throw new Error("Invalid companion operation.");
 }
 async function liveSocket(path) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const client = net.createConnection(path);
     const finish = (live) => {
       client.destroy();
-      resolve(live);
+      resolve2(live);
     };
     client.once("connect", () => finish(true));
     client.once("error", () => finish(false));
     client.setTimeout(500, () => finish(true));
   });
 }
-async function startCompanion(dir2, handler, log) {
+async function startCompanion(dir2, handler, log2) {
   try {
     await scope(dir2);
   } catch (error) {
     if (error.code !== "ENOENT")
-      log(error instanceof Error ? error.message : "Companion configuration failed.");
+      log2(error instanceof Error ? error.message : "Companion configuration failed.");
     return async () => {
     };
   }
@@ -680,6 +680,7 @@ async function startCompanion(dir2, handler, log) {
     await unlink(path);
   }
   const clients = /* @__PURE__ */ new Set();
+  const maxRequest = 65536;
   let active = 0;
   const server = net.createServer((client) => {
     if (clients.size >= 8) {
@@ -696,19 +697,29 @@ async function startCompanion(dir2, handler, log) {
     client.on("error", () => {
     });
     client.setTimeout(9e4, () => client.destroy());
-    let input = Buffer.alloc(0), started = false;
+    let pending = null;
+    let length = 0;
+    let started = false;
     client.on("data", (chunk) => {
       if (started) {
         client.destroy();
         return;
       }
-      input = Buffer.concat([input, typeof chunk === "string" ? Buffer.from(chunk) : chunk]);
-      if (input.length > 65536) {
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      if (length + bytes.length > maxRequest) {
         client.destroy();
         return;
       }
-      const end = input.indexOf(10);
-      if (end < 0) return;
+      const newline = bytes.indexOf(10);
+      if (newline < 0 || pending) {
+        pending ??= Buffer.allocUnsafe(maxRequest);
+        bytes.copy(pending, length);
+      }
+      const end = length + newline;
+      length += bytes.length;
+      if (newline < 0) return;
+      const input = pending ? pending.subarray(0, length) : bytes;
+      pending = null;
       started = true;
       if (active >= 8) {
         client.destroy();
@@ -737,24 +748,35 @@ async function startCompanion(dir2, handler, log) {
       })();
     });
   });
-  await new Promise((resolve, reject) => {
+  await new Promise((resolve2, reject) => {
     server.once("error", reject);
-    server.listen(path, resolve);
+    server.listen(path, () => {
+      server.off("error", reject);
+      resolve2();
+    });
   });
-  server.on("error", (error) => log(error.message));
-  await chmod(path, 384);
-  const owned = await lstat(path);
-  return async () => {
+  server.on("error", (error) => log2(error.message));
+  const close = async () => {
     for (const client of clients) client.destroy();
-    await new Promise((resolve) => server.close(() => resolve()));
-    const current = await lstat(path).catch(() => null);
-    if (current?.ino === owned.ino) await unlink(path);
+    await new Promise((resolve2) => server.close(() => resolve2()));
   };
+  try {
+    await chmod(path, 384);
+    const owned = await lstat(path);
+    return async () => {
+      await close();
+      const current = await lstat(path).catch(() => null);
+      if (current?.ino === owned.ino) await unlink(path);
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 // src/server-main.ts
 import { readdir, stat as stat3 } from "node:fs/promises";
-import { dirname, join as join4 } from "node:path";
+import { dirname as dirname2, join as join4 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/data-dir.ts
@@ -781,19 +803,51 @@ async function devBuild(dir2) {
 
 // ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
+import { dirname, resolve } from "node:path";
+
+// ../node-host/herdr-log.ts
+import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join3 } from "node:path";
+
+// ../node-host/atomic-write.ts
+import { mkdir as mkdir2, rename, rm, unlink as unlink2, writeFile } from "node:fs/promises";
+async function ensurePrivateDir(dir2) {
+  await mkdir2(dir2, { recursive: true, mode: 448 });
+}
+
+// ../node-host/herdr-log.ts
+var HERDR_LOG_BYTES = 64 * 1024;
+function herdrLog(dir2) {
+  const path = join3(dir2, "herdr.log");
+  return (text) => void (async () => {
+    const size = await stat(path).then(
+      (s) => s.size,
+      () => 0
+    );
+    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text}
+`;
+    await ensurePrivateDir(dir2);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
+  })().catch(() => void 0);
+}
+
+// ../node-host/detached-update.ts
 function detachedUpdate(dir2, env, script) {
+  const path = resolve(script);
   return (sessionId, mode) => {
-    const child = spawn(process.execPath, [script, sessionId, ...mode ? [mode] : []], {
+    const child = spawn(process.execPath, [path, sessionId, ...mode ? [mode] : []], {
+      cwd: dirname(path),
       detached: true,
       stdio: "ignore",
       env: { ...env, INBOX_DATA: dir2 }
     });
+    child.once("error", (error) => herdrLog(dir2)(`Could not start the inbox update: ${error.message}`));
     child.unref();
   };
 }
 
 // ../node-host/handler-loader.ts
-import { stat } from "node:fs/promises";
+import { stat as stat2 } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 var message = (err) => err instanceof Error ? err.message : String(err);
@@ -811,7 +865,8 @@ function handlerLoader({
   let failed = null;
   let loadError = null;
   let isBundleGone = false;
-  let turn = Promise.resolve();
+  let loading = null;
+  const active = () => running?.handler ?? null;
   async function newest() {
     const path = await bundle();
     isBundleGone = path === null;
@@ -819,7 +874,7 @@ function handlerLoader({
       if (running) return running.handler;
       throw new Error(missing);
     }
-    const { mtimeMs } = await stat(path).catch(() => ({ mtimeMs: -1 }));
+    const { mtimeMs } = await stat2(path).catch(() => ({ mtimeMs: -1 }));
     const key = `${pathToFileURL(path).href}?v=${mtimeMs}`;
     if (running?.key === key) {
       loadError = null;
@@ -847,12 +902,12 @@ function handlerLoader({
   return {
     /** The handler for the next message, from the newest build that may run. Calls resolve in the order they came. */
     current() {
-      const next = turn.then(newest);
-      turn = next.catch(() => void 0);
-      return next;
+      return loading ??= newest().finally(() => {
+        loading = null;
+      });
     },
     /** The handler that runs once the calls to `current` so far ended. It loads none. */
-    running: () => turn.then(() => running?.handler ?? null),
+    running: () => loading ? loading.then(active, active) : Promise.resolve(active()),
     loadError: () => loadError,
     isBundleGone: () => isBundleGone
   };
@@ -883,35 +938,9 @@ function serveLines(current) {
   return input;
 }
 
-// ../node-host/herdr-log.ts
-import { appendFile, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join3 } from "node:path";
-
-// ../node-host/atomic-write.ts
-import { mkdir as mkdir2, rename, rm, unlink as unlink2, writeFile } from "node:fs/promises";
-async function ensurePrivateDir(dir2) {
-  await mkdir2(dir2, { recursive: true, mode: 448 });
-}
-
-// ../node-host/herdr-log.ts
-var HERDR_LOG_BYTES = 64 * 1024;
-function herdrLog(dir2) {
-  const path = join3(dir2, "herdr.log");
-  return (text) => void (async () => {
-    const size = await stat2(path).then(
-      (s) => s.size,
-      () => 0
-    );
-    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text}
-`;
-    await ensurePrivateDir(dir2);
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
-  })().catch(() => void 0);
-}
-
 // ../node-host/run.ts
 import { execFile } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve2) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile(
@@ -929,7 +958,7 @@ var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve
         const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
-        resolve({
+        resolve2({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
@@ -943,7 +972,7 @@ var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve
     child.stdin?.end(input);
   } catch (err) {
     const errorCode = err.code;
-    resolve({
+    resolve2({
       code: UNSTARTABLE_CODE,
       stdout: "",
       stderr: err instanceof Error ? err.message : String(err),
@@ -976,12 +1005,12 @@ async function isUnderSharedDaemon(pid, run2) {
   }
   return false;
 }
-async function withoutSharedTerminal(env, run2, pid, log) {
+async function withoutSharedTerminal(env, run2, pid, log2) {
   const where = env.HERDR_PANE_ID ?? env.HC_TERMINAL_ID;
   if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return false;
   if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return false;
   if (where)
-    log(
+    log2(
       `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
     );
   delete env.HERDR_PANE_ID;
@@ -992,11 +1021,12 @@ async function withoutSharedTerminal(env, run2, pid, log) {
 }
 
 // src/server-main.ts
-var here = dirname(fileURLToPath(import.meta.url));
-var pluginRoot = dirname(here);
+var here = dirname2(fileURLToPath(import.meta.url));
+var pluginRoot = dirname2(here);
 var dir = dataDir(process.env, pluginRoot);
+var log = herdrLog(dir);
 var BUNDLE = join4("dist", "server-handler.mjs");
-await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
+await withoutSharedTerminal(process.env, run, process.ppid, log);
 var exists = (path) => stat3(path).then(
   () => true,
   () => false
@@ -1013,12 +1043,18 @@ function compareVersions(a, b) {
 async function installedBundle() {
   const own = join4(pluginRoot, BUNDLE);
   if (await exists(own)) return own;
-  const versions = (await readdir(dirname(pluginRoot)).catch(() => [])).filter((name) => /^\d/.test(name));
+  const versions = (await readdir(dirname2(pluginRoot)).catch(() => [])).filter((name) => /^\d/.test(name));
   for (const version of versions.sort(compareVersions).reverse()) {
-    const bundle = join4(dirname(pluginRoot), version, BUNDLE);
+    const bundle = join4(dirname2(pluginRoot), version, BUNDLE);
     if (await exists(bundle)) return bundle;
   }
   return null;
+}
+function startUpdate(sessionId) {
+  void installedBundle().then((path) => {
+    if (!path) throw new Error("The installed Inbox plugin is missing.");
+    detachedUpdate(dir, process.env, join4(dirname2(path), "update.mjs"))(sessionId);
+  }).catch((error) => log(`Could not start the inbox update: ${String(error)}`));
 }
 async function handlerPath() {
   const server = (await devBuild(dir))?.server;
@@ -1027,21 +1063,16 @@ async function handlerPath() {
 }
 var loader = handlerLoader({
   bundle: handlerPath,
-  missing: `no ${BUNDLE} in ${dirname(pluginRoot)}`,
-  create: (module) => module.createHandler(
-    dir,
-    loader.loadError,
-    loader.isBundleGone,
-    detachedUpdate(dir, process.env, join4(here, "update.mjs"))
-  )
+  missing: `no ${BUNDLE} in ${dirname2(pluginRoot)}`,
+  create: (module) => module.createHandler(dir, loader.loadError, loader.isBundleGone, startUpdate)
 });
 var companion = herdrTarget(process.env) ? Promise.resolve(async () => {
-}) : startCompanion(dir, async () => (await loader.current()).companion, herdrLog(dir)).catch((error) => {
-  herdrLog(dir)(error instanceof Error ? error.message : "Companion could not start.");
+}) : startCompanion(dir, async () => (await loader.current()).companion, log).catch((error) => {
+  log(error instanceof Error ? error.message : "Companion could not start.");
   return async () => {
   };
 });
 process.stdin.once("end", () => {
-  void companion.then((stop) => stop());
+  void companion.then((stop) => stop()).catch((error) => log(String(error)));
 });
 serveLines(loader.current);

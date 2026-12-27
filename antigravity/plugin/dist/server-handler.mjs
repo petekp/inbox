@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, join as join20 } from "node:path";
+import { dirname as dirname4, join as join21 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -1387,15 +1387,21 @@ function isPlainObject(value) {
 function withDrawableText(value, isKept) {
   if (typeof value === "string") return drawableText(value);
   if (Array.isArray(value)) {
-    const drawn2 = value.map((v) => withDrawableText(v, isKept));
-    return drawn2.some((v, i) => v !== value[i]) ? drawn2 : value;
+    let drawn2 = null;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const next = withDrawableText(item, isKept);
+      if (next !== item) (drawn2 ??= value.slice())[i] = next;
+    }
+    return drawn2 ?? value;
   }
   if (!isPlainObject(value)) return value;
   let drawn = null;
-  for (const [key, v] of Object.entries(value)) {
+  for (const key of Object.keys(value)) {
     if (isKept(key)) continue;
-    const d = withDrawableText(v, isKept);
-    if (d !== v) (drawn ??= { ...value })[key] = d;
+    const item = value[key];
+    const next = withDrawableText(item, isKept);
+    if (next !== item) (drawn ??= { ...value })[key] = next;
   }
   return drawn ?? value;
 }
@@ -1438,7 +1444,9 @@ var GRAPHEME = new RegExp(
   String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
   "gu"
 );
+var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
 function graphemesOf(text7) {
+  if (SINGLE_CELL_TEXT.test(text7)) return text7.split("");
   return segmenter ? Array.from(segmenter.segment(text7), (s) => s.segment) : text7.match(GRAPHEME) ?? [];
 }
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
@@ -1667,7 +1675,9 @@ function answerAgentClose(ledger, id, answer, now) {
   if (!closed || isWorkOutcome(answer)) return null;
   const answered = { ...closed, how: "answered", outcome: answer, at: now };
   const closedList = [...ledger.closed.filter((c) => c !== closed), answered];
-  const findings = ledger.findings.map((f) => f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f);
+  const findings = ledger.findings.map(
+    (f) => f.reopenedBy === id && f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f
+  );
   return { ledger: reopenAskedFindings({ ...ledger, findings, closed: closedList }, [answered]), closed: answered };
 }
 function closeItem(ledger, id, closing, now) {
@@ -1706,7 +1716,7 @@ function reopenAskedFindings(ledger, closes) {
       findings: reopened.findings.map((f) => {
         if (!replaced.has(f.id)) return f;
         const { askedAs: _askedAs, ...rest } = f;
-        return { ...rest, reopenedAt: c.at };
+        return { ...rest, reopenedAt: c.at, reopenedBy: c.id };
       })
     };
   }, ledger);
@@ -1725,8 +1735,16 @@ function asksAbout(item, finding, isClaimed = false) {
   return [...prNumbers(`${finding.title} ${finding.detail}`)].some((n) => itemPrs.has(n));
 }
 function pruneClosed(ledger, keep) {
-  const pruned2 = (records) => records.filter((r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed");
-  return { ...ledger, closed: pruned2(ledger.closed), closedFindings: pruned2(ledger.closedFindings) };
+  const pruned2 = (records, linked2) => {
+    if (records.length <= MAX_CLOSED) return records;
+    return records.filter(
+      (r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed" || r.askedAs !== void 0 && linked2?.has(r.askedAs)
+    );
+  };
+  const closed = pruned2(ledger.closed);
+  const linked = ledger.closedFindings.length > MAX_CLOSED ? new Set([...ledger.items, ...closed].map((item) => item.id)) : void 0;
+  const closedFindings = pruned2(ledger.closedFindings, linked);
+  return closed === ledger.closed && closedFindings === ledger.closedFindings ? ledger : { ...ledger, closed, closedFindings };
 }
 function idNumber(id) {
   return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
@@ -1739,15 +1757,14 @@ function reopenItem(ledger, id) {
   const record = ledger.closed.findLast((c) => c.id === id);
   const item = record?.item;
   if (!record || !item || ledger.items.some((i) => i.id === id)) return ledger;
+  const restored = (f) => f.reopenedBy === id && f.reopenedAt === record.at;
   const reopened = {
     ...ledger,
     items: inIdOrder(ledger.items, item),
     closed: ledger.closed.filter((c) => c.id !== id),
-    closedFindings: ledger.closedFindings.map(
-      (f) => f.how === "dismissed" && f.reopenedAt === record.at ? { ...f, askedAs: id } : f
-    )
+    closedFindings: ledger.closedFindings.map((f) => f.how === "dismissed" && restored(f) ? { ...f, askedAs: id } : f)
   };
-  return reopened.findings.filter((f) => f.reopenedAt === record.at).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record.at, id), reopened);
+  return reopened.findings.filter(restored).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record.at, id), reopened);
 }
 function reopenFinding(ledger, id) {
   const record = ledger.closedFindings.findLast((f) => f.id === id);
@@ -2327,6 +2344,13 @@ function upgradeShape(ledger) {
     card,
     ...rest
   } = ledger;
+  const closed = rest.closed ?? decided ?? [];
+  const withOrigin = (finding) => {
+    if (finding.reopenedAt === void 0 || finding.reopenedBy !== void 0) return finding;
+    const matches = closed.filter((item) => item.at === finding.reopenedAt);
+    const [only] = matches;
+    return { ...finding, reopenedBy: only && matches.length === 1 ? only.id : null };
+  };
   const updates = typeof rest.updates === "number" ? rest.updates : card ? 1 : 0;
   return {
     ...rest,
@@ -2335,11 +2359,11 @@ function upgradeShape(ledger) {
     // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []],
+    findings: [...rest.findings ?? [], ...notes ?? []].map(withOrigin),
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
-    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
+    closedFindings: (rest.closedFindings ?? []).map((f) => withOrigin(upgradeClosedFinding(f))),
     items: rest.items.map(upgradeItem),
-    closed: (rest.closed ?? decided ?? []).map((d) => ({
+    closed: closed.map((d) => ({
       ...d,
       kind: readKind(d.kind),
       how: d.how ?? howFromOutcome(d.outcome),
@@ -2991,14 +3015,14 @@ function gitlabProjectOf(path, known, repo) {
   return named3 ? `${named3}/${rest.join("/")}` : null;
 }
 function gitlabHostsIn(known, repo) {
-  const repos2 = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
-  const hosts = repos2.filter((r) => forgeOfRepo(r) === "gitlab").map((r) => r.split("/")[0]?.toLowerCase() ?? "");
+  const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  const hosts = repos.filter((r) => forgeOfRepo(r) === "gitlab").map((r) => r.split("/")[0]?.toLowerCase() ?? "");
   return ["gitlab.com", ...hosts];
 }
 function gitlabHostOf(path, known, repo) {
   const isSame = (r) => forgeOfRepo(r) === "gitlab" && gitlabParts(r).path.toLowerCase() === path.toLowerCase();
-  const repos2 = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
-  return repos2.find(isSame)?.split("/")[0] ?? null;
+  const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  return repos.find(isSame)?.split("/")[0] ?? null;
 }
 function repoOfName(name, known, repo) {
   if (!/^[\w.-]+(?:\/[\w.-]+)+$/.test(name)) return null;
@@ -3191,12 +3215,12 @@ function readMrsAnswer(json, refs) {
   }
   const data = answer.data;
   if (!data || typeof data !== "object") return null;
-  const repos2 = [...new Set(refs.map((ref) => parseRef(ref).repo))];
+  const repos = [...new Set(refs.map((ref) => parseRef(ref).repo))];
   const mrs = {};
   refs.forEach((ref, n) => {
     const { repo } = parseRef(ref);
-    const node = data[repoAlias(repos2.indexOf(repo))]?.[mrAlias(n)] ?? null;
-    const own = (answer.errors ?? []).find((e) => e.path?.[0] === repoAlias(repos2.indexOf(repo)));
+    const node = data[repoAlias(repos.indexOf(repo))]?.[mrAlias(n)] ?? null;
+    const own = (answer.errors ?? []).find((e) => e.path?.[0] === repoAlias(repos.indexOf(repo)));
     const words3 = own?.message?.trim() || `not found on GitLab, or no access to ${gitlabParts(repo).path}`;
     mrs[ref] = { node, error: node ? null : words3 };
   });
@@ -3373,12 +3397,12 @@ var PR_FIELDS = `fragment PrFields on PullRequest {
 var repoAlias2 = (n) => `r${n}`;
 var prAlias = (n) => `p${n}`;
 function prsQuery(refs) {
-  const repos2 = /* @__PURE__ */ new Map();
+  const repos = /* @__PURE__ */ new Map();
   for (const ref of refs) {
     const { repo } = parseRef(ref);
-    repos2.set(repo, [...repos2.get(repo) ?? [], ref]);
+    repos.set(repo, [...repos.get(repo) ?? [], ref]);
   }
-  const fields = [...repos2.values()].map((repoRefs, n) => {
+  const fields = [...repos.values()].map((repoRefs, n) => {
     const { owner, name } = parseRef(repoRefs[0] ?? "");
     const prs = repoRefs.map(
       (ref) => `${prAlias(refs.indexOf(ref))}: pullRequest(number: ${parseRef(ref).number}) { ...PrFields }`
@@ -3492,15 +3516,15 @@ function readPrsAnswer(json, refs) {
   }
   const data = answer.data;
   if (!data || typeof data !== "object") return null;
-  const repos2 = [...new Set(refs.map((ref) => parseRef(ref).repo))];
+  const repos = [...new Set(refs.map((ref) => parseRef(ref).repo))];
   const prs = {};
   refs.forEach((ref, n) => {
     const { repo } = parseRef(ref);
-    const repoField = data[repoAlias2(repos2.indexOf(repo))];
+    const repoField = data[repoAlias2(repos.indexOf(repo))];
     const node = repoField?.[prAlias(n)] ?? null;
     const errors = (answer.errors ?? []).filter((e) => {
       const [r, p, field] = e.path ?? [];
-      if (r !== repoAlias2(repos2.indexOf(repo))) return false;
+      if (r !== repoAlias2(repos.indexOf(repo))) return false;
       return p === void 0 || p === prAlias(n) && (field === void 0 || field === "reviewThreads");
     });
     const own = errors.find((e) => e.path?.length === 2 || e.path?.length === 1);
@@ -3589,9 +3613,11 @@ function isLeftOut(prState, ref, made = []) {
 function splitLinked(prState, links) {
   const ranked = new Set(links.prOrder?.refs ?? []);
   const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
+  if (shown.length <= MAX_PRS) return { tracked: shown, older: [] };
   const unranked = shown.filter((ref) => !ranked.has(ref));
   const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
-  return { tracked: shown.filter((ref) => !older.includes(ref)), older };
+  const olderRefs = new Set(older);
+  return { tracked: shown.filter((ref) => !olderRefs.has(ref)), older };
 }
 function olderPrsText(prState, links) {
   const { older } = splitLinked(prState, links);
@@ -3788,10 +3814,10 @@ function steps(helps) {
     (h) => h === open3 ? { label: `Copy ${copy.name ?? "snippet"} and open ${baseName(open3.path)}`, step: [copy, open3] } : { label: helpLabel(h), step: [h] }
   );
 }
-function prLinkName(ref, isTracked2, repo) {
+function prLinkName(ref, isTracked, repo) {
   const { repo: refRepo, name } = parseRef(ref);
   const isSessionRepo = refRepo.toLowerCase() === repo?.toLowerCase();
-  return isTracked2 ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`;
+  return isTracked ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`;
 }
 var GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/;
 var GITLAB_MR_URL = /^https?:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/;
@@ -3808,8 +3834,8 @@ function withLinkName(help, { tracked: tracked2, repo }) {
   if (help.kind !== "link") return help;
   const ref = linkRef(help.url);
   if (ref && (GITHUB_PR_OR_ISSUE_PAGE.test(help.url) || !help.name)) {
-    const isTracked2 = tracked2.some((pr) => isSameRef(pr.ref, ref));
-    return { ...help, name: prLinkName(ref, isTracked2, repo) };
+    const isTracked = tracked2.some((pr) => isSameRef(pr.ref, ref));
+    return { ...help, name: prLinkName(ref, isTracked, repo) };
   }
   const name = help.name?.replace(LEADING_OPEN, "") || null;
   return name === help.name ? help : { ...help, name };
@@ -4316,11 +4342,13 @@ function isRepeatOf(last, action) {
   return last?.action === action && last.kind !== "local" && last.delivery?.state !== "failed";
 }
 function recordPress(kind, action, text7, ctx, previous) {
+  const priorReply = previous?.action === "type" && previous.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false } : previous?.priorReply;
   return {
     kind,
     action,
     text: text7,
     at: ctx.now,
+    ...action !== "type" && priorReply && { priorReply },
     turnsStarted: ctx.turnsStarted,
     ...isRepeatOf(previous, action) ? { isRepeat: true } : {},
     ...keptExplanation(previous)
@@ -5091,23 +5119,50 @@ function hash(text7) {
   h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
+function indexedRows(ledger) {
+  const byId = (rows, which) => {
+    const found = /* @__PURE__ */ new Map();
+    for (const row of rows) if (which === "last" || !found.has(row.id)) found.set(row.id, row);
+    return found;
+  };
+  return {
+    items: byId(ledger.items, "first"),
+    findings: byId(ledger.findings, "first"),
+    closed: byId(ledger.closed, "last"),
+    closedFindings: byId(ledger.closedFindings, "last")
+  };
+}
 function rowFields(s, id) {
+  return fieldsOf(s, id);
+}
+function fieldsOf(s, id, rows) {
   if (id === "session") return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
-  const item = l.items.find((row) => row.id === id);
+  const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
   return [
     item ? { ...item, dialog: void 0 } : null,
-    l.findings.find((row) => row.id === id) ?? null,
-    l.closed.findLast((row) => row.id === id) ?? null,
-    l.closedFindings.findLast((row) => row.id === id) ?? null
+    (rows ? rows.findings.get(id) : l.findings.find((row) => row.id === id)) ?? null,
+    (rows ? rows.closed.get(id) : l.closed.findLast((row) => row.id === id)) ?? null,
+    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
   ];
 }
+var versionOf = (fields) => hash(canonical(fields));
+function rowFieldReader(s, ids) {
+  const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
+  const rows = ordinary > 1 ? indexedRows(s.ledger) : void 0;
+  return (id) => fieldsOf(s, id, rows);
+}
+function rowVersions(s, ids) {
+  const unique = new Set(ids);
+  const read = rowFieldReader(s, unique);
+  return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
+}
 function rowVersion(s, id) {
-  return hash(canonical(rowFields(s, id)));
+  return versionOf(rowFields(s, id));
 }
 function refusal(s, when, now) {
   for (const c of when ?? []) {
@@ -5375,7 +5430,12 @@ function isHistoryChanged(previous, next) {
 function upgradeHistoryFile(raw) {
   if (!raw || typeof raw !== "object") return null;
   const f = raw;
-  if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== "string") return null;
+  const knownFile = f.version === HISTORY_VERSION && typeof f.session === "string" && typeof f.host === "string" && Number.isFinite(f.created);
+  if (!knownFile || !Array.isArray(f.questions)) return null;
+  const readable = f.questions.every(
+    (q) => typeof q?.id === "string" && typeof q.ask === "string" && typeof q.answer === "string" && Number.isFinite(q.answeredAt)
+  );
+  if (!readable) return null;
   return f;
 }
 function historyDocs(files3, now) {
@@ -5405,6 +5465,16 @@ function inboxStateFolder(env2) {
 function historyFolder(env2) {
   const inbox = inboxStateFolder(env2);
   return inbox ? `${inbox}/questions` : null;
+}
+
+// ../core/runtime/file-batches.ts
+var FILE_BATCH_SIZE = 8;
+async function mapFiles(files3, read) {
+  const result = [];
+  for (let i = 0; i < files3.length; i += FILE_BATCH_SIZE) {
+    result.push(...await Promise.all(files3.slice(i, i + FILE_BATCH_SIZE).map(read)));
+  }
+  return result;
 }
 
 // ../core/view/band.ts
@@ -5536,6 +5606,11 @@ function onceEvery(ms) {
   return (key, at) => {
     const last = passed.get(key);
     if (last !== void 0 && at - last < ms) return false;
+    for (const [ref, time3] of passed) {
+      if (at - time3 < ms) break;
+      passed.delete(ref);
+    }
+    passed.delete(key);
     passed.set(key, at);
     return true;
   };
@@ -6019,24 +6094,28 @@ import { constants } from "node:fs";
 import { copyFile, link, readdir, readFile as readFile2, rename as rename2, rmdir, unlink as unlink2 } from "node:fs/promises";
 
 // ../node-host/atomic-write.ts
+import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 async function ensurePrivateDir(dir2) {
   await mkdir(dir2, { recursive: true, mode: 448 });
 }
 async function writePrivateFile(path, text7) {
-  await ensurePrivateDir(dirname(path));
-  await writeFile(path, text7, { mode: 384 });
+  try {
+    await writeFile(path, text7, { mode: 384 });
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+    await ensurePrivateDir(dirname(path));
+    await writeFile(path, text7, { mode: 384 });
+  }
 }
 async function removeFile(path) {
   await rm(path, { force: true });
 }
-var tmpCount = 0;
 async function atomicWritePrivateFile(path, text7) {
-  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
-  await ensurePrivateDir(dirname(path));
+  const tmp = join(dirname(path), `.inbox-${randomUUID()}.tmp`);
   try {
-    await writeFile(tmp, text7, { mode: 384 });
+    await writePrivateFile(tmp, text7);
     await rename(tmp, path);
   } catch (error) {
     await unlink(tmp).catch(() => void 0);
@@ -6509,14 +6588,19 @@ function newsByRow({ ledger, prViews, lastActions }) {
 }
 var isUnchanged = (news, c) => news !== void 0 && news.at <= c.at && news.untimedUrl === (c.untimedUrl ?? null) && news.waiting.every((id) => c.waiting?.includes(id));
 function collapsedRows(s) {
+  if (!s.collapsed) return [];
+  const entries = Object.entries(s.collapsed);
+  if (entries.length === 0) return [];
   const news = newsByRow(s);
-  return Object.entries(s.collapsed ?? {}).flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
+  return entries.flatMap(([id, c]) => isUnchanged(news.get(id), c) ? [id] : []);
 }
 function settledCollapses(s) {
-  if (s.collapsed === void 0) return s;
+  if (!s.collapsed) return s;
+  const entries = Object.entries(s.collapsed);
+  if (entries.length === 0) return s;
   const news = newsByRow(s);
   let isChanged = false;
-  const kept = Object.entries(s.collapsed).flatMap(([id, c]) => {
+  const kept = entries.flatMap(([id, c]) => {
     const n = news.get(id);
     if (!isUnchanged(n, c)) {
       isChanged = true;
@@ -6568,12 +6652,18 @@ ${CUT.replace(/[[\]]/g, "\\$&")}
 (?:${FENCE}
 )?(?=
 |$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
-var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
+function withoutAgentMessages(text7, keepPositions) {
+  return text7.replace(AGENT_MESSAGE, (message11, end) => {
+    if (!end) return message11;
+    return keepPositions ? message11.replace(/[^\n]/g, " ") : "";
+  });
+}
 function isAgentMessage(person) {
   const text7 = person ?? "";
-  const typed = text7.replace(AGENT_MESSAGE, "");
-  return typed !== text7 && typed.replace(PASTE_TAG, "").trim() === "";
+  const typed = withoutAgentMessages(text7, false);
+  return typed !== text7 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
 }
 
 // ../core/domain/ledger-update-checks.ts
@@ -6630,17 +6720,22 @@ function withDeliveryId(lastActions, rows, at, message11, id) {
 }
 function withArrival(lastActions, message11, pressedAt, deliveryId) {
   const isWaiting = (a) => (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && a.delivery.message === message11;
-  const waiting = Object.values(lastActions).filter(
-    (a) => isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0)
-  );
-  if (waiting.length === 0) return lastActions;
-  const at = pressedAt ?? Math.min(...waiting.map((a) => a.at));
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0 && a.at === at) ? { ...a, delivery: { state: "arrived" } } : a
-    ])
-  );
+  let at = pressedAt;
+  if (!deliveryId && at === void 0) {
+    for (const action of Object.values(lastActions)) {
+      if (isWaiting(action) && action.delivery.id === void 0) at = Math.min(at ?? Infinity, action.at);
+    }
+  }
+  let next = lastActions;
+  for (const [id, action] of Object.entries(lastActions)) {
+    const current = isWaiting(action) && (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === void 0 && action.at === at);
+    const prior = action.priorReply;
+    const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
+    if (!current && !earlier) continue;
+    if (next === lastActions) next = { ...lastActions };
+    next[id] = earlier ? { ...action, priorReply: { id: earlier.id, arrived: true } } : { ...action, delivery: { state: "arrived" } };
+  }
+  return next;
 }
 function withUnconfirmed(lastActions, message11, pressedAt, deliveryId) {
   return Object.fromEntries(
@@ -6745,7 +6840,8 @@ function remoteCommandState(log2, s) {
     const state = delivery?.state === "failed" ? "failed" : command.state;
     if (deliveryId === command.deliveryId && delivered === command.delivered && pendingDelivery === command.pendingDelivery && error === command.error && state === command.state)
       continue;
-    commands = { ...commands, [id]: { ...command, deliveryId, delivered, pendingDelivery, error, state } };
+    if (commands === log2.commands) commands = { ...commands };
+    commands[id] = { ...command, deliveryId, delivered, pendingDelivery, error, state };
   }
   for (const closed of s.ledger.closed) {
     const id = closed.commandId;
@@ -6754,8 +6850,18 @@ function remoteCommandState(log2, s) {
       continue;
     const deliveryId = closed.doneNotification?.id ?? command.deliveryId;
     const pendingDelivery = !command.delivered && awaitsDoneNotice(closed, s);
-    if (deliveryId !== command.deliveryId || pendingDelivery !== command.pendingDelivery)
-      commands = { ...commands, [id]: { ...command, deliveryId, pendingDelivery } };
+    if (deliveryId === command.deliveryId && pendingDelivery === command.pendingDelivery) continue;
+    if (commands === log2.commands) commands = { ...commands };
+    commands[id] = { ...command, deliveryId, pendingDelivery };
+  }
+  for (const send of s.sent) {
+    if (send.phase !== "uncertain" || !send.deliveryId) continue;
+    for (const id of send.commandIds ?? []) {
+      const command = commands[id];
+      if (command?.state !== "applied" || command.delivered || command.deliveryId !== send.deliveryId) continue;
+      if (commands === log2.commands) commands = { ...commands };
+      commands[id] = { ...command, state: "uncertain", runner: null };
+    }
   }
   return commands === log2.commands ? log2 : { ...log2, commands };
 }
@@ -6767,7 +6873,7 @@ async function appliedCommands(store, s) {
   return new Set(Object.entries(commands).flatMap(([id, c]) => c.state === "applied" ? [id] : []));
 }
 function hasCommandRows(s) {
-  return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0);
+  return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0) || s.sent.some((send) => send.phase === "uncertain" && send.commandIds?.length);
 }
 function pendingCommandRows(s) {
   const rows = Object.entries(s.lastActions).flatMap(([row, last]) => {
@@ -6886,27 +6992,28 @@ function commandRows(s) {
     ...s.ledger.closed.flatMap((c) => c.commandId ? [[c.commandId, c.id]] : [])
   ];
 }
-async function recoverStrandedCommands(host) {
+async function recoverStrandedCommands(host, current) {
+  const s = current ?? await host.read();
   const store = host.commands;
-  if (!store) return;
+  if (!store) return s;
   const reason = "This action was interrupted, so it may not have run.";
-  const s = await host.read();
   const log2 = await store.read();
   const stranded = [];
   for (const [id, c] of Object.entries(log2.commands))
     if (c.state === "attempting" && c.runner && !await store.isRunning(c.runner)) stranded.push([id, c]);
   const known = withLegacy(log2, s).commands;
   const unknown = commandRows(s).filter(([id, row]) => !(id in known) && blockRemoteDeferred(s, id, row, reason) !== s);
-  if (stranded.length === 0 && unknown.length === 0) return;
+  if (stranded.length === 0 && unknown.length === 0) return s;
   const blocked = [...stranded.map(([id, c]) => [id, c.row]), ...unknown];
-  await host.update((x) => blocked.reduce((y, [id, row]) => blockRemoteDeferred(y, id, row, reason), x));
-  if (stranded.length === 0) return;
+  const after = await host.update((x) => blocked.reduce((y, [id, row]) => blockRemoteDeferred(y, id, row, reason), x));
+  if (stranded.length === 0) return after;
   await store.update(
-    (current) => stranded.reduce((next, [id]) => {
+    (current2) => stranded.reduce((next, [id]) => {
       const c = next.commands[id];
       return c?.state === "attempting" ? withRecord(next, id, { ...c, state: "uncertain", error: reason, runner: null }) : next;
-    }, current)
+    }, current2)
   );
+  return after;
 }
 
 // ../core/view/feedback.ts
@@ -7961,11 +8068,10 @@ function prRefreshActions(row) {
 var PR_DISMISSED_LABEL = "Dismissed";
 var PR_MERGED_LABEL = "Merged";
 var PR_CLOSED_LABEL = "Closed";
-function isTracked(prState, links, ref) {
-  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
-}
-function keepsView(prState, links, ref) {
-  return isTracked(prState, links, ref) || tabPrs(links).includes(ref) && isLeftOut(prState, ref, links.madePrs);
+function trackedPrRefs(prState, links) {
+  const refs = new Set(splitLinked(prState, links).tracked);
+  if (prState.branchRef !== null) refs.add(prState.branchRef);
+  return refs;
 }
 function dismissal(lastActions, ref) {
   const mark = lastActions[prMarkId(ref)];
@@ -7978,10 +8084,19 @@ function isDismissed(lastActions, ref) {
   return dismissedAt(lastActions, ref) !== null;
 }
 var DISMISSED_VIEW_KEPT_MS = 6e4;
-function isViewKept(prState, links, lastActions, ref, shownSince, now) {
-  const at = dismissedAt(lastActions, ref);
-  const isDismissedLately = at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince));
-  return keepsView(prState, links, ref) || isDismissedLately;
+function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
+  const entries = Object.entries(prViews.views);
+  if (entries.length === 0) return prViews;
+  const tracked2 = trackedPrRefs(prViews, ledger);
+  const linked = new Set(tabPrs(ledger));
+  const isViewKept = (ref) => {
+    if (tracked2.has(ref)) return true;
+    if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true;
+    const at = dismissedAt(lastActions, ref);
+    return at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince));
+  };
+  const kept = entries.filter(([ref]) => isViewKept(ref));
+  return kept.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept) };
 }
 function openPrViews(drawn) {
   return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
@@ -7998,8 +8113,12 @@ function settledPrState(mark, now, settleWindowMs, isUndoOut) {
 function drawnPrs(prState, links, lastActions, placing) {
   const { now, settleWindowMs } = placing;
   const ranked = links.prOrder?.refs ?? [];
-  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr) => {
-    if (isTracked(prState, links, pr.ref)) return [{ pr, state: { is: "open" } }];
+  const views = Object.values(prState.views);
+  if (views.length === 0) return [];
+  const tracked2 = trackedPrRefs(prState, links);
+  const candidates = views.filter((pr) => tracked2.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
+  const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
+    if (tracked2.has(pr.ref)) return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
     if (mark === null) return [];
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
@@ -8022,7 +8141,7 @@ function withUndismissed(ledger, ref, wasLinked) {
 }
 function undoneDismiss(ledger, prState, lastActions, ref) {
   const dismissed = dismissal(lastActions, ref);
-  const isOnTab = isTracked(prState, ledger, ref);
+  const isOnTab = trackedPrRefs(prState, ledger).has(ref);
   if (dismissed === null || isOnTab || prState.views[ref] === void 0) return null;
   return { ledger: withUndismissed(ledger, ref, dismissed.isUnlinked !== true), drop: [prMarkId(ref)] };
 }
@@ -8164,9 +8283,8 @@ function applyPrPress(ledger, prState, lastActions, p, ctx) {
   if (p.action === "pr-rank-again") {
     const order = ledger.prOrder;
     if (!order) return stale;
-    const open3 = Object.values(prState.views).filter(
-      (pr2) => isTracked(prState, ledger, pr2.ref) && rankOf(pr2, order.refs) !== null
-    );
+    const tracked2 = trackedPrRefs(prState, ledger);
+    const open3 = Object.values(prState.views).filter((pr2) => tracked2.has(pr2.ref) && rankOf(pr2, order.refs) !== null);
     const changed = changedRankedPrs(order, open3);
     if (changed.length === 0) return stale;
     const repo = parseRef(order.refs[0] ?? "").repo;
@@ -8204,7 +8322,7 @@ function applyPrPress(ledger, prState, lastActions, p, ctx) {
     const back = undoneDismiss(ledger, prState, lastActions, p.ref);
     return back ? applied2(back) : stale;
   }
-  if (!pr || !isTracked(prState, ledger, p.ref)) return stale;
+  if (!pr || !trackedPrRefs(prState, ledger).has(p.ref)) return stale;
   const record = (rowId, kind, action, text7) => recordPress(kind, action, text7, ctx, lastActions[rowId]);
   const send = (text7) => ({ kind: "send", text: text7, by: null });
   const local = (rowIds, text7, effect) => {
@@ -9569,12 +9687,13 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== void 0 && !isFirstExplanationOut;
   const action = (press, label, kind, flags = {}) => {
     const pressAction = actionId(press);
+    const icon = press.action === "done" ? "done" : press.action === "step" ? stepIconKind(steps2[press.step]) : void 0;
     return {
       press,
       label: press.action !== "type" && isAgain(last, pressAction, pressing === pressAction) ? `${label} again` : label,
       kind,
       emphasis: flags.isPrimary || press.action === "address" ? "primary" : press.action === "type" || press.action === "discuss" || press.action === "explain" || press.action === "show-explanation" || press.action === "compare" || press.action === "dismiss" || press.action === "discard" ? "quiet" : "normal",
-      ...press.action === "done" ? { icon: "done" } : press.action === "step" && stepIconKind(steps2[press.step]) ? { icon: stepIconKind(steps2[press.step]) } : {},
+      ...icon ? { icon } : {},
       isPrimary: flags.isPrimary ?? false,
       isFolded: flags.isFolded ?? false,
       isFollowUp: FOLLOW_UPS.has(press.action),
@@ -9638,8 +9757,14 @@ var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_
 // ../core/view/view.ts
 var HOLDS_UP_TEXT = "Holds up";
 function needsYouOrder(ledger) {
-  const newestReplyFirst = (kind) => ledger.items.filter((i) => i.kind === kind).sort((a, b) => b.turn - a.turn);
-  return { questions: newestReplyFirst("question"), tasks: newestReplyFirst("task") };
+  const questions = [];
+  const tasks = [];
+  for (const item of ledger.items) {
+    if (item.kind === "question") questions.push(item);
+    else if (item.kind === "task") tasks.push(item);
+  }
+  const newestReplyFirst = (a, b) => b.turn - a.turn;
+  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) };
 }
 var withSentAt = (state, send) => {
   const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
@@ -9668,14 +9793,36 @@ function inboxView({
   canScrollConversation = false,
   otherMachine = null
 }) {
-  const isFindingId = (id) => ledger.findings.some((f) => f.id === id) || ledger.closedFindings.some((f) => f.id === id);
-  const isItemId = (id) => ledger.items.some((i) => i.id === id) || ledger.closed.some((c) => c.id === id);
-  const reportedAtOf = (id) => (ledger.items.find((i) => i.id === id) ?? ledger.closed.find((c) => c.id === id)?.item)?.reportedAt;
-  const pressOutSinceWhere = (isOnTab) => earliestOf(
-    Object.entries(lastActions).map(
-      ([id, last]) => isOnTab(id) ? pressUnderWaySince(feedbackOf(id, last, void 0, turns, now, reportedAtOf(id))) : null
-    )
-  );
+  const actions = Object.entries(lastActions);
+  const hasClosed = ledger.closed.length > 0 || ledger.closedFindings.length > 0;
+  const openIds = /* @__PURE__ */ new Set();
+  const items = /* @__PURE__ */ new Map();
+  const findingIds = /* @__PURE__ */ new Set();
+  if (hasClosed || actions.length > 0) {
+    for (const item of ledger.items) {
+      if (hasClosed) openIds.add(item.id);
+      if (actions.length && !items.has(item.id)) items.set(item.id, item);
+    }
+    if (actions.length)
+      for (const { id, item } of ledger.closed) {
+        if (!items.has(id)) items.set(id, item);
+      }
+    for (const { id } of ledger.findings) {
+      if (hasClosed) openIds.add(id);
+      findingIds.add(id);
+    }
+    for (const { id } of ledger.closedFindings) findingIds.add(id);
+  }
+  const itemPresses = [];
+  const findingPresses = [];
+  for (const [id, last] of actions) {
+    const isItem = items.has(id);
+    const isFinding = findingIds.has(id);
+    if (!isItem && !isFinding) continue;
+    const since = pressUnderWaySince(feedbackOf(id, last, void 0, turns, now, items.get(id)?.reportedAt));
+    if (isItem) itemPresses.push(since);
+    if (isFinding) findingPresses.push(since);
+  }
   const placingOn = (pressOutSince) => ({
     shownSince,
     timesAway,
@@ -9687,13 +9834,13 @@ function inboxView({
     pressOutSince
   });
   const placingFor = {
-    needsYou: placingOn(pressOutSinceWhere(isItemId)),
-    findings: placingOn(pressOutSinceWhere(isFindingId))
+    needsYou: placingOn(earliestOf(itemPresses)),
+    findings: placingOn(earliestOf(findingPresses))
   };
   const deliveryOf = (last) => last && isUnconfirmedSendRunning(last, sent) ? "sending" : pendingDeliveryAt(last, now);
   const isInPlace = (id, at, canUndo, last, sentAt) => isSettledInPlace(
     { at, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
-    isFindingId(id) ? placingFor.findings : placingFor.needsYou,
+    findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
     id
   );
   const pressedSend = (c) => {
@@ -9704,7 +9851,6 @@ function inboxView({
     const delivery = c.how === "done" ? pressedSend(c)?.delivery : void 0;
     return delivery && "sentAt" in delivery ? delivery.sentAt : void 0;
   };
-  const isOpen2 = (id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
   const unconfirmedReply = (c) => {
     const last = lastActions[c.id];
     return last?.action === "type" && last.at >= closedAt(c) && last.delivery?.state === "unconfirmed" ? last : null;
@@ -9736,7 +9882,7 @@ function inboxView({
     ));
   };
   const placedItems = new Map(
-    ledger.closed.filter((d) => d.item && !isOpen2(d.id) && isPlaced(d)).map((d) => [d.id, d])
+    ledger.closed.filter((d) => d.item && !openIds.has(d.id) && isPlaced(d)).map((d) => [d.id, d])
   );
   const isFixSettled = (id) => {
     const last = lastActions[id];
@@ -9744,7 +9890,7 @@ function inboxView({
     return hasLeft2 && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
   };
   const placedFindings = new Map(
-    ledger.closedFindings.filter((f) => !isOpen2(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
+    ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
   );
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks } = needsYouOrder(placed);
@@ -9762,8 +9908,8 @@ function inboxView({
   });
   const stateOf2 = (id) => {
     const last = lastActions[id];
-    const finding = placed.findings.find((f) => f.id === id);
-    const pressedLabel = finding && last?.action === "address" ? fixLabel(finding) : last?.text;
+    const finding = last?.action === "address" ? placed.findings.find((f) => f.id === id) : void 0;
+    const pressedLabel = finding ? fixLabel(finding) : last?.text;
     if (last && pressedLabel !== void 0 && isHeldHandoff(last)) return handOffState(last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
@@ -9794,7 +9940,7 @@ function inboxView({
     const state = stateOf2(row.id);
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
-    const actions = actionsOf(
+    const actions2 = actionsOf(
       row,
       last,
       state,
@@ -9807,8 +9953,8 @@ function inboxView({
       ...row,
       state,
       feedback,
-      actions,
-      optionDescriptions: optionDescriptionsOf(row.item, actions),
+      actions: actions2,
+      optionDescriptions: optionDescriptionsOf(row.item, actions2),
       holdsUpLine: held2.length > 0 ? `${HOLDS_UP_TEXT} ${held2.map((s) => s.name).join(", ")}` : null,
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
@@ -9954,7 +10100,7 @@ function viewSync(s, now, inputs) {
 // ../core/view/press-preconditions.ts
 function drawnVersions(s, rowIds, prs) {
   return {
-    rows: Object.fromEntries(rowIds.map((id) => [id, rowVersion(s, id)])),
+    rows: rowVersions(s, rowIds),
     prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]]))
   };
 }
@@ -10354,6 +10500,7 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "collapsed",
   "press",
   "drawnVersions",
+  "sendingReplies",
   "item",
   "finding",
   "option"
@@ -10369,13 +10516,14 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
   const collapsed = collapsedRows(s);
+  const linked = sessionPrs(s);
   const inbox = inboxView({
     ledger: l,
     lastActions,
     sent: s.sent,
     notes,
     turns: s.presence,
-    sessionPrs: sessionPrs(s),
+    sessionPrs: linked,
     settleWindowMs,
     status: perTurnStatus(sync.ledger),
     now,
@@ -10386,9 +10534,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const { tracked: tracked2, repo } = sessionPrs(s);
+  const { tracked: tracked2, repo } = linked;
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
+  const sendingReplies = s.sent.flatMap((send) => {
+    const last = send.row ? lastActions[send.row] : void 0;
+    const isSending = send.phase === "attempting" && last?.action === "type" && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
+    return isSending && send.row ? [send.row] : [];
+  });
   const undrawable = {
+    ...sendingReplies.length > 0 && { sendingReplies },
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -10522,7 +10676,10 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
   };
 }
 function withAttemptsUncertain(s, isQuit = () => true) {
-  const isCutOff = (x) => x.phase === "attempting" && !x.commandIds?.length && isQuit(x);
+  return markInterrupted(s, (x) => !x.commandIds?.length && isQuit(x));
+}
+function markInterrupted(s, interrupted) {
+  const isCutOff = (x) => x.phase === "attempting" && interrupted(x);
   if (!s.sent.some(isCutOff)) return s;
   const cutOffIds = new Set(s.sent.flatMap((x) => isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []));
   const lastActions = Object.fromEntries(
@@ -10535,21 +10692,27 @@ function withAttemptsUncertain(s, isQuit = () => true) {
   return { ...s, lastActions, sent: s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x) };
 }
 var attemptRunner = (commands) => commands ? { runner: commands.runner } : {};
-async function recoverStrandedAttempts(host) {
+async function recoverStrandedAttempts(host, current) {
   const store = host.commands;
-  if (!store) return;
+  if (!store) return current;
   const keyOf2 = (r) => `${r.id}:${r.startedAt}`;
   const runners = /* @__PURE__ */ new Map();
   let hasUnnamed = false;
-  for (const x of (await host.read()).sent) {
-    if (x.phase !== "attempting" || x.commandIds?.length) continue;
+  for (const x of current.sent) {
+    if (x.phase !== "attempting") continue;
     if (x.runner) runners.set(keyOf2(x.runner), x.runner);
     else hasUnnamed = true;
   }
   const quit = /* @__PURE__ */ new Set();
   for (const [key, runner] of runners) if (!await store.isRunning(runner)) quit.add(key);
-  if (quit.size > 0 || hasUnnamed)
-    await host.update((s) => withAttemptsUncertain(s, (x) => !x.runner || quit.has(keyOf2(x.runner))));
+  if (!quit.size && !hasUnnamed) return current;
+  const applied2 = current.sent.some((x) => x.commandIds?.length) ? await appliedCommands(store, current) : /* @__PURE__ */ new Set();
+  return host.update(
+    (s) => markInterrupted(s, (x) => {
+      const senderQuit = !x.runner || quit.has(keyOf2(x.runner));
+      return senderQuit && (!x.commandIds?.length || x.commandIds.every((id) => applied2.has(id)));
+    })
+  );
 }
 async function recordDelivery(host, deliveryId, outcome, updateRows) {
   let carried = { ids: [], arrived: false };
@@ -10629,29 +10792,27 @@ function recorded(host, s, tool, args, now, fields, delegate, earlier = [], belo
   };
 }
 function withHolds(s, holds) {
-  return { ...s, heldRows: Object.keys(holds.replies), shownSince: holds.shownSince };
+  const heldRows = Object.keys(holds.replies);
+  const unchanged2 = s.shownSince === holds.shownSince && heldRows.length === s.heldRows.length && heldRows.every((id, i) => id === s.heldRows[i]);
+  return unchanged2 ? s : { ...s, heldRows, shownSince: holds.shownSince };
 }
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
-  const sending = Object.entries(s.lastActions).flatMap(
-    ([id, a]) => isSendOnItsWay(pendingDeliveryAt(a, now)) ? [id] : []
-  );
-  const since = [
-    ...Object.entries(s.lastActions).map(([id, a]) => ({ id, at: a.at })),
-    ...[...s.ledger.closed, ...s.ledger.closedFindings].map((c) => ({ id: c.id, at: closedAt(c) }))
-  ].flatMap((x) => isShownSince(x.at, s.shownSince) ? [x.id] : []);
-  return /* @__PURE__ */ new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s), ...sending, ...since]);
+  const rows = /* @__PURE__ */ new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s)]);
+  for (const [id, last] of Object.entries(s.lastActions)) {
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
+    if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
+  }
+  if (s.shownSince !== null) {
+    for (const records of [s.ledger.closed, s.ledger.closedFindings])
+      for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id);
+  }
+  return rows;
 }
 function pruned(s, now = Date.now(), viewers = {}) {
-  const views = Object.fromEntries(
-    Object.entries(s.prViews.views).filter(
-      ([ref]) => isViewKept(s.prViews, s.ledger, s.lastActions, ref, s.shownSince, now)
-    )
-  );
-  const isViewDropped = Object.keys(views).length < Object.keys(s.prViews.views).length;
   return settledCollapses({
     ...s,
     ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
-    prViews: isViewDropped ? { ...s.prViews, views } : s.prViews
+    prViews: keptPrViews(s, now)
   });
 }
 function withoutNoPrs(s, noPrs) {
@@ -10704,25 +10865,32 @@ function addsTabPr(before, after) {
 }
 function isPrFetchDue(s, lastFetchedAt, now, isTabShown) {
   if (lastFetchedAt === void 0) return true;
-  const hasNewPr = untriedPrs(s).some(
-    (ref) => forgeOfRef(ref) === "gitlab" ? !s.prViews.isGlabMissing : !s.prViews.isGhMissing
-  );
-  const hasReplySince = (s.presence.lastReplyAt ?? 0) > lastFetchedAt;
-  const refreshMs = isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS;
-  return now - lastFetchedAt >= refreshMs || (hasNewPr || hasReplySince) && now - lastFetchedAt >= NEW_PR_FETCH_MS;
+  const elapsed = now - lastFetchedAt;
+  if (elapsed >= (isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true;
+  if (elapsed < NEW_PR_FETCH_MS) return false;
+  if ((s.presence.lastReplyAt ?? 0) > lastFetchedAt) return true;
+  return untriedPrs(s).some((ref) => forgeOfRef(ref) === "gitlab" ? !s.prViews.isGlabMissing : !s.prViews.isGhMissing);
 }
 function prFetchTracker(now, onChange = () => void 0) {
   const running = /* @__PURE__ */ new Map();
   const following = /* @__PURE__ */ new Map();
   const endedAt = /* @__PURE__ */ new Map();
   const start = (id, fetch) => {
-    const run2 = fetch().catch(() => void 0).finally(() => {
-      endedAt.set(id, now());
+    const wasFetching = running.has(id);
+    const run2 = new Promise((resolve2) => resolve2(fetch())).catch(() => void 0).then(() => {
+      if (following.has(id)) return;
+      const at = now();
+      for (const [key, ended] of endedAt) {
+        if (at - ended < PRS_HIDDEN_REFRESH_MS) break;
+        endedAt.delete(key);
+      }
+      endedAt.delete(id);
+      endedAt.set(id, at);
       running.delete(id);
       onChange(id);
     });
     running.set(id, run2);
-    onChange(id);
+    if (!wasFetching) onChange(id);
     return run2;
   };
   return {
@@ -10741,7 +10909,7 @@ function prFetchTracker(now, onChange = () => void 0) {
         isPress,
         run: current.then(() => {
           following.delete(id);
-          return running.get(id) ?? start(id, next.fetch);
+          return start(id, next.fetch);
         })
       };
       following.set(id, next);
@@ -10884,15 +11052,17 @@ function dueSends(s, now, applied2) {
   );
   const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
   const answers = held2.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
-  const others = held2.filter((row) => !answers.includes(row) && isDue(row[1])).map(([id]) => [id]);
+  const joined = new Set(answers);
+  const others = held2.filter((row) => !joined.has(row) && isDue(row[1])).map(([id]) => [id]);
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
   return areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
 }
 var releasing = /* @__PURE__ */ new Map();
 var deliveryIdOf = (last) => last?.delivery && "id" in last.delivery ? last.delivery.id : void 0;
-function isReleasing(last) {
+function isReleasing(last, heldUntilRun = false) {
   const id = deliveryIdOf(last);
-  return id !== void 0 && releasing.has(id);
+  const release = id !== void 0 ? releasing.get(id) : void 0;
+  return release !== void 0 && !(heldUntilRun && release.hasReachedHost);
 }
 function tracked(release) {
   let delivering = () => {
@@ -10902,22 +11072,37 @@ function tracked(release) {
   }, reject: () => {
   } };
   const done3 = new Promise((resolve2, reject) => ended = { resolve: resolve2, reject });
-  const started = { delivered, done: done3 };
+  const started = { delivered, done: done3, hasReachedHost: false };
   let current = null;
   const track = (deliveryId) => {
-    if (current !== null) releasing.delete(current);
+    if (current !== null && releasing.get(current) === started) releasing.delete(current);
     current = deliveryId;
     if (deliveryId !== null) releasing.set(deliveryId, started);
   };
-  release(track, delivering).finally(() => track(null)).then(ended.resolve, ended.reject);
+  release(track, () => {
+    started.hasReachedHost = true;
+    delivering();
+  }).finally(() => track(null)).then(ended.resolve, ended.reject);
   return started;
 }
 async function dueNow(host, current) {
   const s = current ?? await host.read();
+  if (!Object.values(s.lastActions).some((last) => last.delivery?.state === "held")) return [];
   return dueSends(s, await host.now(), await appliedIn(host, s));
 }
 async function releaseHeldSends(host, current) {
-  for (const rows of await dueNow(host, current)) await releaseRows(host, rows, false).done;
+  const due = await dueNow(host, current);
+  if (!due.length) return current;
+  const pending = [];
+  for (const rows of due) {
+    const release = releaseRows(host, rows, false);
+    if (due.length > 1 && waitsUntilDelivered(host)) {
+      await Promise.race([release.delivered, release.done]);
+      pending.push(release.done);
+    } else await release.done;
+  }
+  if (pending.length) await Promise.all(pending);
+  return host.read();
 }
 var waitsUntilDelivered = (host) => host.isDeliveryHeldUntilRun === true;
 async function sendDueForPress(host) {
@@ -11015,11 +11200,12 @@ async function releaseTracked(host, ids, isEarly, track, delivering) {
   });
   if (started) await sendDeferred(host, started, attempt, delivering);
 }
-async function wakeForDone(host) {
-  await tracked((track, delivering) => wakeTracked(host, track, delivering)).done;
+async function wakeForDone(host, current) {
+  await tracked((track, delivering) => wakeTracked(host, track, delivering, current)).done;
 }
-async function wakeTracked(host, track, delivering) {
-  const first = await host.read();
+async function wakeTracked(host, track, delivering, current) {
+  const first = current ?? await host.read();
+  if (first.presence.isTurnRunning || !first.ledger.closed.some((c) => isDoneNoticeDue(c, first.ledger.turn))) return;
   const applied2 = await appliedIn(host, first);
   const check = async (s) => doneWake(
     { ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied2.has(c.commandId)) },
@@ -11043,8 +11229,9 @@ async function wakeTracked(host, track, delivering) {
     track(deliveryId);
     const lastActions = { ...s.lastActions };
     const sentAt = await host.now();
+    const woken = new Set(wake.ids);
     for (const closed of s.ledger.closed) {
-      if (!wake.ids.includes(closed.id)) continue;
+      if (!woken.has(closed.id)) continue;
       const previous = lastActions[closed.id];
       const last = previous?.kind === "mark" && previous.action === "done" && previous.at === closed.at ? previous : recordPress("mark", "done", "Done", { now: closed.at, turnsStarted: s.presence.turnsStarted });
       lastActions[closed.id] = {
@@ -11087,9 +11274,8 @@ async function wakeTracked(host, track, delivering) {
 async function sendDeferred(host, started, send, delivering) {
   if (!send) return;
   const { deliveryId, text: text7 } = send;
-  await confirmRemoteDelivery(host, started, deliveryId);
   const reasonOf = (err) => err instanceof Error ? err.message : String(err);
-  const outcome = await host.read().then(
+  const outcome = await confirmRemoteDelivery(host, started, deliveryId).then(() => host.read()).then(
     (s) => {
       const sending = host.deliver(s, text7, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
       delivering();
@@ -11164,10 +11350,10 @@ async function checkPrFirst(host, p, rowId, pressId, holds) {
 
 // ../core/runtime/host-press.ts
 async function wakeAfterSettle(host, current) {
-  await recoverStrandedAttempts(host);
-  if (hasCommandRows(current ?? await host.read())) await recoverStrandedCommands(host);
-  await releaseHeldSends(host, current);
-  await wakeForDone(host);
+  const saved = await recoverStrandedAttempts(host, current ?? await host.read());
+  const recovered = hasCommandRows(saved) ? await recoverStrandedCommands(host, saved) : saved;
+  const released = await releaseHeldSends(host, recovered);
+  await wakeForDone(host, released);
 }
 var refusedPress = (why) => ({
   effects: null,
@@ -11184,9 +11370,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
   const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now());
   if (early) return refusedPress(early);
   const rowId = pressRowId(p);
-  const rowLast = (await host.read()).lastActions[rowId];
-  const isSecondPressOnHeld = !isPrPress(p) && p.action !== "undo" && (isHeldSend(rowLast) || isReleasing(rowLast));
-  if (isSecondPressOnHeld && !isStale) await releaseHeldSendEarly(host, rowId);
+  const replacesRow = !isPrPress(p) && p.action !== "undo";
   const localPressId = commandId ?? host.newId();
   let isUnconfirmed = false;
   let isRowFailed = false;
@@ -11261,7 +11445,9 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
         wakesAfterSettle: false
       })
     };
-  await host.update(async (saved) => {
+  const releaseFirst = /* @__PURE__ */ Symbol("release held message");
+  let waitingFor;
+  const apply = async (saved) => {
     note = isStale ? "stale" : null;
     Object.assign(pressed2, { r: void 0, at: void 0, deliveryId: void 0, undone: void 0 });
     const s = withoutCheck(withHolds(saved, holds), check);
@@ -11269,6 +11455,16 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     const now = await host.now();
     error = pressRefusal(s, p, when, now);
     if (error) return s;
+    const last = s.lastActions[rowId];
+    const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun);
+    if (replacesRow && waitsForSend) {
+      if (waitingFor && isHeldSend(last) && last?.commandId === waitingFor) {
+        note = "stale";
+        return s;
+      }
+      waitingFor = last?.commandId;
+      throw releaseFirst;
+    }
     const at2 = typeof pressedAt === "number" && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now;
     const r2 = pressOn(s, p, at2, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId);
     if ("stale" in r2) {
@@ -11289,7 +11485,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       } : r2.ledger,
       lastActions: withLasts(
         s.lastActions,
-        commandId ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }])) : pressLasts,
+        commandId ? Object.fromEntries(Object.entries(pressLasts).map(([id, last2]) => [id, { ...last2, commandId }])) : pressLasts,
         r2.drop
       ),
       told: r2.reopenedId ? { ...s.told, closed: s.told.closed.filter((id) => id !== r2.reopenedId) } : s.told
@@ -11321,10 +11517,21 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
         }
       ]
     };
-  }).catch((err) => {
-    pressed2.r = void 0;
-    error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
-  });
+  };
+  for (; ; ) {
+    try {
+      await host.update(apply);
+      break;
+    } catch (err) {
+      if (err === releaseFirst) {
+        await releaseHeldSendEarly(host, rowId);
+        continue;
+      }
+      pressed2.r = void 0;
+      error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
+      break;
+    }
+  }
   const r = pressed2.r;
   const at = pressed2.at;
   const undone = pressed2.undone;
@@ -11438,12 +11645,12 @@ var PER_COMMAND_OUTCOME_BYTES = 512;
 var OUTCOME_RESERVE_BYTES = 4096;
 var StaleCommandError = class extends Error {
 };
-var remoteFields = (s, id) => id === "session" ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null] : isPrRowId(id) ? [
+var remoteFields = (s, id, read = (key) => rowFields(s, key)) => id === "session" ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null] : isPrRowId(id) ? [
   s.prViews,
   s.ledger.prs,
   s.ledger.prOrder,
   Object.fromEntries(Object.entries(s.lastActions).filter(([key]) => isPrRowId(key)))
-] : rowFields(s, id);
+] : read(id);
 async function digestText(text7) {
   const subtle = crypto.subtle;
   if (!("digest" in subtle) || typeof subtle.digest !== "function")
@@ -11453,8 +11660,11 @@ async function digestText(text7) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 var ROW_DIGEST_PREFIX = "row-sha256-v2:";
+async function digestRow(fields) {
+  return ROW_DIGEST_PREFIX + await digestText(canonical(fields));
+}
 async function remoteRowDigest(s, id) {
-  return ROW_DIGEST_PREFIX + await digestText(canonical(remoteFields(s, id)));
+  return digestRow(remoteFields(s, id));
 }
 async function matchesRow(s, command) {
   if (isCancelOfHeld(s, command.press)) return true;
@@ -11867,17 +12077,30 @@ function pressDrainer(files3, owns, apply, log2, now = Date.now, refused, before
 var PRESS_POLL_MS = 1e4;
 function followPresses(drain, wakes, every, log2, read = () => void 0) {
   const failed = (err) => log2(`Herdr presses not read: ${message2(err)}`);
+  let stopped = false;
   const wake = (found) => {
+    if (stopped) return;
     try {
-      void drain(found).then(read, failed);
+      void drain(found).then(() => {
+        if (!stopped) read();
+      }).catch(failed);
     } catch (err) {
       failed(err);
     }
   };
-  wake("start");
   const stopPoll = every(PRESS_POLL_MS, () => wake("poll"));
-  const stopWakes = wakes(() => wake("wake"));
+  wake("start");
+  let stopWakes;
+  try {
+    stopWakes = wakes(() => wake("wake"));
+  } catch (err) {
+    stopped = true;
+    stopPoll();
+    throw err;
+  }
   return () => {
+    if (stopped) return;
+    stopped = true;
     stopPoll();
     stopWakes();
   };
@@ -12363,19 +12586,19 @@ var PRESS_FOLDER_AGE_MS = 5 * REMOTE_PRESS_EXPIRY_MS;
 
 // ../node-host/herdr-follow.ts
 import { watch as watch2 } from "node:fs";
-import { mkdir as mkdir4, readdir as readdir6, readFile as readFile9 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { mkdir as mkdir4, readdir as readdir6, readFile as readFile10 } from "node:fs/promises";
+import { join as join9 } from "node:path";
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir5, readFile as readFile8, rm as rm4 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { readdir as readdir5, readFile as readFile9, rm as rm4 } from "node:fs/promises";
+import { join as join8 } from "node:path";
 
 // ../node-host/lock.ts
 import { execFileSync } from "node:child_process";
-import { createHash as createHash2, randomUUID } from "node:crypto";
+import { createHash as createHash2, randomUUID as randomUUID2 } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink3 } from "node:fs/promises";
-import { basename, dirname as dirname2, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
 var LOCK_WAIT_MS = 1e4;
 var LOCK_CHILD = "held";
 var sleep = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms));
@@ -12410,8 +12633,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat12 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat12.slice(stat12.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat13 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat13.slice(stat13.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -12431,7 +12654,7 @@ async function lockTarget(path) {
 }
 async function removeOwnedLock(path, target2, owner, source) {
   const identity = processIdentity(process.pid);
-  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const claimed = `${owner}.recover-${process.pid}-${randomUUID2()}${identity ? `-${identity}` : ""}`;
   const isDirectory = await lstat(source).then(
     (s) => s.isDirectory(),
     (err) => {
@@ -12454,7 +12677,7 @@ async function recoverLock(path, observedLiveAt) {
   const target2 = await lockTarget(path);
   if (!target2 || !isAbsolute(target2)) return false;
   const owner = basename(target2) === LOCK_CHILD ? dirname2(target2) : target2;
-  if (target2 !== owner && target2 !== join(owner, LOCK_CHILD)) return false;
+  if (target2 !== owner && target2 !== join2(owner, LOCK_CHILD)) return false;
   const prefix = `${basename(path)}.owner-`;
   if (!basename(owner).startsWith(prefix)) return false;
   if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
@@ -12467,17 +12690,17 @@ async function recoverLock(path, observedLiveAt) {
     if (!entry.startsWith(recoverPrefix)) continue;
     const recovering = lockOwner(entry.slice(recoverPrefix.length));
     if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
-    if (await removeOwnedLock(path, target2, owner, join(dirname2(path), entry))) return true;
+    if (await removeOwnedLock(path, target2, owner, join2(dirname2(path), entry))) return true;
   }
   return false;
 }
 async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
   path = resolve(path);
   await mkdir2(dirname2(path), { recursive: true });
-  path = join(await realpath(dirname2(path)), basename(path));
+  path = join2(await realpath(dirname2(path)), basename(path));
   const identity = processIdentity(process.pid);
-  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const target2 = join(owner, LOCK_CHILD);
+  const owner = `${path}.owner-${process.pid}-${randomUUID2()}${identity ? `-${identity}` : ""}`;
+  const target2 = join2(owner, LOCK_CHILD);
   await mkdir2(owner);
   const until = Date.now() + waitMs;
   const observedLiveAt = /* @__PURE__ */ new Map();
@@ -12520,7 +12743,7 @@ async function tryWithLock(path, fn, waitMs = 0) {
 
 // ../node-host/press-reads-file.ts
 import { readFile as readFile4 } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 
 // ../core/remote/press-reads.ts
 var PRESSES_LATE_MS = 3 * PRESS_POLL_MS;
@@ -12572,9 +12795,18 @@ function watchedPresses(folder, isRecursive, isPrivate, log2) {
     let isStopped = false;
     let watcher = null;
     let startRead = null;
+    let pending = null;
+    const changed = () => {
+      if (pending || isStopped) return;
+      pending = setImmediate(() => {
+        pending = null;
+        if (!isStopped) wake();
+      });
+      pending.unref();
+    };
     void (isPrivate ? ensurePrivateDir(folder) : mkdir3(folder, { recursive: true })).then(() => {
       if (isStopped) return;
-      watcher = watch(folder, { recursive: isRecursive }, () => wake());
+      watcher = watch(folder, { recursive: isRecursive }, changed);
       watcher.on("error", (err) => log2(`Presses not watched: ${message4(err)}`));
       wake();
       startRead = setTimeout(wake, WATCH_START_MS);
@@ -12584,6 +12816,7 @@ function watchedPresses(folder, isRecursive, isPrivate, log2) {
       isStopped = true;
       watcher?.close();
       if (startRead) clearTimeout(startRead);
+      if (pending) clearImmediate(pending);
     };
   };
 }
@@ -12594,7 +12827,7 @@ function unrefEvery(ms, fn) {
 }
 
 // ../node-host/press-reads-file.ts
-var pressReadsPath = (dir2, terminal) => join2(dir2, "press-reads", `${encodeURIComponent(terminal)}.json`);
+var pressReadsPath = (dir2, terminal) => join3(dir2, "press-reads", `${encodeURIComponent(terminal)}.json`);
 async function savedPressReadAt(dir2, terminal) {
   const text7 = await readFile4(pressReadsPath(dir2, terminal), "utf8").catch(() => null);
   try {
@@ -12607,19 +12840,29 @@ async function savedPressReadAt(dir2, terminal) {
 var savePressReadAt = (dir2, terminal, at) => atomicWritePrivateFile(pressReadsPath(dir2, terminal), JSON.stringify({ at }));
 function savedPressReads(dir2, terminal, republish, log2, now = Date.now) {
   const reads = pressReads(now());
+  let stopped = false;
   let savedAt = -Infinity;
+  let saving = Promise.resolve();
   const save = () => {
-    savedAt = reads.at;
-    savePressReadAt(dir2, terminal, reads.at).catch(
-      (err) => log2(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`)
-    );
+    const at = reads.at;
+    if (stopped || at <= savedAt) return;
+    savedAt = at;
+    saving = saving.then(async () => {
+      if (!stopped && savedAt === at) await savePressReadAt(dir2, terminal, at);
+    }).catch((err) => {
+      if (savedAt === at) savedAt = -Infinity;
+      log2(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`);
+    });
   };
   void savedPressReadAt(dir2, terminal).then((at) => {
+    if (stopped) return;
+    if (at !== void 0 && at > reads.at) reads.at = savedAt = at;
     save();
     if (at !== void 0 && isNotTakingPresses(at, reads.at)) republish();
   });
   const stop = unrefEvery(PRESS_POLL_MS, () => {
     void savedPressReadAt(dir2, terminal).then((at) => {
+      if (stopped) return;
       if (at !== void 0 && at > reads.at) reads.at = savedAt = at;
       if (hasLateChanged(reads, now())) republish();
     });
@@ -12629,13 +12872,24 @@ function savedPressReads(dir2, terminal, republish, log2, now = Date.now) {
       reads.at = now();
       if (reads.at - savedAt >= PRESS_POLL_MS / 2) save();
     },
-    stop
+    stop: () => {
+      stopped = true;
+      stop();
+    }
   };
 }
 
 // ../node-host/session-state.ts
-import { readdir as readdir4, readFile as readFile7, rename as rename6, stat as stat4, unlink as unlink4, writeFile as writeFile4 } from "node:fs/promises";
-import { join as join6 } from "node:path";
+import { readFile as readFile8, stat as stat5, unlink as unlink4 } from "node:fs/promises";
+
+// ../core/runtime/recent.ts
+function rememberRecent(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size <= KEPT_SESSIONS) return;
+  const oldest = cache.keys().next();
+  if (!oldest.done) cache.delete(oldest.value);
+}
 
 // ../core/runtime/command-store.ts
 function commandLogPath(folder, sessionId) {
@@ -12656,7 +12910,7 @@ function parsedLog(text7, now) {
   })();
   return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
-var tmpCount2 = 0;
+var tmpCount = 0;
 function fileCommandStore(files3, path, process2, opts) {
   return {
     runner: process2.runner,
@@ -12665,19 +12919,20 @@ function fileCommandStore(files3, path, process2, opts) {
     update: async (change) => {
       const result = await files3.lock(path, async () => {
         const now = await opts.now();
-        const { log: log2, isUnreadable } = parsedLog(await files3.read(path), now);
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`;
-          await files3.move(path, aside);
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
-        }
+        const previous = await files3.read(path);
+        const { log: log2, isUnreadable } = parsedLog(previous, now);
         const next = await change(log2);
         if (next === log2 && !isUnreadable) return { log: log2, isChanged: false };
         const saved = { ...next, writtenAt: Math.max(now, log2.writtenAt + 1) };
         const text7 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
         try {
           await files3.write(tmp, text7);
+          if (isUnreadable && previous !== null) {
+            const aside = `${path}.unreadable-${now}`;
+            await files3.write(aside, previous);
+            opts.log(`inbox: copied an unreadable command log to ${aside}`);
+          }
           await files3.move(tmp, path);
         } catch (err) {
           await files3.remove?.(tmp).catch(() => void 0);
@@ -12703,9 +12958,15 @@ async function movedLegacyCommands(store, s, log2) {
 }
 var followed = /* @__PURE__ */ new Map();
 async function followCommandRows(store, key, s, log2) {
-  if (!hasCommandRows(s)) return;
+  if (!hasCommandRows(s)) {
+    followed.delete(key);
+    return;
+  }
   const facts = JSON.stringify([
     s.ledger.turn,
+    s.sent.flatMap(
+      (send) => send.phase === "uncertain" && send.commandIds?.length ? [[send.deliveryId, send.commandIds]] : []
+    ),
     Object.entries(s.lastActions).flatMap(
       ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
     ),
@@ -12714,20 +12975,20 @@ async function followCommandRows(store, key, s, log2) {
   if (followed.get(key) === facts) return;
   try {
     await store.update((current) => remoteCommandState(current, s));
-    followed.set(key, facts);
+    rememberRecent(followed, key, facts);
   } catch (err) {
+    followed.delete(key);
     log2(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
   }
 }
 
 // ../core/runtime/history-store.ts
-var caches = /* @__PURE__ */ new Map();
-var repos = /* @__PURE__ */ new Map();
-function cacheOf(folder) {
-  const known = caches.get(folder);
+var caches = /* @__PURE__ */ new WeakMap();
+function cacheOf(place) {
+  const known = caches.get(place);
   if (known) return known;
-  const made = { files: /* @__PURE__ */ new Map(), index: null, isSeeded: false };
-  caches.set(folder, made);
+  const made = { repos: /* @__PURE__ */ new Map() };
+  caches.set(place, made);
   return made;
 }
 var parsed = (text7) => {
@@ -12737,29 +12998,47 @@ var parsed = (text7) => {
     return null;
   }
 };
-async function readHistory(place) {
-  const cache = cacheOf(place.folder);
+async function scan(place, previous, now) {
   const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
-  const names = new Set(listed.map((e) => e.name));
-  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
-  await Promise.all(
-    listed.map(async (e) => {
-      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text7 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text7 === null ? null : parsed(text7) });
-    })
-  );
-  return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
+  const current = previous && now >= previous.readAt ? previous : void 0;
+  const unchanged2 = current && now <= current.validThrough && current.files.size === listed.length && listed.every((e) => current.files.get(e.name)?.mtimeMs === e.mtimeMs);
+  if (unchanged2) return current;
+  const entries = await mapFiles(listed, async ({ name, mtimeMs }) => {
+    const cached = current?.files.get(name);
+    if (current && cached?.mtimeMs === mtimeMs) {
+      if (now <= current.validThrough) return [name, cached];
+      const docs = cached.docs.filter((d) => now - d.at <= HISTORY_KEEP_MS);
+      return [name, { ...cached, docs }];
+    }
+    const text7 = await place.fs.read(`${place.folder}/${name}`).catch(() => null);
+    const file = text7 === null ? null : parsed(text7);
+    if (!file) return null;
+    return [name, { mtimeMs, created: file.created, docs: historyDocs([file], now) }];
+  });
+  const files3 = new Map(entries.filter((x) => x !== null));
+  let validThrough = Infinity;
+  for (const file of files3.values())
+    for (const doc of file.docs) validThrough = Math.min(validThrough, doc.at + HISTORY_KEEP_MS);
+  return { files: files3, start: historyStart([...files3.values()], now), readAt: now, validThrough };
 }
-var DAY_MS4 = 24 * 60 * 6e4;
-function indexOf(place, files3, now) {
-  const cache = cacheOf(place.folder);
-  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
-  const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
-  if (cache.index?.said === said) return cache.index.index;
-  const index = answerIndex(historyDocs(files3, now));
-  cache.index = { said, index };
-  return index;
+async function readHistory(place, now) {
+  const cache = cacheOf(place);
+  if (cache.reading) {
+    const shared = await cache.reading;
+    if (now >= shared.readAt && now <= shared.validThrough) return shared;
+  }
+  const reading = scan(place, cache.history, now);
+  cache.reading = reading;
+  try {
+    const history = await reading;
+    if (cache.reading === reading) cache.history = history;
+    return history;
+  } finally {
+    if (cache.reading === reading) cache.reading = void 0;
+  }
+}
+function indexOf(history) {
+  return history.index ??= answerIndex([...history.files.values()].flatMap((file) => file.docs));
 }
 var parentOf = (path) => path.replace(/\/+[^/]*\/*$/, "") || "/";
 var baseName2 = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
@@ -12772,11 +13051,12 @@ function resolved(from, to) {
   }
   return parts.join("/") || "/";
 }
-function repoName(fs, folder) {
+function repoName(place, folder) {
+  const { repos } = cacheOf(place);
   const known = repos.get(folder);
   if (known) return known;
-  const found = findRepo(fs, folder).catch(() => null);
-  repos.set(folder, found);
+  const found = findRepo(place.fs, folder).catch(() => null);
+  rememberRecent(repos, folder, found);
   return found;
 }
 async function findRepo(fs, folder) {
@@ -12797,49 +13077,66 @@ async function findRepo(fs, folder) {
   }
   return null;
 }
-async function writeHistory(place, id, s, now) {
-  const path = `${place.folder}/${historyFileName(place.host, id)}`;
-  const previous = parsed(await place.fs.read(path).catch(() => ""));
+async function writeHistory(place, id, s, now, isSeed = false) {
+  const name = historyFileName(place.host, id);
+  const path = `${place.folder}/${name}`;
+  const text7 = await place.fs.read(path);
+  const previous = text7 === null ? null : parsed(text7);
+  if (text7 !== null && (isSeed || !previous || previous.session !== id || previous.host !== place.host)) return;
   const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
   if (isNothingToWrite) return;
-  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
+  const repo = s.place?.folder ? await repoName(place, s.place.folder) : null;
   const isReuse = s.ledger.closed.some((c) => mayReuseEarlier(c, s));
-  const index = isReuse ? indexOf(place, await readHistory(place), now) : null;
+  const index = isReuse ? indexOf(await readHistory(place, now)) : null;
   const listedFor = (item) => index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map((m) => m.doc) : [];
   const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor);
-  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
+  if (!isHistoryChanged(previous, next)) return;
+  await place.fs.write(path, JSON.stringify(next));
+  const cache = cacheOf(place);
+  cache.reading = void 0;
+  if (cache.history?.files.has(name)) {
+    const files3 = new Map(cache.history.files);
+    files3.delete(name);
+    cache.history = { ...cache.history, files: files3, index: void 0, start: historyStart([...files3.values()], now) };
+  }
 }
-async function seeded(place, now) {
-  const cache = cacheOf(place.folder);
-  if (cache.isSeeded) return;
+function seeded(place, now) {
+  const cache = cacheOf(place);
+  return cache.seed ??= seed(place, now).catch((error) => {
+    cache.seed = void 0;
+    throw error;
+  });
+}
+async function seed(place, now) {
   const listed = await place.fs.list(place.folder);
-  if (!listed.some((e) => e.name.startsWith(`${place.host}-`)))
-    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now);
-  cache.isSeeded = true;
+  if (listed.some((e) => e.name.startsWith(`${place.host}-`))) return;
+  for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now, true);
 }
 function addedQuestions(before, after) {
+  if (before.ledger.items === after.ledger.items) return [];
   const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
   return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
 }
 var inFlightOf = (s) => [...answersInFlight(s.ledger.closed, s)].join(" ");
 function isAnswersChanged(before, after) {
-  return before.ledger.closed !== after.ledger.closed || inFlightOf(before) !== inFlightOf(after);
-}
-function isHistoryStepNeeded(before, after) {
-  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0;
+  if (before.ledger.closed !== after.ledger.closed) return true;
+  if (before.sent === after.sent && before.lastActions === after.lastActions) return false;
+  return inFlightOf(before) !== inFlightOf(after);
 }
 async function historyStep(place, id, before, after, now) {
-  if (!place || !isHistoryStepNeeded(before, after)) return after;
+  if (!place) return { session: after };
   const added = addedQuestions(before, after);
+  const record = isAnswersChanged(before, after);
+  if (!record && !added.length) return { session: after };
   await seeded(place, now).catch(() => void 0);
-  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => void 0);
-  return tagged;
+  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
+  if (!record) return { session };
+  return { session, record: (saved) => writeHistory(place, id, saved, now).catch(() => void 0) };
 }
 async function withEarlier(place, id, s, added, now) {
-  const files3 = await readHistory(place);
-  const index = indexOf(place, files3, now);
-  const isShown = isEarlierShown(historyStart(files3, now), now);
+  const history = await readHistory(place, now);
+  const index = indexOf(history);
+  const isShown = isEarlierShown(history.start, now);
   const matches = new Map(
     added.flatMap((item) => {
       const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
@@ -12847,7 +13144,10 @@ async function withEarlier(place, id, s, added, now) {
     })
   );
   if (matches.size === 0) return s;
-  const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
+  const items = s.ledger.items.map((i) => {
+    const earlier = matches.get(i.id);
+    return earlier ? { ...i, earlier } : i;
+  });
   return { ...s, ledger: { ...s.ledger, items } };
 }
 var RECORD_MATCHES = 3;
@@ -12856,9 +13156,9 @@ async function recordMatches(place, input, now) {
   if (!place || input.kind !== "question" || ask === "") return [];
   const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
   try {
-    const files3 = await readHistory(place);
-    if (now - historyStart(files3, now) < ROW_MEASUREMENT_MS) return [];
-    return rankedEarlier(indexOf(place, files3, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
+    const history = await readHistory(place, now);
+    if (now - history.start < ROW_MEASUREMENT_MS) return [];
+    return rankedEarlier(indexOf(history), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
   } catch {
     return [];
   }
@@ -13391,14 +13691,14 @@ var NO_CONVERSATION_SCROLL = "this app does not let the inbox scroll its convers
 
 // ../node-host/command-log.ts
 import { readFile as readFile5, rename as rename5 } from "node:fs/promises";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 
 // ../node-host/herdr-log.ts
 import { appendFile, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir2) {
-  const path = join3(dir2, "herdr.log");
+  const path = join4(dir2, "herdr.log");
   return (text7) => void (async () => {
     const size = await stat3(path).then(
       (s) => s.size,
@@ -13421,7 +13721,7 @@ async function isRunning(runner) {
   return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS;
 }
 function commandsPath(dir2, sessionId) {
-  return commandLogPath(join4(dir2, "sessions"), sessionId);
+  return commandLogPath(join5(dir2, "sessions"), sessionId);
 }
 function commandsLockPath(dir2, sessionId) {
   return `${commandsPath(dir2, sessionId)}.lock`;
@@ -13451,10 +13751,10 @@ function removeCommands(dir2, sessionId) {
 
 // ../node-host/viewer-files.ts
 import { readFile as readFile6, rm as rm3 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 var NO_LEASES = { writtenAt: 0, leases: {} };
 function leasesPath(dir2, sessionId) {
-  return join5(dir2, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
+  return join6(dir2, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
 function viewersLockPath(dir2, sessionId) {
   return `${leasesPath(dir2, sessionId)}.lock`;
@@ -13486,10 +13786,34 @@ function removeViewers(dir2, sessionId) {
   return rm3(leasesPath(dir2, sessionId), { force: true });
 }
 
-// ../node-host/session-state.ts
+// ../node-host/session-files.ts
+import { readdir as readdir4, readFile as readFile7, stat as stat4 } from "node:fs/promises";
+import { join as join7 } from "node:path";
 function statePath(dir2, sessionId) {
-  return join6(dir2, "sessions", sessionFile(sessionId));
+  return join7(dir2, "sessions", sessionFile(sessionId));
 }
+async function sessionsToPrune(dir2, keep, upgrade) {
+  const folder = join7(dir2, "sessions");
+  const names = (await readdir4(folder).catch(missingAsNull) ?? []).filter(isSessionFile);
+  if (names.length <= KEPT_SESSIONS) return [];
+  const readable = await mapFiles(names, async (name) => {
+    const path = join7(folder, name);
+    const sessionId = name.slice(0, -".json".length);
+    try {
+      const { mtimeMs } = await stat4(path);
+      upgrade(JSON.parse(await readFile7(path, "utf8")), sessionId);
+      return { name, path, sessionId, mtimeMs };
+    } catch {
+      return null;
+    }
+  });
+  return staleSessionFiles(
+    readable.filter((f) => f !== null),
+    keep
+  );
+}
+
+// ../node-host/session-state.ts
 function lockedCommandStore(dir2, sessionId, now, onChange) {
   return nodeCommandStore(dir2, sessionId, now, (_path, fn) => withLock(commandsLockPath(dir2, sessionId), fn), onChange);
 }
@@ -13498,7 +13822,7 @@ function sessionFileStore({
   upgrade
 }) {
   async function readSaved(dir2, sessionId) {
-    const saved = await readFile7(statePath(dir2, sessionId), "utf8").catch(missingAsNull);
+    const saved = await readFile8(statePath(dir2, sessionId), "utf8").catch(missingAsNull);
     return saved === null ? { state: empty(sessionId), isSaved: false } : { state: upgrade(JSON.parse(saved), sessionId), isSaved: true };
   }
   async function readState(dir2, sessionId) {
@@ -13511,11 +13835,18 @@ function sessionFileStore({
   function recordMatchesNow(input, now) {
     return recordMatches(questionHistory2, input, now);
   }
-  async function updateState(dir2, sessionId, change, now = Date.now) {
+  async function updateState(dir2, sessionId, change, now = Date.now, mode = "create") {
     const path = statePath(dir2, sessionId);
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir2, sessionId);
-      const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
+      if (!isSaved && mode === "existing") return current;
+      const { session: changed, record } = await historyStep(
+        questionHistory2,
+        sessionId,
+        current,
+        await change(current),
+        Date.now()
+      );
       if (isSaved && changed === current) return current;
       const commands = lockedCommandStore(dir2, sessionId, now);
       const log2 = herdrLog(dir2);
@@ -13524,47 +13855,30 @@ function sessionFileStore({
         pruned(changed, now(), (await readViewers(dir2, sessionId)).leases),
         log2
       );
-      const tmp = `${path}.${process.pid}.tmp`;
-      await writeFile4(tmp, JSON.stringify(next), { mode: 384 });
-      await rename6(tmp, path);
+      await atomicWritePrivateFile(path, JSON.stringify(next));
+      await record?.(changed);
       await followCommandRows(commands, commandsPath(dir2, sessionId), next, log2);
       return next;
     });
   }
   async function pruneSessions(dir2, keep) {
-    const folder = join6(dir2, "sessions");
-    const names = (await readdir4(folder)).filter(isSessionFile);
-    if (names.length <= KEPT_SESSIONS) return;
-    const readable = await Promise.all(
-      names.map(async (name) => {
-        const path = join6(folder, name);
-        try {
-          const { mtimeMs } = await stat4(path);
-          upgrade(JSON.parse(await readFile7(path, "utf8")), name.slice(0, -".json".length));
-          return { name, path, mtimeMs };
-        } catch {
-          return null;
-        }
-      })
-    );
-    for (const { name, path, mtimeMs } of staleSessionFiles(
-      readable.filter((f) => f !== null),
-      keep
-    )) {
-      const sessionId = name.slice(0, -".json".length);
+    for (const { sessionId, path, mtimeMs } of await sessionsToPrune(dir2, keep, upgrade)) {
       try {
         await tryWithLock(
           `${path}.updating`,
           () => tryWithLock(
-            `${path}.lock`,
+            `${path}.results`,
             () => tryWithLock(
-              commandsLockPath(dir2, sessionId),
-              () => tryWithLock(viewersLockPath(dir2, sessionId), async () => {
-                if ((await stat4(path)).mtimeMs !== mtimeMs) return;
-                await unlink4(path);
-                await removeViewers(dir2, sessionId);
-                await removeCommands(dir2, sessionId);
-              })
+              `${path}.lock`,
+              () => tryWithLock(
+                commandsLockPath(dir2, sessionId),
+                () => tryWithLock(viewersLockPath(dir2, sessionId), async () => {
+                  if ((await stat5(path)).mtimeMs !== mtimeMs) return;
+                  await unlink4(path);
+                  await removeViewers(dir2, sessionId);
+                  await removeCommands(dir2, sessionId);
+                })
+              )
             )
           )
         );
@@ -13573,23 +13887,27 @@ function sessionFileStore({
       }
     }
   }
-  function sessionStore(dir2, sessionId, now, onWrite) {
+  function sessionStore(dir2, sessionId, now, onWrite, mode = "create") {
     const read = () => readState(dir2, sessionId);
     return {
       now,
       read,
       readDurable: read,
       update: async (change) => {
+        let publish = false;
         const s = await updateState(
           dir2,
           sessionId,
-          onWrite ? async (current) => ({
-            ...await change(current),
-            writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1)
-          }) : change,
-          now
+          async (current) => {
+            const changed = await change(current);
+            if (!onWrite || mode === "existing" && changed === current) return changed;
+            publish = true;
+            return { ...changed, writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1) };
+          },
+          now,
+          mode
         );
-        await onWrite?.(s);
+        if (publish) await onWrite?.(s);
         return s;
       },
       exclusive: (fn) => tryWithLock(`${statePath(dir2, sessionId)}.updating`, fn)
@@ -13602,10 +13920,10 @@ var resultsOrder = orderedKeys();
 // ../node-host/herdr-terminal.ts
 var END_LOCK_WAIT_MS = 1500;
 var CLAIM_LOCK_WAIT_MS = 1e3;
-var claimPath = (dir2, terminal) => join7(dir2, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
+var claimPath = (dir2, terminal) => join8(dir2, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir2, terminal) {
-  const text7 = await readFile8(claimPath(dir2, terminal), "utf8").catch(() => null);
+  const text7 = await readFile9(claimPath(dir2, terminal), "utf8").catch(() => null);
   try {
     const c = JSON.parse(text7 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
@@ -13620,7 +13938,7 @@ var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessi
 var runsHere = (claim, sessionId, isRunning2) => mayReport(claim, sessionId, isRunning2) && !(claim?.sessionId === sessionId && hasLeft(claim, isRunning2));
 var files = {
   list: (folder) => readdir5(folder),
-  read: (path) => readFile8(path, "utf8"),
+  read: (path) => readFile9(path, "utf8"),
   remove: (path) => rm4(path, { force: true }),
   removeFolder: (path) => rm4(path, { recursive: true, force: true })
 };
@@ -13681,10 +13999,11 @@ function followHerdrPresses(env2, host, dir2, apply, log2, republish = () => voi
   const target2 = herdrTarget(env2);
   if (target2?.kind !== "terminal" || !target2.appHome) return null;
   const { appHome, terminal } = target2;
-  const root = join8(appHome, "inbox", "presses");
+  const root = join9(appHome, "inbox", "presses");
+  let stopped = false;
   const drain = pressDrainer(
     pressFiles,
-    async (id) => await isPublishedHere((path) => readFile9(path, "utf8"), appHome, id, host, terminal) && runsHere(await readClaim(dir2, terminal), id, isPidRunning),
+    async (id) => await isPublishedHere((path) => readFile10(path, "utf8"), appHome, id, host, terminal) && runsHere(await readClaim(dir2, terminal), id, isPidRunning),
     apply,
     log2
   );
@@ -13693,15 +14012,26 @@ function followHerdrPresses(env2, host, dir2, apply, log2, republish = () => voi
       if (isMissingFile(err)) return [];
       throw err;
     });
+    if (stopped) return;
     const ids = folders.filter((entry) => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map((e) => e.name);
     const drains = await Promise.allSettled(ids.map((id) => drain(pressFolder(appHome, id), id, found)));
     const failures = drains.flatMap((d) => d.status === "rejected" ? [message6(d.reason)] : []);
     if (failures.length > 0) throw new Error(failures.join("; "));
   };
   const claimed = herdrClaimedSession(env2, dir2);
-  const reads = savedPressReads(dir2, terminal, () => void claimed?.().then((id) => id && republish(id)), log2);
+  const reads = savedPressReads(
+    dir2,
+    terminal,
+    () => {
+      void claimed?.().then((id) => {
+        if (!stopped && id) republish(id);
+      }).catch((error) => log2(message6(error)));
+    },
+    log2
+  );
   const stop = followPresses(drainAll, watchedPresses(root, true, false, log2), unrefEvery, log2, reads.read);
   return () => {
+    stopped = true;
     stop();
     reads.stop();
   };
@@ -13710,34 +14040,30 @@ function followHerdrSaves(env2, host, dir2, heard, log2) {
   const target2 = herdrTarget(env2);
   if (target2?.kind !== "terminal" || !target2.appHome) return null;
   const { appHome, terminal } = target2;
-  const root = join8(dir2, "sessions");
-  const onChange = (name) => {
-    if (!name || !isSessionFile(name)) return;
-    const id = name.slice(0, -".json".length);
-    void isPublishedHere((path) => readFile9(path, "utf8"), appHome, id, host, terminal).then((isHere) => {
-      if (isHere) heard(id);
-    });
-  };
-  let isStopped = false;
-  let watcher = null;
-  void mkdir4(root, { recursive: true }).then(() => {
-    if (isStopped) return;
-    watcher = watch2(root, (_event, name) => onChange(name));
-    watcher.on("error", (err) => log2(`Saves of ${host} sessions not watched: ${message6(err)}`));
-  }).catch((err) => log2(`Saves of ${host} sessions not watched: ${message6(err)}`));
+  let stopped = false;
+  const stop = followSessionSaves(
+    dir2,
+    host,
+    (id) => {
+      void isPublishedHere((path) => readFile10(path, "utf8"), appHome, id, host, terminal).then((isHere) => {
+        if (!stopped && isHere) heard(id);
+      }).catch((error) => log2(message6(error)));
+    },
+    log2
+  );
   return () => {
-    isStopped = true;
-    watcher?.close();
+    stopped = true;
+    stop();
   };
 }
 function followSessionSaves(dir2, host, heard, log2) {
-  const root = join8(dir2, "sessions");
+  const root = join9(dir2, "sessions");
   let isStopped = false;
   let watcher = null;
   void mkdir4(root, { recursive: true }).then(() => {
     if (isStopped) return;
     watcher = watch2(root, (_event, name) => {
-      if (!name || !isSessionFile(name)) return;
+      if (isStopped || !name || !isSessionFile(name)) return;
       heard(name.slice(0, -".json".length));
     });
     watcher.on("error", (err) => log2(`Saves of ${host} sessions not watched: ${message6(err)}`));
@@ -13749,8 +14075,8 @@ function followSessionSaves(dir2, host, heard, log2) {
 }
 
 // ../node-host/local-presses.ts
-import { readdir as readdir7, readFile as readFile10 } from "node:fs/promises";
-import { join as join9 } from "node:path";
+import { readdir as readdir7, readFile as readFile11 } from "node:fs/promises";
+import { join as join10 } from "node:path";
 
 // ../core/remote/local-press.ts
 async function isSummaryHere(read, stateFolder, client, sessionId, pid) {
@@ -13849,18 +14175,20 @@ var message7 = (err) => err instanceof Error ? err.message : String(err);
 function followLocalPresses(env2, host, apply, outcomes2, settled2, pid, log2) {
   const folder = localStateFolder(env2);
   if (!folder) return null;
-  const root = join9(folder, "presses");
+  const root = join10(folder, "presses");
   const record = (id) => (pressId, outcome) => outcomes2.add(id, pressId, outcome);
   const drain = localPressDrainer(
     pressFiles,
-    async (id) => isSummaryHere((path) => readFile10(path, "utf8"), folder, host, id, await pid),
+    async (id) => isSummaryHere((path) => readFile11(path, "utf8"), folder, host, id, await pid),
     (id, file) => apply(id, file, record(id)),
     (id, pressId, outcome) => outcomes2.add(id, pressId, outcome),
     settled2 ?? (async () => void 0),
     log2
   );
+  let stopped = false;
   const drainAll = async (found) => {
     const folders = await readdir7(root, { withFileTypes: true }).catch(() => []);
+    if (stopped) return;
     const ids = folders.filter((entry) => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map((e) => e.name);
     const drains = await Promise.allSettled(ids.map((id) => drain(localPressFolder(folder, id), id, found)));
     for (const d of drains) if (d.status === "rejected") log2(`Presses not read: ${message7(d.reason)}`);
@@ -13872,20 +14200,24 @@ function followLocalPresses(env2, host, apply, outcomes2, settled2, pid, log2) {
   const wakes = (wake) => {
     const stops = watches.map((watched) => watched(wake));
     return () => {
-      for (const stop of stops) stop();
+      for (const stop2 of stops) stop2();
     };
   };
-  return followPresses(drainAll, wakes, unrefEvery, log2);
+  const stop = followPresses(drainAll, wakes, unrefEvery, log2);
+  return () => {
+    stopped = true;
+    stop();
+  };
 }
 
 // ../node-host/preview-pages.ts
-import { readdir as readdir8, readFile as readFile11, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir8, readFile as readFile12, stat as stat6 } from "node:fs/promises";
 var files2 = {
   list: async (folder) => {
     const names = await readdir8(folder).catch(() => []);
     const found = await Promise.all(
       names.map(
-        (name) => stat5(`${folder}/${name}`).then(
+        (name) => stat6(`${folder}/${name}`).then(
           (s) => [{ name, mtimeMs: s.mtimeMs }],
           () => []
         )
@@ -13893,7 +14225,7 @@ var files2 = {
     );
     return found.flat();
   },
-  read: (path) => readFile11(path, "utf8").catch(missingAsNull),
+  read: (path) => readFile12(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
   remove: removeFile
 };
@@ -13902,20 +14234,18 @@ function nodePreviewPages(env2, host, template, log2) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir9, readFile as readFile12, stat as stat6 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { readdir as readdir9, readFile as readFile13, stat as stat7 } from "node:fs/promises";
+import { join as join11 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
-    const names = await readdir9(folder).catch(() => []);
-    const listed = await Promise.all(
-      names.map(async (name) => {
-        const info = await stat6(join10(folder, name)).catch(() => null);
-        return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
-      })
-    );
+    const names = (await readdir9(folder).catch(missingAsNull) ?? []).filter((name) => name.endsWith(".json"));
+    const listed = await mapFiles(names, async (name) => {
+      const info = await stat7(join11(folder, name)).catch(() => null);
+      return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
+    });
     return listed.filter((x) => x !== null);
   },
-  read: (path) => readFile12(path, "utf8"),
+  read: (path) => readFile13(path, "utf8").catch(missingAsNull),
   write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env2, dir2, host, readState) {
@@ -13926,14 +14256,12 @@ function questionHistoryPlace(env2, dir2, host, readState) {
     folder,
     host,
     keptSessions: async () => {
-      const names = (await readdir9(join10(dir2, "sessions")).catch(() => [])).filter(isSessionFile);
-      const read = await Promise.all(
-        names.map(async (name) => {
-          const id = name.slice(0, -".json".length);
-          const session = await readState(dir2, id).catch(() => null);
-          return session ? { id, session } : null;
-        })
-      );
+      const names = (await readdir9(join11(dir2, "sessions")).catch(() => [])).filter(isSessionFile);
+      const read = await mapFiles(names, async (name) => {
+        const id = name.slice(0, -".json".length);
+        const session = await readState(dir2, id).catch(() => null);
+        return session ? { id, session } : null;
+      });
       return read.filter((x) => x !== null);
     }
   };
@@ -14035,8 +14363,8 @@ async function removeEndedSummary(env2, dir2, client, sessionId, waitMs = 1e3) {
 }
 
 // src/activation.ts
-import { readdir as readdir10, readFile as readFile13, unlink as unlink5 } from "node:fs/promises";
-import { join as join11 } from "node:path";
+import { readdir as readdir10, readFile as readFile14, unlink as unlink5 } from "node:fs/promises";
+import { join as join12 } from "node:path";
 
 // src/terminal-status.ts
 var SIGN_IN_SETTLE_MS = 3e3;
@@ -14240,6 +14568,14 @@ function activation(f) {
     agyPath: f.agyPath
   };
 }
+var processKey = (owner) => `${owner.pid}-${owner.startedAt.replace(/[^\w]+/g, "-")}`;
+async function hasProcessEnded(run2, owner, isRunning2) {
+  const pid = Number(owner.split("-")[0]);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  if (!isRunning2(pid)) return true;
+  const current = await readAgyProcess(run2, pid);
+  return current !== null && processKey(current) !== owner;
+}
 var PS_LINE = /^\s*(\S+(?:\s+\S+){4})\s+(\S.*)$/;
 async function readAgyProcess(run2, pid) {
   const opts = { cwd: "/", timeoutMs: RUN_TIMEOUT_MS, env: { LC_ALL: "C", TZ: "UTC" } };
@@ -14289,7 +14625,7 @@ async function pruneStaleDecisions(dir2, keepFile, isRunning2) {
       const match = DECISION_FILE.exec(entry);
       const pid = match ? Number(match[1]) : 0;
       const isStale = Number.isSafeInteger(pid) && pid > 0 && !isRunning2(pid);
-      if (isStale) await unlink5(join11(dir2, entry)).catch(() => void 0);
+      if (isStale) await unlink5(join12(dir2, entry)).catch(() => void 0);
     })
   );
 }
@@ -14313,10 +14649,10 @@ async function hostActivation({
 }) {
   const agy = await readAgyProcess(run2, agyPid2);
   if (agy === null) return { isHost: false, why: "the parent process is not agy", isUndecided: true };
-  const processId = `${agy.pid}-${agy.startedAt.replace(/[^\w]+/g, "-")}`;
+  const processId = processKey(agy);
   const fileName = `${processId}.json`;
-  const saved = join11(dir2, fileName);
-  const decided = await readFile13(saved, "utf8").then(parseSavedDecision).catch(() => null);
+  const saved = join12(dir2, fileName);
+  const decided = await readFile14(saved, "utf8").then(parseSavedDecision).catch(() => null);
   if (decided?.isCurrent) return decided.decision;
   if (agy.program === void 0) return { isHost: false, why: "the parent process is not agy", isUndecided: true };
   if (decided?.decision.isHost) {
@@ -14379,19 +14715,19 @@ async function hostActivation({
 
 // src/data-dir.ts
 import { homedir } from "node:os";
-import { join as join12 } from "node:path";
-var agyCliDir = (env2) => join12(env2.HOME || homedir(), ".gemini", "antigravity-cli");
+import { join as join13 } from "node:path";
+var agyCliDir = (env2) => join13(env2.HOME || homedir(), ".gemini", "antigravity-cli");
 function dataDir(env2) {
-  return env2.INBOX_DATA || env2.PLUGIN_DATA || join12(agyCliDir(env2), "plugin_data", "inbox");
+  return env2.INBOX_DATA || env2.PLUGIN_DATA || join13(agyCliDir(env2), "plugin_data", "inbox");
 }
 
 // ../node-host/herdr-publish.ts
 import { existsSync } from "node:fs";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 
 // ../node-host/herdr-panel.ts
-import { stat as stat7 } from "node:fs/promises";
-import { join as join13 } from "node:path";
+import { stat as stat8 } from "node:fs/promises";
+import { join as join14 } from "node:path";
 
 // ../core/remote/herdr-open.ts
 var HERDR_APP_TIMEOUT_MS = 5e3;
@@ -14571,7 +14907,7 @@ var OPENING_ELSEWHERE = {
 };
 var nodeCalls = (run2) => ({
   run: run2,
-  isFile: (path) => stat7(path).then(
+  isFile: (path) => stat8(path).then(
     (s) => s.isFile(),
     () => false
   )
@@ -14580,7 +14916,7 @@ function openPanelIn(run2, target2, outside, takesFocus = true) {
   if (target2?.kind !== "terminal") return Promise.resolve({ isShown: false, mayBeShown: false, text: outside });
   const open3 = () => openPanel(nodeCalls(run2), target2, takesFocus);
   if (target2.appHome === null) return open3();
-  return tryWithLock(join13(target2.appHome, "inbox", `open-${target2.terminal}`), open3, OPEN_LOCK_WAIT_MS).then(
+  return tryWithLock(join14(target2.appHome, "inbox", `open-${target2.terminal}`), open3, OPEN_LOCK_WAIT_MS).then(
     (held2) => held2.acquired ? held2.value : OPENING_ELSEWHERE,
     (e) => ({
       isShown: false,
@@ -14595,7 +14931,7 @@ function herdrPublisher(env2, run2, dir2, now, host, log2 = herdrLog(dir2)) {
   const target2 = herdrTarget(env2);
   if (!target2) return void 0;
   const report = herdrReporter(log2);
-  const isNextBuild = existsSync(join14(host.pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync(join15(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
     let isPanelDue = false;
@@ -14772,18 +15108,18 @@ function summaryOnWrite(env2, dir2, now, pid, outcomes2 = null) {
 
 // src/inbox-model.ts
 import { chmod, mkdir as mkdir5, readdir as readdir11, rm as rm5, symlink as symlink2 } from "node:fs/promises";
-import { join as join15 } from "node:path";
-var modelFolder = (dir2) => join15(dir2, "model");
-var callsFolder = (dir2) => join15(modelFolder(dir2), "calls");
+import { join as join16 } from "node:path";
+var modelFolder = (dir2) => join16(dir2, "model");
+var callsFolder = (dir2) => join16(modelFolder(dir2), "calls");
 async function sweepCallFolders(dir2, isRunning2) {
   await chmod(modelFolder(dir2), 448).catch(() => void 0);
   const names = await readdir11(callsFolder(dir2)).catch(() => []);
   const isEnded = (name) => !isRunning2(Number(name.split("-")[0]));
-  const ended = names.filter(isEnded).map((name) => join15(callsFolder(dir2), name));
+  const ended = names.filter(isEnded).map((name) => join16(callsFolder(dir2), name));
   const earlier = [
-    join15(modelFolder(dir2), "gemini"),
-    join15(dir2, "model-conversations.json"),
-    join15(dir2, "model-conversations.json.lock")
+    join16(modelFolder(dir2), "gemini"),
+    join16(dir2, "model-conversations.json"),
+    join16(dir2, "model-conversations.json.lock")
   ];
   await Promise.all([...ended, ...earlier].map((path) => rm5(path, { recursive: true, force: true })));
 }
@@ -14791,7 +15127,7 @@ async function sweepCallFolders(dir2, isRunning2) {
 // src/presence.ts
 import { existsSync as existsSync2, watch as watch3 } from "node:fs";
 import { readdir as readdir12, readlink as readlink2, realpath as realpath2 } from "node:fs/promises";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 var LSOF_TIMEOUT_MS = 5e3;
 function lockedConversations(paths, cliDirs) {
   const prefixes = cliDirs.map((dir2) => `${dir2.replace(/\/+$/, "")}/presence/`);
@@ -14812,10 +15148,10 @@ async function openConversations({
   lsof = "lsof"
 }) {
   const cliDirs = [.../* @__PURE__ */ new Set([cliDir, await realpath2(cliDir).catch(() => cliDir)])];
-  const fdDir = join16(procDir, String(pid), "fd");
+  const fdDir = join17(procDir, String(pid), "fd");
   const fds = await readdir12(fdDir).catch(() => null);
   if (fds !== null) {
-    const paths = await Promise.all(fds.map((fd) => readlink2(join16(fdDir, fd)))).catch(() => null);
+    const paths = await Promise.all(fds.map((fd) => readlink2(join17(fdDir, fd)))).catch(() => null);
     return paths && lockedConversations(paths, cliDirs);
   }
   const r = await run2([lsof, "-n", "-P", "-p", String(pid), "-F", "n"], { cwd: "/", timeoutMs: LSOF_TIMEOUT_MS }).catch(
@@ -14824,7 +15160,7 @@ async function openConversations({
   return r?.code === 0 ? lockedConversations(lsofPaths(r.stdout), cliDirs) : null;
 }
 function lockWatcher(cliDir) {
-  const dir2 = join16(cliDir, "presence");
+  const dir2 = join17(cliDir, "presence");
   const subscribers = /* @__PURE__ */ new Set();
   let watcher = null;
   const started = () => {
@@ -14832,7 +15168,7 @@ function lockWatcher(cliDir) {
     try {
       const w = watch3(dir2, (event, name) => {
         const file = typeof name === "string" ? name : "";
-        const isCreated = event === "rename" && file.endsWith(".lock") && existsSync2(join16(dir2, file));
+        const isCreated = event === "rename" && file.endsWith(".lock") && existsSync2(join17(dir2, file));
         if (isCreated) for (const created of [...subscribers]) created(file.slice(0, -".lock".length));
       });
       w.unref();
@@ -14862,7 +15198,7 @@ function lockWatcher(cliDir) {
 }
 
 // src/server.ts
-import { join as join19 } from "node:path";
+import { join as join20 } from "node:path";
 
 // ../core/view/mcp-tab.ts
 var HOLDS_SCHEMA_PROPERTIES = {
@@ -14987,9 +15323,9 @@ function makeBackground() {
 }
 
 // src/server-host.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { constants as constants2 } from "node:fs";
-import { access, stat as stat10 } from "node:fs/promises";
+import { access, stat as stat11 } from "node:fs/promises";
 
 // ../core/runtime/linked-pr-reads.ts
 function linkedPrReads(read, fetchPrsNow) {
@@ -14997,13 +15333,14 @@ function linkedPrReads(read, fetchPrsNow) {
   const reading = /* @__PURE__ */ new Map();
   const isHeardAgain = /* @__PURE__ */ new Set();
   function ask(id, s) {
-    const asked = askedFor.get(id) ?? /* @__PURE__ */ new Set();
-    askedFor.set(id, asked);
-    const { views, unread = {} } = s.prViews;
-    for (const ref of asked) if (ref in views || ref in unread) asked.delete(ref);
-    const fresh = untriedPrs(s).filter((ref) => !asked.has(ref));
-    for (const ref of fresh) asked.add(ref);
-    return fresh.length > 0;
+    const previous = askedFor.get(id);
+    const current = untriedPrs(s);
+    if (current.length === 0) {
+      askedFor.delete(id);
+      return false;
+    }
+    askedFor.set(id, new Set(current));
+    return current.some((ref) => !previous?.has(ref));
   }
   function heard(id) {
     const current = reading.get(id);
@@ -15011,12 +15348,17 @@ function linkedPrReads(read, fetchPrsNow) {
       isHeardAgain.add(id);
       return current;
     }
-    const run2 = (async () => {
-      do {
-        isHeardAgain.delete(id);
-        await read(id).then((s) => ask(id, s) && fetchPrsNow(id)).catch(() => void 0);
-      } while (isHeardAgain.has(id));
-    })().finally(() => reading.delete(id));
+    const run2 = Promise.resolve().then(async () => {
+      try {
+        do {
+          isHeardAgain.delete(id);
+          const state = await read(id).catch(() => null);
+          if (state && ask(id, state)) fetchPrsNow(id);
+        } while (isHeardAgain.has(id));
+      } finally {
+        reading.delete(id);
+      }
+    });
     reading.set(id, run2);
     return run2;
   }
@@ -15185,9 +15527,11 @@ function agyDelivery({
     const s = await read();
     if (s.endedAt !== null || isStopped) return false;
     const first = s.held[0];
-    if (!first) return false;
+    if (!first || joining.has(first.deliveryId)) return false;
     if (!waiters.has(first.deliveryId)) {
-      await refuse([first.deliveryId], RESTARTED_REASON);
+      const uncertain = s.sent.some((send) => send.deliveryId === first.deliveryId && send.phase === "uncertain");
+      if (uncertain) await unhold(first.deliveryId);
+      else await refuse([first.deliveryId], RESTARTED_REASON);
       return true;
     }
     if (busy(s, first)) {
@@ -15267,9 +15611,10 @@ function agyDelivery({
     sending = { deliveryId: first.deliveryId, abort };
     launched = true;
     let guard;
+    let guarding = true;
     const isForced = current.terminal?.status.reading.state === "plan-review";
     const guardPrompt = () => {
-      if (!readPrompt2 || abort.signal.aborted || sending?.abort !== abort) return;
+      if (!guarding || !readPrompt2 || abort.signal.aborted || sending?.abort !== abort) return;
       guard = setTimeout(async () => {
         const prompt2 = await promptNow(program);
         const isUnsafe = prompt2.is === "draft" || isForced && prompt2.is === "wait";
@@ -15278,45 +15623,53 @@ function agyDelivery({
       }, recheckMs);
       guard.unref?.();
     };
-    guardPrompt();
-    const r = await exec([program, "send", ...isForced ? ["--force"] : [], terminal, first.text], abort.signal).then(
-      (x) => readExit(program, x),
-      (e) => ({ kind: "failed", reason: message8(e) })
-    ).finally(() => {
-      sending = null;
-      clearTimeout(guard);
-      unwatch?.();
-    });
-    if (isStopped) return false;
-    const next = await update((x) => {
-      if (x.endedAt !== null) return x;
-      const held2 = r.kind === "blocked" ? x.held.map(
-        (h) => h.deliveryId === first.deliveryId ? { ...h, waitsFor: "dialog", blockedAt: statusBefore } : h
-      ) : x.held.filter((h) => h.deliveryId !== first.deliveryId);
-      return { ...x, held: held2 };
-    });
-    if (isStopped) return false;
-    if (next.endedAt !== null) {
-      left(first.deliveryId);
+    try {
+      guardPrompt();
+      const r = await exec([program, "send", ...isForced ? ["--force"] : [], terminal, first.text], abort.signal).then(
+        (x) => readExit(program, x),
+        (e) => ({ kind: "failed", reason: message8(e) })
+      ).finally(() => {
+        guarding = false;
+        clearTimeout(guard);
+        unwatch?.();
+      });
+      if (isStopped) return false;
+      const next = await update((x) => {
+        if (x.endedAt !== null) return x;
+        const held2 = r.kind === "blocked" ? x.held.map(
+          (h) => h.deliveryId === first.deliveryId ? { ...h, waitsFor: "dialog", blockedAt: statusBefore } : h
+        ) : x.held.filter((h) => h.deliveryId !== first.deliveryId);
+        return { ...x, held: held2 };
+      });
+      if (isStopped) return false;
+      if (next.endedAt !== null) {
+        left(first.deliveryId);
+        return false;
+      }
+      if (isArrived(next, first.deliveryId)) {
+        settle(first.deliveryId, { state: "accepted", queuedId: null });
+        return true;
+      }
+      if (r.kind === "blocked") return false;
+      if (r.kind === "failed" && !abort.signal.aborted) {
+        settle(first.deliveryId, { state: "rejected", reason: r.reason });
+        return true;
+      }
+      const timer = setTimeout(() => {
+        arriving = null;
+        settle(first.deliveryId, { state: "unconfirmed", reason: "agy did not show the message starting a turn" });
+        void drainInBackground();
+      }, arrivalWaitMs);
+      timer.unref?.();
+      arriving = { deliveryId: first.deliveryId, timer };
       return false;
+    } catch (error) {
+      settle(first.deliveryId, { state: "unconfirmed", reason: message8(error) });
+      await unhold(first.deliveryId).catch(() => void 0);
+      return false;
+    } finally {
+      sending = null;
     }
-    if (isArrived(next, first.deliveryId)) {
-      settle(first.deliveryId, { state: "accepted", queuedId: null });
-      return true;
-    }
-    if (r.kind === "blocked") return false;
-    if (r.kind === "failed" && !abort.signal.aborted) {
-      settle(first.deliveryId, { state: "rejected", reason: r.reason });
-      return true;
-    }
-    const timer = setTimeout(() => {
-      arriving = null;
-      settle(first.deliveryId, { state: "unconfirmed", reason: "agy did not show the message starting a turn" });
-      void drainInBackground();
-    }, arrivalWaitMs);
-    timer.unref?.();
-    arriving = { deliveryId: first.deliveryId, timer };
-    return false;
   };
   const drain = async () => {
     if (isStopped) return;
@@ -15340,17 +15693,26 @@ function agyDelivery({
     if (hc() === null) return { state: "rejected", reason: "hc was not found" };
     const outcome = new Promise((resolve2) => waiters.set(deliveryId, resolve2));
     joining.add(deliveryId);
-    let isEnded = false;
-    await update((x) => {
-      isEnded = x.endedAt !== null;
-      if (isEnded) return x;
-      const held2 = [...x.held.filter((h) => h.deliveryId !== deliveryId), { text: text7, deliveryId, waitsFor: "turn" }];
-      return { ...x, held: held2 };
-    }).finally(() => joining.delete(deliveryId));
-    if (isStopped) return outcome;
-    const isLeft = isEnded || (await read()).endedAt !== null && !isInFlight(deliveryId);
-    if (isLeft) left(deliveryId);
-    else void drainInBackground();
+    try {
+      const added = await update((x) => {
+        if (x.endedAt !== null) return x;
+        const held2 = [
+          ...x.held.filter((h) => h.deliveryId !== deliveryId),
+          { text: text7, deliveryId, waitsFor: "turn" }
+        ];
+        return { ...x, held: held2 };
+      });
+      if (isStopped) return outcome;
+      const current = added.endedAt === null ? await read() : added;
+      const stillHeld = current.held.some((h) => h.deliveryId === deliveryId);
+      if (current.endedAt !== null || !stillHeld) left(deliveryId);
+    } catch (error) {
+      waiters.delete(deliveryId);
+      return { state: "rejected", reason: message8(error) };
+    } finally {
+      joining.delete(deliveryId);
+    }
+    if (waiters.has(deliveryId)) void drainInBackground();
     return outcome;
   };
   const onSaved = (s) => {
@@ -15396,6 +15758,9 @@ function agyDelivery({
     isStopped = true;
     cancelRetry();
     unwatchAll?.();
+    unwatchAll = null;
+    waiters.clear();
+    joining.clear();
     sending?.abort.abort();
     if (arriving) clearTimeout(arriving.timer);
     arriving = null;
@@ -15610,44 +15975,60 @@ function desktopDelivery(opts = {}) {
 }
 
 // src/desktop-turn.ts
-import { stat as stat8 } from "node:fs/promises";
+import { stat as stat9 } from "node:fs/promises";
 
 // src/app-log.ts
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 
-// src/file-tail.ts
+// ../node-host/transcript-file.ts
 import { open } from "node:fs/promises";
-async function readTail(path, maxBytes) {
+async function plainBytesBefore(path, bytes, end = Infinity) {
   const file = await open(path, "r");
   try {
-    const { size } = await file.stat();
-    const start = Math.max(0, size - maxBytes);
-    const buffer = Buffer.alloc(size - start);
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
-    return { text: buffer.subarray(0, bytesRead).toString("utf8"), isCut: start > 0 };
+    const stop = Math.min(end, (await file.stat()).size);
+    const start = Math.max(0, stop - bytes);
+    const buf = Buffer.alloc(stop - start);
+    const { bytesRead } = await file.read(buf, 0, buf.length, start);
+    return { buf: buf.subarray(0, bytesRead), start };
   } finally {
     await file.close();
   }
 }
+function transcriptText({ buf, start }) {
+  if (start === 0) return buf.toString("utf8");
+  const newline = buf.indexOf("\n");
+  return newline < 0 ? null : buf.toString("utf8", newline + 1);
+}
 
 // src/app-log.ts
 var LOG_TAIL_BYTES = 4 * 1024 * 1024;
-var DAY_MS5 = 24 * 60 * 6e4;
+var DAY_MS4 = 24 * 60 * 6e4;
 var STOP_LINE = /\b[IWEF](\d{2})(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})\d*\s.*\] Cancel requested for cascade (\S+)/;
-var appLogPath = (home) => join17(home, "Library", "Logs", "Antigravity", "language_server.log");
+var appLogPath = (home) => join18(home, "Library", "Logs", "Antigravity", "language_server.log");
 function timeOf([month = 1, day = 1, hour, minute, second, ms], now) {
   const inYear = (year2) => new Date(year2, month - 1, day, hour, minute, second, ms).getTime();
   const year = new Date(now).getFullYear();
   const at = inYear(year);
-  return at > now + DAY_MS5 ? inYear(year - 1) : at;
+  return at > now + DAY_MS4 ? inYear(year - 1) : at;
 }
 function lastStopIn(log2, conversationId, now) {
-  const stop = log2.split("\n").map((line) => STOP_LINE.exec(line)).findLast((match) => match?.[7] === conversationId);
-  return stop ? timeOf(stop.slice(1, 7).map(Number), now) : null;
+  const marker = Buffer.from(`] Cancel requested for cascade ${conversationId}`);
+  let end = log2.length;
+  while (end > 0) {
+    const at = log2.lastIndexOf(marker, end - 1);
+    if (at < 0) break;
+    const start = log2.lastIndexOf("\n", at) + 1;
+    const newline = log2.indexOf("\n", at);
+    const line = log2.toString("utf8", start, newline < 0 ? end : newline);
+    const stop = STOP_LINE.exec(line);
+    if (stop?.[7] === conversationId) return timeOf(stop.slice(1, 7).map(Number), now);
+    end = start;
+  }
+  return null;
 }
 async function lastStopAt(home, conversationId, now) {
-  const tail = await readTail(appLogPath(home), LOG_TAIL_BYTES).catch(() => null);
-  return tail && lastStopIn(tail.text, conversationId, now);
+  const tail = await plainBytesBefore(appLogPath(home), LOG_TAIL_BYTES).catch(() => null);
+  return tail && lastStopIn(tail.buf, conversationId, now);
 }
 
 // src/transcript.ts
@@ -15713,9 +16094,8 @@ function parseStep(line) {
     toolCalls
   };
 }
-function readTranscript(text7, opts) {
-  const rawLines = text7.split(/\r?\n/);
-  const lines = opts?.isTail ? rawLines.slice(1) : rawLines;
+function readTranscript(text7) {
+  const lines = text7.split(/\r?\n/);
   const steps2 = [];
   let unreadable = 0;
   for (const line of lines) {
@@ -15728,8 +16108,8 @@ function readTranscript(text7, opts) {
 }
 function isTranscriptTurnEnded(steps2, minStepIndex) {
   const lastUserAt = steps2.findLastIndex((step) => step.type === "USER_INPUT");
-  const after = lastUserAt === -1 ? steps2.filter((step) => step.index >= minStepIndex) : steps2.slice(lastUserAt + 1);
-  const last = after.at(-1);
+  if (lastUserAt === steps2.length - 1) return false;
+  const last = lastUserAt === -1 ? steps2.findLast((step) => step.index >= minStepIndex) : steps2.at(-1);
   if (!last || last.index < minStepIndex) return false;
   if (last.status === "CANCELED") return true;
   return last.type === "PLANNER_RESPONSE" && last.status === "DONE" && last.toolCalls.length === 0;
@@ -15782,429 +16162,58 @@ function unwrapUserInput(content) {
   return content.replace(METADATA_BLOCKS, "").trim();
 }
 
-// src/unread.ts
-function pendingDeliveryId(last) {
-  const delivery = last?.delivery;
-  const isPending = delivery?.state === "queued" || delivery?.state === "unconfirmed";
-  return isPending ? delivery.id : void 0;
-}
-function unreadIds(s) {
-  const isWaiting = (x) => x.phase !== "uncertain" && x.phase !== "accepted";
-  const typed = s.sent.flatMap((x) => x.deliveryId !== null && isWaiting(x) ? [x.deliveryId] : []);
-  return [.../* @__PURE__ */ new Set([...s.held.map((h) => h.deliveryId), ...typed])];
-}
-function refusedUnread(s, deliveryIds, reason) {
-  const refused = new Set(deliveryIds);
-  const isUnread = s.held.some((h) => refused.has(h.deliveryId)) || s.sent.some((x) => x.deliveryId !== null && refused.has(x.deliveryId));
-  if (!isUnread) return s;
-  let { lastActions, ledger, told } = s;
-  for (const deliveryId of refused) {
-    const sentRows = s.sent.flatMap((x) => x.deliveryId === deliveryId && x.row !== null ? [x.row] : []);
-    const pendingRows = Object.keys(lastActions).filter((id) => pendingDeliveryId(lastActions[id]) === deliveryId);
-    const rows = [.../* @__PURE__ */ new Set([...pendingRows, ...sentRows])];
-    for (const id of rows) {
-      const last = lastActions[id];
-      if (!last) continue;
-      lastActions = withFailure(lastActions, [id], last.at, reason, deliveryId);
-      const now = lastActions[id];
-      const isRowFailed = now?.delivery?.state === "failed" && now.delivery.id === deliveryId;
-      if (isRowFailed) ({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at));
-    }
-    const woken = ledger.closed.filter((c) => c.doneNotification?.id === deliveryId && !rows.includes(c.id));
-    lastActions = woken.reduce((actions, c) => {
-      const last = actions[c.id];
-      return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions;
-    }, lastActions);
-    ledger = reopenRefusedDone(ledger, deliveryId);
-  }
-  return {
-    ...s,
-    lastActions,
-    ledger,
-    told,
-    sent: s.sent.filter((x) => x.deliveryId === null || !refused.has(x.deliveryId)),
-    held: s.held.filter((h) => !refused.has(h.deliveryId))
-  };
-}
-async function saveRefusedCommands(commands, before, deliveryIds, reason) {
-  const outcome = { state: "rejected", reason };
-  for (const id of deliveryIds) {
-    const ids = before.sent.find((sent) => sent.deliveryId === id)?.commandIds ?? [];
-    await saveDeliveryOutcome(commands, { ids, arrived: false }, id, outcome);
-  }
-}
-
-// src/session.ts
-var TERMINAL_AUTH_DETAIL = "terminal_auth";
-function withMeta(s, meta) {
-  const root = meta.cwd ?? s.root;
-  const transcriptPath = meta.transcriptPath ?? s.transcriptPath;
-  const isUnchanged2 = root === s.root && transcriptPath === s.transcriptPath && s.conversationUnknownSince === null;
-  if (isUnchanged2) return s;
-  return { ...s, root, transcriptPath, conversationUnknownSince: null };
-}
-var stepCountAt = (stepIdx) => stepIdx === null || stepIdx === void 0 ? null : stepIdx + 1;
-function withStepCount(s, count) {
-  if (count === null || count === void 0) return s;
-  const nextCount = Math.max(s.lastStepCount ?? 0, count);
-  if (nextCount === s.lastStepCount) return s;
-  return { ...s, lastStepCount: nextCount };
-}
-function settledTerminalTurn(s) {
-  const at = s.terminal?.status.changedAt ?? s.terminalTurn?.startedAt ?? null;
-  return at === null ? null : { preHookWorkingAt: null, startedAt: at };
-}
-var withoutHookDialog = (s) => s.terminal === null ? { ...s, openDialog: null } : s;
-function commandEnded(s) {
-  const presence = { ...s.presence, isTurnRunning: false, turnStartedAt: null };
-  return { ...withoutHookDialog(s), presence, isCommandTurn: false, turnProcess: void 0 };
-}
-function cutOff(s, now) {
-  if (s.isCommandTurn) return commandEnded(s);
-  return { ...cutOffTurn(withoutHookDialog(s), now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) };
-}
-function subagentIdOf(result) {
-  const start = result.indexOf("{");
-  const end = result.lastIndexOf("}");
-  if (start !== -1 && end > start) {
-    try {
-      const parsed2 = JSON.parse(result.slice(start, end + 1));
-      if (typeof parsed2 === "object" && parsed2 !== null) {
-        const id = parsed2.conversationId;
-        if (typeof id === "string" && id.trim() !== "") return id.trim();
-      }
-    } catch {
-    }
-  }
-  const match = /"conversationId"\s*:\s*"([^"]+)"/.exec(result);
-  return match?.[1]?.trim() || null;
-}
-function stopOfError(raw, at) {
-  const firstLine = raw.trim().split("\n")[0]?.trim() ?? "";
-  const isRateLimit = /\b429\b|rate[_ -]?limit/i.test(firstLine);
-  const isOverloaded = /\b(?:503|529)\b|overloaded/i.test(firstLine);
-  const detail = isRateLimit ? "rate_limit" : isOverloaded ? "overloaded" : clip(firstLine, 120);
-  return withApiError({ kind: "api-error", detail, resets: null, at });
-}
-function stopOfTurnEnd(terminationReason, error, at) {
-  const message11 = error.trim();
-  const isErrorReason = /error|fail/i.test(terminationReason);
-  if (message11 === "" && !isErrorReason) return null;
-  return stopOfError(message11 || terminationReason, at);
-}
-function permissionText(raw) {
-  return raw.trim().replace(/^Approve\s+/i, "").replace(/\?+$/, "").trim();
-}
-function openDialogOf(status, now) {
-  if (status.reading.state !== "blocked") return null;
-  const { dialog } = status.reading;
-  if (dialog.kind === "auth") return null;
-  const dialogText = dialog.kind === "permission" ? permissionText(dialog.text) : dialog.text.trim();
-  return { kind: dialog.kind, text: dialogText, since: status.changedAt ?? now };
-}
-function applyTurnSign(s, sign, status, now) {
-  switch (sign) {
-    case "end-now":
-      return withClock(cutOff(s, now), now);
-    case "await-stop": {
-      const error = status.reading.state === "error" ? status.reading.msg : null;
-      const since = s.stopAwaited?.since ?? status.changedAt ?? now;
-      const stopAwaited = { since, error: error ?? s.stopAwaited?.error ?? null };
-      return withClock({ ...s, stopAwaited }, now);
-    }
-    case "running":
-      return withClock({ ...s, stopAwaited: null }, now);
-    case "none":
-      return withClock(s, now);
-  }
-}
-function reconcileTurnStart(s, now) {
-  const preHookWorkingAt = s.terminalTurn?.preHookWorkingAt ?? null;
-  const startedAt = preHookWorkingAt ?? s.terminal?.status.changedAt ?? null;
-  const started = {
-    ...turnStarted(s, now),
-    stopAwaited: null,
-    terminalTurn: startedAt === null ? null : { preHookWorkingAt: null, startedAt }
-  };
-  if (preHookWorkingAt === null || started.terminal === null) return started;
-  const { status, foregroundPid } = started.terminal;
-  if (foregroundPid === null) return started;
-  const floor = status.reading.state === "working" ? preHookWorkingAt : preHookWorkingAt - 1;
-  const sign = turnEndSign({ isTurnRunning: true, turnStartedAt: floor }, status);
-  return applyTurnSign(started, sign, status, now);
-}
-function applyTurnEvent(s, e, {
-  now,
-  isOpen: isOpen2,
-  reply,
-  tab = null,
-  compaction = null,
-  delegate = null,
-  host = ANTIGRAVITY2
-}) {
-  const plain = (state, update = "none") => ({
-    state,
-    notes: [],
-    sentBy: null,
-    update
-  });
-  const withMidTurnRefresh = (state) => {
-    const refreshed = claimedStatusRefresh(state, now);
-    return plain(refreshed, refreshed !== state ? "status-refresh" : "none");
-  };
-  switch (e.kind) {
-    case "started": {
-      const next = { ...withMeta(s, e), endedAt: null };
-      const note = startContext(host, next, void 0);
-      return {
-        state: next,
-        notes: note === null ? [] : [note],
-        sentBy: null,
-        update: needsUpdate(next) ? "exchange" : "none"
-      };
-    }
-    case "resumed": {
-      const base = { ...withMeta(s, e), endedAt: null };
-      const unseen = isUnseen(base);
-      const hasMissedTurns = base.presence.turnsStarted > base.presence.turnsApplied;
-      const hasMissedSteps = base.lastStepCount !== null && e.initialNumSteps > base.lastStepCount + 1;
-      const shouldMarkBehind = (unseen || hasMissedTurns || hasMissedSteps) && base.presence.ledgerState === "current";
-      const tracked2 = withStepCount(base, e.initialNumSteps);
-      const next = shouldMarkBehind ? { ...tracked2, presence: { ...tracked2.presence, ledgerState: "behind" } } : tracked2;
-      const note = startContext(host, next, unseen ? void 0 : "resume");
-      return {
-        state: next,
-        notes: note === null ? [] : [note],
-        sentBy: null,
-        update: needsUpdate(next) ? "exchange" : "none"
-      };
-    }
-    case "left": {
-      const cut = statusChanged(cutOff(s, now), (o) => childrenCutOff(o, now));
-      const failed = refusedUnread(cut, unreadIds(cut), LEFT_REASON);
-      return plain({
-        ...failed,
-        openDialog: null,
-        stopAwaited: null,
-        signInSince: null,
-        endedAt: now,
-        turnProcess: void 0,
-        turnStartStep: void 0
-      });
-    }
-    case "prompt": {
-      const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1);
-      const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s;
-      const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps);
-      const r = notePrompt(host, base, e.text, isOpen2, delegate);
-      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
-      const next = {
-        ...r.sentBy === null ? messageTyped(r.state, now) : r.state,
-        turnStartStep,
-        isCommandTurn: false
-      };
-      return {
-        state: next,
-        notes: r.notes,
-        sentBy: r.sentBy,
-        update: "none"
-      };
-    }
-    case "continuation": {
-      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps);
-      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
-      return plain({ ...startTurn(base), turnStartStep, isCommandTurn: false });
-    }
-    case "turn-start":
-      return plain(reconcileTurnStart(s, now));
-    case "command-start": {
-      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps);
-      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
-      const presence = { ...base.presence, isTurnRunning: true, turnStartedAt: now };
-      return plain({ ...base, presence, turnStartStep, isCommandTurn: true });
-    }
-    case "command-tool":
-      return plain(withStepCount(s, stepCountAt(e.stepIdx)));
-    case "command-end": {
-      const stepped = s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1);
-      return plain(commandEnded(stepped));
-    }
-    case "turn-cut-off":
-      return plain({ ...cutOff(s, now), turnProcess: void 0 });
-    case "tool": {
-      let next = withStepCount(s, stepCountAt(e.stepIdx));
-      next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args));
-      if (e.toolCall.name === "run_command") {
-        const command = textArg(e.toolCall.args, "CommandLine");
-        next = noteCommandOutput(next, command, e.result);
-        next = statusChanged(next, (o) => delegatesRan(o, command, now));
-      } else if (e.toolCall.name === "invoke_subagent") {
-        const ref = subagentIdOf(e.result);
-        const name = textArg(e.toolCall.args, "Role") || textArg(e.toolCall.args, "TypeName") || "subagent";
-        if (ref !== null) next = statusChanged(next, (o) => childStarted(o, { ref, kind: "subagent", name }, now));
-      }
-      return withMidTurnRefresh(next);
-    }
-    case "dialog-asked": {
-      const [question] = dialogQuestions(e.toolCall.args.questions);
-      const canClose = s.presence.isTurnRunning;
-      return plain(
-        question && canClose ? { ...s, openDialog: { kind: "question", text: question.question, since: now } } : s
-      );
-    }
-    case "dialog-answered": {
-      const stepped = withStepCount(s, stepCountAt(e.stepIdx));
-      const questions = dialogQuestions(e.toolCall.args.questions);
-      const outcome = agyDialogOutcome(questions, e.result, e.error);
-      const noted = noteActivity(stepped, dialogActivity(questions, outcome));
-      const linked = outcome.kind === "answered" ? noteAnsweredDialog(noted, questions, outcome, now) : questions.length > 0 ? noteDialog(noted, null, questions) : noted;
-      return withMidTurnRefresh({ ...linked, openDialog: null });
-    }
-    case "child-activity": {
-      const isEnded = e.hook === "Stop" && e.fullyIdle !== false;
-      return plain(statusChanged(s, (o) => isEnded ? childEnded(o, e.child, now) : childWorked(o, e.child, now)));
-    }
-    case "task-list": {
-      const stepped = withStepCount(s, stepCountAt(e.stepIdx));
-      return plain({
-        ...stepped,
-        hostTasks: e.steps.map((step, i) => ({ id: String(i + 1), text: step.title, status: step.status }))
-      });
-    }
-    case "turn-end": {
-      const awaitedStop = s.stopAwaited?.error !== null && s.stopAwaited?.error !== void 0 ? stopOfError(s.stopAwaited.error || "error", now) : null;
-      const stop = stopOfTurnEnd(e.terminationReason, e.error, now) ?? awaitedStop;
-      const closed = withoutHookDialog(s);
-      const stepped = s.lastStepCount !== null && reply.trim() !== "" ? withStepCount(closed, s.lastStepCount + 1) : closed;
-      const terminalTurn = settledTerminalTurn(stepped);
-      const isRunning2 = stepped.presence.isTurnRunning;
-      const isLateForCutOff = stepped.turn.cutOff !== void 0;
-      if (isRunning2 || isLateForCutOff) {
-        const ended = endTurn(host, turnEnded(stepped, now, now), reply, isOpen2, { tab });
-        const { ledgerState } = ended.presence;
-        const presence = isRunning2 ? ended.presence : { ...ended.presence, ledgerState: ledgerState === "failed" ? "failed" : "behind" };
-        const next = {
-          ...ended,
-          stop,
-          stopAwaited: null,
-          terminalTurn,
-          presence,
-          turnProcess: void 0
-        };
-        return plain(next, needsUpdate(next) ? "exchange" : "none");
-      }
-      return stop === null ? plain(stepped) : plain({ ...stepped, stop, stopAwaited: null, terminalTurn, turnProcess: void 0 });
-    }
-  }
-}
-function nextTerminalTurn(s, status) {
-  if (status.reading.state === "other-program") return null;
-  if (!s.presence.isTurnRunning) {
-    if (status.reading.state === "working") {
-      const preHookWorkingAt = s.terminalTurn?.preHookWorkingAt ?? status.changedAt;
-      return { preHookWorkingAt, startedAt: s.terminalTurn?.startedAt ?? null };
-    }
-    return s.terminalTurn;
-  }
-  const entersWorking = status.reading.state === "working" && s.terminal?.status.reading.state !== "working";
-  if (entersWorking && status.changedAt !== null) return { preHookWorkingAt: null, startedAt: status.changedAt };
-  return s.terminalTurn;
-}
-function withTerminalStatus(s, status, { now, agyPid: agyPid2, foregroundPid }) {
-  const effectivePid = foregroundPid ?? s.terminal?.foregroundPid ?? null;
-  if (effectivePid !== agyPid2) return s;
-  if (status.reading.state === "unreadable") return s;
-  const saved = s.terminal?.foregroundPid === effectivePid ? s.terminal.status : null;
-  const isStale = saved?.changedAt != null && status.changedAt !== null && status.changedAt < saved.changedAt;
-  if (isStale) return s;
-  const isAuthBlocked = status.reading.state === "blocked" && status.reading.dialog.kind === "auth";
-  const signInSince = isAuthBlocked ? s.signInSince ?? status.changedAt ?? now : null;
-  const isTerminalAuthStop = s.stop?.kind === "sign-in" && s.stop.detail === TERMINAL_AUTH_DETAIL;
-  const stop = !isAuthBlocked && isTerminalAuthStop ? null : s.stop;
-  const openDialog = openDialogOf(status, now);
-  const shown = saved?.reading.state;
-  const isReplyShown = !s.presence.isTurnRunning || s.stopAwaited !== null;
-  const isReplyWorking = shown === "working" && !s.presence.isTurnRunning;
-  const isEndShown = shown === "done" || shown === "error" || shown === "plan-review" || isReplyWorking;
-  const isIdleAfterReply = isReplyShown && isEndShown && status.reading.state === "idle";
-  const conversationUnknownSince = isIdleAfterReply ? status.changedAt ?? now : s.conversationUnknownSince;
-  const terminalTurn = nextTerminalTurn(s, status);
-  const floorAt = s.terminalTurn?.startedAt ?? s.presence.turnStartedAt;
-  const sign = turnEndSign({ isTurnRunning: s.presence.isTurnRunning, turnStartedAt: floorAt }, status);
-  const base = {
-    ...s,
-    terminal: { status, foregroundPid: effectivePid },
-    terminalTurn,
-    openDialog,
-    signInSince,
-    stop,
-    conversationUnknownSince
-  };
-  return applyTurnSign(base, sign, status, now);
-}
-function withClock(s, now) {
-  let next = s;
-  const awaited = next.stopAwaited;
-  if (awaited !== null && now - awaited.since >= STOP_GRACE_MS) {
-    const { error } = awaited;
-    const ended = cutOff(next, now);
-    next = error === null ? ended : { ...ended, stop: stopOfError(error || "error", now) };
-  }
-  const isSignInSettled = next.signInSince !== null && now - next.signInSince >= SIGN_IN_SETTLE_MS && next.stop === null;
-  if (isSignInSettled)
-    next = {
-      ...next,
-      stop: { kind: "sign-in", apiError: null, detail: TERMINAL_AUTH_DETAIL, resets: null, at: now }
-    };
-  return next;
-}
-
 // src/transcript-file.ts
-async function readTranscriptSteps(path, maxBytes, log2) {
-  if (!path) return null;
+var LAST_STEP_BYTES = 8 * 1024;
+var TRANSCRIPT_TAIL_BYTES = 256 * 1024;
+async function readWindow(path, bytes, log2) {
   try {
-    const { text: text7, isCut } = await readTail(path, maxBytes);
-    const read = readTranscript(text7, { isTail: isCut });
-    if (read.unreadable > 0) log2(`agy transcript: ${read.unreadable} lines not read`);
-    return read.steps;
+    return transcriptText(await plainBytesBefore(path, bytes)) ?? "";
   } catch (err) {
     log2(`agy transcript not read: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
 }
+async function readTranscriptSteps(path, maxBytes, log2) {
+  if (!path) return null;
+  const text7 = await readWindow(path, maxBytes, log2);
+  if (text7 === null) return null;
+  const read = readTranscript(text7);
+  if (read.unreadable > 0) log2(`agy transcript: ${read.unreadable} lines not read`);
+  return read.steps;
+}
+async function didTranscriptTurnEnd(path, minStep, log2) {
+  const tail = await readWindow(path, LAST_STEP_BYTES, log2);
+  if (tail === null) return false;
+  const lastLine = tail.lastIndexOf("\n", tail.trimEnd().length - 1) + 1;
+  const latest2 = readTranscript(tail.slice(lastLine)).steps;
+  const last = latest2[0];
+  if (last && last.index >= minStep) return isTranscriptTurnEnded(latest2, minStep);
+  const steps2 = await readTranscriptSteps(path, TRANSCRIPT_TAIL_BYTES, log2);
+  return steps2 !== null && isTranscriptTurnEnded(steps2, minStep);
+}
 
 // src/desktop-turn.ts
 var SETTLE_MS = 5e3;
-var TRANSCRIPT_TAIL_BYTES = 256 * 1024;
-async function endUnreportedTurn(id, {
-  store,
+async function unreportedTurnEnded(s, {
   process: process2,
+  ownerEnded,
   home,
   now,
   log: log2
 }) {
-  const s = await store.read();
-  if (!s.presence.isTurnRunning) return;
-  const endTurnIf = (isSameTurn) => store.update(
-    (x) => x.presence.isTurnRunning && isSameTurn(x) ? applyTurnEvent(x, { kind: "turn-cut-off", session: id }, { now: now(), isOpen: false, reply: "" }).state : x
-  );
-  if (s.turnProcess !== void 0 && s.turnProcess !== process2) {
-    await endTurnIf((x) => x.turnProcess === s.turnProcess);
-    return;
-  }
-  if (!s.transcriptPath) return;
-  const info = await stat8(s.transcriptPath).catch(() => null);
-  if (!info || now() - info.mtimeMs < SETTLE_MS) return;
+  if (!s.presence.isTurnRunning) return false;
+  const owner = s.turnProcess;
+  const otherOwner = owner !== void 0 && owner !== process2;
+  if (otherOwner && await ownerEnded(owner)) return true;
+  if (!s.transcriptPath) return false;
+  const info = await stat9(s.transcriptPath).catch(() => null);
+  if (!info || now() - info.mtimeMs < SETTLE_MS) return false;
   const { turnStartedAt } = s.presence;
-  const stoppedAt = await lastStopAt(home, id, now());
+  const stoppedAt = await lastStopAt(home, s.sessionId, now());
   const isStopped = stoppedAt !== null && turnStartedAt !== null && stoppedAt >= turnStartedAt && now() - stoppedAt >= SETTLE_MS;
-  if (!isStopped) {
-    const steps2 = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log2);
-    if (!steps2 || !isTranscriptTurnEnded(steps2, s.turnStartStep ?? s.lastStepCount ?? 0)) return;
-  }
-  await endTurnIf(
-    (x) => x.presence.turnsStarted === s.presence.turnsStarted && x.presence.turnStartedAt === s.presence.turnStartedAt
-  );
+  if (isStopped) return true;
+  if (otherOwner && (turnStartedAt === null || info.mtimeMs < turnStartedAt)) return false;
+  return didTranscriptTurnEnd(s.transcriptPath, s.turnStartStep ?? s.lastStepCount ?? 0, log2);
 }
 
 // ../core/domain/demo-delegates.ts
@@ -16938,8 +16947,8 @@ function makeDesktopDemo({
 }
 
 // src/fork.ts
-import { open as open2, readdir as readdir13, readFile as readFile14, stat as stat9 } from "node:fs/promises";
-import { join as join18, sep } from "node:path";
+import { open as open2, readdir as readdir13, readFile as readFile15, stat as stat10 } from "node:fs/promises";
+import { join as join19, sep } from "node:path";
 var withParent = (s, parent) => parent !== null && isUnseen(s) ? forkedFrom(s, parent) : s;
 var HEAD_BYTES = 1024;
 async function headOf2(path) {
@@ -16956,21 +16965,27 @@ async function headOf2(path) {
   }
 }
 function stepsBy(transcript, time3) {
-  const lines = transcript.split("\n");
-  const end = lines.findIndex((line) => {
+  let start = 0;
+  while (start < transcript.length) {
+    const end = transcript.indexOf("\n", start);
+    const line = transcript.slice(start, end < 0 ? void 0 : end);
     const createdAt = /"created_at":"([^"]+)"/.exec(line)?.[1];
-    return createdAt === void 0 || Date.parse(createdAt) > time3;
-  });
-  return lines.slice(0, end === -1 ? void 0 : end).join("\n");
+    if (createdAt === void 0 || Date.parse(createdAt) > time3) break;
+    if (end < 0) return transcript;
+    start = end + 1;
+  }
+  return transcript.slice(0, Math.max(0, start - 1));
 }
 var withForkId = (text7, parentId, forkId) => text7.replaceAll(parentId, forkId);
-async function relativeOf(dir2, sessionId, id) {
+async function relativeOf(dir2, sessionId, id, childHeads) {
   const state = await agyStore.readState(dir2, sessionId).catch(() => null);
   const path = state?.transcriptPath ?? null;
   if (state === null || path === null) return null;
   const childPath = path.split(sep).map((part) => part === sessionId ? id : part).join(sep);
   if (childPath === path) return null;
-  const [head, childHead] = await Promise.all([headOf2(path), headOf2(childPath)]);
+  const readChild = childHeads.get(childPath) ?? headOf2(childPath);
+  childHeads.set(childPath, readChild);
+  const [head, childHead] = await Promise.all([headOf2(path), readChild]);
   if (head === null || childHead === null) return null;
   const isSameStart = withForkId(head, sessionId, id) === withForkId(childHead, sessionId, id);
   return isSameStart ? { state, sessionId, path, childPath } : null;
@@ -16978,35 +16993,1242 @@ async function relativeOf(dir2, sessionId, id) {
 var appForkParent = (dir2, id) => findAppParent(dir2, id).catch(() => null);
 async function findAppParent(dir2, id) {
   if (!isUnseen(await agyStore.readState(dir2, id))) return null;
-  const names = await readdir13(join18(dir2, "sessions")).catch(() => []);
+  const names = await readdir13(join19(dir2, "sessions")).catch(() => []);
   const others = names.filter(isSessionFile).map((name) => name.slice(0, -".json".length));
-  const read = await Promise.all(others.filter((other) => other !== id).map((other) => relativeOf(dir2, other, id)));
+  const childHeads = /* @__PURE__ */ new Map();
+  const read = await mapFiles(
+    others.filter((other) => other !== id),
+    (other) => relativeOf(dir2, other, id, childHeads)
+  );
   const relatives = read.filter((r) => r !== null);
   const childPath = relatives[0]?.childPath;
   if (childPath === void 0) return null;
   const child = await transcriptAt(childPath);
   if (child === null) return null;
   const copiedSteps = stepsBy(child.text, child.createdAt);
-  const matches = await Promise.all(
-    relatives.map(async ({ state, sessionId, path }) => {
-      const parent2 = await transcriptAt(path);
-      if (parent2 === null || parent2.createdAt >= child.createdAt) return null;
-      const copied = withForkId(copiedSteps, sessionId, id);
-      const parentText = withForkId(parent2.text, sessionId, id);
-      const hadTheCopy = stepsBy(parentText, child.createdAt) === copied;
-      const wasCreatedWithIt = stepsBy(parentText, parent2.createdAt) === copied;
-      return hadTheCopy && !wasCreatedWithIt ? state : null;
-    })
-  );
-  const parents = matches.filter((state) => state !== null);
-  const [parent] = parents;
-  return parents.length === 1 && parent !== void 0 && hasLedger(parent) ? parent : null;
+  let parent = null;
+  for (const { state, sessionId, path } of relatives) {
+    const info = await stat10(path).catch(() => null);
+    if (!info || info.birthtimeMs >= child.createdAt) continue;
+    const text7 = await readFile15(path, "utf8").catch(() => null);
+    if (text7 === null) continue;
+    const copied = withForkId(copiedSteps, sessionId, id);
+    const parentText = withForkId(text7, sessionId, id);
+    if (stepsBy(parentText, child.createdAt) !== copied) continue;
+    if (stepsBy(parentText, info.birthtimeMs) === copied) continue;
+    if (parent) return null;
+    parent = state;
+  }
+  return parent && hasLedger(parent) ? parent : null;
 }
 var transcriptAt = async (path) => {
-  const [text7, info] = await Promise.all([readFile14(path, "utf8").catch(() => null), stat9(path).catch(() => null)]);
+  const [text7, info] = await Promise.all([readFile15(path, "utf8").catch(() => null), stat10(path).catch(() => null)]);
   return text7 === null || info === null ? null : { text: text7, createdAt: info.birthtimeMs };
 };
-var CLI_TRANSCRIPT = join18(".system_generated", "logs", "transcript_full.jsonl");
+var CLI_TRANSCRIPT = join19(".system_generated", "logs", "transcript_full.jsonl");
+
+// src/unread.ts
+function pendingDeliveryId(last) {
+  const delivery = last?.delivery;
+  const isPending = delivery?.state === "queued" || delivery?.state === "unconfirmed";
+  return isPending ? delivery.id : void 0;
+}
+function unreadIds(s) {
+  const isWaiting = (x) => x.phase !== "uncertain" && x.phase !== "accepted";
+  const typed = s.sent.flatMap((x) => x.deliveryId !== null && isWaiting(x) ? [x.deliveryId] : []);
+  return [.../* @__PURE__ */ new Set([...s.held.map((h) => h.deliveryId), ...typed])];
+}
+function refusedUnread(s, deliveryIds, reason) {
+  const refused = new Set(deliveryIds);
+  const isUnread = s.held.some((h) => refused.has(h.deliveryId)) || s.sent.some((x) => x.deliveryId !== null && refused.has(x.deliveryId));
+  if (!isUnread) return s;
+  let { lastActions, ledger, told } = s;
+  for (const deliveryId of refused) {
+    const sentRows = s.sent.flatMap((x) => x.deliveryId === deliveryId && x.row !== null ? [x.row] : []);
+    const pendingRows = Object.keys(lastActions).filter((id) => pendingDeliveryId(lastActions[id]) === deliveryId);
+    const rows = [.../* @__PURE__ */ new Set([...pendingRows, ...sentRows])];
+    for (const id of rows) {
+      const last = lastActions[id];
+      if (!last) continue;
+      lastActions = withFailure(lastActions, [id], last.at, reason, deliveryId);
+      const now = lastActions[id];
+      const isRowFailed = now?.delivery?.state === "failed" && now.delivery.id === deliveryId;
+      if (isRowFailed) ({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at));
+    }
+    const woken = ledger.closed.filter((c) => c.doneNotification?.id === deliveryId && !rows.includes(c.id));
+    lastActions = woken.reduce((actions, c) => {
+      const last = actions[c.id];
+      return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions;
+    }, lastActions);
+    ledger = reopenRefusedDone(ledger, deliveryId);
+  }
+  return {
+    ...s,
+    lastActions,
+    ledger,
+    told,
+    sent: s.sent.filter((x) => x.deliveryId === null || !refused.has(x.deliveryId)),
+    held: s.held.filter((h) => !refused.has(h.deliveryId))
+  };
+}
+async function saveRefusedCommands(commands, before, deliveryIds, reason) {
+  const outcome = { state: "rejected", reason };
+  for (const id of deliveryIds) {
+    const ids = before.sent.find((sent) => sent.deliveryId === id)?.commandIds ?? [];
+    await saveDeliveryOutcome(commands, { ids, arrived: false }, id, outcome);
+  }
+}
+
+// src/session.ts
+var TERMINAL_AUTH_DETAIL = "terminal_auth";
+function withMeta(s, meta) {
+  const root = meta.cwd ?? s.root;
+  const transcriptPath = meta.transcriptPath ?? s.transcriptPath;
+  const isUnchanged2 = root === s.root && transcriptPath === s.transcriptPath && s.conversationUnknownSince === null;
+  if (isUnchanged2) return s;
+  return { ...s, root, transcriptPath, conversationUnknownSince: null };
+}
+var stepCountAt = (stepIdx) => stepIdx === null || stepIdx === void 0 ? null : stepIdx + 1;
+function withStepCount(s, count) {
+  if (count === null || count === void 0) return s;
+  const nextCount = Math.max(s.lastStepCount ?? 0, count);
+  if (nextCount === s.lastStepCount) return s;
+  return { ...s, lastStepCount: nextCount };
+}
+function settledTerminalTurn(s) {
+  const at = s.terminal?.status.changedAt ?? s.terminalTurn?.startedAt ?? null;
+  return at === null ? null : { preHookWorkingAt: null, startedAt: at };
+}
+var withoutHookDialog = (s) => s.terminal === null ? { ...s, openDialog: null } : s;
+function commandEnded(s) {
+  const presence = { ...s.presence, isTurnRunning: false, turnStartedAt: null };
+  return { ...withoutHookDialog(s), presence, isCommandTurn: false, turnProcess: void 0 };
+}
+function cutOff(s, now) {
+  if (s.isCommandTurn) return commandEnded(s);
+  return { ...cutOffTurn(withoutHookDialog(s), now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) };
+}
+function subagentIdOf(result) {
+  const start = result.indexOf("{");
+  const end = result.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    try {
+      const parsed2 = JSON.parse(result.slice(start, end + 1));
+      if (typeof parsed2 === "object" && parsed2 !== null) {
+        const id = parsed2.conversationId;
+        if (typeof id === "string" && id.trim() !== "") return id.trim();
+      }
+    } catch {
+    }
+  }
+  const match = /"conversationId"\s*:\s*"([^"]+)"/.exec(result);
+  return match?.[1]?.trim() || null;
+}
+function stopOfError(raw, at) {
+  const firstLine = raw.trim().split("\n")[0]?.trim() ?? "";
+  const isRateLimit = /\b429\b|rate[_ -]?limit/i.test(firstLine);
+  const isOverloaded = /\b(?:503|529)\b|overloaded/i.test(firstLine);
+  const detail = isRateLimit ? "rate_limit" : isOverloaded ? "overloaded" : clip(firstLine, 120);
+  return withApiError({ kind: "api-error", detail, resets: null, at });
+}
+function stopOfTurnEnd(terminationReason, error, at) {
+  const message11 = error.trim();
+  const isErrorReason = /error|fail/i.test(terminationReason);
+  if (message11 === "" && !isErrorReason) return null;
+  return stopOfError(message11 || terminationReason, at);
+}
+function permissionText(raw) {
+  return raw.trim().replace(/^Approve\s+/i, "").replace(/\?+$/, "").trim();
+}
+function openDialogOf(status, now) {
+  if (status.reading.state !== "blocked") return null;
+  const { dialog } = status.reading;
+  if (dialog.kind === "auth") return null;
+  const dialogText = dialog.kind === "permission" ? permissionText(dialog.text) : dialog.text.trim();
+  return { kind: dialog.kind, text: dialogText, since: status.changedAt ?? now };
+}
+function applyTurnSign(s, sign, status, now) {
+  switch (sign) {
+    case "end-now":
+      return withClock(cutOff(s, now), now);
+    case "await-stop": {
+      const error = status.reading.state === "error" ? status.reading.msg : null;
+      const since = s.stopAwaited?.since ?? status.changedAt ?? now;
+      const stopAwaited = { since, error: error ?? s.stopAwaited?.error ?? null };
+      return withClock({ ...s, stopAwaited }, now);
+    }
+    case "running":
+      return withClock({ ...s, stopAwaited: null }, now);
+    case "none":
+      return withClock(s, now);
+  }
+}
+function reconcileTurnStart(s, now) {
+  const preHookWorkingAt = s.terminalTurn?.preHookWorkingAt ?? null;
+  const startedAt = preHookWorkingAt ?? s.terminal?.status.changedAt ?? null;
+  const started = {
+    ...turnStarted(s, now),
+    stopAwaited: null,
+    terminalTurn: startedAt === null ? null : { preHookWorkingAt: null, startedAt }
+  };
+  if (preHookWorkingAt === null || started.terminal === null) return started;
+  const { status, foregroundPid } = started.terminal;
+  if (foregroundPid === null) return started;
+  const floor = status.reading.state === "working" ? preHookWorkingAt : preHookWorkingAt - 1;
+  const sign = turnEndSign({ isTurnRunning: true, turnStartedAt: floor }, status);
+  return applyTurnSign(started, sign, status, now);
+}
+function applyTurnEvent(s, e, {
+  now,
+  isOpen: isOpen2,
+  reply,
+  tab = null,
+  compaction = null,
+  delegate = null,
+  host = ANTIGRAVITY2
+}) {
+  const plain = (state, update = "none") => ({
+    state,
+    notes: [],
+    sentBy: null,
+    update
+  });
+  const withMidTurnRefresh = (state) => {
+    const refreshed = claimedStatusRefresh(state, now);
+    return plain(refreshed, refreshed !== state ? "status-refresh" : "none");
+  };
+  switch (e.kind) {
+    case "started": {
+      const next = { ...withMeta(s, e), endedAt: null };
+      const note = startContext(host, next, void 0);
+      return {
+        state: next,
+        notes: note === null ? [] : [note],
+        sentBy: null,
+        update: needsUpdate(next) ? "exchange" : "none"
+      };
+    }
+    case "resumed": {
+      const base = { ...withMeta(s, e), endedAt: null };
+      const unseen = isUnseen(base);
+      const hasMissedTurns = base.presence.turnsStarted > base.presence.turnsApplied;
+      const hasMissedSteps = base.lastStepCount !== null && e.initialNumSteps > base.lastStepCount + 1;
+      const shouldMarkBehind = (unseen || hasMissedTurns || hasMissedSteps) && base.presence.ledgerState === "current";
+      const tracked2 = withStepCount(base, e.initialNumSteps);
+      const next = shouldMarkBehind ? { ...tracked2, presence: { ...tracked2.presence, ledgerState: "behind" } } : tracked2;
+      const note = startContext(host, next, unseen ? void 0 : "resume");
+      return {
+        state: next,
+        notes: note === null ? [] : [note],
+        sentBy: null,
+        update: needsUpdate(next) ? "exchange" : "none"
+      };
+    }
+    case "left": {
+      const cut = statusChanged(cutOff(s, now), (o) => childrenCutOff(o, now));
+      const failed = refusedUnread(cut, unreadIds(cut), LEFT_REASON);
+      return plain({
+        ...failed,
+        openDialog: null,
+        stopAwaited: null,
+        signInSince: null,
+        endedAt: now,
+        turnProcess: void 0,
+        turnStartStep: void 0
+      });
+    }
+    case "prompt": {
+      const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1);
+      const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s;
+      const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps);
+      const r = notePrompt(host, base, e.text, isOpen2, delegate);
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
+      const next = {
+        ...r.sentBy === null ? messageTyped(r.state, now) : r.state,
+        turnStartStep,
+        isCommandTurn: false
+      };
+      return {
+        state: next,
+        notes: r.notes,
+        sentBy: r.sentBy,
+        update: "none"
+      };
+    }
+    case "continuation": {
+      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps);
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
+      return plain({ ...startTurn(base), turnStartStep, isCommandTurn: false });
+    }
+    case "turn-start":
+      return plain(reconcileTurnStart(s, now));
+    case "command-start": {
+      const base = withStepCount(withMeta(withoutHookDialog(s), e), e.initialNumSteps);
+      const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
+      const presence = { ...base.presence, isTurnRunning: true, turnStartedAt: now };
+      return plain({ ...base, presence, turnStartStep, isCommandTurn: true });
+    }
+    case "command-tool":
+      return plain(withStepCount(s, stepCountAt(e.stepIdx)));
+    case "command-end": {
+      const stepped = s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1);
+      return plain(commandEnded(stepped));
+    }
+    case "turn-cut-off":
+      return plain({ ...cutOff(s, now), turnProcess: void 0 });
+    case "tool": {
+      let next = withStepCount(s, stepCountAt(e.stepIdx));
+      next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args));
+      if (e.toolCall.name === "run_command") {
+        const command = textArg(e.toolCall.args, "CommandLine");
+        next = noteCommandOutput(next, command, e.result);
+        next = statusChanged(next, (o) => delegatesRan(o, command, now));
+      } else if (e.toolCall.name === "invoke_subagent") {
+        const ref = subagentIdOf(e.result);
+        const name = textArg(e.toolCall.args, "Role") || textArg(e.toolCall.args, "TypeName") || "subagent";
+        if (ref !== null) next = statusChanged(next, (o) => childStarted(o, { ref, kind: "subagent", name }, now));
+      }
+      return withMidTurnRefresh(next);
+    }
+    case "dialog-asked": {
+      const [question] = dialogQuestions(e.toolCall.args.questions);
+      const canClose = s.presence.isTurnRunning;
+      return plain(
+        question && canClose ? { ...s, openDialog: { kind: "question", text: question.question, since: now } } : s
+      );
+    }
+    case "dialog-answered": {
+      const stepped = withStepCount(s, stepCountAt(e.stepIdx));
+      const questions = dialogQuestions(e.toolCall.args.questions);
+      const outcome = agyDialogOutcome(questions, e.result, e.error);
+      const noted = noteActivity(stepped, dialogActivity(questions, outcome));
+      const linked = outcome.kind === "answered" ? noteAnsweredDialog(noted, questions, outcome, now) : questions.length > 0 ? noteDialog(noted, null, questions) : noted;
+      return withMidTurnRefresh({ ...linked, openDialog: null });
+    }
+    case "child-activity": {
+      const isEnded = e.hook === "Stop" && e.fullyIdle !== false;
+      return plain(statusChanged(s, (o) => isEnded ? childEnded(o, e.child, now) : childWorked(o, e.child, now)));
+    }
+    case "task-list": {
+      const stepped = withStepCount(s, stepCountAt(e.stepIdx));
+      return plain({
+        ...stepped,
+        hostTasks: e.steps.map((step, i) => ({ id: String(i + 1), text: step.title, status: step.status }))
+      });
+    }
+    case "turn-end": {
+      const awaitedStop = s.stopAwaited?.error !== null && s.stopAwaited?.error !== void 0 ? stopOfError(s.stopAwaited.error || "error", now) : null;
+      const stop = stopOfTurnEnd(e.terminationReason, e.error, now) ?? awaitedStop;
+      const closed = withoutHookDialog(s);
+      const stepped = s.lastStepCount !== null && reply.trim() !== "" ? withStepCount(closed, s.lastStepCount + 1) : closed;
+      const terminalTurn = settledTerminalTurn(stepped);
+      const isRunning2 = stepped.presence.isTurnRunning;
+      const isLateForCutOff = stepped.turn.cutOff !== void 0;
+      if (isRunning2 || isLateForCutOff) {
+        const ended = endTurn(host, turnEnded(stepped, now, now), reply, isOpen2, { tab });
+        const { ledgerState } = ended.presence;
+        const presence = isRunning2 ? ended.presence : { ...ended.presence, ledgerState: ledgerState === "failed" ? "failed" : "behind" };
+        const next = {
+          ...ended,
+          stop,
+          stopAwaited: null,
+          terminalTurn,
+          presence,
+          turnProcess: void 0
+        };
+        return plain(next, needsUpdate(next) ? "exchange" : "none");
+      }
+      return stop === null ? plain(stepped) : plain({ ...stepped, stop, stopAwaited: null, terminalTurn, turnProcess: void 0 });
+    }
+  }
+}
+function nextTerminalTurn(s, status) {
+  if (status.reading.state === "other-program") return null;
+  if (!s.presence.isTurnRunning) {
+    if (status.reading.state === "working") {
+      const preHookWorkingAt = s.terminalTurn?.preHookWorkingAt ?? status.changedAt;
+      return { preHookWorkingAt, startedAt: s.terminalTurn?.startedAt ?? null };
+    }
+    return s.terminalTurn;
+  }
+  const entersWorking = status.reading.state === "working" && s.terminal?.status.reading.state !== "working";
+  if (entersWorking && status.changedAt !== null) return { preHookWorkingAt: null, startedAt: status.changedAt };
+  return s.terminalTurn;
+}
+function withTerminalStatus(s, status, { now, agyPid: agyPid2, foregroundPid }) {
+  const effectivePid = foregroundPid ?? s.terminal?.foregroundPid ?? null;
+  if (effectivePid !== agyPid2) return s;
+  if (status.reading.state === "unreadable") return s;
+  const saved = s.terminal?.foregroundPid === effectivePid ? s.terminal.status : null;
+  const isStale = saved?.changedAt != null && status.changedAt !== null && status.changedAt < saved.changedAt;
+  if (isStale) return s;
+  const isAuthBlocked = status.reading.state === "blocked" && status.reading.dialog.kind === "auth";
+  const signInSince = isAuthBlocked ? s.signInSince ?? status.changedAt ?? now : null;
+  const isTerminalAuthStop = s.stop?.kind === "sign-in" && s.stop.detail === TERMINAL_AUTH_DETAIL;
+  const stop = !isAuthBlocked && isTerminalAuthStop ? null : s.stop;
+  const openDialog = openDialogOf(status, now);
+  const shown = saved?.reading.state;
+  const isReplyShown = !s.presence.isTurnRunning || s.stopAwaited !== null;
+  const isReplyWorking = shown === "working" && !s.presence.isTurnRunning;
+  const isEndShown = shown === "done" || shown === "error" || shown === "plan-review" || isReplyWorking;
+  const isIdleAfterReply = isReplyShown && isEndShown && status.reading.state === "idle";
+  const conversationUnknownSince = isIdleAfterReply ? status.changedAt ?? now : s.conversationUnknownSince;
+  const terminalTurn = nextTerminalTurn(s, status);
+  const floorAt = s.terminalTurn?.startedAt ?? s.presence.turnStartedAt;
+  const sign = turnEndSign({ isTurnRunning: s.presence.isTurnRunning, turnStartedAt: floorAt }, status);
+  const base = {
+    ...s,
+    terminal: { status, foregroundPid: effectivePid },
+    terminalTurn,
+    openDialog,
+    signInSince,
+    stop,
+    conversationUnknownSince
+  };
+  return applyTurnSign(base, sign, status, now);
+}
+function withClock(s, now) {
+  let next = s;
+  const awaited = next.stopAwaited;
+  if (awaited !== null && now - awaited.since >= STOP_GRACE_MS) {
+    const { error } = awaited;
+    const ended = cutOff(next, now);
+    next = error === null ? ended : { ...ended, stop: stopOfError(error || "error", now) };
+  }
+  const isSignInSettled = next.signInSince !== null && now - next.signInSince >= SIGN_IN_SETTLE_MS && next.stop === null;
+  if (isSignInSettled)
+    next = {
+      ...next,
+      stop: { kind: "sign-in", apiError: null, detail: TERMINAL_AUTH_DETAIL, resets: null, at: now }
+    };
+  return next;
+}
+
+// src/transcript-arrivals.ts
+var HOOK_WAIT_MS = 1e4;
+var TRANSCRIPT_TAIL_BYTES2 = 2 * 1024 * 1024;
+function stepOf(sent, steps2, now) {
+  const sentSecond = Math.floor(sent.at / 1e3) * 1e3;
+  return steps2.find(
+    (step) => step.type === "USER_INPUT" && step.createdAt !== null && step.createdAt >= sentSecond && now - step.createdAt >= HOOK_WAIT_MS && unwrapUserInput(step.content) === sent.text.trim()
+  );
+}
+async function settleTranscriptArrivals({
+  store,
+  commands,
+  now,
+  log: log2
+}) {
+  const s = await store.read();
+  const waiting = s.sent.filter((x) => x.phase === "accepted" && x.deliveryId !== null);
+  if (waiting.length === 0) return;
+  const steps2 = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES2, log2);
+  if (!steps2) return;
+  for (const sent of waiting) {
+    const step = stepOf(sent, steps2, now());
+    if (!step) continue;
+    let isConfirmed = false;
+    await store.update((x) => {
+      if (!x.sent.some((y) => y.deliveryId === sent.deliveryId && y.phase === "accepted")) return x;
+      const first = x.sent.find((y) => y.text.trim() === sent.text.trim());
+      isConfirmed = first?.deliveryId === sent.deliveryId;
+      return { ...withSentArrived(x, sent.text), turnStartStep: Math.max(x.turnStartStep ?? 0, step.index + 1) };
+    });
+    if (isConfirmed) await markArrived(commands, sent.deliveryId);
+  }
+}
+
+// src/desktop-host.ts
+var PANE_CLOSED_BEFORE_SEND = "The Inbox pane closed before this was sent.";
+function refuseEarlierHeld(s, startedAt, reason) {
+  let { ledger, told } = s;
+  let changed = false;
+  const lastActions = { ...s.lastActions };
+  for (const [rowId, last] of Object.entries(s.lastActions)) {
+    if (last.delivery?.state !== "held" || last.at >= startedAt) continue;
+    changed = true;
+    lastActions[rowId] = { ...last, delivery: { state: "failed", reason } };
+    ({ ledger, told } = reopenedOnRefusal({ ledger, told }, rowId, last.at));
+  }
+  return changed ? { ...s, lastActions, ledger, told } : s;
+}
+function createDesktopHandlers({
+  dir: dir2,
+  home,
+  now,
+  after,
+  comparePage: comparePage2,
+  desktop,
+  ownerEnded,
+  work,
+  storeOf,
+  hostFor,
+  wake,
+  wakeAfterPress,
+  fetchPrsWhenDue,
+  isFetchingPrs,
+  isGhMissing,
+  log: log2
+}) {
+  let stopped = false;
+  const deliveries = /* @__PURE__ */ new Map();
+  const inFlightSends = /* @__PURE__ */ new Map();
+  const waking = /* @__PURE__ */ new Map();
+  const recovered = /* @__PURE__ */ new Map();
+  const afterUpdateListeners = /* @__PURE__ */ new Map();
+  const stopListeners = /* @__PURE__ */ new Set();
+  const RECORD_WAIT_MS = 500;
+  const demo = makeDesktopDemo({
+    now,
+    comparePage: comparePage2,
+    currentPage: desktop.currentPage,
+    about: desktop.about
+  });
+  function onAfterUpdate(id, saved) {
+    const listeners = afterUpdateListeners.get(id);
+    if (!listeners) return;
+    for (const listener of listeners) listener(saved);
+  }
+  function isAttempting(s, deliveryId) {
+    return s.sent.some((x) => x.deliveryId === deliveryId && x.phase === "attempting");
+  }
+  async function waitForRecorded(id, deliveryId) {
+    let done3 = () => {
+    };
+    const waited = new Promise((resolve2) => {
+      let isSettled2 = false;
+      done3 = () => {
+        if (isSettled2) return;
+        isSettled2 = true;
+        resolve2();
+      };
+    });
+    const onUpdate = (saved) => {
+      if (!isAttempting(saved, deliveryId)) done3();
+    };
+    let listeners = afterUpdateListeners.get(id);
+    if (!listeners) {
+      listeners = /* @__PURE__ */ new Set();
+      afterUpdateListeners.set(id, listeners);
+    }
+    listeners.add(onUpdate);
+    stopListeners.add(done3);
+    const timer = setTimeout(done3, RECORD_WAIT_MS);
+    try {
+      const current = await storeOf(id).read();
+      if (!isAttempting(current, deliveryId)) done3();
+      await waited;
+    } finally {
+      clearTimeout(timer);
+      stopListeners.delete(done3);
+      listeners.delete(onUpdate);
+      if (listeners.size === 0) afterUpdateListeners.delete(id);
+    }
+  }
+  const sendKey = (id, deliveryId) => `${id}\0${deliveryId}`;
+  function deliveryOf(id) {
+    if (stopped) throw new Error("The Inbox server stopped.");
+    const known = deliveries.get(id);
+    if (known) return known;
+    const made = desktopDelivery({
+      now,
+      after,
+      isTabOpen: (s, at) => isTabOpen(s.tabSeenAt, at)
+    });
+    deliveries.set(id, made);
+    return made;
+  }
+  function wakeInBackground(id) {
+    if (stopped) return Promise.resolve();
+    const existing = waking.get(id);
+    if (existing) return existing;
+    const started = recoverOnce(id, "watch").then(() => stopped ? void 0 : wake(id)).catch(() => void 0).finally(() => {
+      if (waking.get(id) === started) waking.delete(id);
+    });
+    waking.set(id, started);
+    work.track(started);
+    return started;
+  }
+  async function recoverOnce(id, source = "open") {
+    if (id === "") return Promise.resolve();
+    const existing = recovered.get(id);
+    if (existing) {
+      await existing;
+      if (source === "watch" || recovered.get(id) === existing) return;
+      return recoverOnce(id);
+    }
+    let found = false;
+    const run2 = appForkParent(dir2, id).then(
+      (parent) => storeOf(id, parent && source === "open" ? void 0 : "existing").update((s) => {
+        found = true;
+        const live = deliveries.get(id);
+        const unconfirmed = withAttemptsUncertain(
+          withParent(s, parent),
+          (x) => x.deliveryId === null || !inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)
+        );
+        return refuseEarlierHeld(unconfirmed, desktop.startedAt, PANE_CLOSED_BEFORE_SEND);
+      })
+    ).then(() => {
+      if (source === "watch" && !found) recovered.delete(id);
+    }).catch((error) => {
+      recovered.delete(id);
+      throw error;
+    });
+    recovered.set(id, run2);
+    return run2;
+  }
+  async function viewOf(id, holds = NO_HOLDS, known, offerMessages = true) {
+    const devPage = pageName(await desktop.currentPage());
+    if (id === "") return blankDesktopView(now(), devPage, desktop.about());
+    const delivery = deliveryOf(id);
+    const saved = known && !delivery.hasQueued() ? known : await agyStore.readState(dir2, id);
+    const current = saved.presence.isUpdating ? await reconcileUpdateStatus(storeOf(id, "existing")) : saved;
+    const pendingMessages = offerMessages ? delivery.pendingFor(current, now()) : [];
+    return buildDesktopView(current, id, now(), holds, false, {
+      about: desktop.about(),
+      isFetchingPrs: isFetchingPrs(id),
+      isGhMissing: isGhMissing(),
+      devPage,
+      pendingMessages
+    });
+  }
+  async function endIfCurrent(id, seen) {
+    await storeOf(id, "existing").update((s) => {
+      const sameTurn = s.presence.isTurnRunning && s.turnProcess === seen.turnProcess && s.presence.turnsStarted === seen.presence.turnsStarted && s.presence.turnStartedAt === seen.presence.turnStartedAt;
+      return sameTurn ? applyTurnEvent(s, { kind: "turn-cut-off", session: id }, { now: now(), isOpen: false, reply: "" }).state : s;
+    });
+  }
+  async function endOwnTurn(id) {
+    const s = await storeOf(id).read();
+    if (s.presence.isTurnRunning && s.turnProcess === desktop.process) await endIfCurrent(id, s);
+  }
+  async function reconcileTurn(id) {
+    if (id === "" || stopped) return;
+    await recoverOnce(id);
+    const store = storeOf(id, "existing");
+    const saved = await store.read();
+    if (stopped) return;
+    const ended = await unreportedTurnEnded(saved, { process: desktop.process, ownerEnded, home, now, log: log2 });
+    if (stopped) return;
+    if (ended) await endIfCurrent(id, saved);
+    if (!stopped && saved.sent.length > 0) {
+      await settleTranscriptArrivals({ store, commands: hostFor(id).commands, now, log: log2 });
+    }
+  }
+  async function onView(id, {
+    demo: isDemo,
+    sentTab,
+    holds,
+    shownRows
+  }) {
+    if (isDemo) return demo.serveDemo(id, demo.demoOf(id), holds);
+    if (id === "") return viewOf("", holds);
+    await reconcileTurn(id);
+    const delivery = deliveryOf(id);
+    const at = now();
+    if (delivery.hasQueued()) {
+      const before = await storeOf(id).read();
+      const refused = delivery.expireIfClosed(before, at);
+      for (const did of refused) {
+        await inFlightSends.get(sendKey(id, did))?.catch(() => void 0);
+        await waitForRecorded(id, did);
+      }
+    }
+    const s = await storeOf(id).update((x) => {
+      const shownTab = sentTab ?? x.shownTab;
+      const looked = lookOnView(x, shownTab, at, shownRows);
+      return { ...withHolds(looked, holds), tabSeenAt: at, shownTab };
+    });
+    delivery.noteSeen(at);
+    let didWake = false;
+    if (!delivery.hasQueued()) {
+      didWake = true;
+      let resolveEnqueued = () => {
+      };
+      const enqueued = new Promise((resolve2) => resolveEnqueued = resolve2);
+      const unsub = delivery.onEnqueue(() => resolveEnqueued());
+      const wakeRun = wakeInBackground(id);
+      await Promise.race([enqueued, wakeRun]).finally(unsub);
+    }
+    fetchPrsWhenDue(id, s, s.shownTab === "prs");
+    return viewOf(id, holds, didWake ? void 0 : s);
+  }
+  async function onPress(id, p, {
+    demo: isDemo,
+    thread,
+    holds,
+    when,
+    pressedAt
+  }) {
+    if (!isDemo && id && thread !== id) {
+      const view2 = await viewOf(id, holds, void 0, false);
+      return { view: view2, copy: null, error: null, note: "stale", pendingMessages: [] };
+    }
+    if ("action" in p && p.action === "collapse") {
+      if (isDemo) {
+        const view3 = await demo.collapseDemo(id, p.id, p.isCollapsed, holds);
+        return { view: view3, copy: null, error: null, note: null, pendingMessages: [] };
+      }
+      if (id === "") {
+        const view3 = await viewOf("", holds);
+        return {
+          view: view3,
+          copy: null,
+          error: "Send a message first to start this conversation.",
+          note: null,
+          pendingMessages: []
+        };
+      }
+      const view2 = await viewOf(id, holds, await storeOf(id).update((s) => withCollapse(s, p.id, p.isCollapsed, now())));
+      return { view: view2, copy: null, error: null, note: null, pendingMessages: view2.pendingMessages };
+    }
+    const pressInput = p;
+    if (isDemo) return demo.onDemoPress(id, pressInput, thread, holds, pressedAt);
+    if (id === "") {
+      const view2 = await viewOf("", holds);
+      return {
+        view: view2,
+        copy: null,
+        error: "Send a message first to start this conversation.",
+        note: null,
+        pendingMessages: []
+      };
+    }
+    const tooLong = replyTooLongError(pressInput);
+    if (tooLong !== null) {
+      const view2 = await viewOf(id, holds);
+      return { view: view2, copy: null, error: tooLong, note: null, pendingMessages: view2.pendingMessages };
+    }
+    await recoverOnce(id);
+    const started = await startPress(hostFor(id), pressInput, false, holds, void 0, when, pressedAt);
+    const hasSend = started.effects?.some((e) => e.kind === "send") === true;
+    const deliveryId = started.deliveryId;
+    if (!hasSend || deliveryId === void 0 || !isPrPress(pressInput) && pressInput.action === "undo") {
+      const outcome2 = await started.finish();
+      wakeAfterPress(id, outcome2);
+      const view2 = await viewOf(id, holds);
+      const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome2;
+      return {
+        view: view2,
+        ...rest,
+        ...isUnconfirmed ? { delivery: "unconfirmed" } : {},
+        pendingMessages: view2.pendingMessages
+      };
+    }
+    const delivery = deliveryOf(id);
+    let winner = null;
+    let finishedOutcome = null;
+    let resolveEnqueued = () => {
+    };
+    const enqueued = new Promise((resolve2) => resolveEnqueued = resolve2);
+    const unsub = delivery.onEnqueue((did) => {
+      if (did === deliveryId) {
+        winner ??= "enqueued";
+        resolveEnqueued();
+      }
+    });
+    const key = sendKey(id, deliveryId);
+    const finished2 = started.finish().then((outcome2) => {
+      finishedOutcome = outcome2;
+      winner ??= "finished";
+      return outcome2;
+    });
+    inFlightSends.set(key, finished2);
+    work.track(
+      finished2.then((outcome2) => wakeAfterPress(id, outcome2)).catch(() => void 0).finally(() => {
+        if (inFlightSends.get(key) === finished2) inFlightSends.delete(key);
+      })
+    );
+    await Promise.race([enqueued, finished2]).finally(unsub);
+    const view = await viewOf(id, holds);
+    const outcome = finishedOutcome;
+    if (winner === "finished" && outcome !== null) {
+      const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome;
+      return {
+        view,
+        ...rest,
+        ...isUnconfirmed ? { delivery: "unconfirmed" } : {},
+        pendingMessages: view.pendingMessages
+      };
+    }
+    return { view, copy: null, error: null, note: null, pendingMessages: view.pendingMessages };
+  }
+  async function onDelivery(id, deliveryId, outcome, holds, isDemo = false) {
+    if (isDemo) {
+      const view2 = await demo.serveDemo(id, demo.demoOf(id), holds);
+      return { view: view2, copy: null, error: null, note: null, pendingMessages: [] };
+    }
+    let settled2 = false;
+    if (id !== "") {
+      const key = sendKey(id, deliveryId);
+      settled2 = deliveryOf(id).report(deliveryId, outcome);
+      if (settled2 || inFlightSends.has(key)) {
+        await inFlightSends.get(key)?.catch(() => void 0);
+        await waitForRecorded(id, deliveryId);
+      }
+    }
+    const view = await viewOf(id, holds, void 0, settled2);
+    return {
+      view,
+      copy: null,
+      error: !settled2 || outcome.state === "accepted" ? null : outcome.state === "rejected" ? `Not sent: ${outcome.reason}` : null,
+      ...settled2 && outcome.state === "unconfirmed" ? { delivery: "unconfirmed" } : {},
+      note: null,
+      pendingMessages: view.pendingMessages
+    };
+  }
+  return {
+    deliveryOf,
+    wakeInBackground,
+    reconcileTurn,
+    endOwnTurn,
+    onSaved: (id, s) => deliveries.get(id)?.onSaved(s),
+    onAfterUpdate,
+    onView,
+    onPress,
+    onDelivery,
+    isAwaitingArrival: () => [...deliveries.values()].some((delivery) => delivery.isAwaitingArrival()),
+    stop: () => {
+      stopped = true;
+      for (const delivery of deliveries.values()) delivery.stop();
+      for (const done3 of [...stopListeners]) done3();
+      deliveries.clear();
+      recovered.clear();
+      stopListeners.clear();
+      afterUpdateListeners.clear();
+    }
+  };
+}
+
+// src/server-host.ts
+function coalesced(fn) {
+  const running = /* @__PURE__ */ new Map();
+  const isAgain2 = /* @__PURE__ */ new Set();
+  return (key) => {
+    const current = running.get(key);
+    if (current) {
+      isAgain2.add(key);
+      return current;
+    }
+    const run2 = (async () => {
+      do {
+        isAgain2.delete(key);
+        await fn(key).catch(() => void 0);
+      } while (isAgain2.has(key));
+    })().finally(() => running.delete(key));
+    running.set(key, run2);
+    return run2;
+  };
+}
+function agySessions(deps, target2, work, desktop) {
+  const { dir: dir2, now, run: run2 } = deps;
+  const isDesktop = target2.mode === "desktop";
+  const settleWindowMs = isDesktop ? DESKTOP_SETTLE_WINDOW_MS : SETTLED_MS;
+  const gh = ghFinder(run2);
+  const glab = ghFinder(run2, "glab");
+  const pendingWakes = /* @__PURE__ */ new Set();
+  let stopped = false;
+  const deliveries = /* @__PURE__ */ new Map();
+  const sends = orderedKeys();
+  const isHerdrCheckDue = herdrCheckGate();
+  let isGhMissing = false;
+  let prShared = NO_PR_SHARED;
+  const prFetches = prFetchTracker(now, (id) => {
+    work.track(
+      storeOf(id, "existing").update((s) => {
+        const prFetchPid = prFetches.isFetching(id) ? process.pid : void 0;
+        return s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid };
+      })
+    );
+  });
+  const storeOf = (id, mode) => {
+    const base = agyStore.sessionStore(dir2, id, now, deps.onWrite, mode);
+    if (!isDesktop) return base;
+    return {
+      ...base,
+      update: async (change) => {
+        const saved = await base.update(change);
+        desktopHost?.onAfterUpdate(id, saved);
+        return saved;
+      }
+    };
+  };
+  const reported = (id) => async () => deps.onWrite?.(await agyStore.readState(dir2, id));
+  const desktopHost = desktop ? createDesktopHandlers({
+    dir: dir2,
+    home: deps.home,
+    now,
+    after: deps.after,
+    comparePage: deps.comparePage,
+    desktop,
+    ownerEnded: (owner) => hasProcessEnded(run2, owner, isPidRunning),
+    work,
+    storeOf,
+    hostFor,
+    wake: (id) => wake(id),
+    wakeAfterPress: (id, outcome) => wakeAfterPress(id, outcome),
+    fetchPrsWhenDue,
+    isFetchingPrs: (id) => prFetches.isFetching(id),
+    isGhMissing: () => isGhMissing,
+    log: deps.log
+  }) : null;
+  function deliveryOf(id) {
+    if (stopped) throw new Error(LEFT_REASON);
+    const known = deliveries.get(id);
+    if (known) return known;
+    if (target2.mode !== "herdr") throw new Error("Herdr delivery used in desktop mode.");
+    const store = storeOf(id, "existing");
+    const made = agyDelivery({
+      exec: (args, signal) => run2(args, { cwd: "/", timeoutMs: 0, signal }),
+      serialize: (attempt) => sends.run("send", attempt),
+      readPrompt: (program) => readAgyPrompt(run2, program, target2.terminal, deps.agyPid),
+      log: deps.log,
+      hc: target2.hc,
+      terminal: target2.terminal,
+      read: store.read,
+      update: async (change) => {
+        let found = false;
+        const after = await store.update((s) => {
+          found = true;
+          return change(s);
+        });
+        if (!found) throw new Error(LEFT_REASON);
+        return after;
+      },
+      conversations: deps.conversations,
+      watchLocks: deps.watchLocks,
+      refuse: async (ids, reason) => {
+        let before = null;
+        await store.update((s) => {
+          before = s;
+          return refusedUnread(s, ids, reason);
+        });
+        if (before) await saveRefusedCommands(lockedCommandStore(dir2, id, now, reported(id)), before, ids, reason);
+      }
+    });
+    deliveries.set(id, made);
+    return made;
+  }
+  const files3 = {
+    stat: (path) => stat11(path).catch(() => null),
+    isExecutable: (path) => access(path, constants2.X_OK).then(
+      () => true,
+      () => false
+    )
+  };
+  function hostFor(id, mode) {
+    const store = storeOf(id, mode);
+    return {
+      ...store,
+      viewers: fileViewerStore(dir2, id, now, reported(id)),
+      commands: lockedCommandStore(dir2, id, now, reported(id)),
+      deliver: async (s, text7, deliveryId) => {
+        if (stopped) return { state: "rejected", reason: LEFT_REASON };
+        const delivery = isDesktop && desktopHost ? desktopHost.deliveryOf(id) : deliveryOf(id);
+        return deps.during(() => delivery.deliver(s, text7, deliveryId));
+      },
+      isDeliveryHeldUntilRun: true,
+      supportsResume: true,
+      perform: async (s, e) => e.kind === "scroll" ? NO_CONVERSATION_SCROLL : e.kind === "copy" ? copyToClipboard(e.text, run2) : openTarget(run2, files3, e.target, s.root ?? "", deps.home),
+      refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
+      checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
+      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id, "existing"), true, true), true),
+      fetchPrsInBackground: () => fetchPrsNow(id),
+      gh: {
+        shared: {
+          read: async () => prShared,
+          write: async (change) => {
+            prShared = change(prShared);
+          }
+        },
+        find: gh.find,
+        forget: gh.forget,
+        run: (s, bin, onUnstartable) => ghIn(run2, bin, s.root ?? "", onUnstartable),
+        noteMissing: (isMissing) => {
+          isGhMissing = isMissing;
+        }
+      },
+      glab: { find: glab.find, forget: glab.forget },
+      settleWindowMs,
+      newId: randomUUID3,
+      comparePage: deps.comparePage,
+      compareInBackground: isCompareInBackground("antigravity")
+    };
+  }
+  const linkedPrs2 = linkedPrReads((id) => agyStore.readState(dir2, id), fetchPrsNow);
+  function fetchPrsNow(id) {
+    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id, "existing"), true)));
+  }
+  function fetchPrsWhenDue(id, s, isTabShown) {
+    const seen = { ...s, prViews: { ...s.prViews, isGhMissing } };
+    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id, "existing"), true));
+    if (fetching) work.track(fetching);
+  }
+  async function checkDelegatesWhenDue(id) {
+    if (!isHerdrCheckDue(id, now())) return;
+    const s = await agyStore.readState(dir2, id);
+    const states = await delegatesInHerdr(s.ledger.overview, run2, deps.herdrTarget ?? null);
+    if (states) await storeOf(id, "existing").update((x) => statusChanged(x, (o) => delegatesSettled(o, states, now())));
+  }
+  const wake = (id) => wakeAfterSettle(hostFor(id, "existing"));
+  const wakeAfterPress = (id, outcome) => {
+    if (stopped || !outcome.wakesAfterSettle) return;
+    const cancel = deps.after(settleWindowMs, () => {
+      pendingWakes.delete(cancel);
+      if (stopped) return;
+      if (isDesktop && desktopHost) void desktopHost.wakeInBackground(id);
+      else work.track(wake(id));
+    });
+    pendingWakes.add(cancel);
+  };
+  const onDesktopView = (id, opts) => {
+    if (!desktopHost) throw new Error("Desktop view used in Herdr mode.");
+    return desktopHost.onView(id, opts);
+  };
+  const onDesktopPress = (id, p, opts) => {
+    if (!desktopHost) throw new Error("Desktop press used in Herdr mode.");
+    return desktopHost.onPress(id, p, opts);
+  };
+  const onDesktopDelivery = (id, deliveryId, outcome, holds, isDemo) => {
+    if (!desktopHost) throw new Error("Desktop delivery used in Herdr mode.");
+    return desktopHost.onDelivery(id, deliveryId, outcome, holds, isDemo);
+  };
+  const reconcileDesktopTurn = (id) => desktopHost ? desktopHost.reconcileTurn(id) : Promise.resolve();
+  const onHerdrFile = async (id, file) => startedFile(await startHerdrFile(hostFor(id), file, id), (outcome) => wakeAfterPress(id, outcome));
+  const onLocalPress = async (id, file, record) => startedFile(await startLocalPress(hostFor(id), file, record), (outcome) => wakeAfterPress(id, outcome));
+  async function endOthers(id) {
+    for (const [other, delivery] of deliveries) {
+      if (other === id) continue;
+      try {
+        const s = await agyStore.readState(dir2, other);
+        if (s.endedAt === null) continue;
+        await delivery.onSaved(s);
+        deliveries.delete(other);
+      } catch (err) {
+        deps.log(`agy delivery of ${other} not ended: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+  const heard = coalesced(async (id) => {
+    if (stopped) return;
+    const isDeleted = await files3.stat(statePath(dir2, id)) === null;
+    if (isDeleted || stopped) return;
+    const s = await agyStore.readState(dir2, id);
+    if (stopped) return;
+    if (isDesktop) {
+      desktopHost?.onSaved(id, s);
+      const isTurnIdle2 = !s.presence.isTurnRunning && s.endedAt === null;
+      if (isTurnIdle2) void desktopHost?.wakeInBackground(id);
+      fetchPrsWhenDue(id, s, s.shownTab === "prs");
+      work.track(linkedPrs2.heard(id));
+      return;
+    }
+    await endOthers(id);
+    if (stopped) return;
+    await deliveryOf(id).onSaved(s);
+    const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null;
+    if (isTurnIdle) await wake(id);
+    fetchPrsWhenDue(id, s, isPrsTabViewed((await readViewers(dir2, id)).leases, now()));
+    work.track(linkedPrs2.heard(id));
+  });
+  async function changed(id, change) {
+    const saved = await storeOf(id, "existing").update(change);
+    if (stopped) return saved;
+    if (isDesktop) {
+      desktopHost?.onSaved(id, saved);
+      return saved;
+    }
+    await endOthers(id);
+    if (!stopped) await deliveryOf(id).onSaved(saved);
+    return saved;
+  }
+  async function ended(id, end) {
+    let before = null;
+    await agyStore.sessionStore(dir2, id, now, async () => void 0, "existing").update((s) => {
+      if (s.endedAt !== null) return s;
+      before = s;
+      return end(s);
+    });
+    if (before === null) return;
+    const commands = lockedCommandStore(dir2, id, now);
+    await saveRefusedCommands(commands, before, unreadIds(before), LEFT_REASON);
+  }
+  const stopDeliveries = () => {
+    stopped = true;
+    for (const cancel of pendingWakes) cancel();
+    pendingWakes.clear();
+    for (const delivery of deliveries.values()) delivery.stop();
+    deliveries.clear();
+    desktopHost?.stop();
+  };
+  const isAwaitingArrival = () => desktopHost?.isAwaitingArrival() ?? false;
+  return {
+    hostFor,
+    storeOf,
+    fetchPrsNow,
+    prsAsked: linkedPrs2.asked,
+    onHerdrFile,
+    onLocalPress,
+    onDesktopView,
+    onDesktopPress,
+    onDesktopDelivery,
+    reconcileDesktopTurn,
+    endDesktopTurn: (id) => desktopHost?.endOwnTurn(id) ?? Promise.resolve(),
+    heard,
+    changed,
+    ended,
+    isAwaitingArrival,
+    stopDeliveries
+  };
+}
+
+// src/server-follow.ts
+import { readFile as readFile16 } from "node:fs/promises";
+
+// src/server-terminal.ts
+var REFOLLOW_MS = 5e3;
+var message9 = (err) => err instanceof Error ? err.message : String(err);
+function followTerminal(f) {
+  let isStopped = false;
+  let stream = null;
+  let cancelRefollow = null;
+  const followWith = async (hc) => {
+    let hasPrinted = false;
+    let current = null;
+    try {
+      current = f.spawn([hc, "events", "--json"]);
+      stream = current;
+      for await (const line of current.lines) {
+        if (isStopped) break;
+        if (!hasPrinted) {
+          hasPrinted = true;
+          await f.started(hc);
+          if (isStopped) break;
+        }
+        const status = readStatusEvent(line, f.terminal);
+        if (status) await f.status(status);
+      }
+    } catch (err) {
+      f.log(`agy terminal status: ${hc} events failed: ${message9(err)}`);
+    } finally {
+      current?.stop();
+    }
+    return hasPrinted;
+  };
+  const follow = async () => {
+    for (const hc of f.hcs) if (isStopped || await followWith(hc)) break;
+    if (!isStopped) cancelRefollow = f.after(REFOLLOW_MS, () => void follow());
+  };
+  void follow();
+  return () => {
+    isStopped = true;
+    stream?.stop();
+    cancelRefollow?.();
+  };
+}
+
+// src/server-follow.ts
+var CLOCK_MS = 1e3;
+var HC_GET_TIMEOUT_MS = 5e3;
+var isRecord5 = (v) => typeof v === "object" && v !== null;
+function serverFollowers(deps, work, open3, prepare) {
+  const { now } = deps;
+  let isStopped = false;
+  const tracked2 = (p) => {
+    work.track(p);
+    return p;
+  };
+  const press = async (apply) => isStopped ? null : tracked2(open3.press(apply));
+  const heard = (sessions) => (id) => {
+    if (!isStopped) work.track(sessions.heard(id));
+  };
+  const hcGet = async (hc, terminal) => deps.run([hc, "get", terminal, "--json"], { cwd: "/", timeoutMs: HC_GET_TIMEOUT_MS }).catch(() => null);
+  async function findHc(terminal) {
+    for (const hc of deps.hcs) {
+      const r = await hcGet(hc, terminal);
+      if (r !== null && r.code !== UNSTARTABLE_CODE) return hc;
+    }
+    return null;
+  }
+  async function currentRoot(r) {
+    const saved = await readFile16(r.trackerPath, "utf8").then((t) => JSON.parse(t)).catch(() => null);
+    const root = isRecord5(saved) ? saved.root : null;
+    return typeof root === "string" && root !== "" ? root : null;
+  }
+  async function applyStatus2(r, status, foregroundPid) {
+    if (status.reading.state === "unreadable")
+      deps.log(`agy ${deps.version}: terminal status not read: ${JSON.stringify(status.reading.raw)}`);
+    const id = await currentRoot(r);
+    if (id === null || isStopped) return;
+    prepare(r, id);
+    const at = { now: now(), agyPid: deps.agyPid, foregroundPid };
+    await r.sessions.changed(id, (s) => s.endedAt === null ? withTerminalStatus(s, status, at) : s);
+  }
+  async function onStatus(r, status) {
+    const got = r.hc === null ? null : await hcGet(r.hc, r.terminal);
+    const foregroundPid = got?.code === 0 ? readHcGet(got.stdout).foregroundPid : null;
+    await applyStatus2(r, status, foregroundPid);
+  }
+  let isTicking = false;
+  async function tick(r) {
+    if (isStopped || isTicking) return;
+    isTicking = true;
+    try {
+      const id = await currentRoot(r);
+      if (id === null || isStopped) return;
+      prepare(r, id);
+      const s = await r.sessions.storeOf(id, "existing").read();
+      const isClockChange = s.endedAt === null && withClock(s, now()) !== s;
+      if (!isStopped && isClockChange) await r.sessions.changed(id, (x) => x.endedAt === null ? withClock(x, now()) : x);
+    } finally {
+      isTicking = false;
+    }
+  }
+  function follow(r) {
+    const { sessions } = r;
+    if (r.mode === "desktop") {
+      const started2 = [
+        deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
+        (deps.followDesktopSaves ?? deps.followSaves)?.(heard(sessions))
+      ];
+      return [...started2.filter((stop) => stop != null), sessions.stopDeliveries];
+    }
+    const started = [
+      deps.followHerdrPresses?.((id, file) => press(() => sessions.onHerdrFile(id, file))),
+      deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
+      deps.followSaves?.(heard(sessions)),
+      deps.every(CLOCK_MS, () => work.track(tick(r)))
+    ];
+    const { spawn: spawn3 } = deps;
+    if (spawn3) {
+      const hcs2 = r.hc === null ? deps.hcs : [r.hc, ...deps.hcs.filter((hc) => hc !== r.hc)];
+      const startedWith = async (hc) => {
+        r.hc = hc;
+        const got = await hcGet(hc, r.terminal);
+        if (got?.code === 0) {
+          const { status, foregroundPid } = readHcGet(got.stdout);
+          await applyStatus2(r, status, foregroundPid);
+        }
+      };
+      const terminal = { spawn: spawn3, hcs: hcs2, terminal: r.terminal, after: deps.after, log: deps.log };
+      const follower = {
+        ...terminal,
+        started: (hc) => tracked2(startedWith(hc)),
+        status: (s) => tracked2(onStatus(r, s))
+      };
+      started.push(followTerminal(follower));
+    }
+    return [...started.filter((stop) => stop != null), sessions.stopDeliveries];
+  }
+  return {
+    findHc,
+    currentRoot,
+    follow,
+    stop: () => {
+      isStopped = true;
+    }
+  };
+}
 
 // src/server-tools.ts
 var ROOT_META = "antigravity.google/root_conversation_id";
@@ -17014,7 +18236,7 @@ var CONVERSATION_META = "antigravity.google/conversation_id";
 var APP_ONLY = { ui: { visibility: ["app"] } };
 var SIDE_PANE = { entrypoints: [{ type: "aux_pane", title: "Inbox", hideFloatingComposer: true }] };
 var PANE_META = { ui: { resourceUri: TAB_ADDRESS }, "com.google.antigravity/ui": SIDE_PANE };
-var isRecord5 = (v) => typeof v === "object" && v !== null;
+var isRecord6 = (v) => typeof v === "object" && v !== null;
 var isSafeId = (id) => id !== "" && !/[\u0000-\u001f]/.test(id) && isSessionFile(`${id}.json`);
 var HERDR_TOOLS = agentTools(ANTIGRAVITY2);
 var DESKTOP_TOOLS = [
@@ -17085,7 +18307,7 @@ var DESKTOP_TOOLS = [
   }
 ];
 function agentSessionOf(params, mode) {
-  const meta = isRecord5(params) && isRecord5(params._meta) ? params._meta : {};
+  const meta = isRecord6(params) && isRecord6(params._meta) ? params._meta : {};
   const root = meta[ROOT_META];
   if (typeof root === "string" && isSafeId(root)) return root;
   if (mode === "herdr") return null;
@@ -17093,383 +18315,22 @@ function agentSessionOf(params, mode) {
   return typeof conv === "string" && isSafeId(conv) ? conv : null;
 }
 function conversationOf(params) {
-  const meta = isRecord5(params) && isRecord5(params._meta) ? params._meta : {};
+  const meta = isRecord6(params) && isRecord6(params._meta) ? params._meta : {};
   const conv = meta[CONVERSATION_META];
   return typeof conv === "string" ? conv : null;
 }
 function isModelMeta(params) {
-  const meta = isRecord5(params) && isRecord5(params._meta) ? params._meta : {};
+  const meta = isRecord6(params) && isRecord6(params._meta) ? params._meta : {};
   return ROOT_META in meta && meta[ROOT_META] !== void 0;
 }
 function paneSessionOf(params) {
   if (isModelMeta(params)) return null;
-  const meta = isRecord5(params) && isRecord5(params._meta) ? params._meta : {};
+  const meta = isRecord6(params) && isRecord6(params._meta) ? params._meta : {};
   const conv = meta[CONVERSATION_META];
   if (typeof conv === "string" && isSafeId(conv)) return conv;
   if (conv === "") return "";
   return null;
 }
-
-// src/transcript-arrivals.ts
-var HOOK_WAIT_MS = 1e4;
-var TRANSCRIPT_TAIL_BYTES2 = 2 * 1024 * 1024;
-function stepOf(sent, steps2, now) {
-  const sentSecond = Math.floor(sent.at / 1e3) * 1e3;
-  return steps2.find(
-    (step) => step.type === "USER_INPUT" && step.createdAt !== null && step.createdAt >= sentSecond && now - step.createdAt >= HOOK_WAIT_MS && unwrapUserInput(step.content) === sent.text.trim()
-  );
-}
-async function settleTranscriptArrivals({
-  store,
-  commands,
-  now,
-  log: log2
-}) {
-  const s = await store.read();
-  const waiting = s.sent.filter((x) => x.phase === "accepted" && x.deliveryId !== null);
-  if (waiting.length === 0) return;
-  const steps2 = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES2, log2);
-  if (!steps2) return;
-  for (const sent of waiting) {
-    const step = stepOf(sent, steps2, now());
-    if (!step) continue;
-    let isConfirmed = false;
-    await store.update((x) => {
-      if (!x.sent.some((y) => y.deliveryId === sent.deliveryId && y.phase === "accepted")) return x;
-      const first = x.sent.find((y) => y.text.trim() === sent.text.trim());
-      isConfirmed = first?.deliveryId === sent.deliveryId;
-      return { ...withSentArrived(x, sent.text), turnStartStep: Math.max(x.turnStartStep ?? 0, step.index + 1) };
-    });
-    if (isConfirmed) await markArrived(commands, sent.deliveryId);
-  }
-}
-
-// src/desktop-host.ts
-var PANE_CLOSED_BEFORE_SEND = "The Inbox pane closed before this was sent.";
-function refuseEarlierHeld(s, startedAt, reason) {
-  let { ledger, told } = s;
-  let changed = false;
-  const lastActions = { ...s.lastActions };
-  for (const [rowId, last] of Object.entries(s.lastActions)) {
-    if (last.delivery?.state !== "held" || last.at >= startedAt) continue;
-    changed = true;
-    lastActions[rowId] = { ...last, delivery: { state: "failed", reason } };
-    ({ ledger, told } = reopenedOnRefusal({ ledger, told }, rowId, last.at));
-  }
-  return changed ? { ...s, lastActions, ledger, told } : s;
-}
-function createDesktopHandlers({
-  dir: dir2,
-  home,
-  now,
-  after,
-  comparePage: comparePage2,
-  desktop,
-  work,
-  storeOf,
-  hostFor,
-  wake,
-  wakeAfterPress,
-  fetchPrsWhenDue,
-  isFetchingPrs,
-  isGhMissing,
-  log: log2
-}) {
-  const deliveries = /* @__PURE__ */ new Map();
-  const inFlightSends = /* @__PURE__ */ new Map();
-  const waking = /* @__PURE__ */ new Map();
-  const recovered = /* @__PURE__ */ new Map();
-  const afterUpdateListeners = /* @__PURE__ */ new Map();
-  const stopListeners = /* @__PURE__ */ new Set();
-  const RECORD_WAIT_MS = 500;
-  const demo = makeDesktopDemo({
-    now,
-    comparePage: comparePage2,
-    currentPage: desktop.currentPage,
-    about: desktop.about
-  });
-  function onAfterUpdate(id, saved) {
-    const listeners = afterUpdateListeners.get(id);
-    if (!listeners) return;
-    for (const listener of listeners) listener(saved);
-  }
-  function isAttempting(s, deliveryId) {
-    return s.sent.some((x) => x.deliveryId === deliveryId && x.phase === "attempting");
-  }
-  async function waitForRecorded(id, deliveryId) {
-    let done3 = () => {
-    };
-    const waited = new Promise((resolve2) => {
-      let isSettled2 = false;
-      done3 = () => {
-        if (isSettled2) return;
-        isSettled2 = true;
-        resolve2();
-      };
-    });
-    const onUpdate = (saved) => {
-      if (!isAttempting(saved, deliveryId)) done3();
-    };
-    let listeners = afterUpdateListeners.get(id);
-    if (!listeners) {
-      listeners = /* @__PURE__ */ new Set();
-      afterUpdateListeners.set(id, listeners);
-    }
-    listeners.add(onUpdate);
-    stopListeners.add(done3);
-    const timer = setTimeout(done3, RECORD_WAIT_MS);
-    try {
-      const current = await storeOf(id).read();
-      if (!isAttempting(current, deliveryId)) done3();
-      await waited;
-    } finally {
-      clearTimeout(timer);
-      stopListeners.delete(done3);
-      listeners.delete(onUpdate);
-      if (listeners.size === 0) afterUpdateListeners.delete(id);
-    }
-  }
-  const sendKey = (id, deliveryId) => `${id}\0${deliveryId}`;
-  function deliveryOf(id) {
-    const known = deliveries.get(id);
-    if (known) return known;
-    const made = desktopDelivery({
-      now,
-      after,
-      isTabOpen: (s, at) => isTabOpen(s.tabSeenAt, at)
-    });
-    deliveries.set(id, made);
-    return made;
-  }
-  function wakeInBackground(id) {
-    const existing = waking.get(id);
-    if (existing) return existing;
-    const started = recoverOnce(id).then(() => wake(id)).catch(() => void 0).finally(() => {
-      if (waking.get(id) === started) waking.delete(id);
-    });
-    waking.set(id, started);
-    work.track(started);
-    return started;
-  }
-  function recoverOnce(id) {
-    if (id === "") return Promise.resolve();
-    const existing = recovered.get(id);
-    if (existing) return existing;
-    const run2 = appForkParent(dir2, id).then(
-      (parent) => storeOf(id).update((s) => {
-        const live = deliveries.get(id);
-        const unconfirmed = withAttemptsUncertain(
-          withParent(s, parent),
-          (x) => x.deliveryId === null || !inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)
-        );
-        return refuseEarlierHeld(unconfirmed, desktop.startedAt, PANE_CLOSED_BEFORE_SEND);
-      })
-    ).then(() => void 0).catch(() => void 0);
-    recovered.set(id, run2);
-    return run2;
-  }
-  async function viewOf(id, holds = NO_HOLDS, known) {
-    const devPage = pageName(await desktop.currentPage());
-    if (id === "") return blankDesktopView(now(), devPage, desktop.about());
-    const delivery = deliveryOf(id);
-    const saved = known && !delivery.hasQueued() ? known : await agyStore.readState(dir2, id);
-    const current = saved.presence.isUpdating ? await reconcileUpdateStatus(storeOf(id)).then(() => storeOf(id).read()) : saved;
-    const pendingMessages = delivery.pendingFor(current, now());
-    return buildDesktopView(current, id, now(), holds, false, {
-      about: desktop.about(),
-      isFetchingPrs: isFetchingPrs(id),
-      isGhMissing: isGhMissing(),
-      devPage,
-      pendingMessages
-    });
-  }
-  async function reconcileTurn(id) {
-    if (id === "") return;
-    await recoverOnce(id);
-    await endUnreportedTurn(id, { store: storeOf(id), process: desktop.process, home, now, log: log2 });
-    await settleTranscriptArrivals({ store: storeOf(id), commands: hostFor(id).commands, now, log: log2 });
-  }
-  async function onView(id, {
-    demo: isDemo,
-    sentTab,
-    holds,
-    shownRows
-  }) {
-    if (isDemo) return demo.serveDemo(id, demo.demoOf(id), holds);
-    if (id === "") return viewOf("", holds);
-    await reconcileTurn(id);
-    const delivery = deliveryOf(id);
-    const at = now();
-    if (delivery.hasQueued()) {
-      const before = await storeOf(id).read();
-      const refused = delivery.expireIfClosed(before, at);
-      for (const did of refused) {
-        await inFlightSends.get(sendKey(id, did))?.catch(() => void 0);
-        await waitForRecorded(id, did);
-      }
-    }
-    const s = await storeOf(id).update((x) => {
-      const shownTab = sentTab ?? x.shownTab;
-      const looked = lookOnView(x, shownTab, at, shownRows);
-      return { ...withHolds(looked, holds), tabSeenAt: at, shownTab };
-    });
-    delivery.noteSeen(at);
-    let didWake = false;
-    if (!delivery.hasQueued()) {
-      didWake = true;
-      let resolveEnqueued = () => {
-      };
-      const enqueued = new Promise((resolve2) => resolveEnqueued = resolve2);
-      const unsub = delivery.onEnqueue(() => resolveEnqueued());
-      const wakeRun = wakeInBackground(id);
-      await Promise.race([enqueued, wakeRun]).finally(unsub);
-    }
-    fetchPrsWhenDue(id, s, s.shownTab === "prs");
-    return viewOf(id, holds, didWake ? void 0 : s);
-  }
-  async function onPress(id, p, {
-    demo: isDemo,
-    thread,
-    holds,
-    when,
-    pressedAt
-  }) {
-    if ("action" in p && p.action === "collapse") {
-      if (isDemo) {
-        const view3 = await demo.collapseDemo(id, p.id, p.isCollapsed, holds);
-        return { view: view3, copy: null, error: null, note: null, pendingMessages: [] };
-      }
-      if (id === "") {
-        const view3 = await viewOf("", holds);
-        return {
-          view: view3,
-          copy: null,
-          error: "Send a message first to start this conversation.",
-          note: null,
-          pendingMessages: []
-        };
-      }
-      if (thread !== id) {
-        const view3 = await viewOf(id, holds);
-        return { view: view3, copy: null, error: null, note: "stale", pendingMessages: view3.pendingMessages };
-      }
-      const view2 = await viewOf(id, holds, await storeOf(id).update((s) => withCollapse(s, p.id, p.isCollapsed, now())));
-      return { view: view2, copy: null, error: null, note: null, pendingMessages: view2.pendingMessages };
-    }
-    const pressInput = p;
-    if (isDemo) return demo.onDemoPress(id, pressInput, thread, holds, pressedAt);
-    if (id === "") {
-      const view2 = await viewOf("", holds);
-      return {
-        view: view2,
-        copy: null,
-        error: "Send a message first to start this conversation.",
-        note: null,
-        pendingMessages: []
-      };
-    }
-    const tooLong = replyTooLongError(pressInput);
-    if (tooLong !== null) {
-      const view2 = await viewOf(id, holds);
-      return { view: view2, copy: null, error: tooLong, note: null, pendingMessages: view2.pendingMessages };
-    }
-    await recoverOnce(id);
-    const started = await startPress(hostFor(id), pressInput, thread !== id, holds, void 0, when, pressedAt);
-    const hasSend = started.effects?.some((e) => e.kind === "send") === true;
-    const deliveryId = started.deliveryId;
-    if (!hasSend || deliveryId === void 0 || !isPrPress(pressInput) && pressInput.action === "undo") {
-      const outcome2 = await started.finish();
-      wakeAfterPress(id, outcome2);
-      const view2 = await viewOf(id, holds);
-      const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome2;
-      return {
-        view: view2,
-        ...rest,
-        ...isUnconfirmed ? { delivery: "unconfirmed" } : {},
-        pendingMessages: view2.pendingMessages
-      };
-    }
-    const delivery = deliveryOf(id);
-    let winner = null;
-    let finishedOutcome = null;
-    let resolveEnqueued = () => {
-    };
-    const enqueued = new Promise((resolve2) => resolveEnqueued = resolve2);
-    const unsub = delivery.onEnqueue((did) => {
-      if (did === deliveryId) {
-        winner ??= "enqueued";
-        resolveEnqueued();
-      }
-    });
-    const key = sendKey(id, deliveryId);
-    const finished2 = started.finish().then((outcome2) => {
-      finishedOutcome = outcome2;
-      winner ??= "finished";
-      return outcome2;
-    });
-    inFlightSends.set(key, finished2);
-    work.track(
-      finished2.then((outcome2) => wakeAfterPress(id, outcome2)).catch(() => void 0).finally(() => {
-        if (inFlightSends.get(key) === finished2) inFlightSends.delete(key);
-      })
-    );
-    await Promise.race([enqueued, finished2]).finally(unsub);
-    const view = await viewOf(id, holds);
-    const outcome = finishedOutcome;
-    if (winner === "finished" && outcome !== null) {
-      const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome;
-      return {
-        view,
-        ...rest,
-        ...isUnconfirmed ? { delivery: "unconfirmed" } : {},
-        pendingMessages: view.pendingMessages
-      };
-    }
-    return { view, copy: null, error: null, note: null, pendingMessages: view.pendingMessages };
-  }
-  async function onDelivery(id, deliveryId, outcome, holds, isDemo = false) {
-    if (isDemo) {
-      const view2 = await demo.serveDemo(id, demo.demoOf(id), holds);
-      return { view: view2, copy: null, error: null, note: null, pendingMessages: [] };
-    }
-    let settled2 = false;
-    if (id !== "") {
-      const key = sendKey(id, deliveryId);
-      settled2 = deliveryOf(id).report(deliveryId, outcome);
-      if (settled2 || inFlightSends.has(key)) {
-        await inFlightSends.get(key)?.catch(() => void 0);
-        await waitForRecorded(id, deliveryId);
-      }
-    }
-    const view = await viewOf(id, holds);
-    return {
-      view,
-      copy: null,
-      error: !settled2 || outcome.state === "accepted" ? null : outcome.state === "rejected" ? `Not sent: ${outcome.reason}` : null,
-      ...settled2 && outcome.state === "unconfirmed" ? { delivery: "unconfirmed" } : {},
-      note: null,
-      pendingMessages: view.pendingMessages
-    };
-  }
-  return {
-    deliveryOf,
-    wakeInBackground,
-    reconcileTurn,
-    onSaved: (id, s) => deliveries.get(id)?.onSaved(s),
-    onAfterUpdate,
-    onView,
-    onPress,
-    onDelivery,
-    isAwaitingArrival: () => [...deliveries.values()].some((delivery) => delivery.isAwaitingArrival()),
-    stop: () => {
-      for (const delivery of deliveries.values()) delivery.stop();
-      for (const done3 of [...stopListeners]) done3();
-      stopListeners.clear();
-      afterUpdateListeners.clear();
-    }
-  };
-}
-var isRecord6 = (v) => typeof v === "object" && v !== null;
 var text5 = (t) => ({ content: [{ type: "text", text: t }] });
 async function callDesktopTool(name, args, params, {
   currentPage,
@@ -17521,406 +18382,6 @@ async function callDesktopTool(name, args, params, {
   return { ...text5(reply.error ?? "Done"), structuredContent: reply };
 }
 
-// src/server-host.ts
-function coalesced(fn) {
-  const running = /* @__PURE__ */ new Map();
-  const isAgain2 = /* @__PURE__ */ new Set();
-  return (key) => {
-    const current = running.get(key);
-    if (current) {
-      isAgain2.add(key);
-      return current;
-    }
-    const run2 = (async () => {
-      do {
-        isAgain2.delete(key);
-        await fn(key).catch(() => void 0);
-      } while (isAgain2.has(key));
-    })().finally(() => running.delete(key));
-    running.set(key, run2);
-    return run2;
-  };
-}
-function agySessions(deps, target2, work, desktop) {
-  const { dir: dir2, now, run: run2 } = deps;
-  const isDesktop = target2.mode === "desktop";
-  const settleWindowMs = isDesktop ? DESKTOP_SETTLE_WINDOW_MS : SETTLED_MS;
-  const gh = ghFinder(run2);
-  const glab = ghFinder(run2, "glab");
-  const deliveries = /* @__PURE__ */ new Map();
-  const sends = orderedKeys();
-  const isHerdrCheckDue = herdrCheckGate();
-  let isGhMissing = false;
-  let prShared = NO_PR_SHARED;
-  const prFetches = prFetchTracker(now, (id) => {
-    const prFetchPid = prFetches.isFetching(id) ? process.pid : void 0;
-    work.track(storeOf(id).update((s) => s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid }));
-  });
-  const storeOf = (id) => {
-    const base = agyStore.sessionStore(dir2, id, now, deps.onWrite);
-    if (!isDesktop) return base;
-    return {
-      ...base,
-      update: async (change) => {
-        const saved = await base.update(change);
-        desktopHost?.onAfterUpdate(id, saved);
-        return saved;
-      }
-    };
-  };
-  const reported = (id) => async () => deps.onWrite?.(await agyStore.readState(dir2, id));
-  const desktopHost = desktop ? createDesktopHandlers({
-    dir: dir2,
-    home: deps.home,
-    now,
-    after: deps.after,
-    comparePage: deps.comparePage,
-    desktop,
-    work,
-    storeOf,
-    hostFor,
-    wake: (id) => wake(id),
-    wakeAfterPress: (id, outcome) => wakeAfterPress(id, outcome),
-    fetchPrsWhenDue,
-    isFetchingPrs: (id) => prFetches.isFetching(id),
-    isGhMissing: () => isGhMissing,
-    log: deps.log
-  }) : null;
-  function deliveryOf(id) {
-    const known = deliveries.get(id);
-    if (known) return known;
-    if (target2.mode !== "herdr") throw new Error("Herdr delivery used in desktop mode.");
-    const store = storeOf(id);
-    const made = agyDelivery({
-      exec: (args, signal) => run2(args, { cwd: "/", timeoutMs: 0, signal }),
-      serialize: (attempt) => sends.run("send", attempt),
-      readPrompt: (program) => readAgyPrompt(run2, program, target2.terminal, deps.agyPid),
-      log: deps.log,
-      hc: target2.hc,
-      terminal: target2.terminal,
-      read: store.read,
-      update: store.update,
-      conversations: deps.conversations,
-      watchLocks: deps.watchLocks,
-      refuse: async (ids, reason) => {
-        let before = null;
-        await store.update((s) => {
-          before = s;
-          return refusedUnread(s, ids, reason);
-        });
-        if (before) await saveRefusedCommands(lockedCommandStore(dir2, id, now, reported(id)), before, ids, reason);
-      }
-    });
-    deliveries.set(id, made);
-    return made;
-  }
-  const files3 = {
-    stat: (path) => stat10(path).catch(() => null),
-    isExecutable: (path) => access(path, constants2.X_OK).then(
-      () => true,
-      () => false
-    )
-  };
-  function hostFor(id) {
-    const store = storeOf(id);
-    return {
-      ...store,
-      viewers: fileViewerStore(dir2, id, now, reported(id)),
-      commands: lockedCommandStore(dir2, id, now, reported(id)),
-      deliver: (s, text7, deliveryId) => {
-        const delivery = isDesktop && desktopHost ? desktopHost.deliveryOf(id) : deliveryOf(id);
-        return deps.during(() => delivery.deliver(s, text7, deliveryId));
-      },
-      isDeliveryHeldUntilRun: true,
-      supportsResume: true,
-      perform: async (s, e) => e.kind === "scroll" ? NO_CONVERSATION_SCROLL : e.kind === "copy" ? copyToClipboard(e.text, run2) : openTarget(run2, files3, e.target, s.root ?? "", deps.home),
-      refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
-      checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
-      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
-      fetchPrsInBackground: () => fetchPrsNow(id),
-      gh: {
-        shared: {
-          read: async () => prShared,
-          write: async (change) => {
-            prShared = change(prShared);
-          }
-        },
-        find: gh.find,
-        forget: gh.forget,
-        run: (s, bin, onUnstartable) => ghIn(run2, bin, s.root ?? "", onUnstartable),
-        noteMissing: (isMissing) => {
-          isGhMissing = isMissing;
-        }
-      },
-      glab: { find: glab.find, forget: glab.forget },
-      settleWindowMs,
-      newId: randomUUID2,
-      comparePage: deps.comparePage,
-      compareInBackground: isCompareInBackground("antigravity")
-    };
-  }
-  const linkedPrs2 = linkedPrReads((id) => agyStore.readState(dir2, id), fetchPrsNow);
-  function fetchPrsNow(id) {
-    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true)));
-  }
-  function fetchPrsWhenDue(id, s, isTabShown) {
-    const seen = { ...s, prViews: { ...s.prViews, isGhMissing } };
-    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id), true));
-    if (fetching) work.track(fetching);
-  }
-  async function checkDelegatesWhenDue(id) {
-    if (!isHerdrCheckDue(id, now())) return;
-    const s = await agyStore.readState(dir2, id);
-    const states = await delegatesInHerdr(s.ledger.overview, run2, deps.herdrTarget ?? null);
-    if (states) await storeOf(id).update((x) => statusChanged(x, (o) => delegatesSettled(o, states, now())));
-  }
-  const wake = (id) => wakeAfterSettle(hostFor(id));
-  const wakeAfterPress = (id, outcome) => {
-    if (!outcome.wakesAfterSettle) return;
-    deps.after(settleWindowMs, () => {
-      if (isDesktop && desktopHost) void desktopHost.wakeInBackground(id);
-      else work.track(wake(id));
-    });
-  };
-  const onDesktopView = (id, opts) => {
-    if (!desktopHost) throw new Error("Desktop view used in Herdr mode.");
-    return desktopHost.onView(id, opts);
-  };
-  const onDesktopPress = (id, p, opts) => {
-    if (!desktopHost) throw new Error("Desktop press used in Herdr mode.");
-    return desktopHost.onPress(id, p, opts);
-  };
-  const onDesktopDelivery = (id, deliveryId, outcome, holds, isDemo) => {
-    if (!desktopHost) throw new Error("Desktop delivery used in Herdr mode.");
-    return desktopHost.onDelivery(id, deliveryId, outcome, holds, isDemo);
-  };
-  const reconcileDesktopTurn = (id) => desktopHost ? desktopHost.reconcileTurn(id) : Promise.resolve();
-  const onHerdrFile = async (id, file) => startedFile(await startHerdrFile(hostFor(id), file, id), (outcome) => wakeAfterPress(id, outcome));
-  const onLocalPress = async (id, file, record) => startedFile(await startLocalPress(hostFor(id), file, record), (outcome) => wakeAfterPress(id, outcome));
-  async function endOthers(id) {
-    for (const [other, delivery] of deliveries) {
-      if (other === id) continue;
-      try {
-        const s = await agyStore.readState(dir2, other);
-        if (s.endedAt === null) continue;
-        await delivery.onSaved(s);
-        deliveries.delete(other);
-      } catch (err) {
-        deps.log(`agy delivery of ${other} not ended: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-  }
-  const heard = coalesced(async (id) => {
-    const isDeleted = await files3.stat(statePath(dir2, id)) === null;
-    if (isDeleted) return;
-    const s = await agyStore.readState(dir2, id);
-    if (isDesktop) {
-      desktopHost?.onSaved(id, s);
-      const isTurnIdle2 = !s.presence.isTurnRunning && s.endedAt === null;
-      if (isTurnIdle2) void desktopHost?.wakeInBackground(id);
-      fetchPrsWhenDue(id, s, s.shownTab === "prs");
-      work.track(linkedPrs2.heard(id));
-      return;
-    }
-    await endOthers(id);
-    await deliveryOf(id).onSaved(s);
-    const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null;
-    if (isTurnIdle) await wake(id);
-    fetchPrsWhenDue(id, s, isPrsTabViewed((await readViewers(dir2, id)).leases, now()));
-    work.track(linkedPrs2.heard(id));
-  });
-  async function changed(id, change) {
-    const saved = await storeOf(id).update(change);
-    if (isDesktop) {
-      desktopHost?.onSaved(id, saved);
-      return saved;
-    }
-    await endOthers(id);
-    await deliveryOf(id).onSaved(saved);
-    return saved;
-  }
-  async function ended(id, end) {
-    let before = null;
-    await agyStore.sessionStore(dir2, id, now, async () => void 0).update((s) => {
-      if (s.endedAt !== null) return s;
-      before = s;
-      return end(s);
-    });
-    if (before === null) return;
-    const commands = lockedCommandStore(dir2, id, now);
-    await saveRefusedCommands(commands, before, unreadIds(before), LEFT_REASON);
-  }
-  const stopDeliveries = () => {
-    for (const delivery of deliveries.values()) delivery.stop();
-    desktopHost?.stop();
-  };
-  const isAwaitingArrival = () => desktopHost?.isAwaitingArrival() ?? false;
-  return {
-    hostFor,
-    storeOf,
-    fetchPrsNow,
-    prsAsked: linkedPrs2.asked,
-    onHerdrFile,
-    onLocalPress,
-    onDesktopView,
-    onDesktopPress,
-    onDesktopDelivery,
-    reconcileDesktopTurn,
-    heard,
-    changed,
-    ended,
-    isAwaitingArrival,
-    stopDeliveries
-  };
-}
-
-// src/server-follow.ts
-import { readFile as readFile15 } from "node:fs/promises";
-
-// src/server-terminal.ts
-var REFOLLOW_MS = 5e3;
-var message9 = (err) => err instanceof Error ? err.message : String(err);
-function followTerminal(f) {
-  let isStopped = false;
-  let stream = null;
-  let cancelRefollow = null;
-  const followWith = async (hc) => {
-    let hasPrinted = false;
-    let current = null;
-    try {
-      current = f.spawn([hc, "events", "--json"]);
-      stream = current;
-      for await (const line of current.lines) {
-        if (isStopped) break;
-        if (!hasPrinted) {
-          hasPrinted = true;
-          await f.started(hc);
-        }
-        const status = readStatusEvent(line, f.terminal);
-        if (status) await f.status(status);
-      }
-    } catch (err) {
-      f.log(`agy terminal status: ${hc} events failed: ${message9(err)}`);
-    } finally {
-      current?.stop();
-    }
-    return hasPrinted;
-  };
-  const follow = async () => {
-    for (const hc of f.hcs) if (isStopped || await followWith(hc)) break;
-    if (!isStopped) cancelRefollow = f.after(REFOLLOW_MS, () => void follow());
-  };
-  void follow();
-  return () => {
-    isStopped = true;
-    stream?.stop();
-    cancelRefollow?.();
-  };
-}
-
-// src/server-follow.ts
-var CLOCK_MS = 1e3;
-var HC_GET_TIMEOUT_MS = 5e3;
-var isRecord7 = (v) => typeof v === "object" && v !== null;
-function serverFollowers(deps, work, open3, prepare) {
-  const { now } = deps;
-  let isStopped = false;
-  const tracked2 = (p) => {
-    work.track(p);
-    return p;
-  };
-  const press = async (apply) => isStopped ? null : tracked2(open3.press(apply));
-  const heard = (sessions) => (id) => {
-    if (!isStopped) work.track(sessions.heard(id));
-  };
-  const hcGet = async (hc, terminal) => deps.run([hc, "get", terminal, "--json"], { cwd: "/", timeoutMs: HC_GET_TIMEOUT_MS }).catch(() => null);
-  async function findHc(terminal) {
-    for (const hc of deps.hcs) {
-      const r = await hcGet(hc, terminal);
-      if (r !== null && r.code !== UNSTARTABLE_CODE) return hc;
-    }
-    return null;
-  }
-  async function currentRoot(r) {
-    const saved = await readFile15(r.trackerPath, "utf8").then((t) => JSON.parse(t)).catch(() => null);
-    const root = isRecord7(saved) ? saved.root : null;
-    return typeof root === "string" && root !== "" ? root : null;
-  }
-  async function applyStatus2(r, status, foregroundPid) {
-    if (status.reading.state === "unreadable")
-      deps.log(`agy ${deps.version}: terminal status not read: ${JSON.stringify(status.reading.raw)}`);
-    const id = await currentRoot(r);
-    if (id === null) return;
-    prepare(r, id);
-    const at = { now: now(), agyPid: deps.agyPid, foregroundPid };
-    await r.sessions.changed(id, (s) => s.endedAt === null ? withTerminalStatus(s, status, at) : s);
-  }
-  async function onStatus(r, status) {
-    const got = r.hc === null ? null : await hcGet(r.hc, r.terminal);
-    const foregroundPid = got?.code === 0 ? readHcGet(got.stdout).foregroundPid : null;
-    await applyStatus2(r, status, foregroundPid);
-  }
-  let isTicking = false;
-  async function tick(r) {
-    if (isTicking) return;
-    isTicking = true;
-    try {
-      const id = await currentRoot(r);
-      if (id === null) return;
-      prepare(r, id);
-      const s = await r.sessions.storeOf(id).read();
-      const isClockChange = s.endedAt === null && withClock(s, now()) !== s;
-      if (isClockChange) await r.sessions.changed(id, (x) => x.endedAt === null ? withClock(x, now()) : x);
-    } finally {
-      isTicking = false;
-    }
-  }
-  function follow(r) {
-    const { sessions } = r;
-    if (r.mode === "desktop") {
-      const started2 = [
-        deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
-        (deps.followDesktopSaves ?? deps.followSaves)?.(heard(sessions))
-      ];
-      return [...started2.filter((stop) => stop != null), sessions.stopDeliveries];
-    }
-    const started = [
-      deps.followHerdrPresses?.((id, file) => press(() => sessions.onHerdrFile(id, file))),
-      deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
-      deps.followSaves?.(heard(sessions)),
-      deps.every(CLOCK_MS, () => work.track(tick(r)))
-    ];
-    const { spawn: spawn3 } = deps;
-    if (spawn3) {
-      const hcs2 = r.hc === null ? deps.hcs : [r.hc, ...deps.hcs.filter((hc) => hc !== r.hc)];
-      const startedWith = async (hc) => {
-        r.hc = hc;
-        const got = await hcGet(hc, r.terminal);
-        if (got?.code === 0) {
-          const { status, foregroundPid } = readHcGet(got.stdout);
-          await applyStatus2(r, status, foregroundPid);
-        }
-      };
-      const terminal = { spawn: spawn3, hcs: hcs2, terminal: r.terminal, after: deps.after, log: deps.log };
-      const follower = {
-        ...terminal,
-        started: (hc) => tracked2(startedWith(hc)),
-        status: (s) => tracked2(onStatus(r, s))
-      };
-      started.push(followTerminal(follower));
-    }
-    return [...started.filter((stop) => stop != null), sessions.stopDeliveries];
-  }
-  return {
-    findHc,
-    currentRoot,
-    follow,
-    stop: () => {
-      isStopped = true;
-    }
-  };
-}
-
 // src/side-pane.ts
 var LIST_READ_MS = 1e3;
 var LIST_USE_MS = 500;
@@ -17931,6 +18392,19 @@ function sidePane({
   notify,
   after
 }) {
+  let stopped = false;
+  const timers = /* @__PURE__ */ new Set();
+  const later = (ms, fn) => {
+    const cancel = after(ms, () => {
+      timers.delete(cancel);
+      if (!stopped) fn();
+    });
+    timers.add(cancel);
+    return () => {
+      timers.delete(cancel);
+      cancel();
+    };
+  };
   const openings = /* @__PURE__ */ new Set();
   const tried = /* @__PURE__ */ new Set();
   let listings = [/* @__PURE__ */ new Set()];
@@ -17940,13 +18414,14 @@ function sidePane({
   function change(update) {
     const before = markedNames();
     update();
-    if (markedNames() !== before) notify?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    if (!stopped && markedNames() !== before) notify?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   }
   function end(opening) {
     opening.cancelEnd();
     change(() => openings.delete(opening));
   }
   function untilUsed(tool, isMarked, ms) {
+    if (stopped) return Promise.resolve(false);
     const isReady = () => [markedTools(), ...listings].every((marked) => marked.has(tool) === isMarked);
     if (isReady()) return Promise.resolve(true);
     return new Promise((resolve2) => {
@@ -17954,7 +18429,7 @@ function sidePane({
         waiting.delete(waiter);
         resolve2(false);
       });
-      const waiter = { isReady, done: () => (cancel(), resolve2(true)) };
+      const waiter = { isReady, done: (ready) => (cancel(), resolve2(ready)) };
       waiting.add(waiter);
     });
   }
@@ -17963,19 +18438,20 @@ function sidePane({
     for (const waiter of [...waiting]) {
       if (!waiter.isReady()) continue;
       waiting.delete(waiter);
-      waiter.done();
+      waiter.done(true);
     }
   }
   async function openAtAnswer(conversation, tool) {
-    if (!notify) return false;
+    if (stopped || !notify) return false;
     const opening = { conversation, tool, isAnswered: false, cancelEnd: () => void 0 };
     change(() => openings.add(opening));
     if (!await untilUsed(tool, true, LIST_READ_MS + LIST_USE_MS)) {
       end(opening);
       return false;
     }
+    if (stopped) return false;
     opening.isAnswered = true;
-    opening.cancelEnd = after(MARK_MS, () => end(opening));
+    opening.cancelEnd = later(MARK_MS, () => end(opening));
     return true;
   }
   async function stayAtAnswer(conversation, tool) {
@@ -17983,6 +18459,16 @@ function sidePane({
     if (!isOpening) await untilUsed(tool, false, OTHER_PANE_MS);
   }
   return {
+    stop() {
+      stopped = true;
+      for (const cancel of timers) cancel();
+      timers.clear();
+      for (const waiter of waiting) waiter.done(false);
+      waiting.clear();
+      openings.clear();
+      tried.clear();
+      listings = [];
+    },
     openAtAnswer,
     stayAtAnswer,
     /** Has the answer of the running `record` call open the pane, unless a question just did in this conversation. */
@@ -17990,12 +18476,12 @@ function sidePane({
       if (tried.has(conversation)) return stayAtAnswer(conversation, "record");
       tried.add(conversation);
       await openAtAnswer(conversation, "record");
-      after(RETRY_MS, () => tried.delete(conversation));
+      if (!stopped) later(RETRY_MS, () => tried.delete(conversation));
     },
     tools() {
       const listing = markedTools();
       listings.push(listing);
-      after(LIST_USE_MS, () => used(listing));
+      if (!stopped) later(LIST_USE_MS, () => used(listing));
       return DESKTOP_TOOLS.map((tool) => listing.has(tool.name) ? { ...tool, _meta: PANE_META } : tool);
     },
     /** Takes the conversation's mark off once its pane shows. A pane that was open before the answer keeps the mark. */
@@ -18054,9 +18540,9 @@ function openWork(after) {
 }
 
 // ../node-host/found-paths.ts
-import { stat as stat11 } from "node:fs/promises";
+import { stat as stat12 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-var nodeFoundPaths = (raw) => foundPathSteps(raw, { exists: (path) => stat11(path).then(() => true), home: async () => homedir2() });
+var nodeFoundPaths = (raw) => foundPathSteps(raw, { exists: (path) => stat12(path).then(() => true), home: async () => homedir2() });
 
 // src/server.ts
 var OPENED = "Inbox is open in the side pane.";
@@ -18064,14 +18550,14 @@ var NOT_OPENED = "Inbox did not open.";
 var ACTIVATION_RETRY_MS = 1e3;
 var ACTIVATION_RETRY_MAX_MS = 3e4;
 var END_WAIT_MS = 1500;
-var isRecord8 = (v) => typeof v === "object" && v !== null;
+var isRecord7 = (v) => typeof v === "object" && v !== null;
 var text6 = (t) => ({ content: [{ type: "text", text: t }] });
 var message10 = (err) => err instanceof Error ? err.message : String(err);
 function makeServer(given) {
-  const { onWrite } = given;
-  const deps = { ...given, onWrite: onWrite && (async (s) => void onWrite(s).catch(() => void 0)) };
-  const { dir: dir2, now } = deps;
   const work = makeBackground();
+  const { onWrite } = given;
+  const deps = { ...given, onWrite: onWrite && (async (s) => work.track(onWrite(s))) };
+  const { dir: dir2, now } = deps;
   const open3 = openWork(deps.after);
   const sessionDeps = { ...deps, after: open3.after, during: open3.during };
   const stops = [];
@@ -18081,9 +18567,9 @@ function makeServer(given) {
   let isStopped = false;
   let host = null;
   function prepare(r, id) {
-    if (prepared.has(id)) return;
+    if (isStopped || prepared.has(id)) return;
     prepared.add(id);
-    work.track(reconcileUpdateStatus(r.sessions.storeOf(id)));
+    work.track(reconcileUpdateStatus(r.sessions.storeOf(id, "existing")));
     if (r.mode === "desktop") work.track(r.sessions.reconcileDesktopTurn(id));
     work.track(agyStore.pruneSessions(dir2, id));
   }
@@ -18116,7 +18602,7 @@ function makeServer(given) {
     const { terminal } = activation2;
     const hc = await findHc(terminal);
     const target2 = { mode: "herdr", terminal, hc: () => r.hc };
-    const trackerPath = join19(dir2, "processes", `${activation2.process}.json`);
+    const trackerPath = join20(dir2, "processes", `${activation2.process}.json`);
     const r = {
       mode: "herdr",
       sessions: agySessions(sessionDeps, target2, work),
@@ -18191,7 +18677,7 @@ function makeServer(given) {
     let isUnseenAsk = false;
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        deps.delegate?.(id).catch(() => null) ?? null,
+        name === "record" ? deps.delegate?.(id).catch(() => null) ?? null : null,
         name === "record" ? agyStore.recordMatchesNow(args, now()) : [],
         name === "record" ? deps.asksBelow?.(args) ?? [] : [],
         name === "record" ? nodeFoundPaths(args) : NO_FOUND_PATHS
@@ -18265,7 +18751,7 @@ function makeServer(given) {
         if (!r) return ok({ ...text6("The inbox does not run in this agy process."), isError: true });
         if ("undecided" in r)
           return ok({ ...text6(`The inbox has not started in this agy process yet: ${r.undecided}.`), isError: true });
-        const args = isRecord8(params?.arguments) ? params.arguments : {};
+        const args = isRecord7(params?.arguments) ? params.arguments : {};
         try {
           return ok(await callTool(r, String(params?.name ?? ""), args, params));
         } catch (err) {
@@ -18278,9 +18764,16 @@ function makeServer(given) {
     if (id === void 0) return null;
     return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } };
   };
-  async function endSession() {
+  function stop() {
+    if (isStopped) return;
+    isStopped = true;
     stopRetry?.();
-    for (const stop of stops.splice(0)) stop();
+    followers.stop();
+    pane.stop();
+    for (const stop2 of stops.splice(0)) stop2();
+  }
+  async function endSession() {
+    stop();
     const r = await ready;
     let timer;
     const waited = new Promise((resolve2) => timer = setTimeout(resolve2, END_WAIT_MS));
@@ -18288,14 +18781,7 @@ function makeServer(given) {
     clearTimeout(timer);
     if (!r) return;
     if (r.mode === "desktop") {
-      for (const id2 of prepared) {
-        const store = r.sessions.storeOf(id2);
-        const saved = await store.read().catch(() => null);
-        if (saved?.presence.isTurnRunning !== true) continue;
-        await store.update(
-          (s) => s.presence.isTurnRunning ? applyTurnEvent(s, { kind: "turn-cut-off", session: id2 }, { now: now(), isOpen: false, reply: "" }).state : s
-        ).catch(() => void 0);
-      }
+      for (const id2 of prepared) await r.sessions.endDesktopTurn(id2).catch((error) => deps.log(message10(error)));
       return;
     }
     const id = await currentRoot(r);
@@ -18305,25 +18791,23 @@ function makeServer(given) {
     await deps.herdrTerminal?.end(id);
     await deps.removeSummary?.(id);
   }
-  return Object.assign((m) => open3.during(() => handle(m)), {
+  const receive = (m) => {
+    if (isStopped) return Promise.resolve(null);
+    const reply = open3.during(() => handle(m));
+    work.track(reply);
+    return reply;
+  };
+  return Object.assign(receive, {
     ready: ready.then((r) => r !== null),
-    end: () => {
-      isStopped = true;
-      return ending ??= endSession();
-    },
+    end: () => ending ??= endSession(),
     isIdle: () => open3.isIdle() && work.isIdle() && host?.sessions.isAwaitingArrival() !== true,
     handover: () => ({ activation: decided, prepared: [...prepared] }),
-    stop: () => {
-      isStopped = true;
-      stopRetry?.();
-      followers.stop();
-      for (const stop of stops.splice(0)) stop();
-    }
+    stop
   });
 }
 
 // src/tab-page.ts
-var TAB_HTML = '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <meta name="inbox-handoff" content="1" />\n    <title>Inbox</title>\n    <style id="inbox-style">\n      /* The host\'s variables when Codex passes them; otherwise the pane\'s own colors. */\n      :root {\n        color-scheme: light;\n        --bg: var(--color-background-primary, #ffffff);\n        --text: var(--color-text-primary, #1f1f1f);\n        --muted: var(--color-text-secondary, #595959);\n        --key: #243bf5; --amber: #844100; --findings: #7b00e8; --tasks: #6a14d9; --prs: #006363; --done: #0a54a0; --success: #25652f; --opportunity: #25652f; --error: #a5293d; --error-mark: #a5293d; --supporting-share: 45%; --selected-share: 6%; --pressed-steps: 2; --filled-hover-step: 18%;\n        --needs-you: var(--amber);\n        --issue: var(--error-mark);\n        --sans: var(--font-sans, -apple-system, system-ui, sans-serif);\n        --mono: var(--font-mono, ui-monospace, \'SF Mono\', Menlo, monospace);\n        --raised: color-mix(in srgb, var(--text) 9%, var(--bg));\n        /* The text\'s share is SELECTED_FILL_SHARE in core/view/tones.ts. */\n        --selected: color-mix(in srgb, var(--text) var(--selected-share), var(--bg));\n        --age: color-mix(in srgb, var(--muted) 90%, var(--bg));\n        /* The share of muted in faint text: 3:1 on Codex\'s light colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */\n        --faint-share: 95%;\n        --faint: color-mix(in srgb, var(--muted) var(--faint-share), var(--bg));\n        /* A step brighter than muted: muted moved toward the text by --supporting-share, SUPPORTING_TEXT_SHARE in\n           core/view/tones.ts. */\n        --supporting: color-mix(in srgb, var(--text) var(--supporting-share), var(--muted));\n        --hover: color-mix(in srgb, var(--key) 14%, transparent);\n        --soft-share: 8%;\n        --soft: color-mix(in oklab, var(--text) var(--soft-share), transparent);\n        --soft-hover: color-mix(in oklab, var(--text) 10%, transparent);\n        --row-hover: color-mix(in oklab, var(--soft) 50%, transparent);\n        /* A held control moves --pressed-steps hover steps from rest, PRESSED_STEPS in core/view/tones.ts. A held row, and a\n           control whose hover changes only its text, takes --row-pressed. A held bordered button takes --key-pressed. */\n        --row-pressed: color-mix(in oklab, var(--soft) calc(50% * var(--pressed-steps)), transparent);\n        --key-pressed: color-mix(in oklab, var(--text) calc(var(--soft-share) * var(--pressed-steps)), transparent);\n        --primary-hover: color-mix(in srgb, var(--text) calc(100% - var(--filled-hover-step)), var(--bg));\n        --primary-pressed: color-mix(\n          in srgb,\n          var(--text) calc(100% - var(--filled-hover-step) * var(--pressed-steps)),\n          var(--bg)\n        );\n        --mark-x: var(--edge);\n        --title-x: calc(var(--edge) + var(--centered-mark-left));\n        --text-x: calc(var(--edge) + var(--mark));\n      }\n      @media (prefers-color-scheme: dark) {\n        :root:not([data-theme=\'light\']) {\n          color-scheme: dark;\n          --bg: var(--color-background-primary, #171717);\n          --text: var(--color-text-primary, #ececec);\n          --muted: var(--color-text-secondary, #a8a8a8);\n          --key: #b1b9f9; --amber: #ffae42; --findings: #cab0ff; --tasks: #b48cff; --prs: #8cc8c0; --done: #82c1ff; --success: #7ecd8f; --opportunity: #7ecd8f; --error: #ffa3b0; --error-mark: #ff6b80; --supporting-share: 45%; --selected-share: 8%; --pressed-steps: 2; --filled-hover-step: 18%;\n          --raised: color-mix(in srgb, var(--text) 11%, var(--bg));\n          --age: color-mix(in srgb, var(--muted) 85%, var(--bg));\n          /* 3:1 on Codex\'s dark colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */\n          --faint-share: 51%;\n          --soft-share: 12%;\n          --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);\n        }\n      }\n      :root[data-theme=\'dark\'] {\n        color-scheme: dark;\n        --key: #b1b9f9; --amber: #ffae42; --findings: #cab0ff; --tasks: #b48cff; --prs: #8cc8c0; --done: #82c1ff; --success: #7ecd8f; --opportunity: #7ecd8f; --error: #ffa3b0; --error-mark: #ff6b80; --supporting-share: 45%; --selected-share: 8%; --pressed-steps: 2; --filled-hover-step: 18%;\n        --raised: color-mix(in srgb, var(--text) 11%, var(--bg));\n        --age: color-mix(in srgb, var(--muted) 85%, var(--bg));\n        --faint-share: 51%;\n        --soft-share: 12%;\n        --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);\n      }\n      * {\n        box-sizing: border-box;\n      }\n      /* The document scrolls. Its gutter stays whether or not the list overflows, so a classic scrollbar coming or going does\n         not change the content\'s width. An overlay scrollbar takes no gutter. Chrome leaves an empty gutter unpainted in an\n         iframe, so the host\'s panel shows through it. */\n      html {\n        scrollbar-gutter: stable;\n      }\n      body {\n        margin: 0;\n        background: var(--bg);\n        color: var(--text);\n        font: 13px var(--sans);\n        line-height: var(--line);\n        -webkit-font-smoothing: antialiased;\n        cursor: default;\n        user-select: none;\n      }\n      input,\n      textarea {\n        cursor: auto;\n        user-select: text;\n      }\n      button {\n        font: inherit;\n        color: inherit;\n        background: none;\n        border: none;\n        padding: 0;\n        text-align: left;\n      }\n      :focus-visible {\n        outline: 1.5px solid var(--key);\n        outline-offset: 1px;\n        border-radius: 4px;\n      }\n      .muted {\n        color: var(--muted);\n      }\n      .supporting {\n        color: var(--supporting);\n      }\n      .faint {\n        color: var(--faint);\n      }\n      .age {\n        color: var(--row-faint, var(--faint));\n      }\n      .tone-needsYou {\n        color: var(--needs-you);\n      }\n      .tone-tasks {\n        color: var(--tasks);\n      }\n      .tone-findings {\n        color: var(--findings);\n      }\n      .tone-prs {\n        color: var(--prs);\n      }\n      .tone-success {\n        color: var(--success);\n      }\n      .tone-done {\n        color: var(--done);\n      }\n      .tone-error {\n        color: var(--error);\n      }\n      .notice {\n        padding: var(--control-gap) var(--edge);\n        overflow-wrap: break-word;\n      }\n      /* A message about the inbox\'s own state, in the tone of what it says. */\n      .banner {\n        --tone: var(--error);\n        display: flex;\n        align-items: center;\n        justify-content: space-between;\n        gap: var(--item-gap);\n        flex-basis: 100%;\n        padding: var(--banner-pad-y) calc(3 * var(--unit));\n        border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--bg));\n        border-radius: 10px;\n        background: color-mix(in srgb, var(--tone) 9%, var(--bg));\n        color: var(--text);\n        line-height: var(--line);\n        overflow-wrap: break-word;\n        cursor: auto;\n        user-select: text;\n      }\n      .banner-warning {\n        --tone: var(--needs-you);\n      }\n      .banner-notice,\n      .banner-ask {\n        --tone: var(--key);\n      }\n      /* A question: its text, then its buttons on their own line. */\n      .banner-ask {\n        flex-direction: column;\n        align-items: flex-start;\n        gap: var(--control-gap);\n      }\n      /* Its text and buttons size to their content but stay within the banner, so a word wider than it breaks. */\n      .banner-ask > * {\n        max-width: 100%;\n      }\n      .banner-ask .body {\n        display: block;\n        color: var(--muted);\n      }\n      .banner .lead {\n        font-weight: 600;\n        color: var(--tone);\n      }\n      /* Drawn with no banners too, so its height glides as banners come and go. Its negative margin takes back the tab bar\'s row gap.\n         Each banner carries its own gap above it, so the gap grows and shrinks with the banner. */\n      .banner-stack {\n        flex-basis: 100%;\n        display: flex;\n        flex-direction: column;\n        margin-top: calc(-1 * var(--list-gap));\n      }\n      .banner-stack > * {\n        margin-top: var(--banner-gap);\n      }\n      #app > .banner {\n        margin: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;\n      }\n      .banner-place {\n        padding: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;\n      }\n      .banner-text {\n        flex: 1;\n        min-width: 0;\n      }\n      .banner-keys {\n        display: flex;\n        flex: none;\n        align-items: center;\n        align-self: flex-start;\n        gap: var(--control-gap);\n        /* A text line\'s height, so the buttons stay centred on the first line while a status adds lines under it. */\n        height: var(--line);\n      }\n      .banner-ask .banner-keys {\n        flex-wrap: wrap;\n        height: auto;\n      }\n      .banner .pr-last {\n        padding: 0;\n      }\n      .banner .key:not(.primary) {\n        color: var(--text);\n      }\n      .banner .key {\n        flex: none;\n        white-space: nowrap;\n        cursor: default;\n        user-select: none;\n      }\n\n      nav {\n        container: tab-bar / inline-size;\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        gap: var(--list-gap) var(--edge);\n        padding: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;\n      }\n      .tabs {\n        display: flex;\n        flex-wrap: wrap;\n        gap: var(--list-gap);\n      }\n      .tab {\n        position: relative;\n        white-space: nowrap;\n        padding: calc(var(--item-gap) / 2) calc(3 * var(--unit));\n        border-radius: var(--fill-radius);\n        color: var(--muted);\n      }\n      .tab:hover {\n        color: var(--text);\n      }\n      .tab:not(.shown):active {\n        background: var(--row-pressed);\n        color: var(--text);\n      }\n      .tab.shown {\n        background: var(--raised);\n        color: var(--text);\n        font-weight: 600;\n      }\n      /* The word reserves the width of its shown form, so a tab does not widen, and its neighbours do not move, as it turns bold. */\n      .tab-word {\n        display: inline-flex;\n        flex-direction: column;\n        align-items: center;\n      }\n      .tab-word::after {\n        content: attr(data-label);\n        height: 0;\n        overflow: clip;\n        visibility: hidden;\n        font-weight: 600;\n      }\n      .help-tab {\n        display: inline-flex;\n        align-items: center;\n        align-self: stretch;\n        margin-left: auto;\n      }\n      /* The box a count comes and goes in. Its width glides, so the count\'s space before it is inside it. */\n      .count-box {\n        display: inline-flex;\n      }\n      .tab .count {\n        font-weight: 600;\n        margin-left: var(--unit);\n      }\n      /* --muted is see-through in the Codex app, and a color emoji takes its color\'s transparency. */\n      .tab-symbol {\n        display: none;\n        color: var(--text);\n      }\n      @container tab-bar (width < 348px) {\n        .tab-symbol {\n          display: inline;\n        }\n        .tab-word {\n          position: absolute;\n          width: 1px;\n          height: 1px;\n          overflow: clip;\n          clip-path: inset(50%);\n        }\n      }\n      .status {\n        margin-left: auto;\n        color: var(--muted);\n        font-size: 12px;\n      }\n\n      main {\n        display: flex;\n        flex-direction: column;\n        padding: var(--control-gap) 0 var(--unit);\n      }\n      section {\n        position: relative;\n        padding: calc(var(--section-gap) / 2) 0;\n      }\n      section + section::before {\n        content: \'\';\n        position: absolute;\n        top: 0;\n        left: var(--text-x);\n        right: 0;\n        height: 1px;\n        background: var(--soft);\n      }\n      /* The line under the tab\'s first group comes and goes with that group. */\n      section:first-child.entering + section::before {\n        transition: opacity var(--fade);\n        @starting-style {\n          opacity: 0;\n        }\n      }\n      section:first-child.leaving + section::before {\n        opacity: 0;\n        transition: opacity var(--leave-fade);\n      }\n      /* A title sits `list-margin` over its first row\'s box. */\n      .group-title {\n        position: relative;\n        padding: 0 var(--edge) var(--list-margin) var(--title-x);\n      }\n      .group-title b {\n        font-weight: 600;\n      }\n      .group-title .group-aside {\n        position: absolute;\n        right: var(--edge);\n        color: var(--muted);\n        font-family: var(--mono);\n        font-size: 12px;\n      }\n      .group-title .count {\n        color: var(--muted);\n        margin-left: var(--unit);\n      }\n\n      .pr-head,\n      .pr-status,\n      .pr-actions,\n      .pr-last,\n      .pr-order > div {\n        padding: 0 var(--edge) 0 var(--text-x);\n        overflow-wrap: break-word;\n      }\n      .pr-order-changed {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        column-gap: var(--control-gap);\n        row-gap: var(--control-gap);\n        margin-top: var(--control-gap);\n      }\n      .pr-order-changed .pr-actions {\n        padding: 0;\n        margin-top: 0;\n      }\n      .pr-refresh-line > .pr-refresh-text {\n        flex: 1 1 14em;\n        min-width: 0;\n      }\n      .pr-refresh-line .pr-actions {\n        margin-left: auto;\n      }\n      /* The refresh line under an empty tab\'s centred text. */\n      .empty .pr-order > div {\n        padding: 0;\n      }\n      .empty .pr-refresh-line {\n        justify-content: center;\n      }\n      .empty .pr-refresh-line > .pr-refresh-text {\n        flex: 0 1 auto;\n      }\n      .empty .pr-refresh-line .pr-actions {\n        margin-left: 0;\n      }\n      .pr-head {\n        font-weight: 600;\n      }\n      .pr-head .num,\n      .pr-head .pr-verdict {\n        font-weight: 400;\n      }\n      .pr-actions {\n        margin-top: var(--control-gap);\n      }\n      .pr-last {\n        padding-top: var(--control-gap);\n      }\n      .pr-groups {\n        --mark-x: calc(var(--edge) + var(--mark));\n        --title-x: var(--text-x);\n        margin-top: var(--item-gap);\n      }\n      .pr-groups .list {\n        --text-x: calc(var(--edge) + 2 * var(--mark));\n      }\n      .pr-group .list {\n        padding-bottom: calc(var(--item-gap) / 2);\n      }\n      .link {\n        max-width: calc(100% + 2 * var(--pill-pad-x));\n        margin: 0 calc(-1 * var(--pill-pad-x));\n        padding: 0 var(--pill-pad-x);\n        text-align: left;\n        text-decoration: underline;\n        text-decoration-color: color-mix(in oklab, var(--text) 30%, transparent);\n        text-underline-offset: 2px;\n      }\n      .link:hover {\n        text-decoration-color: currentColor;\n      }\n      .link:active {\n        border-radius: var(--fill-radius);\n        background: var(--row-pressed);\n      }\n      /* A block\'s padding is inside the element that animates, so the block\'s height is its content\'s height. */\n      section.pr-entry {\n        padding: 0;\n      }\n      section.other-prs {\n        padding-bottom: 0;\n      }\n      section.other-prs .group-title,\n      section.older-prs .group-title {\n        padding-left: var(--text-x);\n      }\n      section.other-prs + section::before {\n        display: none;\n      }\n      .pr-entry-content {\n        padding: calc(var(--item-gap) / 2) 0;\n      }\n      /* A settling block\'s settled line has a row\'s padding, so the body it drew open fades while the height shrinks over it. */\n      .pr-was-open {\n        animation: fade-out var(--fade) forwards;\n      }\n\n      /* A question\'s tree line is opaque, the text color mixed into the row\'s background, so a pixel two strokes share draws\n         in the same shade. Codex\'s muted color is translucent, so the line is not mixed from it. */\n      .row {\n        --row-bg: var(--bg);\n        --tree-line: color-mix(in srgb, var(--text) 32%, var(--row-bg));\n        /* Faint text mixed into the row\'s background, as the tree line is, so a selected row\'s age reads about 3:1 on it:\n           2.9:1 on Codex\'s colors. */\n        --row-faint: color-mix(in srgb, var(--muted) var(--faint-share), var(--row-bg));\n        display: grid;\n        grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr) auto;\n        padding: var(--row-pad) var(--edge) var(--row-pad) var(--mark-x);\n      }\n      /* A list item\'s fill, its hover, its press and an open row\'s own, is a rounded box `--fill-inset` in from the panel\'s\n         edges. The padding takes the inset back, so the row\'s text sits where it would. Status rows draw no fill. */\n      .row:is(.collapsed, .selected, .closing, .settled) {\n        margin-inline: var(--fill-inset);\n        padding-left: calc(var(--mark-x) - var(--fill-inset));\n        padding-right: calc(var(--edge) - var(--fill-inset));\n        border-radius: var(--fill-radius);\n      }\n      .row.selected {\n        --row-bg: var(--selected);\n        background-color: var(--row-bg);\n      }\n      /* A closing row\'s fill fades out with its panel, and its tree lines keep their shade. An opening row shows its fill at\n         once. */\n      .row.closing {\n        --row-bg: var(--selected);\n        transition: background-color var(--leave-fade);\n      }\n      .mark {\n        align-self: start;\n        padding-right: var(--control-gap);\n        text-align: center;\n        color: var(--muted);\n      }\n      .mark.done {\n        color: var(--done);\n      }\n      .mark.success {\n        color: var(--success);\n      }\n      .mark.working {\n        color: var(--text);\n      }\n      .mark.opportunity {\n        color: var(--opportunity);\n      }\n      .mark-shape {\n        width: 8px;\n        height: 8px;\n        overflow: visible;\n      }\n      /* An open task\'s box, as large as a question\'s ?. */\n      .task-shape {\n        width: 13px;\n        height: 13px;\n        vertical-align: -2px;\n        overflow: visible;\n      }\n      .mark.tasks {\n        color: var(--tasks);\n      }\n      .mark.issue {\n        color: var(--issue);\n      }\n      .mark.error {\n        color: var(--error-mark);\n      }\n      .side {\n        align-self: start;\n        margin-left: var(--item-gap);\n        color: var(--row-faint, var(--faint));\n        font-variant-numeric: tabular-nums;\n        white-space: nowrap;\n        text-align: right;\n      }\n      .mark.tone-needsYou,\n      .mark.needsYou,\n      .side.tone-needsYou {\n        color: var(--needs-you);\n      }\n      /* "Sending\u2026" is a press status, which draws muted as the other statuses do. */\n      .side.sending {\n        color: var(--muted);\n      }\n      .side[data-room]::after {\n        content: attr(data-room);\n        display: block;\n        height: 0;\n        overflow: clip;\n        visibility: hidden;\n      }\n      .row.collapsed:hover .side {\n        color: var(--muted);\n      }\n      .status-lines {\n        overflow: clip;\n      }\n      .content {\n        position: relative;\n        min-width: 0;\n        display: flex;\n        flex-direction: column;\n      }\n      .panel {\n        display: flex;\n        flex-direction: column;\n      }\n      .row > .panel {\n        grid-column: 2 / -1;\n      }\n      .content.tight {\n        display: flex;\n        flex-direction: column;\n        gap: 0;\n      }\n      .line {\n        position: relative;\n        display: flex;\n        flex-direction: column;\n        width: 100%;\n        min-width: 0;\n      }\n      .row > .content > .line {\n        margin-inline: calc(-1 * var(--pill-pad-x));\n        padding-inline: var(--pill-pad-x);\n        width: calc(100% + 2 * var(--pill-pad-x));\n      }\n      .line .text {\n        min-width: 0;\n      }\n      /* A closed row\'s title takes two lines at most, cut with an ellipsis. Its status is a part of its own, so the cut never\n         reaches it. */\n      .line .text .title-part {\n        overflow: clip;\n        text-overflow: ellipsis;\n        display: -webkit-box;\n        -webkit-line-clamp: 2;\n        -webkit-box-orient: vertical;\n      }\n      .line .after {\n        color: var(--muted);\n      }\n      .row.collapsed .line .after:not(.tone-error) {\n        color: var(--age);\n      }\n      .row.collapsed:hover .line .after:not(.tone-error) {\n        color: var(--muted);\n      }\n      .line .after.tone-error {\n        color: var(--error);\n      }\n      .row.selected .line .text:not(.short) .title-part,\n      .row.closing .line .text:not(.short) .title-part {\n        display: block;\n      }\n      /* A moving row\'s title in its closed form, which shows in place of the full title under it. */\n      .row .line .text.short {\n        position: absolute;\n        top: 0;\n        left: var(--pill-pad-x);\n        width: calc(100% - 2 * var(--pill-pad-x) + var(--sep-w));\n        opacity: 0;\n        pointer-events: none;\n      }\n      .row.selected .line .after,\n      .row.closing .line .after {\n        white-space: normal;\n      }\n      .line .lead {\n        color: var(--muted);\n      }\n      /* A closed row\'s meta line, such as a review thread\'s place, is drawn whole, its parts wrapping as `.parted` sets them. */\n      .line .meta {\n        display: flex;\n        color: var(--muted);\n      }\n      .row.collapsed:not(:hover) .line .meta {\n        color: var(--age);\n      }\n      .line .holds-up,\n      .content > .holds-up {\n        display: block;\n        color: var(--muted);\n        font-weight: 400;\n        overflow: clip;\n        text-overflow: ellipsis;\n        white-space: nowrap;\n      }\n      .row.selected .line .meta,\n      .row.closing .line .meta {\n        display: none;\n      }\n      /* An open row\'s Holds up line is the first branch of its tree. While the row draws its panel, the line\'s closed form\n         is drawn under the line, over the panel\'s top, where the closed row draws it, and shows only while the two forms\n         fade from one to the other. */\n      .row.selected .line .holds-up,\n      .row.closing .line .holds-up {\n        display: none;\n      }\n      .content > .holds-up {\n        position: absolute;\n        top: 100%;\n        left: 0;\n        right: 0;\n        opacity: 0;\n        pointer-events: none;\n      }\n      .row.closing .closed-only,\n      .row.collapsed:not(.closing) .open-only {\n        display: none;\n      }\n      .part.held-hidden {\n        visibility: hidden;\n      }\n      .part.leaving {\n        animation: fade-out var(--leave-fade) forwards;\n      }\n      @keyframes fade-out {\n        to {\n          opacity: 0;\n        }\n      }\n      .quote,\n      .pre-line {\n        white-space: pre-line;\n      }\n      .row.collapsed:hover {\n        background-color: var(--row-hover);\n      }\n      .row.collapsed:active {\n        background-color: var(--row-pressed);\n        transition: none;\n      }\n      /* An open row takes the press over the fill it draws as the current row, except from a press that keeps off the row:\n         one on a control, which `tab-row-click.ts` names, or one within its reach, which the row marks `data-kept`. */\n      .row.selected:active:not([data-kept], :has(:is(button:not(.line), a, textarea, .copy-box):active)) {\n        background-image: linear-gradient(var(--row-pressed), var(--row-pressed));\n      }\n      .still .row.collapsed:not(:active):hover {\n        background-color: transparent;\n      }\n      .still .fold:not(:active):hover {\n        color: var(--muted);\n      }\n      .title {\n        font-weight: 600;\n      }\n      .body {\n        overflow-wrap: break-word;\n      }\n      .body p {\n        margin-block: 0;\n      }\n      /* A PR row\'s lines sit a list step apart. */\n      .body p + p:not([data-part]) {\n        margin-top: var(--list-gap);\n      }\n      .body .option-description {\n        color: var(--muted);\n      }\n      .body .option-label {\n        color: var(--text);\n      }\n      .body .reason-line {\n        display: block;\n      }\n      .body .tree p + p,\n      .body .tree p {\n        margin: 0;\n      }\n      /*\n       * The tree hangs from the ?, \u25C6 or \u25A1 in the mark column. The mark\'s cell draws the line down to its row\'s end, and each branch\n       * of the tree draws the rest from the top of its own block to its tick, `--tree-x` left of the text column.\n       */\n      .body .tree {\n        --tree-x: calc((var(--text-x) - var(--mark-x) - var(--control-gap)) / 2 + var(--control-gap));\n        position: relative;\n      }\n      .body .tree > p {\n        position: relative;\n      }\n      .body .tree:not(.plain) > p::before {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: 0;\n        bottom: 0;\n        border-left: 1.5px solid var(--tree-line);\n      }\n      .body .tree > p:first-child::before {\n        top: calc(-1 * var(--inside-gap));\n      }\n      .body .tree > p.branch::after {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: calc(var(--above) + var(--tick, 0.8em));\n        width: calc(var(--tree-x) - 6px + 0.75px);\n        border-top: 1.5px solid var(--tree-line);\n      }\n      .body .tree > p.tree-last::before {\n        bottom: auto;\n        height: calc(var(--above) + var(--tick, 0.8em));\n      }\n      /* An answer is its button with its note a list step under it, the note starting at the button\'s label. The button\'s wrapper draws\n         the arm to the button\'s middle, however many lines the label takes. On the last answer the trunk stops at the\n         button\'s top, and the wrapper draws it on to the arm. */\n      .body .tree > p.option-choice {\n        display: flex;\n        flex-direction: column;\n        align-items: flex-start;\n      }\n      /* An answer and its note size to their text but stay within the column, so a word wider than it breaks. */\n      .body .tree > p.option-choice > * {\n        max-width: 100%;\n      }\n      .body .tree > p.option-choice.tree-last::before {\n        height: var(--above);\n      }\n      .option-button {\n        position: relative;\n        display: flex;\n        max-width: 100%;\n      }\n      .option-button::before {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: calc(50% - 0.75px);\n        width: calc(var(--tree-x) - 6px + 0.75px);\n        border-top: 1.5px solid var(--tree-line);\n        pointer-events: none;\n      }\n      .tree-last > .option-button::after {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: 0;\n        height: 50%;\n        border-left: 1.5px solid var(--tree-line);\n        pointer-events: none;\n      }\n      .option-choice .option-note {\n        display: block;\n        padding-left: calc(var(--button-border) + var(--button-pad-x));\n      }\n      /* Answers side by side share one wrapper, so its arm meets the line of buttons. Each button keeps its whole width, so\n         the tab measures what the line needs. */\n      .option-row > .option-button {\n        gap: var(--control-gap);\n      }\n      .option-row > .option-button > .key {\n        flex: none;\n      }\n      .body .tree > p.tree-after::before {\n        display: none;\n      }\n      .mark.has-tree.running {\n        animation: none;\n      }\n      .mark.has-tree.running .glyph {\n        animation: running-pulse var(--pulse) ease-in-out infinite;\n      }\n      .mark.has-tree {\n        position: relative;\n        align-self: stretch;\n      }\n      .mark.has-tree > .trunk {\n        position: absolute;\n        left: calc((var(--text-x) - var(--mark-x) - var(--control-gap)) / 2 - 0.75px);\n        top: 1.7em;\n        bottom: 0;\n        border-left: 1.5px solid var(--tree-line);\n      }\n      code {\n        padding: 1px var(--unit);\n        border-radius: 4px;\n        background: var(--soft);\n        font-family: var(--mono);\n      }\n      .keys {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        gap: var(--control-gap);\n      }\n      /* After a question\'s answers, the first bordered button\'s label starts at the text edge, where a ghost button\'s does. */\n      .keys.follows-answers > .key:first-child:not(.ghost) {\n        margin-left: calc(-1 * (var(--button-border) + var(--button-pad-x)));\n      }\n      .follow-ups {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        gap: var(--control-gap);\n        max-width: 100%;\n      }\n      .key {\n        display: inline-flex;\n        align-items: center;\n        justify-content: center;\n        gap: var(--unit);\n        min-height: calc(7 * var(--unit));\n        padding: var(--unit) var(--button-pad-x);\n        border: var(--button-border) solid color-mix(in oklab, var(--text) 28%, transparent);\n        border-radius: calc(3.5 * var(--unit));\n        background: transparent;\n        font-weight: 400;\n        /* A label that wraps starts each line where its first line starts, as the option\'s note under it does. */\n        text-align: start;\n        max-width: 100%;\n        white-space: normal;\n        overflow-wrap: break-word;\n      }\n      /* The button keeps room for its longest word, and the label breaks that word only when the column is narrower still. */\n      .key-label {\n        min-width: 0;\n      }\n      .key:not(:disabled):hover {\n        background: var(--soft);\n      }\n      .key:focus-visible {\n        outline-width: 2px;\n        outline-offset: 2px;\n        border-radius: calc(3.5 * var(--unit));\n      }\n      .key.primary {\n        border-color: transparent;\n        background: var(--text);\n        color: var(--bg);\n      }\n      .key.primary:not(:disabled):hover {\n        background: var(--primary-hover);\n      }\n      .key .icon {\n        flex: none;\n        width: 14px;\n        height: 14px;\n      }\n      /* A ghost button keeps its side padding as hit area, and is drawn left by it and its border so its label starts at the\n         text edge. A shift, unlike a negative margin, leaves the line\'s width alone, so a short label never wraps inside\n         itself. */\n      .key.ghost {\n        padding: 0 calc(var(--pill-pad-x) - var(--button-border));\n        position: relative;\n        left: calc(-1 * var(--pill-pad-x));\n        border-color: transparent;\n        border-radius: var(--fill-radius);\n        background: none;\n        color: var(--muted);\n      }\n      .key.ghost:not(:disabled):hover {\n        background: none;\n        color: var(--text);\n      }\n      /* A button whose press is out, or in a row that ignores clicks, shows no press. */\n      .key:not(:disabled, .out, .panel.guarded *):active {\n        background: var(--key-pressed);\n      }\n      .key.primary:not(:disabled, .out, .panel.guarded *):active {\n        background: var(--primary-pressed);\n      }\n      .key.ghost:not(:disabled, .out, .panel.guarded *):active {\n        background: var(--row-pressed);\n        color: var(--text);\n      }\n      .key.out,\n      .panel.guarded .key {\n        opacity: 0.4;\n      }\n      .actions {\n        display: flex;\n        flex-direction: column;\n        gap: var(--control-gap);\n      }\n      /* A text field spans the row up to the widest a field draws, with its buttons on the row under it at its right edge. */\n      form {\n        display: flex;\n        flex-direction: column;\n        gap: var(--control-gap);\n        max-width: var(--text-field-max-width);\n      }\n      /* Cancel moves whole under Send when the two do not fit on one line. */\n      .field-keys {\n        display: flex;\n        flex-wrap: wrap;\n        justify-content: flex-end;\n        gap: var(--control-gap);\n      }\n      input {\n        flex: 1;\n        min-width: 0;\n        min-height: calc(7 * var(--unit));\n        font: inherit;\n        color: inherit;\n        background: transparent;\n        border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);\n        border-radius: 10px;\n        padding: var(--unit) calc(3 * var(--unit));\n      }\n      /* A text field one line tall is as tall as an input: the line, the unit\'s padding and the border. */\n      textarea.field {\n        flex: none;\n        min-width: 0;\n        font: inherit;\n        line-height: var(--line);\n        color: inherit;\n        background: transparent;\n        border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);\n        border-radius: 10px;\n        padding: var(--unit) calc(3 * var(--unit));\n        resize: none;\n        overflow-y: auto;\n      }\n      input::placeholder,\n      textarea.field::placeholder {\n        color: var(--muted);\n      }\n      /* The radius again, since :focus-visible sets 4px. */\n      input:focus,\n      textarea:focus {\n        outline: none;\n        border-color: color-mix(in oklab, var(--text) 32%, transparent);\n        border-radius: 10px;\n      }\n      textarea {\n        width: 100%;\n        font: 12px var(--mono);\n        color: inherit;\n        background: transparent;\n        border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);\n        border-radius: 10px;\n      }\n      @property --tint {\n        syntax: \'<percentage>\';\n        inherits: false;\n        initial-value: 0%;\n      }\n      .title-tint {\n        --tone: var(--key);\n        color: color-mix(in oklab, var(--tone) var(--tint), currentcolor);\n      }\n      .title-tint.tint-done {\n        --tone: var(--done);\n      }\n      .title-tint.tint-muted {\n        --tone: var(--muted);\n      }\n      .title-tint.tint-error {\n        --tone: var(--error-mark);\n      }\n\n      .fold {\n        display: block;\n        margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--pill-pad-x));\n        padding: 0 var(--pill-pad-x);\n        border-radius: var(--fill-radius);\n        color: var(--muted);\n      }\n      .fold:hover {\n        color: var(--text);\n      }\n      .fold:active {\n        background: var(--row-pressed);\n        color: var(--text);\n      }\n      .fold .fold-end {\n        white-space: nowrap;\n      }\n      .fold .icon {\n        width: 12px;\n        height: 12px;\n        margin-left: var(--unit);\n        vertical-align: -1px;\n      }\n      .outcome {\n        color: var(--age);\n      }\n      .outcome.tone-error {\n        color: var(--error);\n      }\n      .settled-head {\n        display: flex;\n        align-items: center;\n        min-width: 0;\n      }\n      /* While a row settles, or Undo brings it back, the form it leaves is drawn over the form it takes, without a fill, as\n         its lines fade out. */\n      .entry.swaps-form {\n        position: relative;\n      }\n      .form-left {\n        position: absolute;\n        top: 0;\n        left: 0;\n        right: 0;\n      }\n      .form-left .row {\n        background-color: transparent;\n        transition: none;\n      }\n      .row.settled.was-open {\n        transition: background-color var(--fade);\n        /* The fill covers the height the entry holds while the form it leaves fades, and shrinks with it. */\n        height: 100%;\n        @starting-style {\n          background-color: var(--selected);\n        }\n      }\n      .settled-line {\n        flex: 1;\n        min-width: 0;\n        overflow-wrap: break-word;\n      }\n      /* A settled row\'s title and its result each take one line, cut with an ellipsis, in every look. */\n      .settled-line .what,\n      .settled-line .settled-result {\n        white-space: nowrap;\n        overflow: clip;\n        text-overflow: ellipsis;\n      }\n      .settled .outcome-label {\n        color: var(--muted);\n      }\n      /* The pill keeps the line\'s height, so the row does not grow. */\n      .key.undo {\n        flex: none;\n        white-space: nowrap;\n        border-color: transparent;\n        position: relative;\n        isolation: isolate;\n        overflow: clip;\n        margin: calc(-1 * (var(--unit) + var(--button-border))) 0 calc(-1 * (var(--unit) + var(--button-border)))\n          var(--item-gap);\n        background: color-mix(in oklab, var(--soft) 45%, transparent);\n      }\n      .key.undo.undoing {\n        color: var(--muted);\n      }\n      .key.undo.spent {\n        visibility: hidden;\n      }\n      .key.undo.undoing .icon {\n        animation: undo-turn 900ms linear infinite;\n      }\n      @keyframes undo-turn {\n        to {\n          transform: rotate(-360deg);\n        }\n      }\n      .time-left {\n        position: absolute;\n        inset: 0;\n        z-index: -1;\n        background: var(--soft);\n        transform-origin: left;\n        animation-name: empty;\n        animation-timing-function: linear;\n        animation-fill-mode: forwards;\n      }\n      .key.undo:not(:disabled):hover .time-left {\n        background: var(--soft-hover);\n      }\n      .time-left.paused {\n        animation-play-state: paused;\n      }\n      @keyframes empty {\n        from {\n          transform: scaleX(1);\n        }\n        to {\n          transform: scaleX(0);\n        }\n      }\n      /* A line of parts joined by ` \xB7 ` (`Sep`). Each part after the first leads with its separator, and a part that does not\n         fit beside the one before it moves whole to the next line. The line reaches --sep-w left of the text edge and clips\n         that strip up to --pill-pad-x short of the text edge, so a separator that starts a line is not drawn and a pill in the\n         first part, such as a link\'s held fill, is whole. The first part, and each later line of a part that wraps,\n         starts at the text edge. */\n      /* The separator\'s slot: its dot is centred in about the width ` \xB7 ` takes in the tab\'s font. */\n      :root {\n        --sep-w: 1.5em;\n      }\n      .parted {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: baseline;\n        margin-left: calc(-1 * var(--sep-w));\n        clip-path: inset(0 0 0 calc(var(--sep-w) - var(--pill-pad-x)));\n      }\n      .parted > .part {\n        min-width: 0;\n        max-width: 100%;\n        padding-left: var(--sep-w);\n        text-indent: calc(-1 * var(--sep-w));\n      }\n      .parted > .part:first-child {\n        max-width: calc(100% - var(--sep-w));\n        margin-left: var(--sep-w);\n        padding-left: 0;\n        text-indent: 0;\n      }\n      .parted .sep {\n        display: inline-block;\n        width: var(--sep-w);\n        text-align: center;\n        text-indent: 0;\n        color: var(--muted);\n      }\n      #app {\n        display: flex;\n        flex-direction: column;\n        min-height: 100vh;\n      }\n      .empty {\n        flex: 1;\n        display: flex;\n        flex-direction: column;\n        justify-content: center;\n        padding: calc(2 * var(--edge));\n        text-align: center;\n      }\n      .empty > * {\n        max-width: var(--empty-max-width);\n        margin-inline: auto;\n      }\n      .empty .title {\n        margin-bottom: var(--list-gap);\n      }\n      /* Out of the flow, so the centred title stays put as the mark comes and goes. */\n      .empty .title-mark {\n        position: absolute;\n        padding-left: var(--control-gap);\n      }\n      .title-mark.hidden {\n        visibility: hidden;\n      }\n      footer {\n        margin-top: auto;\n        display: flex;\n        flex-wrap: wrap;\n        justify-content: space-between;\n        gap: var(--list-gap) var(--edge);\n        padding: var(--control-gap) var(--edge) var(--edge);\n        color: var(--muted);\n        font-size: 12px;\n      }\n      .footer-end {\n        display: flex;\n        gap: var(--edge);\n        margin-left: auto;\n      }\n      .demo-toggle {\n        padding: 0 var(--pill-pad-x);\n        border-radius: var(--fill-radius);\n        color: var(--muted);\n      }\n      .help-icon text {\n        font-size: 10px;\n        font-weight: 600;\n      }\n      .demo-toggle:hover {\n        color: var(--text);\n        background: var(--hover);\n      }\n      .demo-toggle:active {\n        color: var(--text);\n        background: color-mix(in srgb, var(--key) calc(14% * var(--pressed-steps)), transparent);\n      }\n      /*\n       * Help\'s sections share one pair of columns. A key or a mark starts at the text column, one step under its section\'s\n       * title, and its words start one `item` step after the widest key. Each section takes the page\'s columns as a subgrid, so the\n       * keys, the marks and the tabs all use the same two.\n       */\n      .help {\n        display: grid;\n        grid-template-columns: var(--text-x) max-content var(--item-gap) minmax(0, 1fr);\n      }\n      .help > section {\n        display: grid;\n        grid-column: 1 / -1;\n        grid-template-columns: subgrid;\n      }\n      /* The section gap starts at a section\'s last line of text, so it takes in the padding under that line. */\n      .help > section:not(:last-child) {\n        --last-row-pad: var(--row-pad);\n      }\n      .help .group-title {\n        grid-column: 1 / -1;\n        padding-right: 0;\n      }\n      .help-keys,\n      .help-marks {\n        display: contents;\n      }\n      .help-keys > :nth-child(odd),\n      .help-marks > :nth-child(odd) {\n        grid-column: 2;\n      }\n      .help-keys > :nth-child(even),\n      .help-marks > :nth-child(even) {\n        grid-column: 4;\n        padding-right: var(--edge);\n      }\n      .help-keys > *,\n      .help-marks > * {\n        padding-top: var(--row-pad);\n        padding-bottom: var(--row-pad);\n      }\n      .help-keys b,\n      .help-marks .mark {\n        white-space: nowrap;\n      }\n      .help-marks .mark {\n        padding-right: 0;\n      }\n      /* The head starts where the list\'s marks do. */\n      .status-head {\n        padding: 0 var(--edge) 0 var(--mark-x);\n        overflow-wrap: break-word;\n      }\n      /* Each row pads half the gap above it and half the gap below it, which the list sets from `statusRowPads` as\n         `--status-row-pad` and `--status-row-pad-below`. A row with no neighbor pads half of `list`, or half of `item` when\n         it shows more than its name. A milestone\'s group takes its milestone row\'s padding, which the path\'s line reads. */\n      .status-page .row,\n      .status-page .milestone-group {\n        --status-row-pad: calc(var(--list-gap) / 2);\n      }\n      .status-page .row.long,\n      .status-page .milestone-group.long {\n        --status-row-pad: calc(var(--item-gap) / 2);\n      }\n      .status-page .row {\n        padding-top: var(--status-row-pad);\n        padding-bottom: var(--status-row-pad-below, var(--status-row-pad));\n      }\n      .status-page .mark {\n        text-align: left;\n      }\n      .mark.running {\n        animation: running-pulse var(--pulse) ease-in-out infinite;\n      }\n      @keyframes running-pulse {\n        50% {\n          opacity: 0.3;\n        }\n      }\n      .status-page .content {\n        overflow-wrap: break-word;\n      }\n      .status-page .content > .actions {\n        margin-top: var(--control-gap);\n      }\n      .status-page .clamp {\n        display: -webkit-box;\n        -webkit-box-orient: vertical;\n        -webkit-line-clamp: var(--lines);\n        overflow: clip;\n      }\n      .status-page .unbroken {\n        white-space: nowrap;\n      }\n      /* A stall word too wide for the column wraps at its own space. Its words hold no-break spaces otherwise. */\n      .status-page .unbroken .stall-words {\n        white-space: normal;\n      }\n      /* A last word wider than the column breaks inside itself rather than run past the edge. */\n      .status-page .unbroken .last.wider-than-column {\n        white-space: normal;\n      }\n      /* A section starts half of `section` over its first row\'s text and ends half of `section` under its last row\'s text,\n         counting the rows\' padding. */\n      .status-page section {\n        padding-top: calc(var(--section-gap) / 2 - var(--first-row-pad, 0px));\n        padding-bottom: calc(var(--section-gap) / 2 - var(--last-row-pad, 0px));\n        transition:\n          padding-top var(--settle),\n          padding-bottom var(--settle);\n        transition-delay: var(--leave-wait, 0ms);\n      }\n      /* While every milestone leaves, the goal\'s section ends as it will without them, once their fade ends. */\n      .status-page section[data-step=\'leaving\'] {\n        padding-bottom: calc(var(--section-gap) / 2);\n        transition-delay: var(--leave-fade-time);\n      }\n      .status-page section.unruled::before {\n        content: none;\n      }\n      .status-head h1 {\n        margin: 0;\n        font-size: 15px;\n        line-height: calc(6 * var(--unit));\n        font-weight: 600;\n      }\n      .status-head p {\n        margin: 0;\n      }\n      /* The goal\'s heading row: its title where the goal\'s text starts, a rule, then the goal\'s buttons at the right edge.\n         The buttons wrap under the rule, still at the right, when they do not fit beside it. */\n      .status-page .goal-heading {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        column-gap: var(--control-gap);\n        row-gap: var(--list-gap);\n        padding: 0 var(--edge) 0 var(--mark-x);\n        color: var(--muted);\n      }\n      /* A met goal hangs its \u2713 in the mark column, centred as a row\'s mark is, so its title starts at the text column. */\n      .status-page .goal-heading .goal-mark {\n        flex-shrink: 0;\n        align-self: center;\n        width: calc(var(--text-x) - var(--mark-x) - var(--control-gap));\n        padding-right: 0;\n      }\n      /* A met goal\'s lines start at the text column, under its heading\'s title. They slide there on `left` rather than\n         padding, so the words wrap at the new width once instead of on every frame of the move. Their right margin takes what\n         they slide from the move\'s start until the slide back has settled, so no word or box passes the tab\'s right edge. The\n         place comes from `data-goal-at`, which `tab-goal-place.ts` sets once each line that wraps taller has room. */\n      .status-page .status-head.goal {\n        position: relative;\n        left: 0;\n        /* Cuts the empty end of the goal\'s bar, which keeps its full width while its segments shrink. */\n        overflow-x: clip;\n        transition:\n          left var(--settle),\n          margin-right 0s var(--settle-time);\n      }\n      html[data-goal-at=\'text\'] .status-page .status-head.goal {\n        left: calc(var(--text-x) - var(--mark-x));\n        margin-right: calc(var(--text-x) - var(--mark-x));\n        transition: left var(--settle);\n      }\n      /* While the tab measures where a goal move wraps its lines tallest, the goal\'s place and the step do not transition,\n         so the lines never start to move. Other transitions on the page run on, the space above the milestones too. */\n      html[data-goal-measure],\n      html[data-goal-measure] .status-page .status-head.goal {\n        transition: none !important;\n      }\n      html[data-goal-measure] .status-page .list.milestones {\n        transition: margin-top var(--settle) var(--list-gap-wait) !important;\n      }\n      /* The line that names a met goal\'s milestones, at the text column under its text. */\n      .status-page .milestones-line {\n        margin-top: var(--control-gap);\n        padding: 0 var(--edge) 0 var(--text-x);\n      }\n      /* A met goal\'s milestones start at the text column too: their marks, their path and their work sit one mark in. They\n         slide there with the goal\'s text, and wrap as it does while they move. The space above them glides after\n         `--list-gap-wait`. */\n      .status-page .list.milestones {\n        --list-gap-wait: var(--leave-wait, 0ms);\n        position: relative;\n        left: 0;\n        transition:\n          left var(--settle),\n          margin-right 0s var(--settle-time),\n          margin-top var(--settle) var(--list-gap-wait);\n      }\n      html[data-goal-at=\'text\'] .status-page .list.milestones {\n        left: var(--mark);\n        margin-right: var(--mark);\n        transition:\n          left var(--settle),\n          margin-top var(--settle) var(--list-gap-wait);\n      }\n      .status-page .goal-heading .goal-rule {\n        flex: 1 0 32px;\n        border-top: 1px solid var(--soft);\n      }\n      /* Remove moves whole under Edit when the two do not fit on one line. Each button carries the dot after it, and the\n         buttons reach past the heading\'s text edge by one dot, which they clip, so no line ends in a dot. The clip leaves room\n         for a button\'s focus ring. */\n      .status-page .goal-heading .goal-actions {\n        --goal-sep-w: calc(var(--control-gap) + 0.3em);\n        display: flex;\n        flex-wrap: wrap;\n        justify-content: flex-end;\n        align-items: center;\n        gap: var(--control-gap);\n        margin-left: auto;\n        margin-right: calc(-1 * var(--goal-sep-w));\n        clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);\n      }\n      .status-page .goal-heading .goal-action {\n        display: flex;\n        align-items: center;\n      }\n      .status-page .goal-heading .goal-sep {\n        flex: none;\n        width: var(--goal-sep-w);\n        padding-left: var(--control-gap);\n      }\n      .status-page .goal-heading .actions {\n        margin: 0;\n      }\n      /* Edit and Remove sit at the heading\'s right end around a dot, so they keep their padding on both sides of it. */\n      .status-page .goal-heading .key.ghost {\n        left: 0;\n      }\n      .status-head .actions {\n        margin-top: var(--control-gap);\n      }\n      /* Keeps the field\'s top margin inside, so clipping the box while it glides does not move the field. */\n      .status-head .goal-text {\n        display: flow-root;\n      }\n      /* The goal\'s milestones follow it as a heading\'s items do. A milestone\'s rows follow its name as a subject\'s children do.\n         A milestone that `isSpacedAbove` spaces sits `item` above the work before it, so a milestone\'s work sits closer to its\n         own name than to the next milestone. */\n      .status-head.goal + .list {\n        margin-top: calc(var(--item-gap) / 2);\n      }\n      /* The list\'s space above grows from none when its milestones enter, and shrinks once their fade ends when they all\n         leave, so the rows below never jump by it. */\n      .status-head.goal + .list:has(> [data-step=\'entering\']) {\n        @starting-style {\n          margin-top: 0;\n        }\n      }\n      .status-page section[data-step=\'leaving\'] > .status-head.goal + .list {\n        --list-gap-wait: var(--leave-fade-time);\n        margin-top: 0;\n      }\n      @property --space-above {\n        syntax: \'<length>\';\n        inherits: true;\n        initial-value: 0px;\n      }\n      /* The space above a milestone glides as its class changes, over the time a row\'s height takes to settle, so it closes with\n         the rows that fold. While a block that leaves holds its space, a space that starts to move waits for it (`--leave-wait`),\n         as every space on the page does. The path\'s line reads the same variable, so it follows. */\n      .status-page .milestone-group {\n        position: relative;\n        --space-above: 0px;\n        padding-top: var(--space-above);\n        transition: --space-above var(--settle);\n        transition-delay: var(--leave-wait, 0ms);\n      }\n      .status-page .milestone-group.spaced {\n        --space-above: var(--space-size, calc(var(--item-gap) - var(--list-gap)));\n      }\n      /* A milestone that enters grows its space from none, and one that leaves shrinks it once its fade ends, so the rows\n         below never jump by it. */\n      .status-page .milestone-group.spaced[data-step=\'entering\'] {\n        @starting-style {\n          --space-above: 0px;\n        }\n      }\n      .status-page .milestone-group[data-step=\'leaving\'] {\n        --space-above: 0px;\n        transition-delay: var(--leave-fade-time);\n      }\n      /* Later sits half of `section` under the row above, as around a rule. */\n      .status-page .milestone-group + .row.part-line {\n        margin-top: calc(var(--section-gap) / 2 - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));\n      }\n      /* A connector fades with the rows it ties together. One drawn beside rows that rest fades in for `--enter-fade` as it is\n         drawn. While its rows enter it takes an entering class, and `showConnectors` fades it in on the first row\'s own fade,\n         so it waits with that row for its space to open. It fades out for `--leave-fade` through a leaving class while the\n         rows leave, as the rows do. The arm of a row that comes or goes alone fades through `arm-entering` or `arm-leaving`,\n         and the column the row passes beside stays. A part of a column that runs on only to rows that come or go fades with\n         them, as the part of a tee\'s column below its arm does while the last row enters or leaves. The entering and leaving rules name each connector\'s own selector, so\n         they outrank that connector\'s fade in. The path\'s line between milestones fades the same way, through its group. */\n      .status-page .row.milestone.connector-down::before,\n      .status-page .work-joint::before,\n      .status-page .work-joint::after,\n      .status-page .joint-below::before,\n      .status-page .row.has-children::before,\n      .status-page .milestone-group.path-continues::before,\n      .status-page .milestone-group.path-to-next::before {\n        transition: opacity var(--enter-fade);\n      }\n      @starting-style {\n        .status-page .row.milestone.connector-down::before,\n        .status-page .work-joint::before,\n        .status-page .work-joint::after,\n        .status-page .joint-below::before,\n        .status-page .row.has-children::before,\n        .status-page .milestone-group.path-continues::before,\n        .status-page .milestone-group.path-to-next::before {\n          opacity: 0;\n        }\n      }\n      .status-page .row.milestone.connector-down.connector-entering::before,\n      .status-page .row.has-children.connector-entering::before,\n      .status-page .work-joint.connector-entering::before,\n      .status-page .joint-below.connector-entering::before,\n      .status-page .work-joint.arm-entering::after,\n      .status-page .milestone-group.connector-entering::before {\n        transition: none;\n      }\n      .status-page .connector-leaving::before,\n      .status-page .row.milestone.connector-down.connector-leaving::before,\n      .status-page .row.has-children.connector-leaving::before,\n      .status-page .milestone-group.connector-leaving::before,\n      .status-page .arm-leaving::after {\n        opacity: 0;\n        transition: opacity var(--leave-fade);\n      }\n      /* The path\'s line, from under a milestone\'s mark to the next milestone\'s mark, through the space above that one. It stops\n         `--path-mark-clear` from the middle of each mark. */\n      .status-page .milestone-group.path-continues::before,\n      .status-page .milestone-group.path-to-next::before {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        top: calc(var(--space-above) + var(--status-row-pad) + 0.5lh + var(--path-mark-clear));\n        bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-row-pad, var(--status-row-pad)));\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .milestone-group.gap-under::before {\n        bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-space, 0px) - var(--next-row-pad, var(--status-row-pad)));\n      }\n      /* Dashes of whole pixels from the line\'s top. A dashed border stretches its dashes to fit the line, which blurs their ends. */\n      .status-page .milestone-group.path-to-next::before {\n        width: 1px;\n        border-left: 0;\n        background: repeating-linear-gradient(to bottom, var(--tree-line) 0 3px, transparent 3px 5px);\n      }\n      /* A milestone\'s nesting connector, from under its mark to the arm of its last work row, as a subject\'s tree line runs to\n         its children. Where the path\'s line runs past the work, each work row draws only its arm, and the path\'s line is the\n         column. */\n      .status-page .row.milestone.connector-down,\n      .status-page .work-joint {\n        position: relative;\n      }\n      .status-page .row.milestone.connector-down::before,\n      .status-page .work-joint.beside-connector::before,\n      .status-page .work-joint.arm-elbow::before {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .row.milestone.connector-down::before {\n        top: calc(var(--status-row-pad) + 0.5lh + var(--path-mark-clear));\n        bottom: 0;\n      }\n      .status-page .work-joint.beside-connector::before {\n        top: 0;\n        bottom: 0;\n      }\n      /* A tee\'s column stops at its arm, and `joint-below` runs it on from there. */\n      .status-page .work-joint.beside-connector.arm-tee::before {\n        bottom: auto;\n        height: calc(var(--status-row-pad) + 0.5lh);\n      }\n      .status-page .joint-below {\n        position: absolute;\n        left: 0;\n        top: calc(var(--status-row-pad) + 0.5lh);\n        bottom: 0;\n      }\n      .status-page .joint-below::before {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        top: 0;\n        bottom: 0;\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .work-joint.arm-elbow::before {\n        top: 0;\n        height: calc(var(--status-row-pad) + 0.5lh);\n      }\n      .status-page .work-joint.arm-tee::after,\n      .status-page .work-joint.arm-elbow::after {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        top: calc(var(--status-row-pad) + 0.5lh);\n        width: var(--arm-width);\n        border-top: 1px solid var(--tree-line);\n      }\n      .status-page .milestone-name > * {\n        transition: color var(--fade);\n      }\n      .status-page .milestone-name .bold {\n        font-weight: 600;\n      }\n      .status-page .milestone-name .bold .stall {\n        font-weight: 400;\n      }\n      /* The head\'s title at the mark column, as the Goal heading is, then a solid rule to the tab\'s edge, with its description\n         under it. It sits `section` under the item above and `head` over the row under it, each side counting the\n         rows\' padding, which the list sets as `--row-above-pad` and `--row-below-pad`. */\n      .status-page .row.part-line {\n        padding-left: 0;\n        padding-right: 0;\n        padding-bottom: calc(var(--head-gap) - var(--row-below-pad, calc(var(--item-gap) / 2)));\n        margin-top: calc(var(--section-gap) - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));\n        transition: margin-top var(--settle);\n        transition-delay: var(--leave-wait, 0ms);\n      }\n      /* A part that starts its section sits under the section\'s own space, without its padding above. Rows leaving above it\n         (inert) do not count, so it glides up as they close, once their fade ends, rather than jumping when they go. */\n      .status-page .list > .row.part-line:first-child,\n      .status-page .list > .row.part-line:nth-child(1 of :not([inert])) {\n        margin-top: calc(-1 * var(--status-row-pad));\n      }\n      .status-page .list > [inert] ~ .row.part-line:nth-child(1 of :not([inert])) {\n        transition-delay: var(--leave-fade-time);\n      }\n      .status-page .part-rule {\n        grid-column: 1 / -1;\n        display: flex;\n        align-items: center;\n        min-height: 1lh;\n        gap: var(--control-gap);\n        margin-left: var(--mark-x);\n        color: var(--muted);\n      }\n      .status-page .part-rule.part-title {\n        color: var(--text);\n        font-weight: 600;\n      }\n      .status-page .part-description {\n        grid-column: 1 / -1;\n        margin-left: var(--mark-x);\n        padding-right: var(--edge);\n      }\n      .status-page .part-rule::after {\n        content: \'\';\n        flex: 1;\n        border-top: 1px solid var(--soft);\n      }\n      /* Set a goal under the empty page\'s centred text. */\n      .empty .status-head {\n        padding: 0;\n      }\n      .empty .actions,\n      .empty .keys,\n      .empty .goal-field {\n        width: 100%;\n        margin-inline: auto;\n      }\n      /* A fold of work draws its words at the text column and its chevron after them. */\n      .status-page .row.fold-row {\n        display: block;\n      }\n      .status-page .fold-row .fold {\n        margin: 0 0 0 calc(var(--text-x) - var(--mark-x) - var(--pill-pad-x));\n      }\n      /* A parent\'s name line takes the click that folds its rows. Its chevron and count sit after the name, at the name\'s level\n         (muted, or faint once the row is done), and brighten while the line is hovered. */\n      .status-page .parent-name {\n        margin: 0 calc(-1 * var(--pill-pad-x));\n        padding: 0 var(--pill-pad-x);\n        border-radius: var(--fill-radius);\n      }\n      .status-page .parent-name:hover .parent-chevron {\n        color: var(--text);\n      }\n      .status-page .parent-name:active {\n        background: var(--row-pressed);\n      }\n      .status-page .parent-name:active .parent-chevron {\n        color: var(--text);\n      }\n      .still .status-page .parent-name:not(:active):hover .parent-chevron {\n        color: var(--muted);\n      }\n      .still .status-page .parent-name:not(:active):hover .parent-chevron.faint {\n        color: var(--faint);\n      }\n      .status-page .parent-name:focus-visible {\n        outline: 1px solid var(--soft);\n      }\n      .status-page .parent-chevron {\n        white-space: nowrap;\n        font-weight: 400;\n      }\n      .status-page .parent-chevron .icon {\n        width: 12px;\n        height: 12px;\n        vertical-align: -1px;\n      }\n      .status-page .parent-count {\n        opacity: 0.75;\n      }\n      /* Faint is the floor text reads at, so a faint count takes no further fade. */\n      .status-page .parent-chevron.faint .parent-count {\n        opacity: 1;\n      }\n      /* The Status page\'s tree: how far each row steps in, and the lines that join a row to the rows under it. */\n      /* A row `--depth` steps in. Each step is the mark column\'s width, so a row sits under the text of the row it hangs from.\n         In a tab too narrow for that, `--status-step` is a shorter step, from `indentStep` in core/view/layout.ts. */\n      @property --status-step {\n        syntax: \'<length>\';\n        inherits: true;\n        initial-value: 24px;\n      }\n      @property --status-actions-outdent {\n        syntax: \'<length>\';\n        inherits: true;\n        initial-value: 0px;\n      }\n      /* When a draw meets or reopens the goal, the step glides as the milestones slide, so the rows they hold move with them.\n         A change of width moves it at once. */\n      :root.status-step-glides {\n        transition:\n          --status-step var(--settle),\n          --status-actions-outdent var(--settle);\n      }\n      .status-page .row {\n        padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));\n      }\n      /* Once the step has shrunk, a row\'s buttons start under its mark, where no tree line runs, since only a leaf row has them. */\n      .status-page .row .actions {\n        margin-left: calc(-1 * var(--status-actions-outdent, 0px));\n      }\n      /* The tree line runs under the middle of a subject\'s mark, and its arm reaches to a child\'s mark, a step in. Its color is\n         opaque, the text\'s share mixed into the page\'s background, so where an arm meets a column no pixel draws twice as dark. */\n      .status-page .list {\n        --step: var(--status-step, var(--mark));\n        --mark-middle: 5.5px;\n        --arm-gap: 2px;\n        --arm-width: calc(var(--step) - var(--mark-middle) - var(--arm-gap));\n        --tree-x: calc(var(--mark-x) + var(--mark-middle));\n        --tree-line: color-mix(in srgb, var(--text) 20%, var(--bg));\n      }\n      /* A row sets its own --tree-line for the Asks tab\'s trees. On the Status the row takes the list\'s, so every stroke is one color. */\n      .status-page .row {\n        --tree-line: inherit;\n      }\n      .status-page .row.has-children,\n      .status-page .row.branch-mid,\n      .status-page .row.branch-last {\n        position: relative;\n      }\n      .status-page .row.has-children::before,\n      .status-page .row.branch-mid::before,\n      .status-page .row.branch-last::before {\n        content: \'\';\n        position: absolute;\n        left: calc(var(--tree-x) + var(--depth, 0) * var(--step));\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .row.branch-mid::before,\n      .status-page .row.branch-last::before {\n        left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));\n      }\n      .status-page .row.has-children::before {\n        top: calc(var(--status-row-pad) + 1lh);\n        bottom: 0;\n      }\n      .status-page .row.branch-mid::before {\n        top: 0;\n        bottom: 0;\n      }\n      .status-page .row.branch-last::before {\n        top: 0;\n        height: calc(var(--status-row-pad) + 0.5lh);\n      }\n      .status-page .row.branch-mid::after,\n      .status-page .row.branch-last::after {\n        content: \'\';\n        position: absolute;\n        left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));\n        top: calc(var(--status-row-pad) + 0.5lh);\n        width: var(--arm-width);\n        border-top: 1px solid var(--tree-line);\n      }\n      /* The goal\'s progress bar: one segment for each milestone, and a bar with every slot filled spans the line. A met goal\'s\n         head gives up at its right what it slides, so the bar cancels that margin and takes the slide out of each segment\n         instead. Its right end then holds still while the segments shrink. */\n      .status-page .goal-bar {\n        --segment-gap: var(--unit);\n        --goal-inset: 0px;\n        --segment-width: calc((100% - var(--goal-inset) - (var(--slots) - 1) * var(--segment-gap)) / var(--slots));\n        position: relative;\n        display: flex;\n        align-items: center;\n        gap: var(--segment-gap);\n        height: var(--line);\n        transition: margin-right 0s var(--settle-time);\n      }\n      html[data-goal-at=\'text\'] .status-page .goal-bar {\n        --goal-inset: calc(var(--text-x) - var(--mark-x));\n        margin-right: calc(var(--mark-x) - var(--text-x));\n        transition: none;\n      }\n      html[data-goal-measure] .status-page .goal-segment {\n        transition: none !important;\n      }\n      .goal-segment {\n        position: relative;\n        flex: 0 0 var(--segment-width);\n        height: var(--unit);\n        border-radius: calc(var(--unit) / 2);\n        overflow: clip;\n        transform-origin: left;\n        transition:\n          transform var(--settle),\n          flex-basis var(--settle);\n      }\n      .goal-segment.segment-is-done {\n        transition:\n          transform var(--settle),\n          flex-basis var(--settle),\n          color var(--settle);\n      }\n      .goal-segment.segment-is-spare {\n        transform: scaleX(0);\n      }\n      .goal-segment > * {\n        position: absolute;\n        inset: 0;\n      }\n      /* Each part lies over the one before it. A finished segment keeps the line of one under way beneath its fill, which grows\n         over it and uncovers it when the milestone opens again. */\n      .segment-to-come {\n        top: calc(50% - 0.5px);\n        height: 1px;\n        background: var(--faint);\n        transition:\n          opacity var(--settle),\n          background-color var(--settle);\n      }\n      .goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-to-come {\n        opacity: 0;\n      }\n      .segment-under-way {\n        border-radius: inherit;\n        background: var(--faint);\n        opacity: 0;\n        transition:\n          opacity var(--settle),\n          background-color var(--settle);\n      }\n      .goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-under-way {\n        opacity: 1;\n      }\n      .goal-segment.toned:not(.segment-is-done) > :is(.segment-to-come, .segment-under-way) {\n        background: currentColor;\n      }\n      .segment-done {\n        border-radius: inherit;\n        background: currentColor;\n        transform: scaleX(0);\n        transform-origin: left;\n        transition: transform var(--settle);\n      }\n      .goal-segment.segment-is-done .segment-done {\n        transform: none;\n      }\n      /* The first page fades in. A page drawn after a switch draws at once. */\n      .banner,\n      .empty,\n      main {\n        transition: opacity var(--page-fade);\n      }\n      :root:not(.page-switching) .banner,\n      :root:not(.page-switching) .empty,\n      :root:not(.page-switched) main {\n        @starting-style {\n          opacity: 0;\n        }\n      }\n      /* A draw that shows what changed while the page was hidden moves nothing. */\n      :root.at-rest *,\n      :root.at-rest *::before,\n      :root.at-rest *::after {\n        transition-duration: 0s !important;\n        transition-delay: 0s !important;\n      }\n      @media (prefers-reduced-motion: reduce) {\n        *,\n        *::before,\n        *::after {\n          transition-duration: 0s !important;\n          transition-delay: 0s !important;\n        }\n        .time-left,\n        .key.undo.undoing .icon,\n        .mark.running,\n        .mark.running .glyph {\n          animation: none;\n        }\n      }\n    </style>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script id="inbox-script">\n      "use strict";(()=>{var ki,X,Af,xR,on,Sf,Tf,Pf,od,mi,Uo,_f,ld,rd,id,Ef,wi={},bi=[],RR=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,Si=Array.isArray;function Ht(e,t){for(var n in t)e[n]=t[n];return e}function dd(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function AR(e,t,n){var s,o,r,i={};for(r in t)r=="key"?s=t[r]:r=="ref"?o=t[r]:i[r]=t[r];if(arguments.length>2&&(i.children=arguments.length>3?ki.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(r in e.defaultProps)i[r]===void 0&&(i[r]=e.defaultProps[r]);return gi(e,i,s,o,null)}function gi(e,t,n,s,o){var r={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:o??++Af,__i:-1,__u:0};return o==null&&X.vnode!=null&&X.vnode(r),r}function J(e){return e.children}function hi(e,t){this.props=e,this.context=t}function In(e,t){if(t==null)return e.__?In(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?In(e):null}function TR(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],o=[],r=Ht({},t);r.__v=t.__v+1,X.vnode&&X.vnode(r),ud(e.__P,r,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??In(t),!!(32&t.__u),o),r.__v=t.__v,r.__.__k[r.__i]=r,If(s,r,o),t.__e=t.__=null,r.__e!=n&&vf(r)}}function vf(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),vf(e)}function ad(e){(!e.__d&&(e.__d=!0)&&on.push(e)&&!yi.__r++||Sf!=X.debounceRendering)&&((Sf=X.debounceRendering)||Tf)(yi)}function yi(){try{for(var e,t=1;on.length;)on.length>t&&on.sort(Pf),e=on.shift(),t=on.length,TR(e)}finally{on.length=yi.__r=0}}function Lf(e,t,n,s,o,r,i,a,l,d,c){var m,p,g,b,h,y,w=s&&s.__k||bi,S=t.length;for(l=PR(n,t,w,l,S),m=0;m<S;m++)(g=n.__k[m])!=null&&(p=g.__i!=-1&&w[g.__i]||wi,g.__i=m,y=ud(e,g,p,o,r,i,a,l,d,c),b=g.__e,g.ref&&p.ref!=g.ref&&(p.ref&&cd(p.ref,null,g),c.push(g.ref,g.__c||b,g)),h==null&&b!=null&&(h=b),4&g.__u?(l=Of(g,l,e),p.__e&&(p.__e=null)):typeof g.type=="function"&&y!==void 0?l=y:b&&(l=b.nextSibling),g.__u&=-7);return n.__e=h,l}function PR(e,t,n,s,o){var r,i,a,l,d,c=n.length,m=c,p=0;for(e.__k=new Array(o),r=0;r<o;r++)(i=t[r])!=null&&typeof i!="boolean"&&typeof i!="function"?(typeof i=="string"||typeof i=="number"||typeof i=="bigint"||i.constructor==String?i=e.__k[r]=gi(null,i,null,null,null):Si(i)?i=e.__k[r]=gi(J,{children:i},null,null,null):i.constructor===void 0&&i.__b>0?i=e.__k[r]=gi(i.type,i.props,i.key,i.ref?i.ref:null,i.__v):e.__k[r]=i,l=r+p,i.__=e,i.__b=e.__b+1,a=null,(d=i.__i=_R(i,n,l,m))!=-1&&(m--,(a=n[d])&&(a.__u|=2)),a==null||a.__v==null?(d==-1&&(o>c?p--:o<c&&p++),typeof i.type!="function"&&(i.__u|=4)):d!=l&&(d==l-1?p--:d==l+1?p++:(d>l?p--:p++,i.__u|=4))):e.__k[r]=null;if(m)for(r=0;r<c;r++)(a=n[r])!=null&&(2&a.__u)==0&&(a.__e==s&&(s=In(a)),Nf(a,a));return s}function Of(e,t,n){var s,o;if(typeof e.type=="function"){for(s=e.__k,o=0;s&&o<s.length;o++)s[o]&&(s[o].__=e,t=Of(s[o],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=In(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function _R(e,t,n,s){var o,r,i,a=e.key,l=e.type,d=t[n],c=d!=null&&(2&d.__u)==0;if(d===null&&a==null||c&&a==d.key&&l==d.type)return n;if(s>(c?1:0)){for(o=n-1,r=n+1;o>=0||r<t.length;)if((d=t[i=o>=0?o--:r++])!=null&&(2&d.__u)==0&&a==d.key&&l==d.type)return i}return-1}function xf(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||RR.test(t)?n:n+"px"}function fi(e,t,n,s,o){var r,i;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||xf(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||xf(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")r=t!=(t=t.replace(_f,"$1")),i=t.toLowerCase(),t=i in e||t=="onFocusOut"||t=="onFocusIn"?i.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+r]=n,n?s?n[Uo]=s[Uo]:(n[Uo]=ld,e.addEventListener(t,r?id:rd,r)):e.removeEventListener(t,r?id:rd,r);else{if(o=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Rf(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[mi]==null)t[mi]=ld++;else if(t[mi]<n[Uo])return;return n(X.event?X.event(t):t)}}}function ud(e,t,n,s,o,r,i,a,l,d){var c,m,p,g,b,h,y,w,S,R,T,M,L,O,P,_,E=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(l=!!(32&n.__u),r=[a=t.__e=n.__e]),(c=X.__b)&&c(t);e:if(typeof E=="function"){m=i.length;try{if(S=t.props,R=E.prototype&&E.prototype.render,T=(c=E.contextType)&&s[c.__c],M=c?T?T.props.value:c.__:s,n.__c?w=(p=t.__c=n.__c).__=p.__E:(R?t.__c=p=new E(S,M):(t.__c=p=new hi(S,M),p.constructor=E,p.render=vR),T&&T.sub(p),p.state||(p.state={}),p.__n=s,g=p.__d=!0,p.__h=[],p._sb=[]),R&&p.__s==null&&(p.__s=p.state),R&&E.getDerivedStateFromProps!=null&&(p.__s==p.state&&(p.__s=Ht({},p.__s)),Ht(p.__s,E.getDerivedStateFromProps(S,p.__s))),b=p.props,h=p.state,p.__v=t,g)R&&E.getDerivedStateFromProps==null&&p.componentWillMount!=null&&p.componentWillMount(),R&&p.componentDidMount!=null&&p.__h.push(p.componentDidMount);else{if(R&&E.getDerivedStateFromProps==null&&S!==b&&p.componentWillReceiveProps!=null&&p.componentWillReceiveProps(S,M),t.__v==n.__v||!p.__e&&p.shouldComponentUpdate!=null&&p.shouldComponentUpdate(S,p.__s,M)===!1){t.__v!=n.__v&&(p.props=S,p.state=p.__s,p.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(N){N&&(N.__=t)}),bi.push.apply(p.__h,p._sb),p._sb=[],p.__h.length&&i.push(p),a=In(n);break e}p.componentWillUpdate!=null&&p.componentWillUpdate(S,p.__s,M),R&&p.componentDidUpdate!=null&&p.__h.push(function(){p.componentDidUpdate(b,h,y)})}if(p.context=M,p.props=S,p.__P=e,p.__e=!1,L=X.__r,O=0,R)p.state=p.__s,p.__d=!1,L&&L(t),c=p.render(p.props,p.state,p.context),bi.push.apply(p.__h,p._sb),p._sb=[];else do p.__d=!1,L&&L(t),c=p.render(p.props,p.state,p.context),p.state=p.__s;while(p.__d&&++O<25);p.state=p.__s,p.getChildContext!=null&&(s=Ht(Ht({},s),p.getChildContext())),R&&!g&&p.getSnapshotBeforeUpdate!=null&&(y=p.getSnapshotBeforeUpdate(b,h)),P=c!=null&&c.type===J&&c.key==null?Cf(c.props.children):c,a=Lf(e,Si(P)?P:[P],t,n,s,o,r,i,a,l,d),p.base=t.__e,t.__u&=-161,p.__h.length&&i.push(p),w&&(p.__E=p.__=null)}catch(N){if(i.length=m,t.__v=null,l||r!=null){if(N.then){for(t.__u|=l?160:128;a&&a.nodeType==8&&a.nextSibling;)a=a.nextSibling;r!=null&&(r[r.indexOf(a)]=null),t.__e=a}else if(r!=null)for(_=r.length;_--;)dd(r[_])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),N.then||Mf(t),X.__e(N,t,n)}}else r==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):a=t.__e=ER(n.__e,t,n,s,o,r,i,l,d);return(c=X.diffed)&&c(t),128&t.__u?void 0:a}function Mf(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(Mf))}function If(e,t,n){for(var s=0;s<n.length;s++)cd(n[s],n[++s],n[++s]);X.__c&&X.__c(t,e),e.some(function(o){try{e=o.__h,o.__h=[],e.some(function(r){r.call(o)})}catch(r){X.__e(r,o.__v)}})}function Cf(e){return typeof e!="object"||e==null||e.__b>0?e:Si(e)?e.map(Cf):e.constructor!==void 0?null:Ht({},e)}function ER(e,t,n,s,o,r,i,a,l){var d,c,m,p,g,b,h,y=n.props||wi,w=t.props,S=t.type;if(S=="svg"?o="http://www.w3.org/2000/svg":S=="math"?o="http://www.w3.org/1998/Math/MathML":o||(o="http://www.w3.org/1999/xhtml"),r!=null){for(d=0;d<r.length;d++)if((g=r[d])&&"setAttribute"in g==!!S&&(S?g.localName==S:g.nodeType==3)){e=g,r[d]=null;break}}if(e==null){if(S==null)return document.createTextNode(w);e=document.createElementNS(o,S,w.is&&w),a&&(X.__m&&X.__m(t,r),a=!1),r=null}if(S==null)y===w||a&&e.data==w||(e.data=w);else{if(r=S=="textarea"&&w.defaultValue!=null?null:r&&ki.call(e.childNodes),!a&&r!=null)for(y={},d=0;d<e.attributes.length;d++)y[(g=e.attributes[d]).name]=g.value;for(d in y)g=y[d],d=="dangerouslySetInnerHTML"?m=g:d=="children"||d in w||d=="value"&&"defaultValue"in w||d=="checked"&&"defaultChecked"in w||fi(e,d,null,g,o);for(d in w)g=w[d],d=="children"?p=g:d=="dangerouslySetInnerHTML"?c=g:d=="value"?b=g:d=="checked"?h=g:a&&typeof g!="function"||y[d]===g||fi(e,d,g,y[d],o);if(c)a||m&&(c.__html==m.__html||c.__html==e.innerHTML)||(e.innerHTML=c.__html),t.__k=[];else if(m&&(e.innerHTML=""),Lf(t.type=="template"?e.content:e,Si(p)?p:[p],t,n,s,S=="foreignObject"?"http://www.w3.org/1999/xhtml":o,r,i,r?r[0]:n.__k&&In(n,0),a,l),r!=null)for(d=r.length;d--;)dd(r[d]);a&&S!="textarea"||(d="value",S=="progress"&&b==null?e.removeAttribute("value"):b!=null&&(b!==e[d]||S=="progress"&&!b||S=="option"&&b!=y[d])&&fi(e,d,b,y[d],o),d="checked",h!=null&&h!=e[d]&&fi(e,d,h,y[d],o))}return e}function cd(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(o){X.__e(o,n)}}function Nf(e,t,n){var s,o;if(X.unmount&&X.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||cd(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(r){X.__e(r,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(o=0;o<s.length;o++)s[o]&&Nf(s[o],t,n||typeof e.type!="function");n||dd(e.__e),e.__c=e.__=e.__e=void 0}function vR(e,t,n){return this.constructor(e,n)}function jo(e,t,n){var s,o,r,i;t==document&&(t=document.documentElement),X.__&&X.__(e,t),o=(s=typeof n=="function")?null:n&&n.__k||t.__k,r=[],i=[],ud(t,e=(!s&&n||t).__k=AR(J,null,[e]),o||wi,wi,t.namespaceURI,!s&&n?[n]:o?null:t.firstChild?ki.call(t.childNodes):null,r,!s&&n?n:o?o.__e:t.firstChild,s,i),If(r,e,i),e.props.children=null}function Df(e){function t(n){var s,o;return this.getChildContext||(s=new Set,(o={})[t.__c]=this,this.getChildContext=function(){return o},this.componentWillUnmount=function(){s=null},this.shouldComponentUpdate=function(r){this.props.value!=r.value&&s.forEach(function(i){i.__e=!0,ad(i)})},this.sub=function(r){s.add(r);var i=r.componentWillUnmount;r.componentWillUnmount=function(){s&&s.delete(r),i&&i.call(r)}}),n.children}return t.__c="__cC"+Ef++,t.__=e,t.Provider=t.__l=(t.Consumer=function(n,s){return n.children(s)}).contextType=t,t}ki=bi.slice,X={__e:function(e,t,n,s){for(var o,r,i;t=t.__;)if((o=t.__c)&&!o.__)try{if((r=o.constructor)&&r.getDerivedStateFromError!=null&&(o.setState(r.getDerivedStateFromError(e)),i=o.__d),o.componentDidCatch!=null&&(o.componentDidCatch(e,s||{}),i=o.__d),i)return o.__E=o}catch(a){e=a}throw e}},Af=0,xR=function(e){return e!=null&&e.constructor===void 0},hi.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=Ht({},this.state),typeof e=="function"&&(e=e(Ht({},n),this.props)),e&&Ht(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),ad(this))},hi.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),ad(this))},hi.prototype.render=J,on=[],Tf=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Pf=function(e,t){return e.__v.__b-t.__v.__b},yi.__r=0,od=Math.random().toString(8),mi="__d"+od,Uo="__a"+od,_f=/(PointerCapture)$|Capture$/i,ld=0,rd=Rf(!1),id=Rf(!0),Ef=0;var LR=/^([A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])/,OR=/^([A-Za-z]:\\\\|\\\\\\\\[^\\\\])/;function Ff(e){return LR.test(e)}function pd(e,t){return t.startsWith("/")||e!==null&&Ff(e)&&Ff(t)}function MR(e){return OR.test(e)?"\\\\":"/"}function Go(e,...t){let n=MR(e);return[e.endsWith(n)?e.slice(0,-n.length):e,...t].join(n)}var IR=/^(localhost|.+\\.localhost|127(\\.\\d{1,3}){3}|0\\.0\\.0\\.0|\\[::1\\]|\\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\\.\\d{1,3}){3})\\])$/i;function fd(e){let t=/^https?:\\/\\/(?:[^@/?#]*@)?(\\[[^\\]]*\\]|[^:/?#]*)/i.exec(e)?.[1];return t!==void 0&&IR.test(t.replace(/\\.$/,""))}function CR(e,t){return pd(t,e)||e.startsWith("~/")||t===null?e:Go(t,e.replace(/^\\.\\//,""))}var xi=(e,t,n)=>({text:CR(e,n.projectFolder),name:`path to ${t}`}),$f=(e,t)=>fd(e)||!/^https?:\\/\\//i.test(e)?{text:e,name:`link to ${t}`}:null;var md="Open previews",Hf=e=>e===null||e.canOpenFiles?md:"Copy path to previews";function Ri(e,t=null){return e.previewPage?t===null||t.canOpenFiles?[{kind:"open",target:e.previewPage,name:"previews"}]:[{kind:"copy",...xi(e.previewPage,"previews",t),isCommand:!1}]:[]}function Be(e){return e.action==="step"?`step-${e.step}`:e.action}function Vo(e){switch(e.action){case"answer":return e.option;case"type":return"Reply";case"issue":return gd;case"show-explanation":return hd;case"step":return e.label;case"previews":return md;case"remove-goal":return"Remove";case"restore-goal":return"Undo";default:return xt(e.action)}}function xt(e){return e.charAt(0).toUpperCase()+e.slice(1)}var gd="File issue",hd="Show explanation";var NR=new RegExp([String.raw`(?:\\x1b[\\]PX^_]|[\\x90\\x98\\x9d-\\x9f])[^\\x07\\x1b\\x90\\x98\\x9c-\\x9f]*(?:\\x07|\\x1b\\\\|\\x9c)`,String.raw`(?:\\x1b\\[|\\x9b)[\\x30-\\x3f]*[\\x20-\\x2f]*[\\x40-\\x7e]`,String.raw`\\x1b[\\x20-\\x2f]*[\\x30-\\x7e]`,String.raw`[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]`].join("|"),"g"),DR=/[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]/;function rn(e){return DR.test(e)?e.replace(NR,""):e}function FR(e){if(typeof e!="object"||e===null)return!1;let t=Object.getPrototypeOf(e);return t===Object.prototype||t===null}function Ti(e,t){if(typeof e=="string")return rn(e);if(Array.isArray(e)){let s=e.map(o=>Ti(o,t));return s.some((o,r)=>o!==e[r])?s:e}if(!FR(e))return e;let n=null;for(let[s,o]of Object.entries(e)){if(t(s))continue;let r=Ti(o,t);r!==o&&((n??={...e})[s]=r)}return n??e}function tt(e,t){return e.length>t?`${e.slice(0,t-1)}\\u2026`:e}function wd(e,t){let n=KR(e);for(;n.length>0&&!t(`${n.join("")}\\u2026`);)n.pop();return n.join("").replace(/[\\s.,;:]+$/,"")}function $R(e){let t=e.split(" "),n=t.map((s,o)=>t.slice(0,t.length-o).join(" ").replace(/[\\s.,;:]+$/,""));return[...new Set(n.filter(Boolean).map(s=>`${s}\\u2026`))]}function HR(e,t){return $R(e).find(t)?.slice(0,-1)??null}function an(e,t){return t(e)?e:`${HR(e,t)??wd(e,t)}\\u2026`}var UR=/[,;](?=\\s)|\\s(?=and\\s)/g;function Wf(e,t){if(t(e))return e;let n=[...e.matchAll(UR)].map(s=>`${e.slice(0,s.index).replace(/[\\s.,;:]+$/,"")}\\u2026`);return n.findLast(t)??n[0]??e}var bd="\\u2026[cut]";var Uf=typeof Intl<"u"&&typeof Intl.Segmenter=="function"?new Intl.Segmenter(void 0,{granularity:"grapheme"}):null,jf=String.raw`[\\u1100-\\u115F\\uA960-\\uA97C]`,Gf=String.raw`[\\u1160-\\u11A7\\uD7B0-\\uD7C6]`,Vf=String.raw`[\\u11A8-\\u11FF\\uD7CB-\\uD7FB]`,jR=String.raw`[\\uAC00-\\uD7A3]`,GR=`[${Array.from({length:399},(e,t)=>String.fromCharCode(44032+t*28)).join("")}]`,VR=`(?:${jf}*(?:${Gf}+|${GR}${Gf}*|${jR})${Vf}*|${jf}+|${Vf}+)`,WR=String.raw`[\\u{1F1E6}-\\u{1F1FF}]{2}`,Ai=String.raw`\\p{M}\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}\u200C\uFF9E\uFF9F\u0E33\u0EB3`,BR=new RegExp(String.raw`[${Ai}\\u200D]+|(?:${WR}|${VR}|[^${Ai}\\u200D])(?:[${Ai}]|\\u200D[^${Ai}\\u200D]?)*`,"gu");function KR(e){return Uf?Array.from(Uf.segment(e),t=>t.segment):e.match(BR)??[]}var KO=new RegExp("\\\\p{Emoji_Presentation}|\\\\uFE0F","u");function hs(e){let t=Math.max(1,Math.round(e/6e4));if(t<60)return`${t}m`;let n=Math.round(t/60);return n<48?`${n}h`:`${Math.round(n/24)}d`}function Ne(e){return Math.round(e/6e4)<1?"just now":`${hs(e)} ago`}function Wo(e,t,n){return`${e} ${e===1?t:n}`}function Pi(e){return new Date(e).toLocaleTimeString(void 0,{hour:"numeric",minute:"2-digit"})}function yd(e){return e.kind==="api-error"}function Bf(e,t,n,s=[]){let o=t.session,r=e!==null&&o!==void 0&&o.action==="resume"&&o.at>=e.at&&o.turnsStarted===n,i=r?o.delivery:void 0,a=i?.state==="unconfirmed"&&i.id!==void 0&&s.some(l=>l.deliveryId===i.id&&l.phase==="attempting");return{pressedAt:r?o.at:null,isSent:r&&i?.state!=="failed"&&(i?.state!=="unconfirmed"||a),isUnconfirmed:i?.state==="unconfirmed"&&!a,failure:i?.state==="failed"?i.reason:null}}function qR(e){switch(e.kind){case"sign-in":return"not signed in";case"billing":return"billing problem";case"usage-limit":return"usage limit reached";default:return e.apiError?.cause==="rate-limit"?"the API is limiting requests":e.apiError?.cause==="overloaded"?"the API is overloaded":`API error (${rn(e.apiError?.text??"unknown")})`}}var YR={"claude-code":"Run /login",codex:"Sign in to Codex",omp:"Run /login",antigravity:"Sign in to agy"};function XR(e){if(typeof e=="string")return YR[e];let t=rn(e.agent).trim();return t?`Sign in to ${t}`:"Sign in"}function Kf(e,t){switch(e.kind){case"sign-in":return`${XR(t)}, then send a message.`;case"billing":return"Check billing in the Claude console, then resume.";case"usage-limit":return e.resets?`Resume after ${e.resets}.`:"Resume when the limit resets.";default:return"Send a message to resume."}}var kd={demo:"notice","update-failed":"warning","tools-refused":"error","read-failed":"error",stopped:"error","signed-out":"error","gh-missing":"warning","gh-signed-out":"warning","gh-limited":"warning","gh-failed":"warning","press-note":"notice","press-failed":"error","hooks-trust":"error","server-gone":"error","server-load-failed":"error","server-restart-needed":"warning","server-builds-differ":"warning","tab-update-failed":"warning","herdr-mod-failed":"warning","herdr-mod-ask":"ask","not-taking-presses":"warning"};function nt(e,t){let n=rn(t),s=n.indexOf(". "),o=s<0?n:n.slice(0,s+1),r=s<0?null:n.slice(s+2);return{kind:e,tone:kd[e],lead:o,body:r}}function qf(e,t,n=yd(e)){let s=`${xt(qR(e))}.`;return{kind:"stopped",tone:kd.stopped,lead:"Stopped",body:n?s:`${s} ${Kf(e,t)}`}}function Bo(e){return e?.kind==="sign-in"?null:e}var QR="Not signed in.";function Yf(e,t){return e?.kind!=="sign-in"?null:{kind:"signed-out",tone:kd["signed-out"],lead:QR,body:Kf(e,t)}}function Xf(e,t,n,s){return[...e?[e]:[],...t,...n?[nt("update-failed",n)]:[],...s?[nt(s.isError?"press-failed":"press-note",s.text)]:[]]}var Qf="Sample entries. Buttons here send nothing.",zf="Reading the inbox\\u2026";function Jf(e,t){return t?`v${e} \\xB7 next`:`v${e}`}var _i="Nothing needed",Zf="May be out of date";var Ei=[{id:"overview",label:"Status",symbol:"\\u{1F9ED}"},{id:"needsYou",label:"Asks",symbol:"\\u{1F64B}"},{id:"findings",label:"Finds",symbol:"\\u{1F50D}"},{id:"prs",label:"PRs",symbol:"\\u{1F500}"}],zR=e=>e.map((t,n)=>({...t,hotkey:String(n+1)})),JR=zR(Ei);function Ut(){return JR}function em(e,t){return F(e)&&t[e]>0?String(t[e]):null}function F(e){return e!=="overview"}function Sd(e){return Ei.some(t=>t.id===e)}function xd(e){return{label:Ei.find(t=>t.id===e)?.label??e,isPage:!F(e)}}var Rd=Ei.filter(e=>F(e.id));var De={issue:{title:"Issues",mark:"\\u25B2",tone:"issue"},opportunity:{title:"Opportunities",mark:"\\u2726",tone:"opportunity"}},ws={mark:"?",tone:"needsYou"},Y={working:{mark:"\\u25CF",tone:"working"},queued:{mark:"\\u25CB",tone:null},"waits-on-other":{mark:"\\u25CC",tone:null},done:{mark:"\\u2713",tone:null},dropped:{mark:"\\u2717",tone:null}},Rt={mark:"\\u25C6",tone:"needsYou"},At={mark:"\\u25A1",tone:"tasks"},nm=e=>e==="task"?At:ws,Li=e=>e.some(t=>t==="question")?ws.tone:At.tone,Ad=["\\u25CF","\\u25C9","\\u25CE","\\u25C9"],Cn=Ad[0],bs={mark:"\\u25D0",tone:"working"},Ko={handled:Y.done.mark,dismissed:"\\u2715",lapsed:Y.dropped.mark},Tt={waiting:{text:Rt.mark,tone:"needsYou"},sent:{text:Y.done.mark,tone:null},queued:{text:Y.queued.mark,tone:null},failing:{text:De.issue.mark,tone:"error"},cancelled:{text:"\\u2298",tone:null}},tm=e=>`Stopped before it finished: ${e}`,Oi=[{mark:Cn,tone:"working",isRunning:!0,words:"Working. It moves while the work runs or your message is being sent."},{mark:bs.mark,tone:bs.tone,isRunning:!1,words:"Working, with nothing running right now"},{mark:Y.queued.mark,tone:null,isRunning:!1,words:"Queued: not started yet, or your message waits for the agent"},{mark:Y["waits-on-other"].mark,tone:null,isRunning:!1,words:"Waits on something other than you, such as a build or a review"},{mark:ws.mark,tone:ws.tone,isRunning:!1,words:"A question for you. The work it holds up takes its color."},{mark:At.mark,tone:At.tone,isRunning:!1,words:"A step only you can do. The work it holds up takes its color."},{mark:Rt.mark,tone:Rt.tone,isRunning:!1,words:"Waits on your answer or approval: a delegate, a permission or a review thread"},{mark:Y.done.mark,tone:null,isRunning:!1,words:"Done, or handed to the agent"},{mark:Y.dropped.mark,tone:null,isRunning:!1,words:tm("dropped work")},{mark:Ko.dismissed,tone:null,isRunning:!1,words:"Dismissed by you"},{mark:De.issue.mark,tone:De.issue.tone,isRunning:!1,words:"Something is wrong: an issue or a failing check"},{mark:Tt.cancelled.text,tone:Tt.cancelled.tone,isRunning:!1,words:tm("a cancelled check, which needs another run")},{mark:De.opportunity.mark,tone:De.opportunity.tone,isRunning:!1,words:"Opportunity: something that could be better"}],Nn={name:"Help",icon:"?",keys:"Keys",indicators:"Indicators",version:"Inbox"},sm=(e,t)=>`${Nn.version} ${Jf(e,t)}`,qo="u",Td="z",Pd="w",vi=[{keys:"g",does:"On PRs, rank the PRs again, once a ranked PR changed"},{keys:"m",does:"On PRs, clear the merged and closed PRs"}];function om(e){let t=Ut().map(i=>i.hotkey).join(" "),n={keys:t,does:"Switch tabs"},s={keys:qo,does:"Undo the last close, or cancel the last send"},o={keys:Td,does:"Collapse or expand the selected row"},r={keys:Pd,does:"Fold every fold on the tab, or open them all"};switch(e){case"desktop":return[];case"terminal":return[n,{keys:"j k",does:"Select the next or previous row"},o,r,s,...vi,{keys:"ctrl+x tab",does:"Move focus to the line above the prompt, then the pane, then the prompt"}];case"codex":return[n,{keys:"j k \\u2191 \\u2193",does:"Select the next or previous row"},o,r,s,...vi,{keys:"?",does:"Open or close help"},{keys:"esc",does:"Close help, or leave a reply field"}];case"omp":return[{keys:`tab ${t}`,does:"Switch tabs"},{keys:"\\u2191 \\u2193 j k",does:"Move between rows, or scroll a page"},{keys:"\\u2190 \\u2192",does:"Pick a button"},{keys:"\\u21B5",does:"Press the picked button"},{keys:"t",does:"Reply to the selected row"},o,r,s,...vi,{keys:"?",does:"Open or close help"},{keys:"esc",does:"Close help, then the panel"}];case"herdr":return[{keys:"\\u2190 \\u2192",does:"Switch tabs"},{keys:"j k",does:"Select the next or previous row"},{keys:"\\u21B5",does:"Open the session the selected row names"},{keys:"\\u232B",does:"Go back to the page above"},o,r,s,...vi,{keys:"?",does:"Open or close help"},{keys:"esc",does:"Close help, or move focus back to the agent\'s terminal"}]}}var ZR=new Map([["x-apple.systempreferences","System Settings"]]);function Mi(e){let t;try{t=new URL(e)}catch{return e}let{protocol:n,host:s}=t;if(/^https?:$/.test(n))return s;let o=n.slice(0,-1);return ZR.get(o.toLowerCase())??`${o} link`}var eA=/^\\/[a-z][\\w-]*(?::[\\w-]+)*(?=\\s|$)/,rm=e=>eA.test(e.trim());function Pt(e){return e.replace(/\\/+$/,"").split("/").pop()??e}var nA=new Set(["a","an","the","of","for","to","in","on","and","or","is","it","its","now","be","by","at","with"]);var Yo={head:null,subjects:[],children:[],askSubjects:{},prSubjects:{},nextId:1,nextChildId:1,lastLookAt:null,missedInLastLook:{},look:null,lastCallReadAt:null,goal:null,removedGoals:[],goalRemoved:null,milestones:[],nextMilestoneId:1,serves:{},goalRefused:null,changedAt:null,quietCalls:0},sA=["working","queued","waits-on-other"],im=[...sA,"done","dropped"],oA=new Set(["ns","us","\\xB5s","\\u03BCs","ms","s","sec","secs","min","mins","h","hr","hrs",...["","k","m","g","t"].flatMap(e=>[`${e}b`,`${e}b/s`,`${e}bps`,`${e}hz`]),"kib","mib","gib","tib","px","pt","em","rem","dp","dpi","fps","rpm","%","percent"]),am=["nanosecond","microsecond","millisecond","second","minute","hour","day","week","month"],rA=new Set([...am,"byte","kilobyte","megabyte","gigabyte","terabyte","pixel"].map(e=>`${e}s`));function iA(e,t){let n=/^[<>~\u2264\u2265]?(\\d[\\d.,]*)$/.exec(t)?.[1],s=e.toLowerCase().replace(/[.,;:!?)]+$/,"");return n===void 0?!1:oA.has(s)||rA.has(s)||n==="1"&&am.includes(s)}function lm(e){let t=[],n="";for(let s of e.trim().split(/\\s+/).filter(Boolean)){let o=t.length-1;o>=0&&iA(s,n)?t[o]=`${t[o]} ${s}`:t.push(s),n=s}return t}function Dn(e,t){let n=e.trim().split(/\\s+/).filter(Boolean);return n.length<=t?n.join(" "):`${n.slice(0,t).join(" ")}\\u2026`}function ys(e){let t=e.toLowerCase().match(/[\\p{L}\\p{N}#.]+/gu)??[];return new Set(t.map(n=>n.replace(/^\\.+|\\.+$/g,"")).filter(n=>n!==""&&!nA.has(n)))}function ln(e){return[...ys(e)].sort().join(" ")}var aA=["ing","ed","es","s"];function Fn(e){if(/\\d/.test(e))return e;let t=aA.find(o=>e.endsWith(o)&&e.length-o.length>=3)??"",n=e.slice(0,e.length-t.length);return(n.length>3&&n.endsWith("e")?n.slice(0,-1):n).replace(/([b-df-hj-np-tv-z])\\1$/,"$1")}function Fe(e){return new Set([...ys(e)].map(Fn))}function _d(e,t){let[n,s]=[Fe(e),Fe(t)],[o,r]=n.size<=s.size?[n,s]:[s,n];return o.size>0&&[...o].every(i=>r.has(i))}function H(e){return e.status!=="done"&&e.status!=="dropped"}var dm=new Set(["the","and","for","with","use","into","from","that","this","your","you","should","make","add","all"]);var Xo=new Set(["which","what","how","when","where","whether","why","who","pick","choose","select","prefer","want","decide","need","like","are","was","were","been","being","can","could","would","will","shall","might","may","must","does","did","has","have","had","new","current","existing","its","our","their","now","still","also","just","again","already","instead","yet"]),um=new Set(["new","current","existing","old","previous"]);var lA=[["vanish","disappear"],["remove","delete"],["folder","directory","directories"],["config","configuration"]],dA=new Map(lA.flatMap(e=>e.map(t=>[Fn(t),Fn(e[0])])));function dn(e){let t=Fn(e);return dA.get(t)??t}var cA=new Set([...Xo,...dm,..."a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send".split(" ")]);for(let e of["when","how","why","who"])cA.delete(e);var uM=new Set([...um,"live","all"].map(dn)),cM=new Set(["approve","send"].map(dn)),pM=new Set(["host","store","put","place","locate","region","location"].map(dn));var pA=/^\\s*(?:what|why|how|which|where|when|who)\\b/i;function Ii(e){let t=e.trim();return t.endsWith("?")&&pA.test(t)}var wM=new Set(["ask","need","wait","whether","approve","approval","decide","decision","answer","input"].map(dn)),bM=new Set([...Xo].map(dn));var yM=new Set(`a an the i we you me my our your its their this that these those which what whether should shall can could would will\nmay might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into\nonto in on of for with it use`.split(/\\s+/));function fA(e){return[`${e.kind==="issue"?"Issue":"Opportunity"}: ${e.title}`,e.detail,...e.path?[`File: ${e.path}`]:[]]}var cm="Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";var mA="Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.",gA="Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent\'s report after your turn ends may not reach this chat.",hA=e=>[e.compareInBackground?mA:gA,"For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session\'s data outside this repo.",`Then make a page from the inbox\'s comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${e.comparePage}" <your JSON file> > <your page>.html`,"When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page\'s absolute path.","Also call the inbox\'s record tool yourself with this question\'s ask and options as listed below, and the page\'s absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."].join(`\n\n`);function Ed(e){return`"${e.ask}"${e.options.length>0?`\nOptions: ${e.options.join(" / ")}`:""}`}function pm(e,t){return`About ${e.kind==="task"?"this task you left for me":"this question you asked me"}:\n${Ed(e)}\n\nMy question about it: ${t}`}var Se={answer:(e,t)=>Ii(t)?pm(e,t):`Re "${e.ask}": ${t}`,explain:e=>`Remind me what ${e.kind==="task"?"this task you left for me is about: why it came up, and what doing it involves":"this question you asked me is about: why it came up, what each choice would do, and which you would pick"}. ${cm} Don\'t act on it yet.\n${Ed(e)}`,compare:(e,t)=>`${hA(t)}\n${Ed(e)}`,run:(e,t)=>`For "${e.ask}", run this:\n\\`\\`\\`\n${t}\n\\`\\`\\``,taskReply:(e,t)=>Ii(t)?pm(e,t):`Re the task you left for me, "${e.ask}": ${t}`,done:e=>e.length===1?`Done: ${e[0]}`:`Done:\n${e.map(t=>`- ${t}`).join(`\n`)}`,finding:(e,t,n="")=>[t==="address"?"Please address this finding you recorded:":t==="issue"?"Please file an issue for this finding you recorded, in the issue tracker this project uses. If the project\'s docs, such as AGENTS.md, CONTRIBUTING or the README, name a tracker, use that one. If they name none, check each tracker you can reach for this project\'s issues, open or closed, through an issue tracker\'s tools or a command-line tool such as gh issue list --state all. Use a tracker only if it is the one that holds them. If none or more than one does, say which you found and leave the finding open. Also say so and leave it open if no tool you have reaches the tracker. Otherwise check whether an issue already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue\'s key or number as the reason, and give me its link.":t==="explain"?`Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${cm} Don\'t act on it yet.`:t==="discuss"?"Let\'s talk through this finding you recorded before changing anything:":"About this finding you recorded:",...fA(e),...t==="typed"?["",n]:[]].join(`\n`)};function $n(e){return e.split("/").length>2?"gitlab":"github"}var vd={github:"#",gitlab:"!"};function fm(e,t){return`${e}${vd[$n(e)]}${t}`}function Ke(e){return e.includes("!")?"gitlab":"github"}function ks(e){let t=e.lastIndexOf(vd[Ke(e)]);return t===-1?{repo:e,number:""}:{repo:e.slice(0,t),number:e.slice(t+1)}}function _e(e,t=ks(e).number){return`${vd[Ke(e)]}${t}`}function Ss(e){return Ke(e)==="gitlab"?"merge request":"PR"}function un(e,t){return`${Ss(e)} ${_e(e,t)}`}function jt(e){return e==="gitlab"?"GitLab":"GitHub"}function mm(e){return e==="gitlab"?"glab":"gh"}function cn(e){let[t="",...n]=e.split("/");return{host:t,path:n.join("/")}}function Ci(e){return e.replace(/:\\d+$/,"")}function gm(e){let{repo:t,number:n}=ks(e);if(Ke(e)==="github")return`https://github.com/${t}/pull/${n}`;let{host:s,path:o}=cn(t);return`https://${s}/${o}/-/merge_requests/${n}`}var wA=/https:\\/\\/github\\.com\\/([\\w.-]+\\/[\\w.-]+)\\/pull\\/(\\d+)/g,bA=/https?:\\/\\/([\\w.-]+(?::\\d+)?)\\/((?:[\\w.-]+\\/)+[\\w.-]+)\\/-\\/merge_requests\\/(\\d+)/g;function yA(e){let t=[...e.matchAll(wA)].map(s=>({m:s,ref:`${s[1]}#${s[2]}`,number:s[2]??""})),n=[...e.matchAll(bA)].map(s=>({m:s,ref:`${s[1]}/${s[2]}!${s[3]}`,number:s[3]??""}));return[...t,...n].map(({m:s,ref:o,number:r})=>({at:s.index,end:s.index+s[0].length,ref:o,number:r})).toSorted((s,o)=>s.at-o.at)}var kA=/(?<![\\w./-])(?:([\\w.-]+\\/[\\w.-]+))?#([1-9]\\d*)\\b/g,SA=/(?<![\\w./!-])(?:((?:[\\w.-]+\\/)+[\\w.-]+))?!([1-9]\\d*)\\b/g,hm=[String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`,String.raw`open(?:s|ed|ing)?|creat(?:e|es|ed|ing)|push(?:es|ed|ing)?|updat(?:e|es|ed|ing)|clos(?:e|es|ed|ing)`].join("|"),wm=String.raw`[\\s*_(\\[:]*`,xA={github:new RegExp(String.raw`\\b(?:prs?|pull requests?|${hm})${wm}$`,"i"),gitlab:new RegExp(String.raw`\\b(?:prs?|mrs?|pull requests?|merge requests?|${hm})${wm}$`,"i")},RA=/^[\\s*_)\\]]*,?[\\s*_(\\[]*(?:(?:and|or|then|&)[\\s*_(\\[]*)?$/i;function xs(e,t,n){return AA(TA(e,t,n).map(s=>s.ref))}function AA(e){return[...new Map(e.map(t=>[t.toLowerCase(),t])).values()]}function TA(e,t,n){let s=yA(e).map(p=>({...p,isBare:!1,forge:Ke(p.ref)})),o=new Set(s.map(p=>`${p.forge}:${p.number}`)),r=p=>t.filter(g=>Ke(g)===p),i=(p,g)=>{let[b,...h]=r(g).filter(y=>qe(y).number===p);return b&&h.length===0?b:null},a=[...e.matchAll(kA)].map(p=>({at:p.index,end:p.index+p[0].length,ref:p[1]?`${p[1]}#${p[2]}`:null,isBare:!p[1],number:p[2]??"",forge:"github"})),l=[...e.matchAll(SA)].map(p=>{let g=p[1]?PA(p[1],t,n):null;return{at:p.index,end:p.index+p[0].length,ref:g?`${g}!${p[2]}`:null,isBare:!p[1],number:p[2]??"",forge:"gitlab"}}),d=n?$n(n):null,c=-1,m=[];for(let p of[...s,...a,...l].toSorted((g,b)=>g.at-b.at)){let g=c>=0&&RA.test(e.slice(c,p.at)),b=xA[p.forge].test(e.slice(0,p.at))||g,h=o.has(`${p.forge}:${p.number}`),y=b&&n!==null&&d===p.forge&&!vA(r(p.forge),p.number),w=p.isBare?h?null:i(p.number,p.forge)??(y&&n?fm(n,p.number):null):p.ref;w&&m.push({ref:w,isBare:p.isBare}),(w||h)&&(c=p.end)}return m}function PA(e,t,n){let s=EA(e,t,n);if(s)return`${s}/${e}`;let[o="",...r]=e.split("/"),a=r.length>1?_A(t,n).find(l=>Ci(l)===o.toLowerCase()):void 0;return a?`${a}/${r.join("/")}`:null}function _A(e,t){return["gitlab.com",...[...t?[t]:[],...e.map(o=>ks(o).repo)].filter(o=>$n(o)==="gitlab").map(o=>o.split("/")[0]?.toLowerCase()??"")]}function EA(e,t,n){let s=r=>$n(r)==="gitlab"&&cn(r).path.toLowerCase()===e.toLowerCase();return[...n?[n]:[],...t.map(r=>ks(r).repo)].find(s)?.split("/")[0]??null}function vA(e,t){return e.filter(n=>qe(n).number===t).length>1}function qe(e){let{repo:t,number:n}=ks(e),s=t.split("/");return{repo:t,owner:s.slice(0,-1).join("/"),name:s.at(-1)??"",number:n,forge:Ke(e)}}var bm=64,Ld=e=>tt(e,bm);function LA(e){return e.computer===void 0?e.name??Ld(e.command):Ld(`for ${e.computer}: ${e.name??e.command}`)}function Ni(e){return e.kind==="open"?`Open ${Pt(e.path)}`:e.kind==="copy"?`Copy ${e.name??"snippet"}`:e.kind==="run"?`Run ${e.name??Ld(e.command)}`:e.kind==="terminal"?`Copy ${LA(e)}`:`Open ${e.name??Mi(e.url)}`}function OA(e){let t=e.find(s=>s.kind==="copy"&&!rm(s.text)),n=e.find(s=>s.kind==="open");return!t||!n||t.kind!=="copy"||n.kind!=="open"?e.map(s=>({label:Ni(s),step:[s]})):e.filter(s=>s!==t).map(s=>s===n?{label:`Copy ${t.name??"snippet"} and open ${Pt(n.path)}`,step:[t,n]}:{label:Ni(s),step:[s]})}function ym(e,t,n){let{repo:s,name:o}=qe(e),r=s.toLowerCase()===n?.toLowerCase();return t?un(e):r?_e(e):`${o}${_e(e)}`}var MA=/^https:\\/\\/github\\.com\\/([\\w.-]+\\/[\\w.-]+)\\/(?:pull|issues)\\/(\\d+)/,IA=/^https?:\\/\\/([\\w.-]+(?::\\d+)?\\/(?:[\\w.-]+\\/)+[\\w.-]+)\\/-\\/merge_requests\\/(\\d+)/;function km(e){let t=e.match(MA),n=t?null:e.match(IA);return t?`${t[1]}#${t[2]}`:n?`${n[1]}!${n[2]}`:null}var CA=/^(?:https:\\/\\/github\\.com\\/[\\w.-]+\\/[\\w.-]+\\/(?:pull|issues)|https?:\\/\\/[\\w.-]+(?::\\d+)?\\/(?:[\\w.-]+\\/)+[\\w.-]+\\/-\\/merge_requests)\\/\\d+\\/?(?:\\?[^#]*)?$/,Sm=(e,t)=>e.toLowerCase()===t.toLowerCase(),NA=/^open(?:\\s+|$)/i;function DA(e,{tracked:t,repo:n}){if(e.kind!=="link")return e;let s=km(e.url);if(s&&(CA.test(e.url)||!e.name)){let r=t.some(i=>Sm(i.ref,s));return{...e,name:ym(s,r,n)}}let o=e.name?.replace(NA,"")||null;return o===e.name?e:{...e,name:o}}function FA(e,{tracked:t,repo:n}){let s=new Map(t.map(c=>[c.ref,c.url])),o=(c,m)=>e.helps.some(p=>{let g=p.kind==="link"?km(p.url):null;return p.kind==="link"&&(p.url===m||g!==null&&Sm(g,c))}),r=xs([e.ask,e.context??"",e.instructions??""].join(`\n`),[...s.keys()],n).flatMap(c=>{let m=s.get(c)??gm(c);return o(c,m)?[]:[{ref:c,url:m}]}),i=r.map(({ref:c,url:m})=>({kind:"link",url:m,name:ym(c,s.has(c),n)})),[a]=i;if(!a)return[];let l=r.every(({ref:c})=>s.has(c));return[{label:i.length===1?Ni(a):l?`Open ${i.length} PRs`:tt(`Open ${i.map(c=>c.name).join(", ")}`,bm),step:i}]}function $A(e,t){let n=e.kind==="open"?t.canOpenFiles?null:xi(e.path,Pt(e.path),t):e.kind==="link"?$f(e.url,e.name??Mi(e.url)):null;return n?{kind:"copy",...n}:e}function HA(e,t){let n=e.step.map(a=>$A(a,t));if(n.every((a,l)=>a===e.step[l]))return e;let[s,o]=e.step,r=e.step.length===2&&s?.kind==="copy"&&o?.kind==="open"?[s]:n,[i]=r;return{label:i&&r.length===1?Ni(i):e.label,step:r,hostLabel:e.label}}function Di(e,t,n=null){let s=[...OA(e.helps.map(o=>DA(o,t))),...FA(e,t)];return n===null?s:s.map(o=>HA(o,n))}function Od(e){if(!e)return;if(e.step.some(n=>n.kind==="run"))return"run";let t=e.step[0]?.kind;return t==="copy"||t==="terminal"?"copy":t==="open"||t==="link"?"open":void 0}function UA(e,t){switch(t.kind){case"run":return{kind:"send",text:Se.run(e,t.command),by:{id:e.id,action:"run"}};case"open":return{kind:"open",target:t.path,name:Pt(t.path)};case"link":return{kind:"open",target:t.url,name:t.name??Mi(t.url)};case"copy":return{kind:"copy",text:t.text,name:t.name??"snippet",isCommand:!1};case"terminal":{let n=t.name??tt(t.command,32);return t.computer===void 0?{kind:"copy",text:t.command,name:n,isCommand:!0}:{kind:"copy",text:t.command,name:`${n} for ${t.computer}`,isCommand:!1}}}}function Md(e,t){return t.step.map(n=>UA(e,n))}function Fi(e,t){if(!e.item)return[];if(t.action==="previews")return Ri(e.item,e.otherMachine);let n=t.action==="step"&&t.step!==void 0?e.steps[t.step]:void 0;return n?Md(e.item,n):[]}function Id(e,t,n){let{id:s,kind:o,ask:r,label:i}=e;return{id:s,kind:o,ask:r,...i?{label:i}:{},...t,at:n,item:e}}function jA(e,t,n,s){let{askedAs:o,...r}=e;return{...r,...s?{askedAs:s}:{},...t,closedAt:n}}function Rs(e,t,n,s){let o=e.items.filter(r=>r.id===t).map(r=>Id(r,n,s));return Am({...e,items:e.items.filter(r=>r.id!==t),closed:[...e.closed,...o]},o)}function $i(e,t,n,s,o){let r=e.findings.find(i=>i.id===t);return r?{...e,findings:e.findings.filter(i=>i.id!==t),closedFindings:[...e.closedFindings,jA(r,n,s,o)]}:e}var GA=/\\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i,VA=/^\\W*(?:[\\w\'\u2019]+\\W+){0,2}later\\W*$/i,WA=/\\b(?:do not|don[\'\u2019]?t|never)\\s+(?:defer\\w*|postpone\\w*|put (?:it |this )?off)/gi;function BA(e){let t=e.replace(WA,"");return GA.test(t)||VA.test(t)}function KA(e){return e.how!=="done"&&(YA(e)||BA(e.outcome))}function Am(e,t){return t.filter(KA).reduce((n,s)=>{let o=new Set(n.closedFindings.filter(i=>i.askedAs===s.id&&i.how!=="dismissed").map(i=>i.id)),r=[...o].reduce(As,n);return{...r,findings:r.findings.map(i=>{if(!o.has(i.id))return i;let{askedAs:a,...l}=i;return{...l,reopenedAt:s.at}})}},e)}function xm(e){return Number(e.match(/\\d+/)?.[0]??Number.NaN)}function Tm(e,t){let n=e.findIndex(s=>xm(s.id)>xm(t.id));return n<0?[...e,t]:[...e.slice(0,n),t,...e.slice(n)]}function pn(e,t){let n=e.closed.findLast(r=>r.id===t),s=n?.item;if(!n||!s||e.items.some(r=>r.id===t))return e;let o={...e,items:Tm(e.items,s),closed:e.closed.filter(r=>r.id!==t),closedFindings:e.closedFindings.map(r=>r.how==="dismissed"&&r.reopenedAt===n.at?{...r,askedAs:t}:r)};return o.findings.filter(r=>r.reopenedAt===n.at).reduce((r,i)=>$i(r,i.id,{outcome:`asked as ${t}`,how:"update"},n.at,t),o)}function As(e,t){let n=e.closedFindings.findLast(a=>a.id===t);if(!n||e.findings.some(a=>a.id===t))return e;let{how:s,outcome:o,closedAt:r,...i}=n;return{...e,findings:Tm(e.findings,i),closedFindings:e.closedFindings.filter(a=>a.id!==t)}}var Pm="no longer applies|replaced|superseded|moot",qA=new RegExp(`^(?:closed by \\\\w+: )?(?:${Pm})`,"i"),aI=new RegExp(`^\\\\s*(?:done\\\\s*:|(?:${Pm}|no longer relevant|dealt with)\\\\b)`,"i");function Jo(e){if(e.how==="dismissed")return"dismissed";if(e.how==="expired")return"lapsed";let t=qA.test(e.outcome);return(e.how==="claude"||e.how==="update")&&t?"lapsed":"handled"}function _t(e){return"closedAt"in e?e.closedAt:e.at}function YA(e){return Jo(e)!=="handled"}var XA=5,QA="The inbox couldn\'t update this page from one of the agent\'s replies. What changed in that reply may be missing. It will read the whole conversation to fix this after the next reply. If that fails, it waits longer before each new try.";function _m(e){if(e===null)return"";let t=e.subjects.map(s=>[s.id,s.status,s.name,s.text]),n=e.milestones.map(s=>[s.id,s.status,s.text]);return JSON.stringify([e.head,t,e.goal?.text,e.goal?.metAt,n])}function Em(e,t,n,s){return t===null?null:_m(e)!==_m(t)?{...t,changedAt:s,quietCalls:0}:n?{...t,quietCalls:t.quietCalls+1}:t}function vm(e){return e.changedAt!==null&&e.quietCalls>=XA}function Lm(e,t){return e.is!=="stale"?null:e.why==="failed"||e.since===null?QA:`Not updated in ${hs(t-e.since)}`}function Ts(e,t){return e.startedAt<=t&&(e.endedAt===null||e.endedAt>t)}function zA(e,t){return e.endedAt!==null&&(t===null||e.endedAt>t)}function JA(e,t){return e.delegateState==="finished"&&zA(e,t)}function Im(e,t,n){return Ts(e,t)||JA(e,n)}function Gt(e,t){return t in e.missedInLastLook?e.missedInLastLook[t]??null:e.lastLookAt}function Nd(e,t){let n=Gt(e,t.id);return n!==null&&t.changedAt<=n}function Cm(e,t){let n=Object.entries(e).map(([s,o])=>[s,t(o)]);return Object.fromEntries(n.filter(([,s])=>s.length>0))}var Dd=(e,t)=>({askSubjects:Cm(e.askSubjects,t),prSubjects:Cm(e.prSubjects,t)});function Nm(e,t){let n=new Set(t.map(o=>o.id)),s=o=>o==="none"||!/^m\\d+$/.test(o)||n.has(o);return{...e,serves:Object.fromEntries(Object.entries(e.serves).filter(([,o])=>s(o))),...Dd(e,o=>o.filter(s))}}function Ud(e,t){let n=ys(e),s=ys(t);return n.size===s.size&&[...n].every(o=>s.has(o))}function nT(e){return Nm({...e,goal:null,goalRefused:null,milestones:[],serves:{}},[])}function Um(e,t){let n=e.goal;if(n===null)return e;let s=[...e.removedGoals.filter(r=>r!==ln(n.text)),ln(n.text)],o={goal:n,removedAt:t,milestones:e.milestones,serves:e.serves,askSubjects:e.askSubjects,prSubjects:e.prSubjects};return{...nT(e),removedGoals:s.slice(-10),goalRemoved:o}}function jm(e){let t=e.goalRemoved;if(t===null||e.goal!==null)return e;let n=ln(t.goal.text),s=new Set(e.subjects.map(r=>r.id)),o=Object.fromEntries(Object.entries(t.serves).filter(([r])=>s.has(r)));return{...e,goal:t.goal,milestones:t.milestones,serves:o,askSubjects:t.askSubjects,prSubjects:t.prSubjects,removedGoals:e.removedGoals.filter(r=>r!==n),goalRemoved:null}}function Gm(e,t,n){let s=Dn(t,14);if(s==="")return e;if(e.goal!==null&&e.goal.metAt===null&&Ud(e.goal.text,s))return{...e,goal:{...e.goal,text:s,source:"typed"}};let r={text:s,setAt:n,metAt:null,was:e.goal?.text??null,isAwaitingMilestones:!0,source:"typed"};return{...e,goal:r,goalRemoved:null,goalRefused:null,serves:{}}}function sT(e,t){let n=e.goal?`${e.goal.text} ${e.goal.metAt===null?"running":"met"}`:"none",s=e.subjects.filter(H).map(o=>`${o.id} ${o.status}`);return[n,s.sort().join(", "),[...t].sort().join(", ")].join(" | ")}var Vm=(e,t)=>({...e,noGoalFor:sT(e,t)});function Wm(e,t,n,s){let o=e.overview??Yo,r={ledger:e,last:null,effects:[]},i=l=>({ledger:{...e,overview:Em(o,l,!1,s)},last:n("mark"),effects:[]});if(t.action==="remove-goal")return o.goal===null?{stale:!0}:i(Vm(Um(o,s),new Set(e.items.map(l=>l.id))));if(t.action==="restore-goal"){let l=jm(o);return l===o?{stale:!0}:i(l)}if(t.action!=="type")return{stale:!0};let a=Gm(o,t.text,s);return a===o?r:i(a)}function Bm(e){let t=e.overview;if(!t)return new Map;let n=a=>t.children.filter(l=>l.subjectId===a&&l.endedAt===null&&l.delegateState==="blocked").map(l=>l.id),s=a=>e.items.filter(l=>t.askSubjects[l.id]?.includes(a)).map(l=>l.id),o=t.subjects.filter(a=>a.into===null),r=o.filter(a=>t.children.some(l=>l.subjectId===a.id)),i=t.goal?t.milestones.filter(a=>o.some(l=>t.serves[l.id]===a.id)):[];return new Map([...r.map(a=>[a.id,n(a.id)]),...i.map(a=>{let l=o.filter(d=>t.serves[d.id]===a.id);return[a.id,[...new Set(l.flatMap(d=>[...s(d.id),...n(d.id)]))]]})])}var jd=()=>!1;function Gd(e,t){let n=null;return e.flatMap(s=>n!==null&&s.depth>n?s.kind==="ask"&&s.depth===n+1?[{...s,branch:"last"}]:[]:(n=s.kind==="subject"&&Hi(s,t)?s.depth:null,[s]))}var oT=e=>e.filter(t=>t.kind==="ask"&&t.depth===1),Km=(e,t)=>e.ask!==null||e.hasChildren&&!Hi(e,t);function Ps(e,t,n=jd){let s=e.flatMap(o=>o.kind==="work-fold"&&t(o.id)?[o,...o.rows]:[o]);return Gd(s,n)}var _s=e=>e===null||e.milestonesLine!==null?[]:e.milestones,Hi=(e,t)=>e.foldCount>0&&t(e.id);function Es(e,t=jd){return Hi(e,t)?oT(e.rows):Gd(e.rows,t)}function Vd(e,t=jd){return[..._s(e.goal).flatMap(s=>[...s.subject?[{...s.subject,foldCount:0}]:[],...Es(s,t)]),...Gd(e.rows,t)]}function qm(e){return Ps(Vd(e),()=>!0)}var de="goal",rT={question:"View question",task:"View task"},Ym=(e,t,n)=>({press:{action:"show-row",tab:e,id:t},label:n,hotkey:"v",kind:"view",emphasis:"normal"});function Ui(e){return e.kind==="work-fold"?[iT(e.id,e.text)]:e.kind==="ask"?[Ym("needsYou",e.ask.id,rT[e.ask.kind])]:e.kind==="link"&&e.viewLabel!==null?[Ym(e.to.tab,e.to.id,e.viewLabel)]:[]}var iT=(e,t)=>({press:{action:"toggle-fold",foldId:e},label:t,hotkey:"f",kind:"view",emphasis:"quiet"}),Xm={press:{action:"remove-goal"},label:"Remove",hotkey:"r",kind:"mark",emphasis:"quiet"},aT={press:{action:"restore-goal"},label:"Undo",hotkey:qo,kind:"mark",emphasis:"normal"},Qm=e=>({press:{action:"type-goal",text:""},label:"Set a goal",hotkey:"s",kind:"view",emphasis:e});function ji(e){let t=e.goal;return t===null?[...e.canRestoreGoal?[aT]:[],Qm(e.isEmpty?"primary":"quiet")]:t.isMet?[Qm("normal"),Xm]:[{press:{action:"type-goal",text:t.text},label:"Edit",hotkey:"e",kind:"view",emphasis:"quiet"},Xm]}var zm={placeholder:"An outcome to work toward"},Jm=e=>e.goal===null||e.goal.isMet?"Set":"Save";function Wd(e){return e.how==="done"||e.how==="dismissed"}function Vi(e){return Wd(e)&&!e.isSentToAgent}function Et(e,t,n){return{state:"pending",parts:e.flatMap(s=>s.kind==="send"?[]:[{kind:s.kind,name:s.name,isCommand:s.kind==="copy"&&s.isCommand,error:null}]),at:t,...n?{pressId:n}:{}}}function Gi(e,t,n){let s={...n,action:t.action};return e&&e.kind!=="local"?{...e,result:s}:{kind:"local",...t,at:s.at,result:s,...tg(e)}}function tg(e){let t=e?.explanation?.replyId;return t?{explanation:{replyId:t}}:{}}function ng(e,t){if(!/^[if]\\d+$/.test(e))return null;let n=/^step-(\\d+)$/.exec(t.action);if(n)return{action:"step",id:e,step:Number(n[1]),label:t.text};switch(t.action){case"previews":return{action:"previews",id:e};case"answer":return{action:"answer",id:e,option:t.text};case"explain":case"compare":case"address":case"issue":case"discuss":return{action:t.action,id:e};default:return null}}function sg(e,t,n,s){let o={...e};for(let[r,i]of Object.entries(t)){let a=o[r];s!==void 0&&a?.pressOrder!==void 0&&a.pressOrder>s||(o[r]=i)}for(let r of n){let i=o[r];s!==void 0&&i?.pressOrder!==void 0&&i.pressOrder>s||delete o[r]}return o}function Bd(e,t){return e?.action===t&&e.kind!=="local"&&e.delivery?.state!=="failed"}function og(e,t,n,s,o){return{kind:e,action:t,text:n,at:s.now,turnsStarted:s.turnsStarted,...Bd(o,t)?{isRepeat:!0}:{},...tg(o)}}function lT(e){let t=e.delivery===void 0||e.delivery.state==="arrived";return e.kind!=="local"&&t&&!e.explanation?.isAwaitingReply}function Zm(e,t,n,s,o){let r=o&&lT(o)?{previous:o}:{};return{...e,delivery:{state:"held",message:t,until:s.now+s.holdMs,by:n,...r}}}function dT(e){let t=e.delivery?.state==="held"?e.delivery.previous:void 0;return t?{last:t}:{dropLast:!0}}var eg=e=>`fix sent for ${e}`;function Hn(e){return e?.delivery?.state==="held"}function Zo(e){return e?.kind==="handoff"&&Hn(e)}function rg(e,t,n,s){let o={stale:!0},r=s.answerMessage??Se.answer,i=p=>({...og(p,Be(n),Vo(n),s,t),...n.action==="type"?{reply:n.text.trim()}:{}}),a={ledger:e,last:null,effects:[]};if(n.id===de)return Wm(e,n,i,s.now);if(n.action==="undo"){let p=e.findings.some(h=>h.id===n.id);if(t&&Hn(t)){let h=S=>S.at===t.at&&(S.id===n.id?S.how==="answered":S.outcome===eg(n.id)),y=e.closed.findLast(h),w={...a,...dT(t)};return y?{...w,ledger:pn(e,y.id),reopenedId:y.id}:w}if(e.items.some(h=>h.id===n.id)||p)return o;let g=e.closed.findLast(h=>h.id===n.id);if(g?.item&&Vi(g))return{...a,ledger:pn(e,n.id),reopenedId:n.id};let b=e.closedFindings.findLast(h=>h.id===n.id);return b&&Vi(b)?{...a,ledger:As(e,n.id),reopenedId:n.id}:o}if(n.action==="show-explanation"){let p=t?.explanation?.replyId;if(!p)return o;let g=[{kind:"scroll",requestId:p,name:"the explanation"}],b={action:Be(n),text:Vo(n)};return{ledger:e,last:Gi(t,b,Et(g,s.now,s.localPressId)),effects:g}}let l=(p,g=null)=>({ledger:e,last:Zm(i("handoff"),p,g,s,t),effects:[]}),d=e.findings.find(p=>p.id===n.id);if(d){let p=g=>({ledger:e,last:i("talk"),effects:[{kind:"send",text:Se.finding(d,g),by:null}]});switch(n.action){case"address":{let g=l(Se.finding(d,"address")),b=e.items.find(h=>h.id===d.askedAs);return b?{...g,ledger:Rs(e,b.id,{how:"update",outcome:eg(d.id)},s.now)}:g}case"issue":return l(Se.finding(d,"issue"));case"explain":case"discuss":return p(n.action);case"type":{let g=n.text.trim();return g?l(Se.finding(d,"typed",g)):a}case"dismiss":return{ledger:$i(e,n.id,{how:"dismissed",outcome:"dismissed"},s.now),last:null,effects:[]};default:return o}}let c=e.items.find(p=>p.id===n.id);if(!c){let p=n.action==="type"?uT(e,n,r):null;return n.action!=="type"||p===null?o:n.text.trim()?l(p):a}let m=p=>({ledger:Rs(e,c.id,{how:"answered",outcome:p},s.now),last:Zm(i("mark"),r(c,p),{id:c.id,action:"answer"},s,t),effects:[]});switch(n.action){case"answer":return c.options.includes(n.option)?m(n.option):o;case"type":{let p=n.text.trim();return p?l(c.kind==="question"?r(c,p):Se.taskReply(c,p)):a}case"explain":return{ledger:e,last:i("talk"),effects:[{kind:"send",text:Se.explain(c),by:{id:c.id,action:"explain"}}]};case"compare":return{ledger:e,last:i("talk"),effects:[{kind:"send",text:Se.compare(c,s),by:{id:c.id,action:"compare"}}]};case"done":return{ledger:Rs(e,c.id,{how:"done",outcome:"done"},s.now),last:null,effects:[]};case"dismiss":return{ledger:Rs(e,c.id,{how:"dismissed",outcome:"dismissed"},s.now),last:null,effects:[]};case"step":{let p=Di(c,s.sessionPrs)[n.step];if(!p||p.label!==n.label)return o;let g=Md(c,p),b=g.find(h=>h.kind==="send");return b?{...l(b.text,b.by),effects:g.filter(h=>h.kind!=="send")}:{ledger:e,last:Gi(t,{action:Be(n),text:Vo(n)},Et(g,s.now,s.localPressId)),effects:g}}case"previews":{let p=Ri(c);if(p.length===0)return o;let g=Et(p,s.now,s.localPressId);return{ledger:e,last:Gi(t,{action:Be(n),text:Vo(n)},g),effects:p}}default:return o}}function uT(e,t,n){let s=t.text.trim(),o=e.closed.findLast(i=>i.id===t.id)?.item,r=e.closedFindings.findLast(i=>i.id===t.id);return o?o.kind==="question"?n(o,s):Se.taskReply(o,s):r?Se.finding(r,"typed",s):null}function vt(e){return e.startsWith("pr:")||e.includes(" ")}var Un=\'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"\';function ig(e,t){let n=t-4;switch(e){case"\\u2713":return`<polyline points="0.6,${n+4.4} 3,${n+6.8} 7.4,${n+1.4}" ${Un} stroke-width="1.4"/>`;case At.mark:return`<rect x="1" y="${n+1}" width="6" height="6" rx="1.3" ${Un} stroke-width="0.95"/>`;case"\\u25B2":return`<polygon points="4,${n+.6} 7.8,${n+7.4} 0.2,${n+7.4}" fill="currentColor"/>`;case"\\u2726":return`<path d="M4,${n} Q4.6,${n+3.4} 8,${n+4} Q4.6,${n+4.6} 4,${n+8} Q3.4,${n+4.6} 0,${n+4} Q3.4,${n+3.4} 4,${n} Z" fill="currentColor"/>`;default:return null}}function cT(e){let t=e-4;return`<path d="M1.2,${t+8.2} Q3.4,${t+4.4} 7.4,${t-.2}" ${Un} stroke-width="1.9"/><path d="M2.2,${t+1.4} Q3.8,${t+4.4} 5.6,${t+7.4}" ${Un} stroke-width="1.6"/>`}function pT(e){let n=Math.PI/4*.38,s=o=>`${(e.x+4.85*Math.cos(o)).toFixed(2)},${(e.y+4.85*Math.sin(o)).toFixed(2)}`;return Array.from({length:8},(o,r)=>{let i=r*Math.PI/4-n/2;return`<path d="M${s(i)} A${4.85},${4.85} 0 0 1 ${s(i+n)}" ${Un} stroke-width="1.4"/>`}).join("")}function fT(e){let n=4.85*Math.SQRT1_2,s=(o,r)=>`${(e.x+o).toFixed(2)},${(e.y+r).toFixed(2)}`;return`<circle cx="${e.x}" cy="${e.y}" r="${4.85}" ${Un} stroke-width="1.4"/><path d="M${s(-n,n)} L${s(n,-n)}" ${Un} stroke-width="1.4"/>`}function ag(e,t,n){return e===Ko.lapsed?cT(t):e===Y["waits-on-other"].mark?pT(n):e===Tt.cancelled.text?fT(n):null}var W=5120,er=400,Wi=1e3,Kd=30*6e4,qd=6e4;function lg(e,t){let n=Object.entries(e).flatMap(([s,o])=>o.action==="compare"?[o.at+Kd]:o.kind==="handoff"&&vt(s)&&o.repliedAt!==void 0?[o.repliedAt+qd]:[]).filter(s=>s>t);return n.length>0?Math.min(...n):null}function tr(e){return e.delivery?.state==="queued"?e.delivery.sentAt??e.at:e.at}function mT(e,t){return e?.delivery?.state==="queued"&&t-tr(e)>=Wi}function vs(e,t){return e?.delivery?.state==="held"?"held":e?.delivery?.state==="unconfirmed"?"unconfirmed":e?.delivery?.state!=="queued"?null:mT(e,t)?"queued":"sending"}var jn=1e3;function dg(e,t){return e!==null&&t-e.last<jn?{since:e.since,last:Math.max(t,e.last)}:{since:t,last:t}}function Yd(e,t,n){return e!==null&&n-e.last<jn&&e.since<=t}function gT(e,t){return t?.some(({from:n,to:s})=>e>=n&&(s===null||e<s))??!1}var Xd={replies:{},discarded:{},shownSince:null,listInput:null};function Gn(e,t){return t!==null&&e>=t}function Ls(e,{shownSince:t,timesAway:n}){return Gn(e,t)&&!gT(e,n)}function ug(e,t,n){let s=e.at+n;return t!==null&&t>e.at&&!e.canUndo?Math.min(t,s):s}function Qd(e,t){return e!==null&&e<=t}function $e(e){let t=e.filter(n=>n!==null);return t.length>0?Math.min(...t):null}function Vn(e){return e==="held"||e==="sending"||e==="queued"}function Bi(e,{shownSince:t,timesAway:n,lastTypedMessageAt:s,listInput:o,now:r,settleWindowMs:i,undoShown:a,pressOutSince:l},d){let c=ug(e,s,i),m=d!==void 0&&(a??[]).includes(d),p=Vn(e.delivery)&&(e.sentAt??e.at)<=c,g=r<c||m||Qd(l,c)||Yd(o,c,r);return p||Ls(e.at,{shownSince:t,timesAway:n})&&g}function cg(e,{lastTypedMessageAt:t,listInput:n,now:s,settleWindowMs:o}){let r=e.flatMap(i=>{let a=ug(i,t,o);if(a>s)return[a];let l=n===null?null:n.last+jn,d=l!==null&&l>s;return!Vn(i.delivery)&&d?[l]:[]});return r.length>0?Math.min(...r):null}function Os({state:e},t,n){return e.is!=="settled"||Vn(e.delivery)||Ls(e.at,{shownSince:t,timesAway:n})}function zd(e,t){return Object.fromEntries(Object.entries(e).filter(([,n])=>Gn(n,t)))}var Ms=e=>e.text.trim()!=="";function pg(e){return Object.keys(e).filter(t=>e[t]!==void 0&&Ms(e[t]))}function Ki(e,t){return Object.fromEntries(Object.entries(t).flatMap(([n,s])=>n===e||Ms(s)?[[n,s.since]]:[]))}function Vt(e,t,n){return t-e<n}function qi(e,t,n,s){return Vi(e)&&Vt(t,n,s)}var Jd=300,fg=Ad.length*Jd;function mg(e){return qm(e).some(t=>(t.kind==="subject"||t.kind==="child")&&t.isRunning)}var gg=W,Zd=3e4;var Bn=["needsYou","findings","prs"],Wn={id:null,index:-1,guard:null},hT={isFetchingPrs:!1,hasAsksBlocker:!1,lastTypedMessageAt:null};function Wt(e,t="needsYou"){return{config:e,host:hT,tab:t,isHelpShown:!1,shownSince:null,timesAway:[],isVisible:!0,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1,rowsSeen:{},heldArrivals:{},newRows:{},closedSeen:{},pendingResults:[],selection:{needsYou:Wn,findings:Wn,prs:Wn},statusSelection:null,waitingSeen:{},heldClose:{},restoring:null,collapses:{},handOffOpened:null,repliedOn:null,statusUnfolded:[],optionsShown:[],typing:null,drafts:{},discarded:{},pressesOut:{},nextPressId:1,sentReplies:{},notes:{},errors:{},notice:null,listInput:null,undoSeen:{},demoReplies:[]}}var I=(e,...t)=>({ui:e,commands:t});function eu(e,...t){return t.reduce((n,s)=>{let o=s(n.ui);return{ui:o.ui,commands:[...n.commands,...o.commands]}},e)}var nr={runningMarks:"pulse",titleTint:"self",undoClock:"first-read",countsClicks:!0},st=new Map,fn=new Map,He=new Set,Bt=new Set,v=new Map,Ye=window,Ue=Ye.__inboxHandoff??null,C=Ue?.root??document.getElementById("app"),Ee=new AbortController,Is=new Set,Cs=new Set,mn=new Map,tu=class{view=null;thread=null;isDemo=!1;readError=null;serverNote=null;isConnected=!1;hostCapabilities={};stagedHostChanges={};pollFailures=0;readAt=0;ui=Wt(nr,"overview");serverView=null;focusField=null;isReadDraw=!1;answeredRows=new Set;lastLists=null;lastPrs=null;lastStatus=null;lastBanners=null;lastCounts=null;requested=0;shown=0;activePresses=0;viewGeneration=0;isDisposed=!1;isActive=Ue===null;requestedPage=null;updateError=null;herdrAsk=null;herdrFailure=null;draw},f=new tu;var Kn="data-work";function hg(e,t){return e.filter(n=>n.top>=0&&n.top<t).flatMap(n=>n.work.split(" ").filter(Boolean))}var nu=new Map;function wg(e,t){for(let n of e)nu.set(n,t)}function bg(){let e=Object.fromEntries(nu);return nu.clear(),e}var ou=5,ue="\\u2007\\xB7\\u2002",sr=[{kind:"question",title:"Questions",list:"questions"},{kind:"task",title:"Tasks",list:"tasks"}];function Yi(e,t,n,s,o,r=!1){let i=r&&o==="held"&&Vt(t,n,s);return{is:"settled",label:xT(e),at:t,canUndo:i||qi(e,t,n,s),offersUndo:r||Wd(e),undoLabel:r?ie.cancel:ie.undo,closedAs:Jo(e),delivery:o}}var yg=e=>e==="terminal"||e==="omp",ie={retry:"Try again",goToSession:"Go to session",send:"Send",cancel:"Cancel",newLine:"new line",discard:"Discard",draftKept:"Your draft is kept",clickField:"Click the field to type",relevantFile:"Relevant file: ",allOptions:e=>`All ${e} options`,undo:"Undo"},ru="you stopped this session. It takes inbox messages again after you write to it.";function Xi(e,t){return t&&e===ru?{label:ie.goToSession,emphasis:"normal"}:null}function Qi(e,t){return t?.isSendHeld===!0&&e===ru}function iu(e){return e?"Resuming\\u2026":"Resume"}function wT(e,t){let{optionDescriptions:n}=e,s=n&&Object.hasOwn(n,t)?n[t]??null:null,o=e.rec===t&&e.recReason?e.recReason:null;return s===null&&o===null?null:{option:t,description:s,reason:o}}function kg(e,t){return t.flatMap(n=>{if(e===null||n.press.action!=="answer")return[];let s=wT(e,n.press.option);return s?[{...s,isFolded:n.isFolded}]:[]})}function bT(e){return e.description===null?null:e.reason===null?e.description:`${e.description}${/[.!?]$/.test(e.description)?"":"."} ${Sg(e.reason)}`}function au(e){return e.description===null&&e.reason!==null?Sg(e.reason):null}var Sg=e=>`Recommended: ${e}`;function xg(e){return e?bT(e)??au(e):null}function lu(e,t){return e.replyKind==="answer"?"Your answer":`Your reply to ${t}`}function Rg(e,t){if(!e.isPrimary||e.isOut===!0)return e.label;let n=`${e.label} (recommended)`;return t&&!t(n)?e.label:n}function du(e){return e.state.is==="held"?"discard":"cancel"}function Ns(e){return e.state.is==="open"}function Ag(e){return e.filter(t=>t!==void 0&&Ns(t)&&t.type!=="dialog").length}function uu(e){let t=e.feedback;return e.state.is==="handedOff"&&(t?.is==="done"||t?.is==="local"&&t.result.state==="done")}var su={text:Cn,isRunning:!0},Tg={text:Y.queued.mark,isRunning:!1};function cu(e){if(e.state.is==="settled")return or(e.state);let t=e.feedback;return e.state.is==="open"&&t?.is==="working"?su:e.state.is!=="handedOff"||!t?null:t.is==="sending"?su:t.is==="queued"?Tg:{text:uu(e)?Y.done.mark:"",isRunning:!1}}function yT(e){let t=e.type==="task"?At:e.type==="dialog"?Rt:ws,n=e.finding?De[e.finding.kind]:t;return{text:n.mark,isRunning:!1,tone:n.tone}}function Pg(e){return cu(e)??(e.state.is==="open"?yT(e):null)}function xe(e){return[...e.needsYou.questions,...e.needsYou.tasks,...e.findings.rows]}function qn(e){let t=Ne(e);return t==="just now"?"now":t.replace(/ ago$/,"")}function _g(e){return e==="held"?"sending":e==="queued"||e==="unconfirmed"||e==="sending"?e:"arrived"}function kT(e){return e.replace(/\\s+/g," ").trim()}function Kt(e,t,n){if(n!==void 0){let s=kT(n);switch(e){case"sending":return`Sending reply: ${s}`;case"queued":return`Queued reply: ${s}`;case"unconfirmed":return`Reply not confirmed: ${s}`;case"arrived":return`Replied: ${s}`}}switch(e){case"sending":return`Sending: ${t}`;case"queued":return`Queued: ${t}`;case"unconfirmed":return`Not confirmed: ${t}`;default:return t}}function or({closedAs:e,delivery:t}){return _g(t)==="sending"?su:t==="queued"?Tg:{text:t===null?Ko[e]:"",isRunning:!1}}function zi(e){return e.closedAs==="handled"?"done":"muted"}function Ji(e,t,n){return Kt(_g(t),e,n)}var ST=120;function rr(e){return an(e,t=>t.length<=ST)}function xT(e){return e.askedAs!==void 0&&e.how!=="dismissed"?"Now a question in Asks":xt(rr(e.outcome))}var ir=3e3,pu=W+2*ir;function RT(e,{input:t,now:n,pressOutSince:s}){let o=e+W;return n<o||Qd(s,o)||Yd(t,o,n)}function fu(e,t,n){let s=Vn(t.delivery)||RT(n.seen.get(e)??n.now,n);return Os({state:t},n.shownSince,n.timesAway)&&s}function Eg(e,t,n=new Set,{timesAway:s=[],seen:o=new Map,input:r=null,now:i=Date.now(),localPressSince:a=null}={}){let l=c=>({shownSince:t,timesAway:s,seen:o,input:r,now:i,pressOutSince:$e([c,a])}),d={needsYou:l(e.needsYou.pressOutSince),findings:l(e.findings.pressOutSince)};return new Set(xe(e).filter(c=>c.state.is==="settled"&&(n.has(c.id)||fu(c.id,c.state,c.finding?d.findings:d.needsYou))).map(c=>c.id))}function vg(e,t){return t-e<W}Ue&&(Ue.dispose=ar);function ee(e,t){if(f.isDisposed)return 0;let n=window.setTimeout(()=>{Is.delete(n),f.isDisposed||e()},t);return Is.add(n),n}function Lt(e){e!==void 0&&(window.clearTimeout(e),Is.delete(e))}function ar(){if(!f.isDisposed){f.isDisposed=!0,Ee.abort();for(let e of Is)window.clearTimeout(e);Is.clear();for(let e of Cs)e.onfinish=null,e.oncancel=null,e.cancel();Cs.clear();for(let e of mn.values())e.reject(new Error("Inbox page replaced"));mn.clear(),jo(null,C),f.isActive&&document.body.classList.remove("still")}}function lr(e,t,n){return f.isDisposed?Promise.reject(new Error("Inbox page replaced")):new Promise((s,o)=>{let r=Ye.__inboxRequestId=(Ye.__inboxRequestId??Date.now())+1,i=n===void 0?void 0:ee(()=>{mn.delete(r)&&o(new Error(`The inbox did not answer in ${Math.round(n/1e3)} s`))},n);mn.set(r,{resolve:s,reject:o,timer:i}),parent.postMessage({jsonrpc:"2.0",id:r,method:e,params:t},"*")})}window.addEventListener("message",e=>{if(f.isDisposed||e.source!==null&&e.source!==parent)return;let t=e.data;if(!(!t||t.jsonrpc!=="2.0")){if(t.id!=null&&!t.method&&mn.has(t.id)){let n=mn.get(t.id);mn.delete(t.id),Lt(n.timer),t.error?n.reject(t.error):n.resolve(t.result);return}t.method==="ui/notifications/host-context-changed"&&(f.isActive?Zi(t.params??{}):f.stagedHostChanges=AT(f.stagedHostChanges,t.params??{})),f.isActive&&t.id!=null&&t.method&&parent.postMessage({jsonrpc:"2.0",id:t.id,result:{}},"*")}},{signal:Ee.signal});function Zi(e){if(!(f.isDisposed||!f.isActive)){e.theme&&(document.documentElement.dataset.theme=e.theme);for(let[t,n]of Object.entries(e.styles?.variables??{}))document.documentElement.style.setProperty(t,n)}}function AT(e,t){return{...e,...t,styles:{...e.styles,...t.styles,variables:{...e.styles?.variables,...t.styles?.variables}}}}async function ct(e,t={},n){let s=await lr("tools/call",{name:e,arguments:t},n);if(f.isDisposed)throw new Error("Inbox page replaced");if(!s||s.isError||s.structuredContent===void 0)throw new Error(s?.isError&&s.content?.[0]?.text||"The answer had nothing to show");return s.structuredContent}var pt=3*ir;var Lg=8e3;var TT={codex:{host:"codex",client:"codex",agent:"Codex",connectError:"The inbox could not connect to Codex.",goneText:"Quit and reopen Codex to load the installed inbox. Its files were moved or removed, so it still runs the version Codex started with."},antigravity:{host:"antigravity",client:"antigravity",agent:"Antigravity",connectError:"The inbox could not connect to Antigravity.",goneText:"Quit and reopen Antigravity to load the installed inbox. Its files were moved or removed, so it still runs the version Antigravity started with.",restartText:"Quit and reopen Antigravity to finish updating the inbox. Until then, part of its server is from the version Antigravity started with.",maxReplyChars:Lg}},PT="antigravity",ce=TT[PT];function mu(e,t){let n=e?.delivery?.state!=="failed"?e?.turnsStarted:void 0;return n!==void 0&&n<=t.turnsStarted&&t.turnsApplied<=n}function Og(e,t){return e?.kind==="handoff"&&mu(e,t)}function gu(e,t){let{delivery:n}=e;return n?.state==="unconfirmed"&&t.some(s=>s.deliveryId===n.id&&s.phase==="attempting")}function ea(e,t){return!e.startsWith("pr:")&&t?.kind==="handoff"&&t.action!=="address"}function hu(e,t){return e?.action!=="address"||e.isKept||e.delivery?.state==="failed"?!1:e.delivery?.state!=="unconfirmed"||gu(e,t)}var XC=new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both\nbut by can could did do does doing done each either else every everything first for from get go going had has have\nhere how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones\nonly or other others our out over own rest same should so some something soon still such sure than that the their\nthem then there these they this those to today too until up us want was way we were what when where whether which who why\nwill with would yes yet you your\napprove proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo\nrun merge push pull commit deploy ship publish open close post send file fix build make try test check\nreview mark ready use take add remove delete update change apply land rebase install copy move create write draft\nedit set show see look pick choose decide answer reply tell say ask like prefer handle follow work\npr prs branch thing step plan design option variant version note rule issue item task question proposal idea\ncode problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\\s+/));var _T="```";var ET=`\n${bd.replace(/[[\\]]/g,"\\\\$&")}\n(?:${_T}\n)?(?=\n|$)`,JC=new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${ET})`,"g");var w0=new RegExp("^\\\\p{Lu}[\\\\p{L}\\\\p{M}\'\\u2019-]*(?=[\\\\s,:;.!?]|$)","u");var E0=new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue\nnot yet now later nope never mind skip both neither either none recommended recommendation option first second third\nlast one two three done did finished completed ran please thanks thank keep leave that this them those go\nuser person they said says answered chose picked wants asked confirmed`.split(/\\s+/).map(Fn));var DT="This changed before your press. Nothing was sent.";function Ds(){return DT}function Mg(e){return e.error===null&&e.note===null&&!e.isUnconfirmed}function Ig(e,t,n,s){let o=rg(e,t,n,s);return"stale"in o||!o.last?o:{...o,last:Cg(o.last,o.effects)}}function Cg(e,t){let n=t.find(s=>s.kind==="send");return n?{...e,delivery:{state:"queued",message:n.text}}:e}function Ng(e,t,n){return e.is==="done"&&t?e.label:gn(e,n)}function Dg(e,t){let n=e.feedback;if(!n)return null;let s=e.otherMachine?.name??null;return uu(e)?n.is==="done"?n.label:n.is==="local"?yu(n.result,t,s):gn(n,t,s):gn(n,t,s)}function dr(e){return e?.is==="sending"?e.sentAt:e?.is==="working"?e.at:e?.is!=="local"?null:e.talkOutSince??(e.result.state==="pending"?e.result.at:null)}function Fg(e){return e?.is==="working"&&e.isHandoff===!0?null:dr(e)}function Xe(e,t,n,s,o,r){let i=t?.result;if(n&&o-n.at<W&&n.at>=Math.max(t?.at??0,i?.at??0))return{is:"note",note:n.note,at:n.at};if(i&&(i.state!=="done"||o-i.at<W)){let y=t.kind==="talk"?Xe(e,{...t,result:void 0},void 0,s,o,r):null,S=y?.is==="working"||y?.is==="sending"||y?.is==="queued"?y.is==="sending"?y.sentAt:y.at:void 0;return{is:"local",result:i,...S===void 0?{}:{talkOutSince:S}}}if(!t||t.kind==="local")return null;let a=t.delivery,l=vs(t,o);if(l==="queued"||l==="unconfirmed")return{is:l,label:Kt(l,t.text,t.reply),at:t.at};if(a?.state==="failed")return{is:"notSent",reason:a.reason,retry:ng(e,t)};let d=mu(t,s),c=t.action==="compare"&&!(r!==void 0&&r>=t.at),m=o-t.at>=Kd,p=FT[t.action],g=t.kind==="handoff"&&vt(e)&&t.repliedAt===void 0;if((t.kind==="talk"||g)&&p&&(d||c&&!m))return{is:"working",label:p,at:t.at,...t.kind==="handoff"?{isHandoff:!0}:{}};if(l==="sending")return{is:"sending",label:Kt("sending",t.text,t.reply),at:t.at,sentAt:tr(t)};if(c)return{is:"noComparison",at:t.at};if(!d&&!vt(e)&&ea(e,t))return{is:"stillOpen",at:t.at};let h=t.kind==="handoff"&&t.action.startsWith("step-");return{is:"done",label:Kt("arrived",ta(t),t.reply),at:t.at,...h?{isHandedStep:!0}:{},...HT.has(t.action)?{isStillWaiting:!0}:{}}}function ku(e,t,n,s,o,r,i){if(t.is==="settled")return null;let a=Xe(e,n,s,o,r,i);if(t.is!=="held")return a;let l=a?.is==="notSent"&&n?.action==="type"&&n.at>=t.at;return a?.is==="note"||l?a:{is:"closed",label:t.label,at:t.at}}function Fs(e,t,n,s,o,r){return ku(e,t,n,void 0,s,o,r)}var ur=e=>e.kind==="opportunity"?"Do it":"Fix",FT={explain:"Explaining\\u2026",compare:"Comparing\\u2026",discuss:"Discussing\\u2026","thread-discuss":"Discussing\\u2026","thread-draft":"Drafting a reply\\u2026","pr-rank-again":"Ranking\\u2026","pr-conflicts":"Resolving conflicts\\u2026","pr-address-all":"Addressing\\u2026","pr-merge":"Merging\\u2026","thread-address":"Addressing\\u2026","check-fix":"Fixing\\u2026"},$T={address:()=>"Handed off",issue:()=>"Asked to file",discuss:()=>"Discussed",explain:()=>"Explained",compare:()=>"Compared",dismiss:()=>"Dismissed",type:()=>"Replied","thread-address":()=>"Addressed","thread-discuss":()=>"Discussed","thread-draft":()=>"Drafted a reply","pr-conflicts":()=>"Asked to resolve conflicts","pr-merge":()=>"Asked to merge","pr-address-all":e=>e.replace(/^Address\\b/,"Addressed"),"check-fix":()=>"Asked to fix","pr-rank-again":()=>"Ranked"};function ta(e){return $T[e.action]?.(e.text)??e.text}var HT=new Set(["check-fix"]);function Su(e){return e?.is==="notSent"||e?.is==="local"&&e.result.state==="failed"}var na=e=>Su(e)?"error":"muted";function xu(e){return e?.is==="done"||e?.is==="local"&&e.result.state==="done"}function Ru(e){return e.is==="done"||e.is==="working"||e.is==="stillOpen"||e.is==="noComparison"||e.is==="sending"||e.is==="queued"||e.is==="unconfirmed"||e.is==="closed"}function sa(e,t){return e&&Ru(e)?e.at:t}function $g(e){return e?.is==="working"||e?.is==="sending"||e?.is==="queued"||e?.is==="unconfirmed"||e?.is==="local"&&e.result.state==="pending"}function cr(e,t){return t?.is==="local"&&t.result.state!=="pending"&&t.talkOutSince!==void 0?e?.action??null:$g(t)?(t?.is==="local"?t.result.action:e?.action)??null:null}function oa(e,t){let n=t?.is==="unconfirmed"?null:cr(e,t);return n==="type"?null:n}function ra(e,t,n){return Bd(e,t)&&(!n||e?.isRepeat===!0)}function ia(e,t){let n=e?.is==="done"&&e.isStillWaiting===!0;return t&&($g(e)||e?.is==="local"||n)}var pr=e=>e==="mark";var UT=(e,t)=>t!==null?`Run it on ${t}.`:yg(e)?"Run it in a terminal, or type ! and paste.":"Run it in Terminal.",bu={open:{pending:"Opening",done:"Opened",failed:"open"},copy:{pending:"Copying",done:"Copied",failed:"copy"},"refresh-prs":{pending:"Refreshing",done:"Refreshed",failed:"refresh"},rerun:{pending:"Starting a re-run of",done:"Started a re-run of",failed:"start a re-run of"},scroll:{pending:"Showing",done:"Shown",failed:"show"}},jT=e=>e.kind==="scroll"?"Shown in the conversation":`${bu[e.kind].done} ${e.name}`;function yu(e,t,n){let s=e.parts.length>1&&e.parts.every(l=>l.kind==="open"&&l.error===null&&/^(?:PR #|merge request !)\\d+$/.test(l.name)),o=e.parts.every(l=>l.name.startsWith("merge request")),r=s?[{...e.parts[0],name:`${e.parts.length} ${o?"merge requests":"PRs"}`}]:e.parts;if(e.state==="pending")return`${r.map(l=>`${bu[l.kind].pending} ${l.name}`).join(ue)}\\u2026`;let i=r.map(l=>l.error===null?jT(l):`Could not ${bu[l.kind].failed} ${l.name}: ${l.error}`).join(ue);if(e.state==="failed")return i;let a=r.some(l=>l.kind==="copy"&&l.isCommand);return`${i}${a?`. ${UT(t,n)}`:""}`}function gn(e,t,n=null){switch(e.is){case"note":return Ds();case"local":return e.result.state==="done"?`\\u2713 ${yu(e.result,t,n)}`:yu(e.result,t,n);case"sending":return e.label;case"queued":return e.label;case"unconfirmed":return e.label;case"notSent":return`Not sent: ${e.reason}`;case"done":return e.isHandedStep?`\\u2713 Handed off: ${e.label}`:`\\u2713 ${e.label}`;case"working":return e.label;case"stillOpen":return"Still open";case"noComparison":return"No comparison came back";case"closed":return e.label}}var Hg=[..."abcfghilm"];function GT(e){return e.kind==="question"&&e.isDesignChoice===!0&&e.options.length>=2}function VT(e){return e.step.some(t=>t.kind==="run")?"handoff":"local"}var WT=new Set(["type","show-explanation","explain","compare","discuss","dismiss","discard"]),Ug={done:"d",address:"a",issue:"i",type:"t","show-explanation":"s",explain:"e",compare:"p",previews:"o",discuss:"d",dismiss:"x",discard:"x"};function Gg(e){return e.reduce((t,n)=>t===null||n.at>=t.at?n:t,null)}function Vg(e,t,n){return e==="prs"?KT(n):BT(e==="needsYou"?[...t.questions,...t.tasks]:t.findings)}function BT(e){return e.flatMap(t=>{let n="settled"in t?t.settled.actions.find(s=>s.press.action==="undo"):void 0;return n&&"settled"in t?[{press:n.press,at:t.state.at}]:[]})}function KT(e){return e.flatMap(t=>t.state.is==="settled"&&t.state.canUndo?[{press:{action:"pr-undo",ref:t.pr.ref},at:t.state.at}]:[])}function Wg(e,t,n,s,o=!1,r=!1){let{id:i,item:a,steps:l}=e,d=cr(t,s),c=oa(t,s),m=t?.explanation?.isFirstReply===!0&&d==="explain",p=r&&t?.explanation?.replyId!==void 0&&!m,g=(w,S,R,T={})=>{let M=Be(w);return{press:w,label:w.action!=="type"&&ra(t,M,d===M)?`${S} again`:S,kind:R,emphasis:T.isPrimary||w.action==="address"?"primary":w.action==="type"||w.action==="discuss"||w.action==="explain"||w.action==="show-explanation"||w.action==="compare"||w.action==="dismiss"||w.action==="discard"?"quiet":"normal",...w.action==="done"?{icon:"done"}:w.action==="step"&&Od(l[w.step])?{icon:Od(l[w.step])}:{},isPrimary:T.isPrimary??!1,isFolded:T.isFolded??!1,isFollowUp:WT.has(w.action),...Ug[w.action]?{hotkey:Ug[w.action]}:{},isOut:c===M||w.action==="undo"&&o}};if(n.is==="settled")return n.canUndo||n.offersUndo&&o?[g({action:"undo",id:i},n.undoLabel,"view")]:[];if(n.is==="held")return[g({action:"type",id:i,text:""},"Reply","handoff"),g({action:"discard",id:i},ie.discard,"view")];let b=l.map((w,S)=>g({action:"step",id:i,step:S,label:w.hostLabel??w.label},w.label,VT(w))),h=[...p?[g({action:"show-explanation",id:i},hd,"local")]:[],g({action:"explain",id:i},"Explain","talk")];return a?a.kind==="task"?[...b,...a.options.length>0?a.options.map((w,S)=>g({action:"answer",id:i,option:w},w,"mark",{isFolded:jg(S,a.options.length)})):[g({action:"done",id:i},"Done","mark")],g({action:"type",id:i,text:""},"Reply","handoff"),...h,g({action:"dismiss",id:i},"Dismiss","mark")]:[...(a.rec&&a.options.includes(a.rec)?[a.rec,...a.options.filter(w=>w!==a.rec)]:a.options).map((w,S)=>g({action:"answer",id:i,option:w},w,"mark",{isPrimary:w===a.rec,isFolded:jg(S,a.options.length)})),...a.previewPage?[g({action:"previews",id:i},Hf(e.otherMachine),"local")]:[],...b,g({action:"type",id:i,text:""},"Reply","mark"),...h,...GT(a)?[g({action:"compare",id:i},"Compare","talk")]:[],g({action:"dismiss",id:i},"Dismiss","mark")]:[g({action:"address",id:i},e.finding?ur(e.finding):"Fix","handoff"),g({action:"issue",id:i},gd,"handoff"),g({action:"type",id:i,text:""},"Reply","handoff"),...h,g({action:"discuss",id:i},"Discuss","talk"),g({action:"dismiss",id:i},"Dismiss","mark")]}function fr(e,t,n){let s=l=>l.flatMap(d=>{if(d.state.is==="settled")return t(d.id)?[{settled:d,state:d.state}]:[];let c=n(d);return c===null?[]:[{row:c}]}),o=s(e.needsYou.questions),r=s(e.needsYou.tasks),i=Object.keys(De).map(l=>({kind:l,title:De[l].title,entries:s(e.findings.rows.filter(d=>d.finding?.kind===l))})),a=i.flatMap(l=>l.entries);return{questions:o,tasks:r,findings:a,findingGroups:i,byTab:{needsYou:[...Au(o),...Au(r)],findings:Au(a)}}}function ft(e){return"row"in e?e.row.id:e.settled.id}var qT=e=>e.isWaiting&&!e.isCollapsed;function aa(e){let t=fr(e,()=>!0,o=>o),n=new Set(e.collapsed),s=o=>o.map(r=>"row"in r?{id:r.row.id,isWaiting:Ns(r.row),isCollapsed:n.has(r.row.id),isHeld:r.row.state.is==="held"}:{id:r.settled.id,isWaiting:!1});return{needsYou:s([...t.questions,...t.tasks]),findings:s(t.findings)}}function Bg(e){return e.find(qT)?.id??null}function Kg(e,t,n){if(n.length===0)return null;if(t===null)return XT(e,n);let s=e.find(o=>o.id===t)?.isHeld===!0;return YT(e,t)&&!s?null:Bg(e.filter(o=>n.includes(o.id)))}function YT(e,t){return t!==null&&!e.find(n=>n.id===t)?.isCollapsed}function qg(e,t,n){return n===0?-1:(((e<0?t>0?-1:0:e)+t)%n+n)%n}function XT(e,t){return Bg(e.filter(n=>!t.includes(n.id)))}function Au(e){return e.flatMap(t=>"row"in t?[t.row]:[])}var jg=(e,t)=>t>ou&&e>=ou-1;function Yg(e,t,n=null){let s=e.actions.filter(b=>t||!b.isFolded),o=e.actions.length-s.length,r=s.map(b=>b.press.action).lastIndexOf("answer"),i=[],a=[],l=[],d=e.feedback?.is==="notSent"&&!Qi(e.feedback.reason,n)?e.feedback.retry:null;if(d){let b=e.actions.find(h=>Be(h.press)===Be(d))?.kind??"talk";a.push({slot:"retry",press:d,kind:b,label:ie.retry,emphasis:"normal",icon:"retry"})}let c=0;for(let[b,h]of s.entries()){let{press:y}=h;if(y.action==="answer"||y.action==="step"){let w=c<Hg.length?{hotkey:Hg[c++]}:{};if(y.action==="answer"&&e.type!=="task"){let S=xg(e.optionDescriptions.find(R=>R.option===y.option));i.push({action:{...h,press:y},note:S,...w})}else a.push({slot:"choice",action:{...h,press:y},...w});b===r&&o>0&&a.push({slot:"allOptions",count:e.actions.filter(S=>S.press.action==="answer").length,label:ie.allOptions(e.actions.filter(S=>S.press.action==="answer").length),emphasis:"quiet"})}else h.hotkey&&(h.isFollowUp?l:a).push({slot:"action",action:h,hotkey:h.hotkey})}let m=e.feedback?.is==="notSent"?e.feedback.reason:null,p=Xi(m,n),g=i.map(b=>e.optionDescriptions.find(h=>h.option===b.action.press.option));return{options:i,keys:a,more:l,answerRow:QT(g),sessionKey:p}}function QT(e){let t=e.some(n=>n!=null&&n.description!==null);return e.length<2||t?null:{recLine:e.map(n=>n?au(n):null).find(n=>n!==null)??null}}function Xg(e,t,n){return e.reduce((s,o)=>s+o,0)+t*Math.max(0,e.length-1)<=n}function Tu(e){return e.checks.filter(t=>t.bucket==="fail")}function Pu(e){return e.checks.filter(t=>t.bucket==="cancelled")}var zT=/^https:\\/\\/github\\.com\\/([\\w.-]+\\/[\\w.-]+)\\/actions\\/runs\\/(\\d+)/,JT=/^https:\\/\\/([\\w.-]+(?::\\d+)?\\/(?:[\\w.-]+\\/)+[\\w.-]+)\\/-\\/jobs\\/\\d+/;function $s(e){let t=e.run?JT.exec(e.url??""):null;if(t?.[1]&&e.run)return{repo:t[1],run:e.run};let n=zT.exec(e.url??"");return n?.[1]&&n[2]?{repo:n[1],run:n[2]}:null}function _u(e,t){return t!==null&&e.repo===t.repo&&e.run===t.run}function Hs(e,t){let n=t.bucket==="cancelled"?$s(t):null;return n?e.checks.find(s=>s.bucket==="fail"&&_u(n,$s(s)))??null:null}function Yn(e){return[...Tu(e),...Pu(e)]}function Xn(e){return Yn(e).filter(t=>!Hs(e,t))}function Qe(e){return rn(e.workflow?`${e.workflow} / ${e.name}`:e.name)}function Qg(e,t=!1){return(e.isYours!==!1||t)&&e.wasSeenOpen}function ot(e){return e.threads.filter(t=>t.isWaiting)}function la(e,t){return ot(e).filter(n=>!n.isLinesChanged&&!t(e,n))}function zg(e,t){return e.state==="OPEN"&&(e.mergeable==="CONFLICTING"||Xn(e).length>0||la(e,t).length>0)}function eP(e){let t={pass:0,fail:0,cancelled:0,pending:0,skip:0};for(let n of e.checks)t[n.bucket]+=1;return t}function tP(e){return`${e} ${e===1?"thread":"threads"} waiting on you`}function Us(e,t=()=>!1,n="Claude"){let s=(P,_,E=[],N=": ")=>{let $=E.join(", "),ae=P==="ready"?[]:E.filter(Pe=>!o.includes(Pe)),[Q]=P==="ready"?[]:E,we=Q===void 0?_:`${_}${N}${Q}`;return{status:P,text:$?`${_}${N}${$}`:_,head:_,summary:we,unlisted:ae}},o=[];if(e.state==="MERGED")return s("merged","Merged");if(e.state!=="OPEN")return s("closed","Closed");let{pass:r,fail:i,pending:a}=eP(e),l=Xn(e).length-i,d=ot(e),c=la(e,t).length,m=d.filter(P=>t(e,P)).length,p=d.filter(P=>P.isLinesChanged&&!t(e,P)).length,g=P=>P!==null,b=P=>(P===null||o.push(P),P),h=e.mergeBlocker,y=[e.mergeable==="CONFLICTING"?`conflicts with ${e.base}`:null,b(i>0?Wo(i,"failing check","failing checks"):null),b(l>0?Wo(l,"cancelled check","cancelled checks"):null),h?.isOnPerson?h.text:null],w=b(c>0?tP(c):null),S=e.reviewDecision==="CHANGES_REQUESTED",R=[...y,w].some(g),T=S?"changes requested":null,M=R?[...y,T,w].filter(g):[],L=[b(m>0?`${Wo(m,"thread","threads")} sent to ${n}`:null),b(p>0?`${Wo(p,"thread","threads")} on changed lines`:null),e.reviewDecision==="REVIEW_REQUIRED"?"needs approval":null,a>0?`${a} ${a===1?"check":"checks"} running`:null,e.mergeable==="UNKNOWN"?`${jt(Ke(e.ref))} is still checking for conflicts`:null,h&&!h.isOnPerson?h.text:null].filter(g);if(e.isDraft)return s("draft","Draft",[...R?M:[T].filter(g),...L]);if(M.length>0)return s("blocked","Blocked",M);if(S)return s("waiting","Waiting on the reviewer",["changes requested",...L]);if(L.length>0)return s("waiting","Waiting",L);let O=e.reviewDecision==="APPROVED";return s("ready","Ready to merge",[...O?["approved"]:[],r>0?"checks pass":"no checks ran","no threads waiting on you"],O?": ":", ")}var nP={blocked:0,ready:1,draft:2,waiting:3,merged:4,closed:5};function js(e,t){let n=t.indexOf(e.ref);return n===-1||e.state!=="OPEN"?null:n}function mr(e,t=[]){let n=r=>js(r,t)??1/0,s=new Map(e.map(r=>[r,nP[Us(r).status]])),o=(r,i)=>{let[a,l]=[n(r),n(i)];return a===l?0:a<l?-1:1};return[...e].sort((r,i)=>o(r,i)||s.get(r)-s.get(i)||i.number-r.number||r.ref.localeCompare(i.ref))}var sP=/<\\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\\b[^>]*>/g;function da(e){return e.replace(/<!--[\\s\\S]*?-->/g,"").replace(sP,"").replace(/^[^\\S\\n]*Useful\\?[^\\S\\n]+React[^\\S\\n]+with[^\\S\\n]+\u{1F44D}[^\\S\\n]*\\/[^\\S\\n]*\u{1F44E}\\.?[^\\S\\n]*$/gmu,"").replace(/!\\[([^\\]]*)\\]\\([^)]*\\)/g,(t,n)=>n.replace(/\\s*badge$/i,"")).trim()}function Eu(e){return da(e).replace(/\\[([^\\]]*)\\]\\([^)]*\\)/g,"$1").replace(/^\\s*(?:#{1,6}|>)\\s*/gm,"").replace(/\\*\\*|__|`/g,"").replace(/\\s+/g," ")}var vu=120;function ua(e){let t=da(e),[n="",...s]=t.split(`\n`),o=Eu(n).trim();return{head:o,rest:o.length>vu?t:s.join(`\n`).trim()}}function ca(e,t=e.path){return`${t}${e.line?`:${e.line}`:""}`}function Jg(e){let t=Math.max(0,Math.round(e/1e3));return t<60?`${t}s`:`${Math.floor(t/60)}m ${t%60}s`}var pa=2e4;var Zg=`fragment DiscussionFields on Discussion {\n  id resolvable resolved\n  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }\n  last: notes(last: 1) { nodes { author { username } body url createdAt } }\n}`,eh="name status allowFailure startedAt finishedAt webPath",Lu=100,aN=`fragment MrFields on MergeRequest {\n  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable\n  approvedBy { nodes { username } }\n  reviewers { nodes { mergeRequestInteraction { reviewState } } }\n  author { username }\n  commits(first: 1) { nodes { committedDate } }\n  headPipeline { id jobs(first: ${Lu}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${eh} } } }\n  discussions(first: ${Lu}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }\n}\n${Zg}`;var aP=12,nh=30,sh=12e4,oh=12e4,rh=15e3,XN=60*6e4,QN=5*6e4;function fa(e){let t=e.prOrder,n=(t?.refs??[]).filter(s=>!e.prs.includes(s)&&!t?.dismissed.includes(s));return[...e.prs,...n]}function Qn(e){let{branchRef:t,views:n}=e.prViews,s=fa(e.ledger);return{tracked:(t?[...s,t]:s).map(r=>({ref:r,url:n[r]?.url??null})),repo:t?qe(t).repo:e.place?.repo??null}}function ih(e,t,n=[]){let s=e.views[t];return s!==void 0&&!Qg(s,n.includes(t))}function hn(e,t){let n=new Set(t.prOrder?.refs??[]),s=fa(t).filter(i=>!ih(e,i,t.madePrs)),o=s.filter(i=>!n.has(i)),r=o.slice(0,Math.max(0,o.length-aP));return{tracked:s.filter(i=>!r.includes(i)),older:r}}function ah(e,t){let{older:n}=hn(e,t);if(n.length===0)return null;let s=n.map(o=>_e(o)).reverse();return`${n.length} older ${n.length===1?"PR":"PRs"} not shown: ${s.join(", ")}`}function lh(e){let t=jt(e.forge??"github");switch(e.kind){case"limit":return e.resetsAt===null?`${t}\'s limit is used up`:`${t}\'s limit resets at ${Pi(e.resetsAt)}`;case"unreachable":return`could not reach ${t}`;case"timed-out":return ma(e.forge??"github");case"error":return e.text}}function ma(e){return`${mm(e)} did not answer within ${pa/1e3} seconds`}var zN=ma("github");function Ot(e,t){return gr(e.ref,t.id)}function mt(e,t){return ga(e.ref,Qe(t))}function gr(e,t){return`${e} thread ${t}`}function ga(e,t){return`${e} check ${t}`}function j(e){return`pr:${e}`}function dh(e,t){let n=t[j(e.ref)]?.result;if(n?.action!=="check-rerun")return!0;let s=o=>o!==void 0&&(o.pressId!==void 0?o.pressId===n.pressId:o.at===n.at);return!Xn(e).some(o=>s(t[mt(e,o)]?.result))}var lP="The inbox could not find gh. It needs gh to read your PRs.",dP="gh is not signed in to GitHub. Run gh auth login so the inbox can read your PRs.",uP="The inbox could not find glab. It needs glab to read your merge requests.",cP="glab is not signed in to GitLab. Run glab auth login so the inbox can read your merge requests.",pP={"gh-missing":{kind:"gh-missing",text:lP},"glab-missing":{kind:"gh-missing",text:uP},"gh-signed-out":{kind:"gh-signed-out",text:dP},"glab-signed-out":{kind:"gh-signed-out",text:cP}};function fP(e){let t=e.forge??"github";switch(e.kind){case"limit":return e.resetsAt===null?`${jt(t)}\'s limit is used up. The PRs refresh once it resets.`:`${jt(t)}\'s limit is used up. The PRs refresh after it resets at ${Pi(e.resetsAt)}.`;case"unreachable":return`Could not reach ${jt(t)}. The PRs show as last read.`;case"timed-out":return`${ma(t)}. The PRs show as last read.`;case"error":return`Could not read the PRs: ${e.text}. They show as last read.`}}function ha(e){if(e.is==="unavailable")return pP[e.why];if(e.is!=="stale")return null;let{failure:t}=e.why;return{kind:t.kind==="limit"?"gh-limited":"gh-failed",text:fP(t)}}function hr(e,t){return e.prs[t]??{is:"unavailable",why:"dropped"}}function wr(e,t,n,s){let o=Us(e,n,s);return o.status==="ready"&&t.is!=="fresh"?null:o}var uh=(e,t,n)=>wr(e,t,n,"the agent")?.summary??null;function ch(e){return`Last refresh failed: ${e}`}var wn="pr:order",qt="pr:refresh",br="pr:finished",ph={threads:"Review threads",checks:"Failing checks",cancelled:"Cancelled checks"};function fh(e,t,n){let s=t?[]:ot(e).map(n.thread),o=t?[]:Tu(e).map(n.check),r=t?[]:Pu(e).map(n.check);return{threads:s,checks:o,cancelled:r,rows:[...s,...o,...r]}}function Ou(e,t,n,s){let o=Yt(n)(e,t),r=!o&&t.isLinesChanged;return{mark:mP(o,n[Ot(e,t)],s),fold:o||r?t.isLinesChanged?{note:`Lines changed since this comment${ue}still open on ${jt(Ke(e.ref))}`}:{}:null,title:tt(ua(t.body).head,vu),meta:[ca(t,Pt(t.path)),r?"Lines changed":"",t.reply?`@${t.reply.author}: ${Eu(t.reply.body)}`:`@${t.author}`].filter(Boolean).join(ue)}}function mP(e,t,n){if(!e)return{...Tt.waiting,isDone:!1,isRunning:!1};switch(vs(t,n)){case"held":case"sending":return{text:Cn,tone:null,isDone:!1,isRunning:!0};case"queued":return{...Tt.queued,isDone:!1,isRunning:!1};case"unconfirmed":return{text:"",tone:null,isDone:!1,isRunning:!1};case null:return{...Tt.sent,isDone:!0,isRunning:!1}}}function mh(e,t,n){let s=Hs(e,t),o=n.some(r=>r.press.action==="check-fix"&&r.isOut);return{mark:{...t.bucket==="cancelled"?Tt.cancelled:Tt.failing,isDone:!1,isRunning:!1},lead:t.workflow||null,title:t.name,meta:gP(t),fold:s?{note:`Stopped when ${Qe(s)} failed. Fixing that one runs this again.`}:o?{}:null}}var Mu=1200;function gh(e){return{keys:e.filter(t=>!t.isFollowUp),more:e.filter(t=>t.isFollowUp)}}function gP(e){let t=e.bucket==="cancelled"?"Cancelled":"Failed";return e.startedAt!==void 0&&e.finishedAt!==void 0?`${t} after ${Jg(e.finishedAt-e.startedAt)}`:t}function Yt(e){return(t,n)=>{let s=e[Ot(t,n)];return s?.kind==="handoff"&&s.delivery?.state!=="failed"&&s.at>((n.reply??n).at??0)}}function hh(e,t,n){return e.some(s=>ot(s).some(o=>Ou(s,o,t,n).mark.isRunning))}function yr(e,t,n=[]){let s=Yt(t),o=r=>n.includes(r);return e.flatMap(r=>[...ot(r).map(i=>{let a=Ot(r,i);return{id:a,isWaiting:!s(r,i),isCollapsed:o(a)}}),...Yn(r).map(i=>{let a=mt(r,i),l=t[a],d=!ea(a,l)||l?.delivery?.state==="failed";return{id:a,isWaiting:Hs(r,i)===null&&d,isCollapsed:o(a)}})])}var wh={ready:"success",blocked:"needsYou",waiting:null,draft:null,merged:"findings",closed:"error"};function yh(e,t){let n={...e},s={};for(let o of Object.keys(t)){let r=t[o],i=e[o];s[o]=r&&i?r.filter(a=>!i.has(a)):[],r&&(n[o]=new Set(r))}return{seen:n,added:s}}var kr=Rd.map(e=>e.id);function kh(e){return{needsYou:[...e.needsYou.questions,...e.needsYou.tasks].map(t=>t.id),findings:e.findings.rows.map(t=>t.id)}}function Sh(e){let t=n=>n.filter(s=>s.state.is!=="settled").map(s=>s.id);return{needsYou:t([...e.needsYou.questions,...e.needsYou.tasks]),findings:t(e.findings.rows)}}function xh(e,t){return(t==="needsYou"?[...e.needsYou.questions,...e.needsYou.tasks]:e.findings.rows).some(s=>cu(s)?.isRunning)}function Cu(e,t,n,s){return n?e.find(o=>o!==t&&s[o].length>0)??null:null}function ba(e){return e.flatMap(({pr:t,state:n})=>[j(t.ref),...n.is==="settled"?[]:[...ot(t).map(s=>Ot(t,s)),...Yn(t).map(s=>mt(t,s))]])}function Rh(e,t){return e===0&&!t}var Gs=1500,Sr=3e3,Mt=Gs+Sr,bh=6;function Ah(e,t){let n=new Map(e);for(let[s,o]of Object.entries(t))for(let r of o??[])n.has(r)||n.set(r,{tab:s,shownAt:null});return n}function ya(e,t,n){let s=new Map;for(let[o,r]of e){let i=r.tab===t&&r.shownAt===null?{...r,shownAt:n}:r;hP(i,n)>0&&s.set(o,i)}return s}function Nu(e,t,n){let s=e.get(t);return s?.tab===n?s:void 0}function hP(e,t){if(!e)return 0;if(e.shownAt===null)return 1;let n=(t-e.shownAt-Gs)/Sr;return n>=1?0:n<=0?1:(1+Math.cos(Math.PI*n))/2}function Th(e,t){let n=Sr/bh;return Array.from({length:bh+1},(s,o)=>e+Gs+o*n).filter(s=>s>t)}var Ph=.65,wa="result ",Iu=e=>e.is==="local"?e.result.at:e.at,_h=(e,t)=>t.is==="local"?`${wa}${e}:${t.result.at}`:"at"in t?`${wa}${e}:${t.at}`:null;function Eh(e,t,n,s){let o=`${t}:${n}`,r=e.get(o);if(r===void 0){if(s-n>=Mt)return;r=s,e.set(o,r)}return Du(r,s)}var Du=(e,t)=>t-e<Mt?{tab:"",shownAt:e}:void 0;function vh(e,t,n,s){if(!xu(n))return;let o=_h(t,n),r=(o===null?void 0:e.get(o))??(n.is==="local"?Iu(n):void 0);return r===void 0?void 0:Du(r,s)}function Lh(e,t,n,s){let o={},r=[];for(let{id:i,f:a,coveredAt:l}of t){let d=_h(i,a),c=l===void 0?null:`${wa}${i}:${l}`;if(c!==null&&c!==d&&e.pending.includes(c)&&r.push(c),d===null)continue;let m=e.pending.includes(d);if(!xu(a)||m&&!n){r.push(d);continue}let p=n&&(m||s-Iu(a)<Mt),g=a.is==="local"?Iu(a):s,b=e.seen.get(d)??(p?g:void 0);b!==void 0&&Du(b,s)&&(o[d]=b)}return{seen:o,pending:r}}function Oh(e,t,n,s){let o=[...[...e.values()].flatMap(i=>i.shownAt===null?[]:[i.shownAt+Mt]),...[...n].flatMap(([i,a])=>i.startsWith(wa)?[a+Mt]:[])];for(let i of[...t.needsYou.questions,...t.needsYou.tasks,...t.findings.rows]){if(i.state.is!=="settled"||zi(i.state)==="muted")continue;let a=n.get(`${i.id}:${i.state.at}`)??(s-i.state.at<Mt?s:void 0);a!==void 0&&o.push(a+Mt)}let r=Math.min(...o.filter(i=>i>s),1/0);return r===1/0?null:r}var Mh={kind:"refresh-prs",name:"PRs"};function zn(e){return"ref"in e||e.action==="pr-rank-again"||e.action==="pr-refresh"||e.action==="pr-clear-finished"}function Ih(e,t){return{kind:"open",target:t.reply?.url||t.url||e.url,name:"the comment"}}function Ch(e){return{kind:"open",target:e.url,name:un(e.ref,e.number)}}function Nh(e,t){return{kind:"open",target:t.url??e.url,name:t.url?"the log":un(e.ref,e.number)}}var Fu="Re-run";function $u(e,t){let n=t.bucket==="cancelled"?$s(t):null;return n?Hs(e,t)?null:{kind:"rerun",...n,name:t.workflow||t.name}:null}function Dh(e,t){let n=$s(t);return n?e.checks.filter(s=>Qe(s)!==Qe(t)&&_u(n,$s(s))&&$u(e,s)):[]}function Fh(e){return`Open ${Ss(e)}`}var ka={"pr-conflicts":"Resolve conflicts","check-fix":"Fix"},AD={...ka,"check-rerun":Fu,"pr-address-all":"Address all","pr-merge":"Merge","thread-address":"Address"};function wP(e){return e.action==="pr-conflicts"||e.action==="check-fix"||e.action==="check-rerun"}function bP(e){return{kind:"refresh-prs",name:un(e.ref,e.number)}}function xr(e,t){if(t.action==="pr-refresh")return Mh;if(!e)return null;if(wP(t))return bP(e);switch(t.action){case"thread-open":{let n=e.threads.find(s=>s.id===t.thread);return n?Ih(e,n):null}case"pr-open":return Ch(e);case"log":{let n=e.checks.find(s=>Qe(s)===t.check);return n?Nh(e,n):null}default:return null}}function yP(e){return e.action==="pr-rank-again"?wn:e.action==="pr-refresh"?qt:e.action==="pr-clear-finished"?br:"check"in e?ga(e.ref,e.check):"thread"in e?gr(e.ref,e.thread):j(e.ref)}function Rr(e){return zn(e)?yP(e):e.id}function Sa(e,t,n,s=null){if(e?.delivery?.state!=="failed")return null;let o=e.action;return s!==null?o==="check-fix"?{press:{action:o,ref:t,check:s},kind:e.kind}:null:n!==null&&(o==="thread-address"||o==="thread-draft"||o==="thread-discuss")?{press:{action:o,ref:t,thread:n},kind:e.kind}:n===null&&(o==="pr-conflicts"||o==="pr-address-all"||o==="pr-merge")?{press:{action:o,ref:t},kind:e.kind}:null}function kP(e,t){return e?.repliedAt!==void 0&&t!==void 0&&t<=e.repliedAt}function SP(e,t,n){return kP(e,t)&&n-e.repliedAt<qd}function Xt(e,t,n){let s=e.lastActions[t],o=Fs(t,{is:"open"},s,e.turns,e.now),r=cr(s,o),i=oa(s,o);return s?.kind==="handoff"&&r===null&&SP(s,n,e.now)?{last:s,pressing:s.action,out:s.action}:{last:s,pressing:r,out:i}}function bn(e,t,n){return ra(e.last,t,e.pressing===t)?`${n} again`:n}function yn(e,t){return t.map(n=>({...n,isOut:n.press.action===e.out}))}function Ar(e,t,n){let s=e.last?.delivery,o=s?.state==="failed"?s.reason:null;return{actions:Qi(o,n)?t.filter(i=>i.isRetry!==!0):t,sessionKey:Xi(o,n)}}function xa(e){return e?[{press:e.press,label:"Try again",kind:e.kind,emphasis:"normal",icon:"retry",isRetry:!0}]:[]}var ED=1440*6e4,vD=2*6e4;var xP=e=>typeof e=="object"&&e!==null&&!Array.isArray(e);function Hu(e){return Array.isArray(e)?`[${e.map(n=>n===void 0?"null":Hu(n)).join(",")}]`:xP(e)?`{${Object.keys(e).filter(n=>e[n]!==void 0).sort().map(n=>`${JSON.stringify(n)}:${Hu(e[n])}`).join(",")}}`:JSON.stringify(e)??"null"}function RP(e){let t=3735928559,n=1103547991;for(let s=0;s<e.length;s++){let o=e.charCodeAt(s);t=Math.imul(t^o,2654435761),n=Math.imul(n^o,1597334677)}return t=Math.imul(t^t>>>16,2246822507)^Math.imul(n^n>>>13,3266489909),n=Math.imul(n^n>>>16,2246822507)^Math.imul(t^t>>>13,3266489909),(4294967296*(2097151&n)+(t>>>0)).toString(16)}function AP(e,t){if(t==="session")return[e.stop,e.presence.turnsStarted];let n=e.ledger;if(t==="goal"){let o=n.overview;return[o?.goal?.text??null,o?.goalRemoved?.goal.text??null]}let s=n.items.find(o=>o.id===t);return[s?{...s,dialog:void 0}:null,n.findings.find(o=>o.id===t)??null,n.closed.findLast(o=>o.id===t)??null,n.closedFindings.findLast(o=>o.id===t)??null]}function $h(e,t){return RP(Hu(AP(e,t)))}function Hh(e,t,n){return{rows:Object.fromEntries(t.map(s=>[s,$h(e,s)])),prHeads:Object.fromEntries(n.flatMap(s=>s.headSha===void 0?[]:[[s.ref,s.headSha]]))}}function Uh(e,t){if(zn(t)){let s="ref"in t&&t.action==="pr-merge"?e.drawnVersions.prHeads[t.ref]:void 0;return"ref"in t&&s!==void 0?[{kind:"pr-head-sha",ref:t.ref,sha:s}]:[]}let n=e.drawnVersions.rows[t.id];return n===void 0?[]:[{kind:"row-version",row:t.id,version:n}]}var jh="Dismissed",Tr="Merged",Pr="Closed";function Uu(e,t,n){return hn(e,t).tracked.includes(n)||e.branchRef===n}function Vs(e,t){let n=e[j(t)];return n?.action==="pr-dismiss"?n:null}function TP(e,t){return Vs(e,t)?.at??null}function ju(e,t){return TP(e,t)!==null}function It(e){return e.filter(t=>t.state.is==="open").map(t=>t.pr)}function Ra(e){return e.text===Tr?{how:"update",outcome:Tr}:e.text===Pr?{how:"expired",outcome:Pr}:{how:"dismissed",outcome:jh}}function PP(e,t,n,s){return{...Yi(Ra(e),e.at,t,n,null),canUndo:s||Vt(e.at,t,n),offersUndo:!0}}function Gh(e,t,n,s){let{now:o,settleWindowMs:r}=s,i=t.prOrder?.refs??[];return mr(Object.values(e.views),i).flatMap(l=>{if(Uu(e,t,l.ref))return[{pr:l,state:{is:"open"}}];let d=Vs(n,l.ref);if(d===null)return[];let c=PP(d,o,r,(s.undoOut??[]).includes(j(l.ref)));return Bi(c,s,j(l.ref))?[{pr:l,state:c}]:[]}).map(l=>({...l,isRanked:js(l.pr,i)!==null}))}var Vh="Rank again",Wh="Other PRs";function Bh(e){let t=e.findIndex(n=>!n.isRanked);return t>0&&e[t-1]?.isRanked?e[t]??null:null}function _P(e,t,n){let s=t.some(o=>o.isRanked);return!e||!s?null:`${e.label??"Order"}${ue}set by ${e.by} ${Ne(n-e.at)}`}function EP(e){return{status:Us(e).status,threads:ot(e).map(t=>t.id),failing:Xn(e).map(Qe)}}function vP(e,t){return t.status!==e.status||t.threads.some(n=>!e.threads.includes(n))||t.failing.some(n=>!e.failing.includes(n))}function Kh(e,t){let n=e.statuses??{};return mr(t,e.refs).filter(s=>{let o=n[s.ref];return js(s,e.refs)!==null&&o!==void 0&&vP(o,EP(s))})}function qh(e,t,n,s){let o=_P(e,t,n.now);if(!e||o===null)return null;let r=Kh(e,It(t)).length,i=Xt(n,wn),a=i.last,l=a!==void 0&&(i.pressing!==null||Gn(a.at,s)),d=a!==void 0&&a.at>=e.at,c=i.pressing!==null||d||l&&r===0,m=r>0||l;return{title:o,why:e.why,changed:m?{text:r>0?`${r} ${r===1?"PR":"PRs"} changed since`:null,actions:r>0?LP(i):[],showsPress:c}:null}}function LP(e){return yn(e,[{press:{action:"pr-rank-again"},label:Vh,kind:"talk",emphasis:"normal",hotkey:"g"}])}var Yh="Refresh PRs";function Xh(e){return e.isGhMissing?"gh was not found":e.isGlabMissing?"glab was not found":e.isGhSignedOut?"gh is not signed in":e.isGlabSignedOut?"glab is not signed in":e.failure?lh(e.failure):null}function OP(e,t){let{tracked:n}=hn(e,t);return(e.branchRef&&!n.includes(e.branchRef)?[...n,e.branchRef]:n).flatMap(o=>{let r=e.views[o];if(r?.error)return[{ref:o,why:r.error,hasBlock:!0}];let i=r?null:e.unread?.[o];return i?[{ref:o,why:i,hasBlock:!1}]:[]})}function MP(e,t){let n=Xh(e);if(n)return n;let s=OP(e,t),[o]=s;if(!o)return null;if(s.length===1)return`${_e(o.ref)} could not be read${o.hasBlock?"":`: ${o.why}`}`;let r=s.map(a=>_e(a.ref)),i=r.pop();return`${r.join(", ")} and ${i} could not be read`}function Qh(e,t,n,s){let o=MP(e,t),r=Xt(n,qt),i=Fs(qt,{is:"open"},r.last,n.turns,n.now),a=o===null&&i?.is==="local"&&i.result.state==="failed",l=i!==null&&!a&&r.last!==void 0&&(r.pressing!==null||Gn(r.last.at,s));return o===null&&!l?null:{text:o!==null&&Xh(e)===null?o:null,actions:o===null&&r.pressing===null?[]:IP(r),showsPress:l}}function IP(e){return yn(e,[{press:{action:"pr-refresh"},label:Yh,kind:"local",emphasis:"normal",icon:"retry"}])}function zh(e,t,n,s=null){let o=Xt(n,gr(e.ref,t.id),e.fetchedAt),r={ref:e.ref,thread:t.id},i=yn(o,[...xa(Sa(o.last,e.ref,t.id)),{press:{action:"thread-address",...r},label:bn(o,"thread-address","Address"),kind:"handoff",emphasis:"primary",hotkey:"a"},{press:{action:"thread-draft",...r},label:bn(o,"thread-draft","Draft reply"),kind:"talk",emphasis:"normal",hotkey:"r"},{press:{action:"thread-open",...r},label:"Open comment",kind:"local",emphasis:"normal",icon:"open",hotkey:"o"},{press:{action:"thread-discuss",...r},label:bn(o,"thread-discuss","Discuss"),kind:"talk",emphasis:"quiet",hotkey:"d",isFollowUp:!0}]);return Ar(o,i,s)}function Jh(e,t,n,s=null){let o=Xt(n,mt(e,t),e.fetchedAt),r={ref:e.ref,check:Qe(t)},i=t.bucket==="cancelled",a=Dh(e,t).some(m=>Xt(n,mt(e,m)).out==="check-rerun"),l=i?$u(e,t)?[{press:{action:"check-rerun",...r},label:Fu,kind:"local",emphasis:"primary",hotkey:"a"}]:[]:[{press:{action:"check-fix",...r},label:bn(o,"check-fix",ka["check-fix"]),kind:"handoff",emphasis:"primary",hotkey:"a"}],d=yn(o,[...xa(Sa(o.last,e.ref,null,r.check)),...l,{press:{action:"log",...r},label:"Open log",kind:"local",emphasis:"normal",icon:"open",hotkey:"o"}]),c=a?d.map(m=>m.press.action==="check-rerun"?{...m,isOut:!0}:m):d;return Ar(o,c,s)}function Zh(e,t,n,s,o,r=null){let i=Xt(s,j(e.ref),e.fetchedAt),a=wr(e,o,t,"Claude")?.status==="ready",l=la(e,t).length,d=[...a?[{press:{action:"pr-merge",ref:e.ref},label:bn(i,"pr-merge","Merge"),kind:"handoff"}]:[],...e.state==="OPEN"&&e.mergeable==="CONFLICTING"?[{press:{action:"pr-conflicts",ref:e.ref},label:bn(i,"pr-conflicts",ka["pr-conflicts"]),kind:"handoff"}]:[],...l>1?[{press:{action:"pr-address-all",ref:e.ref},label:bn(i,"pr-address-all",`Address all ${l} threads`),kind:"handoff"}]:[]],c=yn(i,[...xa(Sa(i.last,e.ref,null)),...d.map((m,p)=>({...m,emphasis:p===0?"primary":"normal"})),{press:{action:"pr-open",ref:e.ref},label:Fh(e.ref),kind:"local",emphasis:"normal",icon:"open"},...e.ref===n?[]:[{press:{action:"pr-dismiss",ref:e.ref},label:"Dismiss",kind:"mark",emphasis:"quiet"}]]);return Ar(i,c,r)}function CP(e,t){return hn(e,t).tracked.filter(n=>{let s=e.views[n];return s!==void 0&&s.state!=="OPEN"&&n!==e.branchRef})}function ew(e,t){return CP(e,t).length===0?[]:[{press:{action:"pr-clear-finished"},label:"Clear merged and closed",kind:"mark",emphasis:"normal",hotkey:"m",isOut:!1}]}function Gu(e){return Object.keys(e.ledger.overview?.prSubjects??{}).flatMap(t=>{let n=e.prViews.views[t];if(n!==void 0)return n.state==="OPEN"?[]:[{ref:t,title:n.title,how:n.state==="MERGED"?"merged":"closed"}];let s=Vs(e.lastActions,t);if(s===null)return[];let{how:o}=Ra(s);return o==="dismissed"?[]:[{ref:t,title:s.prTitle??null,how:o==="update"?"merged":"closed"}]})}var tw={prs:[],endedPrs:[],knownPrs:[],findings:[],repo:null},NP=2,DP=2;function FP(e,t){let[n,s]=[[...Fe(e)],[...Fe(t)]],[o,r]=n.length<=s.length?[n,s]:[s,n],i=r.some((a,l)=>o.every((d,c)=>r[l+c]===d));return o.length>=DP&&o.length*2>=r.length&&i}var $P=/\\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\\s+[#!]\\d+/gi;function Vu(e,t,n=[]){let s=`${e.name} ${e.text}`.replace($P," "),o=xs(s,t.knownPrs,t.repo),r=(d,c)=>d.flatMap(m=>c.filter(p=>p.ref.toLowerCase()===m.toLowerCase())),a=[...new Set([...r(n,[...t.prs,...t.endedPrs]),...r(o,t.prs)])].map(d=>({mark:"",tone:null,text:`${_e(d.ref,d.number)} ${d.title}`.trimEnd(),state:d.summary===null?null:{text:d.summary,tone:"muted"},to:{tab:"prs",id:d.id},viewLabel:d.isOnTab?`View ${Ss(d.ref)}`:null})),l=t.findings.filter(d=>FP(e.name,d.title)).map(d=>{let{mark:c,tone:m}=De[d.kind];return{mark:c,tone:m,text:d.title,state:null,to:{tab:"findings",id:d.id},viewLabel:"View finding"}});return[...a,...l].slice(0,NP)}function nw(e,t,n,s){let o=e.status==="waits-on-other"||t,r=new Set(n.prs.filter(a=>a.isDraft).map(a=>a.ref.toLowerCase())),i=o?s:s.filter(a=>!r.has(a.toLowerCase()));return Vu(e,n,i)}var HP=(e,t)=>`${e}-${t}`,Aa=(e,t,n,s)=>t.map((o,r)=>({kind:"link",id:HP(e,o.to.id),depth:n,...o,branch:s!==null&&r<t.length-1?"mid":s}));var Bu=2,UP=e=>`+${e} more`;function Ku(e){let t=e.length-Bu;return[...e.slice(0,Bu),...t>0?[UP(t)]:[]].join(", ")}var jP={done:"Done: ",dropped:"Dropped: "},sw=e=>e.kind==="subject"?e.subject.closedAt??e.subject.changedAt:e.child.endedAt??e.child.startedAt,rw=e=>[...e].sort((t,n)=>sw(n)-sw(t)),iw=(e,t,n)=>["done","dropped"].flatMap(s=>{let o=t.filter(r=>(r.kind==="subject"?r.subject.status:"done")===s).map(r=>r.kind==="subject"?r.subject:r.child);return o.length===0?[]:[{kind:"fold",id:`${e}also-${s}`,depth:n,...Y[s],text:`${jP[s]}${Ku(o.map(r=>r.name))}`,workIds:o.slice(0,Bu).map(r=>r.id)}]}),Wu=3,GP=Y.working,ow="merged in: ";function aw(e,t){return`${ow}${Wf(e,n=>t(`${ow}${n}`))}`}var Pa=" \\xB7 ",VP=1440*6e4;function WP(e,t,n,s){if(t)return null;let o=s-e.changedAt;return H(e)&&!n&&o>=864e5?{text:`idle ${Math.floor(o/VP)}d`,tone:"muted"}:null}function _r(e){return e.endedAt===null&&e.delegateState!=="blocked"}var Ta=e=>e.toLowerCase().replace(/[\\s\\-_]+/g,"").replace(/[.!?:;,\u2026]+$/,""),qu=e=>e.mark===Y.done.mark,Er=e=>qu(e)?"faint":"muted",lw=e=>qu(e)?"faint":"muted",_a="faint",dw=(e,t)=>qu(e)?"faint":t,BP=(e,t)=>Ta(e)===Ta(t),vr=(e,t)=>t&&Ta(t)!==Ta(e)?t:null,Ea=(e,t)=>e.filter(n=>n.subjectId===t.id);function Yu(e,t){return t.length===1&&BP(t[0].name,e.name)}function KP(e,t){return e.delegateState==="blocked"?{...Rt,isRunning:!1}:e.delegateState==="finished"&&!t?{...Y.done,isRunning:!1}:_r(e)&&!t?{...Y.working,isRunning:!0}:null}function va(e,t){if(e.summary)return e.summary;if(e.endedAt===null)return null;let n=Ne(t-e.endedAt);return`Ran ${hs(e.endedAt-e.startedAt)}, finished ${n}`}function kn(e,t,n,s=null){let o=e.delegateState==="finished"?Y.done:e.delegateState==="blocked"?Rt:GP;return{kind:"child",id:e.id,depth:n,...o,isRunning:_r(e),name:e.name,text:s,branch:t}}function qP(e,t){let n=e.find(s=>s.id===t?.id);return n===void 0?null:n.ask.replace(/\\s+/g," ").trim()||n.label?.trim()||(n.kind==="task"?"Open task":"Open question")}function Xu(e,t,n,s,o){let r=qP(n,t);return t===null||r===null?[]:[{kind:"ask",id:`${e}-ask`,depth:s,...nm(t.kind),text:r,ask:t,branch:o}]}function rt(e,t,n){let s=[];for(let o of e){let r=Ea(t.running,o),i=!t.isFinishedApart||!H(o),a=i?r:r.filter(_=>_.delegateState!=="finished"),l=a.slice(0,Wu),d=a.length>Wu,c=o.status==="working"&&!t.isHeld(o)&&(t.isTurnRunning||a.some(_r)),m=o.status==="working"&&!c,p=c||a.some(_=>_.endedAt===null),g=H(o)&&Yu(o,r)?r[0]??null:null,h=g!==null&&(i||g.delegateState!=="finished")?KP(g,t.isHeld(o)):null,y=a.length>0&&g===null,w=Aa(o.id,t.linksOf(o),n+1,y?"mid":"last"),S=y||w.length>0,R=Xu(o.id,t.askSettingMarkOf(o),t.items,n+1,S?"mid":"last"),T=m?bs:Y[o.status],M=WP(o,t.isHeld(o),p,t.now);s.push({kind:"subject",id:o.id,depth:n,...T,...t.isHeld(o)?{tone:Li(t.holdKindsOf(o))}:{},isRunning:c,...h,name:o.name,text:t.isNew(o)||H(o)?vr(o.name,o.text):null,stall:R.length===0&&!h?M:null,merged:t.isNew(o)?o.merged:null,was:t.isNew(o)?o.was:null,hasChildren:S,foldCount:g===null?a.length:0,standsFor:g?.id??null,ask:R[0]?.ask??null}),s.push(...R,...w),g===null&&s.push(...l.map((_,E)=>kn(_,E===l.length-1&&!d?"last":"mid",n+1)));let L=a.slice(Wu),O=L.filter(_=>_.delegateState!=="finished"),P=O.length===L.length;d&&s.push({kind:"more",id:`${o.id}-more`,depth:n+1,text:`+ ${L.length} more${P?" running":""}`,branch:"last",live:O.map((_,E)=>kn(_,E===L.length-1?"last":"mid",n+1)),finishedCount:L.length-O.length})}return s}var Qu=(e,t)=>t.subjects.filter(n=>n.into===null&&t.serves[n.id]===e.id),uw=(e,t)=>{let n=Qu(e,t);return t.children.some(s=>_r(s)&&n.some(o=>o.id===s.subjectId))};function cw(e,t){if(!H(e))return e;let n=Qu(e,t).filter(H),s=a=>a.status==="waits-on-other",o=uw(e,t)||n.some(a=>a.status==="working"),r=n.length>0&&n.every(s),i=e.status==="queued"&&n.some(s);return o?{...e,status:"working"}:r||i?{...e,status:"waits-on-other"}:e}function pw(e,t,n,s){let o=Qu(e,t),r=l=>n.some(d=>t.askSubjects[d.id]?.includes(l)),i=o.some(l=>l.status==="working"&&!r(l.id)),a=!o.some(H)&&![e.id,...o.map(l=>l.id)].some(r);return uw(e,t)||s&&(i||a)}var fw="Later";function mw(e){let t=e.filter(c=>c.status==="done").sort((c,m)=>(c.closedAt??c.changedAt)-(m.closedAt??m.changedAt)),n=e.filter(c=>c.status==="working"||c.status==="waits-on-other"),[s,...o]=e.filter(c=>c.status==="queued"),r=e.filter(c=>c.status==="dropped"),i=[...t,...n,...s?[s]:[]],a=c=>c>=i.length-1?null:i[c+1]===s?"to-next":"continues",l=i.map((c,m)=>({milestone:c,place:c===s?"next":c.status==="done"?"done":"now",line:a(m),startsLater:!1})),d=[...o,...r].map((c,m)=>({milestone:c,place:c.status==="dropped"?"dropped":"later",line:null,startsLater:m===0&&o.length>0}));return[...l,...d]}function gw(e,t){let n=Fe(e);return n.size>0&&t.filter(s=>s.status==="working").some(s=>{let o=Fe(`${s.name} ${s.text}`);return[...n].every(r=>o.has(r))})}function hw(e,t){let n=Math.min(...e.map(o=>o.depth)),s=e.findLastIndex(o=>o.depth===n);return e.map((o,r)=>{let i=o.depth!==n?null:t===null&&r===s?"elbow":"tee";return t!==null?{arm:i,beside:t}:{arm:i,beside:r<s?"connector":null}})}function zu(e,t,n=()=>!1){let s=i=>i.text===null&&i.was===null&&Es(i,n).length===0,o=e[t-1],r=e[t];return o===void 0||r===void 0||r.startsLater||!s(o)}var ww=e=>[...e?.now?[{kind:"now",text:e.now}]:[],...e?.was?[{kind:"was",text:e.was}]:[]],Ju="Goal",bw="No goal yet. The inbox sets one when the work shows where it\'s headed.",YP="Goal met";function yw(e){return e.length>0&&e.every(n=>n.place==="done")?Ku(e.map(n=>n.name)):null}function Zu(e){let t=[...e].sort((s,o)=>(s.at??-1/0)-(o.at??-1/0)),n=t.find(s=>s.kind==="question")??t[0];return n?{id:n.id,kind:n.kind}:null}var kw=(e,t,n)=>e.filter(s=>t[s.id]?.includes(n));function XP(e,t){let n=t.subjects.filter(r=>r.status!=="dropped"&&t.serves[r.id]===e.id),s=n.filter(r=>r.status==="done").length;return H(e)&&e.text.trim()===""&&s<n.length?`${s} of ${n.length} done`:null}function ec(e,t){let n=e?.askSubjects[t];if(!e||!n?.length)return[];let s=e.goal&&!e.goal.isAwaitingMilestones?e.milestones.filter(H):[],o=[...e.subjects.filter(a=>a.into===null&&H(a)),...s],r=n.flatMap(a=>o.filter(l=>l.id===a));if(r.length)return r;let i=s.find(a=>n.some(l=>e.serves[l]===a.id));return i?[i]:[]}function QP(e,t,n,s,o){let r=e.milestone,i=H(r),a=new Set(Object.entries(t.serves).flatMap(([h,y])=>y===r.id?[h]:[])),l=new Set(t.subjects.filter(h=>a.has(h.id)&&H(h)).map(h=>h.id)),d=n.filter(h=>(t.askSubjects[h.id]??[]).some(w=>w===r.id||a.has(w))),c=i&&d.length>0,m=d.filter(h=>{let y=s.get(h.id)??[];return y.some(w=>w.id===r.id)&&!y.some(w=>l.has(w.id))}),p=Math.max(r.changedAt,r.madeNextAt??-1/0),g=r.status==="working"&&!pw(r,t,n,o),b=t.lastLookAt!==null&&p>t.lastLookAt&&p>(t.goal?.setAt??0);return{id:r.id,...g?bs:Y[r.status],...c?{tone:Li(d.map(h=>h.kind))}:{},name:r.name,place:e.place,line:e.line,startsLater:e.startsLater,isBold:i,isMuted:e.place==="later"||e.place==="dropped"||e.place==="done",foldCount:0,text:vr(r.name,r.text)??XP(r,t),was:b?r.was:null,rows:c?Xu(r.id,Zu(m),n,1,null):[],subject:null}}function Sw(e,t,n){let s=e?.goal??null;if(e===null||s===null)return{goal:null,canRestoreGoal:e?.goalRemoved!=null};let o=s.was!==null&&(e.lastLookAt===null||s.setAt>e.lastLookAt),r=e.milestones.map(h=>cw(h,e)),i=r.filter(h=>h.status!=="dropped"),a=h=>{let y=Gt(e,h.id);return y!==null&&h.changedAt>y},l=r.filter(h=>h.status!=="dropped"||a(h)),d=s.metAt!==null,c=e.head,m=c?c.description||c.title:null,p=m!==null&&gw(m,s.isAwaitingMilestones?[]:i),g=new Map(t.map(h=>[h.id,ec(e,h.id)])),b=s.isAwaitingMilestones?[]:mw(l).map(h=>QP(h,e,t,g,n));return{goal:{label:d?YP:Ju,mark:d?{mark:Y.done.mark,tone:"success"}:null,text:s.text,isMet:d,was:o?s.was:null,now:m!==null&&!p&&!d?`Now: ${m}`:null,milestonesLine:null,bar:null,milestones:b},canRestoreGoal:!1}}var tc=12,qF=tc/2;var YF=`expired: no answer after ${tc} replies`;var xw=2*(tc+1);function ZP(e){return e.batchTurn===0?[]:e.items.filter(t=>t.turn===e.batchTurn)}function Rw(e){let t=e?.match(/(?:^|[^A-Za-z\\d])(?:[QqDd#]\\s?)?(\\d{1,2})(?!\\d)/);return t?Number(t[1]):null}function e_(e,t){return e.batchTurn===t-1?ZP(e):[]}function t_(e){let t=e.some(s=>Rw(s.label)!==null),n=new Map;return e.forEach((s,o)=>{let r=t?Rw(s.label):o+1;r!==null&&!n.has(r)&&n.set(r,s)}),n}function Aw(e,t){let n=new Map;for(let[s,o]of t_(e_(e,t)))o.kind==="question"&&n.set(o.id,s);return n}function Tw(e,t){let n=e?.result;if(e===void 0||n===void 0||t.otherMachine===null||t.otherMachine.recordsLookCopies)return e;let s=n.action??e.action,o=/^step-(\\d+)$/.exec(s)?.[1],r=o===void 0?null:Number(o),i=r===null?void 0:t.steps[r]?.hostLabel,a=i!==void 0&&(e.kind==="local"?i===e.text:n.action===s&&n.parts.some(p=>p.kind==="open"));if(!(s==="previews"&&!t.otherMachine.canOpenFiles||a))return e;let d=n.parts.find(p=>p.error!==null)?.error??null,m=Et(Fi(t,r===null?{action:"previews"}:{action:"step",step:r}),n.at).parts.map(p=>({...p,error:d}));return{...e,result:{...n,parts:m}}}var Ws={ask:200,context:200,options:60,option_notes:120,why:120,steps:4e3,title:120,detail:240,path:300};var nc={answer:80,reason:80};var n_=Ws.ask,Pw=e=>an(e.trim(),t=>t.length<=n_),w$=new Set(`a an the and or of to in on for with at by from into onto is are was were be been being it its this that these\nthose i you we he she they me my your our their them as if then than so do does did done can could should would will\nshall may might must not no yes now still also just again already instead yet any all some each per via up out over\nabout after before when while which what who whom why how where whether there here let lets get got have has had\npr prs`.split(/\\s+/));var s_=1440*6e4;function o_(e){let t=Math.max(1,Math.round(e/6e4));if(t<60)return t===1?"a minute ago":`${t} minutes ago`;let n=Math.round(t/60);if(n<24)return n===1?"an hour ago":`${n} hours ago`;let s=Math.round(e/s_);return s===1?"yesterday":`${s} days ago`}function _w(e,t){if(!e?.isShown)return null;let n=e.repo?`, in ${e.repo},`:"";return{lead:"You answered ",answer:Pw(e.answer),rest:` ${o_(t-e.at)}${n} to \\u201C${Pw(e.ask)}\\u201D`}}var r_="Holds up";function i_(e){let t=n=>e.items.filter(s=>s.kind===n).sort((s,o)=>o.turn-s.turn);return{questions:t("question"),tasks:t("task")}}var Ew=(e,t)=>{let n=t?.delivery?.state==="queued"?t.delivery.sentAt:void 0;return n!==void 0?{...e,sentAt:n}:e};function vw({ledger:e,lastActions:t,sent:n,notes:s,turns:o,sessionPrs:r,settleWindowMs:i,status:a,now:l,replies:d,drafted:c=[],discarded:m,shownSince:p,timesAway:g,lastTypedMessageAt:b,listInput:h,undoShown:y,undoOut:w=[],collapsed:S=[],canScrollConversation:R=!1,otherMachine:T=null}){let M=k=>e.findings.some(A=>A.id===k)||e.closedFindings.some(A=>A.id===k),L=k=>e.items.some(A=>A.id===k)||e.closed.some(A=>A.id===k),O=k=>(e.items.find(A=>A.id===k)??e.closed.find(A=>A.id===k)?.item)?.reportedAt,P=k=>$e(Object.entries(t).map(([A,x])=>k(A)?dr(Xe(A,x,void 0,o,l,O(A))):null)),_=k=>({shownSince:p,timesAway:g,lastTypedMessageAt:b,listInput:h,now:l,settleWindowMs:i,undoShown:y,pressOutSince:k}),E={needsYou:_(P(L)),findings:_(P(M))},N=k=>k&&gu(k,n)?"sending":vs(k,l),$=(k,A,x,D,Z)=>Bi({at:A,canUndo:x,delivery:N(D),...Z!==void 0&&{sentAt:Z}},M(k)?E.findings:E.needsYou,k),ae=k=>{let A=t[k.id];return(k.how==="answered"||k.how==="done")&&A?.kind==="mark"&&A.at===_t(k)?A:void 0},Q=k=>{let A=k.how==="done"?ae(k)?.delivery:void 0;return A&&"sentAt"in A?A.sentAt:void 0},we=k=>e.items.some(A=>A.id===k)||e.findings.some(A=>A.id===k),Pe=k=>{let A=t[k.id];return A?.action==="type"&&A.at>=_t(k)&&A.delivery?.state==="unconfirmed"?A:null},et=k=>{let A=t[k.id];return A?.action==="type"&&A.at>=_t(k)&&A.delivery?.state!=="failed"&&!(Pe(k)&&$t(k))&&$(k.id,A.at,!1,A)?A:null},Ft=k=>k.how==="answered"&&t[k.id]?.kind==="mark"&&t[k.id]?.at===_t(k),Eo=k=>k.how==="done"||k.how==="dismissed"||Ft(k),Mn=k=>Ft(k)&&Hn(t[k.id])&&Vt(_t(k),l,i),$t=k=>{let A=d[k.id];return A!==void 0&&A<=_t(k)&&!Eo(k)},li=k=>(m[k.id]??-1/0)>=_t(k),di=k=>{let A=t[k];return A!==void 0&&Zo(A)&&$(k,A.at,!0,A)},nn=k=>{let A=_t(k);return di(k.id)||et(k)!==null||!li(k)&&($t(k)||$(k.id,A,Mn(k)||qi(k,A,l,i),ae(k),Q(k)))},vo=new Map(e.closed.filter(k=>k.item&&!we(k.id)&&nn(k)).map(k=>[k.id,k])),Lo=k=>{let A=t[k];return hu(A,n)&&!Hn(A)&&!$(k,A.at,Vt(A.at,l,i),A)},ui=new Map(e.closedFindings.filter(k=>!we(k.id)&&!Lo(k.id)&&nn(k)).map(k=>[k.id,k])),sn=[...ui.keys()].reduce(As,[...vo.keys()].reduce(pn,e)),{questions:ci,tasks:pi}=i_(sn),gs=Aw(e,e.turn+1),Oo=(k,A)=>({is:"settled",label:A,at:k.at,canUndo:Hn(k)&&Vt(k.at,l,i),offersUndo:!0,undoLabel:ie.cancel,delivery:N(k),closedAs:"handled",...k.reply!==void 0?{reply:k.reply}:{}}),Mo=k=>{let A=t[k],x=sn.findings.find(z=>z.id===k),D=x&&A?.action==="address"?ur(x):A?.text;if(A&&D!==void 0&&Zo(A))return Oo(A,D);let Z=vo.get(k)??ui.get(k);if(Z){let z=_t(Z),Ce=et(Z);if(Ce)return{is:"settled",label:ta(Ce),at:Ce.at,canUndo:!1,offersUndo:!0,undoLabel:ie.cancel,delivery:N(Ce),closedAs:Jo(Z),...Ce.reply!==void 0?{reply:Ce.reply}:{}};if($t(Z))return{is:"held",label:a_(Z,Pe(Z),c.includes(k)),at:z};let kf=ae(Z),SR=Yi(Z,z,l,i,N(kf),Ft(Z));return Ew(SR,kf)}return x&&hu(A,n)?Ew(Oo(A,ur(x)),A):Og(A,o)?{is:"handedOff"}:{is:"open"}},Io=k=>{let A=Mo(k.id),x=Tw(t[k.id],k),D=ku(k.id,A,x,s[k.id],o,l,k.item?.reportedAt),Z=Wg(k,x,A,Fs(k.id,A,x,o,l,k.item?.reportedAt),w.includes(k.id),R),z=A.is==="open"?ec(e.overview,k.id):[];return{...k,state:A,feedback:D,actions:Z,optionDescriptions:kg(k.item,Z),holdsUpLine:z.length>0?`${r_} ${z.map(Ce=>Ce.name).join(", ")}`:null,contextLine:A.is==="open"?k.item?.context??k.item?.instructions??null:null,earlierLine:A.is==="open"?_w(k.item?.earlier,l):null}},Co=k=>{let A=gs.get(k.id);return Io({id:k.id,type:k.kind,number:A??null,title:k.ask,at:k.at,detail:null,fileName:null,replyKind:k.kind==="question"?"answer":"reply",item:k,finding:null,steps:Di(k,r,T),otherMachine:T})},No=ci.map(Co),Do=pi.map(Co),Fo=[...No,...Do].filter(Ns),$o=Object.keys(De),sd=(k,A)=>$o.indexOf(k.kind)-$o.indexOf(A.kind),Ho=[...sn.findings].filter(k=>!Lo(k.id)).reverse().sort(sd).map(k=>Io({id:k.id,type:"finding",number:null,title:k.title,at:k.at,detail:k.detail,fileName:k.path?Pt(k.path):null,replyKind:"reply",item:null,finding:k,steps:[],otherMachine:T}));return{needsYou:{count:Fo.length,questions:No,tasks:Do,pressOutSince:E.needsYou.pressOutSince},findings:{count:Ho.filter(Ns).length,pressOutSince:E.findings.pressOutSince,rows:Ho},status:a,collapsed:S}}function a_(e,t,n){if(t)return Kt("unconfirmed",ta(t),t.reply);let s=e.how==="answered"?`Answered: ${rr(e.outcome)}`:e.how==="claude"?xt(rr(e.outcome)):`Closed: ${rr(e.outcome)}`;return n?`${s} \\xB7 ${ie.draftKept}`:s}function Lw(e,t,n){return e==="prs"?null:e!=="overview"?t.error:n?.sync.is==="stale"&&n.sync.why==="failed"?n.syncText:t.error??n?.syncText??null}var sc=" It tries again after the next reply.",l_={failed:`The inbox couldn\'t update from the agent\'s last reply. Questions, tasks and findings from it may be missing.${sc}`,"failed-again":`The inbox couldn\'t update from the agent\'s recent replies, even on a retry. Questions, tasks and findings from them may be missing.${sc}`,unreadable:`The inbox couldn\'t read this conversation. Questions, tasks and findings from the agent\'s last reply may be missing.${sc}`};function Ow(e){let t=e.is==="stale"||e.is==="unavailable"?e.why:null;return{error:t===null||t==="read-failed"||t==="retrying"||t==="signed-out"?null:l_[t]}}var oc={isReadFailed:!1,isFetchingPrs:!1,turnReadFailedAt:null,isDemo:!1},Bs={is:"fresh"},d_=sh+oh+rh+pa;function Mw(e){return e?.lastFailure?.cause==="sign-in"&&e.recoveredAt===null}function u_(e,t){let n=e.presence;if(t.isReadFailed)return{is:"unavailable",why:"read-failed"};if(n.ledgerState==="current")return Bs;if(!n.isUpdating&&e.pending.length===0&&n.isConversationUnreadable)return{is:"unavailable",why:"unreadable"};if(n.ledgerState==="behind")return{is:"checking"};let o=e.stop?.kind==="sign-in"||Mw(e.callFailures.ledger);return{is:"stale",since:null,why:n.isUpdating?"retrying":o?"signed-out":n.failedAttempts>1?"failed-again":"failed"}}function rc(e){let t=e.stop?.kind==="sign-in"||Mw(e.callFailures?.status);if(e.overviewFailure&&!t)return{is:"stale",since:e.overviewFailure.at,why:"failed"};let n=e.ledger.overview;return n!==null&&vm(n)?{is:"stale",since:n.changedAt,why:"quiet"}:Bs}function c_(e,t){return t.turnReadFailedAt!==null&&e.presence.isTurnRunning?{is:"stale",since:t.turnReadFailedAt,why:"rollout-unread"}:Bs}function p_(e){if(e.isGhMissing)return{is:"unavailable",why:"gh-missing"};if(e.isGlabMissing)return{is:"unavailable",why:"glab-missing"};if(e.isGhSignedOut)return{is:"unavailable",why:"gh-signed-out"};if(e.isGlabSignedOut)return{is:"unavailable",why:"glab-signed-out"};let{failure:t}=e;return t?{is:"stale",since:t.at,why:{kind:"fetch-failed",failure:t}}:Bs}function f_(e,t,n,s){let o=e.fetchedAt??null,r=t!=null&&(o===null||t.at>o),i=e.error?"error":r?"fetch-failed":o===null||s-o>=d_?"old":null;return i===null?Bs:n?{is:"checking"}:{is:"stale",since:o,why:i}}function Iw(e,t,n){let s=n.isFetchingPrs||e.prViews.isFetching===!0,o=Object.fromEntries(Object.values(e.prViews.views).map(r=>[r.ref,n.isDemo?Bs:f_(r,e.prViews.failure,s,t)]));return{ledger:u_(e,n),status:rc(e),turn:c_(e,n),gh:p_(e.prViews),prs:o}}var La=(...e)=>Math.max(-1/0,...e.filter(t=>typeof t=="number"));function m_({ledger:e,prViews:t,lastActions:n}){let s=i=>n[i]?.at,o=Object.values(t.views),r=(i,a=null)=>({at:i,untimedUrl:a,waiting:[]});return new Map([...e.items.map(i=>[i.id,r(La(i.reportedAt,s(i.id)))]),...e.findings.map(i=>[i.id,r(La(i.reopenedAt,s(i.id)))]),...o.flatMap(i=>ot(i).map(a=>{let l=Ot(i,a),d=a.reply&&a.reply.at===null?a.reply.url:null;return[l,r(La(a.reply?.at,s(l)),d)]})),...o.flatMap(i=>Yn(i).map(a=>{let l=mt(i,a),d=a.finishedAt===void 0?a.url??"":null;return[l,r(La(a.finishedAt,s(l)),d)]})),...[...Bm(e)].map(([i,a])=>[i,{at:-1/0,untimedUrl:null,waiting:a}])])}var g_=(e,t)=>e!==void 0&&e.at<=t.at&&e.untimedUrl===(t.untimedUrl??null)&&e.waiting.every(n=>t.waiting?.includes(n));function Cw(e){let t=m_(e);return Object.entries(e.collapsed??{}).flatMap(([n,s])=>g_(t.get(n),s)?[n]:[])}var ic=(e,t)=>Object.entries(e?.prSubjects??{}).flatMap(([n,s])=>s.includes(t)?[n]:[]);function Nw(e,t){let n=Fe(e),s=Fe(t);return s.size>0&&[...s].every(o=>n.has(o))}function Dw(e,t,n){let s=e.goal,o=t?.head?t.head.description||t.head.title:null;if(s===null||s.now===null||t===null||o===null)return e;let r=Vd({...e,rows:[]},n),i=new Set(r.flatMap(l=>l.kind==="subject"?[l.id]:[]));return t.subjects.some(l=>i.has(l.id)&&l.status==="working"&&Nw(`${l.name} ${l.text}`,o))?{...e,goal:{...s,now:null}}:e}function Oa(e,t,n){if(t.status==="dropped"||n.some(a=>e.askSubjects[a.id]?.includes(t.id)))return null;let s=a=>H(t)?H(a):a.status==="done",o=e.subjects.filter(a=>a.into===null&&e.serves[a.id]===t.id&&s(a)&&_d(t.name,a.name)),[r,...i]=o;return r&&i.length===0?r:null}var ac=(e,t)=>Fe(t).size>Fe(e).size?t:e;function h_(e,t,n){let s=new Set(n.flatMap(r=>r.kind==="subject"?[r.id]:[])),o=t.filter(r=>r.into===null);return o.filter(H).length>1?!1:o.some(r=>H(r)?_d(e,r.name):s.has(r.id)&&Nw(e,r.name))}function Fw(e,t,n,s){if(e===null||t!==null&&!t.isMet)return[];let o=t===null&&h_(e.title,n,s)?null:e.title,r=t===null&&(e.description!==null||n.length>0);return(s.length>0||r)&&(o??e.description)!==null?[{kind:"part",id:"head",depth:0,text:o,description:e.description}]:[]}var w_=e=>e==="needsYou"||e==="tasks";function $w(e,t,n=[],s=0,o=[]){let[r,...i]=t;if(r?.kind!=="subject")return e;let a=r.mark===Rt.mark,d=r.mark===Y.queued.mark&&o.every(g=>g.status==="queued"||g.status==="dropped")&&e.mark!==Y.working.mark,{mark:c,tone:m}=a||d?r:e,p=[...i.map(g=>"branch"in g?{...g,branch:null}:g),...n];return{...e,mark:c,tone:w_(e.tone)?e.tone:m,name:ac(e.name,r.name),foldCount:p.length===0?0:r.foldCount+s,text:r.text,was:r.was,rows:p,subject:r}}var b_=e=>e.place==="done"?"done":e.place==="now"?"under-way":"to-come",y_=e=>e.tone==="needsYou"||e.tone==="tasks"?e.tone:null;function Hw(e,t){let n=e.filter(o=>o.place!=="dropped");if(n.length===0)return null;let s=n.filter(o=>o.place==="done").length;return{segments:n.map(o=>({state:b_(o),tone:t?"success":y_(o)})),slots:Math.max(5,n.length),label:`${s} of ${n.length} ${n.length===1?"milestone":"milestones"} done`}}function Uw(e,{open:t,foldedOpen:n},s,o){let r=rt(t,s,o);return n.length<2?[...r,...rt(n,s,o)]:[...r,{kind:"fold",id:`${e}open`,depth:o,...Y.queued,text:`${n.length} more`,workIds:[]}]}function k_(e,t,n,s){return[...t.closed.flatMap(r=>r.kind==="subject"?rt([r.subject],n,s):[kn(r.child,null,s,va(r.child,n.now))]),...iw(e,t.named,s)]}function jw(e,t,n,s){return[...Uw(e,t,n,s),...k_(e,t,n,s)]}function Gw(e){let{o:t,items:n,g:s,openMilestones:o,hasUnseenWork:r,ctx:i}=e,a=p=>t?.milestones.find(g=>g.id===p.id),l=p=>{let g=t?Gt(t,p.id):null;return g!==null&&(a(p)?.changedAt??1/0)<=g},d=({milestone:p,work:g,loose:b})=>{let h=a(p),y=O=>Uw(`${p.id}-`,O,i,1),w=O=>Aa(p.id,h?i.milestoneLinksOf(h):[],1,null).filter(P=>!O.some(_=>_.kind==="link"&&_.to.id===P.to.id)),S=p.rows.length>0,R=t&&h&&b.length===0&&!S?Oa(t,h,n):null;if(R){let O=N=>N.id!==R.id,P={open:g.open.filter(O),foldedOpen:g.foldedOpen.filter(O)},_=rt([R],i,0),E=y(P);return $w(p,_,[...w([..._,...E]),...E],P.open.length+P.foldedOpen.length,t?.subjects.filter(N=>N.into===null&&O(N)&&t.serves[N.id]===p.id))}let T=y(g),M=[...p.rows,...w(T),...b,...T],L=g.open.length+g.foldedOpen.length+b.length;return{...p,rows:M,foldCount:M.length===0?0:L}},c=o.map(d),m=s.isMet&&!r&&s.milestones.every(l);return{...s,milestonesLine:m?yw(s.milestones):null,bar:Hw(s.milestones.map(p=>c.find(g=>g.id===p.id)??p),s.isMet),milestones:c}}var Vw="finished-work",Ww="more-open-work",lc=e=>e.place==="done"||e.place==="dropped";function S_(e){let t=e.filter(s=>s.kind==="subject"&&s.mark===Y.dropped.mark).length,n=e.length-t;return[...n>0?[`${n} done`]:[],...t>0?[`${t} dropped`]:[]].join(", ")}function dc(e,t){let n=t.filter(o=>o.depth===0);if(n.length<2)return t;let s=e===Vw?S_(n):`${n.length} more open`;return[{kind:"work-fold",id:e,depth:0,text:s,rows:t}]}function Bw(e){let{o:t,items:n,milestones:s,work:o,ctx:r}=e,a=s.flatMap(m=>{let p=t.milestones.find(g=>g.id===m.id);return p?[{row:m,milestone:p}]:[]}).sort((m,p)=>(p.milestone.closedAt??p.milestone.changedAt)-(m.milestone.closedAt??m.milestone.changedAt)),l=new Set,d=a.flatMap(({row:m,milestone:p})=>{let g=Oa(t,p,n),b=o.some(w=>w.kind==="subject"&&w.subject.id===g?.id);if(g&&b)return l.add(g.id),rt([g],r,0).map(w=>w.kind==="subject"&&w.id===g.id?{...w,id:p.id,name:ac(p.name,w.name),standsFor:g.id}:w);let h=Gt(t,p.id),y=h!==null&&p.changedAt<=h;return[{kind:"subject",id:m.id,depth:0,mark:m.mark,tone:m.tone,isRunning:!1,name:m.name,text:y?null:m.text,stall:null,merged:null,was:y?null:m.was,hasChildren:!1,foldCount:0,standsFor:null,ask:null}]}),c=o.flatMap(m=>m.kind==="delegate"?[kn(m.child,null,0,va(m.child,r.now))]:l.has(m.subject.id)?[]:rt([m.subject],r,0));return dc(Vw,[...d,...c])}var Kw=2,uc="Prev: ",cc="\\u21A9",AH=`${cc} ${uc}`,it=3,qw=["held","working","waits-on-other","queued","closed"];function Xw(e,t,n={is:"fresh"},s=[],o=tw){let r=e.ledger.overview,i=rc(e),a=(r?.subjects??[]).filter(x=>x.into===null),l=x=>r===null||!Nd(r,x),d=new Set(e.ledger.items.flatMap(x=>r?.askSubjects[x.id]??[])),c=x=>H(x)&&d.has(x.id),m=x=>e.ledger.items.filter(D=>r?.askSubjects[D.id]?.includes(x.id)).map(D=>D.kind),p=x=>c(x)?Zu(kw(e.ledger.items,r?.askSubjects??{},x.id)):null,g=x=>c(x)?"held":x.status==="done"||x.status==="dropped"?"closed":x.status,b=(x,D)=>qw.indexOf(g(x))-qw.indexOf(g(D))||D.changedAt-x.changedAt,h=e.presence.isTurnRunning&&n.is==="fresh",y=Sw(r,e.ledger.items,h),w=(y.goal?.milestones??[]).filter(lc),S=(y.goal?.milestones??[]).filter(x=>!lc(x)),R=x=>r?.goal?r.serves[x.id]:void 0,T=x=>S.find(D=>D.id===R(x))?.id??null,M=x=>w.some(D=>D.id===R(x)),L=y.goal!==null&&!y.goal.isMet,O=x=>L||x!==void 0&&(T(x)!==null||!H(x)&&M(x)),P=x=>!L||x!==void 0&&T(x)!==null?!1:x!==void 0&&(R(x)==="none"||M(x))||S.length>0,_=x=>a.find(D=>D.id===x.subjectId),E=(r?.children??[]).filter(x=>Im(x,t,r===null?null:Gt(r,x.id))).sort((x,D)=>(D.lastActivityAt??D.startedAt)-(x.lastActivityAt??x.startedAt)),N=E.filter(x=>Ts(x,t)),$=E.filter(x=>!Ts(x,t)),ae=x=>(O(x)?N:E).some(D=>D.subjectId===x.id),Q=x=>!c(x)&&!l(x)&&!ae(x),we=new Set(S.filter(x=>x.place==="later").map(x=>x.id)),Pe=x=>we.has(T(x)??"")&&Q(x),et=a.filter(x=>H(x)&&!P(x)&&!Pe(x)).sort(b),Ft=et.filter(Q),Eo=Ft.slice(Math.max(0,6-(et.length-Ft.length))),Mn=x=>Eo.includes(x)||Pe(x),$t=x=>({open:x.filter(D=>H(D)&&!Mn(D)).sort(b),foldedOpen:x.filter(D=>H(D)&&Mn(D)).sort(b)}),li=x=>{let D=z=>Yu(z,Ea(E,z)),Z=z=>{let Ce=_(z);return Ce===void 0?!0:H(Ce)?O(Ce)&&!D(Ce):!l(Ce)};return rw([...a.filter(z=>!H(z)&&l(z)&&x(z)).map(z=>({kind:"subject",subject:z})),...$.filter(z=>Z(z)&&x(_(z))).map(z=>({kind:"delegate",child:z}))])},di={isNew:l,isHeld:c,holdKindsOf:m,askSettingMarkOf:p,items:e.ledger.items,linksOf:x=>H(x)?nw(x,c(x),o,ic(r,x.id)):[],milestoneLinksOf:x=>H(x)?Vu(x,o,ic(r,x.id)):[],running:E,isFinishedApart:!1,isTurnRunning:h,now:t},nn={...di,isFinishedApart:!0},vo=li(x=>!O(x)),Lo=vo.slice(0,Kw),ui=N.filter(x=>{let D=_(x),Z=Lo.some(z=>z.kind==="subject"&&z.subject===D);return D===void 0||!H(D)&&!Z}),sn=(x,D)=>x.map(Z=>kn(Z,null,D)),ci=x=>ui.filter(D=>{let Z=_(D);return(Z===void 0?null:T(Z))===x}),pi=li(O),gs=y.goal&&Gw({o:r,items:e.ledger.items,g:y.goal,openMilestones:S.map(x=>({milestone:x,work:$t(a.filter(D=>T(D)===x.id)),loose:sn(ci(x.id),1)})),hasUnseenWork:pi.length>0,ctx:nn}),Oo=r===null||gs===null?[]:Bw({o:r,items:e.ledger.items,milestones:gs.milestonesLine===null?w:[],work:pi,ctx:{...nn,running:$}}),Mo=x=>x.delegateState==="blocked",Io=ci(null),Co=Io.filter(x=>P(_(x))),No=a.filter(x=>H(x)&&P(x)).sort(b),Do=x=>c(x)||Ea(N,x).some(Mo),Fo=$t(a.filter(x=>T(x)===null&&!P(x))),$o=sn(Io.filter(x=>!P(_(x))),0),sd=()=>[...$o,...rt(Fo.open,nn,0),...sn(Co.filter(Mo),0),...rt(No.filter(Do),nn,0),...dc(Ww,[...sn(Co.filter(x=>!Mo(x)),0),...rt([...Fo.foldedOpen,...No.filter(x=>!Do(x))].sort(b),nn,0)]),...Oo],Ho=r?.head?{title:r.head.title,description:vr(r.head.title,r.head.description)}:null,A=L?sd():(()=>{let x={...Fo,closed:Lo,named:vo.slice(Kw)},D=[...$o,...jw("",x,di,0)];return[...Oo,...Fw(Ho,y.goal,a,D),...D]})();return Dw({isEmpty:A.length===0&&gs===null&&!y.canRestoreGoal,head:Ho,...y,goal:gs,rows:A,sync:i,syncText:Lm(i,t)},r,x=>s.includes(x))}function pc(e){return e.kind==="fold"?e.workIds:e.kind==="child"?[e.id]:e.kind!=="subject"?[]:e.standsFor===null?[e.id]:[e.id,e.standsFor]}function Qw(e){return[e.id,...e.subject?pc(e.subject):[]]}var gt=6e4;function x_(e,t){if(e.result?.state!=="pending"||t-e.result.at<gt)return e;let{result:n,...s}=e;return s}function R_(e,t){return Object.fromEntries(Object.entries(e).map(([n,s])=>[n,x_(s,t)]))}var A_=new Set(["id","collapsed","press","drawnVersions","item","finding","option"]);function zw(...e){return T_(P_(...e))}function T_({undrawable:e}){return Ti(e,t=>A_.has(t))}function P_(e,t,n,s=Xd,o={},r=!1,i=oc,a=null,l=e){let d=e.ledger,c=R_(e.lastActions,t),m=Iw(e,t,i),p=Cw(e),g=vw({ledger:d,lastActions:c,sent:e.sent,notes:o,turns:e.presence,sessionPrs:Qn(e),settleWindowMs:n,status:Ow(m.ledger),now:t,...s,lastTypedMessageAt:e.presence.lastTypedMessageAt,collapsed:p,canScrollConversation:r,otherMachine:a}),b=__(e,c,t,s,n,m.gh),{tracked:h,repo:y}=Qn(e),w=[...xe(g).map(R=>R.id),de,"session"];return{undrawable:{...g,lastActions:c,turns:{turnsStarted:e.presence.turnsStarted,turnsApplied:e.presence.turnsApplied},prs:b,statusPage:Xw(e,t,m.turn,p,{prs:It(b.drawn).filter(R=>R.state==="OPEN").map(R=>({id:j(R.ref),ref:R.ref,number:R.number,title:R.title,isDraft:R.isDraft,summary:uh(R,hr(m,R.ref),Yt(c)),isOnTab:!0})),endedPrs:Gu(e).map(R=>({id:j(R.ref),ref:R.ref,number:Number(qe(R.ref).number),title:R.title??"",isDraft:!1,summary:R.how==="merged"?Tr:Pr,isOnTab:b.drawn.some(T=>T.pr.ref===R.ref)})),knownPrs:[...new Set(h.map(R=>R.ref))],findings:g.findings.rows.flatMap(R=>R.finding&&R.state.is!=="settled"?[R.finding]:[]),repo:y}),sync:m,drawnVersions:Hh(l,w,b.drawn.map(R=>R.pr))}}}function Jw(e,t,n,s){return n?Oi.some(o=>o.isRunning):F(t)?t==="prs"?hh(It(e.prs.drawn),e.lastActions,s):xh(e,t)||e.sync.ledger.is==="checking":mg(e.statusPage)}function __(e,t,n,{shownSince:s,timesAway:o,listInput:r,undoShown:i,undoOut:a},l,d){let c=$e(Object.entries(t).map(([g,b])=>vt(g)?Fg(Xe(g,b,void 0,e.presence,n)):null)),m=Gh(e.prViews,e.ledger,t,{shownSince:s,timesAway:o,lastTypedMessageAt:e.presence.lastTypedMessageAt,listInput:r,now:n,settleWindowMs:l,undoShown:i,undoOut:a,pressOutSince:c}),p=Yt(t);return{drawn:m,branchRef:e.prViews.branchRef,count:m.filter(g=>g.state.is==="open"&&zg(g.pr,p)).length,olderText:ah(e.prViews,e.ledger),order:qh(e.ledger.prOrder,m,{lastActions:t,turns:{turnsStarted:e.presence.turnsStarted,turnsApplied:e.presence.turnsApplied},now:n},s),gh:d,refresh:Qh({...e.prViews,isGhMissing:e.prViews.isGhMissing===!0},e.ledger,{lastActions:t,turns:{turnsStarted:e.presence.turnsStarted,turnsApplied:e.presence.turnsApplied},now:n},s),clear:ew(e.prViews,e.ledger),pressOutSince:c}}var Ks=(e,t)=>JSON.stringify(e?.lastActions[t]??null);var E_=e=>{let t=e.statusPage,n=_s(t.goal),s=[...n.flatMap(l=>l.rows),...t.rows],o=s.filter(l=>l.kind==="work-fold"),r=l=>l.filter(d=>d.kind==="subject"&&d.foldCount>0).map(d=>d.id),i=r(o.flatMap(l=>l.rows)),a=[...n.filter(l=>l.foldCount>0).map(l=>l.id),...r(s),...i];return{statusFolds:o.map(l=>l.id),parents:[...new Set(a)],parentsInWorkFolds:i}};function v_(e,t){let n={statusFolds:[],parents:[],rows:[]};if(t==="overview")return{...n,...E_(e)};if(t==="prs")return{...n,rows:yr(It(e.prs.drawn),e.lastActions).map(o=>o.id)};let s=new Set((t==="needsYou"?[...e.needsYou.questions,...e.needsYou.tasks]:e.findings.rows).filter(o=>o.state.is!=="settled").map(o=>o.id));return{...n,rows:aa(e)[t].flatMap(o=>s.has(o.id)?[o.id]:[])}}function L_(e,t){let n=o=>!t.collapsed.includes(o),s=e.parents.filter(o=>!e.parentsInWorkFolds?.includes(o));return e.statusFolds.some(o=>t.statusUnfolded.includes(o))||s.some(n)||e.rows.some(n)}function O_(e,t){return t??!e}function M_(e,t,n){let s=O_(L_(e,t),n),o=(i,a)=>s?[...i,...a.filter(l=>!i.includes(l))]:i.filter(l=>!a.includes(l)),r=[...e.parents,...e.rows];return{statusUnfolded:o(t.statusUnfolded,e.statusFolds),collapses:r.flatMap(i=>t.collapsed.includes(i)===s?[{id:i,isCollapsed:!s}]:[])}}function Zw(e,t,n,s){return M_(v_(e,t),n,s)}var Jn=(e,t)=>t!==void 0&&t.at!==e.atBefore&&t.reply?.trim()===e.text;function fc(e,t){let n=t?.delivery?.state;return Jn(e,t)&&(n==="held"||n==="queued")}var eb=(e,t)=>Jn(e,t)||!e.isConfirmed;function tb(e,t,n){let s=e.sentReplies[n.id],o=t.lastActions[n.id],r=n.feedback?.is==="queued"||n.feedback?.is==="done",i=Object.values(e.pressesOut).findLast(l=>l.isReply&&l.rowId===n.id),a=s===void 0?o?.at!==i?.atBefore:Jn(s,o);return r&&a}var nb=e=>e.isWaiting&&!e.isCollapsed;function Or(e,t){let n=new Set(Object.values(e.pressesOut).flatMap(o=>o.isReply?[o.rowId]:[])),s=o=>n.has(o.id)&&!tb(e,t,o);return xe(t).flatMap(o=>o.state.is==="handedOff"&&!s(o)?[o.id]:[])}function sb(e,t){let n=new Set(t.collapsed);for(let[s,o]of Object.entries(e.collapses))o.isCollapsed?n.add(s):n.delete(s);return n}function Sn(e,t){let n=sb(e,t),s=[e.handOffOpened?.id,e.typing];for(let o of Or(e,t))s.includes(o)||n.add(o);return[...n]}function be(e,t,n){let s=Sn(e,t);return n==="prs"?yr(It(t.prs.drawn),t.lastActions,s):aa({...t,collapsed:s})[n]}function Ma(e,t){return e.listInput!==null&&t-e.listInput.last<jn}function ht(e,t,n){return F(n)?e.selection[n].id??be(e,t,n).find(nb)?.id??null:e.statusSelection}function ob(e,t,n){if(!F(n))return null;let s=ht(e,t,n);return s!==null&&!Sn(e,t).includes(s)?s:null}function mc(e,t,n,s){if(!F(t))return!1;let{id:o,guard:r}=e.selection[t];return o===n&&r!==null&&s<r.at+er}function Mr(e,t,n,s,o){if(!F(t))return!1;let{id:r,guard:i,pressMovedAt:a}=e.selection[t],l=a!==void 0&&o<a+er;return s==="key"&&r===n&&l||mc(e,t,n,o)&&i?.by===s}var at=(e,t,n)=>{let s=e.handOffOpened??null,o=e.repliedOn??null,r=s!==null&&s.tab===t&&s.id!==n.id,i=o!==null&&o.tab===t&&o.id!==n.id,l=n.guard?.by==="click"&&e.config.countsClicks?null:n.guard,d={...e.selection,[t]:{...n,guard:l}};return{...e,selection:d,handOffOpened:r?null:s,repliedOn:i?null:o}};function I_(e,t){let n=e.flatMap((s,o)=>nb(s)?[{id:s.id,index:o}]:[]);return n.find(s=>s.index>=t)??n.filter(s=>s.index<t).pop()??{id:null,index:-1}}function rb(e,t,n,s){let o=t.lastActions[n]?.at;return Object.values(e.pressesOut).some(r=>r.rowId===n)||o!==void 0&&o>=s-W}function gc(e,t,n,s,o,r){let i=I_(be(e,t,n),o),a=Object.values(e.pressesOut).some(b=>b.rowId===s&&b.by==="click"),l=e.repliedOn?.id===s&&e.repliedOn.by==="click",d=a||l?{by:"click",at:r}:null,c=e.repliedOn?.id===s||rb(e,t,s,r),m={...i,guard:d,...c?{pressMovedAt:r}:{}},p=at(e,n,m),g=e.tab===n&&i.id!==null;return I(p,...g?[{kind:"reveal",tab:n,id:i.id,closedId:s}]:[])}function ib(e,t,n){let s=e.repliedOn??null;if(s===null||!Or(e,t).includes(s.id))return I(e);let{tab:o,id:r}=s,i=be(e,t,o).findIndex(a=>a.id===r);return gc(e,t,o,r,i,n)}var C_=(e,t)=>e.repliedOn?.id!==t&&Object.values(e.pressesOut).some(n=>n.isReply&&n.rowId===t);function ab(e,t,n,s){let o=e.handOffOpened??null,r=o!==null&&!Or(e,t).includes(o.id),i=hc(r?{...e,handOffOpened:null}:e,t,s);for(let a of Bn){let l=be(i.ui,t,a),d=i.ui.selection[a],c=d.id===null?-1:l.findIndex(P=>P.id===d.id),m=d.index>=0,p=d.id!==null&&m&&c<0,g=d.id!==null&&(i.ui.waitingSeen[a]??[]).includes(d.id),b=!p&&g&&l[c]?.isWaiting===!1,h=d.id!==null&&i.ui.typing===d.id,y=d.id!==null&&xe(t).some(P=>P.id===d.id&&P.state.is==="held"),w=i.ui,S=i.commands,R=b&&d.id!==null&&C_(i.ui,d.id);if((p||b)&&!h&&!y&&!R&&d.id!==null)if(b&&!rb(w,t,d.id,s)&&Ma(w,s))w={...w,heldClose:{...w.heldClose,[a]:d.id}};else{let _=gc(w,t,a,d.id,p?d.index:c,s);w=_.ui,S=[...S,..._.commands]}else c>=0&&c!==d.index&&(w=at(w,a,{...d,index:c}));let T=w.selection[a].id,M=T===null&&w.shownSince===null,L=T!==null&&w.typing===T,O=M||L?null:Kg(l,T,n[a]??[]);O!==null&&(w=at(w,a,{id:O,index:l.findIndex(P=>P.id===O),guard:null})),w={...w,waitingSeen:{...w.waitingSeen,[a]:l.filter(P=>P.isWaiting).map(P=>P.id)}},i={ui:w,commands:S}}return i}var lb=(e,t)=>{let{[t]:n,...s}=e;return s};function hc(e,t,n){let s=I(e);for(let o of Bn){let r=s.ui.heldClose[o];if(r===void 0)continue;let i={...s.ui,heldClose:lb(s.ui.heldClose,o)},a=s.ui.selection[o],l=be(s.ui,t,o),d=l.findIndex(m=>m.id===r),c=l[d]?.isWaiting===!0;if(a.id!==r||c)s={ui:i,commands:s.commands};else if(d<0||!Ma(s.ui,n)){let m=gc(i,t,o,r,d>=0?d:a.index,n);s={ui:m.ui,commands:[...s.commands,...m.commands]}}}return s}function Lr(e,t,n,s,o,r){if(!F(n))return{...e,statusSelection:s};let i=s===null?-1:be(e,t,n).findIndex(c=>c.id===s),a=o==="click"?{by:o,at:r}:null,l=e.typing!==null&&e.typing!==s?null:e.typing,d=lb(e.heldClose,n);return{...at(e,n,{id:s,index:i,guard:a}),typing:l,heldClose:d}}function N_(e,t,n,s){let o=It(e.prs.drawn),r=o.findIndex(m=>j(m.ref)===t);if(r<0)return null;let i=m=>new Set(yr(m,e.lastActions).map(p=>p.id)),[a,l]=[i(o.slice(0,r)),i(o.slice(r))],d=s.findIndex(m=>l.has(m)),c=d>=0?d:s.findLastIndex(m=>a.has(m))+1;return n===1?c-1:c}function db(e,t,n,s,o){let r=ht(e,t,e.tab)??"",i=s.indexOf(r),a=i<0?N_(t,r,n,s)??i:i,l=qg(a,n,s.length),d=s[l];return d===void 0?e:Lr(e,t,e.tab,d,"key",o)}function qs(e,t,n,s,o){let r=e.tab,i=F(r)&&Or(e,t).includes(n);if(i&&!sb(e,t).has(n))return I({...e,handOffOpened:s?null:{tab:r,id:n},typing:s&&e.typing===n?null:e.typing});let a={...e,collapses:{...e.collapses,[n]:{isCollapsed:s,at:o}}};return s&&a.repliedOn?.id===n&&(a={...a,repliedOn:null}),i&&F(r)&&(a={...a,handOffOpened:s?null:{tab:r,id:n}}),s&&a.typing===n&&(a={...a,typing:null}),s&&F(r)&&e.selection[r].id===null&&ht(e,t,r)===n&&(a=at(a,r,{id:n,index:be(e,t,r).findIndex(l=>l.id===n),guard:null})),I(a,{kind:"save-collapse",id:n,isCollapsed:s})}function ub(e,t,n,s,o){let r=e.tab;if(!F(r))return I(e);if(Sn(e,t).includes(n)){let i=qs(e,t,n,!1,o);return{...i,ui:Lr(i.ui,t,r,n,s,o)}}return ht(e,t,r)!==n?I(Lr(e,t,r,n,s,o)):Mr(e,r,n,s,o)?I(e):qs(e,t,n,!0,o)}var D_=(e,t,n)=>n?e.includes(t)?[...e]:[...e,t]:e.filter(s=>s!==t);function cb(e,t,n){return{...e,statusUnfolded:D_(e.statusUnfolded,t,n)}}function pb(e,t,n,s){let o={statusUnfolded:e.statusUnfolded,collapsed:Sn(e,t)},r=Zw(t,e.tab,o,n),i=Or(e,t),a=r.collapses.filter(d=>d.isCollapsed||!i.includes(d.id)),l={...e,statusUnfolded:r.statusUnfolded};return a.reduce((d,c)=>{let m=qs(d.ui,t,c.id,c.isCollapsed,s);return{ui:m.ui,commands:[...d.commands,...m.commands]}},I(l))}function Ia(e,t,n){let s=e.restoring;if(s===null)return I(e);let o=Bn.find(y=>be(e,t,y).some(w=>w.id===s.id&&w.isWaiting));if(o===void 0)return I(e);let{id:r,reply:i}=s,a=e.drafts[r],d=i===void 0||a!==void 0&&Ms(a)?e.drafts:{...e.drafts,[r]:{text:i,since:n}},c={...e,drafts:d,restoring:null};if(e.typing!==null&&e.typing!==r)return I(c);let m=be(e,t,o).findIndex(y=>y.id===r),p=s.by==="click"?{by:"click",at:n}:null,g=i===void 0?e.typing:r,b=at({...c,typing:g},o,{id:r,index:m,guard:p}),h=i===void 0?[]:[{kind:"focus-field",id:r}];return I(b,...e.tab===o?[{kind:"reveal",tab:o,id:r,closedId:null}]:[],...h)}function wt(e,t){let n=Object.values(e.pressesOut).flatMap(o=>o.action==="undo"||o.action==="pr-undo"?[o.rowId]:[]),s=e.config.undoClock==="first-read"?Object.entries(e.undoSeen).flatMap(([o,r])=>r+W>t?[o]:[]):void 0;return{replies:Ki(e.typing,e.drafts),drafted:pg(e.drafts),discarded:zd(e.discarded,e.shownSince),shownSince:e.shownSince,timesAway:e.timesAway,listInput:e.listInput,...s===void 0?{}:{undoShown:s},undoOut:n}}var F_=(e,t)=>xe(e).some(n=>n.id===t)||ba(e.prs.drawn).includes(t),Na=(e,t)=>e.sentReplies[t]!==void 0&&e.drafts[t]?.text.trim()===e.sentReplies[t].text;function fb(e,t,n,s,o){let r=e.sentReplies[n],i=r!==void 0&&Na(e,n)&&fc(r,t.lastActions[n]),a=i?void 0:e.drafts[n],l=s!==void 0?{text:s,since:o}:a??{text:"",since:o},d=i?{...e.sentReplies,[n]:{...r,isDraftCleared:!0}}:e.sentReplies,c={...e,typing:n,drafts:{...e.drafts,[n]:l},sentReplies:d,repliedOn:null},m=e.tab;return F(m)&&e.selection[m].id===null&&ht(e,t,m)===n&&(c=at(c,m,{id:n,index:be(e,t,m).findIndex(p=>p.id===n),guard:null})),I(c,{kind:"focus-field",id:n})}function mb(e,t,n,s){return{...e,drafts:{...e.drafts,[t]:{text:n,since:e.drafts[t]?.since??s}}}}function gb(e,t,n,s,o){let r=e.typing===n?null:e.typing;if(!s)return I(Ca({...e,typing:r},t,o));let{[n]:i,...a}=e.drafts,{[n]:l,...d}=e.sentReplies,c=Na(e,n)?d:e.sentReplies,m=Ca({...e,typing:r,drafts:a,sentReplies:c},t,o),p=m.drafts[n]!==void 0;return I(p?m:{...m,discarded:{...zd(e.discarded,e.shownSince),[n]:o}})}function $_(e,t){let n=e.lastActions[t];return n?.reply!==void 0&&Zo(n)?{reply:n.reply}:{}}function H_(e,t,n,s){let o=e.restoring?.id===t;if(n){let{[t]:i,...a}=e.sentReplies;return{...e,sentReplies:a,restoring:e.restoring&&o?{...e.restoring,at:s}:e.restoring}}let r=e.typing===t&&Na(e,t)?null:e.typing;return{...e,typing:r,restoring:o?null:e.restoring}}var U_=e=>e.action==="undo"||e.action==="pr-undo";function wc(e,t,n,s,o){let r=Rr(n),i=Be(n),a=n.action==="type",d=!(a&&e.sentReplies[r]?.text!==n.text.trim())&&Object.values(e.pressesOut).some(P=>P.rowId===r&&P.action===i),c=a&&n.text.trim()==="";if(d||c||Mr(e,e.tab,r,s,o))return I(e);let m=wt(e,o),p=e.nextPressId,g=t.lastActions[r]?.at??null,b=Ks(t,r),h={pressId:p,rowId:r,tab:e.tab,action:i,isReply:a,at:o,atBefore:g,lastBefore:b,by:s},{[r]:y,...w}=e.errors,{[r]:S,...R}=e.notes,T={...e,nextPressId:p+1,pressesOut:{...e.pressesOut,[p]:h},errors:w,notes:R,...n.action==="undo"?{restoring:{id:r,at:o,by:s,...$_(t,r)}}:{}};if(a){let P=n.text.trim(),_={pressId:p,text:P,atBefore:g,isConfirmed:!1};T={...T,typing:T.typing===r?null:T.typing,handOffOpened:T.handOffOpened?.id===r?null:T.handOffOpened,drafts:{...T.drafts,[r]:{text:n.text,since:T.drafts[r]?.since??o}},sentReplies:{...T.sentReplies,[r]:_}}}let M=e.tab;if(!U_(n)&&!zn(n)&&F(M)&&e.selection[M].id===null){let P=be(e,t,M).findIndex(_=>_.id===r);P>=0&&(T=at(T,M,{id:r,index:P,guard:null}))}let O=a&&F(M)&&ht(T,t,M)===r;return T={...T,repliedOn:O?{tab:M,id:r,pressId:p,by:s}:null},I(T,{kind:"press",pressId:p,press:n,holds:m,when:Uh(t,n)})}function j_(e,t){let n=xe(e).find(r=>r.id===t)?.state,s=e.prs.drawn.find(r=>j(r.pr.ref)===t)?.state,o=n??s;return o?.is==="settled"?o.at:null}function hb(e,t,n,s){let o=e.config.undoClock==="first-read"?e.undoSeen[n]??null:j_(t,n);return o!==null&&s<o+W}function wb(e,t,n){if(!F(e.tab))return I(e);let s=fr(t,()=>!0,a=>a),o=a=>e.config.undoClock==="session"||hb(e,t,a,n),r=Vg(e.tab,s,t.prs.drawn).filter(a=>o(Rr(a.press))),i=Gg(r);return i===null?I(e):wc(e,t,i.press,"key",n)}function G_(e,t){let n=e.listInput===null||e.listInput.last<=t.at,s=e.nextPressId===t.pressId+1;return e.tab===t.tab&&e.typing===null&&n&&s}var V_=(e,t)=>xe(e).find(n=>n.id===t)?.feedback?.is==="notSent";function bb(e,t,n,s,o){let r=e.pressesOut[n];if(r===void 0)return I(e);let{[n]:i,...a}=e.pressesOut,l={...e,pressesOut:a};if(r.action==="resume")return I(l);let d=r.rowId,m=(r.action==="undo"||r.action==="pr-undo")&&!hb(e,t,d,o),p=F_(t,d)&&!m;s.note==="stale"&&(l=p?{...l,notes:{...l.notes,[d]:{note:"stale",at:o}}}:{...l,notice:{text:Ds(),at:o,isError:!1}});let g=s.isMadeAgain||V_(t,d)?null:s.error;g!==null&&(l=p?{...l,errors:{...l.errors,[d]:{text:g,at:o}}}:{...l,notice:{text:g,at:o,isError:!0}});let b=Mg(s);!b&&l.repliedOn?.pressId===n&&(l={...l,repliedOn:null});let h=l.sentReplies[d];h?.pressId===n&&(l=s.error!==null||s.note!==null?Sb(l,t,d,!0,o):{...l,sentReplies:{...l.sentReplies,[d]:{...h,isConfirmed:b}}}),r.action==="undo"&&(l=H_(l,d,b,o));let y=Ia(l,t,o);l=y.ui,s.isDemoSent&&(l={...l,demoReplies:[...l.demoReplies,{pressId:n,dueAt:o+gg}]});let S=r.isReply&&(s.error!==null||s.note==="stale")&&!s.isMadeAgain;if(!(S||s.isRowFailed)||!G_(l,r))return I(l,...y.commands);let R=F(r.tab)?be(l,t,r.tab).findIndex(M=>M.id===d):-1,T=F(r.tab)?at(l,r.tab,{id:d,index:R,guard:null}):l;return S?I({...T,typing:d},...y.commands,{kind:"focus-field",id:d}):I(T,...y.commands)}function yb(e,t){let n=e.lastActions[t.rowId]?.delivery?.state;return n==="held"||n==="queued"}function kb(e,t){return Object.values(e.pressesOut).flatMap(n=>yb(t,n)?[]:[n.at+gt])}function bc(e,t,n){let s=a=>n>=a.at+gt&&!yb(t,a),o=Object.values(e.pressesOut).filter(s);if(o.length===0)return e;let r=Object.fromEntries(Object.entries(e.pressesOut).filter(([,a])=>!s(a))),i=o.some(a=>a.pressId===e.repliedOn?.pressId);return{...e,pressesOut:r,repliedOn:i?null:e.repliedOn}}function W_(e,t,n){let s=e.sentReplies[n];if(s===void 0)return"keep";let o=Object.values(e.pressesOut).some(r=>r.pressId===s.pressId);return B_(s,t.lastActions[n],o)}function B_(e,t,n){if(t===void 0)return e.atBefore===null&&n?"wait":e.isConfirmed?"release":"keep";if(!Jn(e,t))return n?"wait":"keep";if(fc(e,t))return"wait";let s=t.delivery?.state;return s==="unconfirmed"?s:s==="failed"?"keep":"release"}function Sb(e,t,n,s,o){let{[n]:r,...i}=e.sentReplies,a=!s&&!r?.isDraftCleared;if(r===void 0||e.typing===n||a)return e;let l=s?i:{...i,[n]:{...r,isDraftCleared:!1}},d=e.drafts[n],c=t.lastActions[n],m=Jn(r,c)?c?.at:void 0,p=d!==void 0&&Ms(d);return!r.isDraftCleared||!eb(r,c)||p?{...e,sentReplies:l}:{...e,sentReplies:l,drafts:{...e.drafts,[n]:{text:r.text,since:m??o}}}}function Ca(e,t,n){let s=e;for(let o of Object.keys(e.sentReplies)){if(Object.values(e.pressesOut).some(y=>y.rowId===o&&y.action==="undo")||e.restoring?.id===o)continue;let i=W_(s,t,o);(i==="keep"||i==="unconfirmed")&&(s=Sb(s,t,o,i==="keep",n));let a=s.sentReplies[o],l=t.lastActions[o],d=a!==void 0&&Jn(a,l)&&l?.delivery?.state==="queued";if(!(i==="release"||d)||s.typing===o)continue;let{[o]:c,...m}=s.sentReplies,{[o]:p,...g}=s.drafts,b=Na(s,o),h=d&&b?{...m,[o]:{...a,isDraftCleared:!0}}:s.sentReplies;s={...s,drafts:b?g:s.drafts,sentReplies:d?h:m}}return s}var K_=200,q_=15e3,Sc="inbox.handledDeliveries",xn=new Set,Ys=new Map,Da=new Set,yc=Promise.resolve(),kc=!1;function Y_(){try{let e=window.sessionStorage?.getItem(Sc);if(!e)return[];let t=JSON.parse(e);return Array.isArray(t)?t.filter(n=>typeof n=="string"&&n!==""):[]}catch{return[]}}function X_(e){try{window.sessionStorage?.setItem(Sc,JSON.stringify([...e]))}catch{return}}function Rb(){if(!kc){kc=!0;for(let e of Y_())xn.add(e)}}function Q_(e){for(Rb(),xn.add(e);xn.size>K_;){let t=xn.values().next().value;if(t===void 0)break;xn.delete(t)}X_(xn)}function z_(e){return typeof e=="object"&&e!==null&&typeof e.message=="string"||e instanceof Error?e.message:String(e)}function J_(){let e=f.hostCapabilities;return typeof e=="object"&&e!==null&&"message"in e&&!!e.message}function Z_(e){return typeof e=="object"&&e!==null&&typeof e.deliveryId=="string"&&e.deliveryId!==""&&typeof e.text=="string"&&e.text!==""}function Ir(e=!1){if(xn.clear(),Ys.clear(),Da.clear(),yc=Promise.resolve(),kc=!1,e)try{window.sessionStorage?.removeItem(Sc)}catch{return}}async function xb(e,t,n,s,o){if(!(f.isDisposed||n!==f.viewGeneration||f.thread!==s)&&!Da.has(e)){Da.add(e);try{let r=await ct("inbox_delivery",{deliveryId:e,outcome:t,demo:f.isDemo,tab:f.ui.tab,...wt(f.ui,Date.now())},pt);Ys.delete(e),!f.isDisposed&&n===f.viewGeneration&&f.thread===s&&r?.view&&o(r,n,s)}catch{n===f.viewGeneration&&f.thread===s&&Ys.set(e,t)}finally{Da.delete(e)}}}function Fa(e,t,n=f.thread){if(f.isDisposed)return;let s=n&&n!==""?n:null;if(!s||f.thread!==s||!!!(e&&e.length>0)&&Ys.size===0)return;let r=J_();if(!r&&!f.isConnected)return;Rb();let i=f.viewGeneration,a=[],l=[],d=new Set;for(let[c,m]of Ys)l.push({deliveryId:c,outcome:m}),d.add(c);for(let c of e??[])if(!(!Z_(c)||d.has(c.deliveryId))&&!xn.has(c.deliveryId)){if(Q_(c.deliveryId),!r){l.push({deliveryId:c.deliveryId,outcome:{state:"rejected",reason:"This host does not support sending messages from the inbox pane."}});continue}a.push(c)}if(!(a.length===0&&l.length===0)){for(let c of l){if(f.isDisposed||i!==f.viewGeneration||f.thread!==s)return;xb(c.deliveryId,c.outcome,i,s,t)}a.length!==0&&(yc=yc.then(async()=>{for(let c of a){if(f.isDisposed||i!==f.viewGeneration||f.thread!==s)return;let m,p=!1;try{let g=await lr("ui/message",{role:"user",content:[{type:"text",text:c.text}]},q_);g?.isError?m={state:"rejected",reason:g.content?.[0]?.text||"The host refused the message."}:m={state:"accepted",queuedId:null}}catch(g){let b=z_(g);p=/^The inbox did not answer in \\d+ s$/.test(b),m={state:p?"unconfirmed":"rejected",reason:b}}if(f.isDisposed||i!==f.viewGeneration||f.thread!==s)return;Ys.set(c.deliveryId,m),xb(c.deliveryId,m,i,s,t)}}))}}function eE(e,t,n,s,o){if(o<=0)return 0;if(o>=1)return 1;let r=(l,d,c)=>3*(1-l)*(1-l)*l*d+3*(1-l)*l*l*c+l**3,i=0,a=1;for(let l=0;l<30;l++){let d=(i+a)/2;r(d,e,n)<o?i=d:a=d}return r((i+a)/2,t,s)}var Ab=e=>eE(0,0,.58,1,e);var Zn={response:300,damping:1,epsilon:.5},Tb=2e3,ne=16,Pb=1,Eb=(e,t,n)=>Math.abs(e.x-t)<n.epsilon&&Math.abs(e.v)*ne<n.epsilon;function Qt(e,t,n,s=Zn){let o=2*Math.PI/s.response,{x:r,v:i}=e;for(let a=0;a<n;a+=Pb){if(a%ne===0&&Eb({x:r,v:i},t,s))return{x:t,v:0};let l=Math.min(Pb,n-a);i+=(-o*o*(r-t)-2*s.damping*o*i)*l,r+=i*l}return{x:r,v:i}}function Xs(e,t,n=Zn){let s=[e.x],o=e;for(;!Eb(o,t,n)&&(s.length-1)*ne<1e4;)o=Qt(o,t,ne,n),s.push(o.x);return s[s.length-1]=t,s}var _b=(e,t,n)=>(Xs(e,t,n).length-1)*ne;function tE(e){let t=_b({x:0,v:0},Tb,e),n=t,s={x:0,v:0};for(let o=ne;o<t;o+=ne)s=Qt(s,Tb,ne,e),n=Math.max(n,_b(s,0,e));return n}var ve=tE(Zn);var vb="turn-back";var Rn=200,U=120,G=150,lt=8,$a=new Map,nE=2e3;function le(e,t={x:0,v:0},n=lt/2){let s=`${e} ${t.x} ${t.v} ${n}`,o=$a.get(s);if(o!==void 0)return o;let r=Xs(t,e).findLastIndex(a=>e-a>n)+1,i=Math.min(r*ne,ve-G);return $a.size>=nE&&$a.clear(),$a.set(s,i),i}var An=ve,Lb=1e3,xc=e=>e>=An?1:Math.min(1,Math.max(0,Qt({x:0,v:0},Lb,e).x/Lb)),Rc=.2,ze=Rc/2,Ob=G*ze;function Ha(e){if(e<=ze)return 0;let t=1-ze/e,n=0,s=1;for(let o=0;o<30;o++){let r=(n+s)/2;Ab(r)<t?n=r:s=r}return Math.ceil(s*U)}var Ac=Ha(1),Mb=(e,t)=>(Xs(t,e).length-1)*ne;function Ua(e,t,n){if(le(e,t)===0)return[{to:1,ms:G}];let s=Math.max(G,Mb(e,t));return[n<Rc?{to:1,ms:s,isEasedIn:!0,name:vb}:{to:1,ms:s}]}function ja(e,t,n=lt/2){let s=le(e,t,n),o={to:1,ms:G},r=Math.min(s,Ob),i=s-r,a=i>0?[{to:ze,ms:i}]:[];return s>0?[{to:ze,ms:r},...a,o]:[o]}function Ga(e){let t={to:0,ms:U};return e>ze?[{to:ze,ms:0},t]:[t]}var Tc=Mb;function Tn(e){let t=e?G:U;return{taken:{delayMs:0,ms:t},left:{delayMs:t/2,ms:t/2}}}var Pc=(e,t=lt)=>-t*(1-Math.min(1,Math.max(0,e)));var es=e=>e.hasOpenForm&&e.state!=="settling",_c=e=>e.state==="settling"||e.leavesSettled===!0,sE=(e,t)=>_c(e)&&t-e.since<Va(e);function Nb(e,t,n,s,o,r){let i=d=>d===void 0?{track:t}:{track:t,left:d};if(!sE(t,s))return{track:t};if(e?.track.since===t.since)return i(e.left);let a=e?.left,l=e!==void 0&&a!==void 0&&s-e.track.since<Ac;return l&&t.state==="opening"&&!r(a)?{track:{...t,since:e.track.since},left:a}:l?{track:t}:i(n!==void 0&&o(n)?n:void 0)}var oE={entering:G,opening:G,closing:U,settling:Rn,leaving:U,closed:0,open:0,settled:0,undoing:0},Db=Object.fromEntries(Object.entries(oE).map(([e,t])=>{let n=e==="leaving"||e==="closing"?U:0;return[e,t>0?Math.max(t,n+ve):0]}));function ts(e){return Db[e]>0}var Va=e=>Db[e.state]+(ts(e.state)&&_c(e)?U:0);function Pn(e,t,n,s=!1,o=!1){let r=t==="undoing"?"settled":t;if(!e)return s&&!o&&r!=="gone"?Fb(r,n):Cb(void 0,r,t,n);let i=$b(e)===r?e:rE(e,r,n);return ts(i.state)&&!o&&n-i.since<Va(i)?i:Cb(i,r,t,n)}var Qs=(e,t)=>e!==null&&!e.entersFaint&&e.since===t&&(e.state==="entering"||_c(e))?{...e,entersFaint:!0}:e;function Fb(e,t){let n={state:"entering",since:t,hasOpenForm:e==="open"};return e==="settled"?{...n,entersSettled:!0}:n}function $b({state:e,hasOpenForm:t,entersSettled:n}){switch(e){case"entering":return n?"settled":t?"open":"closed";case"opening":case"open":return"open";case"closing":case"closed":return"closed";case"settling":case"settled":case"undoing":return"settled";case"leaving":return"gone"}}var Ib=(e,t)=>e.leavesSettled===!0&&t-e.since<Ac;function rE(e,t,n){let s=$b(e)==="settled"?{leavesSettled:!0}:{};switch(t){case"open":return Ib(e,n)?{...e,state:"opening",hasOpenForm:!0}:{state:"opening",since:n,hasOpenForm:!0,...s};case"closed":return Ib(e,n)?{...e,state:"closing"}:e.state==="leaving"?Fb("closed",n):{state:"closing",since:n,hasOpenForm:e.hasOpenForm,...s};case"settled":return{state:"settling",since:n,hasOpenForm:e.hasOpenForm};case"gone":return{state:"leaving",since:n,hasOpenForm:e.hasOpenForm}}}function ns(e,t,n,s){let o=new Set(e.map(n)),r=[],i=new Map,a=r;for(let l of t){let d=n(l);o.has(d)?(a=[],i.set(d,a)):s(l)&&a.push(l)}return[...r,...e.flatMap(l=>[l,...i.get(n(l))??[]])]}function Cb(e,t,n,s){if(t==="gone")return null;let o=n==="undoing"?"undoing":t;return e?.state===o?e:{state:o,since:s,hasOpenForm:o==="open"}}function Hb(e,t,n=0){let s=0;for(let o of e)o.state==="leaving"&&(s=Math.max(s,o.since+n+U-t));return s}function zs(e,t,n){let s=n(e),o=n(e.filter(i=>!t(i))),r=0;return e.map((i,a)=>{let l=t(i)?s[a]:o[r++];if(l===void 0)throw new Error("padsOf returned fewer pads than rows");return l})}var Ec=()=>matchMedia("(prefers-reduced-motion: reduce)").matches,Ub=()=>document.visibilityState!=="visible",Cr=null,fe=()=>Ec()||Ub()||Cr!==null;function jb(e){document.documentElement.classList.toggle("at-rest",e)}function vc(){Cr=f.requested+1,jb(!0)}function Gb(){document.documentElement.classList.contains("at-rest")&&vc()}function Vb(e){Cr===null||Ub()||e<Cr||(Cr=null,C.getBoundingClientRect(),jb(!1))}var je="ease-out",K=new WeakMap,Wb=new WeakSet;function Lc(e,t,n,s=!1){s&&(e.style.overflow="clip");let o=e.animate(t,n);Cs.add(o),s&&Wb.add(o);let r=()=>{Cs.delete(o),!f.isDisposed&&(e.getAnimations().some(i=>Wb.has(i))||(e.style.overflow=""))};return o.onfinish=r,o.oncancel=r,o}var te=e=>e?.playState==="running";function Oc(e){let t=K.get(e);return t!==void 0&&te(t.anim)&&Number(t.anim.currentTime??0)>=t.delay}function Wa(e){let t=K.get(e);return t!==void 0&&te(t.anim)?Math.max(0,t.startsAt-Date.now()):0}function qb(e,t){let n=K.get(e);return n!==void 0&&n.size==="height"&&te(n.anim)&&le(n.to,t)>0}function Mc(e){let t=K.get(e);return t!==void 0&&te(t.anim)&&t.scalesEdges}function Re(e,t){let n=K.get(e);if(!n||!te(n.anim))return{x:t,v:0};let s=Number(n.anim.currentTime??0)-n.delay;return s<0?{x:n.from.x,v:0}:Qt(n.from,n.to,s)}var Yb=["paddingTop","paddingBottom","marginTop"];function iE(e,t,n,s){return t.map(o=>{let r={[e]:`${o}px`};if(n){let i=s>0?Math.min(1,Math.max(0,o/s)):0;Yb.forEach((a,l)=>r[a]=`${(n[l]??0)*i}px`)}return r})}function me(e,t,n,s,o=!1,r=!1,i=0){let a=K.get(e),l=t==="height"&&(r||Mc(e));a?.anim.cancel();let d=l?getComputedStyle(e):null,c=d?Yb.map(y=>parseFloat(d[y])||0):null,m=i>0?{x:n.x,v:0}:n,p=Xs(m,s);p.length<2&&p.push(s);let g=Lc(e,iE(t,p,c,Math.max(n.x,s)),{duration:(p.length-1)*ne,delay:i,easing:"linear",fill:Ic(o,i)},!0);i===0&&n.v!==0&&(g.startTime=e.ownerDocument.timeline.currentTime);let h=t==="height"&&s-m.x>=.5?(a?.faint??[]).filter(y=>y(m,s,i)):[];return K.set(e,{size:t,from:m,to:s,delay:i,startsAt:Date.now()+i,anim:g,scalesEdges:l,faint:h}),m}function Xb(e,t){K.get(e)?.faint.push(t)}function Qb(e,t){if(e.nodeType!==e.TEXT_NODE)return Math.max(-1/0,...[...e.childNodes].map(s=>Qb(s,t)));if(!e.textContent?.trim())return-1/0;t.selectNodeContents(e);let n=t.getBoundingClientRect();return n.height>0?n.bottom:-1/0}function zb(e){let t=[...e.querySelectorAll("button, input, textarea, select")].map(s=>s.getBoundingClientRect()),n=Math.max(Qb(e,e.ownerDocument.createRange()),...t.filter(s=>s.height>0).map(s=>s.bottom));return n===-1/0?1/0:Math.max(0,e.getBoundingClientRect().bottom-n)}function q(e){let t=parseFloat(getComputedStyle(e).opacity);return e.getAnimations().length>0&&!Number.isNaN(t)?t:1}var _n=new WeakMap,Bb=new WeakSet,Kb=(e,t)=>t?{opacity:e,transform:`translateY(${Pc(e)}px)`}:{opacity:e},Ic=(e,t)=>e&&t>0?"both":e?"forwards":t>0?"backwards":"none";function V(e,t,n,s,o=!1,r=!1,i=0,a=!1){_n.get(e)?.anim.cancel(),r&&Bb.add(e);let l=Bb.has(e);l&&(e.style.pointerEvents=n===0?"none":"");let d=Lc(e,[Kb(t,l),Kb(n,l)],{duration:s,delay:i,easing:a?"ease-in":je,fill:Ic(o,i)});return _n.set(e,{from:t,to:n,anim:d}),d}function Jb(e){let t=_n.get(e);return t&&t.anim.playState!=="idle"?t.anim:null}function Ae(e){let t=_n.get(e),n=parseFloat(getComputedStyle(e).opacity);return t&&t.anim.playState!=="idle"&&!Number.isNaN(n)?n:null}function Nr(e){let t=_n.get(e);t?.to===0&&t.anim.cancel()}function Zb(e,t,n){let s=n?_n.get(n):void 0,o=s?.anim,r=o?.effect?.getTiming(),i=Number(r?.delay??0),a=Lc(e,[{opacity:s?.from??0},{opacity:1}],{pseudoElement:t,duration:Number(r?.duration??G),delay:i,easing:je,fill:Ic(!1,i)}),l=o?.currentTime;return l!=null&&(a.currentTime=l),a}var Cc=e=>{let t=_n.get(e),n=t?.anim.effect?.getTiming().fill,s=t?.anim.playState==="finished"&&(n==="forwards"||n==="both");return t!==void 0&&t.to===0&&(te(t.anim)||s)},Ba=e=>{let t=_n.get(e);return t!==void 0&&t.to===1&&te(t.anim)};function ss(e,t,n,s,o=()=>{}){let[r,...i]=n;if(!r)return;let a=n.at(-1).to;if((r.to-t)*(a-t)<0&&i.length>0)return ss(e,t,i,s,o);let d=V(e,t,r.to,r.ms,i.length>0||r.to<1,!1,s,r.isEasedIn===!0);r.name&&(d.id=r.name),o(d,i.length===0),i.length>0&&d.finished.then(()=>ss(e,r.to,i,0,o),()=>{})}function Dr(e,t,n,s,o,r=lt/2,i=()=>{}){let a=new WeakSet,l=(m,p)=>{p||a.add(m)},d=(m,p,g)=>{for(let[b,h]of m)ss(b,h,p,g,l);i(g+p.slice(0,-1).reduce((b,h)=>b+h.ms,0))};d(t,ja(n,s,r),o),Xb(e,(m,p,g)=>{let b=t.map(([h])=>h).filter(h=>{let y=Jb(h);return y!==null&&a.has(y)});return b.length===0?!1:(d(b.map(h=>[h,q(h)]),ja(p,m,r),g),!0)})}var qa=".branch.holds-up",ey=":scope > .content > .holds-up",ty=e=>[...e.querySelectorAll(qa)];function En(e,t=!1){let n=e.parentElement?.querySelector(":scope > .mark > .trunk");return!n||t&&e.querySelector(qa)?[]:[n]}function Js(e){return e.querySelector(qa)?[...e.children].flatMap(t=>t.matches(qa)?[]:Js(t)):[e]}function Ya(e){let t=e.querySelector(".closing[inert]");return t!==null&&Js(t).some(s=>q(s)>.01)?t:null}var Xa=(e,t,n)=>qb(e,n)&&q(t)<=ze+.01;function ny(e){let t=q(e);V(e,t,t,0,!0);for(let n of En(e,!0))ss(n,q(n),Ga(q(n)),0);for(let n of Js(e)){let s=n===e?1:q(n),o=n===e?1:t,r=Ga(t*s).map(i=>({...i,to:o>0?i.to/o:0}));ss(n,n===e?t:s,r,0)}}function sy(e,t){let n=e.parentElement,s=n?.querySelector(ey);if(!n||!s)return;let{taken:o,left:r}=Tn(!1);V(s,Ae(s)??0,1,t?o.ms:0,!0);let i=n.querySelector(":scope > .mark > .trunk");for(let a of[...ty(e),...i?[i]:[]])V(a,q(a),0,t?r.ms:0,!0,!1,t?r.delayMs:0)}function Ka(e,t){let n=e.parentElement?.querySelector(ey);if(!n)return;let{taken:s,left:o}=Tn(!0);V(n,Ae(n)??1,0,o.ms,!0,!1,t+o.delayMs);for(let r of ty(e)){let i=q(r);i<.99?V(r,i,1,s.ms,!1,!1,t+s.delayMs):Nr(r)}}function oy(e,t,n,s,o,r,i){let a=e.parentElement?.closest("[data-motion]");if(!t&&(r>.01||i)&&a){if(!i&&r>ze){let d=Ua(s,o,r);for(let c of[e,...En(e)])ss(c,r,d,n);Ka(e,n);return}let l=[e,...En(e)].map(d=>[d,r]);Dr(a,l,s,o,n,void 0,d=>Ka(e,d));return}if(!t){let l=n+le(s,o);for(let d of[e,...En(e)])V(d,0,1,G,!1,!1,l);Ka(e,l);return}for(let l of new Set([e,...Js(e),...En(e)])){let d=q(l);d<.99?ss(l,d,Ua(s,o,d),n):Nr(l)}Ka(e,n)}var iy=":scope > .form-left",za=".title-part, .what",ay=".content > .holds-up",ly=".panel",aE=`${ly}, ${ay}`;function dy(e){let t=e.firstElementChild?.querySelector(za);return t?q(t):1}function uy(e){let t=e.firstElementChild;return t?Qa(t,null).map(q):[]}var ry=new Map;function Ja(e,t,n){let s=ry.get(e);if(s?.since===t)return s.ms;let o=Ha(n?.length?Math.max(...n):1);return ry.set(e,{since:t,ms:o}),o}var Za=e=>e.querySelector(iy)!==null;function Qa(e,t){let n=[...e.querySelectorAll(za)],s=[],o=r=>{for(let i of r.children)!(i instanceof HTMLElement)||n.includes(i)||t&&i.matches(t)||(n.some(a=>i.contains(a))?o(i):s.push(i))};return o(e),s}function cy(e,t,n,s,o,r,i){let a=e.querySelector(iy),l=e.firstElementChild;if(!a||!l)return;let{taken:d,left:c}=Tn(!1),m=Qa(a,null).some($=>Ae($)!==null),p=Qa(a,null),g=s.length===p.length;for(let[$,ae]of(m?[]:p).entries())V(ae,ae.matches(ly)?t:g?s[$]??1:1,0,U,!0);let b=g&&s.length>0?n:1;for(let $ of m?[]:a.querySelectorAll(za))V($,b,0,c.ms,!0,!1,c.delayMs);let h=$=>m?Ae($)??0:0,y=K.get(e),w=y!==void 0&&te(y.anim),S=e.getBoundingClientRect().top,R=w?y.from.x:e.getBoundingClientRect().height,T=w?y.delay:r,M=w?y.delay+le(y.to,y.from):r,L=$=>$.getBoundingClientRect().bottom-S>R+.5,O=($,ae)=>L($)?Math.max(ae,M):ae,P=i&&w,_=m?Math.max(0,d.ms-o):d.ms;for(let $ of l.querySelectorAll(za))V($,m?Ae($)??n:0,1,_,!1,!1,O($,d.delayMs));let E=Qa(l,aE),N=P?E.filter(L):[];for(let $ of E)N.includes($)||V($,h($),1,G,!1,!1,O($,T));y&&N.length>0&&Dr(e,N.map($=>[$,h($)]),y.to,y.from,T);for(let $ of l.querySelectorAll(ay))V($,0,0,0,!0)}var Nc=null;function py(e,t){let n=e.find(r=>r.dataset.motion==="goal-text"),s=n?.textContent??null,o=Nc!==null&&s!==null&&s!==Nc;Nc=s,!(!n||!o||t<=0)&&n.animate([{opacity:0},{opacity:1}],{duration:G,delay:t,fill:"backwards"})}var el=".line",Fr=":scope > .row > .content > .line",fy=e=>e.querySelector(":scope > .text:not(.short)");function Fc(e){let t=fy(e),n=e.querySelector(":scope > .text.short");return t&&n?{full:t,short:n}:null}function Dc({full:e,short:t},n,s,o=!0){let{taken:r,left:i}=Tn(n),[a,l]=n?[r,i]:[i,r],d=m=>o?m.ms:0,c=m=>s+(o?m.delayMs:0);V(e,Ae(e)??(n?0:1),n?1:0,d(a),!n,!1,c(a)),V(t,Ae(t)??(n?1:0),n?0:1,d(l),!0,!1,c(l))}function my(e,t,n){let s=e.querySelector(Fr),o=s&&Fc(s);if(!s||!o)return;K.get(s)?.anim.cancel();let r=s.getBoundingClientRect().height,i=n??{x:Math.min(o.short.getBoundingClientRect().height,r),v:0},a=Math.abs(r-i.x)<.5&&Math.abs(i.v)*ne<.5,l=a?0:t+Tc(r,me(s,"height",i,r,!1,!1,t));for(let d of $c(s))Ae(d)!==null&&V(d,Ae(d)??0,1,G,!1,!1,l);if(a){Ae(o.full)!==null&&Dc(o,!0,0);return}Dc(o,!0,l)}var gy=e=>[...e.querySelectorAll(":scope > .text > .open-only")],$c=e=>[...e.querySelectorAll(":scope > .text > .part:not(.title-part)")];function hy(e,t){let n=e.querySelector(":scope > .text.short"),s=n?n.getBoundingClientRect().height:0;return gy(e).length>0&&s-t>=.5}function Hc(e,t){let n=Fc(e);return n&&!hy(e,t)?Math.max(t,n.short.getBoundingClientRect().height):t}function wy(e,t,n,s){let o=Fc(e),r=s>=U;if(hy(e,n))for(let d of gy(e))V(d,Ae(d)??1,0,r?U:0,!0);let a=Hc(e,n);o&&(t.x-a>=.5||Ae(o.full)!==null)&&Dc(o,!1,0,r);let l=me(e,"height",t,a,!0,!1,s);return{end:a,start:l}}function Uc(e,t){for(let n of $c(e)){if(n.getClientRects().length===0||Cc(n))continue;let s=t.flatMap(({box:o,from:r,to:i,delay:a})=>{let l=n.getBoundingClientRect().bottom-o.getBoundingClientRect().top;return i-r.x<.5||l-r.x<.5?[]:[a+le(i,r,Math.min(lt/2,Math.max(0,i-l)))]});s.length>0&&V(n,Ae(n)??0,1,G,!1,!1,Math.max(...s))}}function by(e,t){let n=e.querySelector(Fr),s=n&&fy(n);if(s&&!t)for(let i of[s,...$c(n)])Nr(i);let o=n&&K.get(n);if(!n||!o||o.anim.playState==="idle")return null;let r=Re(n,n.getBoundingClientRect().height);return o.anim.cancel(),t?r:null}var jc=e=>[...e.querySelectorAll(":scope > .text:not(.short) .after")].find(t=>t.getClientRects().length>0&&!Cc(t.closest(".part")??t))??null;function yy(e){let t=e.querySelector(Fr);return t?{el:t,from:Re(t,t.getBoundingClientRect().height),after:jc(t)?.textContent??null,isClosing:t.closest(".row")?.classList.contains("closing")===!0}:null}function ky(e,t){let n=e.querySelector(Fr);if(!n||n!==t.el)return;let s=K.get(e),r=s!==void 0&&s.size==="height"&&te(s.anim)&&s.to>s.from.x?Wa(e)+le(s.to,Re(e,e.getBoundingClientRect().height)):0,i=jc(n),a=i!==null&&i.textContent!==t.after,l=[n.querySelector(":scope > .meta"),a?i.closest(".part"):null];for(let d of l)d&&V(d,0,1,G,!1,!1,r)}function Sy(e,t,n){let s=e.querySelector(Fr);if(!s||!t||t.el!==s)return;K.get(s)?.anim.cancel();let o=s.getBoundingClientRect().height,{from:r}=t,i=o-r.x;if(!(i*n>0&&Math.abs(n)+.5>=Math.abs(i))&&Math.abs(r.v)*ne<.5)return;me(s,"height",r,o);let l=jc(s),d=l?.closest(".part");d&&o>r.x&&l?.textContent!==t.after&&V(d,0,1,G,!1,!1,le(o,r))}function tl(e,t){let n=[...e.querySelectorAll(`${el}, [data-motion]`)].flatMap(r=>{let i=K.get(r);return i&&te(i.anim)?[i.anim]:[]}),s=n.map(r=>r.currentTime);n.forEach(r=>r.currentTime=r.effect?.getComputedTiming().endTime??0);let o=t();return n.forEach((r,i)=>r.currentTime=s[i]??0),o}var Gc=(e,t)=>t.getBoundingClientRect().top-e.getBoundingClientRect().top;function $r(e){return K.get(e)?.anim.cancel(),tl(e,()=>e.getBoundingClientRect().height)}var xy=e=>te(e.anim)?Math.max(0,e.delay-Number(e.anim.currentTime??0)):0;function Ry(e){let t=e.querySelector(".closing[inert]"),n=e.querySelector(".row.closing"),s=n?.querySelector(el)??null,o=s?Re(s,s.getBoundingClientRect().height):null;s&&K.get(s)?.anim.cancel(),n?.classList.remove("closing"),t&&(t.style.display="none");let r=$r(e),i=s?.querySelector(":scope > .text:not(.short)"),a=i?i.getBoundingClientRect().height:null;return t&&(t.style.display=""),n?.classList.add("closing"),{part:t,line:s,lineFrom:o,lineTo:a,height:r}}function Ay(e,t,n,s,o,r=null){let i=n==="closing"?Ya(e):null,a=i!==null&&Xa(e,i,t),{part:l,line:d,lineFrom:c,lineTo:m,height:p}=Ry(e),g=r&&r.el===d?r.from:c;if(l&&n==="settling"&&s!==null&&lE(e,l,s),i&&a)ny(i);else if(i)for(let w of[...Js(i),...En(i,!0)])V(w,q(w),0,U,!0);else if(l&&n==="closing")for(let w of[l,...En(l,!0)])V(w,0,0,0,!0);l&&n==="closing"&&sy(l,i!==null);let b=q(e),h=Math.max(o,i&&!a?U:0),y=me(e,"height",t,p,!0,!1,h);if(d&&g&&m!==null){let{end:w,start:S}=wy(d,g,m,h);Uc(d,[{box:d,from:S,to:w,delay:h},{box:e,from:y,to:p,delay:h}])}b<.99&&V(e,b,1,Rn)}function Ty(e){let t=K.get(e);if(!t||t.size!=="height")return;let n=Re(e,e.getBoundingClientRect().height),s=e.querySelector(".row.closing")?.querySelector(el)??null,o=s?K.get(s):void 0,r=o?xy(o):0,i=xy(t),a=Ry(e);if(me(e,"height",n,a.height,!0,!1,i),!s||!o||!a.lineFrom||a.lineTo===null)return;let l=Hc(s,a.lineTo);me(s,"height",a.lineFrom,l,!0,!1,r),Uc(s,[{box:s,from:a.lineFrom,to:l,delay:r},{box:e,from:n,to:a.height,delay:i}])}function lE(e,t,n){let s=parseFloat(getComputedStyle(t).marginTop)||0;t.style.marginTop=`${s+n-Gc(e,t)}px`}var zt=new Map,dE=U+An;function uE(e){let t=getComputedStyle(e).transform;return t&&t!=="none"?new DOMMatrixReadOnly(t).m42:0}var nl=e=>zt.has(e),Py=e=>zt.get(e)?.offset??0;function Vc(e){zt.delete(e),e.style.translate=""}function Wc(e){let t=zt.size===0,n=performance.now()+dE;for(let s of e){let o=zt.get(s);o?o.until=n:zt.set(s,{top:s.getBoundingClientRect().top+window.scrollY,offset:0,until:n})}t&&zt.size>0&&requestAnimationFrame(_y)}function _y(e){let t=[...zt].map(([n,s])=>{let o=f.isDisposed||!n.isConnected||e>=s.until||q(n)<=.01,r=o?0:n.getBoundingClientRect().top+window.scrollY-s.offset-uE(n);return{el:n,place:s,layoutTop:r,isOver:o}});for(let{el:n,place:s,layoutTop:o,isOver:r}of t){if(r){Vc(n);continue}s.offset=s.top-o,n.style.translate=`0 ${s.offset}px`}zt.size>0&&requestAnimationFrame(_y)}var Te={moves:new Set,gliders:new Set,cleared:new Map,heldLines:new Set,glideStartAt:null,hasGlideStarted:!1,holds:0},{moves:Ey,gliders:Bc,cleared:os,heldLines:Hr}=Te;function Kc(e){let t=(document.getAnimations?.()??[]).map(n=>({anim:n,at:n.currentTime}));for(let{anim:n}of t){let s=n.effect?.getComputedTiming().endTime;typeof s=="number"&&Number.isFinite(s)&&(n.currentTime=s)}try{return e()}finally{for(let{anim:n,at:s}of t)n.currentTime=s}}var qc=e=>e.effect instanceof KeyframeEffect&&e.effect.getKeyframes().some(t=>t.opacity!==void 0);function vy(e){for(let t of e.getAnimations({subtree:!0}))qc(t)&&t.effect?.getComputedTiming().endTime!==1/0&&t.finish()}var cE=48;function Ly(){let e=C.querySelector("main.status-page");for(let t of e?.getAnimations({subtree:!0})??[]){let n=t.effect?.getComputedTiming().endTime;!qc(t)&&typeof n=="number"&&Number.isFinite(n)&&t.finish()}}var sl=e=>v.get(e.dataset.motion??"")?.track.state;function Oy(e,t,n){let s=e.filter(l=>{let d=l.closest("main.status-page")!==null,c=t.has(l.dataset.motion??"")&&sl(l)==="entering"&&d,m=sl(l)==="leaving"&&d&&!Bc.has(l)&&q(l)>.01;return c||m||nl(l)});if(s.length===0)return;let o=s.map(l=>l.getBoundingClientRect().top),r=Kc(()=>s.map(l=>l.getBoundingClientRect().top-Py(l))),i=s.filter((l,d)=>Math.abs((r[d]??0)-(o[d]??0))>cE);Wc(s.filter(l=>nl(l)||i.includes(l)&&sl(l)==="leaving"));let a=s.filter(l=>sl(l)!=="leaving"&&(i.includes(l)||nl(l)));a.length!==0&&(ol(a),Te.holds++,ee(()=>{Te.holds--,Ey.size===0&&Te.holds===0&&Ur()},n+An))}var My={duration:U,easing:je,fill:"forwards"};function ol(e){let t=[];for(let n of e){let s=v.get(n.dataset.motion??"")?.track.state;if(os.has(n)||Bc.has(n)||s==="leaving")continue;let o=s==="entering",r=q(n);r>.01&&t.push(n);let i=o?[{opacity:0}]:[{opacity:r},{opacity:0}];os.set(n,{keyframes:i,out:n.animate(i,My),startedAt:document.timeline.currentTime})}Wc(t)}var Yc=e=>os.has(e),Iy=e=>Bc.has(e),Xc=e=>[...Hr].some(t=>t.el===e);function Cy(e,t,n=!1,s=0){let o=[{opacity:s},{opacity:0}],r=e.animate(o,{duration:U,fill:"forwards",pseudoElement:t});return Hr.add({el:e,pseudo:t,hold:r,isUntilLanded:n}),r}function Ny(){for(let[e,{keyframes:t,out:n,startedAt:s}]of os){let o=n.startTime??s;n.cancel();let r=e.animate(t,My);o!==null&&(r.startTime=o),os.set(e,{keyframes:t,out:r,startedAt:s})}}function Ur(){for(let[e,{out:t}]of os){t.cancel(),Vc(e);let n=v.get(e.dataset.motion??"")?.track.state;if(!e.isConnected||n==="leaving")continue;if(n==="entering")for(let o of e.getAnimations())qc(o)&&o.cancel();e.animate([{opacity:0},{opacity:1}],{duration:G})}os.clear();for(let e of Hr)(!e.isUntilLanded||Ey.size===0)&&Dy(e)}function Qc(){for(let e of Hr)e.isUntilLanded&&Dy(e)}function Dy(e){Hr.delete(e),e.hold.cancel(),e.el.isConnected&&!e.el.matches(".connector-leaving, .arm-leaving")&&e.el.animate([{opacity:0},{opacity:1}],{duration:G,pseudoElement:e.pseudo})}var $y=[["connector-entering","::before"],["arm-entering","::after"]],Fy=$y.map(([e])=>`.${e}`).join(", "),pE=".connector-leaving, .arm-leaving",Zs=new WeakMap;function zc(e,t,n=!1){let s=Zs.get(e),o=i=>Number(getComputedStyle(e,i).opacity),r=t.map(o);for(let i of s??[])i.cancel();Zs.set(e,t.map((i,a)=>Cy(e,i,n,s?r[a]??0:0)))}function Hy(){let e=[...C.querySelectorAll(`[data-motion], ${Fy}`)];for(let[t,n]of e.entries()){if(!n.matches(Fy)||Xc(n))continue;let s=Zs.has(n),o=n.matches(".milestone-group.connector-entering"),r=e.slice(t+1).find(g=>g.dataset.motion!==void 0&&Yc(g))!==void 0;if(o&&r){zc(n,["::before"]);continue}let i=$y.filter(([g])=>n.classList.contains(g)).map(([,g])=>g),a=n.closest(".milestone-group"),l=e.slice(t+1).find(g=>g.dataset.motion!==void 0);if(!o&&l!==void 0&&Iy(l)){zc(n,i,!0);continue}let d=a?.querySelector(":scope > [data-motion]")??null,c=[l,d].some(g=>g!=null&&!g.contains(n)&&Yc(g)),m=n.matches(".arm-entering")&&a!==null&&Xc(a);if(!o&&(c||m)){zc(n,i);continue}if(s)continue;let p=e.slice(t+1).find(g=>g.dataset.motion!==void 0&&Ba(g));Zs.set(n,i.map(g=>Zb(n,g,p)))}for(let t of C.querySelectorAll(pE)){for(let n of Zs.get(t)??[])n.cancel();Zs.delete(t)}}var Uy=".field-keys, .panel > .actions > .keys",jy=()=>new Set(C.querySelectorAll(Uy));function Gy(e,t){for(let n of C.querySelectorAll(Uy)){if(e.has(n))continue;let s=n.closest("[data-motion]"),o=s?t.get(s.dataset.motion??""):void 0;if(!s||!o||o.el!==s)continue;let r=n.closest(".panel");if(r&&o.openPart!==r)continue;let i=K.get(s),a=i!==void 0&&te(i.anim)&&i.to>i.from.x;V(n,0,1,G,!1,!1,a?i.delay+le(i.to,i.from):0)}}var jr=e=>`count-${e}`,Jc="[data-count]";function Wy(e){let t=e.querySelector(Jc);return t!==null&&te(K.get(t)?.anim)}function Vy(e){let t=e.firstElementChild;return t?t.getBoundingClientRect().width+(parseFloat(getComputedStyle(t).marginLeft)||0):0}function By(){for(let e of Ut())v.delete(jr(e.id));for(let e of C.querySelectorAll(Jc))for(let t of e.getAnimations())t.cancel();f.lastCounts=null}function Ky(e){for(let t of C.querySelectorAll(Jc)){let n=t.dataset.count??"",s=v.get(n)?.track.state,o=K.get(t);if(!e.has(n)){let c=Vy(t);s==="entering"&&o&&te(o.anim)&&Math.abs(o.to-c)>=.5&&me(t,"width",Re(t,t.getBoundingClientRect().width),c);continue}if(s!=="entering"&&s!=="leaving")continue;let r=s==="leaving"||t.getAnimations().length>0,i=r?q(t):0,a=r?Re(t,t.getBoundingClientRect().width):{x:0,v:0},l=i>.01;if(s==="leaving"){let c=l?U:0;V(t,i,0,c,!0),me(t,"width",a,0,!0,!1,c);continue}let d=Vy(t);me(t,"width",a,d),V(t,i,1,G,!1,!1,l?0:le(d,a))}}var rs=e=>`status-${e}`,Ge=e=>`goal-${e}`;function qy(e){return e.startsWith("status-")?Ge(e.slice(7)):e.startsWith("goal-")?rs(e.slice(5)):null}var{moves:bt,gliders:Zc}=Te,Xy=e=>parseFloat(e.style.getPropertyValue("--depth"))||0;function fE(e,t){let n=new Map,s={items:[],weight:0};for(let[o,r]of e.entries()){let i={items:[],weight:0};for(let l of e.slice(0,o)){let d=n.get(l);d&&l.top<r.top&&d.weight>i.weight&&(i=d)}let a={items:[...i.items,r],weight:i.weight+t(r)};n.set(r,a),a.weight>s.weight&&(s=a)}return new Set(s.items)}function Qy(e,t,n){let s=new Map;for(let o of[...bt])!t.has(o.toKey)&&!t.has(o.fromKey)||(s.set(o.toKey,o.drawn()),o.end(!1));gE(e,t,n,s),bt.size===0&&Te.holds===0?Ur():bt.size===0&&Qc(),(bt.size>0||Te.holds>0)&&Ny(),(bt.size>0||Te.holds>0)&&!Te.hasGlideStarted&&ol(e.filter(o=>v.get(o.dataset.motion??"")?.track.state==="entering")),Oy(e,t,n)}var mE=e=>{let t=e.getBoundingClientRect();return{top:t.top+window.scrollY,height:t.height,depth:Xy(e),opacity:q(e)}};function gE(e,t,n,s){let o=[];for(let h of e){let y=h.dataset.motion,w=y===void 0?null:qy(y);if(y===void 0||w===null||!t.has(y)||v.get(y)?.track.state!=="entering"||v.get(w)?.track.state!=="leaving")continue;let S=e.find(R=>R.dataset.motion===w);S&&o.push({to:{el:h,key:y},from:{el:S,key:w}})}if(o.length===0)return;let r=new Map(e.map(h=>[h,h.getBoundingClientRect()])),{rests:i,others:a}=Kc(()=>({rests:o.map(h=>{let y=h.to.el.getBoundingClientRect();return{left:y.left,width:y.width,top:y.top+window.scrollY,height:y.height}}),others:e.map(h=>{let y=h.getBoundingClientRect(),w=r.get(h),S=y.top+window.scrollY,R=y.height>1||(w?.height??0)>1,T=w===void 0||Math.abs(y.top-w.top)>2||Math.abs(y.height-w.height)>2;return{el:h,top:S,bottom:y.bottom+window.scrollY,isShown:R,isMoving:T}}).filter(h=>h.isShown)})),l=o.map((h,y)=>({pair:h,rest:i[y]??null,top:i[y]?.top??0,start:s.get(h.from.key)??mE(h.from.el)})).sort((h,y)=>h.start.top-y.start.top),d=l.length+1,c=[...fE(l,h=>s.has(h.pair.from.key)?d:1)].filter(h=>h.rest),m=new Set(c.flatMap(h=>[h.pair.to.el,h.pair.from.el])),p=performance.now()+Math.max(n,U),g=new Set;for(let h of c){if(!h.rest)continue;let y=Math.min(h.rest.top,h.start.top),w=Math.max(h.rest.top,h.start.top)+h.rest.height;for(let S of a){let R=S.top<w&&S.bottom>y;!m.has(S.el)&&(R||S.isMoving)&&g.add(S.el)}}ol(g),c.forEach((h,y)=>{let w=s.has(h.pair.from.key)?performance.now():p;h.rest&&wE(h.pair.to,h.pair.from,h.start,h.rest,w,c.length-y)});let b=Symbol("glide start");Te.glideStartAt=b,Te.hasGlideStarted=!1,ee(()=>{Te.glideStartAt!==b||bt.size===0||(Te.hasGlideStarted=!0,Ly(),Ur())},Math.max(0,p-performance.now()))}var hE=e=>`color-mix(in srgb, var(--bg) ${Math.round(Math.min(1,e/lt)*100)}%, transparent)`;function Yy(e,t){let n=[t,...Array.from(t.querySelectorAll("*"))];[e,...Array.from(e.querySelectorAll("*"))].forEach((o,r)=>{let i=n[r];if(i)for(let a of o.getAnimations()){if(!("animationName"in a))continue;let l=i.getAnimations().find(d=>"animationName"in d&&d.animationName===a.animationName);l&&a.currentTime!==null&&(l.currentTime=a.currentTime)}})}function wE(e,t,n,s,o,r){let i=Xy(e.el),a=e.el.cloneNode(!0);a.removeAttribute("data-motion"),a.setAttribute("inert",""),a.setAttribute("aria-hidden","true"),a.style.cssText+=";position:absolute;margin:0;opacity:1;pointer-events:none;transform:none;overflow:visible",a.style.zIndex=String(r);let l=document.createElement("div");l.className="list",l.style.cssText="position:absolute;inset:0",l.appendChild(a);let d=document.createElement("div");d.className="status-page",d.style.cssText="position:fixed;inset:0;pointer-events:none;padding:0;margin:0;background:none",d.appendChild(l),document.body.appendChild(d),Yy(e.el,a),n.opacity<1&&a.animate([{opacity:n.opacity},{opacity:1}],{duration:G*(1-n.opacity),easing:je}),e.el.style.visibility="hidden",t.el.style.visibility="hidden";let c=n,m=!1,p={toKey:e.key,fromKey:t.key,drawn:()=>({...c,opacity:q(a)}),end:(b=!0)=>{m||(m=!0,bt.delete(p),Zc.delete(e.el),Zc.delete(t.el),e.el.isConnected&&Yy(a,e.el),d.remove(),e.el.isConnected&&vy(e.el),e.el.style.visibility="",t.el.style.visibility="",bt.size===0&&(Te.hasGlideStarted=!1),b&&(bt.size===0&&Te.holds===0?Ur():bt.size===0&&Qc()))}};bt.add(p),Zc.add(e.el).add(t.el),ee(p.end,Math.max(0,o-performance.now())+An+100);let g=(b=performance.now())=>{if(m)return;let h=xc(b-o);if(f.isDisposed||!e.el.isConnected||h>=1)return p.end();let y=(S,R)=>S+(R-S)*h,w=y(n.depth,i);c={...c,top:y(n.top,s.top),height:y(n.height,s.height),depth:w},a.style.left=`${s.left}px`,a.style.width=`${s.width}px`,a.style.top=`${c.top-window.scrollY}px`,a.style.height=`${c.height}px`,a.style.background=hE(Math.abs(s.top-c.top)),a.style.setProperty("--depth",String(c.depth)),requestAnimationFrame(g)};g()}var zy=".panel, .pr-body",Jy=e=>e.classList.contains("shown"),Zy=e=>`${e.style.getPropertyValue("--status-row-pad")} ${e.style.getPropertyValue("--status-row-pad-below")}`;function ek(){let e=new Map;for(let n of C.querySelectorAll("[data-motion]")){let s=v.has(n.dataset.motion)?n.querySelector(zy):null,o=n.dataset.motion;if(o===void 0)throw new Error("a drawn [data-motion] element has no motion key");e.set(o,{el:n,height:n.getBoundingClientRect().height,line:yy(n),openTop:s?Gc(n,s):null,openPart:s,openShown:s instanceof HTMLElement?q(s):1,titleShown:dy(n),partsShown:v.has(o)?uy(n):[],opacity:q(n),pads:Zy(n)})}let t=new Map;for(let n of C.querySelectorAll("[data-tab]"))t.set(n.dataset.tab,{el:n,width:n.getBoundingClientRect().width,isShown:Jy(n)});return{heights:e,tabWidths:t,keys:jy()}}var yt=0;function tk(e){let t=[...v.values()].map(n=>n.track);return Hb(t,e)}var nk=e=>C.style.setProperty("--leave-wait",`${tk(e)}ms`),eo=new Map,to=0,vn=0;function bE(e){let t=K.get(e);return!t||t.size!=="height"||t.to!==0||!te(t.anim)?!1:Number(t.anim.currentTime??0)>=t.delay||t.from.x<.5}function ep(e,t,n,s,o=!1){let r=$r(e),i=Math.min(lt/2,tl(e,()=>zb(e))),a=s>0?{x:t.x,v:0}:t;if(me(e,"height",a,r,!1,!0,s),o)return Dr(e,[[e,ze]],r,a,s,i);let l=n>.01?0:le(r,a,i);V(e,n,1,G,!1,!0,s+l)}var tp=e=>Number(e.dataset.rest)||0;function sk(e,t,n,s=0){V(e,q(e),0,U,!0,n),me(e,"height",t,s,!0,!0,U)}function ok(e,t,n){if(vn=n,fe()){He.clear();return}let s=new Set,o=[...C.querySelectorAll("[data-motion]")].reverse();yt=tk(vn),to=yE(o,t,e.heights);for(let r of o)if(r.dataset.closing||kE(r,e.heights.get(r.dataset.motion),t,s),te(K.get(r)?.anim))for(let i=r.parentElement?.closest("[data-motion]");i;i=i.parentElement?.closest("[data-motion]"))s.add(i);Ky(t),Qy(o,t,yt),py(o,yt),PE(e.tabWidths),Gy(e.keys,e.heights),Hy(),He.clear(),yt=0,to=0}function yE(e,t,n){let s=Date.now();for(let o of e){let r=o.dataset.motion,i=t.has(r)?v.get(r)?.track:void 0,a=i?.state;a==="opening"&&eo.delete(r);let l=a==="closing"?Ya(o):null,d=l!==null&&Xa(o,l,Re(o,o.getBoundingClientRect().height));l&&!d&&eo.set(r,s+U);let c=i&&Za(o)?Ja(r,i.since,n.get(r)?.partsShown):null;i&&c!==null&&eo.set(r,s+i.since+c-vn)}for(let[o,r]of eo)r<=s&&eo.delete(o);return Math.max(0,...[...eo.values()].map(o=>o-s))}function kE(e,t,n,s){let o=e.dataset.motion,r=v.get(o)?.track.state,i=Oc(e),a=r==="opening"&&n.has(o)?to:0,l=r==="closing"?null:by(e,r==="opening");SE(e,t,n,s,a),r==="closed"&&t?.line?.isClosing&&ky(e,t.line);let d=Math.max(f.isReadDraw&&!i?yt:0,a);r==="opening"&&(l||n.has(o))&&my(e,d,l);let c=vn-(v.get(o)?.track.since??vn);if(n.has(o)&&Za(e)){let m=Math.max(0,Ja(o,vn-c,t?.partsShown)-c),p=v.get(o)?.track?.entersFaint===!0;cy(e,t?.openShown??1,t?.titleShown??0,t?.partsShown??[],c,m,p)}}function SE(e,t,n,s,o){let r=e.dataset.motion,i=v.get(r)?.track,a=i?.state,l=!t||t.el!==e;if(xE(e)&&a!=="leaving"){l&&V(e,0,0,0,!0);return}let d=v.has(r)?e.querySelector(zy):null;d&&!d.classList.contains("closing")&&(d.style.marginTop="");let c=Re(e,l?e.getBoundingClientRect().height:t.height),m=a==="opening"&&!f.isReadDraw||Oc(e),p=Wa(e),g=Mc(e),b=a==="opening"||p>0||r.startsWith("closed-"),h=m&&!n.has(r)?p:0,y=Math.max(m?h:Math.max(b?yt:0,p),o);if(i&&n.has(r)&&TE(e,r,i,c,l,t?.openTop??null,t?.line??null))return;if(a==="closing"&&!l&&Ty(e),a==="leaving"&&i&&t&&l)return AE(e,t,i);if(a==="closing"||a==="settling"||a==="leaving")return;if(l){if(!a&&He.delete(r))ep(e,{x:0,v:0},0,Math.max(yt,to));else if(a==="entering"&&t){let E=t.height>=.5||t.opacity>0;ep(e,{x:t.height,v:0},t.opacity,E?0:Math.max(yt,to))}return}if(a&&!ts(a)&&!n.has(r)&&Sy(e,t.line,$r(e)-c.x),s.has(e)&&!(a&&ts(a))&&(K.get(e)?.anim.cancel(),!(Math.abs(e.getBoundingClientRect().height-c.x)>=.5)))return;let w=q(e),S=$r(e);for(let E of e.getAnimations())E.playState==="finished"&&E.cancel();let R=Math.abs(c.x-S)>=.5||Math.abs(c.v)*ne>=.5,M=!m&&t.pads!==Zy(e)&&S-c.x>=.5?Math.max(y,yt):y,L=R?me(e,"height",c,S,!1,g,M):c,O=a==="entering";w<.99&&!Ba(e)&&!O&&V(e,w,1,Rn);let P=t?.openPart?.closest(RE)&&!e.contains(t.openPart),_=t?.openPart!==d&&P?t.openShown:0;d&&a==="opening"&&n.has(r)&&oy(d,t?.openPart===d,y,S,L,_,i?.entersFaint===!0)}var xE=e=>(e.parentElement?.closest(".closing[inert]")??null)!==null,RE=".form-left";function AE(e,t,n){let s=t.opacity>.01?Math.max(0,n.since+U-vn):0;V(e,t.opacity,0,s,!0,!rk(e)),me(e,"height",Re(t.el,t.height),tp(e),!0,!0,s)}function TE(e,t,n,s,o,r,i){let{state:a}=n;switch(a){case"entering":{let l=!o&&e.getAnimations().length>0,d=l&&!bE(e)?0:Math.max(yt,to),c=!l&&n.entersFaint===!0;return ep(e,l?s:{x:tp(e),v:0},l?q(e):0,d,c),!0}case"closing":case"settling":return Ay(e,s,a,r,Math.max(f.isReadDraw?yt:0,Za(e)?n.since+Ja(t,n.since,void 0)-vn:0),i),!0;case"leaving":return sk(e,s,!rk(e),tp(e)),!0;default:return!1}}function rk(e){let t=e.parentElement?.closest("[data-motion]");return t!=null&&v.get(t.dataset.motion)?.track.state==="leaving"}function PE(e){for(let t of C.querySelectorAll("[data-tab]")){let n=e.get(t.dataset.tab);if(!n||n.el!==t)continue;if(n.isShown!==Jy(t)||Wy(t)){K.get(t)?.anim.cancel();continue}let s=Re(t,n.width);K.get(t)?.anim.cancel();let o=t.getBoundingClientRect().width;Math.abs(s.x-o)>=.5&&me(t,"width",s,o)}}function ik(e,t,n){let s=C.querySelector(`[data-motion="closed-${e}"]`);return t?(Bt.delete(e)&&s?delete s.dataset.closing:He.add(`closed-${e}`),()=>{}):!s||fe()?()=>{}:(Bt.add(e),()=>{s.dataset.closing="1",sk(s,Re(s,s.getBoundingClientRect().height),!0),ee(()=>{n()||!Bt.delete(e)||f.draw()},U+ve)})}var ak=["goal-mark","goal-title","goal-actions"],np=e=>C.querySelector(`.goal-heading > .${e}`),lk=e=>e?`${e.className} ${e.textContent}`:"";function _E(e){let t=e.cloneNode(!0),n=e.getBoundingClientRect();return t.style.cssText+=`;position:absolute;margin:0;left:${n.left}px;top:${n.top}px;width:${n.width}px;height:${n.height}px;opacity:${getComputedStyle(e).opacity}`,t}function dk(){return C.querySelector(".goal-heading")?new Map(ak.map(e=>{let t=np(e);return[e,{key:lk(t),copy:t?_E(t):null}]})):null}function EE(e){let t=document.createElement("div");t.className="goal-heading",t.style.cssText="position:absolute;inset:0;padding:0;display:block",t.append(...e);let n=document.createElement("div");n.className="status-page",n.setAttribute("inert",""),n.setAttribute("aria-hidden","true"),n.style.cssText="position:fixed;inset:0;pointer-events:none;padding:0;margin:0;background:none",n.appendChild(t),document.body.appendChild(n);let s=()=>n.remove();n.animate([{opacity:1},{opacity:0}],{duration:U,easing:je,fill:"forwards"}).finished.then(s,s)}function uk(e){if(e===null||fe()||!C.querySelector(".goal-heading"))return;let t=ak.filter(n=>e.get(n)?.key!==lk(np(n)));if(t.length!==0){EE(t.flatMap(n=>e.get(n)?.copy??[]));for(let n of t)np(n)?.animate([{opacity:0},{opacity:1}],{duration:G,delay:U,easing:je,fill:"backwards"})}}var Jt=null,sp=-1/0,fk=e=>sp>=e;function mk(){sp=performance.now(),Jt=null}var vE=new Set([" ","PageDown","PageUp","Home","End"]),LE=e=>e.target instanceof Element&&e.target.closest(\'input, textarea, select, [contenteditable="true"]\')!==null,OE=e=>vE.has(e.key)&&!LE(e),ME=e=>e.target instanceof Element&&e.target.clientWidth>0&&e.offsetX>=e.target.clientWidth,ck=new WeakSet;function IE(e){if(!e||ck.has(e))return;ck.add(e);let t=()=>{sp=performance.now(),Jt=null},n={passive:!0,capture:!0};e.addEventListener("wheel",t,n),e.addEventListener("touchstart",t,n),e.addEventListener("pointerdown",s=>ME(s)&&t(),n),e.addEventListener("keydown",s=>OE(s)&&t(),n)}var CE=4*ne,pk=(e,t)=>Math.abs(e.x-t)<Zn.epsilon&&Math.abs(e.v)*ne<Zn.epsilon;function NE(e){for(let t=e.parentElement;t;t=t.parentElement){let{overflowY:n}=getComputedStyle(t);if((n==="auto"||n==="scroll")&&t.scrollHeight>t.clientHeight)return t}return e.ownerDocument.scrollingElement??e.ownerDocument.documentElement}function gk(e,t,n){let o=e===t.ownerDocument.scrollingElement?0:e.getBoundingClientRect().top+e.clientTop,r=t.getBoundingClientRect(),i=e.scrollTop+r.top-o,a=i+r.height,l=e.clientHeight,d=Math.max(0,e.scrollHeight-l),c=i<n||r.height>l?i:a>n+l?a-l:n;return Math.min(d,Math.max(0,c))}function hk(e){let t=Jt;if(!t)return;if(!t.box.isConnected||!t.el.isConnected){Jt=null;return}let n=t.box.scrollTop-t.setTop;t.lead={...t.lead,x:t.lead.x+n},t.at={...t.at,x:t.at.x+n},t.target=gk(t.box,t.el,t.target+n);let s=Math.min(CE,Math.round(e-t.frameAt));for(let r=0;r<s;r++)t.lead=Qt(t.lead,t.target,1),t.at=Qt(t.at,t.lead.x,1);t.frameAt=e;let o=pk(t.lead,t.target)&&pk(t.at,t.target);t.setTop=o?t.target:t.at.x,t.box.scrollTop=t.setTop,t.setTop=t.box.scrollTop,o?Jt=null:requestAnimationFrame(hk)}function wk(e,t){let n=NE(e);IE(n.ownerDocument.defaultView);let s=Jt?.box===n?Jt:null,o=gk(n,e,s?s.target:n.scrollTop);if(!t){Jt=null,n.scrollTop=o;return}if(s){s.el=e,s.target=o;return}if(Math.abs(o-n.scrollTop)<Zn.epsilon)return;let r={x:n.scrollTop,v:0},i=performance.now();Jt={box:n,el:e,lead:r,at:r,target:o,frameAt:i,setTop:n.scrollTop},requestAnimationFrame(hk)}var bk=e=>dr(e)!==null;function yk(e,t,n,s){if(t.own!==null)return{kept:{line:t.own,isFailure:t.isOwnFailure,isHidden:!1,leftAt:null},drawn:null};if(!e)return{kept:void 0,drawn:null};let o=r=>({kept:r,drawn:{line:r.line,isHidden:r.isHidden,leftAt:r.leftAt}});return e.leftAt!==null?n<e.leftAt+s?o(e):{kept:void 0,drawn:null}:t.isPressUnderWay?o({...e,isHidden:e.isFailure}):t.isUnder&&!e.isFailure?o(e):o({...e,leftAt:n})}var kk=(e,t)=>e?.leftAt==null?null:e.leftAt+t;var no=new Map;function Sk(e,t,n,s){let o=n.isStatusUnder?null:t,r=yk(no.get(e),{own:o,isOwnFailure:n.isFailed,isUnder:n.isStatusUnder,isPressUnderWay:n.isPressUnderWay},s,U);if(r.kept?no.set(e,r.kept):no.delete(e),o)return{...o,isHidden:!1,isLeaving:!1};let i=r.drawn;return i?{...i.line,isHidden:i.isHidden,isLeaving:i.leftAt!==null}:null}var op=e=>no.delete(e),xk=()=>[...no.keys()];function Rk(){let e=[...no.values()].flatMap(t=>{let n=kk(t,U);return n===null?[]:[n]});return e.length===0?null:Math.min(...e)}function Ak(e){if(f.isDisposed)return;let t=()=>{if(f.isDisposed)return;let s=[...C.querySelectorAll(".row.selected")].find(i=>!i.closest(".form-left")),o=[...C.querySelectorAll(".pr-entry")].find(i=>i.dataset.id===e),r=s??o;r&&wk(r,!fe())},n=performance.now();t(),fe()||ee(()=>!fk(n)&&t(),ve)}var DE=50,so=null;function Tk(){let e=Date.now(),t=Rk(),n=[...[...v.values()].flatMap(({track:o})=>ts(o.state)?[o.since+Va(o)]:[]),...t===null?[]:[t]];if(n.length===0)return;let s=Math.min(...n)+DE;so&&so.at<=s||(so&&Lt(so.timer),so={at:s,timer:ee(()=>{so=null,f.draw()},s-e)})}var rp={edge:16,mark:24,minStep:12,minText:80,deepest:2};function Pk(e,t,n=0){let s=(e-2*t.edge-t.mark-n-t.minText)/t.deepest;return Math.min(t.mark,Math.max(t.minStep,s))}var _k=e=>e?24:0;function Ek(e,t){return t.mark*(t.mark-e)/(t.mark-t.minStep)}var vk=8,Lk=12/2;var E1=2.5*4,FE=12,v1=FE-4;var L1=2.5*4,Ok=8,Mk=8,Ik=6,Ck=560;var oo=null,Gr=null,se=null,Ct=()=>document.documentElement;function ip(e){if(oo===null)throw new Error("the Status step was asked for before the page had a width");return Pk(oo,rp,_k(e))}function Dk(e){Ct().style.setProperty("--status-step",`${e}px`),Ct().style.setProperty("--status-actions-outdent",`${Ek(e,rp)}px`)}function ro(e,t){t&&Ct().classList.add("status-step-glides"),Gr=e,Ct().dataset.goalAt=e?"text":"mark",oo!==null&&Dk(ip(e))}function lp(e){if(e!==oo){if(oo=e,Ct().classList.remove("status-step-glides"),se)return GE();Gr!==null&&ro(Gr,!1)}}function Fk(){let e=f.view?.statusPage;if(!e)return;let t=e.goal?.isMet===!0;if(se?.isMet===t)return;if(se)return jE(se);let n=Gr!==null&&Gr!==t,s=!fe()&&oo!==null&&C.querySelector(".status-head.goal")!==null;n&&s?se={isMet:t,phase:"opening",heights:null,timer:0}:ro(t,n)}var dp=e=>[...C.querySelectorAll("[data-motion]")].find(t=>t.dataset.motion===e)??null;function $E(){return[...C.querySelectorAll(".status-page [data-motion]")].flatMap(e=>{let t=e.dataset.motion,n=e.querySelector("[data-motion]")===null&&v.get(t??"")?.track.state!=="leaving";return t!==void 0&&n?[[t,e]]:[]})}function HE(e){let t=$E(),n=()=>t.map(([,a])=>a.getBoundingClientRect().height);Ct().dataset.goalMeasure="";let s=n();Ct().dataset.goalAt="text",Dk(Math.max(ip(e),ip(!e)));let o=n();ro(e,!1);let r=n();ro(!e,!1),Ct().getBoundingClientRect(),delete Ct().dataset.goalMeasure;let i=a=>Math.abs((o[a]??0)-(s[a]??0))>=.5||Math.abs((r[a]??0)-(s[a]??0))>=.5;return new Map(t.flatMap(([a],l)=>i(l)?[[a,o[l]??0]]:[]))}function $k(){if(!(!se||se.phase==="ending")){se.heights??=HE(se.isMet);for(let[e,t]of se.heights){let n=dp(e);n&&(n.style.height=`${t}px`)}se.phase==="opening"&&queueMicrotask(UE)}}function UE(){let e=se;if(!e||e.phase!=="opening"||!e.heights)return;window.clearTimeout(e.timer);let t=[...e.heights.keys()].flatMap(s=>{let o=dp(s),r=o?K.get(o):void 0;return r&&te(r.anim)?[r.startsAt+ve]:[]}),n=Math.max(0,...t.map(s=>s-Date.now()));if(n===0)return ap(e);e.timer=ee(()=>ap(e),n)}function ap(e){e===se&&(e.phase="moving",ro(e.isMet,!0),Ct().getBoundingClientRect(),e.timer=ee(()=>{e===se&&(e.phase="ending",f.draw())},ve+2*ne))}function up(e){for(let t of e.heights?.keys()??[])dp(t)?.style.removeProperty("height")}function Hk(){se?.phase==="ending"&&(up(se),se=null)}function jE(e){if(window.clearTimeout(e.timer),e.phase==="opening"){up(e),se=null;return}e.isMet=!e.isMet,ap(e)}function GE(){if(!se)return;window.clearTimeout(se.timer),up(se);let{isMet:e}=se;se=null,ro(e,!1)}var ev=[["--unit",4],["--line",20],["--inside-gap",0],["--list-gap",4],["--child-gap",8],["--item-gap",12],["--head-gap",8],["--list-margin",4],["--control-gap",8],["--section-gap",24],["--edge",16],["--empty-max-width",360],["--text-field-max-width",Ck],["--mark",24],["--centered-mark-left",2],["--path-mark-clear",vk],["--row-pad",Lk],["--banner-pad-y",Ok],["--banner-gap",Mk],["--button-pad-x",12],["--button-border",1],["--pill-pad-x",5],["--fill-inset",8],["--fill-radius",6]];function Wr(){for(let[t,n]of ev)document.documentElement.style.setProperty(t,`${n}px`);document.documentElement.style.setProperty("--pulse",`${fg}ms`),document.documentElement.style.setProperty("--fade",`${Rn}ms ${je}`),document.documentElement.style.setProperty("--settle",`${ve}ms ease-out`),document.documentElement.style.setProperty("--settle-time",`${ve}ms`),document.documentElement.style.setProperty("--leave-fade",`${U}ms ${je}`),document.documentElement.style.setProperty("--leave-fade-time",`${U}ms`),document.documentElement.style.setProperty("--page-fade",`${G}ms ${je}`);let e=le(20);document.documentElement.style.setProperty("--enter-fade",`${G}ms ${je} ${e}ms`),tv()}var cp=null;function tv(){lp(document.body.clientWidth),cp??=new ResizeObserver(e=>{if(f.isDisposed)return cp?.disconnect();let t=e.at(-1)?.contentRect.width;t!==void 0&&lp(t)}),cp.observe(document.body)}var Ln=e=>new Map(Object.entries(e.newRows)),hp=e=>Object.fromEntries(e);function Gk(e,t,n){if(n==="prs")return Rh(t.prs.drawn.length,e.host.isFetchingPrs);let s=n==="needsYou"?[...t.needsYou.questions,...t.needsYou.tasks]:t.findings.rows,o=n==="needsYou"&&e.host.hasAsksBlocker;return s.length===0&&!o}function gp(e,t,n){let s=F(t)?{...e.selection,[t]:Wn}:e.selection;return I(Br({...e,selection:s},t,n),{kind:"tab-shown",tab:t,startsOver:!0})}var nv=8,Vk=(e,t)=>e?[]:[{from:t,to:null}];function Wk(e,t){if(e.timesAway.at(-1)?.to===null||e.shownSince===null)return e;let[s,...o]=e.timesAway,i=e.timesAway.length>=nv?{shownSince:s?.to??e.shownSince,timesAway:o}:e;return{...e,shownSince:i.shownSince,timesAway:[...i.timesAway,{from:t,to:null}]}}function Br(e,t,n){if(e.isHelpShown)return Br(wp(e,!1,n),t,n);let s=t!==e.tab,o=e.isVisible&&F(t)?hp(ya(Ln(e),t,n)):e.newRows;return{...e,tab:t,shownSince:s&&e.shownSince!==null?n:e.shownSince,timesAway:s?Vk(e.isVisible,n):e.timesAway,typing:s?null:e.typing,heldArrivals:{},heldClose:s?{}:e.heldClose,newRows:o}}function Bk(e,t,n=!1){return{...e,shownSince:t,timesAway:Vk(e.isVisible&&!e.isHelpShown,t),isOpening:!0,opensOnAsks:!0,isFirstOpen:n,rowsSeen:{},newRows:{},closedSeen:{},pendingResults:[],heldArrivals:{}}}function Kk(e){return{...e,shownSince:null,timesAway:[],typing:null,isHelpShown:!1,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1,heldArrivals:{},heldClose:{}}}var il=e=>e.isVisible&&!e.isHelpShown&&e.shownSince!==null;function qk(e,t){if(!il(e))return e;let n=F(e.tab)?hp(ya(Ln(e),e.tab,t)):e.newRows;return{...e,timesAway:e.timesAway.map(s=>({from:s.from,to:s.to??t})),newRows:n}}function wp(e,t,n){if(e.isHelpShown===t)return e;let s={...e,isHelpShown:t};return t?Wk(s,n):qk(s,n)}function Yk(e,t,n){if(e.isVisible===t)return e;let s={...e,isVisible:t};return t?{...qk(s,n),opensOnAsks:!0}:Wk(s,n)}function Xk(e,t,n){let s={};for(let o of xe(t)){if(o.state.is!=="settled")continue;let r=`${o.id}:${o.state.at}`,i=il(e)&&Os(o,e.shownSince,e.timesAway),a=Ls(o.state.at,e)||i,l=e.closedSeen[r]??(a&&n-o.state.at<Mt?n:void 0);l!==void 0&&n-l<Mt&&(s[r]=l)}return s}var Qk=(e,t,n)=>({...e,closedSeen:{...e.closedSeen,...Xk(e,t,n)}});function sv(e,t){let n=xe(e).map(o=>({id:o.id,f:o.feedback})),s=Object.entries(e.lastActions).filter(([o])=>vt(o)).map(([o,r])=>({id:o,f:Xe(o,r,void 0,e.turns,t)}));return[...n,...s].flatMap(({id:o,f:r})=>r?[r.is==="local"||r.is==="note"?{id:o,f:r,coveredAt:e.lastActions[o]?.at}:{id:o,f:r}]:[])}function ov(e,t,n){let s={seen:new Map(Object.entries(e.closedSeen)),pending:e.pendingResults},o=Lh(s,sv(t,n),il(e),n);return{closedSeen:{...Xk(e,t,n),...o.seen},pendingResults:o.pending}}function zk(e,t,n,s){let o={...kh(t),prs:n.isFetchingPrs?null:ba(t.prs.drawn)},r=Object.fromEntries(Object.entries(e.rowsSeen).map(([m,p])=>[m,new Set(p)])),i=yh(r,o),a=e.shownSince!==null,l=Ah(Ln(e),a?i.added:{}),d=il(e)&&F(e.tab)?ya(l,e.tab,s):l,c=Object.fromEntries(Object.entries(i.seen).map(([m,p])=>[m,[...p??[]]]));return{ui:{...e,host:n,rowsSeen:c,newRows:hp(d),...ov(e,t,s)},added:i.added}}var rv=e=>e.needsYou.count>0;function iv(e,t,n){let s={...e,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1},o=!e.isHelpShown&&e.typing===null,r=F(e.tab)&&o,i=e.tab==="overview"&&e.isFirstOpen&&o;if(!r&&!i)return I(s);if(e.opensOnAsks&&e.tab!=="needsYou"&&rv(t))return gp(s,"needsYou",n);if(!r||!e.isOpening||!Gk(e,t,e.tab))return I(s);let a=Cu(kr,e.tab,!0,{...Sh(t),prs:[]});return a===null?I(s):gp(s,a,n)}var av=(e,t)=>Object.fromEntries(Bn.map(n=>[n,[...new Set([...e[n]??[],...t[n]??[]])]]));function rl(e,t,n,s){let o=e.tab;if(!(F(o)&&e.shownSince!==null&&!e.isHelpShown)||!Gk(e,t,o))return I({...e,heldArrivals:{}});let i=av(e.heldArrivals,n),a=Object.fromEntries(Bn.map(c=>[c,i[c].filter(m=>be(e,t,c).some(p=>p.id===m&&p.isWaiting))]));if(Ma(e,s))return I({...e,heldArrivals:a});let l=Cu(kr,o,!0,a),d={...e,heldArrivals:{}};return l===null?I(d):gp(d,l,s)}function Jk(e,t,n,s){if(e.host.keepsTab)return I({...e,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1,heldArrivals:{}});if(!e.isOpening&&!e.opensOnAsks)return rl(e,t,n,s);let o=iv(e,t,s);return o.commands.length>0?o:rl(o.ui,t,n,s)}var al=e=>Object.values(e.heldArrivals).some(t=>(t??[]).length>0);var lv=e=>Math.max(e.at+W,e.sentAt??0)+Wi;function eS(e){let t=xe(e).flatMap(s=>s.state.is==="settled"?[{id:s.id,state:s.state}]:[]),n=e.prs.drawn.flatMap(s=>s.state.is==="settled"?[{id:j(s.pr.ref),state:s.state}]:[]);return[...t,...n]}function tS(e,t,n){if(e.config.undoClock!=="first-read")return{};let s=({at:o})=>Ls(o,e)?n:o;return Object.fromEntries(eS(t).map(({id:o,state:r})=>[o,e.undoSeen[o]??s(r)]))}var dv=(e,t)=>(Math.floor(e/t)+1)*t;function uv(e,t,n){if(e.config.titleTint==="self")return null;let s=new Map(Object.entries(e.closedSeen)),o=Oh(Ln(e),t,s,n);if(e.config.titleTint==="end"||o===null)return o;let r=[...Object.values(e.newRows).flatMap(i=>i.shownAt===null?[]:[i.shownAt]),...s.values()];return $e([...r.flatMap(i=>Th(i,n)),o])}function cv(e,t,n){return e.config.runningMarks!=="frames"||e.shownSince===null?null:Jw(t,e.tab,e.isHelpShown,n)?dv(n,Jd):null}function bp(e,t,n){let s=Object.values(t.lastActions),o=eS(t),r=e.config.undoClock==="first-read",i=F(e.tab)?e.selection[e.tab]:null,a=al(e)||Object.keys(e.heldClose).length>0,l=o.map(({id:c,state:m})=>r?{...m,at:e.undoSeen[c]??n}:m),d=[...s.flatMap(c=>c.delivery?.state==="queued"?[tr(c)+Wi]:[]),...s.flatMap(c=>c.result===void 0?[]:[c.result.at+(c.result.state==="pending"?gt:W)]),...kb(e,t),...o.flatMap(({id:c,state:m})=>m.canUndo?[r?(e.undoSeen[c]??n)+W:m.at+W]:[]),...o.flatMap(({state:c})=>c.offersUndo&&Vn(c.delivery)?[lv(c)]:[]),cg(l,{lastTypedMessageAt:e.host.lastTypedMessageAt,listInput:e.listInput,now:n,settleWindowMs:W}),lg(t.lastActions,n),a&&e.listInput!==null?e.listInput.last+jn:null,i?.guard?i.guard.at+er:null,...Object.values(e.notes).map(c=>c.at+W),...Object.values(e.errors).map(c=>c.at+W),e.notice===null?null:e.notice.at+W,e.restoring===null?null:e.restoring.at+W,...Object.values(e.collapses).map(c=>c.at+Zd),...e.demoReplies.map(c=>c.dueAt)];return $e(d.filter(c=>c!==null&&c>n))}function nS(e,t,n){let s=[bp(e,t,n),cv(e,t,n),e.shownSince===null?null:uv(e,t,n)];return $e(s.filter(o=>o!==null&&o>n))}var Zk=(e,t,n)=>Object.fromEntries(Object.entries(e).filter(([,s])=>n<s.at+t));function yp(e,t,n){let s=Object.fromEntries(Object.entries(e.collapses).filter(([o,r])=>n<r.at+Zd&&t.collapsed.includes(o)!==r.isCollapsed));return{...e,notes:Zk(e.notes,W,n),errors:Zk(e.errors,W,n),notice:e.notice!==null&&n<e.notice.at+W?e.notice:null,restoring:e.restoring!==null&&n<e.restoring.at+W?e.restoring:null,collapses:s}}function sS(e,t){let s=e.demoReplies.filter(o=>o.dueAt<=t).map(o=>({kind:"demo-reply",pressId:o.pressId}));return I({...e,demoReplies:e.demoReplies.filter(o=>o.dueAt>t)},...s)}var pv=new Set(["show-tab","show-help","show-row","select","step","title-press","collapse","status-fold","show-options","fold-all","open-field","edit-draft","close-field","press","undo-key","list-input"]),fv=(e,t)=>e.includes(t)?[...e]:[...e,t];function mv(e,t){return{...Wt(e.config,e.tab),host:e.host,isVisible:e.isVisible,shownSince:e.shownSince===null?null:t,isOpening:e.shownSince!==null,nextPressId:e.nextPressId,drafts:e.drafts,discarded:e.discarded,statusUnfolded:e.statusUnfolded,optionsShown:e.optionsShown}}function kp(e){return{...e,pressesOut:{},demoReplies:[],heldArrivals:{},heldClose:{},handOffOpened:null,repliedOn:null,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1}}function gv(e,t,n,s){let o=zk(e,t,n,s),r=yp(Ca(bc(o.ui,t,s),t,s),t,s),i={...r,undoSeen:tS(r,t,s)};return eu(I(i),a=>ab(a,t,o.added,s),a=>Jk(a,t,o.added,s),a=>Ia(a,t,s))}function hv(e,t,n){return eu({...e,ui:Qk(yp(bc(e.ui,t,n),t,n),t,n)},s=>ib(s,t,n),s=>hc(s,t,n),s=>al(s)?rl(s,t,{},n):I(s),s=>sS(s,n))}var oS=(e,t)=>{let n=wt(e,t);return JSON.stringify([Object.keys(n.replies).sort(),n.drafted?.toSorted(),Object.keys(n.discarded).sort()])};function wv(e,t,n){let s=oS(e,n)!==oS(t.ui,n),o=t.commands.some(r=>r.kind==="read");return s&&!o?{...t,commands:[...t.commands,{kind:"read"}]}:t}function bv(e,t,n,s,o,r){let i=Br(e,n,r),l=Sn(i,t).includes(s)?qs(i,t,s,!1,r):I(i),d=be(l.ui,t,n).findIndex(p=>p.id===s),c=at(l.ui,n,{id:s,index:d,guard:{by:o,at:r}}),m=[...l.commands,{kind:"tab-shown",tab:n,startsOver:!1},{kind:"reveal",tab:n,id:s,closedId:null}];return I(c,...m)}function yv(e,t,n,s,o){let r=db(e,t,n,s,o),i=ht(r,t,r.tab),a=r.tab;return F(a)&&i!==null?I(r,{kind:"reveal",tab:a,id:i,closedId:null}):I(r)}function kv(e,t,n,s){switch(n.type){case"opened":return I(Bk(e,s,n.isFirst===!0));case"closed":return I(Kk(e));case"reset":return I(mv(e,s));case"read":return gv(e,t,n.host,s);case"visible":return I(Yk(e,n.isVisible,s));case"show-tab":return I(Br(e,n.tab,s),{kind:"tab-shown",tab:n.tab,startsOver:!1});case"show-help":return I(wp(e,n.isShown,s));case"show-row":return bv(e,t,n.tab,n.id,n.by,s);case"select":return I(Lr(e,t,n.tab,n.id,n.by,s));case"step":return yv(e,t,n.by,n.ids,s);case"title-press":return ub(e,t,n.id,n.by,s);case"collapse":return qs(e,t,n.id,n.isCollapsed,s);case"status-fold":return I(cb(e,n.id,n.isOpen));case"show-options":return I({...e,optionsShown:fv(e.optionsShown,n.id)});case"fold-all":return pb(e,t,n.isOpening,s);case"open-field":return fb(e,t,n.id,n.seed,s);case"edit-draft":return I(mb(e,n.id,n.text,s));case"close-field":return gb(e,t,n.id,n.isDiscard,s);case"press":return wc(e,t,n.press,n.by,s);case"undo-key":return wb(e,t,s);case"press-settled":return bb(e,t,n.pressId,n.outcome,s);case"list-input":return I(e);case"tick":return I(e)}}function rS(e,t,n,s){let o=pv.has(n.type)?{...e,listInput:dg(e.listInput,s)}:e,r=wv(e,hv(kv(o,t,n,s),t,s),s);return{...r,nextWakeAt:nS(r.ui,t,s)}}function iS(e,t,n){let s=e.errors[t];return s!==void 0&&n<s.at+W?s.text:null}function aS(e,t){return e.notice!==null&&t<e.notice.at+W?e.notice:null}var Rv=String.raw`\\b(?:report|tell (?:me|us)|let (?:me|us) know)\\b`,Av=String.raw`\\b(?:confirm|answer|say|reply|tell \\w+)\\b`,lS=String.raw`(?:(?!\\b(?:when|once|after)\\b)(?:[^.;?!]|\\.(?=\\S)))*`,tV=new RegExp(String.raw`\\bwhether\\b|${Rv}${lS}\\bor\\b|${Av}\\s+if\\b${lS}\\bor\\b`,"i");function Tv(e){let n=Object.keys(Ws).map(s=>{let o=e[s],r=o.type==="array"?"Each at most":"At most",i=`${o.description} ${r} ${Ws[s]} characters.`;return[s,{...o,description:i}]});return{...e,...Object.fromEntries(n)}}var Pv={type:"object",properties:Tv({id:{type:"string",description:"To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."},kind:{type:"string",enum:["question","task","finding"],description:"question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."},ask:{type:"string",description:"For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user\'s own included."},context:{type:"string",description:"For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."},options:{type:"array",items:{type:"string"},description:"For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."},option_notes:{type:"array",items:{type:"string"},description:"For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."},previews:{type:"array",items:{type:"string"},description:\'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.\'},rec:{type:"string",description:"For a question: the option you recommend, copied from options. Leave it out when you recommend none."},why:{type:"string",description:\'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".\'},steps:{type:"array",items:{type:"string"},description:\'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.\'},design_choice:{type:"boolean",description:"For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."},finding_kind:{type:"string",enum:["issue","opportunity"],description:"For a finding. issue: something wrong or risky. opportunity: something that could be better."},title:{type:"string",description:"For a finding: what it is, in at most 12 plain words."},detail:{type:"string",description:"For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."},path:{type:"string",description:"For a finding: the file it is about, if one."}}),required:["kind"]},_v={type:"object",properties:{id:{type:"string",description:"The id of the open item or finding, such as i35 or f32."},answer:{type:"string",description:`The user\'s answer, at most 8 words and ${nc.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`},reason:{type:"string",description:`Otherwise, why it is closed, in at most 8 words and ${nc.reason} characters, such as "no longer applies: Inbox kept".`}},required:["id"]},Ev={type:"object",properties:{repo:{type:"string",description:"The repository, as owner/name."},numbers:{type:"array",items:{type:"integer"},description:`The PR numbers, first to last, at most ${nh}. Give an empty list to clear the order.`},label:{type:"string",description:\'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.\'},why:{type:"string",description:"The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."}},required:["numbers"]},vv={record:Object.keys(Pv.properties),close:Object.keys(_v.properties),order_prs:Object.keys(Ev.properties)};var Lv=3,kV=Lv+3;var sB=10*6e4;var ll={"claude-code":"Claude",codex:"Codex",omp:"omp",antigravity:"Antigravity"};var cB={agent:ll["claude-code"],surface:"the /inbox pane",band:"a band above their prompt",findingsIn:"the Finds tab of the /inbox pane",prsIn:"the PRs tab of the /inbox pane",recordTool:"mcp__inbox__record",closeTool:"mcp__inbox__close",splitsPlanIntoSubjects:!1,keepsFollowUpsOutsideDoneMilestones:!1,keepsHeldResultsOpen:!1,askRules:null,intro:"The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane\'s Finds tab. A band above their prompt counts these, and their PRs that wait on them."};var SB=j("");function Nv(e){return e.is==="stale"||e.is==="unavailable"}function dS(e,t=_i){return{text:Nv(e)?Zf:t,isChecking:e.is==="checking"}}function uS(e,t){return Dv(e,t.needsYou.questions.filter(n=>n.type==="dialog"))}function Dv(e,t){return t.length===0?e:{...e,needsYou:{...e.needsYou,questions:[...t,...e.needsYou.questions]}}}var Fv={comparePage:"",compareInBackground:!1},cS=(e,t)=>zn(e)||e.id===de||e.action==="resume"?!1:t==="mark"||t==="handoff"||e.action==="type"||e.action==="undo";function Sp(e,t,n){return t.reduce((s,{press:o,at:r})=>{let i={...Fv,...n,now:r,turnsStarted:s.presence.turnsStarted},a=Ig(s.ledger,s.lastActions[o.id],o,{...i,sessionPrs:Qn(s)});if("stale"in a)return s;let l=a.last?{[o.id]:a.last}:{};return{...s,ledger:a.ledger,lastActions:sg(s.lastActions,l,a.dropLast?[o.id]:[])}},e)}var $v="request_user_input_async";function Hv(e,t){let s=[{questionItemId:JSON.stringify([$v,e.callId,e.index]),question:e.question,answer:t}];return`<send_user_message_question_reply>\n${JSON.stringify(s)}\n</send_user_message_question_reply>`}function pS(e,t){return e.dialog?Hv(e.dialog,t):Se.answer(e,t)}var Uv={agent:ll.codex,surface:"the Inbox tab",band:null,findingsIn:"the Finds section of the Inbox tab",prsIn:"the PRs section of the Inbox tab",recordTool:"mcp__inbox__record",closeTool:"mcp__inbox__close",splitsPlanIntoSubjects:!0,keepsFollowUpsOutsideDoneMilestones:!0,keepsHeldResultsOpen:!0,askRules:"Passing checks and a teammate\'s approval do not count as the user\'s OK to merge. Merge without asking only when the user told you to, in this conversation or in their standing instructions.",intro:"The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."};var fS={holdMs:pu,answerMessage:pS};function mS(e,t,n,s){let o=e.source;if(t.length===0||o===void 0)return e;let r=Sp(o.session,t,fS),i=zw(r,n,pu,s??o.holds,{},!1,o.inputs);return{...e,...uS(i,e),heard:e.heard,at:n}}var gS=(e,t)=>e.source===void 0||Sp(e.source.session,[t],fS)!==e.source.session;var hS="inbox-tab-kept";function wS(e,t){return{version:F(e.tab)?1:2,isDemo:t,tab:e.tab,selection:{needsYou:e.selection.needsYou.id,findings:e.selection.findings.id,prs:e.selection.prs.id},typing:e.typing,drafts:Object.entries(e.drafts).filter(([n,s])=>e.sentReplies[n]?.text!==s.text.trim()),optionsShown:[...e.optionsShown],unfolded:[],...e.shownSince===null?{}:{shownSince:e.shownSince},statusUnfolded:[...e.statusUnfolded],ui:{version:3,state:kp(e)}}}function jv(e,t){if(e.ui?.version===3)return kp({...Wt(nr),...e.ui.state,config:nr});let n=Wt(nr,Sd(e.tab)?e.tab:"overview"),s=r=>r?{id:r,index:0,guard:null}:Wn,o=r=>typeof r=="string"?{text:r,since:t}:r;return{...n,shownSince:typeof e.shownSince=="number"?e.shownSince:t,selection:Object.fromEntries(kr.map(r=>[r,s(e.selection[r])])),typing:e.typing,drafts:Object.fromEntries(e.drafts.map(([r,i])=>[r,o(i)])),optionsShown:[...e.optionsShown],statusUnfolded:[...e.statusUnfolded??[]]}}function dl(e){let t=e??Ye.__inboxKept??null;if(!e){delete Ye.__inboxKept;try{let n=sessionStorage.getItem(hS);sessionStorage.removeItem(hS),t??=n?JSON.parse(n):null}catch{}}return t?.version!==1&&t?.version!==2?!1:(f.isDemo=t.isDemo,f.ui=jv(t,Date.now()),f.focusField=f.ui.typing,!0)}var Gv=2e3,Vv=3,Rp=Ue?.page??Ye.__inboxPage,xp=!1;async function ul(e){if(xp||f.isDisposed||e===Rp)return;xp=!0;let t=null,n=null,s=!1;try{let{html:o}=await ct("inbox_tab_page",{},pt);if(f.isDisposed||f.requestedPage!==e)return;if(!/<\\/html>\\s*$/i.test(o))throw new Error("The new page is incomplete.");let r=new DOMParser().parseFromString(o,"text/html"),i=r.getElementById("app"),a=r.getElementById("inbox-style")??r.head.querySelector("style"),l=r.getElementById("inbox-script")??r.body.querySelector("script"),d=[...r.head.querySelectorAll("script")].map(L=>L.textContent?.match(/^\\s*window\\.__inboxPage\\s*=\\s*("[^"\\n]+")\\s*;?\\s*$/)?.[1]).find(L=>L!==void 0),c=d?JSON.parse(d):null,m=r.querySelector(\'meta[name="inbox-handoff"]\')?.getAttribute("content")==="1",p=document.getElementById("inbox-style"),g=document.getElementById("inbox-script");if(!(i instanceof HTMLDivElement)||i.childNodes.length>0||!(a instanceof HTMLStyleElement)||!a.textContent||!(l instanceof HTMLScriptElement)||l.src||!l.textContent||typeof c!="string"||c!==e||!/^ui:\\/\\/inbox\\/tab-[a-f0-9]{12}$/.test(c)||!m||!(p instanceof HTMLStyleElement)||!(g instanceof HTMLScriptElement))throw new Error("The new page is incomplete.");let b=document.createElement("div");b.id="app";let h=document.createElement("style");h.id="inbox-style",h.textContent=a.textContent,n=document.createElement("script"),n.id="inbox-script-candidate",n.textContent=l.textContent;let y,w=new Promise(L=>y=L);t={page:c,root:b,aborted:!1,ready:L=>{!t?.aborted&&Ye.__inboxHandoff===t&&y(L)}},Ye.__inboxHandoff=t,document.body.append(n);let S=(L,O)=>new Promise((P,_)=>{let E=ee(()=>_(new Error("The new page did not start.")),O);L.then(N=>{Lt(E),P(N)},N=>{Lt(E),_(N)})}),R=await S(w,Gv);if(!await S(R.initialize(),pt))throw new Error("The new page could not connect.");let T=Date.now()+gt;for(let L=0;;L++){for(;f.activePresses>0&&Date.now()<T;)await new Promise(E=>ee(E,30));if(f.activePresses>0)throw new Error("The current press is still running.");if(!R.prepare)break;let O=f.serverView;if(!await S(R.prepare(wS(f.ui,f.isDemo)),pt))throw new Error("The new page could not read the inbox.");if(f.serverView===O&&f.activePresses===0||L>=Vv-1)break}if(f.isDisposed||f.requestedPage!==e||t.aborted)return;let M=wS(f.ui,f.isDemo);C.replaceWith(b);try{p.replaceWith(h),R.activate(M),R.start()}catch(L){throw b.isConnected&&b.replaceWith(C),h.isConnected&&h.replaceWith(p),Wr(),L}ar(),g.remove(),n.id="inbox-script",Ye.__inboxPage=c,s=!0}catch{!f.isDisposed&&f.requestedPage===e&&(f.updateError={page:e,text:"Could not load the inbox update."},f.draw())}finally{if(t&&(t.aborted=!0,Ye.__inboxHandoff===t&&delete Ye.__inboxHandoff,!s))try{t.dispose?.()}catch{}s||n?.remove(),xp=!1}}var Ap=new Map,io=null,bS=()=>C.ownerDocument.scrollingElement??C.ownerDocument.documentElement;function yS(e){let t=io!==null&&e!==io;return t&&io!==null&&io!=="help"&&Ap.set(io,bS().scrollTop),io=e,t}function kS(e){mk(),bS().scrollTop=Ap.get(e)??0}function SS(e){Ap.delete(e)}var Wv=()=>[...st.values()].flatMap(e=>e.shown?[e.shown]:[]),Bv=(e,t)=>e.length===t.length&&e.every((n,s)=>n===t[s]),ao=null;function cl(e){let t=Wv();if(t.length===0)return e;let n=Date.now(),s=wt(f.ui,n),o=JSON.stringify(s);if(ao!==null&&ao.from===e&&Bv(ao.shown,t)&&ao.holds===o)return ao.view;let r=mS(e,t,n,s);return ao={from:e,shown:t,holds:o,view:r},r}function xS(e,t){return e.isPluginFolderGone?{text:ce.goneText,kind:"server-gone"}:e.serverLoadError?{text:`The inbox server could not load its new build, so it still runs the last one. ${e.serverLoadError}`,kind:"server-load-failed"}:e.isRestartNeeded&&ce.restartText?{text:ce.restartText,kind:"server-restart-needed"}:e.serverBuild!=="2ac721ab5cc6"&&!t?{text:"This tab and the inbox server are from different builds.",kind:"server-builds-differ"}:null}var lo="Sending\\u2026",Kv=e=>({is:"sending",label:lo,at:e,sentAt:e});function qv(e,t,n){let s=Object.values(e).filter(o=>o.rowId===n&&(o.isReply||o.action==="undo")).pop();return s?.isReply&&Ks(t,n)===s.lastBefore?Kv(s.at):null}function RS(e,t){let n=s=>{let o=qv(t,e,s.id);return o?.is!=="sending"?s:{...s,feedback:{...o,at:sa(s.feedback,s.at)??o.at}}};return{...e,needsYou:{...e.needsYou,questions:e.needsYou.questions.map(n),tasks:e.needsYou.tasks.map(n)},findings:{...e.findings,rows:e.findings.rows.map(n)}}}var TS=e=>({isFetchingPrs:e.isFetchingPrs,hasAsksBlocker:e.heard!=="heard"||Bo(e.source?.session.stop??null)!==null,lastTypedMessageAt:null}),PS=(e,t)=>({...RS(e,t.pressesOut),collapsed:Sn(t,e)}),Ep=()=>f.serverView?cl(f.serverView):null;function Ve(){return f.ui.tab==="overview"&&!f.view?.statusPage?"needsYou":f.ui.tab}var Zt=null,_S=e=>e!==null&&v.get(e)?.track.state==="leaving",Yv=e=>Zt?.id===e&&_S(Zt.closedId);function co(e){let t=Ep(),n=t?ob(f.ui,t,e):null;return n===null||Yv(n)?void 0:n}var ES=e=>{let t=Ep();return t?ht(f.ui,t,e):null};function vS(){if(Zt===null||_S(Zt.closedId))return;let{id:e}=Zt;Zt=null,Ak(e)}var dt=e=>iS(f.ui,e,Date.now()),LS=(e,t)=>Mr(f.ui,f.ui.tab,e,t,Date.now()),OS=e=>mc(f.ui,f.ui.tab,e,Date.now()),Le=null,Xv=20;function Qv(e,t){if(f.isDisposed||!f.isActive)return;let n=e===null?null:bp(f.ui,t,Date.now()),s=n!==null&&e!==null&&n<=e;Le&&Le.at===e&&Le.isRead===s||(Le&&Lt(Le.timer),Le=null,e!==null&&(Le={at:e,isRead:s,timer:ee(zv,Math.max(0,e-Date.now())+Xv)}))}function zv(){let e=Le?.isRead===!0;Le=null,e?St():B([{type:"tick"}])}var Tp={pending:null,kind:null},pl=Tp;function ye(e,t,n=Tp){pl=n;try{B([{type:"press",press:e,by:t}])}finally{pl=Tp}}function AS(e,t,n){let s=f.ui,o=[],r=null;for(let i of e){let a=rS(s,t,i,n);s=a.ui,o.push(...a.commands),r=a.nextWakeAt}f.ui=s,f.view=PS(t,s),Qv(r,t);for(let i of o)Jv(i)}function B(e,{isDrawn:t=!0}={}){let n=f.serverView;if(f.isDisposed||!n||e.length===0)return;let s=Date.now(),o=cl(n);AS(e,o,s);let r=cl(n);if(r!==o){let i=f.ui.rowsSeen;AS([{type:"read",host:TS(n)}],r,s),IS(i,f.ui.rowsSeen)}t&&f.draw()}function Jv(e){e.kind==="press"?Zv(e):e.kind==="save-collapse"?tL(e.id,e.isCollapsed):e.kind==="read"?(f.shown=++f.requested,St()):e.kind==="focus-field"?f.focusField=e.id:e.kind==="reveal"?Zt={id:e.id,closedId:e.closedId}:e.kind==="tab-shown"&&e.startsOver&&SS(e.tab)}var uo=new Map;async function Zv(e){let t=f.viewGeneration,n=f.serverView,s=n?.thread??null,o=Rr(e.press),r=f.ui.pressesOut[e.pressId]?.at??Date.now(),i=n?.source!==void 0&&cS(e.press,pl.kind)?{press:e.press,at:r}:null;st.set(e.pressId,{rowId:o,...pl,shown:i}),fn.delete(o),f.activePresses++;let a=uo.get(o),l=(async()=>(await a,ct("inbox_press",{press:e.press,thread:n?.thread,demo:f.isDemo,...e.holds,when:e.when,...i?{pressedAt:r}:{}},gt)))(),d=l.catch(()=>{});i&&uo.set(o,d);let c,m=null;try{let g=await l;if(f.isDisposed||t!==f.viewGeneration||s!==null&&g.view&&g.view.thread!==s)return;g.copy&&fn.set(o,g.copy),c={error:g.error,note:g.note,isUnconfirmed:g.delivery==="unconfirmed",isRowFailed:i!==null&&g.error!==null},m=g.view??null}catch{let g=i?await eL():null;if(f.isDisposed||t!==f.viewGeneration||s!==null&&g&&g.thread!==s)return;let b=i!==null&&g!==null&&!gS(g,i);c={error:b?null:"Not confirmed: the inbox did not answer.",note:null,isUnconfirmed:!1,isRowFailed:i!==null&&!b},m=g}finally{st.delete(e.pressId),uo.get(o)===d&&uo.delete(o),f.activePresses--}if(f.isDisposed||t!==f.viewGeneration)return;let p={type:"press-settled",pressId:e.pressId,outcome:c};m?ml(m,++f.requested,[p]):B([p])}function Pp(e,t,n){f.isDisposed||t!==f.viewGeneration||n!==null&&e.view.thread!==n||ml(e.view,++f.requested)}var eL=()=>ct("inbox_view",{demo:f.isDemo,tab:f.ui.tab,...wt(f.ui,Date.now())},pt).catch(()=>null),Kr=new Map,_p=!1;function tL(e,t){Kr.set(e,t),_p||nL()}async function nL(){_p=!0;for(let[e,t]of Kr)Kr.delete(e),await sL(e,t);_p=!1}function sL(e,t){let n=f.viewGeneration,s=f.serverView?.thread??null,o=++f.requested;return ct("inbox_press",{press:{action:"collapse",id:e,isCollapsed:t},thread:f.serverView?.thread,demo:f.isDemo,...wt(f.ui,Date.now())},gt).then(r=>{f.isDisposed||n!==f.viewGeneration||!r.view||s!==null&&r.view.thread!==s||ml(r.view,o)}).catch(()=>{})}function MS(){let e=Ep();e&&(f.view=PS(e,f.ui))}var fl=!1;function vp(){fl=!0}function IS(e,t){for(let n of["needsYou","findings"]){let s=e[n];if(s!==void 0)for(let o of t[n]??[])s.includes(o)||He.add(o)}}function oL(){let e=f.ui,t=document.visibilityState==="visible";f.ui={...Wt(e.config,"needsYou"),host:e.host,isVisible:t,shownSince:t?Date.now():null,nextPressId:e.nextPressId},f.viewGeneration++,f.serverView=null,f.view=null,f.thread=null,Le&&Lt(Le.timer),Le=null,Zt=null,v.clear(),He.clear(),Bt.clear(),fn.clear(),st.clear(),uo.clear(),Kr.clear(),Ir(),f.lastLists=null,vp()}function ml(e,t,n=[]){if(f.isDisposed)return;if(t<f.shown){e.pendingMessages?.length&&e.thread===f.thread&&Fa(e.pendingMessages,Pp,e.thread);return}let s=n;f.thread!==null&&e.thread!==f.thread&&(oL(),s=[]),f.thread=e.thread,f.shown=t,f.readError=null,f.pollFailures=0,f.readAt=Date.now(),f.serverView=e;let o=document.visibilityState==="visible",r=[...fl?[{type:"opened",isFirst:!0}]:[],...o===f.ui.isVisible?[]:[{type:"visible",isVisible:o}],{type:"read",host:TS(e)},...s];fl=!1;let i=f.ui.rowsSeen,a=s.flatMap(l=>l.type==="press-settled"?[f.ui.pressesOut[l.pressId]?.rowId]:[]);B(r,{isDrawn:!1}),IS(i,f.ui.rowsSeen),f.isReadDraw=!0,f.answeredRows=new Set(a.filter(l=>l!==void 0));try{f.draw()}finally{f.isReadDraw=!1,f.answeredRows=new Set}Vb(t),Fa(e.pendingMessages,Pp,e.thread)}function rL(){let e=wt(f.ui,Date.now());return fl?{...e,shownSince:Date.now()}:e}async function St(){let e=f.viewGeneration,t=++f.requested;try{let n=await ct("inbox_view",{demo:f.isDemo,tab:f.ui.tab,...rL(),shownRows:bg()},pt);if(f.isDisposed||e!==f.viewGeneration)return;if(t<f.shown){n.pendingMessages?.length&&n.thread===f.thread&&Fa(n.pendingMessages,Pp,n.thread);return}f.requestedPage=n.devPage,f.updateError?.page!==f.requestedPage&&(f.updateError=null);let s=f.requestedPage!==Rp;s&&!f.updateError&&f.isActive&&ul(f.requestedPage),f.serverNote=xS(n,s),ml(n,t)}catch(n){if(f.isDisposed||e!==f.viewGeneration||t<f.shown)return;f.view?f.pollFailures++:f.readError=iL(n),f.draw()}}function iL(e){let t=typeof e=="object"&&e!==null&&typeof e.message=="string"?e.message:String(e),n=tt(t.replace(/^(Failed|Not done): /,"").replace(/\\s+/g," ").trim(),120)||"No reason given";return xt(/[.!?\u2026]$/.test(n)?n:`${n}.`)}async function Lp(){try{await St()}catch(e){console.error(e)}finally{ee(Lp,ir)}}function CS(){B([{type:"reset"}],{isDrawn:!1}),f.viewGeneration++,f.serverView=null,f.view=null,Le&&Lt(Le.timer),Le=null,Zt=null,v.clear(),He.clear(),Bt.clear(),fn.clear(),st.clear(),uo.clear(),Kr.clear(),Ir(),f.lastLists=null}document.addEventListener("visibilitychange",()=>{f.isActive&&(vc(),B([{type:"visible",isVisible:document.visibilityState==="visible"}],{isDrawn:!1}),document.visibilityState==="visible"&&St())},{signal:Ee.signal});var aL=250;function NS(){!f.isActive||!f.serverView||B([{type:"list-input"}],{isDrawn:!1})}var lL=e=>e instanceof Element&&C.contains(e)&&e.closest(".list, .fold")!==null,DS={passive:!0,signal:Ee.signal};for(let e of["pointerdown","keydown","wheel"])document.addEventListener(e,NS,DS);document.addEventListener("pointermove",e=>{Date.now()-(f.ui.listInput?.last??0)>=aL&&lL(e.target)&&NS()},DS);var qr=e=>`status-${e}`,Op=e=>new Set(e.statusUnfolded.map(qr));function FS(e){let t=Op(f.ui);B(e,{isDrawn:!1});let n=Op(f.ui),o=[...new Set([...t,...n])].filter(r=>t.has(r)!==n.has(r)).map(r=>ik(r,n.has(r),()=>Op(f.ui).has(r)));f.draw();for(let r of o)r()}var Mp=e=>FS([{type:"status-fold",id:e,isOpen:!f.ui.statusUnfolded.includes(e)}]),gl=(e,t,n)=>{e.altKey?Yr(!t):n()},Yr=e=>FS([{type:"fold-all",isOpening:e}]);var dL=["leave","submit"],po={leave:"normal",submit:"primary"},$S=e=>dL.map(t=>e[t]);var uL=0;function u(e,t,n,s,o,r){t||(t={});var i,a,l=t;if("ref"in l)for(a in l={},t)a=="ref"?i=t[a]:l[a]=t[a];var d={type:e,props:l,key:n,ref:i,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--uL,__i:-1,__u:0,__source:o,__self:r};if(typeof e=="function"&&(i=e.defaultProps))for(a in i)l[a]===void 0&&(l[a]=i[a]);return X.vnode&&X.vnode(d),d}var as=e=>e.detail===0?"key":"click",cL={check:"M20 6 9 17l-5-5",play:"M7 4.5v15l12-7.5z",copy:"M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",open:"M7 17 17 7M8 7h9v9",retry:"M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",undo:"M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",right:"m9 18 6-6-6-6",down:"m6 9 6 6 6-6"},pL={done:"check",retry:"retry",open:"open",copy:"copy",run:"play"};function ls({name:e}){return u("svg",{class:"icon",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",children:u("path",{d:cL[e]})})}function HS(e,t,n,s){let o=Yg(e,t),r=i=>{if(i.slot==="retry")return{label:i.label,emphasis:i.emphasis,icon:i.icon,run:d=>s.press(i.press,i.kind,d)};if(i.slot==="allOptions")return{label:i.label,emphasis:i.emphasis,run:s.showOptions};let a=i.action,l=a.isOut||Be(a.press)===n;return{label:Rg({...a,isOut:l}),emphasis:a.emphasis,...i.hotkey?{hotkey:i.hotkey}:{},...a.icon?{icon:pL[a.icon]}:{},...a.press.action==="dismiss"?{isDismiss:!0}:{},...l?{isOut:!0}:{},run:a.press.action==="type"?s.reply:a.press.action==="discard"?s.discard:d=>s.press(a.press,a.kind,d)}};return{options:o.options.map(i=>({...r({slot:"choice",action:i.action,...i.hotkey?{hotkey:i.hotkey}:{}}),...i.note?{note:i.note}:{}})),keys:o.keys.map(r),more:o.more.map(r),answerRow:o.answerRow}}function US(e){let t=getComputedStyle(e),n=parseFloat(t.lineHeight),s=parseFloat(t.paddingTop)+parseFloat(t.paddingBottom),o=parseFloat(t.borderTopWidth)+parseFloat(t.borderBottomWidth),r=e.style.height;e.style.setProperty("height","0px","important");let i=Math.round((e.scrollHeight-s)/n);return e.style.setProperty("height",r),Math.min(Ik,Math.max(1,i))*n+s+o}var jS=e=>US(e)!==parseFloat(e.style.height),hl=new WeakMap,Ip=null;function fL(e,t){let n=hl.has(e);hl.set(e,t),!n&&(Ip??=new ResizeObserver(s=>requestAnimationFrame(()=>{for(let{target:o}of s)o instanceof HTMLTextAreaElement&&(o.isConnected?jS(o)&&hl.get(o)?.(o.value,!0):(Ip?.unobserve(o),hl.delete(o)))})),Ip.observe(e))}function Cp({id:e,value:t,hint:n,onDraft:s}){return u("textarea",{class:"field",id:`type-${e}`,"data-motion":`field-${e}`,rows:1,maxLength:ce.maxReplyChars,value:t,placeholder:n,"aria-label":n,ref:o=>{o&&(o.style.height=`${US(o)}px`,fL(o,s))},onKeyDown:o=>{o.key==="Enter"&&!o.shiftKey&&!o.metaKey&&!o.ctrlKey&&!o.altKey&&!o.isComposing&&(o.preventDefault(),o.currentTarget.form?.requestSubmit())},onInput:o=>{let r=o.currentTarget;s(r.value,jS(r))}})}function is({action:e}){return u("button",{type:"button",class:`${fo(e.emphasis)}${e.isDismiss?" dismiss":""}${e.isOut?" out":""}`,disabled:e.isOut===!0,onClick:t=>{e.isOut||e.run(as(t))},children:[e.icon?u(ls,{name:e.icon}):null,u("span",{class:"key-label",children:e.label})]})}var fo=e=>e==="primary"?"key primary":e==="quiet"?"key ghost":"key";function Np(e){return u("span",{class:"field-keys",children:$S(e)})}function wl({keys:e,more:t,reply:n,followsAnswers:s=!1,part:o={}}){return n?u("div",{class:"actions",...o,children:u("form",{onSubmit:r=>{r.preventDefault();let i=n.draft().trim();i&&n.send(i)},children:[u(Cp,{id:n.id,value:n.draft(),hint:n.hint,onDraft:n.onDraft}),u(Np,{submit:u("button",{type:"submit",class:fo(po.submit),children:u("span",{class:"key-label",children:ie.send})}),leave:u("button",{type:"button",class:fo(po.leave),onClick:n.onExit,children:u("span",{class:"key-label",children:ie[n.exit]})})})]})}):u("div",{class:"actions",...o,children:e.length+t.length>0?u("div",{class:s?"keys follows-answers":"keys",children:[e.map(r=>u(is,{action:r})),t.length>0?u("div",{class:"follow-ups",children:t.map(r=>u(is,{action:r}))}):null]}):null})}function We(){return u("span",{class:"sep",children:ue.trim()})}var Xr=()=>Object.values(f.ui.pressesOut).filter(e=>!st.get(e.pressId)?.shown);function ke(e){let t=Xr().filter(s=>s.rowId===e).pop();if(!t)return null;let n=st.get(t.pressId);return{action:t.isReply?null:t.action,pending:n?.pending??null,kind:n?.kind??null}}var bl=e=>Object.values(f.ui.pressesOut).some(t=>t.rowId===e)||f.answeredRows.has(e),en=e=>Xr().some(t=>t.rowId===e&&(t.action==="undo"||t.action==="pr-undo")),GS=()=>new Set(Xr().flatMap(e=>e.action==="undo"||e.action==="pr-undo"?[e.rowId]:[])),Dp=()=>$e(Xr().map(e=>e.at));function yl(e,t,n=!1){let s=Xr().filter(a=>a.rowId===t),r=(n?s:s.slice(-1)).filter(a=>st.get(a.pressId)?.pending!=null).pop(),i=r?st.get(r.pressId)?.pending:null;return!r||!i?null:Ks(e,t)===r.lastBefore?i:null}var mL={inside:0,list:4},gL={child:8,control:8,item:12},hL={...mL,...gL},Qr=["title","titleStatus"],ge=(e,t=0)=>({step:e,rows:t}),ds=ge("inside"),Fp=ge("control",1),wL={titleStatus:()=>ds,holdsUp:()=>ds,context:e=>Qr.includes(e)?ds:ge("child"),earlier:e=>Qr.includes(e)?ds:ge("child"),detail:()=>ge("list"),prText:()=>ds,from:e=>Qr.includes(e)?ds:ge("child"),file:e=>e==="detail"?ge("list"):ds,answer:e=>Qr.includes(e)?ge("control"):ge(e==="answer"||e==="note"?"item":"child"),note:()=>ge("list"),answers:e=>Qr.includes(e)?ge("control"):ge("child"),reason:()=>ge("list"),status:()=>Fp,buttons:e=>e==="status"?ge("list"):Fp,field:e=>e==="status"?ge("list"):Fp,result:()=>ge("list"),copy:()=>ge("control")};function bL(e,t){return wL[t](e)}function zr(e,t){return hL[bL(e,t).step]}var $p=2;var he=(e,t)=>{let n=`${zr(e,t)}px`;return{"data-part":t,style:{"--above":n,paddingTop:n}}};var kl="data-answers",Hp=new Map;function yL(e){let t=e.querySelector(".option-choice"),n=Array.from(e.querySelectorAll(".option-choice > .option-button > .key"),o=>o.getBoundingClientRect().width),s=parseFloat(getComputedStyle(e).getPropertyValue("--control-gap"))||0;return t!==null&&Xg(n,s,t.clientWidth)}function Up(e){let t=!1;for(let n of e.querySelectorAll(`[${kl}]`)){let s=n.getAttribute(kl),o=yL(n);(Hp.get(s)??!0)!==o&&(t=!0),Hp.set(s,o)}return t}function VS(e,t,n){let s=new ResizeObserver(()=>requestAnimationFrame(()=>Up(e)&&t()));return n.addEventListener("abort",()=>s.disconnect()),()=>{s.disconnect();for(let o of e.querySelectorAll(`[${kl}]`))s.observe(o)}}function kL({rowId:e,options:t,answerRow:n,above:s}){return WS(e,n)?u("p",{class:"option-choice option-row tree-last",...he(s,"answers"),children:[u("span",{class:"option-button",children:t.map((o,r)=>u(is,{action:o},r))}),n.recLine?u("span",{class:"supporting option-note",...he("answers","reason"),children:n.recLine}):null]}):u(J,{children:t.map((o,r)=>u("p",{class:`option-choice tree-${r===t.length-1?"last":"before"}`,...he(r===0?s:t[r-1].note?"note":"answer","answer"),children:[u("span",{class:"option-button",children:u(is,{action:o})}),o.note?u("span",{class:"supporting option-note",...he("answer","note"),children:o.note}):null]},r))})}var WS=(e,t)=>t!==null&&(Hp.get(e)??!0);function SL(e,t,n){return WS(e,n)?n.recLine?"reason":"answers":t.at(-1)?.note?"note":"answer"}function BS(e,t,n){let s=e.state.is==="open"?e.holdsUpLine:null,o=t.length>0||s!==null,r=e.earlierLine;if(!o&&!e.contextLine&&!r)return{};let i=[...s?[{part:"holdsUp",isBranch:!0,draw:(c,m)=>u("p",{class:`branch holds-up supporting tree-${c}`,...he(m,"holdsUp"),children:s})}]:[],...e.contextLine?[{part:"context",isBranch:!1,draw:(c,m)=>u("p",{class:`context-line supporting tree-${c}`,...he(m,"context"),children:e.contextLine})}]:[],...r?[{part:"earlier",isBranch:!1,draw:(c,m)=>u("p",{class:`context-line muted tree-${c}`,...he(m,"earlier"),children:[r.lead,u("strong",{class:"option-label",children:r.answer}),r.rest]})}]:[]],a=t.length>0,l=a?i.length:i.findLastIndex(c=>c.isBranch),d=i.at(-1)?.part??"title";return{hasTree:o,body:()=>u("div",{class:o?"tree":"tree plain",...n?{[kl]:e.id}:{},children:[i.map((c,m)=>c.draw(m===l?"last":m>l?"after":"before",i[m-1]?.part??"title")),a?u(kL,{rowId:e.id,options:t,answerRow:n,above:d}):null]}),bodyEnd:()=>a?SL(e.id,t,n):d}}var mo,oe,jp,KS,xl=0,ex=[],pe=X,qS=pe.__b,YS=pe.__r,XS=pe.diffed,QS=pe.__c,zS=pe.unmount,JS=pe.__;function Rl(e,t){pe.__h&&pe.__h(oe,e,xl||t),xl=0;var n=oe.__H||(oe.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function Al(e){return xl=1,xL(sx,e)}function xL(e,t,n){var s=Rl(mo++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):sx(void 0,t),function(a){var l=s.__N?s.__N[0]:s.__[0],d=s.t(l,a);l!==d&&(s.__N=[d,s.__[1]],s.__c.setState({}))}],s.__c=oe,!oe.__f)){var o=function(a,l,d){if(!s.__c.__H)return!0;var c=!1,m=s.__c.props!==a;if(s.__c.__H.__.some(function(g){if(g.__N){c=!0;var b=g.__[0];g.__=g.__N,g.__N=void 0,b!==g.__[0]&&(m=!0)}}),r){var p=r.call(this,a,l,d);return c?p||m:p}return!c||m};oe.__f=!0;var r=oe.shouldComponentUpdate,i=oe.componentWillUpdate;oe.componentWillUpdate=function(a,l,d){if(this.__e){var c=r;r=void 0,o(a,l,d),r=c}i&&i.call(this,a,l,d)},oe.shouldComponentUpdate=o}return s.__N||s.__}function go(e,t){var n=Rl(mo++,4);!pe.__s&&nx(n.__H,t)&&(n.__=e,n.u=t,oe.__h.push(n))}function ho(e){return xl=5,RL(function(){return{current:e}},[])}function RL(e,t){var n=Rl(mo++,7);return nx(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function tx(e){var t=oe.context[e.__c],n=Rl(mo++,9);return n.c=e,t?(n.__==null&&(n.__=!0,t.sub(oe)),t.props.value):e.__}function AL(){for(var e;e=ex.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(Sl),t.__h.some(Gp),t.__h=[]}catch(n){t.__h=[],pe.__e(n,e.__v)}}}pe.__b=function(e){oe=null,qS&&qS(e)},pe.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),JS&&JS(e,t)},pe.__r=function(e){YS&&YS(e),mo=0;var t=(oe=e.__c).__H;t&&(jp===oe?(t.__h=[],oe.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(Sl),t.__h.some(Gp),t.__h=[],mo=0)),jp=oe},pe.diffed=function(e){XS&&XS(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(ex.push(t)!==1&&KS===pe.requestAnimationFrame||((KS=pe.requestAnimationFrame)||TL)(AL)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),jp=oe=null},pe.__c=function(e,t){t.some(function(n){try{n.__h.some(Sl),n.__h=n.__h.filter(function(s){return!s.__||Gp(s)})}catch(s){t.some(function(o){o.__h&&(o.__h=[])}),t=[],pe.__e(s,n.__v)}}),QS&&QS(e,t)},pe.unmount=function(e){zS&&zS(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{Sl(s)}catch(o){t=o}}),n.__H=void 0,t&&pe.__e(t,n.__v))};var ZS=typeof requestAnimationFrame=="function";function TL(e){var t,n=function(){clearTimeout(s),ZS&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);ZS&&(t=requestAnimationFrame(n))}function Sl(e){var t=oe,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),oe=t}function Gp(e){var t=oe;e.__c=e.__(),oe=t}function nx(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function sx(e,t){return typeof t=="function"?t(e):t}var PL="cubic-bezier(0.37, 0, 0.63, 1)",Tl=`${Ph*100}%`;function tn({row:e,tone:t,children:n}){let s=ho(null),o=e?.shownAt??null;return go(()=>{let r=s.current;if(!r||o===null)return;let i=Gs+Sr,a=Ec()?[{"--tint":Tl},{"--tint":Tl,offset:.9999},{"--tint":"0%"}]:[{"--tint":Tl},{"--tint":Tl,offset:Gs/i,easing:PL},{"--tint":"0%"}],l=r.animate(a,{duration:i,delay:o-Date.now(),fill:"forwards"});return l.finished.catch(()=>{}),()=>l.cancel()},[o]),u("span",{ref:s,class:`title-tint tint-${t}`,children:n})}function wo({id:e,f:t,children:n}){let s=new Map(Object.entries(f.ui.closedSeen));return u(tn,{row:vh(s,e,t,Date.now()),tone:"done",children:n})}var _L=/`([^`\\n]+)`|\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*(?!\\*)|~~(?=\\S)(.+?)(?<=\\S)~~|(?<![\\w*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\w*])|(?<!\\w)_(?=\\S)([^_\\n]+?)(?<=\\S)_(?!\\w)|\\[([^\\]\\n]+)\\]\\((https:\\/\\/[^\\s)]+)\\)/g;function Pl(e,t={}){let n=[],s=0;for(let o of e.matchAll(_L)){o.index>s&&n.push({...t,text:e.slice(s,o.index)});let[,r,i,a,l,d,c,m]=o;r!==void 0?n.push({...t,text:r,code:!0}):i!==void 0?n.push(...Pl(i,{...t,bold:!0})):a!==void 0?n.push(...Pl(a,{...t,strike:!0})):l!==void 0||d!==void 0?n.push({...t,text:l??d??"",italic:!0}):n.push({...t,text:c??"",link:m}),s=o.index+o[0].length}return s<e.length&&n.push({...t,text:e.slice(s)}),n}function us({empty:e,children:t}){return u("div",{class:"empty",children:[u("div",{class:"title",children:[e.title,e.titleMark?u(EL,{isRunning:e.titleMark.isRunning}):null]}),e.hint?u("div",{class:"muted",children:e.hint}):null,t]})}function EL({isRunning:e}){return u("span",{class:e?"title-mark mark running":"title-mark mark hidden",ref:e?ut:void 0,children:Cn})}function Vp(e){let t=Pg(e);return t?{handle:t.text,isHandleRunning:t.isRunning,...t.tone?{handleTone:t.tone}:{}}:{handle:""}}function bo({k:e}){return u(is,{action:e})}function ox(e){let t=e.feedback;return t?e.view?Dg(e.view,"codex"):Ng(t,e.isMarkDone??!1,"codex"):null}function Jr(e){let t=f.ui.notes[e];return t&&Date.now()-t.at<W?Ds():null}function rx(e){return dt(e.id)===null&&Jr(e.id)===null}function ut(e){for(let t of e?.getAnimations?.()??[])t.startTime=0}var vL={needsYou:"tone-needsYou",issue:"issue",findings:"findings",tasks:"tasks",prs:"prs",done:"done",success:"success",opportunity:"opportunity",working:"working",error:"error"};function Je(e,t){return["mark",e?vL[e]:null,t?"running":null].filter(Boolean).join(" ")}var LL={x:6,y:3.25};function Oe({text:e}){let t=e===At.mark,n=t?ig(e,4):ag(e,4,LL);return n===null?u(J,{children:e}):u("svg",{class:t?"task-shape":"mark-shape",viewBox:"0 0 8 8",role:"img","aria-label":e,dangerouslySetInnerHTML:{__html:n}})}function _l({mark:e,tint:t}){return u("span",{class:e.isRunning?"mark running":"mark",ref:e.isRunning?ut:void 0,children:t?u(tn,{...t,children:u(Oe,{text:e.text})}):u(Oe,{text:e.text})})}function cs({title:e,count:t,aside:n}){return u("div",{class:"group-title",children:[u("b",{children:e}),t>0?u("span",{class:"count",children:t}):null,n?u("span",{class:"group-aside",children:n}):null]})}function El(e){return Pl(e).map(t=>{let n=t.code?u("code",{children:t.text}):t.text;return t.italic&&(n=u("i",{children:n})),t.bold&&(n=u("b",{children:n})),t.strike&&(n=u("s",{children:n})),t.link?u(J,{children:[u("u",{children:n}),u("span",{class:"muted",children:[" ",t.link]})]}):n})}function vl({label:e,start:t,isUndoing:n,canUndo:s,offersUndo:o,onUndo:r}){let i=n||s&&vg(t,Date.now()),a=u(J,{children:[e===ie.undo?u(ls,{name:"undo"}):null,e]});return i?u("button",{type:"button",class:n?"key undo undoing":"key undo",disabled:n,onClick:l=>r(as(l)),children:[u("span",{class:n?"time-left paused":"time-left",style:{animationDuration:`${W}ms`},ref:l=>{l&&!l.style.animationDelay&&(l.style.animationDelay=`-${Math.max(0,Date.now()-t)}ms`)}},t),a]}):o?u("button",{type:"button",class:"key undo spent",disabled:!0,tabIndex:-1,"aria-hidden":"true",children:a}):null}function Ze({banner:e,label:t,press:n,keys:s,under:o}){let r=e.tone==="ask",i=e.tone==="error"||e.tone==="warning";return u("div",{class:`banner banner-${e.tone}`,role:i?"alert":"status",children:[u("div",{class:"banner-text",children:[u("span",{children:[u("strong",{class:"lead",children:e.lead}),e.body&&r?u("span",{class:"body",children:e.body}):null,e.body&&!r?` ${e.body}`:null]}),o]}),t&&n?u("button",{type:"button",class:"key",onClick:n,children:u("span",{class:"key-label",children:t})}):null,s&&s.length>0?u("span",{class:"banner-keys",children:s.map(a=>u(bo,{k:a}))}):null]})}function Wp(e){let t=f.ui,n=Date.now();return Eg(e,t.shownSince??n,GS(),{timesAway:t.timesAway,seen:new Map(Object.entries(t.undoSeen)),input:t.listInput,now:n,localPressSince:Dp()})}function Ll(e,t,n){let s=Ve(),o=F(s)&&co(s)===e,r=f.view?.collapsed.includes(e)===!0,i=o&&LS(e,n);t&&i||(t&&(o||r)?Yr(!o):B([{type:"title-press",id:e,by:n}]))}function ix(e){e!==null&&B([{type:"collapse",id:e,isCollapsed:f.view?.collapsed.includes(e)!==!0}])}var ax=(e,t)=>ye({action:"type",id:e,text:t},"key");function lx(e){return HS(e,f.ui.optionsShown.includes(e.id),ke(e.id)?.action??null,{press:(n,s,o)=>{let r=s==="local"?Fi(e,n):[],i=r.length>0?{is:"local",result:Et(r,Date.now())}:null;ye(n,o,{pending:i,kind:s})},reply:()=>B([{type:"open-field",id:e.id}]),discard:()=>B([{type:"close-field",id:e.id,isDiscard:!0}]),showOptions:()=>B([{type:"show-options",id:e.id}])})}function OL(e,t){let n=t.state.is==="handedOff",s=t.id,{answerRow:o,...r}=lx(t);return{id:s,view:t,...Vp(t),...n?{fold:{}}:{},title:t.title,...t.holdsUpLine?{holdsUp:t.holdsUpLine}:{},age:t.at===null?void 0:qn(e.at-t.at),...BS(t,r.options,o),...r,...t.item?{typing:{hint:lu(t,ce.agent),send:i=>ax(s,i)}}:{},feedback:t.feedback}}function ML(e,t,n){let s=t.state.is==="handedOff",o=t.id;return{id:o,view:t,...Vp(t),kind:n.kind,...s?{fold:{}}:{},title:t.title,age:t.at===null?void 0:qn(e.at-t.at),body:()=>u("div",{children:[u("p",{class:"pre-line supporting",...he("title","detail"),children:El(t.detail??"")}),n.path?u("p",{...he("detail","file"),children:[u("span",{class:"muted",children:ie.relevantFile}),u("code",{title:n.path,children:t.fileName})]}):null]}),bodyEnd:()=>n.path?"file":"detail",...lx(t),typing:{hint:lu(t,ce.agent),send:r=>ax(o,r)},feedback:t.feedback}}var Ol=e=>({lastActions:e.lastActions,turns:e.turns,now:e.at});function Zr(e,t,n){let s=xr(t,n.press),o=s?Ml(s):null;return{...n.hotkey?{hotkey:n.hotkey}:{},label:n.label,emphasis:n.emphasis,...n.icon?{icon:n.icon}:{},...n.press.action==="pr-dismiss"?{isDismiss:!0}:{},...n.isOut||ke(e)?.action===n.press.action?{isOut:!0}:{},run:r=>ye(n.press,r,{pending:o,kind:n.kind})}}function Ml(e){return{is:"local",result:Et([e],Date.now())}}function IL(e,t,n){let s=Ot(t,n),o=Ou(t,n,e.lastActions,e.at),r=(c,m=null)=>p=>ye({action:c,ref:t.ref,thread:n.id},as(p),{pending:m,kind:null}),i=ca(n),{rest:a}=ua(n.body),l=gh(zh(t,n,Ol(e)).actions),d=xr(t,{action:"thread-open",ref:t.ref,thread:n.id});return{id:s,handle:o.mark.text,handleTone:o.mark.tone??void 0,...o.mark.isRunning?{isHandleRunning:!0}:{},isMarkDone:o.mark.isDone,...o.fold?{fold:o.fold}:{},title:o.title,meta:o.meta,age:n.at===null?void 0:qn(e.at-n.at),body:()=>u("div",{children:[a?u("p",{class:"quote",children:El(tt(a,Mu))}):null,u("p",{class:"muted parted",children:[u("span",{class:"part",children:u("button",{type:"button",class:"link",onClick:r("thread-open",d&&Ml(d)),children:i})}),u("span",{class:"part",children:[u(We,{}),"@",n.author]})]}),n.reply?u("p",{class:"quote",children:[u("b",{children:["@",n.reply.author,":"]})," ",El(tt(da(n.reply.body),Mu))]}):null]}),options:[],keys:l.keys.map(c=>Zr(s,t,c)),more:l.more.map(c=>Zr(s,t,c)),feedback:Xe(s,e.lastActions[s],void 0,e.turns,e.at)}}function CL(e,t,n){let s=mt(t,n),{actions:o}=Jh(t,n,Ol(e)),r=mh(t,n,o),i=r.meta;return{id:s,...r.fold?{fold:r.fold}:{},handle:r.mark.text,handleTone:r.mark.tone??void 0,isMarkDone:r.mark.isDone,...r.lead?{lead:`${r.lead} /`}:{},title:r.title,meta:i,age:n.finishedAt===void 0?void 0:qn(e.at-n.finishedAt),body:()=>u("div",{class:"muted",children:i}),options:[],keys:o.map(a=>Zr(s,t,a)),more:[],feedback:Xe(s,e.lastActions[s],void 0,e.turns,e.at)}}function Bp(e){let t=[],n=Date.now(),s=f.ui,o=s.shownSince??n,r={shownSince:o,timesAway:s.timesAway,seen:new Map(Object.entries(s.undoSeen)),input:s.listInput,now:n,pressOutSince:$e([e.prs.pressOutSince,Dp()])};for(let i of e.prs.drawn){let a=j(i.pr.ref);!(i.state.is==="settled"?fu(a,i.state,r):Os(i,o))&&!en(a)||t.push({...i,...fh(i.pr,i.state.is==="settled",{thread:d=>IL(e,i.pr,d),check:d=>CL(e,i.pr,d)})})}return{blocks:t,rows:t.flatMap(i=>i.rows)}}function NL(e){return Bp(e).rows}function dx(e,t){return t==="prs"?NL(e):Kp(e,Wp(e)).byTab[t]}function Kp(e,t){let n=Ki(f.ui.typing,f.ui.drafts);return fr(e,s=>t.has(s),s=>s.state.is==="held"&&!(s.id in n)?null:s.finding?ML(e,s,s.finding):s.item||s.type==="dialog"?OL(e,s):null)}var DL="Install the inbox\'s Herdr mod?",FL="Installing the inbox mod in Herdr\\u2026",$L="Saving the answer\\u2026";var qp=[{id:"herdr-install",label:"Install",isYes:!0,hotkey:"y"},{id:"herdr-skip",label:"Don\'t install",isYes:!1,hotkey:"q"}];function ux(e){if(!e)return null;let t=e.is==="asking",n=e.is==="answered"?e.text:e.is==="asking"?DL:e.isYes?FL:$L,s=t?`It adds the inbox panel to the Herdr app, in ${e.folder}, and keeps it up to date with the inbox.`:null;return{kind:"herdr-mod-ask",tone:"ask",lead:n,body:s}}var cx=(e,t)=>({...e,is:"answering",isYes:t});async function px(e,t){f.herdrAsk=cx(e,t),f.herdrFailure=null,f.draw();let n=await ct("inbox_press",{press:{action:"herdr-ask",isYes:t}}).catch(s=>({ask:null,failure:s instanceof Error?s.message:String(s)}));f.isDisposed||(f.herdrAsk=n.ask,f.herdrFailure=n.failure,f.draw(),St(),ee(()=>{f.herdrAsk===n.ask&&(f.herdrAsk=null,f.draw())},W))}function fx(e,t){let n=f.herdrAsk??e.herdrAsk??null,s=qp.find(o=>o.hotkey===t);return n?.is!=="asking"||!s?!1:(px(n,s.isYes),!0)}function mx(e){return ux(f.herdrAsk??e.herdrAsk??null)}function gx({v:e,banner:t}){let n=f.herdrAsk??e.herdrAsk??null,s=n?.is==="asking"?n:null;return u(Ze,{banner:t,keys:s?qp.map(o=>({label:o.label,emphasis:o.isYes?"primary":"normal",run:()=>{px(s,o.isYes)}})):[]})}var hx={question:"needsYou",task:"needsYou",finding:"findings"};var UL="button:not(.line), a, textarea, .copy-box",Xp=e=>e.composedPath().some(t=>t.matches?.(UL)===!0);function Qp({clientX:e,clientY:t},n){return Array.from(n.querySelectorAll("button:not(.line, .link), textarea")).some(s=>{let o=s.getBoundingClientRect();if(o.width===0||s.closest("[inert]"))return!1;let r=s.closest(".option-button")?6:4;return e>=o.left-4&&e<=o.right+4&&t>=o.top-r&&t<=o.bottom+r})}var yo=e=>`rows-${e}`;function wx(e){let t=v.get(yo(e))?.track.state;return t==="entering"||t==="leaving"?t:void 0}function jL(e,t){return e==="needsYou"?sr.map(n=>({kind:n.kind,entries:t[n.list]})):e==="findings"?t.findingGroups:[]}function GL(e,t,n,s,o){let r=yo(e),i=v.get(r)?.track,a=Pn(i,t?"closed":"gone",s,n,fe());a===null?v.delete(r):v.set(r,{track:a}),a!==i&&o.add(r)}function bx(e,t,n,s,o){for(let{kind:r,entries:i}of jL(e,t)){let a=i.map(ft),d=!v.has(yo(r))&&a.length>0&&a.every(c=>He.has(c));if(d)for(let c of a)He.delete(c);GL(r,a.length>0,d,n,s),o.add(yo(r))}}var yx=e=>e.findingGroups.map(t=>({...t,entries:e.findings.filter(n=>("row"in n?n.row.kind:n.settled.finding?.kind)===t.kind)}));function kx(e,t){return Il(e,j(t.ref),!ju(e.lastActions,t.ref)&&dh(t,e.lastActions))}function Il(e,t,n){let s=ke(t),o=s&&!pr(s.kind)?s:null,r=o?yl(e,t):null,i=(c,m="muted")=>({id:t,text:c,age:null,tone:m,result:null});if(r)return i(gn(r,"codex"));if(o&&o.pending===null)return i(lo);let a=dt(t);if(a)return i(a,"error");let l=Jr(t);if(l)return i(l);let d=n?Xe(t,e.lastActions[t],void 0,e.turns,e.at):null;return d?{...i(gn(d,"codex"),na(d)),age:Ru(d)?`${ue}${Ne(e.at-d.at)}`:null,result:d}:null}var Cl=e=>`banner-${e}`;function Me(e,t,n,s,o,r,i=!1){let a=new Set(e.map(c=>c.id)),l=new Set((t??[]).map(c=>c.id));return ns(e,t??[],c=>c.id,c=>v.has(n(c.id))).filter(c=>{let m=n(c.id),p=v.get(m),g=t!==void 0&&!l.has(c.id),b=Pn(p?.track,a.has(c.id)?"closed":"gone",s,g,fe()),h=i?Qs(b,s):b;return h?(h!==p?.track&&o.add(m),v.set(m,{track:h}),r.add(m),!0):!1})}function Dt(e){let t=e.map(n=>v.get(n)?.track.state);return t.length>0&&t.every(n=>n==="leaving")?"leaving":t.length>0&&t.every(n=>n==="entering")?"entering":null}var On=e=>e?`connector-${e}`:"",re=e=>e?{"data-motion":e,inert:v.get(e)?.track.state==="leaving"}:{},ps=e=>t=>v.get(e(t.id))?.track.state==="leaving";function ko(e,t,n){let s=e[t]?.depth??0,o=[];for(let r of e.slice(t+1)){if(r.depth<=s)break;o.push(n(r.id))}return o}var Nl=e=>`status-${e}`;function Sx(e,t){return t.foldNote===null&&t.note===null&&t.error===null?[]:[{id:e,text:t}]}function xx({line:e,above:t,under:n,hasMotion:s=!0}){let{foldNote:o,note:r,error:i}=e.text;return u("div",{class:"status-lines","data-rest":zr(t,n)-zr("status",n),...s?re(Nl(e.id)):{},...he(t,"status"),children:[o?u("div",{class:"muted parted",children:o.split(ue).map((a,l)=>u("span",{class:"part",children:[l>0?u(We,{}):null,a]}))}):null,r?u("div",{class:"muted",children:r}):null,i?u("div",{class:"tone-error",children:i}):null]})}function Dl(e){let t=ke(e.id),n=t!==null&&!pr(t.kind),s=yl(f.view,e.id,t!==null&&!n),o=t!==null&&t.pending===null,r=o&&n,i=rx(e)?e.feedback:null,a=r?null:s?gn(s,"codex"):i?ox(e):null,l=n?"muted":na(i);return{isStatusOut:n,pending:s,isSending:o,isStatusSending:r,f:i,label:a,tone:l,result:n?null:i}}var Ro=new Map;function VL(e){let{pending:t,isStatusSending:n,f:s,label:o}=e;return!n&&ia(t??s,!0)?o:null}var So=new Map,Fl=e=>`press-${e}`,xo=new Map,$l=new Map,Hl=new Map,WL=e=>({foldNote:e.fold?.note??null,note:Jr(e.id),error:dt(e.id)}),fs=new Map;function Rx(e,t){t?fs.has(e)||fs.set(e,{press:$l.get(e)??[],status:Hl.get(e)??[]}):fs.delete(e)}function Ax(){$l=new Map(So),Hl=new Map(xo),So.clear(),xo.clear()}function Ul(e,t=Dl(e),n,s,o){let r=VL(t),i=r?[{id:e.id,text:r,tone:t.tone,result:t.result}]:[],a=ke(e.id)!==null||f.answeredRows.has(e.id);So.set(e.id,Me(i,$l.get(e.id),Fl,n,s,o,a));let l=Sx(e.id,WL(e));xo.set(e.id,Me(l,Hl.get(e.id),Nl,n,s,o,a))}function Tx(e,t){let n=$l.get(e),s=Hl.get(e);n&&So.set(e,n),s&&xo.set(e,s);for(let o of n??[])t.add(Fl(o.id));for(let o of s??[])t.add(Nl(o.id))}var ei=["threads","checks","cancelled"],jl=e=>`block-${e}`,zp=(e,t)=>`group-${e}-${t}`,Jp=e=>`line-${e}`,Zp="pr-clear";function Px(e,t,n,s){let{blocks:o,rows:r}=Bp(e),i=co("prs"),a=new Set(r.map(w=>w.id)),l=f.lastPrs,d=(w,S,R=!1,T=!1)=>{let M=v.get(w),L=Pn(M?.track,S,t,R,fe()),O=T?Qs(L,t):L;return O?(O!==M?.track&&n.add(w),v.set(w,{track:O}),s.add(w),O):null},c=(w,S)=>{let R=l?.blocks.find(O=>j(O.pr.ref)===S),T={threads:null,checks:null,cancelled:null};for(let O of ei){let _=ns(w[O],R?.drawn[O]??[],E=>E.id,E=>!a.has(E.id)&&v.has(E.id)).filter(E=>d(E.id,a.has(E.id)?E.id===i?"open":"closed":"gone"));for(let E of _){let N=v.get(E.id)?.track;N&&es(N)&&Ul(E,void 0,t,n,s)}T[O]=d(zp(S,O),w[O].length>0?"closed":"gone")?_:null}let M=kx(e,w.pr),L=d(Jp(S),M?"closed":"gone",R!==void 0,bl(S))!==null;return{...w,drawn:T,line:L?M??R?.line??null:null,wasOpen:null}},m=new Set(o.map(w=>j(w.pr.ref))),p=w=>j(w.pr.ref),b=ns(o,l?.blocks??[],p,w=>v.has(jl(p(w)))).flatMap(w=>{let S=j(w.pr.ref),R=jl(S),T=v.get(R)?.openBlock,M=m.has(S)?w.state.is==="open"?"open":en(S)?"undoing":"settled":"gone",L=l!==null&&!l.blocks.some(_=>j(_.pr.ref)===S),O=d(R,M,L);if(!O)return[];if(M==="open"){let _=c(w,S),E=new Map(ei.flatMap(N=>_.drawn[N]??[]).map(N=>[N.id,v.get(N.id).track]));return v.set(R,{track:O,openBlock:{block:_,tracks:E}}),[_]}if(O.hasOpenForm&&T){v.set(R,{track:O,openBlock:T});for(let _ of ei.flatMap(E=>T.block.drawn[E]??[]))Tx(_.id,s)}return[{...w,drawn:{threads:null,checks:null,cancelled:null},line:null,wasOpen:O.hasOpenForm?T??null:null}]}),h=e.prs.clear.length>0?e.prs.clear:l?.clear??[],y=d(Zp,e.prs.clear.length>0?"closed":"gone",l!==null);return{blocks:b,rows:r,openId:i,clear:y?h:null}}var Ie=e=>f.view?.collapsed.includes(e)??!1,Gl=e=>B([{type:"collapse",id:e,isCollapsed:!Ie(e)}]),Vl=e=>e.foldCount>0?{isFolded:Ie(e.id),count:e.foldCount,level:lw(e)}:null;function Wl({id:e,foldCount:t,class:n,children:s}){if(t===0)return u("div",{class:n,children:s});let o=["parent-name",Ie(e)?"folded":"",n??""];return u("div",{class:o.filter(Boolean).join(" "),role:"button",tabIndex:0,"aria-expanded":!Ie(e),onClick:r=>gl(r,!Ie(e),()=>Gl(e)),onKeyDown:r=>{r.key!=="Enter"&&r.key!==" "||(r.preventDefault(),Gl(e))},children:s})}var Bl=Df({}),ti=e=>`folded-${e}`,BL=e=>f.ui.statusUnfolded.includes(e)||Bt.has(qr(e));function _x(e,t,n,s,o){return Object.fromEntries(e.flatMap(r=>{if(r.kind!=="work-fold"||!BL(r.id))return[];let i=Ps(r.rows,()=>!1,Ie);return[[r.id,Me(i,t?.[r.id],ti,n,s,o)]]}))}var ef=e=>`goal-${e}`,tf=e=>`head-${e}`,nf=e=>`met-${e}`,Kl=e=>`later-${e}`,sf="was",KL=e=>e.flatMap(t=>[{id:t.id,milestone:t},...Es(t,Ie).map(n=>({id:n.id,row:n}))]),qL=e=>{let t=e.find(n=>n.startsLater);return t?[{id:t.id}]:[]};function YL(e){return ww(e.goal).map(t=>t.kind==="was"?{id:sf,text:t.text,level:_a}:{id:"now",text:t.text})}function Ex(e,t,n,s){let o=f.lastStatus,r=e.goal?.milestonesLine??null,i=e.goal?.bar??null,a=_s(e.goal),l=Me(KL(a),o?.goal,Ge,t,n,s),d=Me(Ps(e.rows,()=>!1,Ie),o?.rows,rs,t,n,s);return{bar:Me(i===null?[]:[{id:"progress",bar:i}],o?.bar,ef,t,n,s),head:Me(YL(e),o?.head,tf,t,n,s),milestonesLine:Me(r===null?[]:[{id:"milestones",text:r}],o?.milestonesLine,nf,t,n,s),goal:l,later:Me(qL(a),o?.later,Kl,t,n,s),rows:d,folded:_x(d,o?.folded,t,n,s)}}var vx={untrusted:"Codex is not running the inbox\\u2019s hooks, so the inbox is not reading Codex\\u2019s replies. Open Settings, then Hooks, then Inbox, then Trust all. A hook icon beside the approval setting may also offer Allow all.",modified:"Codex stopped the inbox\\u2019s hooks when the inbox updated, so the inbox is not reading Codex\\u2019s replies. To trust them again, open Settings, then Hooks, then Inbox, then Trust all. A hook icon beside the approval setting may also offer Allow all."};function XL(){return u("svg",{class:"help-icon",viewBox:"0 0 16 16",width:"16",height:"16","aria-hidden":"true",children:[u("circle",{cx:"8",cy:"8",r:"6.8",fill:"none",stroke:"currentColor","stroke-width":"1.2"}),u("text",{x:"8",y:"8.4","text-anchor":"middle","dominant-baseline":"central",fill:"currentColor",children:Nn.icon})]})}function Lx({version:e}){let t=om("codex");return u("main",{class:"status-page help",children:[u("section",{children:[u(cs,{title:Nn.keys,count:0,aside:e}),u("div",{class:"help-keys",children:t.flatMap(n=>[u("b",{children:n.keys},`${n.keys}-keys`),u("span",{class:"muted",children:n.does},`${n.keys}-does`)])})]}),u("section",{children:[u(cs,{title:Nn.indicators,count:0}),u("div",{class:"help-marks",children:Oi.flatMap(n=>[u("span",{class:Je(n.tone,n.isRunning),ref:n.isRunning?ut:void 0,children:u(Oe,{text:n.mark})},`${n.mark}-mark`),u("span",{class:"muted",children:n.words},`${n.mark}-words`)])})]})]})}var QL=6e4;function Ox(e){return Xf(Yf(e.source?.session.stop??null,ce.client),[...f.serverNote?[nt(f.serverNote.kind,f.serverNote.text)]:[],...e.hooksTrust?[nt("hooks-trust",vx[e.hooksTrust])]:[],...f.updateError?[nt("tab-update-failed",f.updateError.text)]:[],...f.herdrFailure?[nt("herdr-mod-failed",f.herdrFailure)]:[],...[mx(e)].filter(t=>t!==null)],zL(e),aS(f.ui,Date.now())).map(t=>({id:t.kind,banner:t}))}function Mx(e){let t={needsYou:e.needsYou.count,findings:e.findings.count,prs:e.prs.count};return Ut().flatMap(n=>{let s=F(n.id)?em(n.id,t):null;return F(n.id)&&s!==null?[{id:n.id,badge:s}]:[]})}function zL(e){return Lw(Ve(),e.status,e.statusPage??null)}function Ix(){let e=Date.now()-f.readAt;return f.pollFailures<2?u("div",{class:"status"}):u("div",{class:"status",children:u("span",{class:e>QL?"tone-error":void 0,children:["Last read ",Ne(e),ue,"retrying"]})})}function JL({line:e}){return e?u("span",{class:"count-box","data-count":jr(e.id),children:u("span",{class:`count tone-${e.id}`,children:e.badge})}):null}function Cx({v:e}){let t=s=>f.lastCounts?.find(o=>o.id===s)??null,n=Ve();return u("nav",{children:[u("div",{class:"tabs",children:Ut().map(s=>u("button",{type:"button",class:`tab ${n===s.id&&!f.ui.isHelpShown?"shown":""}`,title:s.label,"data-tab":s.id,onClick:()=>B([{type:"show-tab",tab:s.id}]),children:[u("span",{class:"tab-symbol","aria-hidden":"true",children:s.symbol}),u("span",{class:"tab-word","data-label":s.label,children:s.label}),u(JL,{line:t(s.id)})]}))}),u("button",{type:"button",class:`tab help-tab ${f.ui.isHelpShown?"shown":""}`,title:`${Nn.name} (?)`,"aria-label":Nn.name,"aria-pressed":f.ui.isHelpShown,onClick:()=>B([{type:"show-help",isShown:!f.ui.isHelpShown}]),children:u(XL,{})}),u("div",{class:"banner-stack","data-motion":"banners",children:(f.lastBanners??[]).map(({id:s,banner:o})=>u("div",{...re(Cl(s)),children:o.kind==="server-builds-differ"?u(Ze,{banner:o,label:"Reload",press:()=>location.reload()}):o.kind==="tab-update-failed"?u(Ze,{banner:o,label:ie.retry,press:()=>{let r=f.updateError?.page;f.updateError=null,f.draw(),r&&ul(r)}}):o.kind==="herdr-mod-ask"?u(gx,{v:e,banner:o}):u(Ze,{banner:o})},s))})]})}async function Nx(){CS(),f.isDemo=!f.isDemo,f.readError=null,f.pollFailures=0,f.draw(),await St()}function ZL(e,t){let n=e.cloneNode(!0),s=e.getBoundingClientRect().width;n.style.cssText=`position: absolute; visibility: hidden; margin-left: 0; padding-left: 0; text-indent: 0; width: ${s}px`;let o=n.querySelector(".title-tint");e.after(n);let r=m=>{o&&(o.textContent=m)};r(t);let i=n.clientHeight/$p,a=m=>(r(m),n.scrollHeight<=n.clientHeight+.5&&n.scrollWidth<=n.clientWidth+.5),l=an(t,a);r(l);let c=l!==t&&n.scrollHeight<=($p-1)*i+.5?`${wd(t,a)}\\u2026`:l;return n.remove(),c===t?null:c}function eO(e,t,n){let s=e.cloneNode(!0);s.style.cssText=`position: absolute; visibility: hidden; margin-left: 0; padding-left: 0; text-indent: 0; max-width: none; overflow: hidden; width: ${n}px`;let o=s.querySelector(".title-tint")??s;e.after(s);let r=an(t,i=>(o.textContent=i,s.scrollWidth<=s.clientWidth+.5));return s.remove(),r===t?null:r}function tO(e,t,n){let s=e.cloneNode(!0);s.style.cssText=`position: absolute; visibility: hidden; white-space: nowrap; overflow: hidden; text-indent: 0; margin: 0; padding: 0; max-width: none; width: ${n}px`,e.after(s);let o=an(t,r=>(s.textContent=r,s.scrollWidth<=s.clientWidth+.5));return s.remove(),o===t?null:o}function ql({text:e,tint:t}){let n=ho(null),[s,o]=Al(null);return go(()=>{let r=n.current,i=r?.parentElement,a=r?.querySelector(".outcome-label");if(!r||!i||!a)return;let l=-1,d=()=>{let m=i.getBoundingClientRect().width-parseFloat(getComputedStyle(r).paddingLeft);Math.abs(m-l)<.5||(l=m,o(tO(a,e,m)))};d();let c=new ResizeObserver(d);return c.observe(i),()=>c.disconnect()},[e]),u("span",{ref:n,class:"part settled-result",children:[u(We,{}),u("span",{class:"outcome-label",children:t?u(tn,{...t,children:s??e}):s??e})]})}function Dx({title:e,tint:t,tone:n}){let s=ho(null),[o,r]=Al(null);return go(()=>{let i=s.current,a=i?.parentElement;if(!i||!a)return;let l=-1,d=()=>{let m=a.getBoundingClientRect().width-parseFloat(getComputedStyle(i).marginLeft);Math.abs(m-l)<.5||(l=m,r(eO(i,e,m)))};d();let c=new ResizeObserver(d);return c.observe(a),()=>c.disconnect()},[e]),u("span",{ref:s,class:"part what",children:u(tn,{row:t,tone:n,children:o??e})})}function Fx({lead:e,title:t,tint:n,isClamped:s}){let o=ho(null),[r,i]=Al(null);return go(()=>{let a=o.current;if(!a||!s)return i(null);let l=-1,d=()=>{let m=a.getBoundingClientRect().width;Math.abs(m-l)<.5||(l=m,i(ZL(a,t)))};d();let c=new ResizeObserver(d);return c.observe(a),()=>c.disconnect()},[t,s]),u("span",{ref:o,class:"part title-part",children:[e?u(J,{children:[u("span",{class:"lead",children:e})," "]}):null,u(tn,{row:n,tone:"key",children:s&&r!==null?r:t})]})}var Yl={question:"questions",task:"tasks",finding:"findings"};function Ux(e){let t=Date.now(),n=Kp(e,Wp(e)),s=Ve(),o=F(s)?co(s):void 0,r=new Set,i=new Set;Ax();let a=s==="prs"?Px(e,t,r,i):null,l=s==="overview"?Ex(e.statusPage,t,r,i):null,d=Me(Ox(e),f.lastBanners??void 0,Cl,t,r,i),c=Me(Mx(e),f.lastCounts??void 0,jr,t,r,i);bx(s,n,t,r,i);for(let m of Object.keys(Yl).filter(p=>hx[p]===s)){let p=n[Yl[m]],g=new Set(p.map(ft)),b=f.lastLists?.[Yl[m]]??[],h=ns(p,b,ft,S=>v.has(ft(S))),y=new Map(b.map(S=>[ft(S),S])),w=[];for(let S of h){let R=ft(S),T=v.get(R),M=g.has(R)?"settled"in S?en(R)?"undoing":"settled":R===o?"open":"closed":"gone",L=Pn(T?.track,M,t,He.has(R),fe()),O=bl(R)?Qs(L,t):L;if(!O)continue;let P=Nb(T,O,y.get(R),t,ae=>"row"in ae!="row"in S,ae=>"row"in ae&&"row"in S&&$x(ae.row)===$x(S.row)),{track:_,left:E}=P;_!==T?.track&&r.add(R),v.set(R,P),i.add(R),w.push(S);let N=es(_)&&"row"in S?S.row:null;!N&&!ke(R)&&op(R),Rx(R,N!==null&&E!==void 0&&"row"in E);let $=N??(E&&"row"in E&&_.hasOpenForm?E.row:null);$&&Ul($,N?void 0:Ro.get($.id),t,r,i)}n[Yl[m]]=w}n.findingGroups=yx(n);for(let m of[...v.keys()])i.has(m)||v.delete(m);for(let m of[...Ro.keys()])v.has(m)||Ro.delete(m);for(let m of[...Ql.keys()])v.has(m)||Ql.delete(m);for(let m of[...fs.keys()])v.has(m)||fs.delete(m);for(let m of xk())v.has(m)||op(m);return{lists:n,prs:a,status:l,banners:d,counts:c,changed:r,drawnAt:t}}var $x=e=>JSON.stringify([e.view&&[e.view.detail,e.view.fileName,e.view.steps,e.view.optionDescriptions,e.view.holdsUpLine,e.view.contextLine,e.view.earlierLine],e.holdsUp,[e.options,e.keys,e.more].map(t=>t.map(n=>n.label)),e.typing!==void 0]),nO=(e,t)=>ye({action:"undo",id:e.id},t);function rf(e){return e.typing&&f.ui.typing===e.id?{options:[],keys:[],more:[]}:{options:e.options,keys:e.keys,more:e.more}}var of=!1;function Xl({row:e,track:t,onSelect:n,now:s,isLeft:o=!1}){let r=es(t)&&(t.state==="closing"||t.state==="leaving"),i=es(t)&&!r,a=e.hasTree&&(i||r),l=e.isMarkDone??e.handleTone===void 0,d=u(wo,{id:e.id,f:l?e.feedback:null,children:u(Oe,{text:e.handle})}),c=u("span",{class:`${Je(e.handleTone??null,e.isHandleRunning??!1)}${a?" has-tree":""}`,ref:e.isHandleRunning&&!a?ut:void 0,children:[u(tn,{row:Nu(Ln(f.ui),e.id,Ve()),tone:"key",children:a?u("span",{class:"glyph",ref:e.isHandleRunning?ut:void 0,children:d}):d}),a?u("span",{class:"trunk"}):null]}),m=o?Ro.get(e.id)??Dl(e):Dl(e),{pending:p,isSending:g,isStatusSending:b,f:h,label:y,tone:w,result:S}=m,R=sa(e.feedback,null),T=Q=>{let we=!b&&ia(p??h,Q)?y:null,Pe=we?null:y,et=g?lo:R!==null?qn(s-R):e.age;return{last:Pe?{text:Pe,tone:w,isHidden:!1,isLeaving:!1}:null,side:et,isStatusUnder:b||we!==null}},M=i||r,L=T(M),O=o?m.after!==void 0?m.after:L.last:M?Sk(e.id,L.last,{isStatusUnder:L.isStatusUnder,isFailed:Su(p??h),isPressUnderWay:ke(e.id)!==null||bk(p??h)},Date.now()):L.last,P={...L,last:O};o||Ro.set(e.id,{...m,after:P.last});let _=r?T(!1):null,E=(Q,we)=>{if(!Q.last)return null;let{text:Pe,tone:et,isHidden:Ft,isLeaving:Eo}=Q.last,Mn=we==="open"?"part open-only":we==="closed"?"part closed-only":"part",$t=Eo?`${Mn} leaving`:Mn;return u("span",{class:Ft?`${$t} held-hidden`:$t,"aria-hidden":Ft?"true":void 0,children:[u(We,{}),u("span",{class:et==="muted"?"after":`after tone-${et}`,children:u(wo,{id:e.id,f:S,children:Pe})})]})},N=_!==null&&_.side!==P.side,$=r||es(t),ae=Q=>u(J,{children:[u(Fx,{lead:e.lead,title:e.title,tint:Nu(Ln(f.ui),e.id,Ve()),isClamped:Q}),E(P,_?"open":void 0),_?E(_,"closed"):null]});return u("div",{class:`row ${i?"selected":"collapsed"}${r?" closing":""}`,onPointerDown:Q=>{of=Xp(Q)||Qp(Q,Q.currentTarget),Q.currentTarget.toggleAttribute("data-kept",of)},onClick:Q=>{let we=as(Q),Pe=we==="click";if(Pe&&Q.detail>1)return;let et=Xp(Q)||Pe&&(of||Qp(Q,Q.currentTarget));(!i||!et)&&n(Q.altKey,we)},children:[c,u("div",{class:"content",children:[u("button",{type:"button",class:"line","aria-expanded":i,children:[u("span",{class:"text parted",children:ae(!i&&!r)}),$?u("span",{class:"text parted short","aria-hidden":"true",children:ae(!0)}):null,e.meta?u("span",{class:"meta parted",children:e.meta.split(ue).map((Q,we)=>u("span",{class:"part",children:[we>0?u(We,{}):null,Q]}))}):null,e.holdsUp?u("span",{class:"holds-up",children:e.holdsUp}):null]}),e.holdsUp&&(i||r)?u("span",{class:"holds-up","aria-hidden":"true",children:e.holdsUp}):null]}),u("span",{class:g?"side sending":"side","data-room":lo,children:N?u(J,{children:[u("span",{class:"open-only",children:P.side}),u("span",{class:"closed-only",children:_.side})]}):P.side}),i||r?u(sO,{row:e,isClosing:r,isLeft:o}):null]})}function sO({row:e,isClosing:t,isLeft:n}){let{keys:s,more:o}=rf(e),r=fn.get(e.id),i=!!e.typing&&f.ui.typing===e.id,a=n?fs.get(e.id):void 0,l=(a?.status??xo.get(e.id))?.[0],d=e.body?e.bodyEnd?.()??"prText":"title",c=l?"status":d,m=a?.press??So.get(e.id)??[],p=i?"field":"buttons";return u("div",{class:`panel${t?" closing":""}${OS(e.id)?" guarded":""}`,inert:t,children:[e.body?u("div",{class:"body",...e.bodyEnd?{}:he("title","prText"),children:e.body()}):null,l?u(xx,{line:l,above:d,under:p,hasMotion:!a}):null,e.view?.type==="dialog"?null:u(wl,{part:he(c,p),keys:s,more:o,followsAnswers:e.options.length>0&&s[0]?.emphasis!=="quiet",reply:i&&e.typing?{id:e.id,hint:e.typing.hint,draft:()=>f.ui.drafts[e.id]?.text??"",onDraft:(g,b)=>B([{type:"edit-draft",id:e.id,text:g}],{isDrawn:b}),send:e.typing.send,exit:e.view?du(e.view):"cancel",onExit:()=>B([{type:"close-field",id:e.id,isDiscard:!!e.view&&du(e.view)==="discard"}])}:null}),m.map((g,b)=>u("div",{class:g.tone==="muted"?"muted":`tone-${g.tone}`,...he(b===0?p:"result","result"),...a?{}:re(Fl(g.id)),children:u(wo,{id:g.id,f:g.result,children:g.text})},g.id)),r?u("div",{class:"copy-box",...he(m.length>0?"result":p,"copy"),children:[u("div",{class:"muted",children:["Copy ",r.name," from here:"]}),u("textarea",{rows:3,readOnly:!0,value:r.text,onFocus:g=>g.currentTarget.select()}),u("button",{type:"button",class:"key",onClick:()=>{fn.delete(e.id),f.draw()},children:u("span",{class:"key-label",children:"Close"})})]}):null]})}var Ql=new Map;function Hx({settled:e,wasOpen:t,isLeft:n=!1}){let{state:s}=e;if(s.is!=="settled")return null;let o=Date.now(),r=zi(s),i=new Map(Object.entries(f.ui.closedSeen)),a=r==="muted"?void 0:Eh(i,e.id,s.at,o),l=Ql.get(e.id),d=f.ui.undoSeen[e.id]??l?.start??o,c=n?l?.error??null:dt(e.id);return n||Ql.set(e.id,{error:c,start:d}),u("div",{class:t?"row settled was-open":"row settled",children:[u(_l,{mark:or(s),tint:{row:a,tone:r}}),u("div",{class:"content",children:u("div",{class:"settled-head",children:[u("div",{class:"settled-line parted",children:[u(Dx,{title:e.title,tint:a,tone:r}),u(ql,{text:Ji(s.label,s.delivery,s.reply),tint:{row:a,tone:r}}),c?u("span",{class:"part tone-error",children:[u(We,{}),c]}):null]}),u(vl,{label:s.undoLabel,start:d,isUndoing:en(e.id),canUndo:s.canUndo,offersUndo:s.offersUndo,onUndo:m=>nO(e,m)})]})})]})}function jx({entries:e,now:t}){return e.length===0?null:u("div",{class:"list",children:e.map(n=>{let s=ft(n),o=v.get(s),{track:r,left:i}=o;return u("div",{class:i?"entry swaps-form":"entry","data-motion":s,children:["row"in n?u(Xl,{row:n.row,track:r,now:t,onSelect:(a,l)=>Ll(n.row.id,a,l)}):u(Hx,{settled:n.settled,wasOpen:r.hasOpenForm}),i?u("div",{class:"form-left",inert:!0,children:"row"in i?u(Xl,{row:i.row,track:oO(r),now:t,onSelect:()=>{},isLeft:!0}):u(Hx,{settled:i.settled,wasOpen:!1,isLeft:!0})}):null]},s)})})}var oO=({since:e,hasOpenForm:t})=>({state:t?"open":"closed",since:e,hasOpenForm:t});var af={needsYou:_i,findings:"No findings yet",prs:"No PRs",prsFetching:"Checking for PRs\\u2026"};function Gx(e){return`Reading ${e} ${e===1?"session":"sessions"}\\u2026`}var rO={title:xd("overview").label,hint:"What this session\'s work is for, where each part stands, and what changed. It fills in once the work starts."};function iO(e){return`Your PRs show here when this ${e} opens or links one, or when your branch has one.`}function ms(e,t){if(t.tab==="overview"){let i=e.statusPage;return i.isEmpty?{...rO,under:{is:"set-goal",keys:ji(i),isFieldOpen:t.isGoalFieldOpen},titleMark:null}:null}if(t.tab==="prs"){if(t.drawn>0)return null;let{refresh:i}=e.prs,a=t.unreadSessions??0;return{title:a>0?Gx(a):t.isFetchingPrs?af.prsFetching:af.prs,hint:ha(e.prs.gh)?.text??iO(t.place),under:i?{is:"pr-refresh",refresh:i}:null,titleMark:null}}if(t.drawn>0||t.hasBlocker)return null;if(t.tab==="needsYou"&&t.hostText)return{...t.hostText,under:null,titleMark:null};let n=t.tab==="needsYou"?`${t.agent===null?"Agents\'":`${t.agent}\'s`} questions and the tasks only you can do show up here.`:t.agent===null?"Agents flag issues and opportunities they spot beyond your task.":`${t.agent} flags issues and opportunities it spots beyond your task.`,s=t.unreadSessions??0;if(s>0)return{title:Gx(s),hint:n,under:null,titleMark:{isRunning:!0}};let{text:o,isChecking:r}=dS(e.sync.ledger,af[t.tab]);return{title:o,hint:n,under:null,titleMark:{isRunning:r}}}var lf=(e,t)=>e.filter(n=>t(n)>0);var aO=e=>e.filter(t=>v.get(ft(t))?.track.state!=="leaving");function Vx({kind:e,title:t,entries:n,now:s}){let o=aO(n).flatMap(r=>"row"in r?[r.row]:[]);return u("section",{class:wx(e),"data-motion":yo(e),children:[u(cs,{title:t,count:Ag(o.map(r=>r.view))}),u(jx,{entries:n,now:s})]})}function lO(e){return e.heard==="heard"||e.hooksTrust?null:e.heard==="none"?["The inbox starts with your next message."]:[`Items from ${ce.agent}\\u2019s replies are missing.`,"The inbox has not heard from this chat\\u2019s hooks."]}function dO({v:e,now:t}){let n=Bo(e.source?.session.stop??null);if(!n)return null;let s=Bf(n,e.lastActions,e.turns.turnsStarted,e.source?.session.sent),o=e.supportsResume===!0&&yd(n),r=o?[{label:iu(s.isSent),emphasis:"primary",isOut:s.isSent,run:a=>ye({action:"resume",id:"session"},a)}]:void 0,i=s.failure?u("div",{class:"outcome tone-error",children:["Not sent: ",s.failure]}):s.isUnconfirmed?u("div",{class:"outcome muted",children:Kt("unconfirmed",iu(!1))}):u("div",{class:"muted",children:[ue,Ne(t-n.at)]});return u("section",{children:u(Ze,{banner:qf(n,ce.client,o),keys:r,under:i})})}function Wx({v:e,lists:t,now:n}){let s=lO(e),o=Bo(e.source?.session.stop??null)!==null,r=ms(e,{tab:"needsYou",agent:ce.agent,drawn:sr.reduce((i,a)=>i+t[a.list].length,0),hasBlocker:o,hostText:s?{title:s[0],hint:s[1]??null}:null});return r?u(us,{empty:r}):u("main",{children:[u(dO,{v:e,now:n}),s?u("section",{children:u("div",{class:"group-title",children:[s[0],s[1]?u("div",{class:"muted",children:s[1]}):null]})}):null,lf(sr,i=>t[i.list].length).map(i=>u(Vx,{kind:i.kind,title:i.title,entries:t[i.list],now:n},i.kind))]})}function Bx({v:e,lists:t,now:n}){let s=ms(e,{tab:"findings",agent:ce.agent,drawn:t.findings.length,hasBlocker:!1});return s?u(us,{empty:s}):u("main",{children:lf(t.findingGroups,o=>o.entries.length).map(o=>u(Vx,{kind:o.kind,title:o.title,entries:o.entries,now:n},o.kind))})}function qx(e){return e.prs.clear.map(t=>zl(br,t))}function df(e){return(e.prs.order?.changed?.actions??[]).map(t=>zl(wn,t))}function zl(e,t){return{...t.hotkey?{hotkey:t.hotkey}:{},label:t.label,emphasis:t.emphasis,...t.isOut||ke(e)?.action===t.press.action?{isOut:!0}:{},run:n=>ye(t.press,n,{pending:null,kind:t.kind})}}function uO({pr:e,state:t}){let n=j(e.ref),s=f.ui.undoSeen[n]??Date.now(),o=dt(n);return u("div",{class:"row settled",children:[u(_l,{mark:or(t)}),u("div",{class:"content",children:u("div",{class:"settled-head",children:[u("div",{class:"settled-line parted",children:[u("span",{class:"part what",children:[u("span",{class:"tone-prs",children:_e(e.ref,e.number)})," ",e.title]}),u(ql,{text:Ji(t.label,t.delivery,t.reply)}),o?u("span",{class:"part tone-error",children:[u(We,{}),o]}):null]}),u(vl,{label:t.undoLabel,start:s,isUndoing:en(n),canUndo:t.canUndo,offersUndo:t.offersUndo,onUndo:r=>ye({action:"pr-undo",ref:e.ref},r)})]})})]})}function cO({v:e,order:t}){let n=df(e),s=t.changed?Il(e,wn,t.changed.showsPress):null;return u("section",{class:"pr-order",children:[u("div",{class:"pr-order-title",children:t.title}),t.why?u("div",{class:"muted",children:t.why}):null,t.changed?u("div",{class:"pr-order-changed",children:[t.changed.text?u("span",{children:t.changed.text}):null,n.length>0?u("span",{class:"pr-actions keys",children:n.map(o=>u(bo,{k:o}))}):null]}):null,s?u(uf,{line:s}):null]})}function Yx(e){return e.actions.map(t=>({...zl(qt,t),run:n=>{let s=xr(null,t.press);return ye(t.press,n,{pending:s&&Ml(s),kind:null})}}))}function Xx({v:e,refresh:t}){let n=Il(e,qt,t.showsPress);return n?u(uf,{line:n}):null}function Kx({v:e,refresh:t}){let n=Yx(t);return u("section",{class:"pr-order",children:[u("div",{class:"pr-order-changed pr-refresh-line",children:[t.text?u("span",{class:"pr-refresh-text",children:t.text}):null,n.length>0?u("span",{class:"pr-actions keys",children:n.map(s=>u(bo,{k:s}))}):null]}),u(Xx,{v:e,refresh:t})]})}function pO({b:e,v:t,prs:n,now:s}){let o=j(e.pr.ref),r=e.wasOpen,i=e.state.is==="settled"?e.state:null,a=r?.block??e,l=!i||r!==null,d=r?i?"pr-body pr-was-open closing":"pr-body closing":"pr-body";return u("section",{class:"pr-entry","data-id":o,"data-motion":jl(o),children:u("div",{class:"pr-entry-content",children:[i?u(uO,{pr:e.pr,state:i},"settled"):u(fO,{v:t,...a},"head"),l?u("div",{class:d,inert:r!==null,children:u(mO,{...a,v:t,prs:n,now:s,tracks:r?.tracks})},"body"):null]})})}function fO({v:e,pr:t}){let n=wr(t,hr(e.sync,t.ref),Yt(e.lastActions),ce.agent),s=n?wh[n.status]:null;return u("div",{class:"pr-head",children:u("div",{class:"parted",children:[u("span",{class:"part",children:[u("span",{class:"tone-prs num",children:_e(t.ref,t.number)})," ",t.title]}),n?u("span",{class:s?`part pr-verdict tone-${s}`:"part pr-verdict muted",children:[u(We,{}),n.head]}):null,(n?.unlisted??[]).map(o=>u("span",{class:"part pr-verdict muted",children:[u(We,{}),o]}))]})})}function mO({v:e,pr:t,drawn:n,line:s,prs:o,now:r,tracks:i}){let a=Yt(e.lastActions),l=j(t.ref),d=Zh(t,a,e.prs.branchRef,Ol(e),hr(e.sync,t.ref)).actions.map(c=>Zr(l,t,c));return u(J,{children:[t.error?u("div",{class:"pr-status tone-error",children:ch(t.error)}):null,u("div",{class:"pr-actions keys",children:d.map(c=>u(bo,{k:c}))}),s?u("div",{"data-motion":i?void 0:Jp(l),children:u(uf,{line:s})}):null,u("div",{class:"pr-groups",children:ei.map(c=>u(gO,{motion:i?void 0:zp(l,c),group:c,rows:n[c],prs:o,now:r,tracks:i},c))})]})}function uf({line:e}){return u("div",{class:e.tone==="muted"?"pr-last muted":"pr-last",children:[u("span",{class:e.tone==="muted"?void 0:`tone-${e.tone}`,children:u(wo,{id:e.id,f:e.result,children:e.text})}),e.age?u("span",{class:"age",children:e.age}):null]})}function gO({motion:e,group:t,rows:n,prs:s,now:o,tracks:r}){if(!n)return null;let i=n.filter(a=>s.rows.includes(a));return u("div",{class:"pr-group","data-motion":e,children:[u(cs,{title:ph[t],count:i.length}),u("div",{class:"list",children:n.map(a=>u("div",{class:"entry","data-motion":r?void 0:a.id,children:u(Xl,{row:a,track:r?.get(a.id)??v.get(a.id).track,now:o,onSelect:(l,d)=>Ll(a.id,l,d)})},a.id))})]})}function Qx({v:e,prs:t,now:n}){let s=ha(e.prs.gh),o=ms(e,{tab:"prs",place:"chat",drawn:t.blocks.length,isFetchingPrs:e.isFetchingPrs});if(o)return u(us,{empty:o,children:o.under?.is==="pr-refresh"?u(Kx,{v:e,refresh:o.under.refresh}):null});let r=s!==null&&e.prs.refresh!==null&&e.prs.refresh.text===null,i=e.prs.refresh,a=Bh(t.blocks)?.pr.ref??null;return u("main",{children:[s?u("div",{class:"banner-place",children:u(Ze,{banner:nt(s.kind,s.text),...r&&i?{keys:Yx(i),under:u(Xx,{v:e,refresh:i})}:{}})}):null,i&&!r?u(Kx,{v:e,refresh:i}):null,t.clear?u("section",{class:"pr-entry","data-motion":Zp,children:u("div",{class:"pr-entry-content",inert:e.prs.clear.length===0,children:u("div",{class:"pr-actions keys",children:t.clear.map(l=>u(bo,{k:zl(br,l)}))})})}):null,e.prs.order?u(cO,{v:e,order:e.prs.order}):null,t.blocks.flatMap(l=>[...l.pr.ref===a?[u("section",{class:"other-prs",children:u("div",{class:"group-title muted",children:Wh})},"other-prs")]:[],u(pO,{b:l,v:e,prs:t,now:n},j(l.pr.ref))]),e.prs.olderText?u("section",{class:"older-prs",children:u("div",{class:"group-title muted",children:e.prs.olderText})}):null]})}function hO(e,t){let n=e.words.at(-1)??"";return t===null?e.words:e.place==="after-name"?[...e.words.slice(0,-1),`${n}${Pa}${t}`]:[...e.words,...e.stallWords]}function zx(e,t,n){let s=lm(e),o=t===null?[]:n.textWidth(t)<=n.width?[t]:t.split(" "),r=t===null?["after-name"]:["after-name","own-line"],i=d=>hO(d,t).every(c=>n.textWidth(c)<=n.width)&&n.lineCount(d)<=it,a=s.map((d,c)=>{let m=s.slice(0,s.length-c);return c===0?m:[...m.slice(0,-1),`${m.at(-1)??""}\\u2026`]});return a.flatMap(d=>r.map(c=>({words:d,place:c,stallWords:o}))).find(i)??{words:a.at(-1)??[e],place:r.at(-1)??"own-line",stallWords:o}}var wO={muted:"muted",faint:"faint"},Jl=e=>wO[e],cf=({was:e})=>u(J,{children:[u("span",{"aria-hidden":"true",children:`${cc} `}),uc,e]}),Zl=({was:e})=>u("div",{class:`${Jl(_a)} clamp`,style:{"--lines":it},children:u(cf,{was:e})});function ni(e,t){let n=dw(e,t);return n==="plain"?"":n}var Zx=e=>`${e.isBold?"bold ":""}${ni(e,e.isMuted?"muted":"plain")}`,eR="\\xA0";function tR(e){let t=e.map(o=>o.replaceAll(" ",eR)),n=t.at(-1)??"",s=t.slice(0,-1);return{head:s.length===0?"":`${s.join(" ")} `,last:n}}var Jx;function bO(e,t,n){let s=e?.querySelector(".flow"),o=e?.querySelector(".head"),r=e?.querySelector(".last");if(!e||!s||!o||!r)return;let i=e.querySelector(".stall-gap"),a=e.querySelector(".stall-break"),l=e.querySelector(".stall-words");Jx??=document.createElement("canvas").getContext("2d");let d=Jx;d&&(d.font=getComputedStyle(e).font);let c=b=>d?d.measureText(b).width:0,m=b=>{let{head:h,last:y}=tR(b.words);o.textContent=h,r.textContent=y,r.classList.toggle("wider-than-column",c(y)>e.clientWidth);let w=b.place==="own-line";i&&(i.hidden=w),a&&(a.hidden=!w),l&&(l.textContent=b.stallWords.map(S=>S.replaceAll(" ",eR)).join(" "))},p=document.createRange();p.selectNodeContents(s);let g=b=>{m(b);let h=[...p.getClientRects()],y=e.getBoundingClientRect().right;return h.some(S=>S.right>y+.5)?1/0:new Set(h.map(S=>Math.round(S.top))).size};m(zx(t,n,{width:e.clientWidth,textWidth:c,lineCount:g}))}function Ao({name:e,stall:t,chevron:n=null}){if(!t&&!n)return u("div",{class:"clamp",style:{"--lines":it},children:e});let{head:s,last:o}=tR(e.split(" "));return u("div",{ref:r=>bO(r,e,t?.text??null),children:u("span",{class:"flow",children:[u("span",{class:"head",children:s}),u("span",{class:"unbroken",children:[u("span",{class:"last",children:o}),t?u(J,{children:[u("span",{class:"muted stall stall-gap",children:Pa}),u("br",{class:"stall-break",hidden:!0}),u("span",{class:"muted stall stall-words",children:t.text})]}):null,n?u("span",{class:`${Jl(n.level)} parent-chevron`,children:[" ",u(ls,{name:n.isFolded?"right":"down"}),n.isFolded&&n.count!==null?u("span",{class:"parent-count",children:[" ",n.count]}):null]}):null]})]})})}function pf(e){return e.kind==="ask"||e.kind==="link"?!1:e.kind!=="subject"?!0:!e.text&&!e.merged&&!e.was&&Ui(e).length===0}var si=e=>!e.text&&!e.was&&!e.subject?.merged;function yO(e){return e.map((t,n)=>{let s=e[n-1];if(s===void 0||s.kind==="part"||t.kind==="part")return null;let o=pf(s)&&pf(t);if(t.depth>0)return o?4:8;if(s.kind==="work-fold")return 4;if(t.kind==="work-fold")return 12;let r=e.findLastIndex((i,a)=>a<n&&i.depth===0);return o&&r===n-1?4:12})}var nR=e=>e?4:12;function To(e,t){let n=yO(e);return e.map((s,o)=>{let r=nR(pf(s));return{above:o===0&&t!==void 0?t:(n[o]??r)/2,below:(n[o+1]??r)/2}})}var Po=e=>nR(si(e))/2,ff=(e,t)=>To(t,8-Po(e)),sR=(e,t)=>Math.max(0,12-e-Po(t)),m4=4/2;var oR=(e,t)=>ff(e,t).at(-1)?.below??Po(e);var rR;function gf(e,t){if(!e)return;rR??=document.createElement("canvas").getContext("2d");let n=rR;n&&(n.font=getComputedStyle(e).font),e.textContent=aw(t,s=>!n||n.measureText(s).width<=e.clientWidth)}var kO=e=>B([{type:"open-field",id:de,seed:e}]);function SO({press:e,label:t,emphasis:n,kind:s}){return e.action==="show-row"?{label:t,emphasis:n,run:o=>B([{type:"show-row",tab:e.tab,id:e.id,by:o}])}:e.action==="toggle-fold"?{label:t,emphasis:n,run:()=>Mp(e.foldId)}:e.action==="toggle-collapse"?{label:t,emphasis:n,run:()=>Gl(e.id)}:e.action==="type-goal"?{label:t,emphasis:n,run:()=>kO(e.text)}:{label:t,emphasis:n,...ke(de)===null?{}:{isOut:!0},run:o=>ye({action:e.action,id:de},o,{pending:null,kind:s})}}var xO=e=>({"--depth":e.depth}),mf=e=>{let t=pc(e);return t.length>0?{[Kn]:t.join(" ")}:{}},ed=e=>`${e}px`,iR=e=>!1;function oi(e,t=To(e),n=iR){let s=(o,r)=>{let i=o+r;for(let a=e[i];a!==void 0&&n(a);a=e[i])i+=r;return t[i]};return t.map((o,r)=>{let i={"--status-row-pad":ed(o.above),"--status-row-pad-below":ed(o.below)},a=s(r,-1),l=s(r,1);return e[r]?.kind!=="part"?i:{...i,...a?{"--row-above-pad":ed(a.below)}:{},...l?{"--row-below-pad":ed(l.above)}:{}}})}function aR(e,t,n=iR){let s=Math.max(0,e.findIndex(o=>!n(o)));return e[s]?.kind==="part"?0:t[s]?.above??0}function RO(e,t){return!e.hasChildren&&e.ask===null?null:t!==void 0&&t.length>0?On(Dt(t)):Km(e,Ie)?"":null}function ri({row:e,motion:t,under:n,pad:s,isAboveFold:o=!1}){let r=tx(Bl),i={...xO(e),...s};if(e.kind==="subject"){let a=RO(e,n),l=e.merged;return u("div",{class:["row",a===null?"":"has-children",a??""].filter(Boolean).join(" "),style:i,...mf(e),...re(t),children:[u("span",{class:Je(e.tone,e.isRunning),ref:e.isRunning?ut:void 0,children:u(Oe,{text:e.mark})}),u("div",{class:"content tight",children:[u(Wl,{id:e.id,foldCount:e.foldCount,class:ni(e,"plain"),children:u(Ao,{name:e.name,stall:e.stall,chevron:Vl(e)})}),e.text?u("div",{class:`${Er(e)} clamp`,style:{"--lines":it},children:e.text}):null,l?u("div",{class:"outcome muted clamp",style:{"--lines":it},ref:d=>gf(d,l)}):null,e.was?u(Zl,{was:e.was}):null]})]})}if(e.kind==="ask"||e.kind==="link")return u("div",{class:e.branch?`row child branch-${e.branch}`:"row",style:i,...re(t),children:[u("span",{class:Je(e.tone,!1),children:u(Oe,{text:e.mark})}),u("div",{class:"content tight",children:[u("div",{class:e.kind==="ask"?`tone-${e.tone}`:"muted",children:u(Ao,{name:e.text,stall:e.kind==="link"?e.state:null})}),u(td,{keys:Ui(e)})]})]});if(e.kind==="child")return u("div",{class:e.branch?`row child branch-${e.branch}`:"row",style:i,...mf(e),...re(t),children:[u("span",{class:Je(e.tone,e.isRunning),ref:e.isRunning?ut:void 0,children:u(Oe,{text:e.mark})}),u("div",{class:"content tight",children:[u("div",{class:ni(e,"muted"),children:u(Ao,{name:e.name,stall:null})}),e.text?u("div",{class:`${Er(e)} clamp`,style:{"--lines":it},children:e.text}):null]})]});if(e.kind==="more")return u("div",{class:e.branch?`row child branch-${e.branch}`:"row",style:i,...re(t),children:[u("span",{class:"mark"}),u("div",{class:"content tight muted",children:e.text})]});if(e.kind==="work-fold"){let a=f.ui.statusUnfolded.includes(e.id),l=qr(e.id),d=r[e.id],c=e.text.lastIndexOf(" ")+1;return u("div",{class:"fold-block",style:s,...re(t),children:[u("div",{class:"row fold-row",style:i,children:u("button",{type:"button",class:"fold","data-fold":l,onClick:m=>gl(m,a,()=>Mp(e.id)),children:[e.text.slice(0,c),u("span",{class:"fold-end",children:[e.text.slice(c),u(ls,{name:a?"down":"right"})]})]})}),d?u("div",{class:"fold-rows","data-motion":`closed-${l}`,children:u(AO,{rows:d,isAboveFold:o})}):null]})}return e.kind==="part"?u("div",{class:"row part-line",style:s,...re(t),children:[u("div",{class:e.text?"part-rule part-title":"part-rule",children:e.text}),e.description?u("div",{class:"muted part-description",children:e.description}):null]}):u("div",{class:"row",style:i,...mf(e),...re(t),children:[u("span",{class:Je(e.tone,!1),children:u(Oe,{text:e.mark})}),u("div",{class:`content tight ${ni(e,"muted")}`,children:e.text})]})}function AO({rows:e,isAboveFold:t}){let n=ps(ti),s=zs(e,n,To),o=e.findLastIndex(a=>!n(a)),r=s.map((a,l)=>t&&l===o?{...a,below:12-4/2}:a),i=oi(e,r,n);return u(J,{children:e.map((a,l)=>u(ri,{row:a,motion:ti(a.id),under:ko(e,l,ti),pad:i[l]},a.id))})}function td({keys:e}){return e.length>0?u(wl,{keys:e.map(SO),more:[],reply:null}):null}var TO=e=>["goal-segment",`segment-is-${e?e.state:"spare"}`,e?.tone?`toned tone-${e.tone}`:""].filter(Boolean).join(" ");function lR({id:e,bar:t}){let n=Array.from({length:t.slots},(s,o)=>t.segments[o]);return u("div",{...re(ef(e)),children:u("div",{class:"goal-bar",role:"img","aria-label":t.label,style:{"--slots":t.slots},children:n.map((s,o)=>u("span",{class:TO(s),children:[u("span",{class:"segment-to-come"}),u("span",{class:"segment-under-way"}),u("span",{class:"segment-done"})]},o))})})}function dR({m:e,motion:t,connector:n}){let s=e.subject,o=s?.isRunning??!1,r=s?.merged??null,i=["row milestone",si(e)?"":"long",n===null?"":"connector-down",On(n?.motion??null)],a=Zx(e);return u("div",{class:i.filter(Boolean).join(" "),[Kn]:Qw(e).join(" "),...re(t),children:[u("span",{class:Je(e.tone,o),ref:o?ut:void 0,children:u(Oe,{text:e.mark})}),u("div",{class:"content tight",children:[u("div",{class:"milestone-name",children:u(Wl,{id:e.id,foldCount:e.foldCount,class:a,children:u(Ao,{name:e.name,stall:s?.stall??null,chevron:Vl(e)})})}),e.text?u("div",{class:`${Er(e)} clamp`,style:{"--lines":it},children:e.text}):null,r?u("div",{class:"outcome muted clamp",style:{"--lines":it},ref:l=>gf(l,r)}):null,e.was?u(Zl,{was:e.was}):null]})]})}function PO(e,t){let n=s=>e.flatMap((o,r)=>r>=s&&t[r]?.arm?[Ge(o.id)]:[]);return e.map((s,o)=>{let r=Dt(n(o+1));return{above:t[o]?.arm?Dt(n(o)):r,below:r}})}function _O({row:e,joint:t,motion:n,under:s,column:o,pad:r}){let i=u(ri,{row:e,motion:n,under:s,pad:r});if(!t)return i;let a=n?Dt([n]):null,l=t.arm==="tee"&&t.beside==="connector",d=t.arm==="elbow"?a:t.beside==="connector"?o?.above??null:null,c=["work-joint",a?`arm-${a}`:"",On(d),t.arm?`arm-${t.arm}`:"",t.beside==="connector"?"beside-connector":""];return u("div",{class:c.filter(Boolean).join(" "),style:r,children:[i,l?u("span",{class:["joint-below",On(o?.below??null)].filter(Boolean).join(" ")}):null]})}function hf(e){let t=[];for(let n of e)"milestone"in n?t.push({m:n.milestone,rows:[]}):t.at(-1)?.rows.push(n.row);return t}function nd(e){let t=ps(Ge),n=e.rows.filter(s=>!t(s));return oR(e.m,n)}function EO(e,t,n){return{...e?{"--next-row-pad":`${Po(e)}px`}:{},...t===null?{}:{"--space-size":`${t}px`},...n===null?{}:{"--next-space":`${n}px`}}}function vO({group:e,next:t,isSpaced:n,motion:s,isGapUnder:o,space:r,nextSpace:i}){let{m:a,rows:l}=e,d=hw(l,a.line),c=PO(l,d),m=ps(Ge),p=oi(l,zs(l,m,h=>ff(a,h)),m),g=l.length>0&&a.line===null?{motion:Dt(l.map(h=>Ge(h.id)))}:null,b=["milestone-group",si(a)?"":"long",n?"spaced":"",a.line?`path-${a.line}`:"",a.line&&o?"gap-under":"",a.line?On(s):""];return u("div",{class:b.filter(Boolean).join(" "),style:EO(t,r,i),...s?{"data-step":s}:{},children:[u(dR,{m:a,motion:Ge(a.id),connector:g}),l.map((h,y)=>u(_O,{row:h,joint:d[y],motion:Ge(h.id),under:ko(l,y,Ge),column:c[y],pad:p[y]},h.id))]})}function LO(e,t){return{"--row-below-pad":`${Po(t)}px`,...e?{"--row-above-pad":`${nd(e)}px`}:{}}}function uR({lines:e,later:t}){let n=hf(e),s=n.map(r=>r.m),o=n.map((r,i)=>{let a=n[i-1];return a?sR(nd(a),r.m):null});return u("div",{class:"list milestones",children:n.flatMap((r,i)=>[...t.some(a=>a.id===r.m.id)?[u("div",{class:"row part-line",style:LO(n[i-1],r.m),...re(Kl(r.m.id)),children:u("div",{class:"part-rule",children:fw})},Kl(r.m.id))]:[],u(vO,{group:r,next:s[i+1],isSpaced:i>0&&!r.m.startsLater&&zu(s,i,Ie),motion:Dt([Ge(r.m.id)]),isGapUnder:zu(s,i+1,Ie)&&i+1<s.length,space:o[i]??null,nextSpace:o[i+1]??null},r.m.id)])})}function cR({line:e}){return u("div",{class:"milestones-line muted",...re(nf(e.id)),children:e.text})}function pR({page:e}){let t=()=>f.ui.drafts[de]?.text??"",n=ke(de)!==null,s=n?" out":"";return u("div",{class:"actions",children:u("form",{class:"goal-field",onSubmit:o=>{o.preventDefault();let r=t().trim();r&&!n&&ye({action:"type",id:de,text:r},"key")},children:[u(Cp,{id:de,value:t(),hint:zm.placeholder,onDraft:(o,r)=>B([{type:"edit-draft",id:de,text:o}],{isDrawn:r})}),u(Np,{submit:u("button",{type:"submit",class:`${fo(po.submit)}${s}`,disabled:n,children:u("span",{class:"key-label",children:Jm(e)})}),leave:u("button",{type:"button",class:`${fo(po.leave)}${s}`,disabled:n,onClick:()=>B([{type:"close-field",id:de,isDiscard:!1}]),children:u("span",{class:"key-label",children:ie.cancel})})})]})})}function OO({page:e,bar:t,head:n,milestonesLine:s,lines:o,later:r}){let i=e.goal,a=f.ui.typing===de,l=ji(e),d=i?u("h1",{children:i.text}):u("p",{class:"muted",children:bw}),c=i?.mark??null,m=hf(o),p=m.at(-1),g=p?{"--last-row-pad":`${nd(p)}px`}:{},b=Dt(m.map(h=>Ge(h.m.id)))==="leaving";return u("section",{style:g,...b?{"data-step":"leaving"}:{},children:[u("div",{class:c?"goal-heading marked":"goal-heading","data-motion":"goal-heading",children:[c?u("span",{class:`${Je(c.tone,!1)} goal-mark`,children:u(Oe,{text:c.mark})}):null,u("span",{class:c?.tone?`goal-title tone-${c.tone}`:"goal-title",children:i?.label??Ju}),u("span",{class:"goal-rule"}),a||l.length===0?null:u("span",{class:"goal-actions",children:l.map((h,y)=>u("span",{class:"goal-action",children:[u(td,{keys:[h]}),u("span",{class:"muted goal-sep",children:y<l.length-1?"\\xB7":""})]},h.label))})]}),u("div",{class:"status-head goal","data-motion":"goal-head",children:[u("div",{class:"goal-text","data-motion":"goal-text",children:a?u(pR,{page:e}):d}),t.map(h=>u(lR,{...h},h.id)),n.map(h=>u("p",{class:Jl(h.level??"muted"),...re(tf(h.id)),children:h.id===sf?u(cf,{was:h.text}):h.text},h.id)),u(fR,{})]}),s.map(h=>u(cR,{line:h},h.id)),o.length>0?u(uR,{lines:o,later:r}):null]})}function MO({page:e,keys:t,isFieldOpen:n}){return u("div",{class:"status-head","data-motion":"empty-goal",children:[n?u(pR,{page:e}):u(td,{keys:t}),u(fR,{})]})}function fR(){let e=dt(de);return e?u("p",{class:"tone-error",children:e}):null}function mR({v:e,drawn:t}){let n=e.statusPage,s=ms(e,{tab:"overview",isGoalFieldOpen:f.ui.typing===de});if(s)return u(us,{empty:s,children:s.under?.is==="set-goal"?u(MO,{page:n,...s.under}):null});let o=n.goal!==null||n.rows[0]?.kind==="part",r=ps(rs),i=zs(t.rows,r,To),a=oi(t.rows,i,r),l=aR(t.rows,i,r),d=l>0?{"--first-row-pad":`${l}px`}:{};return u(Bl.Provider,{value:t.folded,children:u("main",{class:"status-page",children:[u(OO,{page:n,bar:t.bar,head:t.head,milestonesLine:t.milestonesLine,lines:t.goal,later:t.later}),t.rows.length>0?u("section",{class:o?"unruled":void 0,style:d,children:u("div",{class:"list",children:t.rows.map((c,m)=>u(ri,{row:c,motion:rs(c.id),under:ko(t.rows,m,rs),pad:a[m],isAboveFold:t.rows[m+1]?.kind==="work-fold"},c.id))})}):null]})})}var wR=!1,ii=null,gR=!1,bR={},IO=300;function CO({lists:e,prs:t,status:n}){if(!f.view||!e)return f.readError!==null?u(Ze,{banner:nt("read-failed",`Could not read the inbox. ${f.readError}`),label:"Reload",press:()=>{f.isConnected?St():bf()}}):wR?u("div",{class:"notice muted",children:zf}):null;let s=f.view,o=s.at,r=Ve();return u(J,{children:[f.isDemo?u("div",{class:"banner-place",children:u(Ze,{banner:nt("demo",Qf),label:"Hide demo",press:()=>{Nx()}})}):null,u(Cx,{v:s}),f.ui.isHelpShown?u(Lx,{version:sm("0.10.1",s.isNextBuild===!0)}):r==="needsYou"?u(Wx,{v:s,lists:e,now:o}):r==="findings"?u(Bx,{v:s,lists:e,now:o}):r==="prs"?t?u(Qx,{v:s,prs:t,now:o}):null:u(mR,{v:s,drawn:n??{bar:[],head:[],milestonesLine:[],goal:[],later:[],rows:[],folded:{}}}),u("footer",{children:[(f.isDemo,null),u("div",{class:"footer-end",children:u(Ix,{})})]})]})}var wf=null;function _o(){if(f.isDisposed||!f.isActive)return;let e=`${Ve()}${f.ui.isHelpShown?" help":""}`,t=wf!==null&&e!==wf,n=f.ui.isHelpShown?"help":Ve(),s=yS(n);t&&document.documentElement.classList.add("page-switched","page-switching"),wf=e,t&&By();let o=ek();Hk();let r=dk(),i=f.view?Ux(f.view):null;f.lastLists=i?.lists??null,f.lastPrs=i?.prs??null,f.lastStatus=i?.status??null,f.lastBanners=i?.banners??null,f.lastCounts=i?.counts??null,nk(i?.drawnAt??Date.now()),Fk();let a=()=>u(CO,{lists:f.lastLists,prs:f.lastPrs,status:f.lastStatus});jo(a(),C),Up(C)&&jo(a(),C),Tk(),NO(),$k(),ok(o,i?.changed??new Set,i?.drawnAt??Date.now()),uk(r),t&&yR(),s&&kS(n),yf();let l=f.focusField,d=l!==null?document.getElementById(`type-${l}`):null;d&&(f.focusField=null,d.focus()),vS()}f.draw=_o;function yR(){C.getBoundingClientRect(),document.documentElement.classList.remove("page-switching")}var NO=VS(C,_o,Ee.signal);function yf(){if(!f.isActive||f.isDemo||f.ui.tab!=="overview"||f.ui.isHelpShown)return;let e=Array.from(C.querySelectorAll(`[${Kn}]`),t=>({work:t.getAttribute(Kn)??"",top:t.getBoundingClientRect().top}));wg(hg(e,window.innerHeight),Date.now())}window.addEventListener("scroll",yf,{passive:!0,signal:Ee.signal});window.addEventListener("resize",yf,{passive:!0,signal:Ee.signal});document.addEventListener("click",e=>{!(e.detail>1)||!(e.target instanceof Element)||!e.target.closest(\'button, a, [role="button"]\')||(e.preventDefault(),e.stopPropagation())},{capture:!0,signal:Ee.signal});var ai=null;document.addEventListener("pointerdown",e=>{f.isActive&&(!(e.target instanceof Element)||!C.contains(e.target)||!e.target.closest(".list, .fold")||(ai={x:e.clientX,y:e.clientY},document.body.classList.add("still")))},{signal:Ee.signal});document.addEventListener("pointermove",e=>{f.isActive&&(!ai||Math.hypot(e.clientX-ai.x,e.clientY-ai.y)<3||(ai=null,document.body.classList.remove("still")))},{signal:Ee.signal});document.addEventListener("keydown",e=>{if(!f.isActive||e.metaKey||e.ctrlKey||e.altKey||!f.view)return;let t=e.target;if(t?.closest("input, textarea")){let b=f.ui.typing;e.key==="Escape"&&t.matches("input, textarea.field")&&b!==null&&B([{type:"close-field",id:b,isDiscard:!1}]);return}let n=f.ui.isHelpShown;if(e.key==="?"||e.key==="Escape"&&n){e.preventDefault(),B([{type:"show-help",isShown:e.key==="?"&&!n}]);return}if(fx(f.view,e.key)){e.preventDefault();return}let s=Ut().find(b=>b.hotkey===e.key);if(s){B([{type:"show-tab",tab:s.id}]);return}if(e.key===Pd&&!n){e.preventDefault(),Yr(null);return}let o=Ve();if(n||!F(o))return;let r=o==="prs"?[...df(f.view),...qx(f.view)].find(b=>b.hotkey===e.key):void 0;if(r){e.preventDefault(),r.isOut||r.run("key");return}let i=dx(f.view,o),a=e.key==="j"||e.key==="ArrowDown"?1:e.key==="k"||e.key==="ArrowUp"?-1:0;if(a!==0){e.preventDefault(),B([{type:"step",by:a,ids:i.map(b=>b.id)}]);return}if(e.key===qo){let b=f.ui.nextPressId;B([{type:"undo-key"}]),f.ui.nextPressId!==b&&e.preventDefault();return}let l=ES(o);if(e.key===Td){e.preventDefault(),ix(l);return}let d=i.find(b=>b.id===l);if(!d||f.view.collapsed.includes(d.id))return;let{options:c,keys:m,more:p}=rf(d),g=[...c,...m,...p].find(b=>b.hotkey===e.key);g&&(e.preventDefault(),g.isOut||g.run("key"))},{signal:Ee.signal});function kR(){f.isDisposed||!f.isActive||!f.isConnected||gR||(gR=!0,Zi(bR),Zi(f.stagedHostChanges),parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/initialized",params:{}},"*"),Lp())}function bf(){return f.isDisposed?Promise.resolve(!1):f.isConnected?Promise.resolve(!0):ii||(f.readError=null,f.isActive&&_o(),ii=lr("ui/initialize",{protocolVersion:"2026-01-26",appInfo:{name:"inbox",version:"0.10.1"},appCapabilities:{tools:{}}},pt).then(e=>{if(f.isDisposed)return!1;let t=e;return bR=t?.hostContext??{},f.hostCapabilities=t?.hostCapabilities??{},f.isConnected=!0,kR(),!0}).catch(()=>(f.isActive&&!f.isDisposed&&(f.readError=ce.connectError,_o()),!1)).finally(()=>{ii=null}),ii)}function hR(){kR(),ee(()=>{wR=!0,!f.view&&f.readError===null&&_o()},IO)}async function DO(e){return f.isDisposed||!Ue||Ue.aborted?!1:(dl(e),await St(),f.serverView!==null)}function FO(e){if(f.isDisposed||!Ue||Ue.aborted)throw new Error("The new page stopped.");dl(e),Gb(),MS(),f.isActive=!0,Wr(),document.documentElement.classList.add("page-switched","page-switching"),_o(),yR()}Ue?Ue.ready({initialize:bf,prepare:DO,activate:FO,start:hR,dispose:()=>(Ir(),ar())}):(Wr(),dl()||vp(),bf(),hR());})();\n\n    </script>\n  </body>\n</html>\n';
+var TAB_HTML = '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <meta name="inbox-handoff" content="1" />\n    <title>Inbox</title>\n    <style id="inbox-style">\n      /* The host\'s variables when Codex passes them; otherwise the pane\'s own colors. */\n      :root {\n        color-scheme: light;\n        --bg: var(--color-background-primary, #ffffff);\n        --text: var(--color-text-primary, #1f1f1f);\n        --muted: var(--color-text-secondary, #595959);\n        --key: #243bf5; --amber: #844100; --findings: #7b00e8; --tasks: #6a14d9; --prs: #006363; --done: #0a54a0; --success: #25652f; --opportunity: #25652f; --error: #a5293d; --error-mark: #a5293d; --supporting-share: 45%; --selected-share: 6%; --pressed-steps: 2; --filled-hover-step: 18%;\n        --needs-you: var(--amber);\n        --issue: var(--error-mark);\n        --sans: var(--font-sans, -apple-system, system-ui, sans-serif);\n        --mono: var(--font-mono, ui-monospace, \'SF Mono\', Menlo, monospace);\n        --raised: color-mix(in srgb, var(--text) 9%, var(--bg));\n        /* The text\'s share is SELECTED_FILL_SHARE in core/view/tones.ts. */\n        --selected: color-mix(in srgb, var(--text) var(--selected-share), var(--bg));\n        --age: color-mix(in srgb, var(--muted) 90%, var(--bg));\n        /* The share of muted in faint text: 3:1 on Codex\'s light colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */\n        --faint-share: 95%;\n        --faint: color-mix(in srgb, var(--muted) var(--faint-share), var(--bg));\n        /* A step brighter than muted: muted moved toward the text by --supporting-share, SUPPORTING_TEXT_SHARE in\n           core/view/tones.ts. */\n        --supporting: color-mix(in srgb, var(--text) var(--supporting-share), var(--muted));\n        --hover: color-mix(in srgb, var(--key) 14%, transparent);\n        --soft-share: 8%;\n        --soft: color-mix(in oklab, var(--text) var(--soft-share), transparent);\n        --soft-hover: color-mix(in oklab, var(--text) 10%, transparent);\n        --row-hover: color-mix(in oklab, var(--soft) 50%, transparent);\n        /* A held control moves --pressed-steps hover steps from rest, PRESSED_STEPS in core/view/tones.ts. A held row, and a\n           control whose hover changes only its text, takes --row-pressed. A held bordered button takes --key-pressed. */\n        --row-pressed: color-mix(in oklab, var(--soft) calc(50% * var(--pressed-steps)), transparent);\n        --key-pressed: color-mix(in oklab, var(--text) calc(var(--soft-share) * var(--pressed-steps)), transparent);\n        --primary-hover: color-mix(in srgb, var(--text) calc(100% - var(--filled-hover-step)), var(--bg));\n        --primary-pressed: color-mix(\n          in srgb,\n          var(--text) calc(100% - var(--filled-hover-step) * var(--pressed-steps)),\n          var(--bg)\n        );\n        --mark-x: var(--edge);\n        --title-x: calc(var(--edge) + var(--centered-mark-left));\n        --text-x: calc(var(--edge) + var(--mark));\n      }\n      @media (prefers-color-scheme: dark) {\n        :root:not([data-theme=\'light\']) {\n          color-scheme: dark;\n          --bg: var(--color-background-primary, #171717);\n          --text: var(--color-text-primary, #ececec);\n          --muted: var(--color-text-secondary, #a8a8a8);\n          --key: #b1b9f9; --amber: #ffae42; --findings: #cab0ff; --tasks: #b48cff; --prs: #8cc8c0; --done: #82c1ff; --success: #7ecd8f; --opportunity: #7ecd8f; --error: #ffa3b0; --error-mark: #ff6b80; --supporting-share: 45%; --selected-share: 8%; --pressed-steps: 2; --filled-hover-step: 18%;\n          --raised: color-mix(in srgb, var(--text) 11%, var(--bg));\n          --age: color-mix(in srgb, var(--muted) 85%, var(--bg));\n          /* 3:1 on Codex\'s dark colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */\n          --faint-share: 51%;\n          --soft-share: 12%;\n          --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);\n        }\n      }\n      :root[data-theme=\'dark\'] {\n        color-scheme: dark;\n        --key: #b1b9f9; --amber: #ffae42; --findings: #cab0ff; --tasks: #b48cff; --prs: #8cc8c0; --done: #82c1ff; --success: #7ecd8f; --opportunity: #7ecd8f; --error: #ffa3b0; --error-mark: #ff6b80; --supporting-share: 45%; --selected-share: 8%; --pressed-steps: 2; --filled-hover-step: 18%;\n        --raised: color-mix(in srgb, var(--text) 11%, var(--bg));\n        --age: color-mix(in srgb, var(--muted) 85%, var(--bg));\n        --faint-share: 51%;\n        --soft-share: 12%;\n        --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);\n      }\n      * {\n        box-sizing: border-box;\n      }\n      /* The document scrolls. Its gutter stays whether or not the list overflows, so a classic scrollbar coming or going does\n         not change the content\'s width. An overlay scrollbar takes no gutter. Chrome leaves an empty gutter unpainted in an\n         iframe, so the host\'s panel shows through it. */\n      html {\n        scrollbar-gutter: stable;\n      }\n      body {\n        margin: 0;\n        background: var(--bg);\n        color: var(--text);\n        font: 13px var(--sans);\n        line-height: var(--line);\n        -webkit-font-smoothing: antialiased;\n        cursor: default;\n        user-select: none;\n      }\n      input,\n      textarea {\n        cursor: auto;\n        user-select: text;\n      }\n      button {\n        font: inherit;\n        color: inherit;\n        background: none;\n        border: none;\n        padding: 0;\n        text-align: left;\n      }\n      :focus-visible {\n        outline: 1.5px solid var(--key);\n        outline-offset: 1px;\n        border-radius: 4px;\n      }\n      .muted {\n        color: var(--muted);\n      }\n      .supporting {\n        color: var(--supporting);\n      }\n      .faint {\n        color: var(--faint);\n      }\n      .age {\n        color: var(--row-faint, var(--faint));\n      }\n      .tone-needsYou {\n        color: var(--needs-you);\n      }\n      .tone-tasks {\n        color: var(--tasks);\n      }\n      .tone-findings {\n        color: var(--findings);\n      }\n      .tone-prs {\n        color: var(--prs);\n      }\n      .tone-success {\n        color: var(--success);\n      }\n      .tone-done {\n        color: var(--done);\n      }\n      .tone-error {\n        color: var(--error);\n      }\n      .notice {\n        padding: var(--control-gap) var(--edge);\n        overflow-wrap: break-word;\n      }\n      /* A message about the inbox\'s own state, in the tone of what it says. */\n      .banner {\n        --tone: var(--error);\n        display: flex;\n        align-items: center;\n        justify-content: space-between;\n        gap: var(--item-gap);\n        flex-basis: 100%;\n        padding: var(--banner-pad-y) calc(3 * var(--unit));\n        border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--bg));\n        border-radius: 10px;\n        background: color-mix(in srgb, var(--tone) 9%, var(--bg));\n        color: var(--text);\n        line-height: var(--line);\n        overflow-wrap: break-word;\n        cursor: auto;\n        user-select: text;\n      }\n      .banner-warning {\n        --tone: var(--needs-you);\n      }\n      .banner-notice,\n      .banner-ask {\n        --tone: var(--key);\n      }\n      /* A question: its text, then its buttons on their own line. */\n      .banner-ask {\n        flex-direction: column;\n        align-items: flex-start;\n        gap: var(--control-gap);\n      }\n      /* Its text and buttons size to their content but stay within the banner, so a word wider than it breaks. */\n      .banner-ask > * {\n        max-width: 100%;\n      }\n      .banner-ask .body {\n        display: block;\n        color: var(--muted);\n      }\n      .banner .lead {\n        font-weight: 600;\n        color: var(--tone);\n      }\n      /* Drawn with no banners too, so its height glides as banners come and go. Its negative margin takes back the tab bar\'s row gap.\n         Each banner carries its own gap above it, so the gap grows and shrinks with the banner. */\n      .banner-stack {\n        flex-basis: 100%;\n        display: flex;\n        flex-direction: column;\n        margin-top: calc(-1 * var(--list-gap));\n      }\n      .banner-stack > * {\n        margin-top: var(--banner-gap);\n      }\n      #app > .banner {\n        margin: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;\n      }\n      .banner-place {\n        padding: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;\n      }\n      .banner-text {\n        flex: 1;\n        min-width: 0;\n      }\n      .banner-keys {\n        display: flex;\n        flex: none;\n        align-items: center;\n        align-self: flex-start;\n        gap: var(--control-gap);\n        /* A text line\'s height, so the buttons stay centred on the first line while a status adds lines under it. */\n        height: var(--line);\n      }\n      .banner-ask .banner-keys {\n        flex-wrap: wrap;\n        height: auto;\n      }\n      .banner .pr-last {\n        padding: 0;\n      }\n      .banner .key:not(.primary) {\n        color: var(--text);\n      }\n      .banner .key {\n        flex: none;\n        white-space: nowrap;\n        cursor: default;\n        user-select: none;\n      }\n\n      nav {\n        container: tab-bar / inline-size;\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        gap: var(--list-gap) var(--edge);\n        padding: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;\n      }\n      .tabs {\n        display: flex;\n        flex-wrap: wrap;\n        gap: var(--list-gap);\n      }\n      .tab {\n        position: relative;\n        white-space: nowrap;\n        padding: calc(var(--item-gap) / 2) calc(3 * var(--unit));\n        border-radius: var(--fill-radius);\n        color: var(--muted);\n      }\n      .tab:hover {\n        color: var(--text);\n      }\n      .tab:not(.shown):active {\n        background: var(--row-pressed);\n        color: var(--text);\n      }\n      .tab.shown {\n        background: var(--raised);\n        color: var(--text);\n        font-weight: 600;\n      }\n      /* The word reserves the width of its shown form, so a tab does not widen, and its neighbours do not move, as it turns bold. */\n      .tab-word {\n        display: inline-flex;\n        flex-direction: column;\n        align-items: center;\n      }\n      .tab-word::after {\n        content: attr(data-label);\n        height: 0;\n        overflow: clip;\n        visibility: hidden;\n        font-weight: 600;\n      }\n      .help-tab {\n        display: inline-flex;\n        align-items: center;\n        align-self: stretch;\n        margin-left: auto;\n      }\n      /* The box a count comes and goes in. Its width glides, so the count\'s space before it is inside it. */\n      .count-box {\n        display: inline-flex;\n      }\n      .tab .count {\n        font-weight: 600;\n        margin-left: var(--unit);\n      }\n      /* --muted is see-through in the Codex app, and a color emoji takes its color\'s transparency. */\n      .tab-symbol {\n        display: none;\n        color: var(--text);\n      }\n      @container tab-bar (width < 348px) {\n        .tab-symbol {\n          display: inline;\n        }\n        .tab-word {\n          position: absolute;\n          width: 1px;\n          height: 1px;\n          overflow: clip;\n          clip-path: inset(50%);\n        }\n      }\n      .status {\n        margin-left: auto;\n        color: var(--muted);\n        font-size: 12px;\n      }\n\n      main {\n        display: flex;\n        flex-direction: column;\n        padding: var(--control-gap) 0 var(--unit);\n      }\n      section {\n        position: relative;\n        padding: calc(var(--section-gap) / 2) 0;\n      }\n      section + section::before {\n        content: \'\';\n        position: absolute;\n        top: 0;\n        left: var(--text-x);\n        right: 0;\n        height: 1px;\n        background: var(--soft);\n      }\n      /* The line under the tab\'s first group comes and goes with that group. */\n      section:first-child.entering + section::before {\n        transition: opacity var(--fade);\n        @starting-style {\n          opacity: 0;\n        }\n      }\n      section:first-child.leaving + section::before {\n        opacity: 0;\n        transition: opacity var(--leave-fade);\n      }\n      /* A title sits `list-margin` over its first row\'s box. */\n      .group-title {\n        position: relative;\n        padding: 0 var(--edge) var(--list-margin) var(--title-x);\n      }\n      .group-title b {\n        font-weight: 600;\n      }\n      .group-title .group-aside {\n        position: absolute;\n        right: var(--edge);\n        color: var(--muted);\n        font-family: var(--mono);\n        font-size: 12px;\n      }\n      .group-title .count {\n        color: var(--muted);\n        margin-left: var(--unit);\n      }\n\n      .pr-head,\n      .pr-status,\n      .pr-actions,\n      .pr-last,\n      .pr-order > div {\n        padding: 0 var(--edge) 0 var(--text-x);\n        overflow-wrap: break-word;\n      }\n      .pr-order-changed {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        column-gap: var(--control-gap);\n        row-gap: var(--control-gap);\n        margin-top: var(--control-gap);\n      }\n      .pr-order-changed .pr-actions {\n        padding: 0;\n        margin-top: 0;\n      }\n      .pr-refresh-line > .pr-refresh-text {\n        flex: 1 1 14em;\n        min-width: 0;\n      }\n      .pr-refresh-line .pr-actions {\n        margin-left: auto;\n      }\n      /* The refresh line under an empty tab\'s centred text. */\n      .empty .pr-order > div {\n        padding: 0;\n      }\n      .empty .pr-refresh-line {\n        justify-content: center;\n      }\n      .empty .pr-refresh-line > .pr-refresh-text {\n        flex: 0 1 auto;\n      }\n      .empty .pr-refresh-line .pr-actions {\n        margin-left: 0;\n      }\n      .pr-head {\n        font-weight: 600;\n      }\n      .pr-head .num,\n      .pr-head .pr-verdict {\n        font-weight: 400;\n      }\n      .pr-actions {\n        margin-top: var(--control-gap);\n      }\n      .pr-last {\n        padding-top: var(--control-gap);\n      }\n      .pr-groups {\n        --mark-x: calc(var(--edge) + var(--mark));\n        --title-x: var(--text-x);\n        margin-top: var(--item-gap);\n      }\n      .pr-groups .list {\n        --text-x: calc(var(--edge) + 2 * var(--mark));\n      }\n      .pr-group .list {\n        padding-bottom: calc(var(--item-gap) / 2);\n      }\n      .link {\n        max-width: calc(100% + 2 * var(--pill-pad-x));\n        margin: 0 calc(-1 * var(--pill-pad-x));\n        padding: 0 var(--pill-pad-x);\n        text-align: left;\n        text-decoration: underline;\n        text-decoration-color: color-mix(in oklab, var(--text) 30%, transparent);\n        text-underline-offset: 2px;\n      }\n      .link:hover {\n        text-decoration-color: currentColor;\n      }\n      .link:active {\n        border-radius: var(--fill-radius);\n        background: var(--row-pressed);\n      }\n      /* A block\'s padding is inside the element that animates, so the block\'s height is its content\'s height. */\n      section.pr-entry {\n        padding: 0;\n      }\n      section.other-prs {\n        padding-bottom: 0;\n      }\n      section.other-prs .group-title,\n      section.older-prs .group-title {\n        padding-left: var(--text-x);\n      }\n      section.other-prs + section::before {\n        display: none;\n      }\n      .pr-entry-content {\n        padding: calc(var(--item-gap) / 2) 0;\n      }\n      /* A settling block\'s settled line has a row\'s padding, so the body it drew open fades while the height shrinks over it. */\n      .pr-was-open {\n        animation: fade-out var(--fade) forwards;\n      }\n\n      /* A question\'s tree line is opaque, the text color mixed into the row\'s background, so a pixel two strokes share draws\n         in the same shade. Codex\'s muted color is translucent, so the line is not mixed from it. */\n      .row {\n        --row-bg: var(--bg);\n        --tree-line: color-mix(in srgb, var(--text) 32%, var(--row-bg));\n        /* Faint text mixed into the row\'s background, as the tree line is, so a selected row\'s age reads about 3:1 on it:\n           2.9:1 on Codex\'s colors. */\n        --row-faint: color-mix(in srgb, var(--muted) var(--faint-share), var(--row-bg));\n        display: grid;\n        grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr) auto;\n        padding: var(--row-pad) var(--edge) var(--row-pad) var(--mark-x);\n      }\n      /* A list item\'s fill, its hover, its press and an open row\'s own, is a rounded box `--fill-inset` in from the panel\'s\n         edges. The padding takes the inset back, so the row\'s text sits where it would. Status rows draw no fill. */\n      .row:is(.collapsed, .selected, .closing, .settled) {\n        margin-inline: var(--fill-inset);\n        padding-left: calc(var(--mark-x) - var(--fill-inset));\n        padding-right: calc(var(--edge) - var(--fill-inset));\n        border-radius: var(--fill-radius);\n      }\n      .row.selected {\n        --row-bg: var(--selected);\n        background-color: var(--row-bg);\n      }\n      /* A closing row\'s fill fades out with its panel, and its tree lines keep their shade. An opening row shows its fill at\n         once. */\n      .row.closing {\n        --row-bg: var(--selected);\n        transition: background-color var(--leave-fade);\n      }\n      .mark {\n        align-self: start;\n        padding-right: var(--control-gap);\n        text-align: center;\n        color: var(--muted);\n      }\n      .mark.done {\n        color: var(--done);\n      }\n      .mark.success {\n        color: var(--success);\n      }\n      .mark.working {\n        color: var(--text);\n      }\n      .mark.opportunity {\n        color: var(--opportunity);\n      }\n      .mark-shape {\n        width: 8px;\n        height: 8px;\n        overflow: visible;\n      }\n      /* An open task\'s box, as large as a question\'s ?. */\n      .task-shape {\n        width: 13px;\n        height: 13px;\n        vertical-align: -2px;\n        overflow: visible;\n      }\n      .mark.tasks {\n        color: var(--tasks);\n      }\n      .mark.issue {\n        color: var(--issue);\n      }\n      .mark.error {\n        color: var(--error-mark);\n      }\n      .side {\n        align-self: start;\n        margin-left: var(--item-gap);\n        color: var(--row-faint, var(--faint));\n        font-variant-numeric: tabular-nums;\n        white-space: nowrap;\n        text-align: right;\n      }\n      .mark.tone-needsYou,\n      .mark.needsYou,\n      .side.tone-needsYou {\n        color: var(--needs-you);\n      }\n      /* "Sending\u2026" is a press status, which draws muted as the other statuses do. */\n      .side.sending {\n        color: var(--muted);\n      }\n      .side[data-room]::after {\n        content: attr(data-room);\n        display: block;\n        height: 0;\n        overflow: clip;\n        visibility: hidden;\n      }\n      .row.collapsed:hover .side {\n        color: var(--muted);\n      }\n      .status-lines {\n        overflow: clip;\n      }\n      .content {\n        position: relative;\n        min-width: 0;\n        display: flex;\n        flex-direction: column;\n      }\n      .panel {\n        display: flex;\n        flex-direction: column;\n      }\n      .row > .panel {\n        grid-column: 2 / -1;\n      }\n      .content.tight {\n        display: flex;\n        flex-direction: column;\n        gap: 0;\n      }\n      .line {\n        position: relative;\n        display: flex;\n        flex-direction: column;\n        width: 100%;\n        min-width: 0;\n      }\n      .row > .content > .line {\n        margin-inline: calc(-1 * var(--pill-pad-x));\n        padding-inline: var(--pill-pad-x);\n        width: calc(100% + 2 * var(--pill-pad-x));\n      }\n      .line .text {\n        min-width: 0;\n      }\n      /* A closed row\'s title takes two lines at most, cut with an ellipsis. Its status is a part of its own, so the cut never\n         reaches it. */\n      .line .text .title-part {\n        overflow: clip;\n        text-overflow: ellipsis;\n        display: -webkit-box;\n        -webkit-line-clamp: 2;\n        -webkit-box-orient: vertical;\n      }\n      .line .after {\n        color: var(--muted);\n      }\n      .row.collapsed .line .after:not(.tone-error) {\n        color: var(--age);\n      }\n      .row.collapsed:hover .line .after:not(.tone-error) {\n        color: var(--muted);\n      }\n      .line .after.tone-error {\n        color: var(--error);\n      }\n      .row.selected .line .text:not(.short) .title-part,\n      .row.closing .line .text:not(.short) .title-part {\n        display: block;\n      }\n      /* A moving row\'s title in its closed form, which shows in place of the full title under it. */\n      .row .line .text.short {\n        position: absolute;\n        top: 0;\n        left: var(--pill-pad-x);\n        width: calc(100% - 2 * var(--pill-pad-x) + var(--sep-w));\n        opacity: 0;\n        pointer-events: none;\n      }\n      .row.selected .line .after,\n      .row.closing .line .after {\n        white-space: normal;\n      }\n      .line .lead {\n        color: var(--muted);\n      }\n      /* A closed row\'s meta line, such as a review thread\'s place, is drawn whole, its parts wrapping as `.parted` sets them. */\n      .line .meta {\n        display: flex;\n        color: var(--muted);\n      }\n      .row.collapsed:not(:hover) .line .meta {\n        color: var(--age);\n      }\n      .line .holds-up,\n      .content > .holds-up {\n        display: block;\n        color: var(--muted);\n        font-weight: 400;\n        overflow: clip;\n        text-overflow: ellipsis;\n        white-space: nowrap;\n      }\n      .row.selected .line .meta,\n      .row.closing .line .meta {\n        display: none;\n      }\n      /* An open row\'s Holds up line is the first branch of its tree. While the row draws its panel, the line\'s closed form\n         is drawn under the line, over the panel\'s top, where the closed row draws it, and shows only while the two forms\n         fade from one to the other. */\n      .row.selected .line .holds-up,\n      .row.closing .line .holds-up {\n        display: none;\n      }\n      .content > .holds-up {\n        position: absolute;\n        top: 100%;\n        left: 0;\n        right: 0;\n        opacity: 0;\n        pointer-events: none;\n      }\n      .row.closing .closed-only,\n      .row.collapsed:not(.closing) .open-only {\n        display: none;\n      }\n      .part.held-hidden {\n        visibility: hidden;\n      }\n      .part.leaving {\n        animation: fade-out var(--leave-fade) forwards;\n      }\n      @keyframes fade-out {\n        to {\n          opacity: 0;\n        }\n      }\n      .quote,\n      .pre-line {\n        white-space: pre-line;\n      }\n      .row.collapsed:hover {\n        background-color: var(--row-hover);\n      }\n      .row.collapsed:active {\n        background-color: var(--row-pressed);\n        transition: none;\n      }\n      /* An open row takes the press over the fill it draws as the current row, except from a press that keeps off the row:\n         one on a control, which `tab-row-click.ts` names, or one within its reach, which the row marks `data-kept`. */\n      .row.selected:active:not([data-kept], :has(:is(button:not(.line), a, textarea, .copy-box):active)) {\n        background-image: linear-gradient(var(--row-pressed), var(--row-pressed));\n      }\n      .still .row.collapsed:not(:active):hover {\n        background-color: transparent;\n      }\n      .still .fold:not(:active):hover {\n        color: var(--muted);\n      }\n      .title {\n        font-weight: 600;\n      }\n      .body {\n        overflow-wrap: break-word;\n      }\n      .body p {\n        margin-block: 0;\n      }\n      /* A PR row\'s lines sit a list step apart. */\n      .body p + p:not([data-part]) {\n        margin-top: var(--list-gap);\n      }\n      .body .option-description {\n        color: var(--muted);\n      }\n      .body .option-label {\n        color: var(--text);\n      }\n      .body .reason-line {\n        display: block;\n      }\n      .body .tree p + p,\n      .body .tree p {\n        margin: 0;\n      }\n      /*\n       * The tree hangs from the ?, \u25C6 or \u25A1 in the mark column. The mark\'s cell draws the line down to its row\'s end, and each branch\n       * of the tree draws the rest from the top of its own block to its tick, `--tree-x` left of the text column.\n       */\n      .body .tree {\n        --tree-x: calc((var(--text-x) - var(--mark-x) - var(--control-gap)) / 2 + var(--control-gap));\n        position: relative;\n      }\n      .body .tree > p {\n        position: relative;\n      }\n      .body .tree:not(.plain) > p::before {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: 0;\n        bottom: 0;\n        border-left: 1.5px solid var(--tree-line);\n      }\n      .body .tree > p:first-child::before {\n        top: calc(-1 * var(--inside-gap));\n      }\n      .body .tree > p.branch::after {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: calc(var(--above) + var(--tick, 0.8em));\n        width: calc(var(--tree-x) - 6px + 0.75px);\n        border-top: 1.5px solid var(--tree-line);\n      }\n      .body .tree > p.tree-last::before {\n        bottom: auto;\n        height: calc(var(--above) + var(--tick, 0.8em));\n      }\n      /* An answer is its button with its note a list step under it, the note starting at the button\'s label. The button\'s wrapper draws\n         the arm to the button\'s middle, however many lines the label takes. On the last answer the trunk stops at the\n         button\'s top, and the wrapper draws it on to the arm. */\n      .body .tree > p.option-choice {\n        display: flex;\n        flex-direction: column;\n        align-items: flex-start;\n      }\n      /* An answer and its note size to their text but stay within the column, so a word wider than it breaks. */\n      .body .tree > p.option-choice > * {\n        max-width: 100%;\n      }\n      .body .tree > p.option-choice.tree-last::before {\n        height: var(--above);\n      }\n      .option-button {\n        position: relative;\n        display: flex;\n        max-width: 100%;\n      }\n      .option-button::before {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: calc(50% - 0.75px);\n        width: calc(var(--tree-x) - 6px + 0.75px);\n        border-top: 1.5px solid var(--tree-line);\n        pointer-events: none;\n      }\n      .tree-last > .option-button::after {\n        content: \'\';\n        position: absolute;\n        left: calc(-1 * var(--tree-x) - 0.75px);\n        top: 0;\n        height: 50%;\n        border-left: 1.5px solid var(--tree-line);\n        pointer-events: none;\n      }\n      .option-choice .option-note {\n        display: block;\n        padding-left: calc(var(--button-border) + var(--button-pad-x));\n      }\n      /* Answers side by side share one wrapper, so its arm meets the line of buttons. Each button keeps its whole width, so\n         the tab measures what the line needs. */\n      .option-row > .option-button {\n        gap: var(--control-gap);\n      }\n      .option-row > .option-button > .key {\n        flex: none;\n      }\n      .body .tree > p.tree-after::before {\n        display: none;\n      }\n      .mark.has-tree.running {\n        animation: none;\n      }\n      .mark.has-tree.running .glyph {\n        animation: running-pulse var(--pulse) ease-in-out infinite;\n      }\n      .mark.has-tree {\n        position: relative;\n        align-self: stretch;\n      }\n      .mark.has-tree > .trunk {\n        position: absolute;\n        left: calc((var(--text-x) - var(--mark-x) - var(--control-gap)) / 2 - 0.75px);\n        top: 1.7em;\n        bottom: 0;\n        border-left: 1.5px solid var(--tree-line);\n      }\n      code {\n        padding: 1px var(--unit);\n        border-radius: 4px;\n        background: var(--soft);\n        font-family: var(--mono);\n      }\n      .keys {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        gap: var(--control-gap);\n      }\n      /* After a question\'s answers, the first bordered button\'s label starts at the text edge, where a ghost button\'s does. */\n      .keys.follows-answers > .key:first-child:not(.ghost) {\n        margin-left: calc(-1 * (var(--button-border) + var(--button-pad-x)));\n      }\n      .follow-ups {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        gap: var(--control-gap);\n        max-width: 100%;\n      }\n      .key {\n        display: inline-flex;\n        align-items: center;\n        justify-content: center;\n        gap: var(--unit);\n        min-height: calc(7 * var(--unit));\n        padding: var(--unit) var(--button-pad-x);\n        border: var(--button-border) solid color-mix(in oklab, var(--text) 28%, transparent);\n        border-radius: calc(3.5 * var(--unit));\n        background: transparent;\n        font-weight: 400;\n        /* A label that wraps starts each line where its first line starts, as the option\'s note under it does. */\n        text-align: start;\n        max-width: 100%;\n        white-space: normal;\n        overflow-wrap: break-word;\n      }\n      /* The button keeps room for its longest word, and the label breaks that word only when the column is narrower still. */\n      .key-label {\n        min-width: 0;\n      }\n      .key:not(:disabled):hover {\n        background: var(--soft);\n      }\n      .key:focus-visible {\n        outline-width: 2px;\n        outline-offset: 2px;\n        border-radius: calc(3.5 * var(--unit));\n      }\n      .key.primary {\n        border-color: transparent;\n        background: var(--text);\n        color: var(--bg);\n      }\n      .key.primary:not(:disabled):hover {\n        background: var(--primary-hover);\n      }\n      .key .icon {\n        flex: none;\n        width: 14px;\n        height: 14px;\n      }\n      /* A ghost button keeps its side padding as hit area, and is drawn left by it and its border so its label starts at the\n         text edge. A shift, unlike a negative margin, leaves the line\'s width alone, so a short label never wraps inside\n         itself. */\n      .key.ghost {\n        padding: 0 calc(var(--pill-pad-x) - var(--button-border));\n        position: relative;\n        left: calc(-1 * var(--pill-pad-x));\n        border-color: transparent;\n        border-radius: var(--fill-radius);\n        background: none;\n        color: var(--muted);\n      }\n      .key.ghost:not(:disabled):hover {\n        background: none;\n        color: var(--text);\n      }\n      /* A button whose press is out, or in a row that ignores clicks, shows no press. */\n      .key:not(:disabled, .out, .panel.guarded *):active {\n        background: var(--key-pressed);\n      }\n      .key.primary:not(:disabled, .out, .panel.guarded *):active {\n        background: var(--primary-pressed);\n      }\n      .key.ghost:not(:disabled, .out, .panel.guarded *):active {\n        background: var(--row-pressed);\n        color: var(--text);\n      }\n      .key.out,\n      .panel.guarded .key {\n        opacity: 0.4;\n      }\n      .actions {\n        display: flex;\n        flex-direction: column;\n        gap: var(--control-gap);\n      }\n      /* A text field spans the row up to the widest a field draws, with its buttons on the row under it at its right edge. */\n      form {\n        display: flex;\n        flex-direction: column;\n        gap: var(--control-gap);\n        max-width: var(--text-field-max-width);\n      }\n      /* Cancel moves whole under Send when the two do not fit on one line. */\n      .field-keys {\n        display: flex;\n        flex-wrap: wrap;\n        justify-content: flex-end;\n        gap: var(--control-gap);\n      }\n      input {\n        flex: 1;\n        min-width: 0;\n        min-height: calc(7 * var(--unit));\n        font: inherit;\n        color: inherit;\n        background: transparent;\n        border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);\n        border-radius: 10px;\n        padding: var(--unit) calc(3 * var(--unit));\n      }\n      /* A text field one line tall is as tall as an input: the line, the unit\'s padding and the border. */\n      textarea.field {\n        flex: none;\n        min-width: 0;\n        font: inherit;\n        line-height: var(--line);\n        color: inherit;\n        background: transparent;\n        border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);\n        border-radius: 10px;\n        padding: var(--unit) calc(3 * var(--unit));\n        resize: none;\n        overflow-y: auto;\n      }\n      input::placeholder,\n      textarea.field::placeholder {\n        color: var(--muted);\n      }\n      /* The radius again, since :focus-visible sets 4px. */\n      input:focus,\n      textarea:focus {\n        outline: none;\n        border-color: color-mix(in oklab, var(--text) 32%, transparent);\n        border-radius: 10px;\n      }\n      textarea {\n        width: 100%;\n        font: 12px var(--mono);\n        color: inherit;\n        background: transparent;\n        border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);\n        border-radius: 10px;\n      }\n      @property --tint {\n        syntax: \'<percentage>\';\n        inherits: false;\n        initial-value: 0%;\n      }\n      .title-tint {\n        --tone: var(--key);\n        color: color-mix(in oklab, var(--tone) var(--tint), currentcolor);\n      }\n      .title-tint.tint-done {\n        --tone: var(--done);\n      }\n      .title-tint.tint-muted {\n        --tone: var(--muted);\n      }\n      .title-tint.tint-error {\n        --tone: var(--error-mark);\n      }\n\n      .fold {\n        display: block;\n        margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--pill-pad-x));\n        padding: 0 var(--pill-pad-x);\n        border-radius: var(--fill-radius);\n        color: var(--muted);\n      }\n      .fold:hover {\n        color: var(--text);\n      }\n      .fold:active {\n        background: var(--row-pressed);\n        color: var(--text);\n      }\n      .fold .fold-end {\n        white-space: nowrap;\n      }\n      .fold .icon {\n        width: 12px;\n        height: 12px;\n        margin-left: var(--unit);\n        vertical-align: -1px;\n      }\n      .outcome {\n        color: var(--age);\n      }\n      .outcome.tone-error {\n        color: var(--error);\n      }\n      .settled-head {\n        display: flex;\n        align-items: center;\n        min-width: 0;\n      }\n      /* While a row settles, or Undo brings it back, the form it leaves is drawn over the form it takes, without a fill, as\n         its lines fade out. */\n      .entry.swaps-form {\n        position: relative;\n      }\n      .form-left {\n        position: absolute;\n        top: 0;\n        left: 0;\n        right: 0;\n      }\n      .form-left .row {\n        background-color: transparent;\n        transition: none;\n      }\n      .row.settled.was-open {\n        transition: background-color var(--fade);\n        /* The fill covers the height the entry holds while the form it leaves fades, and shrinks with it. */\n        height: 100%;\n        @starting-style {\n          background-color: var(--selected);\n        }\n      }\n      .settled-line {\n        flex: 1;\n        min-width: 0;\n        overflow-wrap: break-word;\n      }\n      /* A settled row\'s title and its result each take one line, cut with an ellipsis, in every look. */\n      .settled-line .what,\n      .settled-line .settled-result {\n        white-space: nowrap;\n        overflow: clip;\n        text-overflow: ellipsis;\n      }\n      .settled .outcome-label {\n        color: var(--muted);\n      }\n      /* The pill keeps the line\'s height, so the row does not grow. */\n      .key.undo {\n        flex: none;\n        white-space: nowrap;\n        border-color: transparent;\n        position: relative;\n        isolation: isolate;\n        overflow: clip;\n        margin: calc(-1 * (var(--unit) + var(--button-border))) 0 calc(-1 * (var(--unit) + var(--button-border)))\n          var(--item-gap);\n        background: color-mix(in oklab, var(--soft) 45%, transparent);\n      }\n      .key.undo.undoing {\n        color: var(--muted);\n      }\n      .key.undo.spent {\n        visibility: hidden;\n      }\n      .key.undo.undoing .icon {\n        animation: undo-turn 900ms linear infinite;\n      }\n      @keyframes undo-turn {\n        to {\n          transform: rotate(-360deg);\n        }\n      }\n      .time-left {\n        position: absolute;\n        inset: 0;\n        z-index: -1;\n        background: var(--soft);\n        transform-origin: left;\n        animation-name: empty;\n        animation-timing-function: linear;\n        animation-fill-mode: forwards;\n      }\n      .key.undo:not(:disabled):hover .time-left {\n        background: var(--soft-hover);\n      }\n      .time-left.paused {\n        animation-play-state: paused;\n      }\n      @keyframes empty {\n        from {\n          transform: scaleX(1);\n        }\n        to {\n          transform: scaleX(0);\n        }\n      }\n      /* A line of parts joined by ` \xB7 ` (`Sep`). Each part after the first leads with its separator, and a part that does not\n         fit beside the one before it moves whole to the next line. The line reaches --sep-w left of the text edge and clips\n         that strip up to --pill-pad-x short of the text edge, so a separator that starts a line is not drawn and a pill in the\n         first part, such as a link\'s held fill, is whole. The first part, and each later line of a part that wraps,\n         starts at the text edge. */\n      /* The separator\'s slot: its dot is centred in about the width ` \xB7 ` takes in the tab\'s font. */\n      :root {\n        --sep-w: 1.5em;\n      }\n      .parted {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: baseline;\n        margin-left: calc(-1 * var(--sep-w));\n        clip-path: inset(0 0 0 calc(var(--sep-w) - var(--pill-pad-x)));\n      }\n      .parted > .part {\n        min-width: 0;\n        max-width: 100%;\n        padding-left: var(--sep-w);\n        text-indent: calc(-1 * var(--sep-w));\n      }\n      .parted > .part:first-child {\n        max-width: calc(100% - var(--sep-w));\n        margin-left: var(--sep-w);\n        padding-left: 0;\n        text-indent: 0;\n      }\n      .parted .sep {\n        display: inline-block;\n        width: var(--sep-w);\n        text-align: center;\n        text-indent: 0;\n        color: var(--muted);\n      }\n      #app {\n        display: flex;\n        flex-direction: column;\n        min-height: 100vh;\n      }\n      .empty {\n        flex: 1;\n        display: flex;\n        flex-direction: column;\n        justify-content: center;\n        padding: calc(2 * var(--edge));\n        text-align: center;\n      }\n      .empty > * {\n        max-width: var(--empty-max-width);\n        margin-inline: auto;\n      }\n      .empty .title {\n        margin-bottom: var(--list-gap);\n      }\n      /* Out of the flow, so the centred title stays put as the mark comes and goes. */\n      .empty .title-mark {\n        position: absolute;\n        padding-left: var(--control-gap);\n      }\n      .title-mark.hidden {\n        visibility: hidden;\n      }\n      footer {\n        margin-top: auto;\n        display: flex;\n        flex-wrap: wrap;\n        justify-content: space-between;\n        gap: var(--list-gap) var(--edge);\n        padding: var(--control-gap) var(--edge) var(--edge);\n        color: var(--muted);\n        font-size: 12px;\n      }\n      .footer-end {\n        display: flex;\n        gap: var(--edge);\n        margin-left: auto;\n      }\n      .demo-toggle {\n        padding: 0 var(--pill-pad-x);\n        border-radius: var(--fill-radius);\n        color: var(--muted);\n      }\n      .help-icon text {\n        font-size: 10px;\n        font-weight: 600;\n      }\n      .demo-toggle:hover {\n        color: var(--text);\n        background: var(--hover);\n      }\n      .demo-toggle:active {\n        color: var(--text);\n        background: color-mix(in srgb, var(--key) calc(14% * var(--pressed-steps)), transparent);\n      }\n      /*\n       * Help\'s sections share one pair of columns. A key or a mark starts at the text column, one step under its section\'s\n       * title, and its words start one `item` step after the widest key. Each section takes the page\'s columns as a subgrid, so the\n       * keys, the marks and the tabs all use the same two.\n       */\n      .help {\n        display: grid;\n        grid-template-columns: var(--text-x) max-content var(--item-gap) minmax(0, 1fr);\n      }\n      .help > section {\n        display: grid;\n        grid-column: 1 / -1;\n        grid-template-columns: subgrid;\n      }\n      /* The section gap starts at a section\'s last line of text, so it takes in the padding under that line. */\n      .help > section:not(:last-child) {\n        --last-row-pad: var(--row-pad);\n      }\n      .help .group-title {\n        grid-column: 1 / -1;\n        padding-right: 0;\n      }\n      .help-keys,\n      .help-marks {\n        display: contents;\n      }\n      .help-keys > :nth-child(odd),\n      .help-marks > :nth-child(odd) {\n        grid-column: 2;\n      }\n      .help-keys > :nth-child(even),\n      .help-marks > :nth-child(even) {\n        grid-column: 4;\n        padding-right: var(--edge);\n      }\n      .help-keys > *,\n      .help-marks > * {\n        padding-top: var(--row-pad);\n        padding-bottom: var(--row-pad);\n      }\n      .help-keys b,\n      .help-marks .mark {\n        white-space: nowrap;\n      }\n      .help-marks .mark {\n        padding-right: 0;\n      }\n      /* The head starts where the list\'s marks do. */\n      .status-head {\n        padding: 0 var(--edge) 0 var(--mark-x);\n        overflow-wrap: break-word;\n      }\n      /* Each row pads half the gap above it and half the gap below it, which the list sets from `statusRowPads` as\n         `--status-row-pad` and `--status-row-pad-below`. A row with no neighbor pads half of `list`, or half of `item` when\n         it shows more than its name. A milestone\'s group takes its milestone row\'s padding, which the path\'s line reads. */\n      .status-page .row,\n      .status-page .milestone-group {\n        --status-row-pad: calc(var(--list-gap) / 2);\n      }\n      .status-page .row.long,\n      .status-page .milestone-group.long {\n        --status-row-pad: calc(var(--item-gap) / 2);\n      }\n      .status-page .row {\n        padding-top: var(--status-row-pad);\n        padding-bottom: var(--status-row-pad-below, var(--status-row-pad));\n      }\n      .status-page .mark {\n        text-align: left;\n      }\n      .mark.running {\n        animation: running-pulse var(--pulse) ease-in-out infinite;\n      }\n      @keyframes running-pulse {\n        50% {\n          opacity: 0.3;\n        }\n      }\n      .status-page .content {\n        overflow-wrap: break-word;\n      }\n      .status-page .content > .actions {\n        margin-top: var(--control-gap);\n      }\n      .status-page .clamp {\n        display: -webkit-box;\n        -webkit-box-orient: vertical;\n        -webkit-line-clamp: var(--lines);\n        overflow: clip;\n      }\n      .status-page .unbroken {\n        white-space: nowrap;\n      }\n      /* A stall word too wide for the column wraps at its own space. Its words hold no-break spaces otherwise. */\n      .status-page .unbroken .stall-words {\n        white-space: normal;\n      }\n      /* A last word wider than the column breaks inside itself rather than run past the edge. */\n      .status-page .unbroken .last.wider-than-column {\n        white-space: normal;\n      }\n      /* A section starts half of `section` over its first row\'s text and ends half of `section` under its last row\'s text,\n         counting the rows\' padding. */\n      .status-page section {\n        padding-top: calc(var(--section-gap) / 2 - var(--first-row-pad, 0px));\n        padding-bottom: calc(var(--section-gap) / 2 - var(--last-row-pad, 0px));\n        transition:\n          padding-top var(--settle),\n          padding-bottom var(--settle);\n        transition-delay: var(--leave-wait, 0ms);\n      }\n      /* While every milestone leaves, the goal\'s section ends as it will without them, once their fade ends. */\n      .status-page section[data-step=\'leaving\'] {\n        padding-bottom: calc(var(--section-gap) / 2);\n        transition-delay: var(--leave-fade-time);\n      }\n      .status-page section.unruled::before {\n        content: none;\n      }\n      .status-head h1 {\n        margin: 0;\n        font-size: 15px;\n        line-height: calc(6 * var(--unit));\n        font-weight: 600;\n      }\n      .status-head p {\n        margin: 0;\n      }\n      /* The goal\'s heading row: its title where the goal\'s text starts, a rule, then the goal\'s buttons at the right edge.\n         The buttons wrap under the rule, still at the right, when they do not fit beside it. */\n      .status-page .goal-heading {\n        display: flex;\n        flex-wrap: wrap;\n        align-items: center;\n        column-gap: var(--control-gap);\n        row-gap: var(--list-gap);\n        padding: 0 var(--edge) 0 var(--mark-x);\n        color: var(--muted);\n      }\n      /* A met goal hangs its \u2713 in the mark column, centred as a row\'s mark is, so its title starts at the text column. */\n      .status-page .goal-heading .goal-mark {\n        flex-shrink: 0;\n        align-self: center;\n        width: calc(var(--text-x) - var(--mark-x) - var(--control-gap));\n        padding-right: 0;\n      }\n      /* A met goal\'s lines start at the text column, under its heading\'s title. They slide there on `left` rather than\n         padding, so the words wrap at the new width once instead of on every frame of the move. Their right margin takes what\n         they slide from the move\'s start until the slide back has settled, so no word or box passes the tab\'s right edge. The\n         place comes from `data-goal-at`, which `tab-goal-place.ts` sets once each line that wraps taller has room. */\n      .status-page .status-head.goal {\n        position: relative;\n        left: 0;\n        /* Cuts the empty end of the goal\'s bar, which keeps its full width while its segments shrink. */\n        overflow-x: clip;\n        transition:\n          left var(--settle),\n          margin-right 0s var(--settle-time);\n      }\n      html[data-goal-at=\'text\'] .status-page .status-head.goal {\n        left: calc(var(--text-x) - var(--mark-x));\n        margin-right: calc(var(--text-x) - var(--mark-x));\n        transition: left var(--settle);\n      }\n      /* While the tab measures where a goal move wraps its lines tallest, the goal\'s place and the step do not transition,\n         so the lines never start to move. Other transitions on the page run on, the space above the milestones too. */\n      html[data-goal-measure],\n      html[data-goal-measure] .status-page .status-head.goal {\n        transition: none !important;\n      }\n      html[data-goal-measure] .status-page .list.milestones {\n        transition: margin-top var(--settle) var(--list-gap-wait) !important;\n      }\n      /* The line that names a met goal\'s milestones, at the text column under its text. */\n      .status-page .milestones-line {\n        margin-top: var(--control-gap);\n        padding: 0 var(--edge) 0 var(--text-x);\n      }\n      /* A met goal\'s milestones start at the text column too: their marks, their path and their work sit one mark in. They\n         slide there with the goal\'s text, and wrap as it does while they move. The space above them glides after\n         `--list-gap-wait`. */\n      .status-page .list.milestones {\n        --list-gap-wait: var(--leave-wait, 0ms);\n        position: relative;\n        left: 0;\n        transition:\n          left var(--settle),\n          margin-right 0s var(--settle-time),\n          margin-top var(--settle) var(--list-gap-wait);\n      }\n      html[data-goal-at=\'text\'] .status-page .list.milestones {\n        left: var(--mark);\n        margin-right: var(--mark);\n        transition:\n          left var(--settle),\n          margin-top var(--settle) var(--list-gap-wait);\n      }\n      .status-page .goal-heading .goal-rule {\n        flex: 1 0 32px;\n        border-top: 1px solid var(--soft);\n      }\n      /* Remove moves whole under Edit when the two do not fit on one line. Each button carries the dot after it, and the\n         buttons reach past the heading\'s text edge by one dot, which they clip, so no line ends in a dot. The clip leaves room\n         for a button\'s focus ring. */\n      .status-page .goal-heading .goal-actions {\n        --goal-sep-w: calc(var(--control-gap) + 0.3em);\n        display: flex;\n        flex-wrap: wrap;\n        justify-content: flex-end;\n        align-items: center;\n        gap: var(--control-gap);\n        margin-left: auto;\n        margin-right: calc(-1 * var(--goal-sep-w));\n        clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);\n      }\n      .status-page .goal-heading .goal-action {\n        display: flex;\n        align-items: center;\n      }\n      .status-page .goal-heading .goal-sep {\n        flex: none;\n        width: var(--goal-sep-w);\n        padding-left: var(--control-gap);\n      }\n      .status-page .goal-heading .actions {\n        margin: 0;\n      }\n      /* Edit and Remove sit at the heading\'s right end around a dot, so they keep their padding on both sides of it. */\n      .status-page .goal-heading .key.ghost {\n        left: 0;\n      }\n      .status-head .actions {\n        margin-top: var(--control-gap);\n      }\n      /* Keeps the field\'s top margin inside, so clipping the box while it glides does not move the field. */\n      .status-head .goal-text {\n        display: flow-root;\n      }\n      /* The goal\'s milestones follow it as a heading\'s items do. A milestone\'s rows follow its name as a subject\'s children do.\n         A milestone that `isSpacedAbove` spaces sits `item` above the work before it, so a milestone\'s work sits closer to its\n         own name than to the next milestone. */\n      .status-head.goal + .list {\n        margin-top: calc(var(--item-gap) / 2);\n      }\n      /* The list\'s space above grows from none when its milestones enter, and shrinks once their fade ends when they all\n         leave, so the rows below never jump by it. */\n      .status-head.goal + .list:has(> [data-step=\'entering\']) {\n        @starting-style {\n          margin-top: 0;\n        }\n      }\n      .status-page section[data-step=\'leaving\'] > .status-head.goal + .list {\n        --list-gap-wait: var(--leave-fade-time);\n        margin-top: 0;\n      }\n      @property --space-above {\n        syntax: \'<length>\';\n        inherits: true;\n        initial-value: 0px;\n      }\n      /* The space above a milestone glides as its class changes, over the time a row\'s height takes to settle, so it closes with\n         the rows that fold. While a block that leaves holds its space, a space that starts to move waits for it (`--leave-wait`),\n         as every space on the page does. The path\'s line reads the same variable, so it follows. */\n      .status-page .milestone-group {\n        position: relative;\n        --space-above: 0px;\n        padding-top: var(--space-above);\n        transition: --space-above var(--settle);\n        transition-delay: var(--leave-wait, 0ms);\n      }\n      .status-page .milestone-group.spaced {\n        --space-above: var(--space-size, calc(var(--item-gap) - var(--list-gap)));\n      }\n      /* A milestone that enters grows its space from none, and one that leaves shrinks it once its fade ends, so the rows\n         below never jump by it. */\n      .status-page .milestone-group.spaced[data-step=\'entering\'] {\n        @starting-style {\n          --space-above: 0px;\n        }\n      }\n      .status-page .milestone-group[data-step=\'leaving\'] {\n        --space-above: 0px;\n        transition-delay: var(--leave-fade-time);\n      }\n      /* Later sits half of `section` under the row above, as around a rule. */\n      .status-page .milestone-group + .row.part-line {\n        margin-top: calc(var(--section-gap) / 2 - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));\n      }\n      /* A connector fades with the rows it ties together. One drawn beside rows that rest fades in for `--enter-fade` as it is\n         drawn. While its rows enter it takes an entering class, and `showConnectors` fades it in on the first row\'s own fade,\n         so it waits with that row for its space to open. It fades out for `--leave-fade` through a leaving class while the\n         rows leave, as the rows do. The arm of a row that comes or goes alone fades through `arm-entering` or `arm-leaving`,\n         and the column the row passes beside stays. A part of a column that runs on only to rows that come or go fades with\n         them, as the part of a tee\'s column below its arm does while the last row enters or leaves. The entering and leaving rules name each connector\'s own selector, so\n         they outrank that connector\'s fade in. The path\'s line between milestones fades the same way, through its group. */\n      .status-page .row.milestone.connector-down::before,\n      .status-page .work-joint::before,\n      .status-page .work-joint::after,\n      .status-page .joint-below::before,\n      .status-page .row.has-children::before,\n      .status-page .milestone-group.path-continues::before,\n      .status-page .milestone-group.path-to-next::before {\n        transition: opacity var(--enter-fade);\n      }\n      @starting-style {\n        .status-page .row.milestone.connector-down::before,\n        .status-page .work-joint::before,\n        .status-page .work-joint::after,\n        .status-page .joint-below::before,\n        .status-page .row.has-children::before,\n        .status-page .milestone-group.path-continues::before,\n        .status-page .milestone-group.path-to-next::before {\n          opacity: 0;\n        }\n      }\n      .status-page .row.milestone.connector-down.connector-entering::before,\n      .status-page .row.has-children.connector-entering::before,\n      .status-page .work-joint.connector-entering::before,\n      .status-page .joint-below.connector-entering::before,\n      .status-page .work-joint.arm-entering::after,\n      .status-page .milestone-group.connector-entering::before {\n        transition: none;\n      }\n      .status-page .connector-leaving::before,\n      .status-page .row.milestone.connector-down.connector-leaving::before,\n      .status-page .row.has-children.connector-leaving::before,\n      .status-page .milestone-group.connector-leaving::before,\n      .status-page .arm-leaving::after {\n        opacity: 0;\n        transition: opacity var(--leave-fade);\n      }\n      /* The path\'s line, from under a milestone\'s mark to the next milestone\'s mark, through the space above that one. It stops\n         `--path-mark-clear` from the middle of each mark. */\n      .status-page .milestone-group.path-continues::before,\n      .status-page .milestone-group.path-to-next::before {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        top: calc(var(--space-above) + var(--status-row-pad) + 0.5lh + var(--path-mark-clear));\n        bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-row-pad, var(--status-row-pad)));\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .milestone-group.gap-under::before {\n        bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-space, 0px) - var(--next-row-pad, var(--status-row-pad)));\n      }\n      /* Dashes of whole pixels from the line\'s top. A dashed border stretches its dashes to fit the line, which blurs their ends. */\n      .status-page .milestone-group.path-to-next::before {\n        width: 1px;\n        border-left: 0;\n        background: repeating-linear-gradient(to bottom, var(--tree-line) 0 3px, transparent 3px 5px);\n      }\n      /* A milestone\'s nesting connector, from under its mark to the arm of its last work row, as a subject\'s tree line runs to\n         its children. Where the path\'s line runs past the work, each work row draws only its arm, and the path\'s line is the\n         column. */\n      .status-page .row.milestone.connector-down,\n      .status-page .work-joint {\n        position: relative;\n      }\n      .status-page .row.milestone.connector-down::before,\n      .status-page .work-joint.beside-connector::before,\n      .status-page .work-joint.arm-elbow::before {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .row.milestone.connector-down::before {\n        top: calc(var(--status-row-pad) + 0.5lh + var(--path-mark-clear));\n        bottom: 0;\n      }\n      .status-page .work-joint.beside-connector::before {\n        top: 0;\n        bottom: 0;\n      }\n      /* A tee\'s column stops at its arm, and `joint-below` runs it on from there. */\n      .status-page .work-joint.beside-connector.arm-tee::before {\n        bottom: auto;\n        height: calc(var(--status-row-pad) + 0.5lh);\n      }\n      .status-page .joint-below {\n        position: absolute;\n        left: 0;\n        top: calc(var(--status-row-pad) + 0.5lh);\n        bottom: 0;\n      }\n      .status-page .joint-below::before {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        top: 0;\n        bottom: 0;\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .work-joint.arm-elbow::before {\n        top: 0;\n        height: calc(var(--status-row-pad) + 0.5lh);\n      }\n      .status-page .work-joint.arm-tee::after,\n      .status-page .work-joint.arm-elbow::after {\n        content: \'\';\n        position: absolute;\n        left: var(--tree-x);\n        top: calc(var(--status-row-pad) + 0.5lh);\n        width: var(--arm-width);\n        border-top: 1px solid var(--tree-line);\n      }\n      .status-page .milestone-name > * {\n        transition: color var(--fade);\n      }\n      .status-page .milestone-name .bold {\n        font-weight: 600;\n      }\n      .status-page .milestone-name .bold .stall {\n        font-weight: 400;\n      }\n      /* The head\'s title at the mark column, as the Goal heading is, then a solid rule to the tab\'s edge, with its description\n         under it. It sits `section` under the item above and `head` over the row under it, each side counting the\n         rows\' padding, which the list sets as `--row-above-pad` and `--row-below-pad`. */\n      .status-page .row.part-line {\n        padding-left: 0;\n        padding-right: 0;\n        padding-bottom: calc(var(--head-gap) - var(--row-below-pad, calc(var(--item-gap) / 2)));\n        margin-top: calc(var(--section-gap) - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));\n        transition: margin-top var(--settle);\n        transition-delay: var(--leave-wait, 0ms);\n      }\n      /* A part that starts its section sits under the section\'s own space, without its padding above. Rows leaving above it\n         (inert) do not count, so it glides up as they close, once their fade ends, rather than jumping when they go. */\n      .status-page .list > .row.part-line:first-child,\n      .status-page .list > .row.part-line:nth-child(1 of :not([inert])) {\n        margin-top: calc(-1 * var(--status-row-pad));\n      }\n      .status-page .list > [inert] ~ .row.part-line:nth-child(1 of :not([inert])) {\n        transition-delay: var(--leave-fade-time);\n      }\n      .status-page .part-rule {\n        grid-column: 1 / -1;\n        display: flex;\n        align-items: center;\n        min-height: 1lh;\n        gap: var(--control-gap);\n        margin-left: var(--mark-x);\n        color: var(--muted);\n      }\n      .status-page .part-rule.part-title {\n        color: var(--text);\n        font-weight: 600;\n      }\n      .status-page .part-description {\n        grid-column: 1 / -1;\n        margin-left: var(--mark-x);\n        padding-right: var(--edge);\n      }\n      .status-page .part-rule::after {\n        content: \'\';\n        flex: 1;\n        border-top: 1px solid var(--soft);\n      }\n      /* Set a goal under the empty page\'s centred text. */\n      .empty .status-head {\n        padding: 0;\n      }\n      .empty .actions,\n      .empty .keys,\n      .empty .goal-field {\n        width: 100%;\n        margin-inline: auto;\n      }\n      /* A fold of work draws its words at the text column and its chevron after them. */\n      .status-page .row.fold-row {\n        display: block;\n      }\n      .status-page .fold-row .fold {\n        margin: 0 0 0 calc(var(--text-x) - var(--mark-x) - var(--pill-pad-x));\n      }\n      /* A parent\'s name line takes the click that folds its rows. Its chevron and count sit after the name, at the name\'s level\n         (muted, or faint once the row is done), and brighten while the line is hovered. */\n      .status-page .parent-name {\n        margin: 0 calc(-1 * var(--pill-pad-x));\n        padding: 0 var(--pill-pad-x);\n        border-radius: var(--fill-radius);\n      }\n      .status-page .parent-name:hover .parent-chevron {\n        color: var(--text);\n      }\n      .status-page .parent-name:active {\n        background: var(--row-pressed);\n      }\n      .status-page .parent-name:active .parent-chevron {\n        color: var(--text);\n      }\n      .still .status-page .parent-name:not(:active):hover .parent-chevron {\n        color: var(--muted);\n      }\n      .still .status-page .parent-name:not(:active):hover .parent-chevron.faint {\n        color: var(--faint);\n      }\n      .status-page .parent-name:focus-visible {\n        outline: 1px solid var(--soft);\n      }\n      .status-page .parent-chevron {\n        white-space: nowrap;\n        font-weight: 400;\n      }\n      .status-page .parent-chevron .icon {\n        width: 12px;\n        height: 12px;\n        vertical-align: -1px;\n      }\n      .status-page .parent-count {\n        opacity: 0.75;\n      }\n      /* Faint is the floor text reads at, so a faint count takes no further fade. */\n      .status-page .parent-chevron.faint .parent-count {\n        opacity: 1;\n      }\n      /* The Status page\'s tree: how far each row steps in, and the lines that join a row to the rows under it. */\n      /* A row `--depth` steps in. Each step is the mark column\'s width, so a row sits under the text of the row it hangs from.\n         In a tab too narrow for that, `--status-step` is a shorter step, from `indentStep` in core/view/layout.ts. */\n      @property --status-step {\n        syntax: \'<length>\';\n        inherits: true;\n        initial-value: 24px;\n      }\n      @property --status-actions-outdent {\n        syntax: \'<length>\';\n        inherits: true;\n        initial-value: 0px;\n      }\n      /* When a draw meets or reopens the goal, the step glides as the milestones slide, so the rows they hold move with them.\n         A change of width moves it at once. */\n      :root.status-step-glides {\n        transition:\n          --status-step var(--settle),\n          --status-actions-outdent var(--settle);\n      }\n      .status-page .row {\n        padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));\n      }\n      /* Once the step has shrunk, a row\'s buttons start under its mark, where no tree line runs, since only a leaf row has them. */\n      .status-page .row .actions {\n        margin-left: calc(-1 * var(--status-actions-outdent, 0px));\n      }\n      /* The tree line runs under the middle of a subject\'s mark, and its arm reaches to a child\'s mark, a step in. Its color is\n         opaque, the text\'s share mixed into the page\'s background, so where an arm meets a column no pixel draws twice as dark. */\n      .status-page .list {\n        --step: var(--status-step, var(--mark));\n        --mark-middle: 5.5px;\n        --arm-gap: 2px;\n        --arm-width: calc(var(--step) - var(--mark-middle) - var(--arm-gap));\n        --tree-x: calc(var(--mark-x) + var(--mark-middle));\n        --tree-line: color-mix(in srgb, var(--text) 20%, var(--bg));\n      }\n      /* A row sets its own --tree-line for the Asks tab\'s trees. On the Status the row takes the list\'s, so every stroke is one color. */\n      .status-page .row {\n        --tree-line: inherit;\n      }\n      .status-page .row.has-children,\n      .status-page .row.branch-mid,\n      .status-page .row.branch-last {\n        position: relative;\n      }\n      .status-page .row.has-children::before,\n      .status-page .row.branch-mid::before,\n      .status-page .row.branch-last::before {\n        content: \'\';\n        position: absolute;\n        left: calc(var(--tree-x) + var(--depth, 0) * var(--step));\n        border-left: 1px solid var(--tree-line);\n      }\n      .status-page .row.branch-mid::before,\n      .status-page .row.branch-last::before {\n        left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));\n      }\n      .status-page .row.has-children::before {\n        top: calc(var(--status-row-pad) + 1lh);\n        bottom: 0;\n      }\n      .status-page .row.branch-mid::before {\n        top: 0;\n        bottom: 0;\n      }\n      .status-page .row.branch-last::before {\n        top: 0;\n        height: calc(var(--status-row-pad) + 0.5lh);\n      }\n      .status-page .row.branch-mid::after,\n      .status-page .row.branch-last::after {\n        content: \'\';\n        position: absolute;\n        left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));\n        top: calc(var(--status-row-pad) + 0.5lh);\n        width: var(--arm-width);\n        border-top: 1px solid var(--tree-line);\n      }\n      /* The goal\'s progress bar: one segment for each milestone, and a bar with every slot filled spans the line. A met goal\'s\n         head gives up at its right what it slides, so the bar cancels that margin and takes the slide out of each segment\n         instead. Its right end then holds still while the segments shrink. */\n      .status-page .goal-bar {\n        --segment-gap: var(--unit);\n        --goal-inset: 0px;\n        --segment-width: calc((100% - var(--goal-inset) - (var(--slots) - 1) * var(--segment-gap)) / var(--slots));\n        position: relative;\n        display: flex;\n        align-items: center;\n        gap: var(--segment-gap);\n        height: var(--line);\n        transition: margin-right 0s var(--settle-time);\n      }\n      html[data-goal-at=\'text\'] .status-page .goal-bar {\n        --goal-inset: calc(var(--text-x) - var(--mark-x));\n        margin-right: calc(var(--mark-x) - var(--text-x));\n        transition: none;\n      }\n      html[data-goal-measure] .status-page .goal-segment {\n        transition: none !important;\n      }\n      .goal-segment {\n        position: relative;\n        flex: 0 0 var(--segment-width);\n        height: var(--unit);\n        border-radius: calc(var(--unit) / 2);\n        overflow: clip;\n        transform-origin: left;\n        transition:\n          transform var(--settle),\n          flex-basis var(--settle);\n      }\n      .goal-segment.segment-is-done {\n        transition:\n          transform var(--settle),\n          flex-basis var(--settle),\n          color var(--settle);\n      }\n      .goal-segment.segment-is-spare {\n        transform: scaleX(0);\n      }\n      .goal-segment > * {\n        position: absolute;\n        inset: 0;\n      }\n      /* Each part lies over the one before it. A finished segment keeps the line of one under way beneath its fill, which grows\n         over it and uncovers it when the milestone opens again. */\n      .segment-to-come {\n        top: calc(50% - 0.5px);\n        height: 1px;\n        background: var(--faint);\n        transition:\n          opacity var(--settle),\n          background-color var(--settle);\n      }\n      .goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-to-come {\n        opacity: 0;\n      }\n      .segment-under-way {\n        border-radius: inherit;\n        background: var(--faint);\n        opacity: 0;\n        transition:\n          opacity var(--settle),\n          background-color var(--settle);\n      }\n      .goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-under-way {\n        opacity: 1;\n      }\n      .goal-segment.toned:not(.segment-is-done) > :is(.segment-to-come, .segment-under-way) {\n        background: currentColor;\n      }\n      .segment-done {\n        border-radius: inherit;\n        background: currentColor;\n        transform: scaleX(0);\n        transform-origin: left;\n        transition: transform var(--settle);\n      }\n      .goal-segment.segment-is-done .segment-done {\n        transform: none;\n      }\n      /* The first page fades in. A page drawn after a switch draws at once. */\n      .banner,\n      .empty,\n      main {\n        transition: opacity var(--page-fade);\n      }\n      :root:not(.page-switching) .banner,\n      :root:not(.page-switching) .empty,\n      :root:not(.page-switched) main {\n        @starting-style {\n          opacity: 0;\n        }\n      }\n      /* A draw that shows what changed while the page was hidden moves nothing. */\n      :root.at-rest *,\n      :root.at-rest *::before,\n      :root.at-rest *::after {\n        transition-duration: 0s !important;\n        transition-delay: 0s !important;\n      }\n      @media (prefers-reduced-motion: reduce) {\n        *,\n        *::before,\n        *::after {\n          transition-duration: 0s !important;\n          transition-delay: 0s !important;\n        }\n        .time-left,\n        .key.undo.undoing .icon,\n        .mark.running,\n        .mark.running .glyph {\n          animation: none;\n        }\n      }\n    </style>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script id="inbox-script">\n      "use strict";(()=>{var Si,Y,Ef,ER,en,Tf,vf,Lf,ad,gi,jo,Of,cd,ld,dd,Mf,bi={},yi=[],vR=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,xi=Array.isArray;function Dt(e,t){for(var n in t)e[n]=t[n];return e}function pd(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function LR(e,t,n){var s,o,r,i={};for(r in t)r=="key"?s=t[r]:r=="ref"?o=t[r]:i[r]=t[r];if(arguments.length>2&&(i.children=arguments.length>3?Si.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(r in e.defaultProps)i[r]===void 0&&(i[r]=e.defaultProps[r]);return hi(e,i,s,o,null)}function hi(e,t,n,s,o){var r={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:o??++Ef,__i:-1,__u:0};return o==null&&Y.vnode!=null&&Y.vnode(r),r}function Q(e){return e.children}function wi(e,t){this.props=e,this.context=t}function Cn(e,t){if(t==null)return e.__?Cn(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?Cn(e):null}function OR(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],o=[],r=Dt({},t);r.__v=t.__v+1,Y.vnode&&Y.vnode(r),fd(e.__P,r,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??Cn(t),!!(32&t.__u),o),r.__v=t.__v,r.__.__k[r.__i]=r,Ff(s,r,o),t.__e=t.__=null,r.__e!=n&&If(r)}}function If(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),If(e)}function ud(e){(!e.__d&&(e.__d=!0)&&en.push(e)&&!ki.__r++||Tf!=Y.debounceRendering)&&((Tf=Y.debounceRendering)||vf)(ki)}function ki(){try{for(var e,t=1;en.length;)en.length>t&&en.sort(Lf),e=en.shift(),t=en.length,OR(e)}finally{en.length=ki.__r=0}}function Cf(e,t,n,s,o,r,i,a,l,d,c){var m,p,g,k,w,y,b=s&&s.__k||yi,S=t.length;for(l=MR(n,t,b,l,S),m=0;m<S;m++)(g=n.__k[m])!=null&&(p=g.__i!=-1&&b[g.__i]||bi,g.__i=m,y=fd(e,g,p,o,r,i,a,l,d,c),k=g.__e,g.ref&&p.ref!=g.ref&&(p.ref&&md(p.ref,null,g),c.push(g.ref,g.__c||k,g)),w==null&&k!=null&&(w=k),4&g.__u?(l=Nf(g,l,e),p.__e&&(p.__e=null)):typeof g.type=="function"&&y!==void 0?l=y:k&&(l=k.nextSibling),g.__u&=-7);return n.__e=w,l}function MR(e,t,n,s,o){var r,i,a,l,d,c=n.length,m=c,p=0;for(e.__k=new Array(o),r=0;r<o;r++)(i=t[r])!=null&&typeof i!="boolean"&&typeof i!="function"?(typeof i=="string"||typeof i=="number"||typeof i=="bigint"||i.constructor==String?i=e.__k[r]=hi(null,i,null,null,null):xi(i)?i=e.__k[r]=hi(Q,{children:i},null,null,null):i.constructor===void 0&&i.__b>0?i=e.__k[r]=hi(i.type,i.props,i.key,i.ref?i.ref:null,i.__v):e.__k[r]=i,l=r+p,i.__=e,i.__b=e.__b+1,a=null,(d=i.__i=IR(i,n,l,m))!=-1&&(m--,(a=n[d])&&(a.__u|=2)),a==null||a.__v==null?(d==-1&&(o>c?p--:o<c&&p++),typeof i.type!="function"&&(i.__u|=4)):d!=l&&(d==l-1?p--:d==l+1?p++:(d>l?p--:p++,i.__u|=4))):e.__k[r]=null;if(m)for(r=0;r<c;r++)(a=n[r])!=null&&(2&a.__u)==0&&(a.__e==s&&(s=Cn(a)),Hf(a,a));return s}function Nf(e,t,n){var s,o;if(typeof e.type=="function"){for(s=e.__k,o=0;s&&o<s.length;o++)s[o]&&(s[o].__=e,t=Nf(s[o],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=Cn(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function IR(e,t,n,s){var o,r,i,a=e.key,l=e.type,d=t[n],c=d!=null&&(2&d.__u)==0;if(d===null&&a==null||c&&a==d.key&&l==d.type)return n;if(s>(c?1:0)){for(o=n-1,r=n+1;o>=0||r<t.length;)if((d=t[i=o>=0?o--:r++])!=null&&(2&d.__u)==0&&a==d.key&&l==d.type)return i}return-1}function Pf(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||vR.test(t)?n:n+"px"}function mi(e,t,n,s,o){var r,i;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||Pf(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||Pf(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")r=t!=(t=t.replace(Of,"$1")),i=t.toLowerCase(),t=i in e||t=="onFocusOut"||t=="onFocusIn"?i.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+r]=n,n?s?n[jo]=s[jo]:(n[jo]=cd,e.addEventListener(t,r?dd:ld,r)):e.removeEventListener(t,r?dd:ld,r);else{if(o=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function _f(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[gi]==null)t[gi]=cd++;else if(t[gi]<n[jo])return;return n(Y.event?Y.event(t):t)}}}function fd(e,t,n,s,o,r,i,a,l,d){var c,m,p,g,k,w,y,b,S,A,T,R,_,O,P,E,v=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(l=!!(32&n.__u),r=[a=t.__e=n.__e]),(c=Y.__b)&&c(t);e:if(typeof v=="function"){m=i.length;try{if(S=t.props,A=v.prototype&&v.prototype.render,T=(c=v.contextType)&&s[c.__c],R=c?T?T.props.value:c.__:s,n.__c?b=(p=t.__c=n.__c).__=p.__E:(A?t.__c=p=new v(S,R):(t.__c=p=new wi(S,R),p.constructor=v,p.render=NR),T&&T.sub(p),p.state||(p.state={}),p.__n=s,g=p.__d=!0,p.__h=[],p._sb=[]),A&&p.__s==null&&(p.__s=p.state),A&&v.getDerivedStateFromProps!=null&&(p.__s==p.state&&(p.__s=Dt({},p.__s)),Dt(p.__s,v.getDerivedStateFromProps(S,p.__s))),k=p.props,w=p.state,p.__v=t,g)A&&v.getDerivedStateFromProps==null&&p.componentWillMount!=null&&p.componentWillMount(),A&&p.componentDidMount!=null&&p.__h.push(p.componentDidMount);else{if(A&&v.getDerivedStateFromProps==null&&S!==k&&p.componentWillReceiveProps!=null&&p.componentWillReceiveProps(S,R),t.__v==n.__v||!p.__e&&p.shouldComponentUpdate!=null&&p.shouldComponentUpdate(S,p.__s,R)===!1){t.__v!=n.__v&&(p.props=S,p.state=p.__s,p.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(C){C&&(C.__=t)}),yi.push.apply(p.__h,p._sb),p._sb=[],p.__h.length&&i.push(p),a=Cn(n);break e}p.componentWillUpdate!=null&&p.componentWillUpdate(S,p.__s,R),A&&p.componentDidUpdate!=null&&p.__h.push(function(){p.componentDidUpdate(k,w,y)})}if(p.context=R,p.props=S,p.__P=e,p.__e=!1,_=Y.__r,O=0,A)p.state=p.__s,p.__d=!1,_&&_(t),c=p.render(p.props,p.state,p.context),yi.push.apply(p.__h,p._sb),p._sb=[];else do p.__d=!1,_&&_(t),c=p.render(p.props,p.state,p.context),p.state=p.__s;while(p.__d&&++O<25);p.state=p.__s,p.getChildContext!=null&&(s=Dt(Dt({},s),p.getChildContext())),A&&!g&&p.getSnapshotBeforeUpdate!=null&&(y=p.getSnapshotBeforeUpdate(k,w)),P=c!=null&&c.type===Q&&c.key==null?$f(c.props.children):c,a=Cf(e,xi(P)?P:[P],t,n,s,o,r,i,a,l,d),p.base=t.__e,t.__u&=-161,p.__h.length&&i.push(p),b&&(p.__E=p.__=null)}catch(C){if(i.length=m,t.__v=null,l||r!=null){if(C.then){for(t.__u|=l?160:128;a&&a.nodeType==8&&a.nextSibling;)a=a.nextSibling;r!=null&&(r[r.indexOf(a)]=null),t.__e=a}else if(r!=null)for(E=r.length;E--;)pd(r[E])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),C.then||Df(t),Y.__e(C,t,n)}}else r==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):a=t.__e=CR(n.__e,t,n,s,o,r,i,l,d);return(c=Y.diffed)&&c(t),128&t.__u?void 0:a}function Df(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(Df))}function Ff(e,t,n){for(var s=0;s<n.length;s++)md(n[s],n[++s],n[++s]);Y.__c&&Y.__c(t,e),e.some(function(o){try{e=o.__h,o.__h=[],e.some(function(r){r.call(o)})}catch(r){Y.__e(r,o.__v)}})}function $f(e){return typeof e!="object"||e==null||e.__b>0?e:xi(e)?e.map($f):e.constructor!==void 0?null:Dt({},e)}function CR(e,t,n,s,o,r,i,a,l){var d,c,m,p,g,k,w,y=n.props||bi,b=t.props,S=t.type;if(S=="svg"?o="http://www.w3.org/2000/svg":S=="math"?o="http://www.w3.org/1998/Math/MathML":o||(o="http://www.w3.org/1999/xhtml"),r!=null){for(d=0;d<r.length;d++)if((g=r[d])&&"setAttribute"in g==!!S&&(S?g.localName==S:g.nodeType==3)){e=g,r[d]=null;break}}if(e==null){if(S==null)return document.createTextNode(b);e=document.createElementNS(o,S,b.is&&b),a&&(Y.__m&&Y.__m(t,r),a=!1),r=null}if(S==null)y===b||a&&e.data==b||(e.data=b);else{if(r=S=="textarea"&&b.defaultValue!=null?null:r&&Si.call(e.childNodes),!a&&r!=null)for(y={},d=0;d<e.attributes.length;d++)y[(g=e.attributes[d]).name]=g.value;for(d in y)g=y[d],d=="dangerouslySetInnerHTML"?m=g:d=="children"||d in b||d=="value"&&"defaultValue"in b||d=="checked"&&"defaultChecked"in b||mi(e,d,null,g,o);for(d in b)g=b[d],d=="children"?p=g:d=="dangerouslySetInnerHTML"?c=g:d=="value"?k=g:d=="checked"?w=g:a&&typeof g!="function"||y[d]===g||mi(e,d,g,y[d],o);if(c)a||m&&(c.__html==m.__html||c.__html==e.innerHTML)||(e.innerHTML=c.__html),t.__k=[];else if(m&&(e.innerHTML=""),Cf(t.type=="template"?e.content:e,xi(p)?p:[p],t,n,s,S=="foreignObject"?"http://www.w3.org/1999/xhtml":o,r,i,r?r[0]:n.__k&&Cn(n,0),a,l),r!=null)for(d=r.length;d--;)pd(r[d]);a&&S!="textarea"||(d="value",S=="progress"&&k==null?e.removeAttribute("value"):k!=null&&(k!==e[d]||S=="progress"&&!k||S=="option"&&k!=y[d])&&mi(e,d,k,y[d],o),d="checked",w!=null&&w!=e[d]&&mi(e,d,w,y[d],o))}return e}function md(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(o){Y.__e(o,n)}}function Hf(e,t,n){var s,o;if(Y.unmount&&Y.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||md(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(r){Y.__e(r,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(o=0;o<s.length;o++)s[o]&&Hf(s[o],t,n||typeof e.type!="function");n||pd(e.__e),e.__c=e.__=e.__e=void 0}function NR(e,t,n){return this.constructor(e,n)}function Go(e,t,n){var s,o,r,i;t==document&&(t=document.documentElement),Y.__&&Y.__(e,t),o=(s=typeof n=="function")?null:n&&n.__k||t.__k,r=[],i=[],fd(t,e=(!s&&n||t).__k=LR(Q,null,[e]),o||bi,bi,t.namespaceURI,!s&&n?[n]:o?null:t.firstChild?Si.call(t.childNodes):null,r,!s&&n?n:o?o.__e:t.firstChild,s,i),Ff(r,e,i),e.props.children=null}function Uf(e){function t(n){var s,o;return this.getChildContext||(s=new Set,(o={})[t.__c]=this,this.getChildContext=function(){return o},this.componentWillUnmount=function(){s=null},this.shouldComponentUpdate=function(r){this.props.value!=r.value&&s.forEach(function(i){i.__e=!0,ud(i)})},this.sub=function(r){s.add(r);var i=r.componentWillUnmount;r.componentWillUnmount=function(){s&&s.delete(r),i&&i.call(r)}}),n.children}return t.__c="__cC"+Mf++,t.__=e,t.Provider=t.__l=(t.Consumer=function(n,s){return n.children(s)}).contextType=t,t}Si=yi.slice,Y={__e:function(e,t,n,s){for(var o,r,i;t=t.__;)if((o=t.__c)&&!o.__)try{if((r=o.constructor)&&r.getDerivedStateFromError!=null&&(o.setState(r.getDerivedStateFromError(e)),i=o.__d),o.componentDidCatch!=null&&(o.componentDidCatch(e,s||{}),i=o.__d),i)return o.__E=o}catch(a){e=a}throw e}},Ef=0,ER=function(e){return e!=null&&e.constructor===void 0},wi.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=Dt({},this.state),typeof e=="function"&&(e=e(Dt({},n),this.props)),e&&Dt(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),ud(this))},wi.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),ud(this))},wi.prototype.render=Q,en=[],vf=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Lf=function(e,t){return e.__v.__b-t.__v.__b},ki.__r=0,ad=Math.random().toString(8),gi="__d"+ad,jo="__a"+ad,Of=/(PointerCapture)$|Capture$/i,cd=0,ld=_f(!1),dd=_f(!0),Mf=0;var DR=/^([A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])/,FR=/^([A-Za-z]:\\\\|\\\\\\\\[^\\\\])/;function jf(e){return DR.test(e)}function gd(e,t){return t.startsWith("/")||e!==null&&jf(e)&&jf(t)}function $R(e){return FR.test(e)?"\\\\":"/"}function Wo(e,...t){let n=$R(e);return[e.endsWith(n)?e.slice(0,-n.length):e,...t].join(n)}var HR=/^(localhost|.+\\.localhost|127(\\.\\d{1,3}){3}|0\\.0\\.0\\.0|\\[::1\\]|\\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\\.\\d{1,3}){3})\\])$/i;function hd(e){let t=/^https?:\\/\\/(?:[^@/?#]*@)?(\\[[^\\]]*\\]|[^:/?#]*)/i.exec(e)?.[1];return t!==void 0&&HR.test(t.replace(/\\.$/,""))}function UR(e,t){return gd(t,e)||e.startsWith("~/")||t===null?e:Wo(t,e.replace(/^\\.\\//,""))}var Ri=(e,t,n)=>({text:UR(e,n.projectFolder),name:`path to ${t}`}),Gf=(e,t)=>hd(e)||!/^https?:\\/\\//i.test(e)?{text:e,name:`link to ${t}`}:null;var wd="Open previews",Wf=e=>e===null||e.canOpenFiles?wd:"Copy path to previews";function Ai(e,t=null){return e.previewPage?t===null||t.canOpenFiles?[{kind:"open",target:e.previewPage,name:"previews"}]:[{kind:"copy",...Ri(e.previewPage,"previews",t),isCommand:!1}]:[]}function je(e){return e.action==="step"?`step-${e.step}`:e.action}function Vo(e){switch(e.action){case"answer":return e.option;case"type":return"Reply";case"issue":return bd;case"show-explanation":return yd;case"step":return e.label;case"previews":return wd;case"remove-goal":return"Remove";case"restore-goal":return"Undo";default:return kt(e.action)}}function kt(e){return e.charAt(0).toUpperCase()+e.slice(1)}var bd="File issue",yd="Show explanation";var jR=new RegExp([String.raw`(?:\\x1b[\\]PX^_]|[\\x90\\x98\\x9d-\\x9f])[^\\x07\\x1b\\x90\\x98\\x9c-\\x9f]*(?:\\x07|\\x1b\\\\|\\x9c)`,String.raw`(?:\\x1b\\[|\\x9b)[\\x30-\\x3f]*[\\x20-\\x2f]*[\\x40-\\x7e]`,String.raw`\\x1b[\\x20-\\x2f]*[\\x30-\\x7e]`,String.raw`[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]`].join("|"),"g"),GR=/[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]/;function tn(e){return GR.test(e)?e.replace(jR,""):e}function WR(e){if(typeof e!="object"||e===null)return!1;let t=Object.getPrototypeOf(e);return t===Object.prototype||t===null}function Pi(e,t){if(typeof e=="string")return tn(e);if(Array.isArray(e)){let s=null;for(let o=0;o<e.length;o++){let r=e[o],i=Pi(r,t);i!==r&&((s??=e.slice())[o]=i)}return s??e}if(!WR(e))return e;let n=null;for(let s of Object.keys(e)){if(t(s))continue;let o=e[s],r=Pi(o,t);r!==o&&((n??={...e})[s]=r)}return n??e}function Je(e,t){return e.length>t?`${e.slice(0,t-1)}\\u2026`:e}function kd(e,t){let n=ZR(e);for(;n.length>0&&!t(`${n.join("")}\\u2026`);)n.pop();return n.join("").replace(/[\\s.,;:]+$/,"")}function VR(e){let t=e.split(" "),n=t.map((s,o)=>t.slice(0,t.length-o).join(" ").replace(/[\\s.,;:]+$/,""));return[...new Set(n.filter(Boolean).map(s=>`${s}\\u2026`))]}function BR(e,t){return VR(e).find(t)?.slice(0,-1)??null}function nn(e,t){return t(e)?e:`${BR(e,t)??kd(e,t)}\\u2026`}var KR=/[,;](?=\\s)|\\s(?=and\\s)/g;function Yf(e,t){if(t(e))return e;let n=[...e.matchAll(KR)].map(s=>`${e.slice(0,s.index).replace(/[\\s.,;:]+$/,"")}\\u2026`);return n.findLast(t)??n[0]??e}var Sd="\\u2026[cut]";var Vf=typeof Intl<"u"&&typeof Intl.Segmenter=="function"?new Intl.Segmenter(void 0,{granularity:"grapheme"}):null,Bf=String.raw`[\\u1100-\\u115F\\uA960-\\uA97C]`,Kf=String.raw`[\\u1160-\\u11A7\\uD7B0-\\uD7C6]`,qf=String.raw`[\\u11A8-\\u11FF\\uD7CB-\\uD7FB]`,qR=String.raw`[\\uAC00-\\uD7A3]`,YR=`[${Array.from({length:399},(e,t)=>String.fromCharCode(44032+t*28)).join("")}]`,XR=`(?:${Bf}*(?:${Kf}+|${YR}${Kf}*|${qR})${qf}*|${Bf}+|${qf}+)`,QR=String.raw`[\\u{1F1E6}-\\u{1F1FF}]{2}`,Ti=String.raw`\\p{M}\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}\u200C\uFF9E\uFF9F\u0E33\u0EB3`,zR=new RegExp(String.raw`[${Ti}\\u200D]+|(?:${QR}|${XR}|[^${Ti}\\u200D])(?:[${Ti}]|\\u200D[^${Ti}\\u200D]?)*`,"gu"),JR=/^[ -~\xB7\u2026\u2190\u2191\u2192\u2193\u21B5\u276F\\u2500-\\u257f]*$/;function ZR(e){return JR.test(e)?e.split(""):Vf?Array.from(Vf.segment(e),t=>t.segment):e.match(zR)??[]}var nM=new RegExp("\\\\p{Emoji_Presentation}|\\\\uFE0F","u");function xs(e){let t=Math.max(1,Math.round(e/6e4));if(t<60)return`${t}m`;let n=Math.round(t/60);return n<48?`${n}h`:`${Math.round(n/24)}d`}function Ie(e){return Math.round(e/6e4)<1?"just now":`${xs(e)} ago`}function Bo(e,t,n){return`${e} ${e===1?t:n}`}function _i(e){return new Date(e).toLocaleTimeString(void 0,{hour:"numeric",minute:"2-digit"})}function xd(e){return e.kind==="api-error"}function Xf(e,t,n,s=[]){let o=t.session,r=e!==null&&o!==void 0&&o.action==="resume"&&o.at>=e.at&&o.turnsStarted===n,i=r?o.delivery:void 0,a=i?.state==="unconfirmed"&&i.id!==void 0&&s.some(l=>l.deliveryId===i.id&&l.phase==="attempting");return{pressedAt:r?o.at:null,isSent:r&&i?.state!=="failed"&&(i?.state!=="unconfirmed"||a),isUnconfirmed:i?.state==="unconfirmed"&&!a,failure:i?.state==="failed"?i.reason:null}}function eA(e){switch(e.kind){case"sign-in":return"not signed in";case"billing":return"billing problem";case"usage-limit":return"usage limit reached";default:return e.apiError?.cause==="rate-limit"?"the API is limiting requests":e.apiError?.cause==="overloaded"?"the API is overloaded":`API error (${tn(e.apiError?.text??"unknown")})`}}var tA={"claude-code":"Run /login",codex:"Sign in to Codex",omp:"Run /login",antigravity:"Sign in to agy"};function nA(e){if(typeof e=="string")return tA[e];let t=tn(e.agent).trim();return t?`Sign in to ${t}`:"Sign in"}function Qf(e,t){switch(e.kind){case"sign-in":return`${nA(t)}, then send a message.`;case"billing":return"Check billing in the Claude console, then resume.";case"usage-limit":return e.resets?`Resume after ${e.resets}.`:"Resume when the limit resets.";default:return"Send a message to resume."}}var Rd={demo:"notice","update-failed":"warning","tools-refused":"error","read-failed":"error",stopped:"error","signed-out":"error","gh-missing":"warning","gh-signed-out":"warning","gh-limited":"warning","gh-failed":"warning","press-note":"notice","press-failed":"error","hooks-trust":"error","server-gone":"error","server-load-failed":"error","server-restart-needed":"warning","server-builds-differ":"warning","tab-update-failed":"warning","herdr-mod-failed":"warning","herdr-mod-ask":"ask","not-taking-presses":"warning"};function Ze(e,t){let n=tn(t),s=n.indexOf(". "),o=s<0?n:n.slice(0,s+1),r=s<0?null:n.slice(s+2);return{kind:e,tone:Rd[e],lead:o,body:r}}function zf(e,t,n=xd(e)){let s=`${kt(eA(e))}.`;return{kind:"stopped",tone:Rd.stopped,lead:"Stopped",body:n?s:`${s} ${Qf(e,t)}`}}function Ko(e){return e?.kind==="sign-in"?null:e}var sA="Not signed in.";function Jf(e,t){return e?.kind!=="sign-in"?null:{kind:"signed-out",tone:Rd["signed-out"],lead:sA,body:Qf(e,t)}}function Zf(e,t,n,s){return[...e?[e]:[],...t,...n?[Ze("update-failed",n)]:[],...s?[Ze(s.isError?"press-failed":"press-note",s.text)]:[]]}var em="Sample entries. Buttons here send nothing.",tm="Reading the inbox\\u2026";function nm(e,t){return t?`v${e} \\xB7 next`:`v${e}`}var Ei="Nothing needed",sm="May be out of date";var vi=[{id:"overview",label:"Status",symbol:"\\u{1F9ED}"},{id:"needsYou",label:"Asks",symbol:"\\u{1F64B}"},{id:"findings",label:"Finds",symbol:"\\u{1F50D}"},{id:"prs",label:"PRs",symbol:"\\u{1F500}"}],oA=e=>e.map((t,n)=>({...t,hotkey:String(n+1)})),rA=oA(vi);function Ft(){return rA}function om(e,t){return N(e)&&t[e]>0?String(t[e]):null}function N(e){return e!=="overview"}function Ad(e){return vi.some(t=>t.id===e)}function Td(e){return{label:vi.find(t=>t.id===e)?.label??e,isPage:!N(e)}}var Pd=vi.filter(e=>N(e.id));var Ce={issue:{title:"Issues",mark:"\\u25B2",tone:"issue"},opportunity:{title:"Opportunities",mark:"\\u2726",tone:"opportunity"}},Rs={mark:"?",tone:"needsYou"},q={working:{mark:"\\u25CF",tone:"working"},queued:{mark:"\\u25CB",tone:null},"waits-on-other":{mark:"\\u25CC",tone:null},done:{mark:"\\u2713",tone:null},dropped:{mark:"\\u2717",tone:null}},St={mark:"\\u25C6",tone:"needsYou"},xt={mark:"\\u25A1",tone:"tasks"},im=e=>e==="task"?xt:Rs,Oi=e=>e.some(t=>t==="question")?Rs.tone:xt.tone,_d=["\\u25CF","\\u25C9","\\u25CE","\\u25C9"],Nn=_d[0],As={mark:"\\u25D0",tone:"working"},qo={handled:q.done.mark,dismissed:"\\u2715",lapsed:q.dropped.mark},Rt={waiting:{text:St.mark,tone:"needsYou"},sent:{text:q.done.mark,tone:null},queued:{text:q.queued.mark,tone:null},failing:{text:Ce.issue.mark,tone:"error"},cancelled:{text:"\\u2298",tone:null}},rm=e=>`Stopped before it finished: ${e}`,Mi=[{mark:Nn,tone:"working",isRunning:!0,words:"Working. It moves while the work runs or your message is being sent."},{mark:As.mark,tone:As.tone,isRunning:!1,words:"Working, with nothing running right now"},{mark:q.queued.mark,tone:null,isRunning:!1,words:"Queued: not started yet, or your message waits for the agent"},{mark:q["waits-on-other"].mark,tone:null,isRunning:!1,words:"Waits on something other than you, such as a build or a review"},{mark:Rs.mark,tone:Rs.tone,isRunning:!1,words:"A question for you. The work it holds up takes its color."},{mark:xt.mark,tone:xt.tone,isRunning:!1,words:"A step only you can do. The work it holds up takes its color."},{mark:St.mark,tone:St.tone,isRunning:!1,words:"Waits on your answer or approval: a delegate, a permission or a review thread"},{mark:q.done.mark,tone:null,isRunning:!1,words:"Done, or handed to the agent"},{mark:q.dropped.mark,tone:null,isRunning:!1,words:rm("dropped work")},{mark:qo.dismissed,tone:null,isRunning:!1,words:"Dismissed by you"},{mark:Ce.issue.mark,tone:Ce.issue.tone,isRunning:!1,words:"Something is wrong: an issue or a failing check"},{mark:Rt.cancelled.text,tone:Rt.cancelled.tone,isRunning:!1,words:rm("a cancelled check, which needs another run")},{mark:Ce.opportunity.mark,tone:Ce.opportunity.tone,isRunning:!1,words:"Opportunity: something that could be better"}],Dn={name:"Help",icon:"?",keys:"Keys",indicators:"Indicators",version:"Inbox"},am=(e,t)=>`${Dn.version} ${nm(e,t)}`,Yo="u",Ed="z",vd="w",Li=[{keys:"g",does:"On PRs, rank the PRs again, once a ranked PR changed"},{keys:"m",does:"On PRs, clear the merged and closed PRs"}];function lm(e){let t=Ft().map(i=>i.hotkey).join(" "),n={keys:t,does:"Switch tabs"},s={keys:Yo,does:"Undo the last close, or cancel the last send"},o={keys:Ed,does:"Collapse or expand the selected row"},r={keys:vd,does:"Fold every fold on the tab, or open them all"};switch(e){case"desktop":return[];case"terminal":return[n,{keys:"j k",does:"Select the next or previous row"},o,r,s,...Li,{keys:"ctrl+x tab",does:"Move focus to the line above the prompt, then the pane, then the prompt"}];case"codex":return[n,{keys:"j k \\u2191 \\u2193",does:"Select the next or previous row"},o,r,s,...Li,{keys:"?",does:"Open or close help"},{keys:"esc",does:"Close help, or leave a reply field"}];case"omp":return[{keys:`tab ${t}`,does:"Switch tabs"},{keys:"\\u2191 \\u2193 j k",does:"Move between rows, or scroll a page"},{keys:"\\u2190 \\u2192",does:"Pick a button"},{keys:"\\u21B5",does:"Press the picked button"},{keys:"t",does:"Reply to the selected row"},o,r,s,...Li,{keys:"?",does:"Open or close help"},{keys:"esc",does:"Close help, then the panel"}];case"herdr":return[{keys:"\\u2190 \\u2192",does:"Switch tabs"},{keys:"j k",does:"Select the next or previous row"},{keys:"\\u21B5",does:"Open the session the selected row names"},{keys:"\\u232B",does:"Go back to the page above"},o,r,s,...Li,{keys:"?",does:"Open or close help"},{keys:"esc",does:"Close help, or move focus back to the agent\'s terminal"}]}}var iA=new Map([["x-apple.systempreferences","System Settings"]]);function Ii(e){let t;try{t=new URL(e)}catch{return e}let{protocol:n,host:s}=t;if(/^https?:$/.test(n))return s;let o=n.slice(0,-1);return iA.get(o.toLowerCase())??`${o} link`}var aA=/^\\/[a-z][\\w-]*(?::[\\w-]+)*(?=\\s|$)/,dm=e=>aA.test(e.trim());function At(e){return e.replace(/\\/+$/,"").split("/").pop()??e}var dA=new Set(["a","an","the","of","for","to","in","on","and","or","is","it","its","now","be","by","at","with"]);var Xo={head:null,subjects:[],children:[],askSubjects:{},prSubjects:{},nextId:1,nextChildId:1,lastLookAt:null,missedInLastLook:{},look:null,lastCallReadAt:null,goal:null,removedGoals:[],goalRemoved:null,milestones:[],nextMilestoneId:1,serves:{},goalRefused:null,changedAt:null,quietCalls:0},uA=["working","queued","waits-on-other"],um=[...uA,"done","dropped"],cA=new Set(["ns","us","\\xB5s","\\u03BCs","ms","s","sec","secs","min","mins","h","hr","hrs",...["","k","m","g","t"].flatMap(e=>[`${e}b`,`${e}b/s`,`${e}bps`,`${e}hz`]),"kib","mib","gib","tib","px","pt","em","rem","dp","dpi","fps","rpm","%","percent"]),cm=["nanosecond","microsecond","millisecond","second","minute","hour","day","week","month"],pA=new Set([...cm,"byte","kilobyte","megabyte","gigabyte","terabyte","pixel"].map(e=>`${e}s`));function fA(e,t){let n=/^[<>~\u2264\u2265]?(\\d[\\d.,]*)$/.exec(t)?.[1],s=e.toLowerCase().replace(/[.,;:!?)]+$/,"");return n===void 0?!1:cA.has(s)||pA.has(s)||n==="1"&&cm.includes(s)}function pm(e){let t=[],n="";for(let s of e.trim().split(/\\s+/).filter(Boolean)){let o=t.length-1;o>=0&&fA(s,n)?t[o]=`${t[o]} ${s}`:t.push(s),n=s}return t}function Fn(e,t){let n=e.trim().split(/\\s+/).filter(Boolean);return n.length<=t?n.join(" "):`${n.slice(0,t).join(" ")}\\u2026`}function Ts(e){let t=e.toLowerCase().match(/[\\p{L}\\p{N}#.]+/gu)??[];return new Set(t.map(n=>n.replace(/^\\.+|\\.+$/g,"")).filter(n=>n!==""&&!dA.has(n)))}function sn(e){return[...Ts(e)].sort().join(" ")}var mA=["ing","ed","es","s"];function $n(e){if(/\\d/.test(e))return e;let t=mA.find(o=>e.endsWith(o)&&e.length-o.length>=3)??"",n=e.slice(0,e.length-t.length);return(n.length>3&&n.endsWith("e")?n.slice(0,-1):n).replace(/([b-df-hj-np-tv-z])\\1$/,"$1")}function Ne(e){return new Set([...Ts(e)].map($n))}function Ld(e,t){let[n,s]=[Ne(e),Ne(t)],[o,r]=n.size<=s.size?[n,s]:[s,n];return o.size>0&&[...o].every(i=>r.has(i))}function D(e){return e.status!=="done"&&e.status!=="dropped"}var fm=new Set(["the","and","for","with","use","into","from","that","this","your","you","should","make","add","all"]);var Qo=new Set(["which","what","how","when","where","whether","why","who","pick","choose","select","prefer","want","decide","need","like","are","was","were","been","being","can","could","would","will","shall","might","may","must","does","did","has","have","had","new","current","existing","its","our","their","now","still","also","just","again","already","instead","yet"]),mm=new Set(["new","current","existing","old","previous"]);var gA=[["vanish","disappear"],["remove","delete"],["folder","directory","directories"],["config","configuration"]],hA=new Map(gA.flatMap(e=>e.map(t=>[$n(t),$n(e[0])])));function on(e){let t=$n(e);return hA.get(t)??t}var bA=new Set([...Qo,...fm,..."a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send".split(" ")]);for(let e of["when","how","why","who"])bA.delete(e);var kM=new Set([...mm,"live","all"].map(on)),SM=new Set(["approve","send"].map(on)),xM=new Set(["host","store","put","place","locate","region","location"].map(on));var yA=/^\\s*(?:what|why|how|which|where|when|who)\\b/i;function Ci(e){let t=e.trim();return t.endsWith("?")&&yA.test(t)}var _M=new Set(["ask","need","wait","whether","approve","approval","decide","decision","answer","input"].map(on)),EM=new Set([...Qo].map(on));var vM=new Set(`a an the i we you me my our your its their this that these those which what whether should shall can could would will\nmay might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into\nonto in on of for with it use`.split(/\\s+/));function kA(e){return[`${e.kind==="issue"?"Issue":"Opportunity"}: ${e.title}`,e.detail,...e.path?[`File: ${e.path}`]:[]]}var gm="Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";var SA="Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.",xA="Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent\'s report after your turn ends may not reach this chat.",RA=e=>[e.compareInBackground?SA:xA,"For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session\'s data outside this repo.",`Then make a page from the inbox\'s comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${e.comparePage}" <your JSON file> > <your page>.html`,"When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page\'s absolute path.","Also call the inbox\'s record tool yourself with this question\'s ask and options as listed below, and the page\'s absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."].join(`\n\n`);function Od(e){return`"${e.ask}"${e.options.length>0?`\nOptions: ${e.options.join(" / ")}`:""}`}function hm(e,t){return`About ${e.kind==="task"?"this task you left for me":"this question you asked me"}:\n${Od(e)}\n\nMy question about it: ${t}`}var xe={answer:(e,t)=>Ci(t)?hm(e,t):`Re "${e.ask}": ${t}`,explain:e=>`Remind me what ${e.kind==="task"?"this task you left for me is about: why it came up, and what doing it involves":"this question you asked me is about: why it came up, what each choice would do, and which you would pick"}. ${gm} Don\'t act on it yet.\n${Od(e)}`,compare:(e,t)=>`${RA(t)}\n${Od(e)}`,run:(e,t)=>`For "${e.ask}", run this:\n\\`\\`\\`\n${t}\n\\`\\`\\``,taskReply:(e,t)=>Ci(t)?hm(e,t):`Re the task you left for me, "${e.ask}": ${t}`,done:e=>e.length===1?`Done: ${e[0]}`:`Done:\n${e.map(t=>`- ${t}`).join(`\n`)}`,finding:(e,t,n="")=>[t==="address"?"Please address this finding you recorded:":t==="issue"?"Please file an issue for this finding you recorded, in the issue tracker this project uses. If the project\'s docs, such as AGENTS.md, CONTRIBUTING or the README, name a tracker, use that one. If they name none, check each tracker you can reach for this project\'s issues, open or closed, through an issue tracker\'s tools or a command-line tool such as gh issue list --state all. Use a tracker only if it is the one that holds them. If none or more than one does, say which you found and leave the finding open. Also say so and leave it open if no tool you have reaches the tracker. Otherwise check whether an issue already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue\'s key or number as the reason, and give me its link.":t==="explain"?`Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${gm} Don\'t act on it yet.`:t==="discuss"?"Let\'s talk through this finding you recorded before changing anything:":"About this finding you recorded:",...kA(e),...t==="typed"?["",n]:[]].join(`\n`)};function Hn(e){return e.split("/").length>2?"gitlab":"github"}var Md={github:"#",gitlab:"!"};function wm(e,t){return`${e}${Md[Hn(e)]}${t}`}function Ge(e){return e.includes("!")?"gitlab":"github"}function Ps(e){let t=e.lastIndexOf(Md[Ge(e)]);return t===-1?{repo:e,number:""}:{repo:e.slice(0,t),number:e.slice(t+1)}}function _e(e,t=Ps(e).number){return`${Md[Ge(e)]}${t}`}function _s(e){return Ge(e)==="gitlab"?"merge request":"PR"}function rn(e,t){return`${_s(e)} ${_e(e,t)}`}function $t(e){return e==="gitlab"?"GitLab":"GitHub"}function bm(e){return e==="gitlab"?"glab":"gh"}function an(e){let[t="",...n]=e.split("/");return{host:t,path:n.join("/")}}function Ni(e){return e.replace(/:\\d+$/,"")}function ym(e){let{repo:t,number:n}=Ps(e);if(Ge(e)==="github")return`https://github.com/${t}/pull/${n}`;let{host:s,path:o}=an(t);return`https://${s}/${o}/-/merge_requests/${n}`}var AA=/https:\\/\\/github\\.com\\/([\\w.-]+\\/[\\w.-]+)\\/pull\\/(\\d+)/g,TA=/https?:\\/\\/([\\w.-]+(?::\\d+)?)\\/((?:[\\w.-]+\\/)+[\\w.-]+)\\/-\\/merge_requests\\/(\\d+)/g;function PA(e){let t=[...e.matchAll(AA)].map(s=>({m:s,ref:`${s[1]}#${s[2]}`,number:s[2]??""})),n=[...e.matchAll(TA)].map(s=>({m:s,ref:`${s[1]}/${s[2]}!${s[3]}`,number:s[3]??""}));return[...t,...n].map(({m:s,ref:o,number:r})=>({at:s.index,end:s.index+s[0].length,ref:o,number:r})).toSorted((s,o)=>s.at-o.at)}var _A=/(?<![\\w./-])(?:([\\w.-]+\\/[\\w.-]+))?#([1-9]\\d*)\\b/g,EA=/(?<![\\w./!-])(?:((?:[\\w.-]+\\/)+[\\w.-]+))?!([1-9]\\d*)\\b/g,km=[String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`,String.raw`open(?:s|ed|ing)?|creat(?:e|es|ed|ing)|push(?:es|ed|ing)?|updat(?:e|es|ed|ing)|clos(?:e|es|ed|ing)`].join("|"),Sm=String.raw`[\\s*_(\\[:]*`,vA={github:new RegExp(String.raw`\\b(?:prs?|pull requests?|${km})${Sm}$`,"i"),gitlab:new RegExp(String.raw`\\b(?:prs?|mrs?|pull requests?|merge requests?|${km})${Sm}$`,"i")},LA=/^[\\s*_)\\]]*,?[\\s*_(\\[]*(?:(?:and|or|then|&)[\\s*_(\\[]*)?$/i;function Es(e,t,n){return OA(MA(e,t,n).map(s=>s.ref))}function OA(e){return[...new Map(e.map(t=>[t.toLowerCase(),t])).values()]}function MA(e,t,n){let s=PA(e).map(p=>({...p,isBare:!1,forge:Ge(p.ref)})),o=new Set(s.map(p=>`${p.forge}:${p.number}`)),r=p=>t.filter(g=>Ge(g)===p),i=(p,g)=>{let[k,...w]=r(g).filter(y=>We(y).number===p);return k&&w.length===0?k:null},a=[...e.matchAll(_A)].map(p=>({at:p.index,end:p.index+p[0].length,ref:p[1]?`${p[1]}#${p[2]}`:null,isBare:!p[1],number:p[2]??"",forge:"github"})),l=[...e.matchAll(EA)].map(p=>{let g=p[1]?IA(p[1],t,n):null;return{at:p.index,end:p.index+p[0].length,ref:g?`${g}!${p[2]}`:null,isBare:!p[1],number:p[2]??"",forge:"gitlab"}}),d=n?Hn(n):null,c=-1,m=[];for(let p of[...s,...a,...l].toSorted((g,k)=>g.at-k.at)){let g=c>=0&&LA.test(e.slice(c,p.at)),k=vA[p.forge].test(e.slice(0,p.at))||g,w=o.has(`${p.forge}:${p.number}`),y=k&&n!==null&&d===p.forge&&!DA(r(p.forge),p.number),b=p.isBare?w?null:i(p.number,p.forge)??(y&&n?wm(n,p.number):null):p.ref;b&&m.push({ref:b,isBare:p.isBare}),(b||w)&&(c=p.end)}return m}function IA(e,t,n){let s=NA(e,t,n);if(s)return`${s}/${e}`;let[o="",...r]=e.split("/"),a=r.length>1?CA(t,n).find(l=>Ni(l)===o.toLowerCase()):void 0;return a?`${a}/${r.join("/")}`:null}function CA(e,t){return["gitlab.com",...[...t?[t]:[],...e.map(o=>Ps(o).repo)].filter(o=>Hn(o)==="gitlab").map(o=>o.split("/")[0]?.toLowerCase()??"")]}function NA(e,t,n){let s=r=>Hn(r)==="gitlab"&&an(r).path.toLowerCase()===e.toLowerCase();return[...n?[n]:[],...t.map(r=>Ps(r).repo)].find(s)?.split("/")[0]??null}function DA(e,t){return e.filter(n=>We(n).number===t).length>1}function We(e){let{repo:t,number:n}=Ps(e),s=t.split("/");return{repo:t,owner:s.slice(0,-1).join("/"),name:s.at(-1)??"",number:n,forge:Ge(e)}}var xm=64,Id=e=>Je(e,xm);function FA(e){return e.computer===void 0?e.name??Id(e.command):Id(`for ${e.computer}: ${e.name??e.command}`)}function Di(e){return e.kind==="open"?`Open ${At(e.path)}`:e.kind==="copy"?`Copy ${e.name??"snippet"}`:e.kind==="run"?`Run ${e.name??Id(e.command)}`:e.kind==="terminal"?`Copy ${FA(e)}`:`Open ${e.name??Ii(e.url)}`}function $A(e){let t=e.find(s=>s.kind==="copy"&&!dm(s.text)),n=e.find(s=>s.kind==="open");return!t||!n||t.kind!=="copy"||n.kind!=="open"?e.map(s=>({label:Di(s),step:[s]})):e.filter(s=>s!==t).map(s=>s===n?{label:`Copy ${t.name??"snippet"} and open ${At(n.path)}`,step:[t,n]}:{label:Di(s),step:[s]})}function Rm(e,t,n){let{repo:s,name:o}=We(e),r=s.toLowerCase()===n?.toLowerCase();return t?rn(e):r?_e(e):`${o}${_e(e)}`}var HA=/^https:\\/\\/github\\.com\\/([\\w.-]+\\/[\\w.-]+)\\/(?:pull|issues)\\/(\\d+)/,UA=/^https?:\\/\\/([\\w.-]+(?::\\d+)?\\/(?:[\\w.-]+\\/)+[\\w.-]+)\\/-\\/merge_requests\\/(\\d+)/;function Am(e){let t=e.match(HA),n=t?null:e.match(UA);return t?`${t[1]}#${t[2]}`:n?`${n[1]}!${n[2]}`:null}var jA=/^(?:https:\\/\\/github\\.com\\/[\\w.-]+\\/[\\w.-]+\\/(?:pull|issues)|https?:\\/\\/[\\w.-]+(?::\\d+)?\\/(?:[\\w.-]+\\/)+[\\w.-]+\\/-\\/merge_requests)\\/\\d+\\/?(?:\\?[^#]*)?$/,Tm=(e,t)=>e.toLowerCase()===t.toLowerCase(),GA=/^open(?:\\s+|$)/i;function WA(e,{tracked:t,repo:n}){if(e.kind!=="link")return e;let s=Am(e.url);if(s&&(jA.test(e.url)||!e.name)){let r=t.some(i=>Tm(i.ref,s));return{...e,name:Rm(s,r,n)}}let o=e.name?.replace(GA,"")||null;return o===e.name?e:{...e,name:o}}function VA(e,{tracked:t,repo:n}){let s=new Map(t.map(c=>[c.ref,c.url])),o=(c,m)=>e.helps.some(p=>{let g=p.kind==="link"?Am(p.url):null;return p.kind==="link"&&(p.url===m||g!==null&&Tm(g,c))}),r=Es([e.ask,e.context??"",e.instructions??""].join(`\n`),[...s.keys()],n).flatMap(c=>{let m=s.get(c)??ym(c);return o(c,m)?[]:[{ref:c,url:m}]}),i=r.map(({ref:c,url:m})=>({kind:"link",url:m,name:Rm(c,s.has(c),n)})),[a]=i;if(!a)return[];let l=r.every(({ref:c})=>s.has(c));return[{label:i.length===1?Di(a):l?`Open ${i.length} PRs`:Je(`Open ${i.map(c=>c.name).join(", ")}`,xm),step:i}]}function BA(e,t){let n=e.kind==="open"?t.canOpenFiles?null:Ri(e.path,At(e.path),t):e.kind==="link"?Gf(e.url,e.name??Ii(e.url)):null;return n?{kind:"copy",...n}:e}function KA(e,t){let n=e.step.map(a=>BA(a,t));if(n.every((a,l)=>a===e.step[l]))return e;let[s,o]=e.step,r=e.step.length===2&&s?.kind==="copy"&&o?.kind==="open"?[s]:n,[i]=r;return{label:i&&r.length===1?Di(i):e.label,step:r,hostLabel:e.label}}function Fi(e,t,n=null){let s=[...$A(e.helps.map(o=>WA(o,t))),...VA(e,t)];return n===null?s:s.map(o=>KA(o,n))}function Pm(e){if(!e)return;if(e.step.some(n=>n.kind==="run"))return"run";let t=e.step[0]?.kind;return t==="copy"||t==="terminal"?"copy":t==="open"||t==="link"?"open":void 0}function qA(e,t){switch(t.kind){case"run":return{kind:"send",text:xe.run(e,t.command),by:{id:e.id,action:"run"}};case"open":return{kind:"open",target:t.path,name:At(t.path)};case"link":return{kind:"open",target:t.url,name:t.name??Ii(t.url)};case"copy":return{kind:"copy",text:t.text,name:t.name??"snippet",isCommand:!1};case"terminal":{let n=t.name??Je(t.command,32);return t.computer===void 0?{kind:"copy",text:t.command,name:n,isCommand:!0}:{kind:"copy",text:t.command,name:`${n} for ${t.computer}`,isCommand:!1}}}}function Cd(e,t){return t.step.map(n=>qA(e,n))}function $i(e,t){if(!e.item)return[];if(t.action==="previews")return Ai(e.item,e.otherMachine);let n=t.action==="step"&&t.step!==void 0?e.steps[t.step]:void 0;return n?Cd(e.item,n):[]}function Nd(e,t,n){let{id:s,kind:o,ask:r,label:i}=e;return{id:s,kind:o,ask:r,...i?{label:i}:{},...t,at:n,item:e}}function YA(e,t,n,s){let{askedAs:o,...r}=e;return{...r,...s?{askedAs:s}:{},...t,closedAt:n}}function vs(e,t,n,s){let o=e.items.filter(r=>r.id===t).map(r=>Nd(r,n,s));return vm({...e,items:e.items.filter(r=>r.id!==t),closed:[...e.closed,...o]},o)}function Hi(e,t,n,s,o){let r=e.findings.find(i=>i.id===t);return r?{...e,findings:e.findings.filter(i=>i.id!==t),closedFindings:[...e.closedFindings,YA(r,n,s,o)]}:e}var XA=/\\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i,QA=/^\\W*(?:[\\w\'\u2019]+\\W+){0,2}later\\W*$/i,zA=/\\b(?:do not|don[\'\u2019]?t|never)\\s+(?:defer\\w*|postpone\\w*|put (?:it |this )?off)/gi;function JA(e){let t=e.replace(zA,"");return XA.test(t)||QA.test(t)}function ZA(e){return e.how!=="done"&&(tT(e)||JA(e.outcome))}function vm(e,t){return t.filter(ZA).reduce((n,s)=>{let o=new Set(n.closedFindings.filter(i=>i.askedAs===s.id&&i.how!=="dismissed").map(i=>i.id)),r=[...o].reduce(Ls,n);return{...r,findings:r.findings.map(i=>{if(!o.has(i.id))return i;let{askedAs:a,...l}=i;return{...l,reopenedAt:s.at,reopenedBy:s.id}})}},e)}function _m(e){return Number(e.match(/\\d+/)?.[0]??Number.NaN)}function Lm(e,t){let n=e.findIndex(s=>_m(s.id)>_m(t.id));return n<0?[...e,t]:[...e.slice(0,n),t,...e.slice(n)]}function ln(e,t){let n=e.closed.findLast(i=>i.id===t),s=n?.item;if(!n||!s||e.items.some(i=>i.id===t))return e;let o=i=>i.reopenedBy===t&&i.reopenedAt===n.at,r={...e,items:Lm(e.items,s),closed:e.closed.filter(i=>i.id!==t),closedFindings:e.closedFindings.map(i=>i.how==="dismissed"&&o(i)?{...i,askedAs:t}:i)};return r.findings.filter(o).reduce((i,a)=>Hi(i,a.id,{outcome:`asked as ${t}`,how:"update"},n.at,t),r)}function Ls(e,t){let n=e.closedFindings.findLast(a=>a.id===t);if(!n||e.findings.some(a=>a.id===t))return e;let{how:s,outcome:o,closedAt:r,...i}=n;return{...e,findings:Lm(e.findings,i),closedFindings:e.closedFindings.filter(a=>a.id!==t)}}var Om="no longer applies|replaced|superseded|moot",eT=new RegExp(`^(?:closed by \\\\w+: )?(?:${Om})`,"i"),wI=new RegExp(`^\\\\s*(?:done\\\\s*:|(?:${Om}|no longer relevant|dealt with)\\\\b)`,"i");function Zo(e){if(e.how==="dismissed")return"dismissed";if(e.how==="expired")return"lapsed";let t=eT.test(e.outcome);return(e.how==="claude"||e.how==="update")&&t?"lapsed":"handled"}function Tt(e){return"closedAt"in e?e.closedAt:e.at}function tT(e){return Zo(e)!=="handled"}var nT=5,sT="The inbox couldn\'t update this page from one of the agent\'s replies. What changed in that reply may be missing. It will read the whole conversation to fix this after the next reply. If that fails, it waits longer before each new try.";function Mm(e){if(e===null)return"";let t=e.subjects.map(s=>[s.id,s.status,s.name,s.text]),n=e.milestones.map(s=>[s.id,s.status,s.text]);return JSON.stringify([e.head,t,e.goal?.text,e.goal?.metAt,n])}function Im(e,t,n,s){return t===null?null:Mm(e)!==Mm(t)?{...t,changedAt:s,quietCalls:0}:n?{...t,quietCalls:t.quietCalls+1}:t}function Cm(e){return e.changedAt!==null&&e.quietCalls>=nT}function Nm(e,t){return e.is!=="stale"?null:e.why==="failed"||e.since===null?sT:`Not updated in ${xs(t-e.since)}`}function Os(e,t){return e.startedAt<=t&&(e.endedAt===null||e.endedAt>t)}function oT(e,t){return e.endedAt!==null&&(t===null||e.endedAt>t)}function rT(e,t){return e.delegateState==="finished"&&oT(e,t)}function $m(e,t,n){return Os(e,t)||rT(e,n)}function Ht(e,t){return t in e.missedInLastLook?e.missedInLastLook[t]??null:e.lastLookAt}function Fd(e,t){let n=Ht(e,t.id);return n!==null&&t.changedAt<=n}function Hm(e,t){let n=Object.entries(e).map(([s,o])=>[s,t(o)]);return Object.fromEntries(n.filter(([,s])=>s.length>0))}var $d=(e,t)=>({askSubjects:Hm(e.askSubjects,t),prSubjects:Hm(e.prSubjects,t)});function Um(e,t){let n=new Set(t.map(o=>o.id)),s=o=>o==="none"||!/^m\\d+$/.test(o)||n.has(o);return{...e,serves:Object.fromEntries(Object.entries(e.serves).filter(([,o])=>s(o))),...$d(e,o=>o.filter(s))}}function Gd(e,t){let n=Ts(e),s=Ts(t);return n.size===s.size&&[...n].every(o=>s.has(o))}function dT(e){return Um({...e,goal:null,goalRefused:null,milestones:[],serves:{}},[])}function Bm(e,t){let n=e.goal;if(n===null)return e;let s=[...e.removedGoals.filter(r=>r!==sn(n.text)),sn(n.text)],o={goal:n,removedAt:t,milestones:e.milestones,serves:e.serves,askSubjects:e.askSubjects,prSubjects:e.prSubjects};return{...dT(e),removedGoals:s.slice(-10),goalRemoved:o}}function Km(e){let t=e.goalRemoved;if(t===null||e.goal!==null)return e;let n=sn(t.goal.text),s=new Set(e.subjects.map(r=>r.id)),o=Object.fromEntries(Object.entries(t.serves).filter(([r])=>s.has(r)));return{...e,goal:t.goal,milestones:t.milestones,serves:o,askSubjects:t.askSubjects,prSubjects:t.prSubjects,removedGoals:e.removedGoals.filter(r=>r!==n),goalRemoved:null}}function qm(e,t,n){let s=Fn(t,14);if(s==="")return e;if(e.goal!==null&&e.goal.metAt===null&&Gd(e.goal.text,s))return{...e,goal:{...e.goal,text:s,source:"typed"}};let r={text:s,setAt:n,metAt:null,was:e.goal?.text??null,isAwaitingMilestones:!0,source:"typed"};return{...e,goal:r,goalRemoved:null,goalRefused:null,serves:{}}}function uT(e,t){let n=e.goal?`${e.goal.text} ${e.goal.metAt===null?"running":"met"}`:"none",s=e.subjects.filter(D).map(o=>`${o.id} ${o.status}`);return[n,s.sort().join(", "),[...t].sort().join(", ")].join(" | ")}var Ym=(e,t)=>({...e,noGoalFor:uT(e,t)});function Xm(e,t,n,s){let o=e.overview??Xo,r={ledger:e,last:null,effects:[]},i=l=>({ledger:{...e,overview:Im(o,l,!1,s)},last:n("mark"),effects:[]});if(t.action==="remove-goal")return o.goal===null?{stale:!0}:i(Ym(Bm(o,s),new Set(e.items.map(l=>l.id))));if(t.action==="restore-goal"){let l=Km(o);return l===o?{stale:!0}:i(l)}if(t.action!=="type")return{stale:!0};let a=qm(o,t.text,s);return a===o?r:i(a)}function Qm(e){let t=e.overview;if(!t)return new Map;let n=a=>t.children.filter(l=>l.subjectId===a&&l.endedAt===null&&l.delegateState==="blocked").map(l=>l.id),s=a=>e.items.filter(l=>t.askSubjects[l.id]?.includes(a)).map(l=>l.id),o=t.subjects.filter(a=>a.into===null),r=o.filter(a=>t.children.some(l=>l.subjectId===a.id)),i=t.goal?t.milestones.filter(a=>o.some(l=>t.serves[l.id]===a.id)):[];return new Map([...r.map(a=>[a.id,n(a.id)]),...i.map(a=>{let l=o.filter(d=>t.serves[d.id]===a.id);return[a.id,[...new Set(l.flatMap(d=>[...s(d.id),...n(d.id)]))]]})])}var Wd=()=>!1;function Vd(e,t){let n=null;return e.flatMap(s=>n!==null&&s.depth>n?s.kind==="ask"&&s.depth===n+1?[{...s,branch:"last"}]:[]:(n=s.kind==="subject"&&Ui(s,t)?s.depth:null,[s]))}var cT=e=>e.filter(t=>t.kind==="ask"&&t.depth===1),zm=(e,t)=>e.ask!==null||e.hasChildren&&!Ui(e,t);function Ms(e,t,n=Wd){let s=e.flatMap(o=>o.kind==="work-fold"&&t(o.id)?[o,...o.rows]:[o]);return Vd(s,n)}var Is=e=>e===null||e.milestonesLine!==null?[]:e.milestones,Ui=(e,t)=>e.foldCount>0&&t(e.id);function Cs(e,t=Wd){return Ui(e,t)?cT(e.rows):Vd(e.rows,t)}function Bd(e,t=Wd){return[...Is(e.goal).flatMap(s=>[...s.subject?[{...s.subject,foldCount:0}]:[],...Cs(s,t)]),...Vd(e.rows,t)]}function Jm(e){return Ms(Bd(e),()=>!0)}var le="goal",pT={question:"View question",task:"View task"},Zm=(e,t,n)=>({press:{action:"show-row",tab:e,id:t},label:n,hotkey:"v",kind:"view",emphasis:"normal"});function ji(e){return e.kind==="work-fold"?[fT(e.id,e.text)]:e.kind==="ask"?[Zm("needsYou",e.ask.id,pT[e.ask.kind])]:e.kind==="link"&&e.viewLabel!==null?[Zm(e.to.tab,e.to.id,e.viewLabel)]:[]}var fT=(e,t)=>({press:{action:"toggle-fold",foldId:e},label:t,hotkey:"f",kind:"view",emphasis:"quiet"}),eg={press:{action:"remove-goal"},label:"Remove",hotkey:"r",kind:"mark",emphasis:"quiet"},mT={press:{action:"restore-goal"},label:"Undo",hotkey:Yo,kind:"mark",emphasis:"normal"},tg=e=>({press:{action:"type-goal",text:""},label:"Set a goal",hotkey:"s",kind:"view",emphasis:e});function Gi(e){let t=e.goal;return t===null?[...e.canRestoreGoal?[mT]:[],tg(e.isEmpty?"primary":"quiet")]:t.isMet?[tg("normal"),eg]:[{press:{action:"type-goal",text:t.text},label:"Edit",hotkey:"e",kind:"view",emphasis:"quiet"},eg]}var ng={placeholder:"An outcome to work toward"},sg=e=>e.goal===null||e.goal.isMet?"Set":"Save";function Kd(e){return e.how==="done"||e.how==="dismissed"}function Vi(e){return Kd(e)&&!e.isSentToAgent}function Pt(e,t,n){return{state:"pending",parts:e.flatMap(s=>s.kind==="send"?[]:[{kind:s.kind,name:s.name,isCommand:s.kind==="copy"&&s.isCommand,error:null}]),at:t,...n?{pressId:n}:{}}}function Wi(e,t,n){let s={...n,action:t.action};return e&&e.kind!=="local"?{...e,result:s}:{kind:"local",...t,at:s.at,result:s,...ig(e)}}function ig(e){let t=e?.explanation?.replyId;return t?{explanation:{replyId:t}}:{}}function ag(e,t){if(!/^[if]\\d+$/.test(e))return null;let n=/^step-(\\d+)$/.exec(t.action);if(n)return{action:"step",id:e,step:Number(n[1]),label:t.text};switch(t.action){case"previews":return{action:"previews",id:e};case"answer":return{action:"answer",id:e,option:t.text};case"explain":case"compare":case"address":case"issue":case"discuss":return{action:t.action,id:e};default:return null}}function lg(e,t,n,s){let o={...e};for(let[r,i]of Object.entries(t)){let a=o[r];s!==void 0&&a?.pressOrder!==void 0&&a.pressOrder>s||(o[r]=i)}for(let r of n){let i=o[r];s!==void 0&&i?.pressOrder!==void 0&&i.pressOrder>s||delete o[r]}return o}function qd(e,t){return e?.action===t&&e.kind!=="local"&&e.delivery?.state!=="failed"}function dg(e,t,n,s,o){let r=o?.action==="type"&&o.delivery?.state==="unconfirmed"&&o.delivery.id?{id:o.delivery.id,arrived:!1}:o?.priorReply;return{kind:e,action:t,text:n,at:s.now,...t!=="type"&&r&&{priorReply:r},turnsStarted:s.turnsStarted,...qd(o,t)?{isRepeat:!0}:{},...ig(o)}}function gT(e){let t=e.delivery===void 0||e.delivery.state==="arrived";return e.kind!=="local"&&t&&!e.explanation?.isAwaitingReply}function og(e,t,n,s,o){let r=o&&gT(o)?{previous:o}:{};return{...e,delivery:{state:"held",message:t,until:s.now+s.holdMs,by:n,...r}}}function hT(e){let t=e.delivery?.state==="held"?e.delivery.previous:void 0;return t?{last:t}:{dropLast:!0}}var rg=e=>`fix sent for ${e}`;function Un(e){return e?.delivery?.state==="held"}function er(e){return e?.kind==="handoff"&&Un(e)}function ug(e,t,n,s){let o={stale:!0},r=s.answerMessage??xe.answer,i=p=>({...dg(p,je(n),Vo(n),s,t),...n.action==="type"?{reply:n.text.trim()}:{}}),a={ledger:e,last:null,effects:[]};if(n.id===le)return Xm(e,n,i,s.now);if(n.action==="undo"){let p=e.findings.some(w=>w.id===n.id);if(t&&Un(t)){let w=S=>S.at===t.at&&(S.id===n.id?S.how==="answered":S.outcome===rg(n.id)),y=e.closed.findLast(w),b={...a,...hT(t)};return y?{...b,ledger:ln(e,y.id),reopenedId:y.id}:b}if(e.items.some(w=>w.id===n.id)||p)return o;let g=e.closed.findLast(w=>w.id===n.id);if(g?.item&&Vi(g))return{...a,ledger:ln(e,n.id),reopenedId:n.id};let k=e.closedFindings.findLast(w=>w.id===n.id);return k&&Vi(k)?{...a,ledger:Ls(e,n.id),reopenedId:n.id}:o}if(n.action==="show-explanation"){let p=t?.explanation?.replyId;if(!p)return o;let g=[{kind:"scroll",requestId:p,name:"the explanation"}],k={action:je(n),text:Vo(n)};return{ledger:e,last:Wi(t,k,Pt(g,s.now,s.localPressId)),effects:g}}let l=(p,g=null)=>({ledger:e,last:og(i("handoff"),p,g,s,t),effects:[]}),d=e.findings.find(p=>p.id===n.id);if(d){let p=g=>({ledger:e,last:i("talk"),effects:[{kind:"send",text:xe.finding(d,g),by:null}]});switch(n.action){case"address":{let g=l(xe.finding(d,"address")),k=e.items.find(w=>w.id===d.askedAs);return k?{...g,ledger:vs(e,k.id,{how:"update",outcome:rg(d.id)},s.now)}:g}case"issue":return l(xe.finding(d,"issue"));case"explain":case"discuss":return p(n.action);case"type":{let g=n.text.trim();return g?l(xe.finding(d,"typed",g)):a}case"dismiss":return{ledger:Hi(e,n.id,{how:"dismissed",outcome:"dismissed"},s.now),last:null,effects:[]};default:return o}}let c=e.items.find(p=>p.id===n.id);if(!c){let p=n.action==="type"?wT(e,n,r):null;return n.action!=="type"||p===null?o:n.text.trim()?l(p):a}let m=p=>({ledger:vs(e,c.id,{how:"answered",outcome:p},s.now),last:og(i("mark"),r(c,p),{id:c.id,action:"answer"},s,t),effects:[]});switch(n.action){case"answer":return c.options.includes(n.option)?m(n.option):o;case"type":{let p=n.text.trim();return p?l(c.kind==="question"?r(c,p):xe.taskReply(c,p)):a}case"explain":return{ledger:e,last:i("talk"),effects:[{kind:"send",text:xe.explain(c),by:{id:c.id,action:"explain"}}]};case"compare":return{ledger:e,last:i("talk"),effects:[{kind:"send",text:xe.compare(c,s),by:{id:c.id,action:"compare"}}]};case"done":return{ledger:vs(e,c.id,{how:"done",outcome:"done"},s.now),last:null,effects:[]};case"dismiss":return{ledger:vs(e,c.id,{how:"dismissed",outcome:"dismissed"},s.now),last:null,effects:[]};case"step":{let p=Fi(c,s.sessionPrs)[n.step];if(!p||p.label!==n.label)return o;let g=Cd(c,p),k=g.find(w=>w.kind==="send");return k?{...l(k.text,k.by),effects:g.filter(w=>w.kind!=="send")}:{ledger:e,last:Wi(t,{action:je(n),text:Vo(n)},Pt(g,s.now,s.localPressId)),effects:g}}case"previews":{let p=Ai(c);if(p.length===0)return o;let g=Pt(p,s.now,s.localPressId);return{ledger:e,last:Wi(t,{action:je(n),text:Vo(n)},g),effects:p}}default:return o}}function wT(e,t,n){let s=t.text.trim(),o=e.closed.findLast(i=>i.id===t.id)?.item,r=e.closedFindings.findLast(i=>i.id===t.id);return o?o.kind==="question"?n(o,s):xe.taskReply(o,s):r?xe.finding(r,"typed",s):null}function _t(e){return e.startsWith("pr:")||e.includes(" ")}var jn=\'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"\';function cg(e,t){let n=t-4;switch(e){case"\\u2713":return`<polyline points="0.6,${n+4.4} 3,${n+6.8} 7.4,${n+1.4}" ${jn} stroke-width="1.4"/>`;case xt.mark:return`<rect x="1" y="${n+1}" width="6" height="6" rx="1.3" ${jn} stroke-width="0.95"/>`;case"\\u25B2":return`<polygon points="4,${n+.6} 7.8,${n+7.4} 0.2,${n+7.4}" fill="currentColor"/>`;case"\\u2726":return`<path d="M4,${n} Q4.6,${n+3.4} 8,${n+4} Q4.6,${n+4.6} 4,${n+8} Q3.4,${n+4.6} 0,${n+4} Q3.4,${n+3.4} 4,${n} Z" fill="currentColor"/>`;default:return null}}function bT(e){let t=e-4;return`<path d="M1.2,${t+8.2} Q3.4,${t+4.4} 7.4,${t-.2}" ${jn} stroke-width="1.9"/><path d="M2.2,${t+1.4} Q3.8,${t+4.4} 5.6,${t+7.4}" ${jn} stroke-width="1.6"/>`}function yT(e){let n=Math.PI/4*.38,s=o=>`${(e.x+4.85*Math.cos(o)).toFixed(2)},${(e.y+4.85*Math.sin(o)).toFixed(2)}`;return Array.from({length:8},(o,r)=>{let i=r*Math.PI/4-n/2;return`<path d="M${s(i)} A${4.85},${4.85} 0 0 1 ${s(i+n)}" ${jn} stroke-width="1.4"/>`}).join("")}function kT(e){let n=4.85*Math.SQRT1_2,s=(o,r)=>`${(e.x+o).toFixed(2)},${(e.y+r).toFixed(2)}`;return`<circle cx="${e.x}" cy="${e.y}" r="${4.85}" ${jn} stroke-width="1.4"/><path d="M${s(-n,n)} L${s(n,-n)}" ${jn} stroke-width="1.4"/>`}function pg(e,t,n){return e===qo.lapsed?bT(t):e===q["waits-on-other"].mark?yT(n):e===Rt.cancelled.text?kT(n):null}var G=5120,tr=400,Bi=1e3,Yd=30*6e4,Xd=6e4;function fg(e,t){let n=Object.entries(e).flatMap(([s,o])=>o.action==="compare"?[o.at+Yd]:o.kind==="handoff"&&_t(s)&&o.repliedAt!==void 0?[o.repliedAt+Xd]:[]).filter(s=>s>t);return n.length>0?Math.min(...n):null}function nr(e){return e.delivery?.state==="queued"?e.delivery.sentAt??e.at:e.at}function ST(e,t){return e?.delivery?.state==="queued"&&t-nr(e)>=Bi}function Ns(e,t){return e?.delivery?.state==="held"?"held":e?.delivery?.state==="unconfirmed"?"unconfirmed":e?.delivery?.state!=="queued"?null:ST(e,t)?"queued":"sending"}var Gn=1e3;function mg(e,t){return e!==null&&t-e.last<Gn?{since:e.since,last:Math.max(t,e.last)}:{since:t,last:t}}function Qd(e,t,n){return e!==null&&n-e.last<Gn&&e.since<=t}function xT(e,t){return t?.some(({from:n,to:s})=>e>=n&&(s===null||e<s))??!1}var zd={replies:{},discarded:{},shownSince:null,listInput:null};function Wn(e,t){return t!==null&&e>=t}function Ds(e,{shownSince:t,timesAway:n}){return Wn(e,t)&&!xT(e,n)}function gg(e,t,n){let s=e.at+n;return t!==null&&t>e.at&&!e.canUndo?Math.min(t,s):s}function Jd(e,t){return e!==null&&e<=t}function Ee(e){let t=e.filter(n=>n!==null);return t.length>0?Math.min(...t):null}function Vn(e){return e==="held"||e==="sending"||e==="queued"}function Ki(e,{shownSince:t,timesAway:n,lastTypedMessageAt:s,listInput:o,now:r,settleWindowMs:i,undoShown:a,pressOutSince:l},d){let c=gg(e,s,i),m=d!==void 0&&(a??[]).includes(d),p=Vn(e.delivery)&&(e.sentAt??e.at)<=c,g=r<c||m||Jd(l,c)||Qd(o,c,r);return p||Ds(e.at,{shownSince:t,timesAway:n})&&g}function hg(e,{lastTypedMessageAt:t,listInput:n,now:s,settleWindowMs:o}){let r=e.flatMap(i=>{let a=gg(i,t,o);if(a>s)return[a];let l=n===null?null:n.last+Gn,d=l!==null&&l>s;return!Vn(i.delivery)&&d?[l]:[]});return r.length>0?Math.min(...r):null}function Fs({state:e},t,n){return e.is!=="settled"||Vn(e.delivery)||Ds(e.at,{shownSince:t,timesAway:n})}function Zd(e,t){return Object.fromEntries(Object.entries(e).filter(([,n])=>Wn(n,t)))}var $s=e=>e.text.trim()!=="";function wg(e){return Object.keys(e).filter(t=>e[t]!==void 0&&$s(e[t]))}function qi(e,t){return Object.fromEntries(Object.entries(t).flatMap(([n,s])=>n===e||$s(s)?[[n,s.since]]:[]))}function Ut(e,t,n){return t-e<n}function Yi(e,t,n,s){return Vi(e)&&Ut(t,n,s)}var eu=300,bg=_d.length*eu;function yg(e){return Jm(e).some(t=>(t.kind==="subject"||t.kind==="child")&&t.isRunning)}var kg=G,tu=3e4;var Kn=["needsYou","findings","prs"],Bn={id:null,index:-1,guard:null},RT={isFetchingPrs:!1,hasAsksBlocker:!1,lastTypedMessageAt:null};function jt(e,t="needsYou"){return{config:e,host:RT,tab:t,isHelpShown:!1,shownSince:null,timesAway:[],isVisible:!0,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1,rowsSeen:{},heldArrivals:{},newRows:{},closedSeen:{},pendingResults:[],selection:{needsYou:Bn,findings:Bn,prs:Bn},statusSelection:null,waitingSeen:{},heldClose:{},restoring:null,collapses:{},handOffOpened:null,repliedOn:null,statusUnfolded:[],optionsShown:[],typing:null,drafts:{},discarded:{},pressesOut:{},nextPressId:1,sentReplies:{},notes:{},errors:{},notice:null,listInput:null,undoSeen:{},demoReplies:[]}}var M=(e,...t)=>({ui:e,commands:t});function nu(e,...t){return t.reduce((n,s)=>{let o=s(n.ui);return{ui:o.ui,commands:[...n.commands,...o.commands]}},e)}var sr={runningMarks:"pulse",titleTint:"self",undoClock:"first-read",countsClicks:!0},et=new Map,qn=new Map,Ve=new Set,dn=new Set,L=new Map,un=new Map,Be=window,De=Be.__inboxHandoff??null,I=De?.root??document.getElementById("app"),fe=new AbortController,Hs=new Set,Us=new Set,cn=new Map,su=class{view=null;thread=null;isDemo=!1;readError=null;serverNote=null;isConnected=!1;hostCapabilities={};stagedHostChanges={};pollFailures=0;readAt=0;ui=jt(sr,"overview");serverView=null;focusField=null;isReadDraw=!1;answeredRows=new Set;lastLists=null;lastPrs=null;lastStatus=null;lastBanners=null;lastCounts=null;requested=0;shown=0;activePresses=0;viewGeneration=0;isDisposed=!1;isActive=De===null;requestedPage=null;updateError=null;herdrAsk=null;herdrFailure=null;draw},f=new su;var Yn="data-work";function Sg(e,t){return e.filter(n=>n.top>=0&&n.top<t).flatMap(n=>n.work.split(" ").filter(Boolean))}var ou=new Map;function xg(e,t){for(let n of e)ou.set(n,t)}function ru(){let e=Object.fromEntries(ou);return ou.clear(),e}var au=5,de="\\u2007\\xB7\\u2002",or=[{kind:"question",title:"Questions",list:"questions"},{kind:"task",title:"Tasks",list:"tasks"}];function Xi(e,t,n,s,o,r=!1){let i=r&&o==="held"&&Ut(t,n,s);return{is:"settled",label:vT(e),at:t,canUndo:i||Yi(e,t,n,s),offersUndo:r||Kd(e),undoLabel:r?ie.cancel:ie.undo,closedAs:Zo(e),delivery:o}}var Rg=e=>e==="terminal"||e==="omp",ie={retry:"Try again",goToSession:"Go to session",send:"Send",cancel:"Cancel",newLine:"new line",discard:"Discard",draftKept:"Your draft is kept",clickField:"Click the field to type",relevantFile:"Relevant file: ",allOptions:e=>`All ${e} options`,undo:"Undo"},lu="you stopped this session. It takes inbox messages again after you write to it.";function Qi(e,t){return t&&e===lu?{label:ie.goToSession,emphasis:"normal"}:null}function zi(e,t){return t?.isSendHeld===!0&&e===lu}function du(e){return e?"Resuming\\u2026":"Resume"}function AT(e,t){let{optionDescriptions:n}=e,s=n&&Object.hasOwn(n,t)?n[t]??null:null,o=e.rec===t&&e.recReason?e.recReason:null;return s===null&&o===null?null:{option:t,description:s,reason:o}}function Ag(e,t){return t.flatMap(n=>{if(e===null||n.press.action!=="answer")return[];let s=AT(e,n.press.option);return s?[{...s,isFolded:n.isFolded}]:[]})}function TT(e){return e.description===null?null:e.reason===null?e.description:`${e.description}${/[.!?]$/.test(e.description)?"":"."} ${Tg(e.reason)}`}function uu(e){return e.description===null&&e.reason!==null?Tg(e.reason):null}var Tg=e=>`Recommended: ${e}`;function Pg(e){return e?TT(e)??uu(e):null}function cu(e,t){return e.replyKind==="answer"?"Your answer":`Your reply to ${t}`}function _g(e,t){if(!e.isPrimary||e.isOut===!0)return e.label;let n=`${e.label} (recommended)`;return t&&!t(n)?e.label:n}function pu(e){return e.state.is==="held"?"discard":"cancel"}function js(e){return e.state.is==="open"}function Eg(e){return e.filter(t=>t!==void 0&&js(t)&&t.type!=="dialog").length}function fu(e){let t=e.feedback;return e.state.is==="handedOff"&&(t?.is==="done"||t?.is==="local"&&t.result.state==="done")}var iu={text:Nn,isRunning:!0},vg={text:q.queued.mark,isRunning:!1};function mu(e){if(e.state.is==="settled")return rr(e.state);let t=e.feedback;return e.state.is==="open"&&t?.is==="working"?iu:e.state.is!=="handedOff"||!t?null:t.is==="sending"?iu:t.is==="queued"?vg:{text:fu(e)?q.done.mark:"",isRunning:!1}}function PT(e){let t=e.type==="task"?xt:e.type==="dialog"?St:Rs,n=e.finding?Ce[e.finding.kind]:t;return{text:n.mark,isRunning:!1,tone:n.tone}}function Lg(e){return mu(e)??(e.state.is==="open"?PT(e):null)}function Re(e){return[...e.needsYou.questions,...e.needsYou.tasks,...e.findings.rows]}function Xn(e){let t=Ie(e);return t==="just now"?"now":t.replace(/ ago$/,"")}function Og(e){return e==="held"?"sending":e==="queued"||e==="unconfirmed"||e==="sending"?e:"arrived"}function _T(e){return e.replace(/\\s+/g," ").trim()}function Gt(e,t,n){if(n!==void 0){let s=_T(n);switch(e){case"sending":return`Sending reply: ${s}`;case"queued":return`Queued reply: ${s}`;case"unconfirmed":return`Reply not confirmed: ${s}`;case"arrived":return`Replied: ${s}`}}switch(e){case"sending":return`Sending: ${t}`;case"queued":return`Queued: ${t}`;case"unconfirmed":return`Not confirmed: ${t}`;default:return t}}function rr({closedAs:e,delivery:t}){return Og(t)==="sending"?iu:t==="queued"?vg:{text:t===null?qo[e]:"",isRunning:!1}}function Ji(e){return e.closedAs==="handled"?"done":"muted"}function Zi(e,t,n){return Gt(Og(t),e,n)}var ET=120;function ir(e){return nn(e,t=>t.length<=ET)}function vT(e){return e.askedAs!==void 0&&e.how!=="dismissed"?"Now a question in Asks":kt(ir(e.outcome))}var ar=3e3,gu=G+2*ar;function LT(e,{input:t,now:n,pressOutSince:s}){let o=e+G;return n<o||Jd(s,o)||Qd(t,o,n)}function hu(e,t,n){let s=Vn(t.delivery)||LT(n.seen.get(e)??n.now,n);return Fs({state:t},n.shownSince,n.timesAway)&&s}function Mg(e,t,n=new Set,{timesAway:s=[],seen:o=new Map,input:r=null,now:i=Date.now(),localPressSince:a=null}={}){let l=c=>({shownSince:t,timesAway:s,seen:o,input:r,now:i,pressOutSince:Ee([c,a])}),d={needsYou:l(e.needsYou.pressOutSince),findings:l(e.findings.pressOutSince)};return new Set(Re(e).filter(c=>c.state.is==="settled"&&(n.has(c.id)||hu(c.id,c.state,c.finding?d.findings:d.needsYou))).map(c=>c.id))}function Ig(e,t){return t-e<G}De&&(De.dispose=lr);function J(e,t){if(f.isDisposed)return 0;let n=window.setTimeout(()=>{Hs.delete(n),f.isDisposed||e()},t);return Hs.add(n),n}function Wt(e){e!==void 0&&(window.clearTimeout(e),Hs.delete(e))}function lr(){if(!f.isDisposed){f.isDisposed=!0,fe.abort();for(let e of Hs)window.clearTimeout(e);Hs.clear();for(let e of Us)e.onfinish=null,e.oncancel=null,e.cancel();Us.clear();for(let e of cn.values())e.reject(new Error("Inbox page replaced"));cn.clear(),Go(null,I),f.isActive&&document.body.classList.remove("still")}}function dr(e,t,n){return f.isDisposed?Promise.reject(new Error("Inbox page replaced")):new Promise((s,o)=>{let r=Be.__inboxRequestId=(Be.__inboxRequestId??Date.now())+1,i=n===void 0?void 0:J(()=>{cn.delete(r)&&o(new Error(`The inbox did not answer in ${Math.round(n/1e3)} s`))},n);cn.set(r,{resolve:s,reject:o,timer:i}),parent.postMessage({jsonrpc:"2.0",id:r,method:e,params:t},"*")})}window.addEventListener("message",e=>{if(f.isDisposed||e.source!==null&&e.source!==parent)return;let t=e.data;if(!(!t||t.jsonrpc!=="2.0")){if(t.id!=null&&!t.method&&cn.has(t.id)){let n=cn.get(t.id);cn.delete(t.id),Wt(n.timer),t.error?n.reject(t.error):n.resolve(t.result);return}t.method==="ui/notifications/host-context-changed"&&(f.isActive?ea(t.params??{}):f.stagedHostChanges=OT(f.stagedHostChanges,t.params??{})),f.isActive&&t.id!=null&&t.method&&parent.postMessage({jsonrpc:"2.0",id:t.id,result:{}},"*")}},{signal:fe.signal});function ea(e){if(!(f.isDisposed||!f.isActive)){e.theme&&(document.documentElement.dataset.theme=e.theme);for(let[t,n]of Object.entries(e.styles?.variables??{}))document.documentElement.style.setProperty(t,n)}}function OT(e,t){return{...e,...t,styles:{...e.styles,...t.styles,variables:{...e.styles?.variables,...t.styles?.variables}}}}async function ut(e,t={},n){let s=await dr("tools/call",{name:e,arguments:t},n);if(f.isDisposed)throw new Error("Inbox page replaced");if(!s||s.isError||s.structuredContent===void 0)throw new Error(s?.isError&&s.content?.[0]?.text||"The answer had nothing to show");return s.structuredContent}var ct=3*ar;var Cg=8e3;var MT={codex:{host:"codex",client:"codex",agent:"Codex",connectError:"The inbox could not connect to Codex.",goneText:"Quit and reopen Codex to load the installed inbox. Its files were moved or removed, so it still runs the version Codex started with."},antigravity:{host:"antigravity",client:"antigravity",agent:"Antigravity",connectError:"The inbox could not connect to Antigravity.",goneText:"Quit and reopen Antigravity to load the installed inbox. Its files were moved or removed, so it still runs the version Antigravity started with.",restartText:"Quit and reopen Antigravity to finish updating the inbox. Until then, part of its server is from the version Antigravity started with.",maxReplyChars:Cg}},IT="antigravity",ue=MT[IT];function wu(e,t){let n=e?.delivery?.state!=="failed"?e?.turnsStarted:void 0;return n!==void 0&&n<=t.turnsStarted&&t.turnsApplied<=n}function Ng(e,t){return e?.kind==="handoff"&&wu(e,t)}function bu(e,t){let{delivery:n}=e;return n?.state==="unconfirmed"&&t.some(s=>s.deliveryId===n.id&&s.phase==="attempting")}function ta(e,t){return!e.startsWith("pr:")&&t?.kind==="handoff"&&t.action!=="address"}function yu(e,t){return e?.action!=="address"||e.isKept||e.delivery?.state==="failed"?!1:e.delivery?.state!=="unconfirmed"||bu(e,t)}var r0=new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both\nbut by can could did do does doing done each either else every everything first for from get go going had has have\nhere how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones\nonly or other others our out over own rest same should so some something soon still such sure than that the their\nthem then there these they this those to today too until up us want was way we were what when where whether which who why\nwill with would yes yet you your\napprove proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo\nrun merge push pull commit deploy ship publish open close post send file fix build make try test check\nreview mark ready use take add remove delete update change apply land rebase install copy move create write draft\nedit set show see look pick choose decide answer reply tell say ask like prefer handle follow work\npr prs branch thing step plan design option variant version note rule issue item task question proposal idea\ncode problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\\s+/));var CT="```";var NT=`\n${Sd.replace(/[[\\]]/g,"\\\\$&")}\n(?:${CT}\n)?(?=\n|$)`,l0=new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${NT}|$)`,"g");var _0=new RegExp("^\\\\p{Lu}[\\\\p{L}\\\\p{M}\'\\u2019-]*(?=[\\\\s,:;.!?]|$)","u");var $0=new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue\nnot yet now later nope never mind skip both neither either none recommended recommendation option first second third\nlast one two three done did finished completed ran please thanks thank keep leave that this them those go\nuser person they said says answered chose picked wants asked confirmed`.split(/\\s+/).map($n));var WT="This changed before your press. Nothing was sent.";function Gs(){return WT}function Dg(e){return e.error===null&&e.note===null&&!e.isUnconfirmed}function Fg(e,t,n,s){let o=ug(e,t,n,s);return"stale"in o||!o.last?o:{...o,last:$g(o.last,o.effects)}}function $g(e,t){let n=t.find(s=>s.kind==="send");return n?{...e,delivery:{state:"queued",message:n.text}}:e}function Hg(e,t,n){return e.is==="done"&&t?e.label:pn(e,n)}function Ug(e,t){let n=e.feedback;if(!n)return null;let s=e.otherMachine?.name??null;return fu(e)?n.is==="done"?n.label:n.is==="local"?xu(n.result,t,s):pn(n,t,s):pn(n,t,s)}function ur(e){return e?.is==="sending"?e.sentAt:e?.is==="working"?e.at:e?.is!=="local"?null:e.talkOutSince??(e.result.state==="pending"?e.result.at:null)}function jg(e){return e?.is==="working"&&e.isHandoff===!0?null:ur(e)}function Ke(e,t,n,s,o,r){let i=t?.result;if(n&&o-n.at<G&&n.at>=Math.max(t?.at??0,i?.at??0))return{is:"note",note:n.note,at:n.at};if(i&&(i.state!=="done"||o-i.at<G)){let y=t.kind==="talk"?Ke(e,{...t,result:void 0},void 0,s,o,r):null,S=y?.is==="working"||y?.is==="sending"||y?.is==="queued"?y.is==="sending"?y.sentAt:y.at:void 0;return{is:"local",result:i,...S===void 0?{}:{talkOutSince:S}}}if(!t||t.kind==="local")return null;let a=t.delivery,l=Ns(t,o);if(l==="queued"||l==="unconfirmed")return{is:l,label:Gt(l,t.text,t.reply),at:t.at};if(a?.state==="failed")return{is:"notSent",reason:a.reason,retry:ag(e,t)};let d=wu(t,s),c=t.action==="compare"&&!(r!==void 0&&r>=t.at),m=o-t.at>=Yd,p=VT[t.action],g=t.kind==="handoff"&&_t(e)&&t.repliedAt===void 0;if((t.kind==="talk"||g)&&p&&(d||c&&!m))return{is:"working",label:p,at:t.at,...t.kind==="handoff"?{isHandoff:!0}:{}};if(l==="sending")return{is:"sending",label:Gt("sending",t.text,t.reply),at:t.at,sentAt:nr(t)};if(c)return{is:"noComparison",at:t.at};if(!d&&!_t(e)&&ta(e,t))return{is:"stillOpen",at:t.at};let w=t.kind==="handoff"&&t.action.startsWith("step-");return{is:"done",label:Gt("arrived",na(t),t.reply),at:t.at,...w?{isHandedStep:!0}:{},...KT.has(t.action)?{isStillWaiting:!0}:{}}}function Ru(e,t,n,s,o,r,i){if(t.is==="settled")return null;let a=Ke(e,n,s,o,r,i);if(t.is!=="held")return a;let l=a?.is==="notSent"&&n?.action==="type"&&n.at>=t.at;return a?.is==="note"||l?a:{is:"closed",label:t.label,at:t.at}}function Ws(e,t,n,s,o,r){return Ru(e,t,n,void 0,s,o,r)}var cr=e=>e.kind==="opportunity"?"Do it":"Fix",VT={explain:"Explaining\\u2026",compare:"Comparing\\u2026",discuss:"Discussing\\u2026","thread-discuss":"Discussing\\u2026","thread-draft":"Drafting a reply\\u2026","pr-rank-again":"Ranking\\u2026","pr-conflicts":"Resolving conflicts\\u2026","pr-address-all":"Addressing\\u2026","pr-merge":"Merging\\u2026","thread-address":"Addressing\\u2026","check-fix":"Fixing\\u2026"},BT={address:()=>"Handed off",issue:()=>"Asked to file",discuss:()=>"Discussed",explain:()=>"Explained",compare:()=>"Compared",dismiss:()=>"Dismissed",type:()=>"Replied","thread-address":()=>"Addressed","thread-discuss":()=>"Discussed","thread-draft":()=>"Drafted a reply","pr-conflicts":()=>"Asked to resolve conflicts","pr-merge":()=>"Asked to merge","pr-address-all":e=>e.replace(/^Address\\b/,"Addressed"),"check-fix":()=>"Asked to fix","pr-rank-again":()=>"Ranked"};function na(e){return BT[e.action]?.(e.text)??e.text}var KT=new Set(["check-fix"]);function Au(e){return e?.is==="notSent"||e?.is==="local"&&e.result.state==="failed"}var sa=e=>Au(e)?"error":"muted";function Tu(e){return e?.is==="done"||e?.is==="local"&&e.result.state==="done"}function Pu(e){return e.is==="done"||e.is==="working"||e.is==="stillOpen"||e.is==="noComparison"||e.is==="sending"||e.is==="queued"||e.is==="unconfirmed"||e.is==="closed"}function oa(e,t){return e&&Pu(e)?e.at:t}function Gg(e){return e?.is==="working"||e?.is==="sending"||e?.is==="queued"||e?.is==="unconfirmed"||e?.is==="local"&&e.result.state==="pending"}function pr(e,t){return t?.is==="local"&&t.result.state!=="pending"&&t.talkOutSince!==void 0?e?.action??null:Gg(t)?(t?.is==="local"?t.result.action:e?.action)??null:null}function ra(e,t){let n=t?.is==="unconfirmed"?null:pr(e,t);return n==="type"?null:n}function ia(e,t,n){return qd(e,t)&&(!n||e?.isRepeat===!0)}function aa(e,t){let n=e?.is==="done"&&e.isStillWaiting===!0;return t&&(Gg(e)||e?.is==="local"||n)}var fr=e=>e==="mark";var qT=(e,t)=>t!==null?`Run it on ${t}.`:Rg(e)?"Run it in a terminal, or type ! and paste.":"Run it in Terminal.",Su={open:{pending:"Opening",done:"Opened",failed:"open"},copy:{pending:"Copying",done:"Copied",failed:"copy"},"refresh-prs":{pending:"Refreshing",done:"Refreshed",failed:"refresh"},rerun:{pending:"Starting a re-run of",done:"Started a re-run of",failed:"start a re-run of"},scroll:{pending:"Showing",done:"Shown",failed:"show"}},YT=e=>e.kind==="scroll"?"Shown in the conversation":`${Su[e.kind].done} ${e.name}`;function xu(e,t,n){let s=e.parts.length>1&&e.parts.every(l=>l.kind==="open"&&l.error===null&&/^(?:PR #|merge request !)\\d+$/.test(l.name)),o=e.parts.every(l=>l.name.startsWith("merge request")),r=s?[{...e.parts[0],name:`${e.parts.length} ${o?"merge requests":"PRs"}`}]:e.parts;if(e.state==="pending")return`${r.map(l=>`${Su[l.kind].pending} ${l.name}`).join(de)}\\u2026`;let i=r.map(l=>l.error===null?YT(l):`Could not ${Su[l.kind].failed} ${l.name}: ${l.error}`).join(de);if(e.state==="failed")return i;let a=r.some(l=>l.kind==="copy"&&l.isCommand);return`${i}${a?`. ${qT(t,n)}`:""}`}function pn(e,t,n=null){switch(e.is){case"note":return Gs();case"local":return e.result.state==="done"?`\\u2713 ${xu(e.result,t,n)}`:xu(e.result,t,n);case"sending":return e.label;case"queued":return e.label;case"unconfirmed":return e.label;case"notSent":return`Not sent: ${e.reason}`;case"done":return e.isHandedStep?`\\u2713 Handed off: ${e.label}`:`\\u2713 ${e.label}`;case"working":return e.label;case"stillOpen":return"Still open";case"noComparison":return"No comparison came back";case"closed":return e.label}}var XT=[..."abcfghilm"];function QT(e){return e.kind==="question"&&e.isDesignChoice===!0&&e.options.length>=2}function zT(e){return e.step.some(t=>t.kind==="run")?"handoff":"local"}var JT=new Set(["type","show-explanation","explain","compare","discuss","dismiss","discard"]),Wg={done:"d",address:"a",issue:"i",type:"t","show-explanation":"s",explain:"e",compare:"p",previews:"o",discuss:"d",dismiss:"x",discard:"x"};function Bg(e){return e.reduce((t,n)=>t===null||n.at>=t.at?n:t,null)}function Kg(e,t,n){return e==="prs"?eP(n):ZT(e==="needsYou"?[...t.questions,...t.tasks]:t.findings)}function ZT(e){return e.flatMap(t=>{let n="settled"in t?t.settled.actions.find(s=>s.press.action==="undo"):void 0;return n&&"settled"in t?[{press:n.press,at:t.state.at}]:[]})}function eP(e){return e.flatMap(t=>t.state.is==="settled"&&t.state.canUndo?[{press:{action:"pr-undo",ref:t.pr.ref},at:t.state.at}]:[])}function qg(e,t,n,s,o=!1,r=!1){let{id:i,item:a,steps:l}=e,d=pr(t,s),c=ra(t,s),m=t?.explanation?.isFirstReply===!0&&d==="explain",p=r&&t?.explanation?.replyId!==void 0&&!m,g=(b,S,A,T={})=>{let R=je(b),_=b.action==="done"?"done":b.action==="step"?Pm(l[b.step]):void 0;return{press:b,label:b.action!=="type"&&ia(t,R,d===R)?`${S} again`:S,kind:A,emphasis:T.isPrimary||b.action==="address"?"primary":b.action==="type"||b.action==="discuss"||b.action==="explain"||b.action==="show-explanation"||b.action==="compare"||b.action==="dismiss"||b.action==="discard"?"quiet":"normal",..._?{icon:_}:{},isPrimary:T.isPrimary??!1,isFolded:T.isFolded??!1,isFollowUp:JT.has(b.action),...Wg[b.action]?{hotkey:Wg[b.action]}:{},isOut:c===R||b.action==="undo"&&o}};if(n.is==="settled")return n.canUndo||n.offersUndo&&o?[g({action:"undo",id:i},n.undoLabel,"view")]:[];if(n.is==="held")return[g({action:"type",id:i,text:""},"Reply","handoff"),g({action:"discard",id:i},ie.discard,"view")];let k=l.map((b,S)=>g({action:"step",id:i,step:S,label:b.hostLabel??b.label},b.label,zT(b))),w=[...p?[g({action:"show-explanation",id:i},yd,"local")]:[],g({action:"explain",id:i},"Explain","talk")];return a?a.kind==="task"?[...k,...a.options.length>0?a.options.map((b,S)=>g({action:"answer",id:i,option:b},b,"mark",{isFolded:Vg(S,a.options.length)})):[g({action:"done",id:i},"Done","mark")],g({action:"type",id:i,text:""},"Reply","handoff"),...w,g({action:"dismiss",id:i},"Dismiss","mark")]:[...(a.rec&&a.options.includes(a.rec)?[a.rec,...a.options.filter(b=>b!==a.rec)]:a.options).map((b,S)=>g({action:"answer",id:i,option:b},b,"mark",{isPrimary:b===a.rec,isFolded:Vg(S,a.options.length)})),...a.previewPage?[g({action:"previews",id:i},Wf(e.otherMachine),"local")]:[],...k,g({action:"type",id:i,text:""},"Reply","mark"),...w,...QT(a)?[g({action:"compare",id:i},"Compare","talk")]:[],g({action:"dismiss",id:i},"Dismiss","mark")]:[g({action:"address",id:i},e.finding?cr(e.finding):"Fix","handoff"),g({action:"issue",id:i},bd,"handoff"),g({action:"type",id:i,text:""},"Reply","handoff"),...w,g({action:"discuss",id:i},"Discuss","talk"),g({action:"dismiss",id:i},"Dismiss","mark")]}function mr(e,t,n){let s=l=>l.flatMap(d=>{if(d.state.is==="settled")return t(d.id)?[{settled:d,state:d.state}]:[];let c=n(d);return c===null?[]:[{row:c}]}),o=s(e.needsYou.questions),r=s(e.needsYou.tasks),i=Object.keys(Ce).map(l=>({kind:l,title:Ce[l].title,entries:s(e.findings.rows.filter(d=>d.finding?.kind===l))})),a=i.flatMap(l=>l.entries);return{questions:o,tasks:r,findings:a,findingGroups:i,byTab:{needsYou:[..._u(o),..._u(r)],findings:_u(a)}}}function pt(e){return"row"in e?e.row.id:e.settled.id}var Yg=e=>e.isWaiting&&!e.isCollapsed;function la(e){let t=mr(e,()=>!0,o=>o),n=new Set(e.collapsed),s=o=>o.map(r=>"row"in r?{id:r.row.id,isWaiting:js(r.row),isCollapsed:n.has(r.row.id),isHeld:r.row.state.is==="held"}:{id:r.settled.id,isWaiting:!1});return{needsYou:s([...t.questions,...t.tasks]),findings:s(t.findings)}}function tP(e,t){return e.find(n=>Yg(n)&&(!t||t.has(n.id)))?.id??null}function Xg(e,t,n){if(n.length===0)return null;if(t===null)return nP(e,n);let s=e.find(o=>o.id===t);return!s?.isCollapsed&&!s?.isHeld?null:tP(e,new Set(n))}function Qg(e,t,n){return n===0?-1:(((e<0?t>0?-1:0:e)+t)%n+n)%n}function nP(e,t){let n=new Set(t);return e.find(s=>Yg(s)&&!n.has(s.id))?.id??null}function _u(e){return e.flatMap(t=>"row"in t?[t.row]:[])}var Vg=(e,t)=>t>au&&e>=au-1;function zg(e,t,n=null){let s=e.actions,o=t?s:s.filter(w=>!w.isFolded),i=o.length<s.length?o.findLastIndex(w=>w.press.action==="answer"):-1,a=[],l=[],d=[],c=[],m=e.feedback?.is==="notSent"&&!zi(e.feedback.reason,n)?e.feedback.retry:null;if(m){let w=je(m),y=s.find(b=>je(b.press)===w)?.kind??"talk";d.push({slot:"retry",press:m,kind:y,label:ie.retry,emphasis:"normal",icon:"retry"})}let p=0;for(let[w,y]of o.entries()){let{press:b}=y;if(b.action==="answer"||b.action==="step"){let S=XT[p++],A=S===void 0?{}:{hotkey:S};if(b.action==="answer"&&e.type!=="task"){let T=e.optionDescriptions.find(_=>_.option===b.option);l.push(T);let R=Pg(T);a.push({action:{...y,press:b},note:R,...A})}else d.push({slot:"choice",action:{...y,press:b},...A});if(w===i){let T=s.filter(R=>R.press.action==="answer").length;d.push({slot:"allOptions",count:T,label:ie.allOptions(T),emphasis:"quiet"})}}else y.hotkey&&(y.isFollowUp?c:d).push({slot:"action",action:y,hotkey:y.hotkey})}let g=e.feedback?.is==="notSent"?e.feedback.reason:null,k=Qi(g,n);return{options:a,keys:d,more:c,answerRow:sP(l),sessionKey:k}}function sP(e){if(e.length<2)return null;let t=null;for(let n of e)if(n){if(n.description!==null)return null;t??=uu(n)}return{recLine:t}}function Jg(e,t,n){return e.reduce((s,o)=>s+o,0)+t*Math.max(0,e.length-1)<=n}function Eu(e){return e.checks.filter(t=>t.bucket==="fail")}function vu(e){return e.checks.filter(t=>t.bucket==="cancelled")}var oP=/^https:\\/\\/github\\.com\\/([\\w.-]+\\/[\\w.-]+)\\/actions\\/runs\\/(\\d+)/,rP=/^https:\\/\\/([\\w.-]+(?::\\d+)?\\/(?:[\\w.-]+\\/)+[\\w.-]+)\\/-\\/jobs\\/\\d+/;function Vs(e){let t=e.run?rP.exec(e.url??""):null;if(t?.[1]&&e.run)return{repo:t[1],run:e.run};let n=oP.exec(e.url??"");return n?.[1]&&n[2]?{repo:n[1],run:n[2]}:null}function Lu(e,t){return t!==null&&e.repo===t.repo&&e.run===t.run}function Bs(e,t){let n=t.bucket==="cancelled"?Vs(t):null;return n?e.checks.find(s=>s.bucket==="fail"&&Lu(n,Vs(s)))??null:null}function Qn(e){return[...Eu(e),...vu(e)]}function zn(e){return Qn(e).filter(t=>!Bs(e,t))}function qe(e){return tn(e.workflow?`${e.workflow} / ${e.name}`:e.name)}function Zg(e,t=!1){return(e.isYours!==!1||t)&&e.wasSeenOpen}function tt(e){return e.threads.filter(t=>t.isWaiting)}function da(e,t){return tt(e).filter(n=>!n.isLinesChanged&&!t(e,n))}function eh(e,t){return e.state==="OPEN"&&(e.mergeable==="CONFLICTING"||zn(e).length>0||da(e,t).length>0)}function aP(e){let t={pass:0,fail:0,cancelled:0,pending:0,skip:0};for(let n of e.checks)t[n.bucket]+=1;return t}function lP(e){return`${e} ${e===1?"thread":"threads"} waiting on you`}function Ks(e,t=()=>!1,n="Claude"){let s=(P,E,v=[],C=": ")=>{let $=v.join(", "),re=P==="ready"?[]:v.filter(Se=>!o.includes(Se)),[K]=P==="ready"?[]:v,pe=K===void 0?E:`${E}${C}${K}`;return{status:P,text:$?`${E}${C}${$}`:E,head:E,summary:pe,unlisted:re}},o=[];if(e.state==="MERGED")return s("merged","Merged");if(e.state!=="OPEN")return s("closed","Closed");let{pass:r,fail:i,pending:a}=aP(e),l=zn(e).length-i,d=tt(e),c=da(e,t).length,m=d.filter(P=>t(e,P)).length,p=d.filter(P=>P.isLinesChanged&&!t(e,P)).length,g=P=>P!==null,k=P=>(P===null||o.push(P),P),w=e.mergeBlocker,y=[e.mergeable==="CONFLICTING"?`conflicts with ${e.base}`:null,k(i>0?Bo(i,"failing check","failing checks"):null),k(l>0?Bo(l,"cancelled check","cancelled checks"):null),w?.isOnPerson?w.text:null],b=k(c>0?lP(c):null),S=e.reviewDecision==="CHANGES_REQUESTED",A=[...y,b].some(g),T=S?"changes requested":null,R=A?[...y,T,b].filter(g):[],_=[k(m>0?`${Bo(m,"thread","threads")} sent to ${n}`:null),k(p>0?`${Bo(p,"thread","threads")} on changed lines`:null),e.reviewDecision==="REVIEW_REQUIRED"?"needs approval":null,a>0?`${a} ${a===1?"check":"checks"} running`:null,e.mergeable==="UNKNOWN"?`${$t(Ge(e.ref))} is still checking for conflicts`:null,w&&!w.isOnPerson?w.text:null].filter(g);if(e.isDraft)return s("draft","Draft",[...A?R:[T].filter(g),..._]);if(R.length>0)return s("blocked","Blocked",R);if(S)return s("waiting","Waiting on the reviewer",["changes requested",..._]);if(_.length>0)return s("waiting","Waiting",_);let O=e.reviewDecision==="APPROVED";return s("ready","Ready to merge",[...O?["approved"]:[],r>0?"checks pass":"no checks ran","no threads waiting on you"],O?": ":", ")}var dP={blocked:0,ready:1,draft:2,waiting:3,merged:4,closed:5};function qs(e,t){let n=t.indexOf(e.ref);return n===-1||e.state!=="OPEN"?null:n}function gr(e,t=[]){let n=r=>qs(r,t)??1/0,s=new Map(e.map(r=>[r,dP[Ks(r).status]])),o=(r,i)=>{let[a,l]=[n(r),n(i)];return a===l?0:a<l?-1:1};return[...e].sort((r,i)=>o(r,i)||s.get(r)-s.get(i)||i.number-r.number||r.ref.localeCompare(i.ref))}var uP=/<\\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\\b[^>]*>/g;function ua(e){return e.replace(/<!--[\\s\\S]*?-->/g,"").replace(uP,"").replace(/^[^\\S\\n]*Useful\\?[^\\S\\n]+React[^\\S\\n]+with[^\\S\\n]+\u{1F44D}[^\\S\\n]*\\/[^\\S\\n]*\u{1F44E}\\.?[^\\S\\n]*$/gmu,"").replace(/!\\[([^\\]]*)\\]\\([^)]*\\)/g,(t,n)=>n.replace(/\\s*badge$/i,"")).trim()}function Ou(e){return ua(e).replace(/\\[([^\\]]*)\\]\\([^)]*\\)/g,"$1").replace(/^\\s*(?:#{1,6}|>)\\s*/gm,"").replace(/\\*\\*|__|`/g,"").replace(/\\s+/g," ")}var Mu=120;function ca(e){let t=ua(e),[n="",...s]=t.split(`\n`),o=Ou(n).trim();return{head:o,rest:o.length>Mu?t:s.join(`\n`).trim()}}function pa(e,t=e.path){return`${t}${e.line?`:${e.line}`:""}`}function th(e){let t=Math.max(0,Math.round(e/1e3));return t<60?`${t}s`:`${Math.floor(t/60)}m ${t%60}s`}var fa=2e4;var nh=`fragment DiscussionFields on Discussion {\n  id resolvable resolved\n  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }\n  last: notes(last: 1) { nodes { author { username } body url createdAt } }\n}`,sh="name status allowFailure startedAt finishedAt webPath",Iu=100,bN=`fragment MrFields on MergeRequest {\n  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable\n  approvedBy { nodes { username } }\n  reviewers { nodes { mergeRequestInteraction { reviewState } } }\n  author { username }\n  commits(first: 1) { nodes { committedDate } }\n  headPipeline { id jobs(first: ${Iu}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${sh} } } }\n  discussions(first: ${Iu}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }\n}\n${nh}`;var rh=12,ih=30,ah=12e4,lh=12e4,dh=15e3,iD=60*6e4,aD=5*6e4;function ma(e){let t=e.prOrder,n=(t?.refs??[]).filter(s=>!e.prs.includes(s)&&!t?.dismissed.includes(s));return[...e.prs,...n]}function Ys(e){let{branchRef:t,views:n}=e.prViews,s=ma(e.ledger);return{tracked:(t?[...s,t]:s).map(r=>({ref:r,url:n[r]?.url??null})),repo:t?We(t).repo:e.place?.repo??null}}function uh(e,t,n=[]){let s=e.views[t];return s!==void 0&&!Zg(s,n.includes(t))}function fn(e,t){let n=new Set(t.prOrder?.refs??[]),s=ma(t).filter(a=>!uh(e,a,t.madePrs));if(s.length<=rh)return{tracked:s,older:[]};let o=s.filter(a=>!n.has(a)),r=o.slice(0,Math.max(0,o.length-rh)),i=new Set(r);return{tracked:s.filter(a=>!i.has(a)),older:r}}function ch(e,t){let{older:n}=fn(e,t);if(n.length===0)return null;let s=n.map(o=>_e(o)).reverse();return`${n.length} older ${n.length===1?"PR":"PRs"} not shown: ${s.join(", ")}`}function ph(e){let t=$t(e.forge??"github");switch(e.kind){case"limit":return e.resetsAt===null?`${t}\'s limit is used up`:`${t}\'s limit resets at ${_i(e.resetsAt)}`;case"unreachable":return`could not reach ${t}`;case"timed-out":return ga(e.forge??"github");case"error":return e.text}}function ga(e){return`${bm(e)} did not answer within ${fa/1e3} seconds`}var lD=ga("github");function Et(e,t){return hr(e.ref,t.id)}function ft(e,t){return ha(e.ref,qe(t))}function hr(e,t){return`${e} thread ${t}`}function ha(e,t){return`${e} check ${t}`}function H(e){return`pr:${e}`}function fh(e,t){let n=t[H(e.ref)]?.result;if(n?.action!=="check-rerun")return!0;let s=o=>o!==void 0&&(o.pressId!==void 0?o.pressId===n.pressId:o.at===n.at);return!zn(e).some(o=>s(t[ft(e,o)]?.result))}var mP="The inbox could not find gh. It needs gh to read your PRs.",gP="gh is not signed in to GitHub. Run gh auth login so the inbox can read your PRs.",hP="The inbox could not find glab. It needs glab to read your merge requests.",wP="glab is not signed in to GitLab. Run glab auth login so the inbox can read your merge requests.",bP={"gh-missing":{kind:"gh-missing",text:mP},"glab-missing":{kind:"gh-missing",text:hP},"gh-signed-out":{kind:"gh-signed-out",text:gP},"glab-signed-out":{kind:"gh-signed-out",text:wP}};function yP(e){let t=e.forge??"github";switch(e.kind){case"limit":return e.resetsAt===null?`${$t(t)}\'s limit is used up. The PRs refresh once it resets.`:`${$t(t)}\'s limit is used up. The PRs refresh after it resets at ${_i(e.resetsAt)}.`;case"unreachable":return`Could not reach ${$t(t)}. The PRs show as last read.`;case"timed-out":return`${ga(t)}. The PRs show as last read.`;case"error":return`Could not read the PRs: ${e.text}. They show as last read.`}}function wa(e){if(e.is==="unavailable")return bP[e.why];if(e.is!=="stale")return null;let{failure:t}=e.why;return{kind:t.kind==="limit"?"gh-limited":"gh-failed",text:yP(t)}}function wr(e,t){return e.prs[t]??{is:"unavailable",why:"dropped"}}function br(e,t,n,s){let o=Ks(e,n,s);return o.status==="ready"&&t.is!=="fresh"?null:o}var mh=(e,t,n)=>br(e,t,n,"the agent")?.summary??null;function gh(e){return`Last refresh failed: ${e}`}var mn="pr:order",Vt="pr:refresh",yr="pr:finished",hh={threads:"Review threads",checks:"Failing checks",cancelled:"Cancelled checks"};function wh(e,t,n){let s=t?[]:tt(e).map(n.thread),o=t?[]:Eu(e).map(n.check),r=t?[]:vu(e).map(n.check);return{threads:s,checks:o,cancelled:r,rows:[...s,...o,...r]}}function Cu(e,t,n,s){let o=Bt(n)(e,t),r=!o&&t.isLinesChanged;return{mark:kP(o,n[Et(e,t)],s),fold:o||r?t.isLinesChanged?{note:`Lines changed since this comment${de}still open on ${$t(Ge(e.ref))}`}:{}:null,title:Je(ca(t.body).head,Mu),meta:[pa(t,At(t.path)),r?"Lines changed":"",t.reply?`@${t.reply.author}: ${Ou(t.reply.body)}`:`@${t.author}`].filter(Boolean).join(de)}}function kP(e,t,n){if(!e)return{...Rt.waiting,isDone:!1,isRunning:!1};switch(Ns(t,n)){case"held":case"sending":return{text:Nn,tone:null,isDone:!1,isRunning:!0};case"queued":return{...Rt.queued,isDone:!1,isRunning:!1};case"unconfirmed":return{text:"",tone:null,isDone:!1,isRunning:!1};case null:return{...Rt.sent,isDone:!0,isRunning:!1}}}function bh(e,t,n){let s=Bs(e,t),o=n.some(r=>r.press.action==="check-fix"&&r.isOut);return{mark:{...t.bucket==="cancelled"?Rt.cancelled:Rt.failing,isDone:!1,isRunning:!1},lead:t.workflow||null,title:t.name,meta:SP(t),fold:s?{note:`Stopped when ${qe(s)} failed. Fixing that one runs this again.`}:o?{}:null}}var Nu=1200;function yh(e){return{keys:e.filter(t=>!t.isFollowUp),more:e.filter(t=>t.isFollowUp)}}function SP(e){let t=e.bucket==="cancelled"?"Cancelled":"Failed";return e.startedAt!==void 0&&e.finishedAt!==void 0?`${t} after ${th(e.finishedAt-e.startedAt)}`:t}function Bt(e){return(t,n)=>{let s=e[Et(t,n)];return s?.kind==="handoff"&&s.delivery?.state!=="failed"&&s.at>((n.reply??n).at??0)}}function kh(e,t,n){return e.some(s=>tt(s).some(o=>Cu(s,o,t,n).mark.isRunning))}function kr(e,t,n=[]){let s=Bt(t),o=r=>n.includes(r);return e.flatMap(r=>[...tt(r).map(i=>{let a=Et(r,i);return{id:a,isWaiting:!s(r,i),isCollapsed:o(a)}}),...Qn(r).map(i=>{let a=ft(r,i),l=t[a],d=!ta(a,l)||l?.delivery?.state==="failed";return{id:a,isWaiting:Bs(r,i)===null&&d,isCollapsed:o(a)}})])}var Sh={ready:"success",blocked:"needsYou",waiting:null,draft:null,merged:"findings",closed:"error"};function Rh(e,t){let n={...e},s={};for(let o of Object.keys(t)){let r=t[o],i=e[o];s[o]=r&&i?r.filter(a=>!i.has(a)):[],r&&(n[o]=new Set(r))}return{seen:n,added:s}}var Sr=Pd.map(e=>e.id);function Ah(e){return{needsYou:[...e.needsYou.questions,...e.needsYou.tasks].map(t=>t.id),findings:e.findings.rows.map(t=>t.id)}}function Th(e){let t=n=>n.filter(s=>s.state.is!=="settled").map(s=>s.id);return{needsYou:t([...e.needsYou.questions,...e.needsYou.tasks]),findings:t(e.findings.rows)}}function Ph(e,t){return(t==="needsYou"?[...e.needsYou.questions,...e.needsYou.tasks]:e.findings.rows).some(s=>mu(s)?.isRunning)}function Fu(e,t,n,s){return n?e.find(o=>o!==t&&s[o].length>0)??null:null}function ya(e){return e.flatMap(({pr:t,state:n})=>[H(t.ref),...n.is==="settled"?[]:[...tt(t).map(s=>Et(t,s)),...Qn(t).map(s=>ft(t,s))]])}function _h(e,t){return e===0&&!t}var Xs=1500,xr=3e3,vt=Xs+xr,xh=6;function Eh(e,t){let n=new Map(e);for(let[s,o]of Object.entries(t))for(let r of o??[])n.has(r)||n.set(r,{tab:s,shownAt:null});return n}function ka(e,t,n){let s=new Map;for(let[o,r]of e){let i=r.tab===t&&r.shownAt===null?{...r,shownAt:n}:r;xP(i,n)>0&&s.set(o,i)}return s}function $u(e,t,n){let s=e.get(t);return s?.tab===n?s:void 0}function xP(e,t){if(!e)return 0;if(e.shownAt===null)return 1;let n=(t-e.shownAt-Xs)/xr;return n>=1?0:n<=0?1:(1+Math.cos(Math.PI*n))/2}function vh(e,t){let n=xr/xh;return Array.from({length:xh+1},(s,o)=>e+Xs+o*n).filter(s=>s>t)}var Lh=.65,ba="result ",Du=e=>e.is==="local"?e.result.at:e.at,Oh=(e,t)=>t.is==="local"?`${ba}${e}:${t.result.at}`:"at"in t?`${ba}${e}:${t.at}`:null;function Mh(e,t,n,s){let o=`${t}:${n}`,r=e.get(o);if(r===void 0){if(s-n>=vt)return;r=s,e.set(o,r)}return Hu(r,s)}var Hu=(e,t)=>t-e<vt?{tab:"",shownAt:e}:void 0;function Ih(e,t,n,s){if(!Tu(n))return;let o=Oh(t,n),r=(o===null?void 0:e.get(o))??(n.is==="local"?Du(n):void 0);return r===void 0?void 0:Hu(r,s)}function Ch(e,t,n,s){let o={},r=[];for(let{id:i,f:a,coveredAt:l}of t){let d=Oh(i,a),c=l===void 0?null:`${ba}${i}:${l}`;if(c!==null&&c!==d&&e.pending.includes(c)&&r.push(c),d===null)continue;let m=e.pending.includes(d);if(!Tu(a)||m&&!n){r.push(d);continue}let p=n&&(m||s-Du(a)<vt),g=a.is==="local"?Du(a):s,k=e.seen.get(d)??(p?g:void 0);k!==void 0&&Hu(k,s)&&(o[d]=k)}return{seen:o,pending:r}}function Nh(e,t,n,s){let o=[...[...e.values()].flatMap(i=>i.shownAt===null?[]:[i.shownAt+vt]),...[...n].flatMap(([i,a])=>i.startsWith(ba)?[a+vt]:[])];for(let i of[...t.needsYou.questions,...t.needsYou.tasks,...t.findings.rows]){if(i.state.is!=="settled"||Ji(i.state)==="muted")continue;let a=n.get(`${i.id}:${i.state.at}`)??(s-i.state.at<vt?s:void 0);a!==void 0&&o.push(a+vt)}let r=Math.min(...o.filter(i=>i>s),1/0);return r===1/0?null:r}var Dh={kind:"refresh-prs",name:"PRs"};function Jn(e){return"ref"in e||e.action==="pr-rank-again"||e.action==="pr-refresh"||e.action==="pr-clear-finished"}function Fh(e,t){return{kind:"open",target:t.reply?.url||t.url||e.url,name:"the comment"}}function $h(e){return{kind:"open",target:e.url,name:rn(e.ref,e.number)}}function Hh(e,t){return{kind:"open",target:t.url??e.url,name:t.url?"the log":rn(e.ref,e.number)}}var Uu="Re-run";function ju(e,t){let n=t.bucket==="cancelled"?Vs(t):null;return n?Bs(e,t)?null:{kind:"rerun",...n,name:t.workflow||t.name}:null}function Uh(e,t){let n=Vs(t);return n?e.checks.filter(s=>qe(s)!==qe(t)&&Lu(n,Vs(s))&&ju(e,s)):[]}function jh(e){return`Open ${_s(e)}`}var Sa={"pr-conflicts":"Resolve conflicts","check-fix":"Fix"},ND={...Sa,"check-rerun":Uu,"pr-address-all":"Address all","pr-merge":"Merge","thread-address":"Address"};function RP(e){return e.action==="pr-conflicts"||e.action==="check-fix"||e.action==="check-rerun"}function AP(e){return{kind:"refresh-prs",name:rn(e.ref,e.number)}}function Rr(e,t){if(t.action==="pr-refresh")return Dh;if(!e)return null;if(RP(t))return AP(e);switch(t.action){case"thread-open":{let n=e.threads.find(s=>s.id===t.thread);return n?Fh(e,n):null}case"pr-open":return $h(e);case"log":{let n=e.checks.find(s=>qe(s)===t.check);return n?Hh(e,n):null}default:return null}}function TP(e){return e.action==="pr-rank-again"?mn:e.action==="pr-refresh"?Vt:e.action==="pr-clear-finished"?yr:"check"in e?ha(e.ref,e.check):"thread"in e?hr(e.ref,e.thread):H(e.ref)}function Ar(e){return Jn(e)?TP(e):e.id}function xa(e,t,n,s=null){if(e?.delivery?.state!=="failed")return null;let o=e.action;return s!==null?o==="check-fix"?{press:{action:o,ref:t,check:s},kind:e.kind}:null:n!==null&&(o==="thread-address"||o==="thread-draft"||o==="thread-discuss")?{press:{action:o,ref:t,thread:n},kind:e.kind}:n===null&&(o==="pr-conflicts"||o==="pr-address-all"||o==="pr-merge")?{press:{action:o,ref:t},kind:e.kind}:null}function PP(e,t){return e?.repliedAt!==void 0&&t!==void 0&&t<=e.repliedAt}function _P(e,t,n){return PP(e,t)&&n-e.repliedAt<Xd}function Kt(e,t,n){let s=e.lastActions[t],o=Ws(t,{is:"open"},s,e.turns,e.now),r=pr(s,o),i=ra(s,o);return s?.kind==="handoff"&&r===null&&_P(s,n,e.now)?{last:s,pressing:s.action,out:s.action}:{last:s,pressing:r,out:i}}function gn(e,t,n){return ia(e.last,t,e.pressing===t)?`${n} again`:n}function hn(e,t){return t.map(n=>({...n,isOut:n.press.action===e.out}))}function Tr(e,t,n){let s=e.last?.delivery,o=s?.state==="failed"?s.reason:null;return{actions:zi(o,n)?t.filter(i=>i.isRetry!==!0):t,sessionKey:Qi(o,n)}}function Ra(e){return e?[{press:e.press,label:"Try again",kind:e.kind,emphasis:"normal",icon:"retry",isRetry:!0}]:[]}var HD=1440*6e4,UD=2*6e4;var EP=e=>typeof e=="object"&&e!==null&&!Array.isArray(e);function Gu(e){return Array.isArray(e)?`[${e.map(n=>n===void 0?"null":Gu(n)).join(",")}]`:EP(e)?`{${Object.keys(e).filter(n=>e[n]!==void 0).sort().map(n=>`${JSON.stringify(n)}:${Gu(e[n])}`).join(",")}}`:JSON.stringify(e)??"null"}function vP(e){let t=3735928559,n=1103547991;for(let s=0;s<e.length;s++){let o=e.charCodeAt(s);t=Math.imul(t^o,2654435761),n=Math.imul(n^o,1597334677)}return t=Math.imul(t^t>>>16,2246822507)^Math.imul(n^n>>>13,3266489909),n=Math.imul(n^n>>>16,2246822507)^Math.imul(t^t>>>13,3266489909),(4294967296*(2097151&n)+(t>>>0)).toString(16)}function LP(e){let t=(n,s)=>{let o=new Map;for(let r of n)(s==="last"||!o.has(r.id))&&o.set(r.id,r);return o};return{items:t(e.items,"first"),findings:t(e.findings,"first"),closed:t(e.closed,"last"),closedFindings:t(e.closedFindings,"last")}}function OP(e,t,n){if(t==="session")return[e.stop,e.presence.turnsStarted];let s=e.ledger;if(t==="goal"){let r=s.overview;return[r?.goal?.text??null,r?.goalRemoved?.goal.text??null]}let o=n?n.items.get(t):s.items.find(r=>r.id===t);return[o?{...o,dialog:void 0}:null,(n?n.findings.get(t):s.findings.find(r=>r.id===t))??null,(n?n.closed.get(t):s.closed.findLast(r=>r.id===t))??null,(n?n.closedFindings.get(t):s.closedFindings.findLast(r=>r.id===t))??null]}var MP=e=>vP(Gu(e));function IP(e,t){let s=t.size-Number(t.has("session"))-Number(t.has("goal"))>1?LP(e.ledger):void 0;return o=>OP(e,o,s)}function Gh(e,t){let n=new Set(t),s=IP(e,n);return Object.fromEntries(Array.from(n,o=>[o,MP(s(o))]))}function Wh(e,t,n){return{rows:Gh(e,t),prHeads:Object.fromEntries(n.flatMap(s=>s.headSha===void 0?[]:[[s.ref,s.headSha]]))}}function Vh(e,t){if(Jn(t)){let s="ref"in t&&t.action==="pr-merge"?e.drawnVersions.prHeads[t.ref]:void 0;return"ref"in t&&s!==void 0?[{kind:"pr-head-sha",ref:t.ref,sha:s}]:[]}let n=e.drawnVersions.rows[t.id];return n===void 0?[]:[{kind:"row-version",row:t.id,version:n}]}var Bh="Dismissed",Pr="Merged",_r="Closed";function Wu(e,t){let n=new Set(fn(e,t).tracked);return e.branchRef!==null&&n.add(e.branchRef),n}function Zn(e,t){let n=e[H(t)];return n?.action==="pr-dismiss"?n:null}function CP(e,t){return Zn(e,t)?.at??null}function Vu(e,t){return CP(e,t)!==null}function Lt(e){return e.filter(t=>t.state.is==="open").map(t=>t.pr)}function Aa(e){return e.text===Pr?{how:"update",outcome:Pr}:e.text===_r?{how:"expired",outcome:_r}:{how:"dismissed",outcome:Bh}}function NP(e,t,n,s){return{...Xi(Aa(e),e.at,t,n,null),canUndo:s||Ut(e.at,t,n),offersUndo:!0}}function Kh(e,t,n,s){let{now:o,settleWindowMs:r}=s,i=t.prOrder?.refs??[],a=Object.values(e.views);if(a.length===0)return[];let l=Wu(e,t),d=a.filter(m=>l.has(m.ref)||Zn(n,m.ref)!==null);return gr(d,i).flatMap(m=>{if(l.has(m.ref))return[{pr:m,state:{is:"open"}}];let p=Zn(n,m.ref);if(p===null)return[];let g=NP(p,o,r,(s.undoOut??[]).includes(H(m.ref)));return Ki(g,s,H(m.ref))?[{pr:m,state:g}]:[]}).map(m=>({...m,isRanked:qs(m.pr,i)!==null}))}var qh="Rank again",Yh="Other PRs";function Xh(e){let t=e.findIndex(n=>!n.isRanked);return t>0&&e[t-1]?.isRanked?e[t]??null:null}function DP(e,t,n){let s=t.some(o=>o.isRanked);return!e||!s?null:`${e.label??"Order"}${de}set by ${e.by} ${Ie(n-e.at)}`}function FP(e){return{status:Ks(e).status,threads:tt(e).map(t=>t.id),failing:zn(e).map(qe)}}function $P(e,t){return t.status!==e.status||t.threads.some(n=>!e.threads.includes(n))||t.failing.some(n=>!e.failing.includes(n))}function Qh(e,t){let n=e.statuses??{};return gr(t,e.refs).filter(s=>{let o=n[s.ref];return qs(s,e.refs)!==null&&o!==void 0&&$P(o,FP(s))})}function zh(e,t,n,s){let o=DP(e,t,n.now);if(!e||o===null)return null;let r=Qh(e,Lt(t)).length,i=Kt(n,mn),a=i.last,l=a!==void 0&&(i.pressing!==null||Wn(a.at,s)),d=a!==void 0&&a.at>=e.at,c=i.pressing!==null||d||l&&r===0,m=r>0||l;return{title:o,why:e.why,changed:m?{text:r>0?`${r} ${r===1?"PR":"PRs"} changed since`:null,actions:r>0?HP(i):[],showsPress:c}:null}}function HP(e){return hn(e,[{press:{action:"pr-rank-again"},label:qh,kind:"talk",emphasis:"normal",hotkey:"g"}])}var Jh="Refresh PRs";function Zh(e){return e.isGhMissing?"gh was not found":e.isGlabMissing?"glab was not found":e.isGhSignedOut?"gh is not signed in":e.isGlabSignedOut?"glab is not signed in":e.failure?ph(e.failure):null}function UP(e,t){let{tracked:n}=fn(e,t);return(e.branchRef&&!n.includes(e.branchRef)?[...n,e.branchRef]:n).flatMap(o=>{let r=e.views[o];if(r?.error)return[{ref:o,why:r.error,hasBlock:!0}];let i=r?null:e.unread?.[o];return i?[{ref:o,why:i,hasBlock:!1}]:[]})}function jP(e,t){let n=Zh(e);if(n)return n;let s=UP(e,t),[o]=s;if(!o)return null;if(s.length===1)return`${_e(o.ref)} could not be read${o.hasBlock?"":`: ${o.why}`}`;let r=s.map(a=>_e(a.ref)),i=r.pop();return`${r.join(", ")} and ${i} could not be read`}function ew(e,t,n,s){let o=jP(e,t),r=Kt(n,Vt),i=Ws(Vt,{is:"open"},r.last,n.turns,n.now),a=o===null&&i?.is==="local"&&i.result.state==="failed",l=i!==null&&!a&&r.last!==void 0&&(r.pressing!==null||Wn(r.last.at,s));return o===null&&!l?null:{text:o!==null&&Zh(e)===null?o:null,actions:o===null&&r.pressing===null?[]:GP(r),showsPress:l}}function GP(e){return hn(e,[{press:{action:"pr-refresh"},label:Jh,kind:"local",emphasis:"normal",icon:"retry"}])}function tw(e,t,n,s=null){let o=Kt(n,hr(e.ref,t.id),e.fetchedAt),r={ref:e.ref,thread:t.id},i=hn(o,[...Ra(xa(o.last,e.ref,t.id)),{press:{action:"thread-address",...r},label:gn(o,"thread-address","Address"),kind:"handoff",emphasis:"primary",hotkey:"a"},{press:{action:"thread-draft",...r},label:gn(o,"thread-draft","Draft reply"),kind:"talk",emphasis:"normal",hotkey:"r"},{press:{action:"thread-open",...r},label:"Open comment",kind:"local",emphasis:"normal",icon:"open",hotkey:"o"},{press:{action:"thread-discuss",...r},label:gn(o,"thread-discuss","Discuss"),kind:"talk",emphasis:"quiet",hotkey:"d",isFollowUp:!0}]);return Tr(o,i,s)}function nw(e,t,n,s=null){let o=Kt(n,ft(e,t),e.fetchedAt),r={ref:e.ref,check:qe(t)},i=t.bucket==="cancelled",a=Uh(e,t).some(m=>Kt(n,ft(e,m)).out==="check-rerun"),l=i?ju(e,t)?[{press:{action:"check-rerun",...r},label:Uu,kind:"local",emphasis:"primary",hotkey:"a"}]:[]:[{press:{action:"check-fix",...r},label:gn(o,"check-fix",Sa["check-fix"]),kind:"handoff",emphasis:"primary",hotkey:"a"}],d=hn(o,[...Ra(xa(o.last,e.ref,null,r.check)),...l,{press:{action:"log",...r},label:"Open log",kind:"local",emphasis:"normal",icon:"open",hotkey:"o"}]),c=a?d.map(m=>m.press.action==="check-rerun"?{...m,isOut:!0}:m):d;return Tr(o,c,s)}function sw(e,t,n,s,o,r=null){let i=Kt(s,H(e.ref),e.fetchedAt),a=br(e,o,t,"Claude")?.status==="ready",l=da(e,t).length,d=[...a?[{press:{action:"pr-merge",ref:e.ref},label:gn(i,"pr-merge","Merge"),kind:"handoff"}]:[],...e.state==="OPEN"&&e.mergeable==="CONFLICTING"?[{press:{action:"pr-conflicts",ref:e.ref},label:gn(i,"pr-conflicts",Sa["pr-conflicts"]),kind:"handoff"}]:[],...l>1?[{press:{action:"pr-address-all",ref:e.ref},label:gn(i,"pr-address-all",`Address all ${l} threads`),kind:"handoff"}]:[]],c=hn(i,[...Ra(xa(i.last,e.ref,null)),...d.map((m,p)=>({...m,emphasis:p===0?"primary":"normal"})),{press:{action:"pr-open",ref:e.ref},label:jh(e.ref),kind:"local",emphasis:"normal",icon:"open"},...e.ref===n?[]:[{press:{action:"pr-dismiss",ref:e.ref},label:"Dismiss",kind:"mark",emphasis:"quiet"}]]);return Tr(i,c,r)}function WP(e,t){return fn(e,t).tracked.filter(n=>{let s=e.views[n];return s!==void 0&&s.state!=="OPEN"&&n!==e.branchRef})}function ow(e,t){return WP(e,t).length===0?[]:[{press:{action:"pr-clear-finished"},label:"Clear merged and closed",kind:"mark",emphasis:"normal",hotkey:"m",isOut:!1}]}function Bu(e){return Object.keys(e.ledger.overview?.prSubjects??{}).flatMap(t=>{let n=e.prViews.views[t];if(n!==void 0)return n.state==="OPEN"?[]:[{ref:t,title:n.title,how:n.state==="MERGED"?"merged":"closed"}];let s=Zn(e.lastActions,t);if(s===null)return[];let{how:o}=Aa(s);return o==="dismissed"?[]:[{ref:t,title:s.prTitle??null,how:o==="update"?"merged":"closed"}]})}var rw={prs:[],endedPrs:[],knownPrs:[],findings:[],repo:null},VP=2,BP=2;function KP(e,t){let[n,s]=[[...Ne(e)],[...Ne(t)]],[o,r]=n.length<=s.length?[n,s]:[s,n],i=r.some((a,l)=>o.every((d,c)=>r[l+c]===d));return o.length>=BP&&o.length*2>=r.length&&i}var qP=/\\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\\s+[#!]\\d+/gi;function Ku(e,t,n=[]){let s=`${e.name} ${e.text}`.replace(qP," "),o=Es(s,t.knownPrs,t.repo),r=(d,c)=>d.flatMap(m=>c.filter(p=>p.ref.toLowerCase()===m.toLowerCase())),a=[...new Set([...r(n,[...t.prs,...t.endedPrs]),...r(o,t.prs)])].map(d=>({mark:"",tone:null,text:`${_e(d.ref,d.number)} ${d.title}`.trimEnd(),state:d.summary===null?null:{text:d.summary,tone:"muted"},to:{tab:"prs",id:d.id},viewLabel:d.isOnTab?`View ${_s(d.ref)}`:null})),l=t.findings.filter(d=>KP(e.name,d.title)).map(d=>{let{mark:c,tone:m}=Ce[d.kind];return{mark:c,tone:m,text:d.title,state:null,to:{tab:"findings",id:d.id},viewLabel:"View finding"}});return[...a,...l].slice(0,VP)}function iw(e,t,n,s){let o=e.status==="waits-on-other"||t,r=new Set(n.prs.filter(a=>a.isDraft).map(a=>a.ref.toLowerCase())),i=o?s:s.filter(a=>!r.has(a.toLowerCase()));return Ku(e,n,i)}var YP=(e,t)=>`${e}-${t}`,Ta=(e,t,n,s)=>t.map((o,r)=>({kind:"link",id:YP(e,o.to.id),depth:n,...o,branch:s!==null&&r<t.length-1?"mid":s}));var Yu=2,XP=e=>`+${e} more`;function Xu(e){let t=e.length-Yu;return[...e.slice(0,Yu),...t>0?[XP(t)]:[]].join(", ")}var QP={done:"Done: ",dropped:"Dropped: "},aw=e=>e.kind==="subject"?e.subject.closedAt??e.subject.changedAt:e.child.endedAt??e.child.startedAt,dw=e=>[...e].sort((t,n)=>aw(n)-aw(t)),uw=(e,t,n)=>["done","dropped"].flatMap(s=>{let o=t.filter(r=>(r.kind==="subject"?r.subject.status:"done")===s).map(r=>r.kind==="subject"?r.subject:r.child);return o.length===0?[]:[{kind:"fold",id:`${e}also-${s}`,depth:n,...q[s],text:`${QP[s]}${Xu(o.map(r=>r.name))}`,workIds:o.slice(0,Yu).map(r=>r.id)}]}),qu=3,zP=q.working,lw="merged in: ";function cw(e,t){return`${lw}${Yf(e,n=>t(`${lw}${n}`))}`}var _a=" \\xB7 ",JP=1440*6e4;function ZP(e,t,n,s){if(t)return null;let o=s-e.changedAt;return D(e)&&!n&&o>=864e5?{text:`idle ${Math.floor(o/JP)}d`,tone:"muted"}:null}function Er(e){return e.endedAt===null&&e.delegateState!=="blocked"}var Pa=e=>e.toLowerCase().replace(/[\\s\\-_]+/g,"").replace(/[.!?:;,\u2026]+$/,""),Qu=e=>e.mark===q.done.mark,vr=e=>Qu(e)?"faint":"muted",pw=e=>Qu(e)?"faint":"muted",Ea="faint",fw=(e,t)=>Qu(e)?"faint":t,e_=(e,t)=>Pa(e)===Pa(t),Lr=(e,t)=>t&&Pa(t)!==Pa(e)?t:null,va=(e,t)=>e.filter(n=>n.subjectId===t.id);function zu(e,t){return t.length===1&&e_(t[0].name,e.name)}function t_(e,t){return e.delegateState==="blocked"?{...St,isRunning:!1}:e.delegateState==="finished"&&!t?{...q.done,isRunning:!1}:Er(e)&&!t?{...q.working,isRunning:!0}:null}function La(e,t){if(e.summary)return e.summary;if(e.endedAt===null)return null;let n=Ie(t-e.endedAt);return`Ran ${xs(e.endedAt-e.startedAt)}, finished ${n}`}function wn(e,t,n,s=null){let o=e.delegateState==="finished"?q.done:e.delegateState==="blocked"?St:zP;return{kind:"child",id:e.id,depth:n,...o,isRunning:Er(e),name:e.name,text:s,branch:t}}function n_(e,t){let n=e.find(s=>s.id===t?.id);return n===void 0?null:n.ask.replace(/\\s+/g," ").trim()||n.label?.trim()||(n.kind==="task"?"Open task":"Open question")}function Ju(e,t,n,s,o){let r=n_(n,t);return t===null||r===null?[]:[{kind:"ask",id:`${e}-ask`,depth:s,...im(t.kind),text:r,ask:t,branch:o}]}function nt(e,t,n){let s=[];for(let o of e){let r=va(t.running,o),i=!t.isFinishedApart||!D(o),a=i?r:r.filter(E=>E.delegateState!=="finished"),l=a.slice(0,qu),d=a.length>qu,c=o.status==="working"&&!t.isHeld(o)&&(t.isTurnRunning||a.some(Er)),m=o.status==="working"&&!c,p=c||a.some(E=>E.endedAt===null),g=D(o)&&zu(o,r)?r[0]??null:null,w=g!==null&&(i||g.delegateState!=="finished")?t_(g,t.isHeld(o)):null,y=a.length>0&&g===null,b=Ta(o.id,t.linksOf(o),n+1,y?"mid":"last"),S=y||b.length>0,A=Ju(o.id,t.askSettingMarkOf(o),t.items,n+1,S?"mid":"last"),T=m?As:q[o.status],R=ZP(o,t.isHeld(o),p,t.now);s.push({kind:"subject",id:o.id,depth:n,...T,...t.isHeld(o)?{tone:Oi(t.holdKindsOf(o))}:{},isRunning:c,...w,name:o.name,text:t.isNew(o)||D(o)?Lr(o.name,o.text):null,stall:A.length===0&&!w?R:null,merged:t.isNew(o)?o.merged:null,was:t.isNew(o)?o.was:null,hasChildren:S,foldCount:g===null?a.length:0,standsFor:g?.id??null,ask:A[0]?.ask??null}),s.push(...A,...b),g===null&&s.push(...l.map((E,v)=>wn(E,v===l.length-1&&!d?"last":"mid",n+1)));let _=a.slice(qu),O=_.filter(E=>E.delegateState!=="finished"),P=O.length===_.length;d&&s.push({kind:"more",id:`${o.id}-more`,depth:n+1,text:`+ ${_.length} more${P?" running":""}`,branch:"last",live:O.map((E,v)=>wn(E,v===_.length-1?"last":"mid",n+1)),finishedCount:_.length-O.length})}return s}var Zu=(e,t)=>t.subjects.filter(n=>n.into===null&&t.serves[n.id]===e.id),mw=(e,t)=>{let n=Zu(e,t);return t.children.some(s=>Er(s)&&n.some(o=>o.id===s.subjectId))};function gw(e,t){if(!D(e))return e;let n=Zu(e,t).filter(D),s=a=>a.status==="waits-on-other",o=mw(e,t)||n.some(a=>a.status==="working"),r=n.length>0&&n.every(s),i=e.status==="queued"&&n.some(s);return o?{...e,status:"working"}:r||i?{...e,status:"waits-on-other"}:e}function hw(e,t,n,s){let o=Zu(e,t),r=l=>n.some(d=>t.askSubjects[d.id]?.includes(l)),i=o.some(l=>l.status==="working"&&!r(l.id)),a=!o.some(D)&&![e.id,...o.map(l=>l.id)].some(r);return mw(e,t)||s&&(i||a)}var ww="Later";function bw(e){let t=e.filter(c=>c.status==="done").sort((c,m)=>(c.closedAt??c.changedAt)-(m.closedAt??m.changedAt)),n=e.filter(c=>c.status==="working"||c.status==="waits-on-other"),[s,...o]=e.filter(c=>c.status==="queued"),r=e.filter(c=>c.status==="dropped"),i=[...t,...n,...s?[s]:[]],a=c=>c>=i.length-1?null:i[c+1]===s?"to-next":"continues",l=i.map((c,m)=>({milestone:c,place:c===s?"next":c.status==="done"?"done":"now",line:a(m),startsLater:!1})),d=[...o,...r].map((c,m)=>({milestone:c,place:c.status==="dropped"?"dropped":"later",line:null,startsLater:m===0&&o.length>0}));return[...l,...d]}function yw(e,t){let n=Ne(e);return n.size>0&&t.filter(s=>s.status==="working").some(s=>{let o=Ne(`${s.name} ${s.text}`);return[...n].every(r=>o.has(r))})}function kw(e,t){let n=Math.min(...e.map(o=>o.depth)),s=e.findLastIndex(o=>o.depth===n);return e.map((o,r)=>{let i=o.depth!==n?null:t===null&&r===s?"elbow":"tee";return t!==null?{arm:i,beside:t}:{arm:i,beside:r<s?"connector":null}})}function ec(e,t,n=()=>!1){let s=i=>i.text===null&&i.was===null&&Cs(i,n).length===0,o=e[t-1],r=e[t];return o===void 0||r===void 0||r.startsLater||!s(o)}var Sw=e=>[...e?.now?[{kind:"now",text:e.now}]:[],...e?.was?[{kind:"was",text:e.was}]:[]],tc="Goal",xw="No goal yet. The inbox sets one when the work shows where it\'s headed.",s_="Goal met";function Rw(e){return e.length>0&&e.every(n=>n.place==="done")?Xu(e.map(n=>n.name)):null}function nc(e){let t=[...e].sort((s,o)=>(s.at??-1/0)-(o.at??-1/0)),n=t.find(s=>s.kind==="question")??t[0];return n?{id:n.id,kind:n.kind}:null}var Aw=(e,t,n)=>e.filter(s=>t[s.id]?.includes(n));function o_(e,t){let n=t.subjects.filter(r=>r.status!=="dropped"&&t.serves[r.id]===e.id),s=n.filter(r=>r.status==="done").length;return D(e)&&e.text.trim()===""&&s<n.length?`${s} of ${n.length} done`:null}function sc(e,t){let n=e?.askSubjects[t];if(!e||!n?.length)return[];let s=e.goal&&!e.goal.isAwaitingMilestones?e.milestones.filter(D):[],o=[...e.subjects.filter(a=>a.into===null&&D(a)),...s],r=n.flatMap(a=>o.filter(l=>l.id===a));if(r.length)return r;let i=s.find(a=>n.some(l=>e.serves[l]===a.id));return i?[i]:[]}function r_(e,t,n,s,o){let r=e.milestone,i=D(r),a=new Set(Object.entries(t.serves).flatMap(([w,y])=>y===r.id?[w]:[])),l=new Set(t.subjects.filter(w=>a.has(w.id)&&D(w)).map(w=>w.id)),d=n.filter(w=>(t.askSubjects[w.id]??[]).some(b=>b===r.id||a.has(b))),c=i&&d.length>0,m=d.filter(w=>{let y=s.get(w.id)??[];return y.some(b=>b.id===r.id)&&!y.some(b=>l.has(b.id))}),p=Math.max(r.changedAt,r.madeNextAt??-1/0),g=r.status==="working"&&!hw(r,t,n,o),k=t.lastLookAt!==null&&p>t.lastLookAt&&p>(t.goal?.setAt??0);return{id:r.id,...g?As:q[r.status],...c?{tone:Oi(d.map(w=>w.kind))}:{},name:r.name,place:e.place,line:e.line,startsLater:e.startsLater,isBold:i,isMuted:e.place==="later"||e.place==="dropped"||e.place==="done",foldCount:0,text:Lr(r.name,r.text)??o_(r,t),was:k?r.was:null,rows:c?Ju(r.id,nc(m),n,1,null):[],subject:null}}function Tw(e,t,n){let s=e?.goal??null;if(e===null||s===null)return{goal:null,canRestoreGoal:e?.goalRemoved!=null};let o=s.was!==null&&(e.lastLookAt===null||s.setAt>e.lastLookAt),r=e.milestones.map(w=>gw(w,e)),i=r.filter(w=>w.status!=="dropped"),a=w=>{let y=Ht(e,w.id);return y!==null&&w.changedAt>y},l=r.filter(w=>w.status!=="dropped"||a(w)),d=s.metAt!==null,c=e.head,m=c?c.description||c.title:null,p=m!==null&&yw(m,s.isAwaitingMilestones?[]:i),g=new Map(t.map(w=>[w.id,sc(e,w.id)])),k=s.isAwaitingMilestones?[]:bw(l).map(w=>r_(w,e,t,g,n));return{goal:{label:d?s_:tc,mark:d?{mark:q.done.mark,tone:"success"}:null,text:s.text,isMet:d,was:o?s.was:null,now:m!==null&&!p&&!d?`Now: ${m}`:null,milestonesLine:null,bar:null,milestones:k},canRestoreGoal:!1}}var oc=12,o$=oc/2;var r$=`expired: no answer after ${oc} replies`;var Pw=2*(oc+1);function l_(e){return e.batchTurn===0?[]:e.items.filter(t=>t.turn===e.batchTurn)}function _w(e){let t=e?.match(/(?:^|[^A-Za-z\\d])(?:[QqDd#]\\s?)?(\\d{1,2})(?!\\d)/);return t?Number(t[1]):null}function d_(e,t){return e.batchTurn===t-1?l_(e):[]}function u_(e){let t=e.some(s=>_w(s.label)!==null),n=new Map;return e.forEach((s,o)=>{let r=t?_w(s.label):o+1;r!==null&&!n.has(r)&&n.set(r,s)}),n}function Ew(e,t){let n=new Map;for(let[s,o]of u_(d_(e,t)))o.kind==="question"&&n.set(o.id,s);return n}function vw(e,t){let n=e?.result;if(e===void 0||n===void 0||t.otherMachine===null||t.otherMachine.recordsLookCopies)return e;let s=n.action??e.action,o=/^step-(\\d+)$/.exec(s)?.[1],r=o===void 0?null:Number(o),i=r===null?void 0:t.steps[r]?.hostLabel,a=i!==void 0&&(e.kind==="local"?i===e.text:n.action===s&&n.parts.some(p=>p.kind==="open"));if(!(s==="previews"&&!t.otherMachine.canOpenFiles||a))return e;let d=n.parts.find(p=>p.error!==null)?.error??null,m=Pt($i(t,r===null?{action:"previews"}:{action:"step",step:r}),n.at).parts.map(p=>({...p,error:d}));return{...e,result:{...n,parts:m}}}var Qs={ask:200,context:200,options:60,option_notes:120,why:120,steps:4e3,title:120,detail:240,path:300};var rc={answer:80,reason:80};var c_=Qs.ask,Lw=e=>nn(e.trim(),t=>t.length<=c_),E$=new Set(`a an the and or of to in on for with at by from into onto is are was were be been being it its this that these\nthose i you we he she they me my your our their them as if then than so do does did done can could should would will\nshall may might must not no yes now still also just again already instead yet any all some each per via up out over\nabout after before when while which what who whom why how where whether there here let lets get got have has had\npr prs`.split(/\\s+/));var p_=1440*6e4;function f_(e){let t=Math.max(1,Math.round(e/6e4));if(t<60)return t===1?"a minute ago":`${t} minutes ago`;let n=Math.round(t/60);if(n<24)return n===1?"an hour ago":`${n} hours ago`;let s=Math.round(e/p_);return s===1?"yesterday":`${s} days ago`}function Ow(e,t){if(!e?.isShown)return null;let n=e.repo?`, in ${e.repo},`:"";return{lead:"You answered ",answer:Lw(e.answer),rest:` ${f_(t-e.at)}${n} to \\u201C${Lw(e.ask)}\\u201D`}}var m_="Holds up";function g_(e){let t=[],n=[];for(let o of e.items)o.kind==="question"?t.push(o):o.kind==="task"&&n.push(o);let s=(o,r)=>r.turn-o.turn;return{questions:t.sort(s),tasks:n.sort(s)}}var Mw=(e,t)=>{let n=t?.delivery?.state==="queued"?t.delivery.sentAt:void 0;return n!==void 0?{...e,sentAt:n}:e};function Iw({ledger:e,lastActions:t,sent:n,notes:s,turns:o,sessionPrs:r,settleWindowMs:i,status:a,now:l,replies:d,drafted:c=[],discarded:m,shownSince:p,timesAway:g,lastTypedMessageAt:k,listInput:w,undoShown:y,undoOut:b=[],collapsed:S=[],canScrollConversation:A=!1,otherMachine:T=null}){let R=Object.entries(t),_=e.closed.length>0||e.closedFindings.length>0,O=new Set,P=new Map,E=new Set;if(_||R.length>0){for(let h of e.items)_&&O.add(h.id),R.length&&!P.has(h.id)&&P.set(h.id,h);if(R.length)for(let{id:h,item:x}of e.closed)P.has(h)||P.set(h,x);for(let{id:h}of e.findings)_&&O.add(h),E.add(h);for(let{id:h}of e.closedFindings)E.add(h)}let v=[],C=[];for(let[h,x]of R){let ee=P.has(h),X=E.has(h);if(!ee&&!X)continue;let z=ur(Ke(h,x,void 0,o,l,P.get(h)?.reportedAt));ee&&v.push(z),X&&C.push(z)}let $=h=>({shownSince:p,timesAway:g,lastTypedMessageAt:k,listInput:w,now:l,settleWindowMs:i,undoShown:y,pressOutSince:h}),re={needsYou:$(Ee(v)),findings:$(Ee(C))},K=h=>h&&bu(h,n)?"sending":Ns(h,l),pe=(h,x,ee,X,z)=>Ki({at:x,canUndo:ee,delivery:K(X),...z!==void 0&&{sentAt:z}},E.has(h)?re.findings:re.needsYou,h),Se=h=>{let x=t[h.id];return(h.how==="answered"||h.how==="done")&&x?.kind==="mark"&&x.at===Tt(h)?x:void 0},dt=h=>{let x=h.how==="done"?Se(h)?.delivery:void 0;return x&&"sentAt"in x?x.sentAt:void 0},Jt=h=>{let x=t[h.id];return x?.action==="type"&&x.at>=Tt(h)&&x.delivery?.state==="unconfirmed"?x:null},ws=h=>{let x=t[h.id];return x?.action==="type"&&x.at>=Tt(h)&&x.delivery?.state!=="failed"&&!(Jt(h)&&bs(h))&&pe(h.id,x.at,!1,x)?x:null},Nt=h=>h.how==="answered"&&t[h.id]?.kind==="mark"&&t[h.id]?.at===Tt(h),Ln=h=>h.how==="done"||h.how==="dismissed"||Nt(h),di=h=>Nt(h)&&Un(t[h.id])&&Ut(Tt(h),l,i),bs=h=>{let x=d[h.id];return x!==void 0&&x<=Tt(h)&&!Ln(h)},On=h=>(m[h.id]??-1/0)>=Tt(h),ui=h=>{let x=t[h];return x!==void 0&&er(x)&&pe(h,x.at,!0,x)},Mo=h=>{let x=Tt(h);return ui(h.id)||ws(h)!==null||!On(h)&&(bs(h)||pe(h.id,x,di(h)||Yi(h,x,l,i),Se(h),dt(h)))},ci=new Map(e.closed.filter(h=>h.item&&!O.has(h.id)&&Mo(h)).map(h=>[h.id,h])),Mn=h=>{let x=t[h];return yu(x,n)&&!Un(x)&&!pe(h,x.at,Ut(x.at,l,i),x)},Io=new Map(e.closedFindings.filter(h=>!O.has(h.id)&&!Mn(h.id)&&Mo(h)).map(h=>[h.id,h])),ys=[...Io.keys()].reduce(Ls,[...ci.keys()].reduce(ln,e)),{questions:ks,tasks:pi}=g_(ys),Co=Ew(e,e.turn+1),No=(h,x)=>({is:"settled",label:x,at:h.at,canUndo:Un(h)&&Ut(h.at,l,i),offersUndo:!0,undoLabel:ie.cancel,delivery:K(h),closedAs:"handled",...h.reply!==void 0?{reply:h.reply}:{}}),fi=h=>{let x=t[h],ee=x?.action==="address"?ys.findings.find(In=>In.id===h):void 0,X=ee?cr(ee):x?.text;if(x&&X!==void 0&&er(x))return No(x,X);let z=ci.get(h)??Io.get(h);if(z){let In=Tt(z),Zt=ws(z);if(Zt)return{is:"settled",label:na(Zt),at:Zt.at,canUndo:!1,offersUndo:!0,undoLabel:ie.cancel,delivery:K(Zt),closedAs:Zo(z),...Zt.reply!==void 0?{reply:Zt.reply}:{}};if(bs(z))return{is:"held",label:h_(z,Jt(z),c.includes(h)),at:In};let Af=Se(z),_R=Xi(z,In,l,i,K(Af),Nt(z));return Mw(_R,Af)}return ee&&yu(x,n)?Mw(No(x,cr(ee)),x):Ng(x,o)?{is:"handedOff"}:{is:"open"}},Do=h=>{let x=fi(h.id),ee=vw(t[h.id],h),X=Ru(h.id,x,ee,s[h.id],o,l,h.item?.reportedAt),z=qg(h,ee,x,Ws(h.id,x,ee,o,l,h.item?.reportedAt),b.includes(h.id),A),In=x.is==="open"?sc(e.overview,h.id):[];return{...h,state:x,feedback:X,actions:z,optionDescriptions:Ag(h.item,z),holdsUpLine:In.length>0?`${m_} ${In.map(Zt=>Zt.name).join(", ")}`:null,contextLine:x.is==="open"?h.item?.context??h.item?.instructions??null:null,earlierLine:x.is==="open"?Ow(h.item?.earlier,l):null}},Fo=h=>{let x=Co.get(h.id);return Do({id:h.id,type:h.kind,number:x??null,title:h.ask,at:h.at,detail:null,fileName:null,replyKind:h.kind==="question"?"answer":"reply",item:h,finding:null,steps:Fi(h,r,T),otherMachine:T})},Ss=ks.map(Fo),$o=pi.map(Fo),id=[...Ss,...$o].filter(js),Ho=Object.keys(Ce),Rf=(h,x)=>Ho.indexOf(h.kind)-Ho.indexOf(x.kind),Uo=[...ys.findings].filter(h=>!Mn(h.id)).reverse().sort(Rf).map(h=>Do({id:h.id,type:"finding",number:null,title:h.title,at:h.at,detail:h.detail,fileName:h.path?At(h.path):null,replyKind:"reply",item:null,finding:h,steps:[],otherMachine:T}));return{needsYou:{count:id.length,questions:Ss,tasks:$o,pressOutSince:re.needsYou.pressOutSince},findings:{count:Uo.filter(js).length,pressOutSince:re.findings.pressOutSince,rows:Uo},status:a,collapsed:S}}function h_(e,t,n){if(t)return Gt("unconfirmed",na(t),t.reply);let s=e.how==="answered"?`Answered: ${ir(e.outcome)}`:e.how==="claude"?kt(ir(e.outcome)):`Closed: ${ir(e.outcome)}`;return n?`${s} \\xB7 ${ie.draftKept}`:s}function Cw(e,t,n){return e==="prs"?null:e!=="overview"?t.error:n?.sync.is==="stale"&&n.sync.why==="failed"?n.syncText:t.error??n?.syncText??null}var ic=" It tries again after the next reply.",w_={failed:`The inbox couldn\'t update from the agent\'s last reply. Questions, tasks and findings from it may be missing.${ic}`,"failed-again":`The inbox couldn\'t update from the agent\'s recent replies, even on a retry. Questions, tasks and findings from them may be missing.${ic}`,unreadable:`The inbox couldn\'t read this conversation. Questions, tasks and findings from the agent\'s last reply may be missing.${ic}`};function Nw(e){let t=e.is==="stale"||e.is==="unavailable"?e.why:null;return{error:t===null||t==="read-failed"||t==="retrying"||t==="signed-out"?null:w_[t]}}var ac={isReadFailed:!1,isFetchingPrs:!1,turnReadFailedAt:null,isDemo:!1},zs={is:"fresh"},b_=ah+lh+dh+fa;function Dw(e){return e?.lastFailure?.cause==="sign-in"&&e.recoveredAt===null}function y_(e,t){let n=e.presence;if(t.isReadFailed)return{is:"unavailable",why:"read-failed"};if(n.ledgerState==="current")return zs;if(!n.isUpdating&&e.pending.length===0&&n.isConversationUnreadable)return{is:"unavailable",why:"unreadable"};if(n.ledgerState==="behind")return{is:"checking"};let o=e.stop?.kind==="sign-in"||Dw(e.callFailures.ledger);return{is:"stale",since:null,why:n.isUpdating?"retrying":o?"signed-out":n.failedAttempts>1?"failed-again":"failed"}}function lc(e){let t=e.stop?.kind==="sign-in"||Dw(e.callFailures?.status);if(e.overviewFailure&&!t)return{is:"stale",since:e.overviewFailure.at,why:"failed"};let n=e.ledger.overview;return n!==null&&Cm(n)?{is:"stale",since:n.changedAt,why:"quiet"}:zs}function k_(e,t){return t.turnReadFailedAt!==null&&e.presence.isTurnRunning?{is:"stale",since:t.turnReadFailedAt,why:"rollout-unread"}:zs}function S_(e){if(e.isGhMissing)return{is:"unavailable",why:"gh-missing"};if(e.isGlabMissing)return{is:"unavailable",why:"glab-missing"};if(e.isGhSignedOut)return{is:"unavailable",why:"gh-signed-out"};if(e.isGlabSignedOut)return{is:"unavailable",why:"glab-signed-out"};let{failure:t}=e;return t?{is:"stale",since:t.at,why:{kind:"fetch-failed",failure:t}}:zs}function x_(e,t,n,s){let o=e.fetchedAt??null,r=t!=null&&(o===null||t.at>o),i=e.error?"error":r?"fetch-failed":o===null||s-o>=b_?"old":null;return i===null?zs:n?{is:"checking"}:{is:"stale",since:o,why:i}}function Fw(e,t,n){let s=n.isFetchingPrs||e.prViews.isFetching===!0,o=Object.fromEntries(Object.values(e.prViews.views).map(r=>[r.ref,n.isDemo?zs:x_(r,e.prViews.failure,s,t)]));return{ledger:y_(e,n),status:lc(e),turn:k_(e,n),gh:S_(e.prViews),prs:o}}var Oa=(...e)=>Math.max(-1/0,...e.filter(t=>typeof t=="number"));function R_({ledger:e,prViews:t,lastActions:n}){let s=i=>n[i]?.at,o=Object.values(t.views),r=(i,a=null)=>({at:i,untimedUrl:a,waiting:[]});return new Map([...e.items.map(i=>[i.id,r(Oa(i.reportedAt,s(i.id)))]),...e.findings.map(i=>[i.id,r(Oa(i.reopenedAt,s(i.id)))]),...o.flatMap(i=>tt(i).map(a=>{let l=Et(i,a),d=a.reply&&a.reply.at===null?a.reply.url:null;return[l,r(Oa(a.reply?.at,s(l)),d)]})),...o.flatMap(i=>Qn(i).map(a=>{let l=ft(i,a),d=a.finishedAt===void 0?a.url??"":null;return[l,r(Oa(a.finishedAt,s(l)),d)]})),...[...Qm(e)].map(([i,a])=>[i,{at:-1/0,untimedUrl:null,waiting:a}])])}var A_=(e,t)=>e!==void 0&&e.at<=t.at&&e.untimedUrl===(t.untimedUrl??null)&&e.waiting.every(n=>t.waiting?.includes(n));function $w(e){if(!e.collapsed)return[];let t=Object.entries(e.collapsed);if(t.length===0)return[];let n=R_(e);return t.flatMap(([s,o])=>A_(n.get(s),o)?[s]:[])}var dc=(e,t)=>Object.entries(e?.prSubjects??{}).flatMap(([n,s])=>s.includes(t)?[n]:[]);function Hw(e,t){let n=Ne(e),s=Ne(t);return s.size>0&&[...s].every(o=>n.has(o))}function Uw(e,t,n){let s=e.goal,o=t?.head?t.head.description||t.head.title:null;if(s===null||s.now===null||t===null||o===null)return e;let r=Bd({...e,rows:[]},n),i=new Set(r.flatMap(l=>l.kind==="subject"?[l.id]:[]));return t.subjects.some(l=>i.has(l.id)&&l.status==="working"&&Hw(`${l.name} ${l.text}`,o))?{...e,goal:{...s,now:null}}:e}function Ma(e,t,n){if(t.status==="dropped"||n.some(a=>e.askSubjects[a.id]?.includes(t.id)))return null;let s=a=>D(t)?D(a):a.status==="done",o=e.subjects.filter(a=>a.into===null&&e.serves[a.id]===t.id&&s(a)&&Ld(t.name,a.name)),[r,...i]=o;return r&&i.length===0?r:null}var uc=(e,t)=>Ne(t).size>Ne(e).size?t:e;function T_(e,t,n){let s=new Set(n.flatMap(r=>r.kind==="subject"?[r.id]:[])),o=t.filter(r=>r.into===null);return o.filter(D).length>1?!1:o.some(r=>D(r)?Ld(e,r.name):s.has(r.id)&&Hw(e,r.name))}function jw(e,t,n,s){if(e===null||t!==null&&!t.isMet)return[];let o=t===null&&T_(e.title,n,s)?null:e.title,r=t===null&&(e.description!==null||n.length>0);return(s.length>0||r)&&(o??e.description)!==null?[{kind:"part",id:"head",depth:0,text:o,description:e.description}]:[]}var P_=e=>e==="needsYou"||e==="tasks";function Gw(e,t,n=[],s=0,o=[]){let[r,...i]=t;if(r?.kind!=="subject")return e;let a=r.mark===St.mark,d=r.mark===q.queued.mark&&o.every(g=>g.status==="queued"||g.status==="dropped")&&e.mark!==q.working.mark,{mark:c,tone:m}=a||d?r:e,p=[...i.map(g=>"branch"in g?{...g,branch:null}:g),...n];return{...e,mark:c,tone:P_(e.tone)?e.tone:m,name:uc(e.name,r.name),foldCount:p.length===0?0:r.foldCount+s,text:r.text,was:r.was,rows:p,subject:r}}var __=e=>e.place==="done"?"done":e.place==="now"?"under-way":"to-come",E_=e=>e.tone==="needsYou"||e.tone==="tasks"?e.tone:null;function Ww(e,t){let n=e.filter(o=>o.place!=="dropped");if(n.length===0)return null;let s=n.filter(o=>o.place==="done").length;return{segments:n.map(o=>({state:__(o),tone:t?"success":E_(o)})),slots:Math.max(5,n.length),label:`${s} of ${n.length} ${n.length===1?"milestone":"milestones"} done`}}function Vw(e,{open:t,foldedOpen:n},s,o){let r=nt(t,s,o);return n.length<2?[...r,...nt(n,s,o)]:[...r,{kind:"fold",id:`${e}open`,depth:o,...q.queued,text:`${n.length} more`,workIds:[]}]}function v_(e,t,n,s){return[...t.closed.flatMap(r=>r.kind==="subject"?nt([r.subject],n,s):[wn(r.child,null,s,La(r.child,n.now))]),...uw(e,t.named,s)]}function Bw(e,t,n,s){return[...Vw(e,t,n,s),...v_(e,t,n,s)]}function Kw(e){let{o:t,items:n,g:s,openMilestones:o,hasUnseenWork:r,ctx:i}=e,a=p=>t?.milestones.find(g=>g.id===p.id),l=p=>{let g=t?Ht(t,p.id):null;return g!==null&&(a(p)?.changedAt??1/0)<=g},d=({milestone:p,work:g,loose:k})=>{let w=a(p),y=O=>Vw(`${p.id}-`,O,i,1),b=O=>Ta(p.id,w?i.milestoneLinksOf(w):[],1,null).filter(P=>!O.some(E=>E.kind==="link"&&E.to.id===P.to.id)),S=p.rows.length>0,A=t&&w&&k.length===0&&!S?Ma(t,w,n):null;if(A){let O=C=>C.id!==A.id,P={open:g.open.filter(O),foldedOpen:g.foldedOpen.filter(O)},E=nt([A],i,0),v=y(P);return Gw(p,E,[...b([...E,...v]),...v],P.open.length+P.foldedOpen.length,t?.subjects.filter(C=>C.into===null&&O(C)&&t.serves[C.id]===p.id))}let T=y(g),R=[...p.rows,...b(T),...k,...T],_=g.open.length+g.foldedOpen.length+k.length;return{...p,rows:R,foldCount:R.length===0?0:_}},c=o.map(d),m=s.isMet&&!r&&s.milestones.every(l);return{...s,milestonesLine:m?Rw(s.milestones):null,bar:Ww(s.milestones.map(p=>c.find(g=>g.id===p.id)??p),s.isMet),milestones:c}}var qw="finished-work",Yw="more-open-work",cc=e=>e.place==="done"||e.place==="dropped";function L_(e){let t=e.filter(s=>s.kind==="subject"&&s.mark===q.dropped.mark).length,n=e.length-t;return[...n>0?[`${n} done`]:[],...t>0?[`${t} dropped`]:[]].join(", ")}function pc(e,t){let n=t.filter(o=>o.depth===0);if(n.length<2)return t;let s=e===qw?L_(n):`${n.length} more open`;return[{kind:"work-fold",id:e,depth:0,text:s,rows:t}]}function Xw(e){let{o:t,items:n,milestones:s,work:o,ctx:r}=e,a=s.flatMap(m=>{let p=t.milestones.find(g=>g.id===m.id);return p?[{row:m,milestone:p}]:[]}).sort((m,p)=>(p.milestone.closedAt??p.milestone.changedAt)-(m.milestone.closedAt??m.milestone.changedAt)),l=new Set,d=a.flatMap(({row:m,milestone:p})=>{let g=Ma(t,p,n),k=o.some(b=>b.kind==="subject"&&b.subject.id===g?.id);if(g&&k)return l.add(g.id),nt([g],r,0).map(b=>b.kind==="subject"&&b.id===g.id?{...b,id:p.id,name:uc(p.name,b.name),standsFor:g.id}:b);let w=Ht(t,p.id),y=w!==null&&p.changedAt<=w;return[{kind:"subject",id:m.id,depth:0,mark:m.mark,tone:m.tone,isRunning:!1,name:m.name,text:y?null:m.text,stall:null,merged:null,was:y?null:m.was,hasChildren:!1,foldCount:0,standsFor:null,ask:null}]}),c=o.flatMap(m=>m.kind==="delegate"?[wn(m.child,null,0,La(m.child,r.now))]:l.has(m.subject.id)?[]:nt([m.subject],r,0));return pc(qw,[...d,...c])}var Qw=2,fc="Prev: ",mc="\\u21A9",NH=`${mc} ${fc}`,st=3,zw=["held","working","waits-on-other","queued","closed"];function Zw(e,t,n={is:"fresh"},s=[],o=rw){let r=e.ledger.overview,i=lc(e),a=(r?.subjects??[]).filter(h=>h.into===null),l=h=>r===null||!Fd(r,h),d=new Set(e.ledger.items.flatMap(h=>r?.askSubjects[h.id]??[])),c=h=>D(h)&&d.has(h.id),m=h=>e.ledger.items.filter(x=>r?.askSubjects[x.id]?.includes(h.id)).map(x=>x.kind),p=h=>c(h)?nc(Aw(e.ledger.items,r?.askSubjects??{},h.id)):null,g=h=>c(h)?"held":h.status==="done"||h.status==="dropped"?"closed":h.status,k=(h,x)=>zw.indexOf(g(h))-zw.indexOf(g(x))||x.changedAt-h.changedAt,w=e.presence.isTurnRunning&&n.is==="fresh",y=Tw(r,e.ledger.items,w),b=(y.goal?.milestones??[]).filter(cc),S=(y.goal?.milestones??[]).filter(h=>!cc(h)),A=h=>r?.goal?r.serves[h.id]:void 0,T=h=>S.find(x=>x.id===A(h))?.id??null,R=h=>b.some(x=>x.id===A(h)),_=y.goal!==null&&!y.goal.isMet,O=h=>_||h!==void 0&&(T(h)!==null||!D(h)&&R(h)),P=h=>!_||h!==void 0&&T(h)!==null?!1:h!==void 0&&(A(h)==="none"||R(h))||S.length>0,E=h=>a.find(x=>x.id===h.subjectId),v=(r?.children??[]).filter(h=>$m(h,t,r===null?null:Ht(r,h.id))).sort((h,x)=>(x.lastActivityAt??x.startedAt)-(h.lastActivityAt??h.startedAt)),C=v.filter(h=>Os(h,t)),$=v.filter(h=>!Os(h,t)),re=h=>(O(h)?C:v).some(x=>x.subjectId===h.id),K=h=>!c(h)&&!l(h)&&!re(h),pe=new Set(S.filter(h=>h.place==="later").map(h=>h.id)),Se=h=>pe.has(T(h)??"")&&K(h),dt=a.filter(h=>D(h)&&!P(h)&&!Se(h)).sort(k),Jt=dt.filter(K),ws=Jt.slice(Math.max(0,6-(dt.length-Jt.length))),Nt=h=>ws.includes(h)||Se(h),Ln=h=>({open:h.filter(x=>D(x)&&!Nt(x)).sort(k),foldedOpen:h.filter(x=>D(x)&&Nt(x)).sort(k)}),di=h=>{let x=X=>zu(X,va(v,X)),ee=X=>{let z=E(X);return z===void 0?!0:D(z)?O(z)&&!x(z):!l(z)};return dw([...a.filter(X=>!D(X)&&l(X)&&h(X)).map(X=>({kind:"subject",subject:X})),...$.filter(X=>ee(X)&&h(E(X))).map(X=>({kind:"delegate",child:X}))])},bs={isNew:l,isHeld:c,holdKindsOf:m,askSettingMarkOf:p,items:e.ledger.items,linksOf:h=>D(h)?iw(h,c(h),o,dc(r,h.id)):[],milestoneLinksOf:h=>D(h)?Ku(h,o,dc(r,h.id)):[],running:v,isFinishedApart:!1,isTurnRunning:w,now:t},On={...bs,isFinishedApart:!0},ui=di(h=>!O(h)),Mo=ui.slice(0,Qw),ci=C.filter(h=>{let x=E(h),ee=Mo.some(X=>X.kind==="subject"&&X.subject===x);return x===void 0||!D(x)&&!ee}),Mn=(h,x)=>h.map(ee=>wn(ee,null,x)),Io=h=>ci.filter(x=>{let ee=E(x);return(ee===void 0?null:T(ee))===h}),ys=di(O),ks=y.goal&&Kw({o:r,items:e.ledger.items,g:y.goal,openMilestones:S.map(h=>({milestone:h,work:Ln(a.filter(x=>T(x)===h.id)),loose:Mn(Io(h.id),1)})),hasUnseenWork:ys.length>0,ctx:On}),pi=r===null||ks===null?[]:Xw({o:r,items:e.ledger.items,milestones:ks.milestonesLine===null?b:[],work:ys,ctx:{...On,running:$}}),Co=h=>h.delegateState==="blocked",No=Io(null),fi=No.filter(h=>P(E(h))),Do=a.filter(h=>D(h)&&P(h)).sort(k),Fo=h=>c(h)||va(C,h).some(Co),Ss=Ln(a.filter(h=>T(h)===null&&!P(h))),$o=Mn(No.filter(h=>!P(E(h))),0),id=()=>[...$o,...nt(Ss.open,On,0),...Mn(fi.filter(Co),0),...nt(Do.filter(Fo),On,0),...pc(Yw,[...Mn(fi.filter(h=>!Co(h)),0),...nt([...Ss.foldedOpen,...Do.filter(h=>!Fo(h))].sort(k),On,0)]),...pi],Ho=r?.head?{title:r.head.title,description:Lr(r.head.title,r.head.description)}:null,Uo=_?id():(()=>{let h={...Ss,closed:Mo,named:ui.slice(Qw)},x=[...$o,...Bw("",h,bs,0)];return[...pi,...jw(Ho,y.goal,a,x),...x]})();return Uw({isEmpty:Uo.length===0&&ks===null&&!y.canRestoreGoal,head:Ho,...y,goal:ks,rows:Uo,sync:i,syncText:Nm(i,t)},r,h=>s.includes(h))}function gc(e){return e.kind==="fold"?e.workIds:e.kind==="child"?[e.id]:e.kind!=="subject"?[]:e.standsFor===null?[e.id]:[e.id,e.standsFor]}function eb(e){return[e.id,...e.subject?gc(e.subject):[]]}var Ye=6e4;function O_(e,t){if(e.result?.state!=="pending"||t-e.result.at<Ye)return e;let{result:n,...s}=e;return s}function M_(e,t){return Object.fromEntries(Object.entries(e).map(([n,s])=>[n,O_(s,t)]))}var I_=new Set(["id","collapsed","press","drawnVersions","sendingReplies","item","finding","option"]);function tb(...e){return C_(N_(...e))}function C_({undrawable:e}){return Pi(e,t=>I_.has(t))}function N_(e,t,n,s=zd,o={},r=!1,i=ac,a=null,l=e){let d=e.ledger,c=M_(e.lastActions,t),m=Fw(e,t,i),p=$w(e),g=Ys(e),k=Iw({ledger:d,lastActions:c,sent:e.sent,notes:o,turns:e.presence,sessionPrs:g,settleWindowMs:n,status:Nw(m.ledger),now:t,...s,lastTypedMessageAt:e.presence.lastTypedMessageAt,collapsed:p,canScrollConversation:r,otherMachine:a}),w=D_(e,c,t,s,n,m.gh),{tracked:y,repo:b}=g,S=[...Re(k).map(R=>R.id),le,"session"],A=e.sent.flatMap(R=>{let _=R.row?c[R.row]:void 0;return R.phase==="attempting"&&_?.action==="type"&&_.delivery?.state==="unconfirmed"&&_.delivery.id===R.deliveryId&&R.row?[R.row]:[]});return{undrawable:{...A.length>0&&{sendingReplies:A},...k,lastActions:c,turns:{turnsStarted:e.presence.turnsStarted,turnsApplied:e.presence.turnsApplied},prs:w,statusPage:Zw(e,t,m.turn,p,{prs:Lt(w.drawn).filter(R=>R.state==="OPEN").map(R=>({id:H(R.ref),ref:R.ref,number:R.number,title:R.title,isDraft:R.isDraft,summary:mh(R,wr(m,R.ref),Bt(c)),isOnTab:!0})),endedPrs:Bu(e).map(R=>({id:H(R.ref),ref:R.ref,number:Number(We(R.ref).number),title:R.title??"",isDraft:!1,summary:R.how==="merged"?Pr:_r,isOnTab:w.drawn.some(_=>_.pr.ref===R.ref)})),knownPrs:[...new Set(y.map(R=>R.ref))],findings:k.findings.rows.flatMap(R=>R.finding&&R.state.is!=="settled"?[R.finding]:[]),repo:b}),sync:m,drawnVersions:Wh(l,S,w.drawn.map(R=>R.pr))}}}function nb(e,t,n,s){return n?Mi.some(o=>o.isRunning):N(t)?t==="prs"?kh(Lt(e.prs.drawn),e.lastActions,s):Ph(e,t)||e.sync.ledger.is==="checking":yg(e.statusPage)}function D_(e,t,n,{shownSince:s,timesAway:o,listInput:r,undoShown:i,undoOut:a},l,d){let c=Ee(Object.entries(t).map(([g,k])=>_t(g)?jg(Ke(g,k,void 0,e.presence,n)):null)),m=Kh(e.prViews,e.ledger,t,{shownSince:s,timesAway:o,lastTypedMessageAt:e.presence.lastTypedMessageAt,listInput:r,now:n,settleWindowMs:l,undoShown:i,undoOut:a,pressOutSince:c}),p=Bt(t);return{drawn:m,branchRef:e.prViews.branchRef,count:m.filter(g=>g.state.is==="open"&&eh(g.pr,p)).length,olderText:ch(e.prViews,e.ledger),order:zh(e.ledger.prOrder,m,{lastActions:t,turns:{turnsStarted:e.presence.turnsStarted,turnsApplied:e.presence.turnsApplied},now:n},s),gh:d,refresh:ew({...e.prViews,isGhMissing:e.prViews.isGhMissing===!0},e.ledger,{lastActions:t,turns:{turnsStarted:e.presence.turnsStarted,turnsApplied:e.presence.turnsApplied},now:n},s),clear:ow(e.prViews,e.ledger),pressOutSince:c}}var Js=(e,t)=>JSON.stringify(e?.lastActions[t]??null);var F_=e=>{let t=e.statusPage,n=Is(t.goal),s=[...n.flatMap(l=>l.rows),...t.rows],o=s.filter(l=>l.kind==="work-fold"),r=l=>l.filter(d=>d.kind==="subject"&&d.foldCount>0).map(d=>d.id),i=r(o.flatMap(l=>l.rows)),a=[...n.filter(l=>l.foldCount>0).map(l=>l.id),...r(s),...i];return{statusFolds:o.map(l=>l.id),parents:[...new Set(a)],parentsInWorkFolds:i}};function $_(e,t){let n={statusFolds:[],parents:[],rows:[]};if(t==="overview")return{...n,...F_(e)};if(t==="prs")return{...n,rows:kr(Lt(e.prs.drawn),e.lastActions).map(o=>o.id)};let s=new Set((t==="needsYou"?[...e.needsYou.questions,...e.needsYou.tasks]:e.findings.rows).filter(o=>o.state.is!=="settled").map(o=>o.id));return{...n,rows:la(e)[t].flatMap(o=>s.has(o.id)?[o.id]:[])}}function H_(e,t){let n=o=>!t.collapsed.includes(o),s=e.parents.filter(o=>!e.parentsInWorkFolds?.includes(o));return e.statusFolds.some(o=>t.statusUnfolded.includes(o))||s.some(n)||e.rows.some(n)}function U_(e,t){return t??!e}function j_(e,t,n){let s=U_(H_(e,t),n),o=(i,a)=>s?[...i,...a.filter(l=>!i.includes(l))]:i.filter(l=>!a.includes(l)),r=[...e.parents,...e.rows];return{statusUnfolded:o(t.statusUnfolded,e.statusFolds),collapses:r.flatMap(i=>t.collapsed.includes(i)===s?[{id:i,isCollapsed:!s}]:[])}}function sb(e,t,n,s){return j_($_(e,t),n,s)}var qt=(e,t)=>t!==void 0&&t.at!==e.atBefore&&t.reply?.trim()===e.text;function hc(e,t){let n=t?.delivery?.state;return qt(e,t)&&(n==="held"||n==="queued")}function ob(e,t){return e.deliveryId||!qt(e,t)?e.deliveryId:t?.delivery?.state==="unconfirmed"?t.delivery.id:void 0}function rb(e,t,n,s){if(e.isDraftCleared)return!1;let o=t?.lastActions[n];if(!qt(e,o))return s;let r=e.isDraftCleared===void 0&&o?.delivery?.state==="unconfirmed"&&(s||t?.sendingReplies?.includes(n)===!0);return hc(e,o)||r}var ib=(e,t)=>qt(e,t)||!e.isConfirmed||e.deliveryId!==void 0&&t?.priorReply?.id===e.deliveryId&&!t.priorReply.arrived;function ab(e,t,n){let s=e.sentReplies[n.id],o=t.lastActions[n.id],r=n.feedback?.is==="queued"||n.feedback?.is==="done",i=Object.values(e.pressesOut).findLast(l=>l.isReply&&l.rowId===n.id),a=s===void 0?o?.at!==i?.atBefore:qt(s,o);return r&&a}var lb=e=>e.isWaiting&&!e.isCollapsed;function Mr(e,t){let n=new Set(Object.values(e.pressesOut).flatMap(o=>o.isReply?[o.rowId]:[])),s=o=>n.has(o.id)&&!ab(e,t,o);return Re(t).flatMap(o=>o.state.is==="handedOff"&&!s(o)?[o.id]:[])}function db(e,t){let n=new Set(t.collapsed);for(let[s,o]of Object.entries(e.collapses))o.isCollapsed?n.add(s):n.delete(s);return n}function bn(e,t){let n=db(e,t),s=[e.handOffOpened?.id,e.typing];for(let o of Mr(e,t))s.includes(o)||n.add(o);return[...n]}function be(e,t,n){let s=bn(e,t);return n==="prs"?kr(Lt(t.prs.drawn),t.lastActions,s):la({...t,collapsed:s})[n]}function Ia(e,t){return e.listInput!==null&&t-e.listInput.last<Gn}function mt(e,t,n){return N(n)?e.selection[n].id??be(e,t,n).find(lb)?.id??null:e.statusSelection}function ub(e,t,n){if(!N(n))return null;let s=mt(e,t,n);return s!==null&&!bn(e,t).includes(s)?s:null}function wc(e,t,n,s){if(!N(t))return!1;let{id:o,guard:r}=e.selection[t];return o===n&&r!==null&&s<r.at+tr}function Ir(e,t,n,s,o){if(!N(t))return!1;let{id:r,guard:i,pressMovedAt:a}=e.selection[t],l=a!==void 0&&o<a+tr;return s==="key"&&r===n&&l||wc(e,t,n,o)&&i?.by===s}var ot=(e,t,n)=>{let s=e.handOffOpened??null,o=e.repliedOn??null,r=s!==null&&s.tab===t&&s.id!==n.id,i=o!==null&&o.tab===t&&o.id!==n.id,l=n.guard?.by==="click"&&e.config.countsClicks?null:n.guard,d={...e.selection,[t]:{...n,guard:l}};return{...e,selection:d,handOffOpened:r?null:s,repliedOn:i?null:o}};function G_(e,t){let n=e.flatMap((s,o)=>lb(s)?[{id:s.id,index:o}]:[]);return n.find(s=>s.index>=t)??n.filter(s=>s.index<t).pop()??{id:null,index:-1}}function cb(e,t,n,s){let o=t.lastActions[n]?.at;return Object.values(e.pressesOut).some(r=>r.rowId===n)||o!==void 0&&o>=s-G}function bc(e,t,n,s,o,r){let i=G_(be(e,t,n),o),a=Object.values(e.pressesOut).some(k=>k.rowId===s&&k.by==="click"),l=e.repliedOn?.id===s&&e.repliedOn.by==="click",d=a||l?{by:"click",at:r}:null,c=e.repliedOn?.id===s||cb(e,t,s,r),m={...i,guard:d,...c?{pressMovedAt:r}:{}},p=ot(e,n,m),g=e.tab===n&&i.id!==null;return M(p,...g?[{kind:"reveal",tab:n,id:i.id,closedId:s}]:[])}function pb(e,t,n){let s=e.repliedOn??null;if(s===null||!Mr(e,t).includes(s.id))return M(e);let{tab:o,id:r}=s,i=be(e,t,o).findIndex(a=>a.id===r);return bc(e,t,o,r,i,n)}var W_=(e,t)=>e.repliedOn?.id!==t&&Object.values(e.pressesOut).some(n=>n.isReply&&n.rowId===t);function fb(e,t,n,s){let o=e.handOffOpened??null,r=o!==null&&!Mr(e,t).includes(o.id),i=yc(r?{...e,handOffOpened:null}:e,t,s);for(let a of Kn){let l=be(i.ui,t,a),d=i.ui.selection[a],c=d.id===null?-1:l.findIndex(P=>P.id===d.id),m=d.index>=0,p=d.id!==null&&m&&c<0,g=d.id!==null&&(i.ui.waitingSeen[a]??[]).includes(d.id),k=!p&&g&&l[c]?.isWaiting===!1,w=d.id!==null&&i.ui.typing===d.id,y=d.id!==null&&Re(t).some(P=>P.id===d.id&&P.state.is==="held"),b=i.ui,S=i.commands,A=k&&d.id!==null&&W_(i.ui,d.id);if((p||k)&&!w&&!y&&!A&&d.id!==null)if(k&&!cb(b,t,d.id,s)&&Ia(b,s))b={...b,heldClose:{...b.heldClose,[a]:d.id}};else{let E=bc(b,t,a,d.id,p?d.index:c,s);b=E.ui,S=[...S,...E.commands]}else c>=0&&c!==d.index&&(b=ot(b,a,{...d,index:c}));let T=b.selection[a].id,R=T===null&&b.shownSince===null,_=T!==null&&b.typing===T,O=R||_?null:Xg(l,T,n[a]??[]);O!==null&&(b=ot(b,a,{id:O,index:l.findIndex(P=>P.id===O),guard:null})),b={...b,waitingSeen:{...b.waitingSeen,[a]:l.filter(P=>P.isWaiting).map(P=>P.id)}},i={ui:b,commands:S}}return i}var mb=(e,t)=>{let{[t]:n,...s}=e;return s};function yc(e,t,n){let s=M(e);for(let o of Kn){let r=s.ui.heldClose[o];if(r===void 0)continue;let i={...s.ui,heldClose:mb(s.ui.heldClose,o)},a=s.ui.selection[o],l=be(s.ui,t,o),d=l.findIndex(m=>m.id===r),c=l[d]?.isWaiting===!0;if(a.id!==r||c)s={ui:i,commands:s.commands};else if(d<0||!Ia(s.ui,n)){let m=bc(i,t,o,r,d>=0?d:a.index,n);s={ui:m.ui,commands:[...s.commands,...m.commands]}}}return s}function Or(e,t,n,s,o,r){if(!N(n))return{...e,statusSelection:s};let i=s===null?-1:be(e,t,n).findIndex(c=>c.id===s),a=o==="click"?{by:o,at:r}:null,l=e.typing!==null&&e.typing!==s?null:e.typing,d=mb(e.heldClose,n);return{...ot(e,n,{id:s,index:i,guard:a}),typing:l,heldClose:d}}function V_(e,t,n,s){let o=Lt(e.prs.drawn),r=o.findIndex(m=>H(m.ref)===t);if(r<0)return null;let i=m=>new Set(kr(m,e.lastActions).map(p=>p.id)),[a,l]=[i(o.slice(0,r)),i(o.slice(r))],d=s.findIndex(m=>l.has(m)),c=d>=0?d:s.findLastIndex(m=>a.has(m))+1;return n===1?c-1:c}function gb(e,t,n,s,o){let r=mt(e,t,e.tab)??"",i=s.indexOf(r),a=i<0?V_(t,r,n,s)??i:i,l=Qg(a,n,s.length),d=s[l];return d===void 0?e:Or(e,t,e.tab,d,"key",o)}function Zs(e,t,n,s,o){let r=e.tab,i=N(r)&&Mr(e,t).includes(n);if(i&&!db(e,t).has(n))return M({...e,handOffOpened:s?null:{tab:r,id:n},typing:s&&e.typing===n?null:e.typing});let a={...e,collapses:{...e.collapses,[n]:{isCollapsed:s,at:o}}};return s&&a.repliedOn?.id===n&&(a={...a,repliedOn:null}),i&&N(r)&&(a={...a,handOffOpened:s?null:{tab:r,id:n}}),s&&a.typing===n&&(a={...a,typing:null}),s&&N(r)&&e.selection[r].id===null&&mt(e,t,r)===n&&(a=ot(a,r,{id:n,index:be(e,t,r).findIndex(l=>l.id===n),guard:null})),M(a,{kind:"save-collapse",id:n,isCollapsed:s})}function hb(e,t,n,s,o){let r=e.tab;if(!N(r))return M(e);if(bn(e,t).includes(n)){let i=Zs(e,t,n,!1,o);return{...i,ui:Or(i.ui,t,r,n,s,o)}}return mt(e,t,r)!==n?M(Or(e,t,r,n,s,o)):Ir(e,r,n,s,o)?M(e):Zs(e,t,n,!0,o)}var B_=(e,t,n)=>n?e.includes(t)?[...e]:[...e,t]:e.filter(s=>s!==t);function wb(e,t,n){return{...e,statusUnfolded:B_(e.statusUnfolded,t,n)}}function bb(e,t,n,s){let o={statusUnfolded:e.statusUnfolded,collapsed:bn(e,t)},r=sb(t,e.tab,o,n),i=Mr(e,t),a=r.collapses.filter(d=>d.isCollapsed||!i.includes(d.id)),l={...e,statusUnfolded:r.statusUnfolded};return a.reduce((d,c)=>{let m=Zs(d.ui,t,c.id,c.isCollapsed,s);return{ui:m.ui,commands:[...d.commands,...m.commands]}},M(l))}function Ca(e,t,n){let s=e.restoring;if(s===null)return M(e);let o=Kn.find(y=>be(e,t,y).some(b=>b.id===s.id&&b.isWaiting));if(o===void 0)return M(e);let{id:r,reply:i}=s,a=e.drafts[r],d=i===void 0||a!==void 0&&$s(a)?e.drafts:{...e.drafts,[r]:{text:i,since:n}},c={...e,drafts:d,restoring:null};if(e.typing!==null&&e.typing!==r)return M(c);let m=be(e,t,o).findIndex(y=>y.id===r),p=s.by==="click"?{by:"click",at:n}:null,g=i===void 0?e.typing:r,k=ot({...c,typing:g},o,{id:r,index:m,guard:p}),w=i===void 0?[]:[{kind:"focus-field",id:r}];return M(k,...e.tab===o?[{kind:"reveal",tab:o,id:r,closedId:null}]:[],...w)}function gt(e,t){let n=Object.values(e.pressesOut).flatMap(o=>o.action==="undo"||o.action==="pr-undo"?[o.rowId]:[]),s=e.config.undoClock==="first-read"?Object.entries(e.undoSeen).flatMap(([o,r])=>r+G>t?[o]:[]):void 0;return{replies:qi(e.typing,e.drafts),drafted:wg(e.drafts),discarded:Zd(e.discarded,e.shownSince),shownSince:e.shownSince,timesAway:e.timesAway,listInput:e.listInput,...s===void 0?{}:{undoShown:s},undoOut:n}}var K_=(e,t)=>Re(e).some(n=>n.id===t)||ya(e.prs.drawn).includes(t),Da=(e,t)=>e.sentReplies[t]!==void 0&&e.drafts[t]?.text.trim()===e.sentReplies[t].text;function yb(e,t,n,s,o){let r=e.sentReplies[n],i=r!==void 0&&Da(e,n)&&rb(r,t,n,e.pressesOut[r.pressId]?.rowId===n),a=i?void 0:e.drafts[n],l=s!==void 0?{text:s,since:o}:a??{text:"",since:o},d=i?{...e.sentReplies,[n]:{...r,isDraftCleared:!0}}:e.sentReplies,c={...e,typing:n,drafts:{...e.drafts,[n]:l},sentReplies:d,repliedOn:null},m=e.tab;return N(m)&&e.selection[m].id===null&&mt(e,t,m)===n&&(c=ot(c,m,{id:n,index:be(e,t,m).findIndex(p=>p.id===n),guard:null})),M(c,{kind:"focus-field",id:n})}function kb(e,t,n,s){return{...e,drafts:{...e.drafts,[t]:{text:n,since:e.drafts[t]?.since??s}}}}function Sb(e,t,n,s,o){let r=e.typing===n?null:e.typing;if(!s)return M(Na({...e,typing:r},t,o));let{[n]:i,...a}=e.drafts,{[n]:l,...d}=e.sentReplies,c=Da(e,n)?d:e.sentReplies,m=Na({...e,typing:r,drafts:a,sentReplies:c},t,o),p=m.drafts[n]!==void 0;return M(p?m:{...m,discarded:{...Zd(e.discarded,e.shownSince),[n]:o}})}function q_(e,t){let n=e.lastActions[t];return n?.reply!==void 0&&er(n)?{reply:n.reply}:{}}function Y_(e,t,n,s){let o=e.restoring?.id===t;if(n){let{[t]:i,...a}=e.sentReplies;return{...e,sentReplies:a,restoring:e.restoring&&o?{...e.restoring,at:s}:e.restoring}}let r=e.typing===t&&Da(e,t)?null:e.typing;return{...e,typing:r,restoring:o?null:e.restoring}}var X_=e=>e.action==="undo"||e.action==="pr-undo";function kc(e,t,n,s,o){let r=Ar(n),i=je(n),a=n.action==="type",d=!(a&&e.sentReplies[r]?.text!==n.text.trim())&&Object.values(e.pressesOut).some(P=>P.rowId===r&&P.action===i),c=a&&n.text.trim()==="";if(d||c||Ir(e,e.tab,r,s,o))return M(e);let m=gt(e,o),p=e.nextPressId,g=t.lastActions[r]?.at??null,k=Js(t,r),w={pressId:p,rowId:r,tab:e.tab,action:i,isReply:a,at:o,atBefore:g,lastBefore:k,by:s},{[r]:y,...b}=e.errors,{[r]:S,...A}=e.notes,T={...e,nextPressId:p+1,pressesOut:{...e.pressesOut,[p]:w},errors:b,notes:A,...n.action==="undo"?{restoring:{id:r,at:o,by:s,...q_(t,r)}}:{}};if(a){let P=n.text.trim(),E={pressId:p,text:P,atBefore:g,isConfirmed:!1};T={...T,typing:T.typing===r?null:T.typing,handOffOpened:T.handOffOpened?.id===r?null:T.handOffOpened,drafts:{...T.drafts,[r]:{text:n.text,since:T.drafts[r]?.since??o}},sentReplies:{...T.sentReplies,[r]:E}}}let R=e.tab;if(!X_(n)&&!Jn(n)&&N(R)&&e.selection[R].id===null){let P=be(e,t,R).findIndex(E=>E.id===r);P>=0&&(T=ot(T,R,{id:r,index:P,guard:null}))}let O=a&&N(R)&&mt(T,t,R)===r;return T={...T,repliedOn:O?{tab:R,id:r,pressId:p,by:s}:null},M(T,{kind:"press",pressId:p,press:n,holds:m,when:Vh(t,n)})}function Q_(e,t){let n=Re(e).find(r=>r.id===t)?.state,s=e.prs.drawn.find(r=>H(r.pr.ref)===t)?.state,o=n??s;return o?.is==="settled"?o.at:null}function xb(e,t,n,s){let o=e.config.undoClock==="first-read"?e.undoSeen[n]??null:Q_(t,n);return o!==null&&s<o+G}function Rb(e,t,n){if(!N(e.tab))return M(e);let s=mr(t,()=>!0,a=>a),o=a=>e.config.undoClock==="session"||xb(e,t,a,n),r=Kg(e.tab,s,t.prs.drawn).filter(a=>o(Ar(a.press))),i=Bg(r);return i===null?M(e):kc(e,t,i.press,"key",n)}function z_(e,t){let n=e.listInput===null||e.listInput.last<=t.at,s=e.nextPressId===t.pressId+1;return e.tab===t.tab&&e.typing===null&&n&&s}var J_=(e,t)=>Re(e).find(n=>n.id===t)?.feedback?.is==="notSent";function Ab(e,t,n,s,o){let r=e.pressesOut[n];if(r===void 0)return M(e);let{[n]:i,...a}=e.pressesOut,l={...e,pressesOut:a};if(r.action==="resume")return M(l);let d=r.rowId,m=(r.action==="undo"||r.action==="pr-undo")&&!xb(e,t,d,o),p=K_(t,d)&&!m;s.note==="stale"&&(l=p?{...l,notes:{...l.notes,[d]:{note:"stale",at:o}}}:{...l,notice:{text:Gs(),at:o,isError:!1}});let g=s.isMadeAgain||J_(t,d)?null:s.error;g!==null&&(l=p?{...l,errors:{...l.errors,[d]:{text:g,at:o}}}:{...l,notice:{text:g,at:o,isError:!0}});let k=Dg(s);!k&&l.repliedOn?.pressId===n&&(l={...l,repliedOn:null});let w=l.sentReplies[d];w?.pressId===n&&(l=s.error!==null||s.note!==null?_b(l,t,d,!0,o):{...l,sentReplies:{...l.sentReplies,[d]:{...w,isConfirmed:k}}}),r.action==="undo"&&(l=Y_(l,d,k,o));let y=Ca(l,t,o);l=y.ui,s.isDemoSent&&(l={...l,demoReplies:[...l.demoReplies,{pressId:n,dueAt:o+kg}]});let S=r.isReply&&(s.error!==null||s.note==="stale")&&!s.isMadeAgain;if(!(S||s.isRowFailed)||!z_(l,r))return M(l,...y.commands);let A=N(r.tab)?be(l,t,r.tab).findIndex(R=>R.id===d):-1,T=N(r.tab)?ot(l,r.tab,{id:d,index:A,guard:null}):l;return S?M({...T,typing:d},...y.commands,{kind:"focus-field",id:d}):M(T,...y.commands)}function Tb(e,t){let n=e.lastActions[t.rowId]?.delivery?.state;return n==="held"||n==="queued"}function Pb(e,t){return Object.values(e.pressesOut).flatMap(n=>Tb(t,n)?[]:[n.at+Ye])}function Sc(e,t,n){let s=a=>n>=a.at+Ye&&!Tb(t,a),o=Object.values(e.pressesOut).filter(s);if(o.length===0)return e;let r=Object.fromEntries(Object.entries(e.pressesOut).filter(([,a])=>!s(a))),i=o.some(a=>a.pressId===e.repliedOn?.pressId);return{...e,pressesOut:r,repliedOn:i?null:e.repliedOn}}function Z_(e,t,n){let s=e.sentReplies[n];if(s===void 0)return"keep";let o=e.pressesOut[s.pressId]?.rowId===n;return eE(s,t.lastActions[n],o)}function eE(e,t,n){if(t===void 0)return e.atBefore===null&&n?"wait":e.isConfirmed?"release":"keep";if(e.deliveryId&&t.priorReply?.id===e.deliveryId)return t.priorReply.arrived?"release":"unconfirmed";if(!qt(e,t))return n?"wait":"keep";if(hc(e,t))return"wait";let s=t.delivery?.state;return s==="unconfirmed"?s:s==="failed"?"keep":"release"}function _b(e,t,n,s,o){let r=e.sentReplies[n],i=!s&&!r?.isDraftCleared;if(r===void 0||e.typing===n||i)return e;let{[n]:a,...l}=e.sentReplies,d=e.drafts[n],c=t.lastActions[n],m=qt(r,c)?c?.at:void 0,p=d!==void 0&&$s(d);if(!r.isDraftCleared||!ib(r,c)||p)return s?{...e,sentReplies:l}:e;let g=s?l:{...l,[n]:{...r,isDraftCleared:!1}};return{...e,sentReplies:g,drafts:{...e.drafts,[n]:{text:r.text,since:m??o}}}}function Na(e,t,n){let s=e;for(let o of Object.keys(e.sentReplies)){if(Object.values(e.pressesOut).some(S=>S.rowId===o&&S.action==="undo")||e.restoring?.id===o)continue;let i=s.sentReplies[o];if(!i)continue;let a=ob(i,t.lastActions[o]);a&&a!==i.deliveryId&&(s={...s,sentReplies:{...s.sentReplies,[o]:{...i,deliveryId:a}}});let l=Z_(s,t,o);(l==="keep"||l==="unconfirmed")&&(s=_b(s,t,o,l==="keep",n));let d=s.sentReplies[o],c=t.lastActions[o],m=d!==void 0&&qt(d,c)&&c?.delivery?.state==="queued";if(!(l==="release"||m)||s.typing===o)continue;let p=!d?.isDraftCleared&&Da(s,o);if(m&&!p)continue;let{[o]:g,...k}=s.sentReplies,{[o]:w,...y}=s.drafts,b=m&&p?{...k,[o]:{...d,isDraftCleared:!0}}:s.sentReplies;s={...s,drafts:p?y:s.drafts,sentReplies:m?b:k}}return s}var tE=200,nE=15e3,Ac="inbox.handledDeliveries",yn=new Set,eo=new Map,Fa=new Set,xc=Promise.resolve(),Rc=!1;function sE(){try{let e=window.sessionStorage?.getItem(Ac);if(!e)return[];let t=JSON.parse(e);return Array.isArray(t)?t.filter(n=>typeof n=="string"&&n!==""):[]}catch{return[]}}function oE(e){try{window.sessionStorage?.setItem(Ac,JSON.stringify([...e]))}catch{return}}function vb(){if(!Rc){Rc=!0;for(let e of sE())yn.add(e)}}function rE(e){for(vb(),yn.add(e);yn.size>tE;){let t=yn.values().next().value;if(t===void 0)break;yn.delete(t)}oE(yn)}function iE(e){return typeof e=="object"&&e!==null&&typeof e.message=="string"||e instanceof Error?e.message:String(e)}function aE(){let e=f.hostCapabilities;return typeof e=="object"&&e!==null&&"message"in e&&!!e.message}function lE(e){return typeof e=="object"&&e!==null&&typeof e.deliveryId=="string"&&e.deliveryId!==""&&typeof e.text=="string"&&e.text!==""}function $a(e=!1){if(yn.clear(),eo.clear(),Fa.clear(),xc=Promise.resolve(),Rc=!1,e)try{window.sessionStorage?.removeItem(Ac)}catch{return}}async function Eb(e,t,n,s,o){if(!(f.isDisposed||n!==f.viewGeneration||f.thread!==s)&&!Fa.has(e)){Fa.add(e);try{let r=await ut("inbox_delivery",{deliveryId:e,outcome:t,demo:f.isDemo,tab:f.ui.tab,...gt(f.ui,Date.now())},ct);eo.delete(e),!f.isDisposed&&n===f.viewGeneration&&f.thread===s&&r?.view&&o(r,n,s)}catch{n===f.viewGeneration&&f.thread===s&&eo.set(e,t)}finally{Fa.delete(e)}}}function Ha(e,t,n=f.thread){if(f.isDisposed)return;let s=n&&n!==""?n:null;if(!s||f.thread!==s||!!!(e&&e.length>0)&&eo.size===0)return;let r=aE();if(!r&&!f.isConnected)return;vb();let i=f.viewGeneration,a=[],l=[],d=new Set;for(let[c,m]of eo)l.push({deliveryId:c,outcome:m}),d.add(c);for(let c of e??[])if(!(!lE(c)||d.has(c.deliveryId))&&!yn.has(c.deliveryId)){if(rE(c.deliveryId),!r){l.push({deliveryId:c.deliveryId,outcome:{state:"rejected",reason:"This host does not support sending messages from the inbox pane."}});continue}a.push(c)}if(!(a.length===0&&l.length===0)){for(let c of l){if(f.isDisposed||i!==f.viewGeneration||f.thread!==s)return;Eb(c.deliveryId,c.outcome,i,s,t)}a.length!==0&&(xc=xc.then(async()=>{for(let c of a){if(f.isDisposed||i!==f.viewGeneration||f.thread!==s)return;let m,p=!1;try{let g=await dr("ui/message",{role:"user",content:[{type:"text",text:c.text}]},nE);g?.isError?m={state:"rejected",reason:g.content?.[0]?.text||"The host refused the message."}:m={state:"accepted",queuedId:null}}catch(g){let k=iE(g);p=/^The inbox did not answer in \\d+ s$/.test(k),m={state:p?"unconfirmed":"rejected",reason:k}}if(f.isDisposed||i!==f.viewGeneration||f.thread!==s)return;eo.set(c.deliveryId,m),Eb(c.deliveryId,m,i,s,t)}}))}}function dE(e,t,n,s,o){if(o<=0)return 0;if(o>=1)return 1;let r=(l,d,c)=>3*(1-l)*(1-l)*l*d+3*(1-l)*l*l*c+l**3,i=0,a=1;for(let l=0;l<30;l++){let d=(i+a)/2;r(d,e,n)<o?i=d:a=d}return r((i+a)/2,t,s)}var Lb=e=>dE(0,0,.58,1,e);var es={response:300,damping:1,epsilon:.5},Ob=2e3,te=16,Mb=1,Cb=(e,t,n)=>Math.abs(e.x-t)<n.epsilon&&Math.abs(e.v)*te<n.epsilon;function Yt(e,t,n,s=es){let o=2*Math.PI/s.response,{x:r,v:i}=e;for(let a=0;a<n;a+=Mb){if(a%te===0&&Cb({x:r,v:i},t,s))return{x:t,v:0};let l=Math.min(Mb,n-a);i+=(-o*o*(r-t)-2*s.damping*o*i)*l,r+=i*l}return{x:r,v:i}}function to(e,t,n=es){let s=[e.x],o=e;for(;!Cb(o,t,n)&&(s.length-1)*te<1e4;)o=Yt(o,t,te,n),s.push(o.x);return s[s.length-1]=t,s}var Ib=(e,t,n)=>(to(e,t,n).length-1)*te;function uE(e){let t=Ib({x:0,v:0},Ob,e),n=t,s={x:0,v:0};for(let o=te;o<t;o+=te)s=Yt(s,Ob,te,e),n=Math.max(n,Ib(s,0,e));return n}var ve=uE(es);var Nb="turn-back";var kn=200,F=120,U=150,rt=8,Ua=new Map,cE=2e3;function ae(e,t={x:0,v:0},n=rt/2){let s=`${e} ${t.x} ${t.v} ${n}`,o=Ua.get(s);if(o!==void 0)return o;let r=to(t,e).findLastIndex(a=>e-a>n)+1,i=Math.min(r*te,ve-U);return Ua.size>=cE&&Ua.clear(),Ua.set(s,i),i}var Sn=ve,Db=1e3,Tc=e=>e>=Sn?1:Math.min(1,Math.max(0,Yt({x:0,v:0},Db,e).x/Db)),Pc=.2,Xe=Pc/2,Fb=U*Xe;function ja(e){if(e<=Xe)return 0;let t=1-Xe/e,n=0,s=1;for(let o=0;o<30;o++){let r=(n+s)/2;Lb(r)<t?n=r:s=r}return Math.ceil(s*F)}var _c=ja(1),$b=(e,t)=>(to(t,e).length-1)*te;function Ga(e,t,n){if(ae(e,t)===0)return[{to:1,ms:U}];let s=Math.max(U,$b(e,t));return[n<Pc?{to:1,ms:s,isEasedIn:!0,name:Nb}:{to:1,ms:s}]}function Wa(e,t,n=rt/2){let s=ae(e,t,n),o={to:1,ms:U},r=Math.min(s,Fb),i=s-r,a=i>0?[{to:Xe,ms:i}]:[];return s>0?[{to:Xe,ms:r},...a,o]:[o]}function Va(e){let t={to:0,ms:F};return e>Xe?[{to:Xe,ms:0},t]:[t]}var Ec=$b;function xn(e){let t=e?U:F;return{taken:{delayMs:0,ms:t},left:{delayMs:t/2,ms:t/2}}}var vc=(e,t=rt)=>-t*(1-Math.min(1,Math.max(0,e)));var ts=e=>e.hasOpenForm&&e.state!=="settling",Lc=e=>e.state==="settling"||e.leavesSettled===!0,pE=(e,t)=>Lc(e)&&t-e.since<Ba(e);function jb(e,t,n,s,o,r){let i=d=>d===void 0?{track:t}:{track:t,left:d};if(!pE(t,s))return{track:t};if(e?.track.since===t.since)return i(e.left);let a=e?.left,l=e!==void 0&&a!==void 0&&s-e.track.since<_c;return l&&t.state==="opening"&&!r(a)?{track:{...t,since:e.track.since},left:a}:l?{track:t}:i(n!==void 0&&o(n)?n:void 0)}var fE={entering:U,opening:U,closing:F,settling:kn,leaving:F,closed:0,open:0,settled:0,undoing:0},Gb=Object.fromEntries(Object.entries(fE).map(([e,t])=>{let n=e==="leaving"||e==="closing"?F:0;return[e,t>0?Math.max(t,n+ve):0]}));function ns(e){return Gb[e]>0}var Ba=e=>Gb[e.state]+(ns(e.state)&&Lc(e)?F:0);function Rn(e,t,n,s=!1,o=!1){let r=t==="undoing"?"settled":t;if(!e)return s&&!o&&r!=="gone"?Wb(r,n):Ub(void 0,r,t,n);let i=Vb(e)===r?e:mE(e,r,n);return ns(i.state)&&!o&&n-i.since<Ba(i)?i:Ub(i,r,t,n)}var no=(e,t)=>e!==null&&!e.entersFaint&&e.since===t&&(e.state==="entering"||Lc(e))?{...e,entersFaint:!0}:e;function Wb(e,t){let n={state:"entering",since:t,hasOpenForm:e==="open"};return e==="settled"?{...n,entersSettled:!0}:n}function Vb({state:e,hasOpenForm:t,entersSettled:n}){switch(e){case"entering":return n?"settled":t?"open":"closed";case"opening":case"open":return"open";case"closing":case"closed":return"closed";case"settling":case"settled":case"undoing":return"settled";case"leaving":return"gone"}}var Hb=(e,t)=>e.leavesSettled===!0&&t-e.since<_c;function mE(e,t,n){let s=Vb(e)==="settled"?{leavesSettled:!0}:{};switch(t){case"open":return Hb(e,n)?{...e,state:"opening",hasOpenForm:!0}:{state:"opening",since:n,hasOpenForm:!0,...s};case"closed":return Hb(e,n)?{...e,state:"closing"}:e.state==="leaving"?Wb("closed",n):{state:"closing",since:n,hasOpenForm:e.hasOpenForm,...s};case"settled":return{state:"settling",since:n,hasOpenForm:e.hasOpenForm};case"gone":return{state:"leaving",since:n,hasOpenForm:e.hasOpenForm}}}function ss(e,t,n,s){let o=new Set(e.map(n)),r=[],i=new Map,a=r;for(let l of t){let d=n(l);o.has(d)?(a=[],i.set(d,a)):s(l)&&a.push(l)}return[...r,...e.flatMap(l=>[l,...i.get(n(l))??[]])]}function Ub(e,t,n,s){if(t==="gone")return null;let o=n==="undoing"?"undoing":t;return e?.state===o?e:{state:o,since:s,hasOpenForm:o==="open"}}function Bb(e,t,n=0){let s=0;for(let o of e)o.state==="leaving"&&(s=Math.max(s,o.since+n+F-t));return s}function so(e,t,n){let s=n(e),o=n(e.filter(i=>!t(i))),r=0;return e.map((i,a)=>{let l=t(i)?s[a]:o[r++];if(l===void 0)throw new Error("padsOf returned fewer pads than rows");return l})}var Oc=()=>matchMedia("(prefers-reduced-motion: reduce)").matches,Kb=()=>document.visibilityState!=="visible",Cr=null,me=()=>Oc()||Kb()||Cr!==null;function qb(e){document.documentElement.classList.toggle("at-rest",e)}function Mc(){Cr=f.requested+1,qb(!0)}function Yb(){document.documentElement.classList.contains("at-rest")&&Mc()}function Xb(e){Cr===null||Kb()||e<Cr||(Cr=null,I.getBoundingClientRect(),qb(!1))}var Fe="ease-out",V=new WeakMap,Qb=new WeakSet;function Ic(e,t,n,s=!1){s&&(e.style.overflow="clip");let o=e.animate(t,n);Us.add(o),s&&Qb.add(o);let r=()=>{Us.delete(o),!f.isDisposed&&(e.getAnimations().some(i=>Qb.has(i))||(e.style.overflow=""))};return o.onfinish=r,o.oncancel=r,o}var Z=e=>e?.playState==="running";function Cc(e){let t=V.get(e);return t!==void 0&&Z(t.anim)&&Number(t.anim.currentTime??0)>=t.delay}function Ka(e){let t=V.get(e);return t!==void 0&&Z(t.anim)?Math.max(0,t.startsAt-Date.now()):0}function Zb(e,t){let n=V.get(e);return n!==void 0&&n.size==="height"&&Z(n.anim)&&ae(n.to,t)>0}function Nc(e){let t=V.get(e);return t!==void 0&&Z(t.anim)&&t.scalesEdges}function Ae(e,t){let n=V.get(e);if(!n||!Z(n.anim))return{x:t,v:0};let s=Number(n.anim.currentTime??0)-n.delay;return s<0?{x:n.from.x,v:0}:Yt(n.from,n.to,s)}var ey=["paddingTop","paddingBottom","marginTop"];function gE(e,t,n,s){return t.map(o=>{let r={[e]:`${o}px`};if(n){let i=s>0?Math.min(1,Math.max(0,o/s)):0;ey.forEach((a,l)=>r[a]=`${(n[l]??0)*i}px`)}return r})}function ge(e,t,n,s,o=!1,r=!1,i=0){let a=V.get(e),l=t==="height"&&(r||Nc(e));a?.anim.cancel();let d=l?getComputedStyle(e):null,c=d?ey.map(y=>parseFloat(d[y])||0):null,m=i>0?{x:n.x,v:0}:n,p=to(m,s);p.length<2&&p.push(s);let g=Ic(e,gE(t,p,c,Math.max(n.x,s)),{duration:(p.length-1)*te,delay:i,easing:"linear",fill:Dc(o,i)},!0);i===0&&n.v!==0&&(g.startTime=e.ownerDocument.timeline.currentTime);let w=t==="height"&&s-m.x>=.5?(a?.faint??[]).filter(y=>y(m,s,i)):[];return V.set(e,{size:t,from:m,to:s,delay:i,startsAt:Date.now()+i,anim:g,scalesEdges:l,faint:w}),m}function ty(e,t){V.get(e)?.faint.push(t)}function ny(e,t){if(e.nodeType!==e.TEXT_NODE)return Math.max(-1/0,...[...e.childNodes].map(s=>ny(s,t)));if(!e.textContent?.trim())return-1/0;t.selectNodeContents(e);let n=t.getBoundingClientRect();return n.height>0?n.bottom:-1/0}function sy(e){let t=[...e.querySelectorAll("button, input, textarea, select")].map(s=>s.getBoundingClientRect()),n=Math.max(ny(e,e.ownerDocument.createRange()),...t.filter(s=>s.height>0).map(s=>s.bottom));return n===-1/0?1/0:Math.max(0,e.getBoundingClientRect().bottom-n)}function B(e){let t=parseFloat(getComputedStyle(e).opacity);return e.getAnimations().length>0&&!Number.isNaN(t)?t:1}var An=new WeakMap,zb=new WeakSet,Jb=(e,t)=>t?{opacity:e,transform:`translateY(${vc(e)}px)`}:{opacity:e},Dc=(e,t)=>e&&t>0?"both":e?"forwards":t>0?"backwards":"none";function j(e,t,n,s,o=!1,r=!1,i=0,a=!1){An.get(e)?.anim.cancel(),r&&zb.add(e);let l=zb.has(e);l&&(e.style.pointerEvents=n===0?"none":"");let d=Ic(e,[Jb(t,l),Jb(n,l)],{duration:s,delay:i,easing:a?"ease-in":Fe,fill:Dc(o,i)});return An.set(e,{from:t,to:n,anim:d}),d}function oy(e){let t=An.get(e);return t&&t.anim.playState!=="idle"?t.anim:null}function Te(e){let t=An.get(e),n=parseFloat(getComputedStyle(e).opacity);return t&&t.anim.playState!=="idle"&&!Number.isNaN(n)?n:null}function Nr(e){let t=An.get(e);t?.to===0&&t.anim.cancel()}function ry(e,t,n){let s=n?An.get(n):void 0,o=s?.anim,r=o?.effect?.getTiming(),i=Number(r?.delay??0),a=Ic(e,[{opacity:s?.from??0},{opacity:1}],{pseudoElement:t,duration:Number(r?.duration??U),delay:i,easing:Fe,fill:Dc(!1,i)}),l=o?.currentTime;return l!=null&&(a.currentTime=l),a}var Fc=e=>{let t=An.get(e),n=t?.anim.effect?.getTiming().fill,s=t?.anim.playState==="finished"&&(n==="forwards"||n==="both");return t!==void 0&&t.to===0&&(Z(t.anim)||s)},qa=e=>{let t=An.get(e);return t!==void 0&&t.to===1&&Z(t.anim)};function os(e,t,n,s,o=()=>{}){let[r,...i]=n;if(!r)return;let a=n.at(-1).to;if((r.to-t)*(a-t)<0&&i.length>0)return os(e,t,i,s,o);let d=j(e,t,r.to,r.ms,i.length>0||r.to<1,!1,s,r.isEasedIn===!0);r.name&&(d.id=r.name),o(d,i.length===0),i.length>0&&d.finished.then(()=>os(e,r.to,i,0,o),()=>{})}function Dr(e,t,n,s,o,r=rt/2,i=()=>{}){let a=new WeakSet,l=(m,p)=>{p||a.add(m)},d=(m,p,g)=>{for(let[k,w]of m)os(k,w,p,g,l);i(g+p.slice(0,-1).reduce((k,w)=>k+w.ms,0))};d(t,Wa(n,s,r),o),ty(e,(m,p,g)=>{let k=t.map(([w])=>w).filter(w=>{let y=oy(w);return y!==null&&a.has(y)});return k.length===0?!1:(d(k.map(w=>[w,B(w)]),Wa(p,m,r),g),!0)})}var Xa=".branch.holds-up",iy=":scope > .content > .holds-up",ay=e=>[...e.querySelectorAll(Xa)];function Tn(e,t=!1){let n=e.parentElement?.querySelector(":scope > .mark > .trunk");return!n||t&&e.querySelector(Xa)?[]:[n]}function oo(e){return e.querySelector(Xa)?[...e.children].flatMap(t=>t.matches(Xa)?[]:oo(t)):[e]}function Qa(e){let t=e.querySelector(".closing[inert]");return t!==null&&oo(t).some(s=>B(s)>.01)?t:null}var za=(e,t,n)=>Zb(e,n)&&B(t)<=Xe+.01;function ly(e){let t=B(e);j(e,t,t,0,!0);for(let n of Tn(e,!0))os(n,B(n),Va(B(n)),0);for(let n of oo(e)){let s=n===e?1:B(n),o=n===e?1:t,r=Va(t*s).map(i=>({...i,to:o>0?i.to/o:0}));os(n,n===e?t:s,r,0)}}function dy(e,t){let n=e.parentElement,s=n?.querySelector(iy);if(!n||!s)return;let{taken:o,left:r}=xn(!1);j(s,Te(s)??0,1,t?o.ms:0,!0);let i=n.querySelector(":scope > .mark > .trunk");for(let a of[...ay(e),...i?[i]:[]])j(a,B(a),0,t?r.ms:0,!0,!1,t?r.delayMs:0)}function Ya(e,t){let n=e.parentElement?.querySelector(iy);if(!n)return;let{taken:s,left:o}=xn(!0);j(n,Te(n)??1,0,o.ms,!0,!1,t+o.delayMs);for(let r of ay(e)){let i=B(r);i<.99?j(r,i,1,s.ms,!1,!1,t+s.delayMs):Nr(r)}}function uy(e,t,n,s,o,r,i){let a=e.parentElement?.closest("[data-motion]");if(!t&&(r>.01||i)&&a){if(!i&&r>Xe){let d=Ga(s,o,r);for(let c of[e,...Tn(e)])os(c,r,d,n);Ya(e,n);return}let l=[e,...Tn(e)].map(d=>[d,r]);Dr(a,l,s,o,n,void 0,d=>Ya(e,d));return}if(!t){let l=n+ae(s,o);for(let d of[e,...Tn(e)])j(d,0,1,U,!1,!1,l);Ya(e,l);return}for(let l of new Set([e,...oo(e),...Tn(e)])){let d=B(l);d<.99?os(l,d,Ga(s,o,d),n):Nr(l)}Ya(e,n)}var cy=":scope > .form-left",Za=".title-part, .what",py=".content > .holds-up",fy=".panel",hE=`${fy}, ${py}`;function my(e){let t=e.firstElementChild?.querySelector(Za);return t?B(t):1}function gy(e){let t=e.firstElementChild;return t?Ja(t,null).map(B):[]}function el(e,t,n){let s=un.get(e);if(s?.since===t)return s.ms;let o=ja(n?.length?Math.max(...n):1);return un.set(e,{since:t,ms:o}),o}var tl=e=>e.querySelector(cy)!==null;function Ja(e,t){let n=[...e.querySelectorAll(Za)],s=[],o=r=>{for(let i of r.children)!(i instanceof HTMLElement)||n.includes(i)||t&&i.matches(t)||(n.some(a=>i.contains(a))?o(i):s.push(i))};return o(e),s}function hy(e,t,n,s,o,r,i){let a=e.querySelector(cy),l=e.firstElementChild;if(!a||!l)return;let{taken:d,left:c}=xn(!1),m=Ja(a,null).some($=>Te($)!==null),p=Ja(a,null),g=s.length===p.length;for(let[$,re]of(m?[]:p).entries())j(re,re.matches(fy)?t:g?s[$]??1:1,0,F,!0);let k=g&&s.length>0?n:1;for(let $ of m?[]:a.querySelectorAll(Za))j($,k,0,c.ms,!0,!1,c.delayMs);let w=$=>m?Te($)??0:0,y=V.get(e),b=y!==void 0&&Z(y.anim),S=e.getBoundingClientRect().top,A=b?y.from.x:e.getBoundingClientRect().height,T=b?y.delay:r,R=b?y.delay+ae(y.to,y.from):r,_=$=>$.getBoundingClientRect().bottom-S>A+.5,O=($,re)=>_($)?Math.max(re,R):re,P=i&&b,E=m?Math.max(0,d.ms-o):d.ms;for(let $ of l.querySelectorAll(Za))j($,m?Te($)??n:0,1,E,!1,!1,O($,d.delayMs));let v=Ja(l,hE),C=P?v.filter(_):[];for(let $ of v)C.includes($)||j($,w($),1,U,!1,!1,O($,T));y&&C.length>0&&Dr(e,C.map($=>[$,w($)]),y.to,y.from,T);for(let $ of l.querySelectorAll(py))j($,0,0,0,!0)}var $c=null;function wy(e,t){let n=e.find(r=>r.dataset.motion==="goal-text"),s=n?.textContent??null,o=$c!==null&&s!==null&&s!==$c;$c=s,!(!n||!o||t<=0)&&n.animate([{opacity:0},{opacity:1}],{duration:U,delay:t,fill:"backwards"})}var nl=".line",Fr=":scope > .row > .content > .line",by=e=>e.querySelector(":scope > .text:not(.short)");function Uc(e){let t=by(e),n=e.querySelector(":scope > .text.short");return t&&n?{full:t,short:n}:null}function Hc({full:e,short:t},n,s,o=!0){let{taken:r,left:i}=xn(n),[a,l]=n?[r,i]:[i,r],d=m=>o?m.ms:0,c=m=>s+(o?m.delayMs:0);j(e,Te(e)??(n?0:1),n?1:0,d(a),!n,!1,c(a)),j(t,Te(t)??(n?1:0),n?0:1,d(l),!0,!1,c(l))}function yy(e,t,n){let s=e.querySelector(Fr),o=s&&Uc(s);if(!s||!o)return;V.get(s)?.anim.cancel();let r=s.getBoundingClientRect().height,i=n??{x:Math.min(o.short.getBoundingClientRect().height,r),v:0},a=Math.abs(r-i.x)<.5&&Math.abs(i.v)*te<.5,l=a?0:t+Ec(r,ge(s,"height",i,r,!1,!1,t));for(let d of jc(s))Te(d)!==null&&j(d,Te(d)??0,1,U,!1,!1,l);if(a){Te(o.full)!==null&&Hc(o,!0,0);return}Hc(o,!0,l)}var ky=e=>[...e.querySelectorAll(":scope > .text > .open-only")],jc=e=>[...e.querySelectorAll(":scope > .text > .part:not(.title-part)")];function Sy(e,t){let n=e.querySelector(":scope > .text.short"),s=n?n.getBoundingClientRect().height:0;return ky(e).length>0&&s-t>=.5}function Gc(e,t){let n=Uc(e);return n&&!Sy(e,t)?Math.max(t,n.short.getBoundingClientRect().height):t}function xy(e,t,n,s){let o=Uc(e),r=s>=F;if(Sy(e,n))for(let d of ky(e))j(d,Te(d)??1,0,r?F:0,!0);let a=Gc(e,n);o&&(t.x-a>=.5||Te(o.full)!==null)&&Hc(o,!1,0,r);let l=ge(e,"height",t,a,!0,!1,s);return{end:a,start:l}}function Wc(e,t){for(let n of jc(e)){if(n.getClientRects().length===0||Fc(n))continue;let s=t.flatMap(({box:o,from:r,to:i,delay:a})=>{let l=n.getBoundingClientRect().bottom-o.getBoundingClientRect().top;return i-r.x<.5||l-r.x<.5?[]:[a+ae(i,r,Math.min(rt/2,Math.max(0,i-l)))]});s.length>0&&j(n,Te(n)??0,1,U,!1,!1,Math.max(...s))}}function Ry(e,t){let n=e.querySelector(Fr),s=n&&by(n);if(s&&!t)for(let i of[s,...jc(n)])Nr(i);let o=n&&V.get(n);if(!n||!o||o.anim.playState==="idle")return null;let r=Ae(n,n.getBoundingClientRect().height);return o.anim.cancel(),t?r:null}var Vc=e=>[...e.querySelectorAll(":scope > .text:not(.short) .after")].find(t=>t.getClientRects().length>0&&!Fc(t.closest(".part")??t))??null;function Ay(e){let t=e.querySelector(Fr);return t?{el:t,from:Ae(t,t.getBoundingClientRect().height),after:Vc(t)?.textContent??null,isClosing:t.closest(".row")?.classList.contains("closing")===!0}:null}function Ty(e,t){let n=e.querySelector(Fr);if(!n||n!==t.el)return;let s=V.get(e),r=s!==void 0&&s.size==="height"&&Z(s.anim)&&s.to>s.from.x?Ka(e)+ae(s.to,Ae(e,e.getBoundingClientRect().height)):0,i=Vc(n),a=i!==null&&i.textContent!==t.after,l=[n.querySelector(":scope > .meta"),a?i.closest(".part"):null];for(let d of l)d&&j(d,0,1,U,!1,!1,r)}function Py(e,t,n){let s=e.querySelector(Fr);if(!s||!t||t.el!==s)return;V.get(s)?.anim.cancel();let o=s.getBoundingClientRect().height,{from:r}=t,i=o-r.x;if(!(i*n>0&&Math.abs(n)+.5>=Math.abs(i))&&Math.abs(r.v)*te<.5)return;ge(s,"height",r,o);let l=Vc(s),d=l?.closest(".part");d&&o>r.x&&l?.textContent!==t.after&&j(d,0,1,U,!1,!1,ae(o,r))}function sl(e,t){let n=[...e.querySelectorAll(`${nl}, [data-motion]`)].flatMap(r=>{let i=V.get(r);return i&&Z(i.anim)?[i.anim]:[]}),s=n.map(r=>r.currentTime);n.forEach(r=>r.currentTime=r.effect?.getComputedTiming().endTime??0);let o=t();return n.forEach((r,i)=>r.currentTime=s[i]??0),o}var Bc=(e,t)=>t.getBoundingClientRect().top-e.getBoundingClientRect().top;function $r(e){return V.get(e)?.anim.cancel(),sl(e,()=>e.getBoundingClientRect().height)}var _y=e=>Z(e.anim)?Math.max(0,e.delay-Number(e.anim.currentTime??0)):0;function Ey(e){let t=e.querySelector(".closing[inert]"),n=e.querySelector(".row.closing"),s=n?.querySelector(nl)??null,o=s?Ae(s,s.getBoundingClientRect().height):null;s&&V.get(s)?.anim.cancel(),n?.classList.remove("closing"),t&&(t.style.display="none");let r=$r(e),i=s?.querySelector(":scope > .text:not(.short)"),a=i?i.getBoundingClientRect().height:null;return t&&(t.style.display=""),n?.classList.add("closing"),{part:t,line:s,lineFrom:o,lineTo:a,height:r}}function vy(e,t,n,s,o,r=null){let i=n==="closing"?Qa(e):null,a=i!==null&&za(e,i,t),{part:l,line:d,lineFrom:c,lineTo:m,height:p}=Ey(e),g=r&&r.el===d?r.from:c;if(l&&n==="settling"&&s!==null&&wE(e,l,s),i&&a)ly(i);else if(i)for(let b of[...oo(i),...Tn(i,!0)])j(b,B(b),0,F,!0);else if(l&&n==="closing")for(let b of[l,...Tn(l,!0)])j(b,0,0,0,!0);l&&n==="closing"&&dy(l,i!==null);let k=B(e),w=Math.max(o,i&&!a?F:0),y=ge(e,"height",t,p,!0,!1,w);if(d&&g&&m!==null){let{end:b,start:S}=xy(d,g,m,w);Wc(d,[{box:d,from:S,to:b,delay:w},{box:e,from:y,to:p,delay:w}])}k<.99&&j(e,k,1,kn)}function Ly(e){let t=V.get(e);if(!t||t.size!=="height")return;let n=Ae(e,e.getBoundingClientRect().height),s=e.querySelector(".row.closing")?.querySelector(nl)??null,o=s?V.get(s):void 0,r=o?_y(o):0,i=_y(t),a=Ey(e);if(ge(e,"height",n,a.height,!0,!1,i),!s||!o||!a.lineFrom||a.lineTo===null)return;let l=Gc(s,a.lineTo);ge(s,"height",a.lineFrom,l,!0,!1,r),Wc(s,[{box:s,from:a.lineFrom,to:l,delay:r},{box:e,from:n,to:a.height,delay:i}])}function wE(e,t,n){let s=parseFloat(getComputedStyle(t).marginTop)||0;t.style.marginTop=`${s+n-Bc(e,t)}px`}var Xt=new Map,bE=F+Sn;function yE(e){let t=getComputedStyle(e).transform;return t&&t!=="none"?new DOMMatrixReadOnly(t).m42:0}var ol=e=>Xt.has(e),Oy=e=>Xt.get(e)?.offset??0;function Kc(e){Xt.delete(e),e.style.translate=""}function qc(e){let t=Xt.size===0,n=performance.now()+bE;for(let s of e){let o=Xt.get(s);o?o.until=n:Xt.set(s,{top:s.getBoundingClientRect().top+window.scrollY,offset:0,until:n})}t&&Xt.size>0&&requestAnimationFrame(My)}function My(e){let t=[...Xt].map(([n,s])=>{let o=f.isDisposed||!n.isConnected||e>=s.until||B(n)<=.01,r=o?0:n.getBoundingClientRect().top+window.scrollY-s.offset-yE(n);return{el:n,place:s,layoutTop:r,isOver:o}});for(let{el:n,place:s,layoutTop:o,isOver:r}of t){if(r){Kc(n);continue}s.offset=s.top-o,n.style.translate=`0 ${s.offset}px`}Xt.size>0&&requestAnimationFrame(My)}var Pe={moves:new Set,gliders:new Set,cleared:new Map,heldLines:new Set,glideStartAt:null,hasGlideStarted:!1,holds:0},{moves:Iy,gliders:Yc,cleared:rs,heldLines:Hr}=Pe;function Xc(e){let t=(document.getAnimations?.()??[]).map(n=>({anim:n,at:n.currentTime}));for(let{anim:n}of t){let s=n.effect?.getComputedTiming().endTime;typeof s=="number"&&Number.isFinite(s)&&(n.currentTime=s)}try{return e()}finally{for(let{anim:n,at:s}of t)n.currentTime=s}}var Qc=e=>e.effect instanceof KeyframeEffect&&e.effect.getKeyframes().some(t=>t.opacity!==void 0);function Cy(e){for(let t of e.getAnimations({subtree:!0}))Qc(t)&&t.effect?.getComputedTiming().endTime!==1/0&&t.finish()}var kE=48;function Ny(){let e=I.querySelector("main.status-page");for(let t of e?.getAnimations({subtree:!0})??[]){let n=t.effect?.getComputedTiming().endTime;!Qc(t)&&typeof n=="number"&&Number.isFinite(n)&&t.finish()}}var rl=e=>L.get(e.dataset.motion??"")?.track.state;function Dy(e,t,n){let s=e.filter(l=>{let d=l.closest("main.status-page")!==null,c=t.has(l.dataset.motion??"")&&rl(l)==="entering"&&d,m=rl(l)==="leaving"&&d&&!Yc.has(l)&&B(l)>.01;return c||m||ol(l)});if(s.length===0)return;let o=s.map(l=>l.getBoundingClientRect().top),r=Xc(()=>s.map(l=>l.getBoundingClientRect().top-Oy(l))),i=s.filter((l,d)=>Math.abs((r[d]??0)-(o[d]??0))>kE);qc(s.filter(l=>ol(l)||i.includes(l)&&rl(l)==="leaving"));let a=s.filter(l=>rl(l)!=="leaving"&&(i.includes(l)||ol(l)));a.length!==0&&(il(a),Pe.holds++,J(()=>{Pe.holds--,Iy.size===0&&Pe.holds===0&&Ur()},n+Sn))}var Fy={duration:F,easing:Fe,fill:"forwards"};function il(e){let t=[];for(let n of e){let s=L.get(n.dataset.motion??"")?.track.state;if(rs.has(n)||Yc.has(n)||s==="leaving")continue;let o=s==="entering",r=B(n);r>.01&&t.push(n);let i=o?[{opacity:0}]:[{opacity:r},{opacity:0}];rs.set(n,{keyframes:i,out:n.animate(i,Fy),startedAt:document.timeline.currentTime})}qc(t)}var zc=e=>rs.has(e),$y=e=>Yc.has(e),Jc=e=>[...Hr].some(t=>t.el===e);function Hy(e,t,n=!1,s=0){let o=[{opacity:s},{opacity:0}],r=e.animate(o,{duration:F,fill:"forwards",pseudoElement:t});return Hr.add({el:e,pseudo:t,hold:r,isUntilLanded:n}),r}function Uy(){for(let[e,{keyframes:t,out:n,startedAt:s}]of rs){let o=n.startTime??s;n.cancel();let r=e.animate(t,Fy);o!==null&&(r.startTime=o),rs.set(e,{keyframes:t,out:r,startedAt:s})}}function Ur(){for(let[e,{out:t}]of rs){t.cancel(),Kc(e);let n=L.get(e.dataset.motion??"")?.track.state;if(!e.isConnected||n==="leaving")continue;if(n==="entering")for(let o of e.getAnimations())Qc(o)&&o.cancel();e.animate([{opacity:0},{opacity:1}],{duration:U})}rs.clear();for(let e of Hr)(!e.isUntilLanded||Iy.size===0)&&jy(e)}function Zc(){for(let e of Hr)e.isUntilLanded&&jy(e)}function jy(e){Hr.delete(e),e.hold.cancel(),e.el.isConnected&&!e.el.matches(".connector-leaving, .arm-leaving")&&e.el.animate([{opacity:0},{opacity:1}],{duration:U,pseudoElement:e.pseudo})}var Wy=[["connector-entering","::before"],["arm-entering","::after"]],Gy=Wy.map(([e])=>`.${e}`).join(", "),SE=".connector-leaving, .arm-leaving",ro=new WeakMap;function ep(e,t,n=!1){let s=ro.get(e),o=i=>Number(getComputedStyle(e,i).opacity),r=t.map(o);for(let i of s??[])i.cancel();ro.set(e,t.map((i,a)=>Hy(e,i,n,s?r[a]??0:0)))}function Vy(){let e=[...I.querySelectorAll(`[data-motion], ${Gy}`)];for(let[t,n]of e.entries()){if(!n.matches(Gy)||Jc(n))continue;let s=ro.has(n),o=n.matches(".milestone-group.connector-entering"),r=e.slice(t+1).find(g=>g.dataset.motion!==void 0&&zc(g))!==void 0;if(o&&r){ep(n,["::before"]);continue}let i=Wy.filter(([g])=>n.classList.contains(g)).map(([,g])=>g),a=n.closest(".milestone-group"),l=e.slice(t+1).find(g=>g.dataset.motion!==void 0);if(!o&&l!==void 0&&$y(l)){ep(n,i,!0);continue}let d=a?.querySelector(":scope > [data-motion]")??null,c=[l,d].some(g=>g!=null&&!g.contains(n)&&zc(g)),m=n.matches(".arm-entering")&&a!==null&&Jc(a);if(!o&&(c||m)){ep(n,i);continue}if(s)continue;let p=e.slice(t+1).find(g=>g.dataset.motion!==void 0&&qa(g));ro.set(n,i.map(g=>ry(n,g,p)))}for(let t of I.querySelectorAll(SE)){for(let n of ro.get(t)??[])n.cancel();ro.delete(t)}}var By=".field-keys, .panel > .actions > .keys",Ky=()=>new Set(I.querySelectorAll(By));function qy(e,t){for(let n of I.querySelectorAll(By)){if(e.has(n))continue;let s=n.closest("[data-motion]"),o=s?t.get(s.dataset.motion??""):void 0;if(!s||!o||o.el!==s)continue;let r=n.closest(".panel");if(r&&o.openPart!==r)continue;let i=V.get(s),a=i!==void 0&&Z(i.anim)&&i.to>i.from.x;j(n,0,1,U,!1,!1,a?i.delay+ae(i.to,i.from):0)}}var jr=e=>`count-${e}`,tp="[data-count]";function Xy(e){let t=e.querySelector(tp);return t!==null&&Z(V.get(t)?.anim)}function Yy(e){let t=e.firstElementChild;return t?t.getBoundingClientRect().width+(parseFloat(getComputedStyle(t).marginLeft)||0):0}function Qy(){for(let e of Ft())L.delete(jr(e.id));for(let e of I.querySelectorAll(tp))for(let t of e.getAnimations())t.cancel();f.lastCounts=null}function zy(e){for(let t of I.querySelectorAll(tp)){let n=t.dataset.count??"",s=L.get(n)?.track.state,o=V.get(t);if(!e.has(n)){let c=Yy(t);s==="entering"&&o&&Z(o.anim)&&Math.abs(o.to-c)>=.5&&ge(t,"width",Ae(t,t.getBoundingClientRect().width),c);continue}if(s!=="entering"&&s!=="leaving")continue;let r=s==="leaving"||t.getAnimations().length>0,i=r?B(t):0,a=r?Ae(t,t.getBoundingClientRect().width):{x:0,v:0},l=i>.01;if(s==="leaving"){let c=l?F:0;j(t,i,0,c,!0),ge(t,"width",a,0,!0,!1,c);continue}let d=Yy(t);ge(t,"width",a,d),j(t,i,1,U,!1,!1,l?0:ae(d,a))}}var is=e=>`status-${e}`,$e=e=>`goal-${e}`;function Jy(e){return e.startsWith("status-")?$e(e.slice(7)):e.startsWith("goal-")?is(e.slice(5)):null}var{moves:ht,gliders:np}=Pe,ek=e=>parseFloat(e.style.getPropertyValue("--depth"))||0;function xE(e,t){let n=new Map,s={items:[],weight:0};for(let[o,r]of e.entries()){let i={items:[],weight:0};for(let l of e.slice(0,o)){let d=n.get(l);d&&l.top<r.top&&d.weight>i.weight&&(i=d)}let a={items:[...i.items,r],weight:i.weight+t(r)};n.set(r,a),a.weight>s.weight&&(s=a)}return new Set(s.items)}function tk(e,t,n){let s=new Map;for(let o of[...ht])!t.has(o.toKey)&&!t.has(o.fromKey)||(s.set(o.toKey,o.drawn()),o.end(!1));AE(e,t,n,s),ht.size===0&&Pe.holds===0?Ur():ht.size===0&&Zc(),(ht.size>0||Pe.holds>0)&&Uy(),(ht.size>0||Pe.holds>0)&&!Pe.hasGlideStarted&&il(e.filter(o=>L.get(o.dataset.motion??"")?.track.state==="entering")),Dy(e,t,n)}var RE=e=>{let t=e.getBoundingClientRect();return{top:t.top+window.scrollY,height:t.height,depth:ek(e),opacity:B(e)}};function AE(e,t,n,s){let o=[];for(let w of e){let y=w.dataset.motion,b=y===void 0?null:Jy(y);if(y===void 0||b===null||!t.has(y)||L.get(y)?.track.state!=="entering"||L.get(b)?.track.state!=="leaving")continue;let S=e.find(A=>A.dataset.motion===b);S&&o.push({to:{el:w,key:y},from:{el:S,key:b}})}if(o.length===0)return;let r=new Map(e.map(w=>[w,w.getBoundingClientRect()])),{rests:i,others:a}=Xc(()=>({rests:o.map(w=>{let y=w.to.el.getBoundingClientRect();return{left:y.left,width:y.width,top:y.top+window.scrollY,height:y.height}}),others:e.map(w=>{let y=w.getBoundingClientRect(),b=r.get(w),S=y.top+window.scrollY,A=y.height>1||(b?.height??0)>1,T=b===void 0||Math.abs(y.top-b.top)>2||Math.abs(y.height-b.height)>2;return{el:w,top:S,bottom:y.bottom+window.scrollY,isShown:A,isMoving:T}}).filter(w=>w.isShown)})),l=o.map((w,y)=>({pair:w,rest:i[y]??null,top:i[y]?.top??0,start:s.get(w.from.key)??RE(w.from.el)})).sort((w,y)=>w.start.top-y.start.top),d=l.length+1,c=[...xE(l,w=>s.has(w.pair.from.key)?d:1)].filter(w=>w.rest),m=new Set(c.flatMap(w=>[w.pair.to.el,w.pair.from.el])),p=performance.now()+Math.max(n,F),g=new Set;for(let w of c){if(!w.rest)continue;let y=Math.min(w.rest.top,w.start.top),b=Math.max(w.rest.top,w.start.top)+w.rest.height;for(let S of a){let A=S.top<b&&S.bottom>y;!m.has(S.el)&&(A||S.isMoving)&&g.add(S.el)}}il(g),c.forEach((w,y)=>{let b=s.has(w.pair.from.key)?performance.now():p;w.rest&&PE(w.pair.to,w.pair.from,w.start,w.rest,b,c.length-y)});let k=Symbol("glide start");Pe.glideStartAt=k,Pe.hasGlideStarted=!1,J(()=>{Pe.glideStartAt!==k||ht.size===0||(Pe.hasGlideStarted=!0,Ny(),Ur())},Math.max(0,p-performance.now()))}var TE=e=>`color-mix(in srgb, var(--bg) ${Math.round(Math.min(1,e/rt)*100)}%, transparent)`;function Zy(e,t){let n=[t,...Array.from(t.querySelectorAll("*"))];[e,...Array.from(e.querySelectorAll("*"))].forEach((o,r)=>{let i=n[r];if(i)for(let a of o.getAnimations()){if(!("animationName"in a))continue;let l=i.getAnimations().find(d=>"animationName"in d&&d.animationName===a.animationName);l&&a.currentTime!==null&&(l.currentTime=a.currentTime)}})}function PE(e,t,n,s,o,r){let i=ek(e.el),a=e.el.cloneNode(!0);a.removeAttribute("data-motion"),a.setAttribute("inert",""),a.setAttribute("aria-hidden","true"),a.style.cssText+=";position:absolute;margin:0;opacity:1;pointer-events:none;transform:none;overflow:visible",a.style.zIndex=String(r);let l=document.createElement("div");l.className="list",l.style.cssText="position:absolute;inset:0",l.appendChild(a);let d=document.createElement("div");d.className="status-page",d.style.cssText="position:fixed;inset:0;pointer-events:none;padding:0;margin:0;background:none",d.appendChild(l),document.body.appendChild(d),Zy(e.el,a),n.opacity<1&&a.animate([{opacity:n.opacity},{opacity:1}],{duration:U*(1-n.opacity),easing:Fe}),e.el.style.visibility="hidden",t.el.style.visibility="hidden";let c=n,m=!1,p={toKey:e.key,fromKey:t.key,drawn:()=>({...c,opacity:B(a)}),end:(k=!0)=>{m||(m=!0,ht.delete(p),np.delete(e.el),np.delete(t.el),e.el.isConnected&&Zy(a,e.el),d.remove(),e.el.isConnected&&Cy(e.el),e.el.style.visibility="",t.el.style.visibility="",ht.size===0&&(Pe.hasGlideStarted=!1),k&&(ht.size===0&&Pe.holds===0?Ur():ht.size===0&&Zc()))}};ht.add(p),np.add(e.el).add(t.el),J(p.end,Math.max(0,o-performance.now())+Sn+100);let g=(k=performance.now())=>{if(m)return;let w=Tc(k-o);if(f.isDisposed||!e.el.isConnected||w>=1)return p.end();let y=(S,A)=>S+(A-S)*w,b=y(n.depth,i);c={...c,top:y(n.top,s.top),height:y(n.height,s.height),depth:b},a.style.left=`${s.left}px`,a.style.width=`${s.width}px`,a.style.top=`${c.top-window.scrollY}px`,a.style.height=`${c.height}px`,a.style.background=TE(Math.abs(s.top-c.top)),a.style.setProperty("--depth",String(c.depth)),requestAnimationFrame(g)};g()}var nk=".panel, .pr-body",sk=e=>e.classList.contains("shown"),ok=e=>`${e.style.getPropertyValue("--status-row-pad")} ${e.style.getPropertyValue("--status-row-pad-below")}`;function rk(){let e=new Map;for(let n of I.querySelectorAll("[data-motion]")){let s=L.has(n.dataset.motion)?n.querySelector(nk):null,o=n.dataset.motion;if(o===void 0)throw new Error("a drawn [data-motion] element has no motion key");e.set(o,{el:n,height:n.getBoundingClientRect().height,line:Ay(n),openTop:s?Bc(n,s):null,openPart:s,openShown:s instanceof HTMLElement?B(s):1,titleShown:my(n),partsShown:L.has(o)?gy(n):[],opacity:B(n),pads:ok(n)})}let t=new Map;for(let n of I.querySelectorAll("[data-tab]"))t.set(n.dataset.tab,{el:n,width:n.getBoundingClientRect().width,isShown:sk(n)});return{heights:e,tabWidths:t,keys:Ky()}}var wt=0;function ik(e){let t=[...L.values()].map(n=>n.track);return Bb(t,e)}var ak=e=>I.style.setProperty("--leave-wait",`${ik(e)}ms`),io=new Map,ao=0,Pn=0;function _E(e){let t=V.get(e);return!t||t.size!=="height"||t.to!==0||!Z(t.anim)?!1:Number(t.anim.currentTime??0)>=t.delay||t.from.x<.5}function sp(e,t,n,s,o=!1){let r=$r(e),i=Math.min(rt/2,sl(e,()=>sy(e))),a=s>0?{x:t.x,v:0}:t;if(ge(e,"height",a,r,!1,!0,s),o)return Dr(e,[[e,Xe]],r,a,s,i);let l=n>.01?0:ae(r,a,i);j(e,n,1,U,!1,!0,s+l)}var op=e=>Number(e.dataset.rest)||0;function lk(e,t,n,s=0){j(e,B(e),0,F,!0,n),ge(e,"height",t,s,!0,!0,F)}function dk(e,t,n){if(Pn=n,me()){Ve.clear();return}let s=new Set,o=[...I.querySelectorAll("[data-motion]")].reverse();wt=ik(Pn),ao=EE(o,t,e.heights);for(let r of o)if(r.dataset.closing||vE(r,e.heights.get(r.dataset.motion),t,s),Z(V.get(r)?.anim))for(let i=r.parentElement?.closest("[data-motion]");i;i=i.parentElement?.closest("[data-motion]"))s.add(i);zy(t),tk(o,t,wt),wy(o,wt),NE(e.tabWidths),qy(e.keys,e.heights),Vy(),Ve.clear(),wt=0,ao=0}function EE(e,t,n){let s=Date.now();for(let o of e){let r=o.dataset.motion,i=t.has(r)?L.get(r)?.track:void 0,a=i?.state;a==="opening"&&io.delete(r);let l=a==="closing"?Qa(o):null,d=l!==null&&za(o,l,Ae(o,o.getBoundingClientRect().height));l&&!d&&io.set(r,s+F);let c=i&&tl(o)?el(r,i.since,n.get(r)?.partsShown):null;i&&c!==null&&io.set(r,s+i.since+c-Pn)}for(let[o,r]of io)r<=s&&io.delete(o);return Math.max(0,...[...io.values()].map(o=>o-s))}function vE(e,t,n,s){let o=e.dataset.motion,r=L.get(o)?.track.state,i=Cc(e),a=r==="opening"&&n.has(o)?ao:0,l=r==="closing"?null:Ry(e,r==="opening");LE(e,t,n,s,a),r==="closed"&&t?.line?.isClosing&&Ty(e,t.line);let d=Math.max(f.isReadDraw&&!i?wt:0,a);r==="opening"&&(l||n.has(o))&&yy(e,d,l);let c=Pn-(L.get(o)?.track.since??Pn);if(n.has(o)&&tl(e)){let m=Math.max(0,el(o,Pn-c,t?.partsShown)-c),p=L.get(o)?.track?.entersFaint===!0;hy(e,t?.openShown??1,t?.titleShown??0,t?.partsShown??[],c,m,p)}}function LE(e,t,n,s,o){let r=e.dataset.motion,i=L.get(r)?.track,a=i?.state,l=!t||t.el!==e;if(OE(e)&&a!=="leaving"){l&&j(e,0,0,0,!0);return}let d=L.has(r)?e.querySelector(nk):null;d&&!d.classList.contains("closing")&&(d.style.marginTop="");let c=Ae(e,l?e.getBoundingClientRect().height:t.height),m=a==="opening"&&!f.isReadDraw||Cc(e),p=Ka(e),g=Nc(e),k=a==="opening"||p>0||r.startsWith("closed-"),w=m&&!n.has(r)?p:0,y=Math.max(m?w:Math.max(k?wt:0,p),o);if(i&&n.has(r)&&CE(e,r,i,c,l,t?.openTop??null,t?.line??null))return;if(a==="closing"&&!l&&Ly(e),a==="leaving"&&i&&t&&l)return IE(e,t,i);if(a==="closing"||a==="settling"||a==="leaving")return;if(l){if(!a&&Ve.delete(r))sp(e,{x:0,v:0},0,Math.max(wt,ao));else if(a==="entering"&&t){let v=t.height>=.5||t.opacity>0;sp(e,{x:t.height,v:0},t.opacity,v?0:Math.max(wt,ao))}return}if(a&&!ns(a)&&!n.has(r)&&Py(e,t.line,$r(e)-c.x),s.has(e)&&!(a&&ns(a))&&(V.get(e)?.anim.cancel(),!(Math.abs(e.getBoundingClientRect().height-c.x)>=.5)))return;let b=B(e),S=$r(e);for(let v of e.getAnimations())v.playState==="finished"&&v.cancel();let A=Math.abs(c.x-S)>=.5||Math.abs(c.v)*te>=.5,R=!m&&t.pads!==ok(e)&&S-c.x>=.5?Math.max(y,wt):y,_=A?ge(e,"height",c,S,!1,g,R):c,O=a==="entering";b<.99&&!qa(e)&&!O&&j(e,b,1,kn);let P=t?.openPart?.closest(ME)&&!e.contains(t.openPart),E=t?.openPart!==d&&P?t.openShown:0;d&&a==="opening"&&n.has(r)&&uy(d,t?.openPart===d,y,S,_,E,i?.entersFaint===!0)}var OE=e=>(e.parentElement?.closest(".closing[inert]")??null)!==null,ME=".form-left";function IE(e,t,n){let s=t.opacity>.01?Math.max(0,n.since+F-Pn):0;j(e,t.opacity,0,s,!0,!uk(e)),ge(e,"height",Ae(t.el,t.height),op(e),!0,!0,s)}function CE(e,t,n,s,o,r,i){let{state:a}=n;switch(a){case"entering":{let l=!o&&e.getAnimations().length>0,d=l&&!_E(e)?0:Math.max(wt,ao),c=!l&&n.entersFaint===!0;return sp(e,l?s:{x:op(e),v:0},l?B(e):0,d,c),!0}case"closing":case"settling":return vy(e,s,a,r,Math.max(f.isReadDraw?wt:0,tl(e)?n.since+el(t,n.since,void 0)-Pn:0),i),!0;case"leaving":return lk(e,s,!uk(e),op(e)),!0;default:return!1}}function uk(e){let t=e.parentElement?.closest("[data-motion]");return t!=null&&L.get(t.dataset.motion)?.track.state==="leaving"}function NE(e){for(let t of I.querySelectorAll("[data-tab]")){let n=e.get(t.dataset.tab);if(!n||n.el!==t)continue;if(n.isShown!==sk(t)||Xy(t)){V.get(t)?.anim.cancel();continue}let s=Ae(t,n.width);V.get(t)?.anim.cancel();let o=t.getBoundingClientRect().width;Math.abs(s.x-o)>=.5&&ge(t,"width",s,o)}}function ck(e,t,n){let s=I.querySelector(`[data-motion="closed-${e}"]`);return t?(dn.delete(e)&&s?delete s.dataset.closing:Ve.add(`closed-${e}`),()=>{}):!s||me()?()=>{}:(dn.add(e),()=>{s.dataset.closing="1",lk(s,Ae(s,s.getBoundingClientRect().height),!0),J(()=>{n()||!dn.delete(e)||f.draw()},F+ve)})}var pk=["goal-mark","goal-title","goal-actions"],rp=e=>I.querySelector(`.goal-heading > .${e}`),fk=e=>e?`${e.className} ${e.textContent}`:"";function DE(e){let t=e.cloneNode(!0),n=e.getBoundingClientRect();return t.style.cssText+=`;position:absolute;margin:0;left:${n.left}px;top:${n.top}px;width:${n.width}px;height:${n.height}px;opacity:${getComputedStyle(e).opacity}`,t}function mk(){return I.querySelector(".goal-heading")?new Map(pk.map(e=>{let t=rp(e);return[e,{key:fk(t),copy:t?DE(t):null}]})):null}function FE(e){let t=document.createElement("div");t.className="goal-heading",t.style.cssText="position:absolute;inset:0;padding:0;display:block",t.append(...e);let n=document.createElement("div");n.className="status-page",n.setAttribute("inert",""),n.setAttribute("aria-hidden","true"),n.style.cssText="position:fixed;inset:0;pointer-events:none;padding:0;margin:0;background:none",n.appendChild(t),document.body.appendChild(n);let s=()=>n.remove();n.animate([{opacity:1},{opacity:0}],{duration:F,easing:Fe,fill:"forwards"}).finished.then(s,s)}function gk(e){if(e===null||me()||!I.querySelector(".goal-heading"))return;let t=pk.filter(n=>e.get(n)?.key!==fk(rp(n)));if(t.length!==0){FE(t.flatMap(n=>e.get(n)?.copy??[]));for(let n of t)rp(n)?.animate([{opacity:0},{opacity:1}],{duration:U,delay:F,easing:Fe,fill:"backwards"})}}var Ot=null,Gr=null;function bk(){Gr===null&&!fe.signal.aborted&&(Gr=requestAnimationFrame(BE))}fe.signal.addEventListener("abort",()=>{Ot=null,Gr!==null&&cancelAnimationFrame(Gr)});var ip=-1/0,yk=e=>ip>=e;function kk(){ip=performance.now(),Ot=null}var $E=new Set([" ","PageDown","PageUp","Home","End"]),HE=e=>e.target instanceof Element&&e.target.closest(\'input, textarea, select, [contenteditable="true"]\')!==null,UE=e=>$E.has(e.key)&&!HE(e),jE=e=>e.target instanceof Element&&e.target.clientWidth>0&&e.offsetX>=e.target.clientWidth,hk=new WeakSet;function GE(e){if(!e||hk.has(e))return;hk.add(e);let t=()=>{ip=performance.now(),Ot=null},n={passive:!0,capture:!0,signal:fe.signal};e.addEventListener("wheel",t,n),e.addEventListener("touchstart",t,n),e.addEventListener("pointerdown",s=>jE(s)&&t(),n),e.addEventListener("keydown",s=>UE(s)&&t(),n)}var WE=4*te,wk=(e,t)=>Math.abs(e.x-t)<es.epsilon&&Math.abs(e.v)*te<es.epsilon;function VE(e){for(let t=e.parentElement;t;t=t.parentElement){let{overflowY:n}=getComputedStyle(t);if((n==="auto"||n==="scroll")&&t.scrollHeight>t.clientHeight)return t}return e.ownerDocument.scrollingElement??e.ownerDocument.documentElement}function Sk(e,t,n){let o=e===t.ownerDocument.scrollingElement?0:e.getBoundingClientRect().top+e.clientTop,r=t.getBoundingClientRect(),i=e.scrollTop+r.top-o,a=i+r.height,l=e.clientHeight,d=Math.max(0,e.scrollHeight-l),c=i<n||r.height>l?i:a>n+l?a-l:n;return Math.min(d,Math.max(0,c))}function BE(e){Gr=null;let t=Ot;if(!t)return;if(!t.box.isConnected||!t.el.isConnected){Ot=null;return}let n=t.box.scrollTop-t.setTop;t.lead={...t.lead,x:t.lead.x+n},t.at={...t.at,x:t.at.x+n},t.target=Sk(t.box,t.el,t.target+n);let s=Math.min(WE,Math.round(e-t.frameAt));for(let r=0;r<s;r++)t.lead=Yt(t.lead,t.target,1),t.at=Yt(t.at,t.lead.x,1);t.frameAt=e;let o=wk(t.lead,t.target)&&wk(t.at,t.target);t.setTop=o?t.target:t.at.x,t.box.scrollTop=t.setTop,t.setTop=t.box.scrollTop,o?Ot=null:bk()}function xk(e,t){let n=VE(e);GE(n.ownerDocument.defaultView);let s=Ot?.box===n?Ot:null,o=Sk(n,e,s?s.target:n.scrollTop);if(!t){Ot=null,n.scrollTop=o;return}if(s){s.el=e,s.target=o;return}if(Math.abs(o-n.scrollTop)<es.epsilon)return;let r={x:n.scrollTop,v:0},i=performance.now();Ot={box:n,el:e,lead:r,at:r,target:o,frameAt:i,setTop:n.scrollTop},bk()}var Rk=e=>ur(e)!==null;function Ak(e,t,n,s){if(t.own!==null)return{kept:{line:t.own,isFailure:t.isOwnFailure,isHidden:!1,leftAt:null},drawn:null};if(!e)return{kept:void 0,drawn:null};let o=r=>({kept:r,drawn:{line:r.line,isHidden:r.isHidden,leftAt:r.leftAt}});return e.leftAt!==null?n<e.leftAt+s?o(e):{kept:void 0,drawn:null}:t.isPressUnderWay?o({...e,isHidden:e.isFailure}):t.isUnder&&!e.isFailure?o(e):o({...e,leftAt:n})}var Tk=(e,t)=>e?.leftAt==null?null:e.leftAt+t;var lo=new Map;function Pk(e,t,n,s){let o=n.isStatusUnder?null:t,r=Ak(lo.get(e),{own:o,isOwnFailure:n.isFailed,isUnder:n.isStatusUnder,isPressUnderWay:n.isPressUnderWay},s,F);if(r.kept?lo.set(e,r.kept):lo.delete(e),o)return{...o,isHidden:!1,isLeaving:!1};let i=r.drawn;return i?{...i.line,isHidden:i.isHidden,isLeaving:i.leftAt!==null}:null}var ap=e=>lo.delete(e),_k=()=>[...lo.keys()];function Ek(){let e=[...lo.values()].flatMap(t=>{let n=Tk(t,F);return n===null?[]:[n]});return e.length===0?null:Math.min(...e)}function vk(e){if(f.isDisposed)return;let t=()=>{if(f.isDisposed)return;let s=[...I.querySelectorAll(".row.selected")].find(i=>!i.closest(".form-left")),o=[...I.querySelectorAll(".pr-entry")].find(i=>i.dataset.id===e),r=s??o;r&&xk(r,!me())},n=performance.now();t(),me()||J(()=>!yk(n)&&t(),ve)}var KE=50,uo=null;function Lk(){let e=Date.now(),t=Ek(),n=[...[...L.values()].flatMap(({track:o})=>ns(o.state)?[o.since+Ba(o)]:[]),...t===null?[]:[t]];if(n.length===0)return;let s=Math.min(...n)+KE;uo&&uo.at<=s||(uo&&Wt(uo.timer),uo={at:s,timer:J(()=>{uo=null,f.draw()},s-e)})}var lp={edge:16,mark:24,minStep:12,minText:80,deepest:2};function Ok(e,t,n=0){let s=(e-2*t.edge-t.mark-n-t.minText)/t.deepest;return Math.min(t.mark,Math.max(t.minStep,s))}var Mk=e=>e?24:0;function Ik(e,t){return t.mark*(t.mark-e)/(t.mark-t.minStep)}var Ck=8,Nk=12/2;var j1=2.5*4,qE=12,G1=qE-4;var W1=2.5*4,Dk=8,Fk=8,$k=6,Hk=560;var co=null,Wr=null,ne=null,Mt=()=>document.documentElement;function dp(e){if(co===null)throw new Error("the Status step was asked for before the page had a width");return Ok(co,lp,Mk(e))}function jk(e){Mt().style.setProperty("--status-step",`${e}px`),Mt().style.setProperty("--status-actions-outdent",`${Ik(e,lp)}px`)}function po(e,t){t&&Mt().classList.add("status-step-glides"),Wr=e,Mt().dataset.goalAt=e?"text":"mark",co!==null&&jk(dp(e))}function cp(e){if(e!==co){if(co=e,Mt().classList.remove("status-step-glides"),ne)return JE();Wr!==null&&po(Wr,!1)}}function Gk(){let e=f.view?.statusPage;if(!e)return;let t=e.goal?.isMet===!0;if(ne?.isMet===t)return;if(ne)return zE(ne);let n=Wr!==null&&Wr!==t,s=!me()&&co!==null&&I.querySelector(".status-head.goal")!==null;n&&s?ne={isMet:t,phase:"opening",heights:null,timer:0}:po(t,n)}var pp=e=>[...I.querySelectorAll("[data-motion]")].find(t=>t.dataset.motion===e)??null;function YE(){return[...I.querySelectorAll(".status-page [data-motion]")].flatMap(e=>{let t=e.dataset.motion,n=e.querySelector("[data-motion]")===null&&L.get(t??"")?.track.state!=="leaving";return t!==void 0&&n?[[t,e]]:[]})}function XE(e){let t=YE(),n=()=>t.map(([,a])=>a.getBoundingClientRect().height);Mt().dataset.goalMeasure="";let s=n();Mt().dataset.goalAt="text",jk(Math.max(dp(e),dp(!e)));let o=n();po(e,!1);let r=n();po(!e,!1),Mt().getBoundingClientRect(),delete Mt().dataset.goalMeasure;let i=a=>Math.abs((o[a]??0)-(s[a]??0))>=.5||Math.abs((r[a]??0)-(s[a]??0))>=.5;return new Map(t.flatMap(([a],l)=>i(l)?[[a,o[l]??0]]:[]))}function Wk(){if(!(!ne||ne.phase==="ending")){ne.heights??=XE(ne.isMet);for(let[e,t]of ne.heights){let n=pp(e);n&&(n.style.height=`${t}px`)}ne.phase==="opening"&&queueMicrotask(QE)}}function QE(){let e=ne;if(!e||e.phase!=="opening"||!e.heights)return;window.clearTimeout(e.timer);let t=[...e.heights.keys()].flatMap(s=>{let o=pp(s),r=o?V.get(o):void 0;return r&&Z(r.anim)?[r.startsAt+ve]:[]}),n=Math.max(0,...t.map(s=>s-Date.now()));if(n===0)return up(e);e.timer=J(()=>up(e),n)}function up(e){e===ne&&(e.phase="moving",po(e.isMet,!0),Mt().getBoundingClientRect(),e.timer=J(()=>{e===ne&&(e.phase="ending",f.draw())},ve+2*te))}function fp(e){for(let t of e.heights?.keys()??[])pp(t)?.style.removeProperty("height")}function Vk(){ne?.phase==="ending"&&(fp(ne),ne=null)}function zE(e){if(window.clearTimeout(e.timer),e.phase==="opening"){fp(e),ne=null;return}e.isMet=!e.isMet,up(e)}function JE(){if(!ne)return;window.clearTimeout(ne.timer),fp(ne);let{isMet:e}=ne;ne=null,po(e,!1)}var uv=[["--unit",4],["--line",20],["--inside-gap",0],["--list-gap",4],["--child-gap",8],["--item-gap",12],["--head-gap",8],["--list-margin",4],["--control-gap",8],["--section-gap",24],["--edge",16],["--empty-max-width",360],["--text-field-max-width",Hk],["--mark",24],["--centered-mark-left",2],["--path-mark-clear",Ck],["--row-pad",Nk],["--banner-pad-y",Dk],["--banner-gap",Fk],["--button-pad-x",12],["--button-border",1],["--pill-pad-x",5],["--fill-inset",8],["--fill-radius",6]];function Br(){for(let[t,n]of uv)document.documentElement.style.setProperty(t,`${n}px`);document.documentElement.style.setProperty("--pulse",`${bg}ms`),document.documentElement.style.setProperty("--fade",`${kn}ms ${Fe}`),document.documentElement.style.setProperty("--settle",`${ve}ms ease-out`),document.documentElement.style.setProperty("--settle-time",`${ve}ms`),document.documentElement.style.setProperty("--leave-fade",`${F}ms ${Fe}`),document.documentElement.style.setProperty("--leave-fade-time",`${F}ms`),document.documentElement.style.setProperty("--page-fade",`${U}ms ${Fe}`);let e=ae(20);document.documentElement.style.setProperty("--enter-fade",`${U}ms ${Fe} ${e}ms`),cv()}var mp=null;function cv(){cp(document.body.clientWidth),mp??=new ResizeObserver(e=>{if(f.isDisposed)return mp?.disconnect();let t=e.at(-1)?.contentRect.width;t!==void 0&&cp(t)}),mp.observe(document.body)}var _n=e=>new Map(Object.entries(e.newRows)),yp=e=>Object.fromEntries(e);function qk(e,t,n){if(n==="prs")return _h(t.prs.drawn.length,e.host.isFetchingPrs);let s=n==="needsYou"?[...t.needsYou.questions,...t.needsYou.tasks]:t.findings.rows,o=n==="needsYou"&&e.host.hasAsksBlocker;return s.length===0&&!o}function bp(e,t,n){let s=N(t)?{...e.selection,[t]:Bn}:e.selection;return M(Kr({...e,selection:s},t,n),{kind:"tab-shown",tab:t,startsOver:!0})}var pv=8,Yk=(e,t)=>e?[]:[{from:t,to:null}];function Xk(e,t){if(e.timesAway.at(-1)?.to===null||e.shownSince===null)return e;let[s,...o]=e.timesAway,i=e.timesAway.length>=pv?{shownSince:s?.to??e.shownSince,timesAway:o}:e;return{...e,shownSince:i.shownSince,timesAway:[...i.timesAway,{from:t,to:null}]}}function Kr(e,t,n){if(e.isHelpShown)return Kr(kp(e,!1,n),t,n);let s=t!==e.tab,o=e.isVisible&&N(t)?yp(ka(_n(e),t,n)):e.newRows;return{...e,tab:t,shownSince:s&&e.shownSince!==null?n:e.shownSince,timesAway:s?Yk(e.isVisible,n):e.timesAway,typing:s?null:e.typing,heldArrivals:{},heldClose:s?{}:e.heldClose,newRows:o}}function Qk(e,t,n=!1){return{...e,shownSince:t,timesAway:Yk(e.isVisible&&!e.isHelpShown,t),isOpening:!0,opensOnAsks:!0,isFirstOpen:n,rowsSeen:{},newRows:{},closedSeen:{},pendingResults:[],heldArrivals:{}}}function zk(e){return{...e,shownSince:null,timesAway:[],typing:null,isHelpShown:!1,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1,heldArrivals:{},heldClose:{}}}var ll=e=>e.isVisible&&!e.isHelpShown&&e.shownSince!==null;function Jk(e,t){if(!ll(e))return e;let n=N(e.tab)?yp(ka(_n(e),e.tab,t)):e.newRows;return{...e,timesAway:e.timesAway.map(s=>({from:s.from,to:s.to??t})),newRows:n}}function kp(e,t,n){if(e.isHelpShown===t)return e;let s={...e,isHelpShown:t};return t?Xk(s,n):Jk(s,n)}function Zk(e,t,n){if(e.isVisible===t)return e;let s={...e,isVisible:t};return t?{...Jk(s,n),opensOnAsks:!0}:Xk(s,n)}function eS(e,t,n){let s={};for(let o of Re(t)){if(o.state.is!=="settled")continue;let r=`${o.id}:${o.state.at}`,i=ll(e)&&Fs(o,e.shownSince,e.timesAway),a=Ds(o.state.at,e)||i,l=e.closedSeen[r]??(a&&n-o.state.at<vt?n:void 0);l!==void 0&&n-l<vt&&(s[r]=l)}return s}var tS=(e,t,n)=>({...e,closedSeen:{...e.closedSeen,...eS(e,t,n)}});function fv(e,t){let n=Re(e).map(o=>({id:o.id,f:o.feedback})),s=Object.entries(e.lastActions).filter(([o])=>_t(o)).map(([o,r])=>({id:o,f:Ke(o,r,void 0,e.turns,t)}));return[...n,...s].flatMap(({id:o,f:r})=>r?[r.is==="local"||r.is==="note"?{id:o,f:r,coveredAt:e.lastActions[o]?.at}:{id:o,f:r}]:[])}function mv(e,t,n){let s={seen:new Map(Object.entries(e.closedSeen)),pending:e.pendingResults},o=Ch(s,fv(t,n),ll(e),n);return{closedSeen:{...eS(e,t,n),...o.seen},pendingResults:o.pending}}function nS(e,t,n,s){let o={...Ah(t),prs:n.isFetchingPrs?null:ya(t.prs.drawn)},r=Object.fromEntries(Object.entries(e.rowsSeen).map(([m,p])=>[m,new Set(p)])),i=Rh(r,o),a=e.shownSince!==null,l=Eh(_n(e),a?i.added:{}),d=ll(e)&&N(e.tab)?ka(l,e.tab,s):l,c=Object.fromEntries(Object.entries(i.seen).map(([m,p])=>[m,[...p??[]]]));return{ui:{...e,host:n,rowsSeen:c,newRows:yp(d),...mv(e,t,s)},added:i.added}}var gv=e=>e.needsYou.count>0;function hv(e,t,n){let s={...e,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1},o=!e.isHelpShown&&e.typing===null,r=N(e.tab)&&o,i=e.tab==="overview"&&e.isFirstOpen&&o;if(!r&&!i)return M(s);if(e.opensOnAsks&&e.tab!=="needsYou"&&gv(t))return bp(s,"needsYou",n);if(!r||!e.isOpening||!qk(e,t,e.tab))return M(s);let a=Fu(Sr,e.tab,!0,{...Th(t),prs:[]});return a===null?M(s):bp(s,a,n)}var wv=(e,t)=>Object.fromEntries(Kn.map(n=>[n,[...new Set([...e[n]??[],...t[n]??[]])]]));function al(e,t,n,s){let o=e.tab;if(!(N(o)&&e.shownSince!==null&&!e.isHelpShown)||!qk(e,t,o))return M({...e,heldArrivals:{}});let i=wv(e.heldArrivals,n),a=Object.fromEntries(Kn.map(c=>{let m=i[c];if(!m.length)return[c,m];let p=new Set(be(e,t,c).filter(g=>g.isWaiting).map(g=>g.id));return[c,m.filter(g=>p.has(g))]}));if(Ia(e,s))return M({...e,heldArrivals:a});let l=Fu(Sr,o,!0,a),d={...e,heldArrivals:{}};return l===null?M(d):bp(d,l,s)}function sS(e,t,n,s){if(e.host.keepsTab)return M({...e,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1,heldArrivals:{}});if(!e.isOpening&&!e.opensOnAsks)return al(e,t,n,s);let o=hv(e,t,s);return o.commands.length>0?o:al(o.ui,t,n,s)}var dl=e=>Object.values(e.heldArrivals).some(t=>(t??[]).length>0);var bv=e=>Math.max(e.at+G,e.sentAt??0)+Bi;function rS(e){let t=Re(e).flatMap(s=>s.state.is==="settled"?[{id:s.id,state:s.state}]:[]),n=e.prs.drawn.flatMap(s=>s.state.is==="settled"?[{id:H(s.pr.ref),state:s.state}]:[]);return[...t,...n]}function iS(e,t,n){if(e.config.undoClock!=="first-read")return{};let s=({at:o})=>Ds(o,e)?n:o;return Object.fromEntries(rS(t).map(({id:o,state:r})=>[o,e.undoSeen[o]??s(r)]))}var yv=(e,t)=>(Math.floor(e/t)+1)*t;function kv(e,t,n){if(e.config.titleTint==="self")return null;let s=new Map(Object.entries(e.closedSeen)),o=Nh(_n(e),t,s,n);if(e.config.titleTint==="end"||o===null)return o;let r=[...Object.values(e.newRows).flatMap(i=>i.shownAt===null?[]:[i.shownAt]),...s.values()];return Ee([...r.flatMap(i=>vh(i,n)),o])}function Sv(e,t,n){return e.config.runningMarks!=="frames"||e.shownSince===null?null:nb(t,e.tab,e.isHelpShown,n)?yv(n,eu):null}function Sp(e,t,n){let s=Object.values(t.lastActions),o=rS(t),r=e.config.undoClock==="first-read",i=N(e.tab)?e.selection[e.tab]:null,a=dl(e)||Object.keys(e.heldClose).length>0,l=o.map(({id:c,state:m})=>r?{...m,at:e.undoSeen[c]??n}:m),d=[...s.flatMap(c=>c.delivery?.state==="queued"?[nr(c)+Bi]:[]),...s.flatMap(c=>c.result===void 0?[]:[c.result.at+(c.result.state==="pending"?Ye:G)]),...Pb(e,t),...o.flatMap(({id:c,state:m})=>m.canUndo?[r?(e.undoSeen[c]??n)+G:m.at+G]:[]),...o.flatMap(({state:c})=>c.offersUndo&&Vn(c.delivery)?[bv(c)]:[]),hg(l,{lastTypedMessageAt:e.host.lastTypedMessageAt,listInput:e.listInput,now:n,settleWindowMs:G}),fg(t.lastActions,n),a&&e.listInput!==null?e.listInput.last+Gn:null,i?.guard?i.guard.at+tr:null,...Object.values(e.notes).map(c=>c.at+G),...Object.values(e.errors).map(c=>c.at+G),e.notice===null?null:e.notice.at+G,e.restoring===null?null:e.restoring.at+G,...Object.values(e.collapses).map(c=>c.at+tu),...e.demoReplies.map(c=>c.dueAt)];return Ee(d.filter(c=>c!==null&&c>n))}function aS(e,t,n){let s=[Sp(e,t,n),Sv(e,t,n),e.shownSince===null?null:kv(e,t,n)];return Ee(s.filter(o=>o!==null&&o>n))}var oS=(e,t,n)=>Object.fromEntries(Object.entries(e).filter(([,s])=>n<s.at+t));function xp(e,t,n){let s=Object.fromEntries(Object.entries(e.collapses).filter(([o,r])=>n<r.at+tu&&t.collapsed.includes(o)!==r.isCollapsed));return{...e,notes:oS(e.notes,G,n),errors:oS(e.errors,G,n),notice:e.notice!==null&&n<e.notice.at+G?e.notice:null,restoring:e.restoring!==null&&n<e.restoring.at+G?e.restoring:null,collapses:s}}function lS(e,t){let s=e.demoReplies.filter(o=>o.dueAt<=t).map(o=>({kind:"demo-reply",pressId:o.pressId}));return M({...e,demoReplies:e.demoReplies.filter(o=>o.dueAt>t)},...s)}var xv=new Set(["show-tab","show-help","show-row","select","step","title-press","collapse","status-fold","show-options","fold-all","open-field","edit-draft","close-field","press","undo-key","list-input"]),Rv=(e,t)=>e.includes(t)?[...e]:[...e,t];function Av(e,t){return{...jt(e.config,e.tab),host:e.host,isVisible:e.isVisible,shownSince:e.shownSince===null?null:t,isOpening:e.shownSince!==null,nextPressId:e.nextPressId,drafts:e.drafts,discarded:e.discarded,statusUnfolded:e.statusUnfolded,optionsShown:e.optionsShown}}function Rp(e){return{...e,pressesOut:{},demoReplies:[],heldArrivals:{},heldClose:{},handOffOpened:null,repliedOn:null,isOpening:!1,opensOnAsks:!1,isFirstOpen:!1}}function Tv(e,t,n,s){let o=nS(e,t,n,s),r=xp(Na(Sc(o.ui,t,s),t,s),t,s),i={...r,undoSeen:iS(r,t,s)};return nu(M(i),a=>fb(a,t,o.added,s),a=>sS(a,t,o.added,s),a=>Ca(a,t,s))}function Pv(e,t,n){return nu({...e,ui:tS(xp(Sc(e.ui,t,n),t,n),t,n)},s=>pb(s,t,n),s=>yc(s,t,n),s=>dl(s)?al(s,t,{},n):M(s),s=>lS(s,n))}var dS=(e,t)=>{let n=gt(e,t);return JSON.stringify([Object.keys(n.replies).sort(),n.drafted?.toSorted(),Object.keys(n.discarded).sort()])};function _v(e,t,n){let s=dS(e,n)!==dS(t.ui,n),o=t.commands.some(r=>r.kind==="read");return s&&!o?{...t,commands:[...t.commands,{kind:"read"}]}:t}function Ev(e,t,n,s,o,r){let i=Kr(e,n,r),l=bn(i,t).includes(s)?Zs(i,t,s,!1,r):M(i),d=be(l.ui,t,n).findIndex(p=>p.id===s),c=ot(l.ui,n,{id:s,index:d,guard:{by:o,at:r}}),m=[...l.commands,{kind:"tab-shown",tab:n,startsOver:!1},{kind:"reveal",tab:n,id:s,closedId:null}];return M(c,...m)}function vv(e,t,n,s,o){let r=gb(e,t,n,s,o),i=mt(r,t,r.tab),a=r.tab;return N(a)&&i!==null?M(r,{kind:"reveal",tab:a,id:i,closedId:null}):M(r)}function Lv(e,t,n,s){switch(n.type){case"opened":return M(Qk(e,s,n.isFirst===!0));case"closed":return M(zk(e));case"reset":return M(Av(e,s));case"read":return Tv(e,t,n.host,s);case"visible":return M(Zk(e,n.isVisible,s));case"show-tab":return M(Kr(e,n.tab,s),{kind:"tab-shown",tab:n.tab,startsOver:!1});case"show-help":return M(kp(e,n.isShown,s));case"show-row":return Ev(e,t,n.tab,n.id,n.by,s);case"select":return M(Or(e,t,n.tab,n.id,n.by,s));case"step":return vv(e,t,n.by,n.ids,s);case"title-press":return hb(e,t,n.id,n.by,s);case"collapse":return Zs(e,t,n.id,n.isCollapsed,s);case"status-fold":return M(wb(e,n.id,n.isOpen));case"show-options":return M({...e,optionsShown:Rv(e.optionsShown,n.id)});case"fold-all":return bb(e,t,n.isOpening,s);case"open-field":return yb(e,t,n.id,n.seed,s);case"edit-draft":return M(kb(e,n.id,n.text,s));case"close-field":return Sb(e,t,n.id,n.isDiscard,s);case"press":return kc(e,t,n.press,n.by,s);case"undo-key":return Rb(e,t,s);case"press-settled":return Ab(e,t,n.pressId,n.outcome,s);case"list-input":return M(e);case"tick":return M(e)}}function uS(e,t,n,s){let o=xv.has(n.type)?{...e,listInput:mg(e.listInput,s)}:e,r=_v(e,Pv(Lv(o,t,n,s),t,s),s);return{...r,nextWakeAt:aS(r.ui,t,s)}}function cS(e,t,n){let s=e.errors[t];return s!==void 0&&n<s.at+G?s.text:null}function pS(e,t){return e.notice!==null&&t<e.notice.at+G?e.notice:null}var Iv=String.raw`\\b(?:report|tell (?:me|us)|let (?:me|us) know)\\b`,Cv=String.raw`\\b(?:confirm|answer|say|reply|tell \\w+)\\b`,fS=String.raw`(?:(?!\\b(?:when|once|after)\\b)(?:[^.;?!]|\\.(?=\\S)))*`,mW=new RegExp(String.raw`\\bwhether\\b|${Iv}${fS}\\bor\\b|${Cv}\\s+if\\b${fS}\\bor\\b`,"i");function Nv(e){let n=Object.keys(Qs).map(s=>{let o=e[s],r=o.type==="array"?"Each at most":"At most",i=`${o.description} ${r} ${Qs[s]} characters.`;return[s,{...o,description:i}]});return{...e,...Object.fromEntries(n)}}var Dv={type:"object",properties:Nv({id:{type:"string",description:"To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."},kind:{type:"string",enum:["question","task","finding"],description:"question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."},ask:{type:"string",description:"For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user\'s own included."},context:{type:"string",description:"For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."},options:{type:"array",items:{type:"string"},description:"For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."},option_notes:{type:"array",items:{type:"string"},description:"For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."},previews:{type:"array",items:{type:"string"},description:\'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.\'},rec:{type:"string",description:"For a question: the option you recommend, copied from options. Leave it out when you recommend none."},why:{type:"string",description:\'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".\'},steps:{type:"array",items:{type:"string"},description:\'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.\'},design_choice:{type:"boolean",description:"For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."},finding_kind:{type:"string",enum:["issue","opportunity"],description:"For a finding. issue: something wrong or risky. opportunity: something that could be better."},title:{type:"string",description:"For a finding: what it is, in at most 12 plain words."},detail:{type:"string",description:"For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."},path:{type:"string",description:"For a finding: the file it is about, if one."}}),required:["kind"]},Fv={type:"object",properties:{id:{type:"string",description:"The id of the open item or finding, such as i35 or f32."},answer:{type:"string",description:`The user\'s answer, at most 8 words and ${rc.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`},reason:{type:"string",description:`Otherwise, why it is closed, in at most 8 words and ${rc.reason} characters, such as "no longer applies: Inbox kept".`}},required:["id"]},$v={type:"object",properties:{repo:{type:"string",description:"The repository, as owner/name."},numbers:{type:"array",items:{type:"integer"},description:`The PR numbers, first to last, at most ${ih}. Give an empty list to clear the order.`},label:{type:"string",description:\'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.\'},why:{type:"string",description:"The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."}},required:["numbers"]},Hv={record:Object.keys(Dv.properties),close:Object.keys(Fv.properties),order_prs:Object.keys($v.properties)};var Uv=3,IW=Uv+3;var hB=10*6e4;var ul={"claude-code":"Claude",codex:"Codex",omp:"omp",antigravity:"Antigravity"};var AB={agent:ul["claude-code"],surface:"the /inbox pane",band:"a band above their prompt",findingsIn:"the Finds tab of the /inbox pane",prsIn:"the PRs tab of the /inbox pane",recordTool:"mcp__inbox__record",closeTool:"mcp__inbox__close",splitsPlanIntoSubjects:!1,keepsFollowUpsOutsideDoneMilestones:!1,keepsHeldResultsOpen:!1,askRules:null,intro:"The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane\'s Finds tab. A band above their prompt counts these, and their PRs that wait on them."};var CB=H("");function Bv(e){return e.is==="stale"||e.is==="unavailable"}function mS(e,t=Ei){return{text:Bv(e)?sm:t,isChecking:e.is==="checking"}}function gS(e,t){return Kv(e,t.needsYou.questions.filter(n=>n.type==="dialog"))}function Kv(e,t){return t.length===0?e:{...e,needsYou:{...e.needsYou,questions:[...t,...e.needsYou.questions]}}}var qv={comparePage:"",compareInBackground:!1},hS=(e,t)=>Jn(e)||e.id===le||e.action==="resume"?!1:t==="mark"||t==="handoff"||e.action==="type"||e.action==="undo";function Ap(e,t,n){return t.reduce((s,{press:o,at:r})=>{let i={...qv,...n,now:r,turnsStarted:s.presence.turnsStarted},a=Fg(s.ledger,s.lastActions[o.id],o,{...i,sessionPrs:Ys(s)});if("stale"in a)return s;let l=a.last?{[o.id]:a.last}:{};return{...s,ledger:a.ledger,lastActions:lg(s.lastActions,l,a.dropLast?[o.id]:[])}},e)}var Yv="request_user_input_async";function Xv(e,t){let s=[{questionItemId:JSON.stringify([Yv,e.callId,e.index]),question:e.question,answer:t}];return`<send_user_message_question_reply>\n${JSON.stringify(s)}\n</send_user_message_question_reply>`}function wS(e,t){return e.dialog?Xv(e.dialog,t):xe.answer(e,t)}var Qv={agent:ul.codex,surface:"the Inbox tab",band:null,findingsIn:"the Finds section of the Inbox tab",prsIn:"the PRs section of the Inbox tab",recordTool:"mcp__inbox__record",closeTool:"mcp__inbox__close",splitsPlanIntoSubjects:!0,keepsFollowUpsOutsideDoneMilestones:!0,keepsHeldResultsOpen:!0,askRules:"Passing checks and a teammate\'s approval do not count as the user\'s OK to merge. Merge without asking only when the user told you to, in this conversation or in their standing instructions.",intro:"The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."};var bS={holdMs:gu,answerMessage:wS};function yS(e,t,n,s){let o=e.source;if(t.length===0||o===void 0)return e;let r=Ap(o.session,t,bS),i=tb(r,n,gu,s??o.holds,{},!1,o.inputs);return{...e,...gS(i,e),heard:e.heard,at:n}}var kS=(e,t)=>e.source===void 0||Ap(e.source.session,[t],bS)!==e.source.session;var SS="inbox-tab-kept";function xS(e,t){return{version:N(e.tab)?1:2,isDemo:t,tab:e.tab,selection:{needsYou:e.selection.needsYou.id,findings:e.selection.findings.id,prs:e.selection.prs.id},typing:e.typing,drafts:Object.entries(e.drafts).filter(([n,s])=>e.sentReplies[n]?.text!==s.text.trim()),optionsShown:[...e.optionsShown],unfolded:[],...e.shownSince===null?{}:{shownSince:e.shownSince},statusUnfolded:[...e.statusUnfolded],ui:{version:3,state:Rp(e)}}}function zv(e,t){if(e.ui?.version===3)return Rp({...jt(sr),...e.ui.state,config:sr});let n=jt(sr,Ad(e.tab)?e.tab:"overview"),s=r=>r?{id:r,index:0,guard:null}:Bn,o=r=>typeof r=="string"?{text:r,since:t}:r;return{...n,shownSince:typeof e.shownSince=="number"?e.shownSince:t,selection:Object.fromEntries(Sr.map(r=>[r,s(e.selection[r])])),typing:e.typing,drafts:Object.fromEntries(e.drafts.map(([r,i])=>[r,o(i)])),optionsShown:[...e.optionsShown],statusUnfolded:[...e.statusUnfolded??[]]}}function cl(e){let t=e??Be.__inboxKept??null;if(!e){delete Be.__inboxKept;try{let n=sessionStorage.getItem(SS);sessionStorage.removeItem(SS),t??=n?JSON.parse(n):null}catch{}}return t?.version!==1&&t?.version!==2?!1:(f.isDemo=t.isDemo,f.ui=zv(t,Date.now()),f.focusField=f.ui.typing,!0)}var Jv=2e3,Zv=3,Pp=De?.page??Be.__inboxPage,Tp=!1;async function pl(e){if(Tp||f.isDisposed||e===Pp)return;Tp=!0;let t=null,n=null,s=!1;try{let{html:o}=await ut("inbox_tab_page",{},ct);if(f.isDisposed||f.requestedPage!==e)return;if(!/<\\/html>\\s*$/i.test(o))throw new Error("The new page is incomplete.");let r=new DOMParser().parseFromString(o,"text/html"),i=r.getElementById("app"),a=r.getElementById("inbox-style")??r.head.querySelector("style"),l=r.getElementById("inbox-script")??r.body.querySelector("script"),d=[...r.head.querySelectorAll("script")].map(_=>_.textContent?.match(/^\\s*window\\.__inboxPage\\s*=\\s*("[^"\\n]+")\\s*;?\\s*$/)?.[1]).find(_=>_!==void 0),c=d?JSON.parse(d):null,m=r.querySelector(\'meta[name="inbox-handoff"]\')?.getAttribute("content")==="1",p=document.getElementById("inbox-style"),g=document.getElementById("inbox-script");if(!(i instanceof HTMLDivElement)||i.childNodes.length>0||!(a instanceof HTMLStyleElement)||!a.textContent||!(l instanceof HTMLScriptElement)||l.src||!l.textContent||typeof c!="string"||c!==e||!/^ui:\\/\\/inbox\\/tab-[a-f0-9]{12}$/.test(c)||!m||!(p instanceof HTMLStyleElement)||!(g instanceof HTMLScriptElement))throw new Error("The new page is incomplete.");let k=document.createElement("div");k.id="app";let w=document.createElement("style");w.id="inbox-style",w.textContent=a.textContent,n=document.createElement("script"),n.id="inbox-script-candidate",n.textContent=l.textContent;let y,b=new Promise(_=>y=_);t={page:c,root:k,aborted:!1,ready:_=>{!t?.aborted&&Be.__inboxHandoff===t&&y(_)}},Be.__inboxHandoff=t,document.body.append(n);let S=(_,O)=>new Promise((P,E)=>{let v=J(()=>E(new Error("The new page did not start.")),O);_.then(C=>{Wt(v),P(C)},C=>{Wt(v),E(C)})}),A=await S(b,Jv);if(!await S(A.initialize(),ct))throw new Error("The new page could not connect.");let T=Date.now()+Ye;for(let _=0;;_++){for(;f.activePresses>0&&Date.now()<T;)await new Promise(v=>J(v,30));if(f.activePresses>0)throw new Error("The current press is still running.");if(!A.prepare)break;let O=f.serverView;if(!await S(A.prepare(xS(f.ui,f.isDemo)),ct))throw new Error("The new page could not read the inbox.");if(f.serverView===O&&f.activePresses===0||_>=Zv-1)break}if(f.isDisposed||f.requestedPage!==e||t.aborted)return;let R=xS(f.ui,f.isDemo);I.replaceWith(k);try{p.replaceWith(w),A.activate(R),A.start()}catch(_){throw k.isConnected&&k.replaceWith(I),w.isConnected&&w.replaceWith(p),Br(),_}lr(),g.remove(),n.id="inbox-script",Be.__inboxPage=c,s=!0}catch{!f.isDisposed&&f.requestedPage===e&&(f.updateError={page:e,text:"Could not load the inbox update."},f.draw())}finally{if(t&&(t.aborted=!0,Be.__inboxHandoff===t&&delete Be.__inboxHandoff,!s))try{t.dispose?.()}catch{}s||n?.remove(),Tp=!1}}var _p=new Map,fo=null,RS=()=>I.ownerDocument.scrollingElement??I.ownerDocument.documentElement;function AS(e){let t=fo!==null&&e!==fo;return t&&fo!==null&&fo!=="help"&&_p.set(fo,RS().scrollTop),fo=e,t}function TS(e){kk(),RS().scrollTop=_p.get(e)??0}function PS(e){_p.delete(e)}var eL=()=>[...et.values()].flatMap(e=>e.shown?[e.shown]:[]),tL=(e,t)=>e.length===t.length&&e.every((n,s)=>n===t[s]),as=null;function fl(e){let t=eL();if(t.length===0)return as=null,e;let n=Date.now(),s=gt(f.ui,n),o=JSON.stringify(s);if(as!==null&&as.from===e&&tL(as.shown,t)&&as.holds===o)return as.view;let r=yS(e,t,n,s);return as={from:e,shown:t,holds:o,view:r},r}function _S(e,t){return e.isPluginFolderGone?{text:ue.goneText,kind:"server-gone"}:e.serverLoadError?{text:`The inbox server could not load its new build, so it still runs the last one. ${e.serverLoadError}`,kind:"server-load-failed"}:e.isRestartNeeded&&ue.restartText?{text:ue.restartText,kind:"server-restart-needed"}:e.serverBuild!=="c6d826b68c0c"&&!t?{text:"This tab and the inbox server are from different builds.",kind:"server-builds-differ"}:null}var mo="Sending\\u2026",nL=e=>({is:"sending",label:mo,at:e,sentAt:e});function sL(e,t,n){let s=Object.values(e).filter(o=>o.rowId===n&&(o.isReply||o.action==="undo")).pop();return s?.isReply&&Js(t,n)===s.lastBefore?nL(s.at):null}function ES(e,t){let n=s=>{let o=sL(t,e,s.id);return o?.is!=="sending"?s:{...s,feedback:{...o,at:oa(s.feedback,s.at)??o.at}}};return{...e,needsYou:{...e.needsYou,questions:e.needsYou.questions.map(n),tasks:e.needsYou.tasks.map(n)},findings:{...e.findings,rows:e.findings.rows.map(n)}}}var LS=e=>({isFetchingPrs:e.isFetchingPrs,hasAsksBlocker:e.heard!=="heard"||Ko(e.source?.session.stop??null)!==null,lastTypedMessageAt:null}),OS=(e,t)=>({...ES(e,t.pressesOut),collapsed:bn(t,e)}),Op=()=>f.serverView?fl(f.serverView):null;function He(){return f.ui.tab==="overview"&&!f.view?.statusPage?"needsYou":f.ui.tab}var En=null,MS=e=>e!==null&&L.get(e)?.track.state==="leaving",oL=e=>En?.id===e&&MS(En.closedId);function go(e){let t=Op(),n=t?ub(f.ui,t,e):null;return n===null||oL(n)?void 0:n}var IS=e=>{let t=Op();return t?mt(f.ui,t,e):null};function CS(){if(En===null||MS(En.closedId))return;let{id:e}=En;En=null,vk(e)}var at=e=>cS(f.ui,e,Date.now()),NS=(e,t)=>Ir(f.ui,f.ui.tab,e,t,Date.now()),DS=e=>wc(f.ui,f.ui.tab,e,Date.now()),it=null,rL=20;function iL(e,t){if(f.isDisposed||!f.isActive)return;let n=e===null?null:Sp(f.ui,t,Date.now()),s=n!==null&&e!==null&&n<=e;it&&it.at===e&&it.isRead===s||(it&&Wt(it.timer),it=null,e!==null&&(it={at:e,isRead:s,timer:J(aL,Math.max(0,e-Date.now())+rL)}))}function aL(){let e=it?.isRead===!0;it=null,e?yt():W([{type:"tick"}])}var Ep={pending:null,kind:null},ml=Ep;function ye(e,t,n=Ep){ml=n;try{W([{type:"press",press:e,by:t}])}finally{ml=Ep}}function vS(e,t,n){let s=f.ui,o=[],r=null;for(let i of e){let a=uS(s,t,i,n);s=a.ui,o.push(...a.commands),r=a.nextWakeAt}f.ui=s,f.view=OS(t,s),iL(r,t);for(let i of o)lL(i)}function W(e,{isDrawn:t=!0}={}){let n=f.serverView;if(f.isDisposed||!n||e.length===0)return;let s=Date.now(),o=fl(n);vS(e,o,s);let r=fl(n);if(r!==o){let i=f.ui.rowsSeen;vS([{type:"read",host:LS(n)}],r,s),$S(i,f.ui.rowsSeen)}t&&f.draw()}function lL(e){e.kind==="press"?dL(e):e.kind==="save-collapse"?cL(e.id,e.isCollapsed):e.kind==="read"?(f.shown=++f.requested,yt()):e.kind==="focus-field"?f.focusField=e.id:e.kind==="reveal"?En={id:e.id,closedId:e.closedId}:e.kind==="tab-shown"&&e.startsOver&&PS(e.tab)}var qr=new Map;async function dL(e){let t=f.viewGeneration,n=f.serverView,s=n?.thread??null,o=f.isDemo,r=()=>!f.isDisposed&&t===f.viewGeneration&&o===f.isDemo,i=Ar(e.press),a=f.ui.pressesOut[e.pressId]?.at??Date.now(),l=n?.source!==void 0&&hS(e.press,ml.kind)?{press:e.press,at:a}:null,d={rowId:i,...ml,shown:l};et.set(e.pressId,d),qn.delete(i),f.activePresses++;let c=qr.get(i),m=(async()=>(await c,r()?ut("inbox_press",{press:e.press,thread:n?.thread,demo:o,...e.holds,when:e.when,...l?{pressedAt:a}:{}},Ye):null))(),p=m.catch(()=>{});l&&qr.set(i,p);let g,k=null;try{let y=await m;if(!y||!r()||s!==null&&y.view&&y.view.thread!==s)return;y.copy&&qn.set(i,y.copy),g={error:y.error,note:y.note,isUnconfirmed:y.delivery==="unconfirmed",isRowFailed:l!==null&&y.error!==null},k=y.view??null}catch{if(!r())return;let y=l?await uL():null;if(f.isDisposed||t!==f.viewGeneration||s!==null&&y&&y.thread!==s)return;let b=l!==null&&y!==null&&!kS(y,l);g={error:b?null:"Not confirmed: the inbox did not answer.",note:null,isUnconfirmed:!1,isRowFailed:l!==null&&!b},k=y}finally{et.get(e.pressId)===d&&et.delete(e.pressId),qr.get(i)===p&&qr.delete(i),f.activePresses--}if(f.isDisposed||t!==f.viewGeneration)return;let w={type:"press-settled",pressId:e.pressId,outcome:g};k?wl(k,++f.requested,[w]):W([w])}function vp(e,t,n){f.isDisposed||t!==f.viewGeneration||n!==null&&e.view.thread!==n||wl(e.view,++f.requested)}var uL=()=>ut("inbox_view",{demo:f.isDemo,tab:f.ui.tab,...gt(f.ui,Date.now())},ct).catch(()=>null),gl=new Map,Lp=!1;function cL(e,t){gl.set(e,t),Lp||pL()}async function pL(){Lp=!0;for(let[e,t]of gl)gl.delete(e),await fL(e,t);Lp=!1}function fL(e,t){let n=f.viewGeneration,s=f.serverView?.thread??null,o=++f.requested;return ut("inbox_press",{press:{action:"collapse",id:e,isCollapsed:t},thread:f.serverView?.thread,demo:f.isDemo,...gt(f.ui,Date.now())},Ye).then(r=>{f.isDisposed||n!==f.viewGeneration||!r.view||s!==null&&r.view.thread!==s||wl(r.view,o)}).catch(()=>{})}function FS(){let e=Op();e&&(f.view=OS(e,f.ui))}var hl=!1;function Mp(){hl=!0}function $S(e,t){for(let n of["needsYou","findings"]){let s=e[n];if(s!==void 0)for(let o of t[n]??[])s.includes(o)||Ve.add(o)}}function mL(){let e=f.ui,t=document.visibilityState==="visible";f.ui={...jt(e.config,"needsYou"),host:e.host,isVisible:t,shownSince:t?Date.now():null,nextPressId:e.nextPressId},US(),f.thread=null,Mp()}function wl(e,t,n=[]){if(f.isDisposed)return;if(t<f.shown){e.pendingMessages?.length&&e.thread===f.thread&&Ha(e.pendingMessages,vp,e.thread);return}let s=n;f.thread!==null&&e.thread!==f.thread&&(mL(),s=[]),f.thread=e.thread,f.shown=t,f.readError=null,f.pollFailures=0,f.readAt=Date.now(),f.serverView=e;let o=document.visibilityState==="visible",r=[...hl?[{type:"opened",isFirst:!0}]:[],...o===f.ui.isVisible?[]:[{type:"visible",isVisible:o}],{type:"read",host:LS(e)},...s];hl=!1;let i=f.ui.rowsSeen,a=s.flatMap(l=>l.type==="press-settled"?[f.ui.pressesOut[l.pressId]?.rowId]:[]);W(r,{isDrawn:!1}),$S(i,f.ui.rowsSeen),f.isReadDraw=!0,f.answeredRows=new Set(a.filter(l=>l!==void 0));try{f.draw()}finally{f.isReadDraw=!1,f.answeredRows=new Set}Xb(t),Ha(e.pendingMessages,vp,e.thread)}function gL(){let e=gt(f.ui,Date.now());return hl?{...e,shownSince:Date.now()}:e}async function yt(){let e=f.viewGeneration,t=++f.requested;try{let n=await ut("inbox_view",{demo:f.isDemo,tab:f.ui.tab,...gL(),shownRows:ru()},ct);if(f.isDisposed||e!==f.viewGeneration)return;if(t<f.shown){n.pendingMessages?.length&&n.thread===f.thread&&Ha(n.pendingMessages,vp,n.thread);return}f.requestedPage=n.devPage,f.updateError?.page!==f.requestedPage&&(f.updateError=null);let s=f.requestedPage!==Pp;s&&!f.updateError&&f.isActive&&pl(f.requestedPage),f.serverNote=_S(n,s),wl(n,t)}catch(n){if(f.isDisposed||e!==f.viewGeneration||t<f.shown)return;f.view?f.pollFailures++:f.readError=hL(n),f.draw()}}function hL(e){let t=typeof e=="object"&&e!==null&&typeof e.message=="string"?e.message:String(e),n=Je(t.replace(/^(Failed|Not done): /,"").replace(/\\s+/g," ").trim(),120)||"No reason given";return kt(/[.!?\u2026]$/.test(n)?n:`${n}.`)}async function Ip(){try{await yt()}catch(e){console.error(e)}finally{J(Ip,ar)}}function HS(){W([{type:"reset"}],{isDrawn:!1}),US()}function US(){f.viewGeneration++,f.serverView=null,f.view=null,it&&Wt(it.timer),it=null,En=null,ru(),un.clear(),L.clear(),Ve.clear(),dn.clear(),qn.clear(),et.clear(),qr.clear(),gl.clear(),$a(),f.lastLists=null}document.addEventListener("visibilitychange",()=>{f.isActive&&(Mc(),W([{type:"visible",isVisible:document.visibilityState==="visible"}],{isDrawn:!1}),document.visibilityState==="visible"&&yt())},{signal:fe.signal});var wL=250;function jS(){!f.isActive||!f.serverView||W([{type:"list-input"}],{isDrawn:!1})}var bL=e=>e instanceof Element&&I.contains(e)&&e.closest(".list, .fold")!==null,GS={passive:!0,signal:fe.signal};for(let e of["pointerdown","keydown","wheel"])document.addEventListener(e,jS,GS);document.addEventListener("pointermove",e=>{Date.now()-(f.ui.listInput?.last??0)>=wL&&bL(e.target)&&jS()},GS);var Yr=e=>`status-${e}`,Cp=e=>new Set(e.statusUnfolded.map(Yr));function WS(e){let t=Cp(f.ui);W(e,{isDrawn:!1});let n=Cp(f.ui),o=[...new Set([...t,...n])].filter(r=>t.has(r)!==n.has(r)).map(r=>ck(r,n.has(r),()=>Cp(f.ui).has(r)));f.draw();for(let r of o)r()}var Np=e=>WS([{type:"status-fold",id:e,isOpen:!f.ui.statusUnfolded.includes(e)}]),bl=(e,t,n)=>{e.altKey?Xr(!t):n()},Xr=e=>WS([{type:"fold-all",isOpening:e}]);var yL=["leave","submit"],ho={leave:"normal",submit:"primary"},VS=e=>yL.map(t=>e[t]);var kL=0;function u(e,t,n,s,o,r){t||(t={});var i,a,l=t;if("ref"in l)for(a in l={},t)a=="ref"?i=t[a]:l[a]=t[a];var d={type:e,props:l,key:n,ref:i,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--kL,__i:-1,__u:0,__source:o,__self:r};if(typeof e=="function"&&(i=e.defaultProps))for(a in i)l[a]===void 0&&(l[a]=i[a]);return Y.vnode&&Y.vnode(d),d}var ds=e=>e.detail===0?"key":"click",SL={check:"M20 6 9 17l-5-5",play:"M7 4.5v15l12-7.5z",copy:"M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",open:"M7 17 17 7M8 7h9v9",retry:"M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",undo:"M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",right:"m9 18 6-6-6-6",down:"m6 9 6 6 6-6"},xL={done:"check",retry:"retry",open:"open",copy:"copy",run:"play"};function us({name:e}){return u("svg",{class:"icon",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",children:u("path",{d:SL[e]})})}function BS(e,t,n,s){let o=zg(e,t),r=i=>{if(i.slot==="retry")return{label:i.label,emphasis:i.emphasis,icon:i.icon,run:d=>s.press(i.press,i.kind,d)};if(i.slot==="allOptions")return{label:i.label,emphasis:i.emphasis,run:s.showOptions};let a=i.action,l=a.isOut||je(a.press)===n;return{label:_g({...a,isOut:l}),emphasis:a.emphasis,...i.hotkey?{hotkey:i.hotkey}:{},...a.icon?{icon:xL[a.icon]}:{},...a.press.action==="dismiss"?{isDismiss:!0}:{},...l?{isOut:!0}:{},run:a.press.action==="type"?s.reply:a.press.action==="discard"?s.discard:d=>s.press(a.press,a.kind,d)}};return{options:o.options.map(i=>({...r({slot:"choice",action:i.action,...i.hotkey?{hotkey:i.hotkey}:{}}),...i.note?{note:i.note}:{}})),keys:o.keys.map(r),more:o.more.map(r),answerRow:o.answerRow}}function KS(e){let t=getComputedStyle(e),n=parseFloat(t.lineHeight),s=parseFloat(t.paddingTop)+parseFloat(t.paddingBottom),o=parseFloat(t.borderTopWidth)+parseFloat(t.borderBottomWidth),r=e.style.height;e.style.setProperty("height","0px","important");let i=Math.round((e.scrollHeight-s)/n);return e.style.setProperty("height",r),Math.min($k,Math.max(1,i))*n+s+o}var qS=e=>KS(e)!==parseFloat(e.style.height),yl=new WeakMap,Dp=null;function RL(e,t){let n=yl.has(e);yl.set(e,t),!n&&(Dp??=new ResizeObserver(s=>requestAnimationFrame(()=>{for(let{target:o}of s)o instanceof HTMLTextAreaElement&&(o.isConnected?qS(o)&&yl.get(o)?.(o.value,!0):(Dp?.unobserve(o),yl.delete(o)))})),Dp.observe(e))}function Fp({id:e,value:t,hint:n,onDraft:s}){return u("textarea",{class:"field",id:`type-${e}`,"data-motion":`field-${e}`,rows:1,maxLength:ue.maxReplyChars,value:t,placeholder:n,"aria-label":n,ref:o=>{o&&(o.style.height=`${KS(o)}px`,RL(o,s))},onKeyDown:o=>{o.key==="Enter"&&!o.shiftKey&&!o.metaKey&&!o.ctrlKey&&!o.altKey&&!o.isComposing&&(o.preventDefault(),o.currentTarget.form?.requestSubmit())},onInput:o=>{let r=o.currentTarget;s(r.value,qS(r))}})}function ls({action:e}){return u("button",{type:"button",class:`${wo(e.emphasis)}${e.isDismiss?" dismiss":""}${e.isOut?" out":""}`,disabled:e.isOut===!0,onClick:t=>{e.isOut||e.run(ds(t))},children:[e.icon?u(us,{name:e.icon}):null,u("span",{class:"key-label",children:e.label})]})}var wo=e=>e==="primary"?"key primary":e==="quiet"?"key ghost":"key";function $p(e){return u("span",{class:"field-keys",children:VS(e)})}function kl({keys:e,more:t,reply:n,followsAnswers:s=!1,part:o={}}){return n?u("div",{class:"actions",...o,children:u("form",{onSubmit:r=>{r.preventDefault();let i=n.draft().trim();i&&n.send(i)},children:[u(Fp,{id:n.id,value:n.draft(),hint:n.hint,onDraft:n.onDraft}),u($p,{submit:u("button",{type:"submit",class:wo(ho.submit),children:u("span",{class:"key-label",children:ie.send})}),leave:u("button",{type:"button",class:wo(ho.leave),onClick:n.onExit,children:u("span",{class:"key-label",children:ie[n.exit]})})})]})}):u("div",{class:"actions",...o,children:e.length+t.length>0?u("div",{class:s?"keys follows-answers":"keys",children:[e.map(r=>u(ls,{action:r})),t.length>0?u("div",{class:"follow-ups",children:t.map(r=>u(ls,{action:r}))}):null]}):null})}function Ue(){return u("span",{class:"sep",children:de.trim()})}var Qr=()=>Object.values(f.ui.pressesOut).filter(e=>!et.get(e.pressId)?.shown);function ke(e){let t=Qr().filter(s=>s.rowId===e).pop();if(!t)return null;let n=et.get(t.pressId);return{action:t.isReply?null:t.action,pending:n?.pending??null,kind:n?.kind??null}}var Sl=e=>Object.values(f.ui.pressesOut).some(t=>t.rowId===e)||f.answeredRows.has(e),Qt=e=>Qr().some(t=>t.rowId===e&&(t.action==="undo"||t.action==="pr-undo")),YS=()=>new Set(Qr().flatMap(e=>e.action==="undo"||e.action==="pr-undo"?[e.rowId]:[])),Hp=()=>Ee(Qr().map(e=>e.at));function xl(e,t,n=!1){let s=Qr().filter(a=>a.rowId===t),r=(n?s:s.slice(-1)).filter(a=>et.get(a.pressId)?.pending!=null).pop(),i=r?et.get(r.pressId)?.pending:null;return!r||!i?null:Js(e,t)===r.lastBefore?i:null}var AL={inside:0,list:4},TL={child:8,control:8,item:12},PL={...AL,...TL},zr=["title","titleStatus"],he=(e,t=0)=>({step:e,rows:t}),cs=he("inside"),Up=he("control",1),_L={titleStatus:()=>cs,holdsUp:()=>cs,context:e=>zr.includes(e)?cs:he("child"),earlier:e=>zr.includes(e)?cs:he("child"),detail:()=>he("list"),prText:()=>cs,from:e=>zr.includes(e)?cs:he("child"),file:e=>e==="detail"?he("list"):cs,answer:e=>zr.includes(e)?he("control"):he(e==="answer"||e==="note"?"item":"child"),note:()=>he("list"),answers:e=>zr.includes(e)?he("control"):he("child"),reason:()=>he("list"),status:()=>Up,buttons:e=>e==="status"?he("list"):Up,field:e=>e==="status"?he("list"):Up,result:()=>he("list"),copy:()=>he("control")};function EL(e,t){return _L[t](e)}function Jr(e,t){return PL[EL(e,t).step]}var jp=2;var we=(e,t)=>{let n=`${Jr(e,t)}px`;return{"data-part":t,style:{"--above":n,paddingTop:n}}};var Rl="data-answers",Gp=new Set;function vL(e){let t=e.querySelector(".option-choice"),n=Array.from(e.querySelectorAll(".option-choice > .option-button > .key"),o=>o.getBoundingClientRect().width),s=parseFloat(getComputedStyle(e).getPropertyValue("--control-gap"))||0;return t!==null&&Jg(n,s,t.clientWidth)}function Wp(e){let t=!1,n=new Set;for(let s of e.querySelectorAll(`[${Rl}]`)){let o=s.getAttribute(Rl);if(o===null)continue;let r=!vL(s);Gp.has(o)!==r&&(t=!0),r&&n.add(o)}return Gp=n,t}function XS(e,t,n){let s=null,o=new ResizeObserver(()=>{s!==null||n.aborted||(s=requestAnimationFrame(()=>{s=null,!n.aborted&&Wp(e)&&t()}))});return n.addEventListener("abort",()=>{o.disconnect(),s!==null&&cancelAnimationFrame(s)}),()=>{o.disconnect();for(let r of e.querySelectorAll(`[${Rl}]`))o.observe(r)}}function LL({rowId:e,options:t,answerRow:n,above:s}){return QS(e,n)?u("p",{class:"option-choice option-row tree-last",...we(s,"answers"),children:[u("span",{class:"option-button",children:t.map((o,r)=>u(ls,{action:o},r))}),n.recLine?u("span",{class:"supporting option-note",...we("answers","reason"),children:n.recLine}):null]}):u(Q,{children:t.map((o,r)=>u("p",{class:`option-choice tree-${r===t.length-1?"last":"before"}`,...we(r===0?s:t[r-1].note?"note":"answer","answer"),children:[u("span",{class:"option-button",children:u(ls,{action:o})}),o.note?u("span",{class:"supporting option-note",...we("answer","note"),children:o.note}):null]},r))})}var QS=(e,t)=>t!==null&&!Gp.has(e);function OL(e,t,n){return QS(e,n)?n.recLine?"reason":"answers":t.at(-1)?.note?"note":"answer"}function zS(e,t,n){let s=e.state.is==="open"?e.holdsUpLine:null,o=t.length>0||s!==null,r=e.earlierLine;if(!o&&!e.contextLine&&!r)return{};let i=[...s?[{part:"holdsUp",isBranch:!0,draw:(c,m)=>u("p",{class:`branch holds-up supporting tree-${c}`,...we(m,"holdsUp"),children:s})}]:[],...e.contextLine?[{part:"context",isBranch:!1,draw:(c,m)=>u("p",{class:`context-line supporting tree-${c}`,...we(m,"context"),children:e.contextLine})}]:[],...r?[{part:"earlier",isBranch:!1,draw:(c,m)=>u("p",{class:`context-line muted tree-${c}`,...we(m,"earlier"),children:[r.lead,u("strong",{class:"option-label",children:r.answer}),r.rest]})}]:[]],a=t.length>0,l=a?i.length:i.findLastIndex(c=>c.isBranch),d=i.at(-1)?.part??"title";return{hasTree:o,body:()=>u("div",{class:o?"tree":"tree plain",...n?{[Rl]:e.id}:{},children:[i.map((c,m)=>c.draw(m===l?"last":m>l?"after":"before",i[m-1]?.part??"title")),a?u(LL,{rowId:e.id,options:t,answerRow:n,above:d}):null]}),bodyEnd:()=>a?OL(e.id,t,n):d}}var bo,se,Vp,JS,Tl=0,ix=[],ce=Y,ZS=ce.__b,ex=ce.__r,tx=ce.diffed,nx=ce.__c,sx=ce.unmount,ox=ce.__;function Pl(e,t){ce.__h&&ce.__h(se,e,Tl||t),Tl=0;var n=se.__H||(se.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function _l(e){return Tl=1,ML(dx,e)}function ML(e,t,n){var s=Pl(bo++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):dx(void 0,t),function(a){var l=s.__N?s.__N[0]:s.__[0],d=s.t(l,a);l!==d&&(s.__N=[d,s.__[1]],s.__c.setState({}))}],s.__c=se,!se.__f)){var o=function(a,l,d){if(!s.__c.__H)return!0;var c=!1,m=s.__c.props!==a;if(s.__c.__H.__.some(function(g){if(g.__N){c=!0;var k=g.__[0];g.__=g.__N,g.__N=void 0,k!==g.__[0]&&(m=!0)}}),r){var p=r.call(this,a,l,d);return c?p||m:p}return!c||m};se.__f=!0;var r=se.shouldComponentUpdate,i=se.componentWillUpdate;se.componentWillUpdate=function(a,l,d){if(this.__e){var c=r;r=void 0,o(a,l,d),r=c}i&&i.call(this,a,l,d)},se.shouldComponentUpdate=o}return s.__N||s.__}function yo(e,t){var n=Pl(bo++,4);!ce.__s&&lx(n.__H,t)&&(n.__=e,n.u=t,se.__h.push(n))}function ko(e){return Tl=5,IL(function(){return{current:e}},[])}function IL(e,t){var n=Pl(bo++,7);return lx(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function ax(e){var t=se.context[e.__c],n=Pl(bo++,9);return n.c=e,t?(n.__==null&&(n.__=!0,t.sub(se)),t.props.value):e.__}function CL(){for(var e;e=ix.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(Al),t.__h.some(Bp),t.__h=[]}catch(n){t.__h=[],ce.__e(n,e.__v)}}}ce.__b=function(e){se=null,ZS&&ZS(e)},ce.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),ox&&ox(e,t)},ce.__r=function(e){ex&&ex(e),bo=0;var t=(se=e.__c).__H;t&&(Vp===se?(t.__h=[],se.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(Al),t.__h.some(Bp),t.__h=[],bo=0)),Vp=se},ce.diffed=function(e){tx&&tx(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(ix.push(t)!==1&&JS===ce.requestAnimationFrame||((JS=ce.requestAnimationFrame)||NL)(CL)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),Vp=se=null},ce.__c=function(e,t){t.some(function(n){try{n.__h.some(Al),n.__h=n.__h.filter(function(s){return!s.__||Bp(s)})}catch(s){t.some(function(o){o.__h&&(o.__h=[])}),t=[],ce.__e(s,n.__v)}}),nx&&nx(e,t)},ce.unmount=function(e){sx&&sx(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{Al(s)}catch(o){t=o}}),n.__H=void 0,t&&ce.__e(t,n.__v))};var rx=typeof requestAnimationFrame=="function";function NL(e){var t,n=function(){clearTimeout(s),rx&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);rx&&(t=requestAnimationFrame(n))}function Al(e){var t=se,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),se=t}function Bp(e){var t=se;e.__c=e.__(),se=t}function lx(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function dx(e,t){return typeof t=="function"?t(e):t}var DL="cubic-bezier(0.37, 0, 0.63, 1)",El=`${Lh*100}%`;function zt({row:e,tone:t,children:n}){let s=ko(null),o=e?.shownAt??null;return yo(()=>{let r=s.current;if(!r||o===null)return;let i=Xs+xr,a=Oc()?[{"--tint":El},{"--tint":El,offset:.9999},{"--tint":"0%"}]:[{"--tint":El},{"--tint":El,offset:Xs/i,easing:DL},{"--tint":"0%"}],l=r.animate(a,{duration:i,delay:o-Date.now(),fill:"forwards"});return l.finished.catch(()=>{}),()=>l.cancel()},[o]),u("span",{ref:s,class:`title-tint tint-${t}`,children:n})}function So({id:e,f:t,children:n}){let s=new Map(Object.entries(f.ui.closedSeen));return u(zt,{row:Ih(s,e,t,Date.now()),tone:"done",children:n})}var FL=/`([^`\\n]+)`|\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*(?!\\*)|~~(?=\\S)(.+?)(?<=\\S)~~|(?<![\\w*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\w*])|(?<!\\w)_(?=\\S)([^_\\n]+?)(?<=\\S)_(?!\\w)|\\[([^\\]\\n]+)\\]\\((https:\\/\\/[^\\s)]+)\\)/g;function vl(e,t={}){let n=[],s=0;for(let o of e.matchAll(FL)){o.index>s&&n.push({...t,text:e.slice(s,o.index)});let[,r,i,a,l,d,c,m]=o;r!==void 0?n.push({...t,text:r,code:!0}):i!==void 0?n.push(...vl(i,{...t,bold:!0})):a!==void 0?n.push(...vl(a,{...t,strike:!0})):l!==void 0||d!==void 0?n.push({...t,text:l??d??"",italic:!0}):n.push({...t,text:c??"",link:m}),s=o.index+o[0].length}return s<e.length&&n.push({...t,text:e.slice(s)}),n}function ps({empty:e,children:t}){return u("div",{class:"empty",children:[u("div",{class:"title",children:[e.title,e.titleMark?u($L,{isRunning:e.titleMark.isRunning}):null]}),e.hint?u("div",{class:"muted",children:e.hint}):null,t]})}function $L({isRunning:e}){return u("span",{class:e?"title-mark mark running":"title-mark mark hidden",ref:e?lt:void 0,children:Nn})}function Kp(e){let t=Lg(e);return t?{handle:t.text,isHandleRunning:t.isRunning,...t.tone?{handleTone:t.tone}:{}}:{handle:""}}function xo({k:e}){return u(ls,{action:e})}function ux(e){let t=e.feedback;return t?e.view?Ug(e.view,"codex"):Hg(t,e.isMarkDone??!1,"codex"):null}function Zr(e){let t=f.ui.notes[e];return t&&Date.now()-t.at<G?Gs():null}function cx(e){return at(e.id)===null&&Zr(e.id)===null}function lt(e){for(let t of e?.getAnimations?.()??[])t.startTime=0}var HL={needsYou:"tone-needsYou",issue:"issue",findings:"findings",tasks:"tasks",prs:"prs",done:"done",success:"success",opportunity:"opportunity",working:"working",error:"error"};function Qe(e,t){return["mark",e?HL[e]:null,t?"running":null].filter(Boolean).join(" ")}var UL={x:6,y:3.25};function Le({text:e}){let t=e===xt.mark,n=t?cg(e,4):pg(e,4,UL);return n===null?u(Q,{children:e}):u("svg",{class:t?"task-shape":"mark-shape",viewBox:"0 0 8 8",role:"img","aria-label":e,dangerouslySetInnerHTML:{__html:n}})}function Ll({mark:e,tint:t}){return u("span",{class:e.isRunning?"mark running":"mark",ref:e.isRunning?lt:void 0,children:t?u(zt,{...t,children:u(Le,{text:e.text})}):u(Le,{text:e.text})})}function fs({title:e,count:t,aside:n}){return u("div",{class:"group-title",children:[u("b",{children:e}),t>0?u("span",{class:"count",children:t}):null,n?u("span",{class:"group-aside",children:n}):null]})}function Ol(e){return vl(e).map(t=>{let n=t.code?u("code",{children:t.text}):t.text;return t.italic&&(n=u("i",{children:n})),t.bold&&(n=u("b",{children:n})),t.strike&&(n=u("s",{children:n})),t.link?u(Q,{children:[u("u",{children:n}),u("span",{class:"muted",children:[" ",t.link]})]}):n})}function Ml({label:e,start:t,isUndoing:n,canUndo:s,offersUndo:o,onUndo:r}){let i=n||s&&Ig(t,Date.now()),a=u(Q,{children:[e===ie.undo?u(us,{name:"undo"}):null,e]});return i?u("button",{type:"button",class:n?"key undo undoing":"key undo",disabled:n,onClick:l=>r(ds(l)),children:[u("span",{class:n?"time-left paused":"time-left",style:{animationDuration:`${G}ms`},ref:l=>{l&&!l.style.animationDelay&&(l.style.animationDelay=`-${Math.max(0,Date.now()-t)}ms`)}},t),a]}):o?u("button",{type:"button",class:"key undo spent",disabled:!0,tabIndex:-1,"aria-hidden":"true",children:a}):null}function ze({banner:e,label:t,press:n,keys:s,under:o}){let r=e.tone==="ask",i=e.tone==="error"||e.tone==="warning";return u("div",{class:`banner banner-${e.tone}`,role:i?"alert":"status",children:[u("div",{class:"banner-text",children:[u("span",{children:[u("strong",{class:"lead",children:e.lead}),e.body&&r?u("span",{class:"body",children:e.body}):null,e.body&&!r?` ${e.body}`:null]}),o]}),t&&n?u("button",{type:"button",class:"key",onClick:n,children:u("span",{class:"key-label",children:t})}):null,s&&s.length>0?u("span",{class:"banner-keys",children:s.map(a=>u(xo,{k:a}))}):null]})}function qp(e){let t=f.ui,n=Date.now();return Mg(e,t.shownSince??n,YS(),{timesAway:t.timesAway,seen:new Map(Object.entries(t.undoSeen)),input:t.listInput,now:n,localPressSince:Hp()})}function Il(e,t,n){let s=He(),o=N(s)&&go(s)===e,r=f.view?.collapsed.includes(e)===!0,i=o&&NS(e,n);t&&i||(t&&(o||r)?Xr(!o):W([{type:"title-press",id:e,by:n}]))}function px(e){e!==null&&W([{type:"collapse",id:e,isCollapsed:f.view?.collapsed.includes(e)!==!0}])}var fx=(e,t)=>ye({action:"type",id:e,text:t},"key");function mx(e){return BS(e,f.ui.optionsShown.includes(e.id),ke(e.id)?.action??null,{press:(n,s,o)=>{let r=s==="local"?$i(e,n):[],i=r.length>0?{is:"local",result:Pt(r,Date.now())}:null;ye(n,o,{pending:i,kind:s})},reply:()=>W([{type:"open-field",id:e.id}]),discard:()=>W([{type:"close-field",id:e.id,isDiscard:!0}]),showOptions:()=>W([{type:"show-options",id:e.id}])})}function jL(e,t){let n=t.state.is==="handedOff",s=t.id,{answerRow:o,...r}=mx(t);return{id:s,view:t,...Kp(t),...n?{fold:{}}:{},title:t.title,...t.holdsUpLine?{holdsUp:t.holdsUpLine}:{},age:t.at===null?void 0:Xn(e.at-t.at),...zS(t,r.options,o),...r,...t.item?{typing:{hint:cu(t,ue.agent),send:i=>fx(s,i)}}:{},feedback:t.feedback}}function GL(e,t,n){let s=t.state.is==="handedOff",o=t.id;return{id:o,view:t,...Kp(t),kind:n.kind,...s?{fold:{}}:{},title:t.title,age:t.at===null?void 0:Xn(e.at-t.at),body:()=>u("div",{children:[u("p",{class:"pre-line supporting",...we("title","detail"),children:Ol(t.detail??"")}),n.path?u("p",{...we("detail","file"),children:[u("span",{class:"muted",children:ie.relevantFile}),u("code",{title:n.path,children:t.fileName})]}):null]}),bodyEnd:()=>n.path?"file":"detail",...mx(t),typing:{hint:cu(t,ue.agent),send:r=>fx(o,r)},feedback:t.feedback}}var Cl=e=>({lastActions:e.lastActions,turns:e.turns,now:e.at});function ei(e,t,n){let s=Rr(t,n.press),o=s?Nl(s):null;return{...n.hotkey?{hotkey:n.hotkey}:{},label:n.label,emphasis:n.emphasis,...n.icon?{icon:n.icon}:{},...n.press.action==="pr-dismiss"?{isDismiss:!0}:{},...n.isOut||ke(e)?.action===n.press.action?{isOut:!0}:{},run:r=>ye(n.press,r,{pending:o,kind:n.kind})}}function Nl(e){return{is:"local",result:Pt([e],Date.now())}}function WL(e,t,n){let s=Et(t,n),o=Cu(t,n,e.lastActions,e.at),r=(c,m=null)=>p=>ye({action:c,ref:t.ref,thread:n.id},ds(p),{pending:m,kind:null}),i=pa(n),{rest:a}=ca(n.body),l=yh(tw(t,n,Cl(e)).actions),d=Rr(t,{action:"thread-open",ref:t.ref,thread:n.id});return{id:s,handle:o.mark.text,handleTone:o.mark.tone??void 0,...o.mark.isRunning?{isHandleRunning:!0}:{},isMarkDone:o.mark.isDone,...o.fold?{fold:o.fold}:{},title:o.title,meta:o.meta,age:n.at===null?void 0:Xn(e.at-n.at),body:()=>u("div",{children:[a?u("p",{class:"quote",children:Ol(Je(a,Nu))}):null,u("p",{class:"muted parted",children:[u("span",{class:"part",children:u("button",{type:"button",class:"link",onClick:r("thread-open",d&&Nl(d)),children:i})}),u("span",{class:"part",children:[u(Ue,{}),"@",n.author]})]}),n.reply?u("p",{class:"quote",children:[u("b",{children:["@",n.reply.author,":"]})," ",Ol(Je(ua(n.reply.body),Nu))]}):null]}),options:[],keys:l.keys.map(c=>ei(s,t,c)),more:l.more.map(c=>ei(s,t,c)),feedback:Ke(s,e.lastActions[s],void 0,e.turns,e.at)}}function VL(e,t,n){let s=ft(t,n),{actions:o}=nw(t,n,Cl(e)),r=bh(t,n,o),i=r.meta;return{id:s,...r.fold?{fold:r.fold}:{},handle:r.mark.text,handleTone:r.mark.tone??void 0,isMarkDone:r.mark.isDone,...r.lead?{lead:`${r.lead} /`}:{},title:r.title,meta:i,age:n.finishedAt===void 0?void 0:Xn(e.at-n.finishedAt),body:()=>u("div",{class:"muted",children:i}),options:[],keys:o.map(a=>ei(s,t,a)),more:[],feedback:Ke(s,e.lastActions[s],void 0,e.turns,e.at)}}function Yp(e){let t=[],n=Date.now(),s=f.ui,o=s.shownSince??n,r={shownSince:o,timesAway:s.timesAway,seen:new Map(Object.entries(s.undoSeen)),input:s.listInput,now:n,pressOutSince:Ee([e.prs.pressOutSince,Hp()])};for(let i of e.prs.drawn){let a=H(i.pr.ref);!(i.state.is==="settled"?hu(a,i.state,r):Fs(i,o))&&!Qt(a)||t.push({...i,...wh(i.pr,i.state.is==="settled",{thread:d=>WL(e,i.pr,d),check:d=>VL(e,i.pr,d)})})}return{blocks:t,rows:t.flatMap(i=>i.rows)}}function BL(e){return Yp(e).rows}function gx(e,t){return t==="prs"?BL(e):Xp(e,qp(e)).byTab[t]}function Xp(e,t){let n=qi(f.ui.typing,f.ui.drafts);return mr(e,s=>t.has(s),s=>s.state.is==="held"&&!(s.id in n)?null:s.finding?GL(e,s,s.finding):s.item||s.type==="dialog"?jL(e,s):null)}var KL="Install the inbox\'s Herdr mod?",qL="Installing the inbox mod in Herdr\\u2026",YL="Saving the answer\\u2026";var Qp=[{id:"herdr-install",label:"Install",isYes:!0,hotkey:"y"},{id:"herdr-skip",label:"Don\'t install",isYes:!1,hotkey:"q"}];function hx(e){if(!e)return null;let t=e.is==="asking",n=e.is==="answered"?e.text:e.is==="asking"?KL:e.isYes?qL:YL,s=t?`It adds the inbox panel to the Herdr app, in ${e.folder}, and keeps it up to date with the inbox.`:null;return{kind:"herdr-mod-ask",tone:"ask",lead:n,body:s}}var wx=(e,t)=>({...e,is:"answering",isYes:t});async function bx(e,t){f.herdrAsk=wx(e,t),f.herdrFailure=null,f.draw();let n=await ut("inbox_press",{press:{action:"herdr-ask",isYes:t}},Ye).catch(s=>({ask:null,failure:s instanceof Error?s.message:String(s)}));f.isDisposed||(f.herdrAsk=n.ask,f.herdrFailure=n.failure,f.draw(),yt(),J(()=>{f.herdrAsk===n.ask&&(f.herdrAsk=null,f.draw())},G))}function yx(e,t){let n=f.herdrAsk??e.herdrAsk??null,s=Qp.find(o=>o.hotkey===t);return n?.is!=="asking"||!s?!1:(bx(n,s.isYes),!0)}function kx(e){return hx(f.herdrAsk??e.herdrAsk??null)}function Sx({v:e,banner:t}){let n=f.herdrAsk??e.herdrAsk??null,s=n?.is==="asking"?n:null;return u(ze,{banner:t,keys:s?Qp.map(o=>({label:o.label,emphasis:o.isYes?"primary":"normal",run:()=>{bx(s,o.isYes)}})):[]})}var xx={question:"needsYou",task:"needsYou",finding:"findings"};var QL="button:not(.line), a, textarea, .copy-box",Jp=e=>e.composedPath().some(t=>t.matches?.(QL)===!0);function Zp({clientX:e,clientY:t},n){return Array.from(n.querySelectorAll("button:not(.line, .link), textarea")).some(s=>{let o=s.getBoundingClientRect();if(o.width===0||s.closest("[inert]"))return!1;let r=s.closest(".option-button")?6:4;return e>=o.left-4&&e<=o.right+4&&t>=o.top-r&&t<=o.bottom+r})}var Ro=e=>`rows-${e}`;function Rx(e){let t=L.get(Ro(e))?.track.state;return t==="entering"||t==="leaving"?t:void 0}function zL(e,t){return e==="needsYou"?or.map(n=>({kind:n.kind,entries:t[n.list]})):e==="findings"?t.findingGroups:[]}function JL(e,t,n,s,o){let r=Ro(e),i=L.get(r)?.track,a=Rn(i,t?"closed":"gone",s,n,me());a===null?L.delete(r):L.set(r,{track:a}),a!==i&&o.add(r)}function Ax(e,t,n,s,o){for(let{kind:r,entries:i}of zL(e,t)){let a=i.map(pt),d=!L.has(Ro(r))&&a.length>0&&a.every(c=>Ve.has(c));if(d)for(let c of a)Ve.delete(c);JL(r,a.length>0,d,n,s),o.add(Ro(r))}}var Tx=e=>e.findingGroups.map(t=>({...t,entries:e.findings.filter(n=>("row"in n?n.row.kind:n.settled.finding?.kind)===t.kind)}));function Px(e,t){return Dl(e,H(t.ref),!Vu(e.lastActions,t.ref)&&fh(t,e.lastActions))}function Dl(e,t,n){let s=ke(t),o=s&&!fr(s.kind)?s:null,r=o?xl(e,t):null,i=(c,m="muted")=>({id:t,text:c,age:null,tone:m,result:null});if(r)return i(pn(r,"codex"));if(o&&o.pending===null)return i(mo);let a=at(t);if(a)return i(a,"error");let l=Zr(t);if(l)return i(l);let d=n?Ke(t,e.lastActions[t],void 0,e.turns,e.at):null;return d?{...i(pn(d,"codex"),sa(d)),age:Pu(d)?`${de}${Ie(e.at-d.at)}`:null,result:d}:null}var Fl=e=>`banner-${e}`;function Oe(e,t,n,s,o,r,i=!1){let a=new Set(e.map(c=>c.id)),l=new Set((t??[]).map(c=>c.id));return ss(e,t??[],c=>c.id,c=>L.has(n(c.id))).filter(c=>{let m=n(c.id),p=L.get(m),g=t!==void 0&&!l.has(c.id),k=Rn(p?.track,a.has(c.id)?"closed":"gone",s,g,me()),w=i?no(k,s):k;return w?(w!==p?.track&&o.add(m),L.set(m,{track:w}),r.add(m),!0):!1})}function Ct(e){let t=e.map(n=>L.get(n)?.track.state);return t.length>0&&t.every(n=>n==="leaving")?"leaving":t.length>0&&t.every(n=>n==="entering")?"entering":null}var vn=e=>e?`connector-${e}`:"",oe=e=>e?{"data-motion":e,inert:L.get(e)?.track.state==="leaving"}:{},ms=e=>t=>L.get(e(t.id))?.track.state==="leaving";function Ao(e,t,n){let s=e[t]?.depth??0,o=[];for(let r of e.slice(t+1)){if(r.depth<=s)break;o.push(n(r.id))}return o}var $l=e=>`status-${e}`;function _x(e,t){return t.foldNote===null&&t.note===null&&t.error===null?[]:[{id:e,text:t}]}function Ex({line:e,above:t,under:n,hasMotion:s=!0}){let{foldNote:o,note:r,error:i}=e.text;return u("div",{class:"status-lines","data-rest":Jr(t,n)-Jr("status",n),...s?oe($l(e.id)):{},...we(t,"status"),children:[o?u("div",{class:"muted parted",children:o.split(de).map((a,l)=>u("span",{class:"part",children:[l>0?u(Ue,{}):null,a]}))}):null,r?u("div",{class:"muted",children:r}):null,i?u("div",{class:"tone-error",children:i}):null]})}function Hl(e){let t=ke(e.id),n=t!==null&&!fr(t.kind),s=xl(f.view,e.id,t!==null&&!n),o=t!==null&&t.pending===null,r=o&&n,i=cx(e)?e.feedback:null,a=r?null:s?pn(s,"codex"):i?ux(e):null,l=n?"muted":sa(i);return{isStatusOut:n,pending:s,isSending:o,isStatusSending:r,f:i,label:a,tone:l,result:n?null:i}}var _o=new Map;function ZL(e){let{pending:t,isStatusSending:n,f:s,label:o}=e;return!n&&aa(t??s,!0)?o:null}var To=new Map,Ul=e=>`press-${e}`,Po=new Map,jl=new Map,Gl=new Map,eO=e=>({foldNote:e.fold?.note??null,note:Zr(e.id),error:at(e.id)}),gs=new Map;function vx(e,t){t?gs.has(e)||gs.set(e,{press:jl.get(e)??[],status:Gl.get(e)??[]}):gs.delete(e)}function Lx(){jl=new Map(To),Gl=new Map(Po),To.clear(),Po.clear()}function Wl(e,t=Hl(e),n,s,o){let r=ZL(t),i=r?[{id:e.id,text:r,tone:t.tone,result:t.result}]:[],a=ke(e.id)!==null||f.answeredRows.has(e.id);To.set(e.id,Oe(i,jl.get(e.id),Ul,n,s,o,a));let l=_x(e.id,eO(e));Po.set(e.id,Oe(l,Gl.get(e.id),$l,n,s,o,a))}function Ox(e,t){let n=jl.get(e),s=Gl.get(e);n&&To.set(e,n),s&&Po.set(e,s);for(let o of n??[])t.add(Ul(o.id));for(let o of s??[])t.add($l(o.id))}var ti=["threads","checks","cancelled"],Vl=e=>`block-${e}`,ef=(e,t)=>`group-${e}-${t}`,tf=e=>`line-${e}`,nf="pr-clear";function Mx(e,t,n,s){let{blocks:o,rows:r}=Yp(e),i=go("prs"),a=new Set(r.map(b=>b.id)),l=f.lastPrs,d=(b,S,A=!1,T=!1)=>{let R=L.get(b),_=Rn(R?.track,S,t,A,me()),O=T?no(_,t):_;return O?(O!==R?.track&&n.add(b),L.set(b,{track:O}),s.add(b),O):null},c=(b,S)=>{let A=l?.blocks.find(O=>H(O.pr.ref)===S),T={threads:null,checks:null,cancelled:null};for(let O of ti){let E=ss(b[O],A?.drawn[O]??[],v=>v.id,v=>!a.has(v.id)&&L.has(v.id)).filter(v=>d(v.id,a.has(v.id)?v.id===i?"open":"closed":"gone"));for(let v of E){let C=L.get(v.id)?.track;C&&ts(C)&&Wl(v,void 0,t,n,s)}T[O]=d(ef(S,O),b[O].length>0?"closed":"gone")?E:null}let R=Px(e,b.pr),_=d(tf(S),R?"closed":"gone",A!==void 0,Sl(S))!==null;return{...b,drawn:T,line:_?R??A?.line??null:null,wasOpen:null}},m=new Set(o.map(b=>H(b.pr.ref))),p=b=>H(b.pr.ref),k=ss(o,l?.blocks??[],p,b=>L.has(Vl(p(b)))).flatMap(b=>{let S=H(b.pr.ref),A=Vl(S),T=L.get(A)?.openBlock,R=m.has(S)?b.state.is==="open"?"open":Qt(S)?"undoing":"settled":"gone",_=l!==null&&!l.blocks.some(E=>H(E.pr.ref)===S),O=d(A,R,_);if(!O)return[];if(R==="open"){let E=c(b,S),v=new Map(ti.flatMap(C=>E.drawn[C]??[]).map(C=>[C.id,L.get(C.id).track]));return L.set(A,{track:O,openBlock:{block:E,tracks:v}}),[E]}if(O.hasOpenForm&&T){L.set(A,{track:O,openBlock:T});for(let E of ti.flatMap(v=>T.block.drawn[v]??[]))Ox(E.id,s)}return[{...b,drawn:{threads:null,checks:null,cancelled:null},line:null,wasOpen:O.hasOpenForm?T??null:null}]}),w=e.prs.clear.length>0?e.prs.clear:l?.clear??[],y=d(nf,e.prs.clear.length>0?"closed":"gone",l!==null);return{blocks:k,rows:r,openId:i,clear:y?w:null}}var Me=e=>f.view?.collapsed.includes(e)??!1,Bl=e=>W([{type:"collapse",id:e,isCollapsed:!Me(e)}]),Kl=e=>e.foldCount>0?{isFolded:Me(e.id),count:e.foldCount,level:pw(e)}:null;function ql({id:e,foldCount:t,class:n,children:s}){if(t===0)return u("div",{class:n,children:s});let o=["parent-name",Me(e)?"folded":"",n??""];return u("div",{class:o.filter(Boolean).join(" "),role:"button",tabIndex:0,"aria-expanded":!Me(e),onClick:r=>bl(r,!Me(e),()=>Bl(e)),onKeyDown:r=>{r.key!=="Enter"&&r.key!==" "||(r.preventDefault(),Bl(e))},children:s})}var Yl=Uf({}),ni=e=>`folded-${e}`,tO=e=>f.ui.statusUnfolded.includes(e)||dn.has(Yr(e));function Ix(e,t,n,s,o){return Object.fromEntries(e.flatMap(r=>{if(r.kind!=="work-fold"||!tO(r.id))return[];let i=Ms(r.rows,()=>!1,Me);return[[r.id,Oe(i,t?.[r.id],ni,n,s,o)]]}))}var sf=e=>`goal-${e}`,of=e=>`head-${e}`,rf=e=>`met-${e}`,Xl=e=>`later-${e}`,af="was",nO=e=>e.flatMap(t=>[{id:t.id,milestone:t},...Cs(t,Me).map(n=>({id:n.id,row:n}))]),sO=e=>{let t=e.find(n=>n.startsLater);return t?[{id:t.id}]:[]};function oO(e){return Sw(e.goal).map(t=>t.kind==="was"?{id:af,text:t.text,level:Ea}:{id:"now",text:t.text})}function Cx(e,t,n,s){let o=f.lastStatus,r=e.goal?.milestonesLine??null,i=e.goal?.bar??null,a=Is(e.goal),l=Oe(nO(a),o?.goal,$e,t,n,s),d=Oe(Ms(e.rows,()=>!1,Me),o?.rows,is,t,n,s);return{bar:Oe(i===null?[]:[{id:"progress",bar:i}],o?.bar,sf,t,n,s),head:Oe(oO(e),o?.head,of,t,n,s),milestonesLine:Oe(r===null?[]:[{id:"milestones",text:r}],o?.milestonesLine,rf,t,n,s),goal:l,later:Oe(sO(a),o?.later,Xl,t,n,s),rows:d,folded:Ix(d,o?.folded,t,n,s)}}var Nx={untrusted:"Codex is not running the inbox\\u2019s hooks, so the inbox is not reading Codex\\u2019s replies. Open Settings, then Hooks, then Inbox, then Trust all. A hook icon beside the approval setting may also offer Allow all.",modified:"Codex stopped the inbox\\u2019s hooks when the inbox updated, so the inbox is not reading Codex\\u2019s replies. To trust them again, open Settings, then Hooks, then Inbox, then Trust all. A hook icon beside the approval setting may also offer Allow all."};function rO(){return u("svg",{class:"help-icon",viewBox:"0 0 16 16",width:"16",height:"16","aria-hidden":"true",children:[u("circle",{cx:"8",cy:"8",r:"6.8",fill:"none",stroke:"currentColor","stroke-width":"1.2"}),u("text",{x:"8",y:"8.4","text-anchor":"middle","dominant-baseline":"central",fill:"currentColor",children:Dn.icon})]})}function Dx({version:e}){let t=lm("codex");return u("main",{class:"status-page help",children:[u("section",{children:[u(fs,{title:Dn.keys,count:0,aside:e}),u("div",{class:"help-keys",children:t.flatMap(n=>[u("b",{children:n.keys},`${n.keys}-keys`),u("span",{class:"muted",children:n.does},`${n.keys}-does`)])})]}),u("section",{children:[u(fs,{title:Dn.indicators,count:0}),u("div",{class:"help-marks",children:Mi.flatMap(n=>[u("span",{class:Qe(n.tone,n.isRunning),ref:n.isRunning?lt:void 0,children:u(Le,{text:n.mark})},`${n.mark}-mark`),u("span",{class:"muted",children:n.words},`${n.mark}-words`)])})]})]})}var iO=6e4;function Fx(e){return Zf(Jf(e.source?.session.stop??null,ue.client),[...f.serverNote?[Ze(f.serverNote.kind,f.serverNote.text)]:[],...e.hooksTrust?[Ze("hooks-trust",Nx[e.hooksTrust])]:[],...f.updateError?[Ze("tab-update-failed",f.updateError.text)]:[],...f.herdrFailure?[Ze("herdr-mod-failed",f.herdrFailure)]:[],...[kx(e)].filter(t=>t!==null)],aO(e),pS(f.ui,Date.now())).map(t=>({id:t.kind,banner:t}))}function $x(e){let t={needsYou:e.needsYou.count,findings:e.findings.count,prs:e.prs.count};return Ft().flatMap(n=>{let s=N(n.id)?om(n.id,t):null;return N(n.id)&&s!==null?[{id:n.id,badge:s}]:[]})}function aO(e){return Cw(He(),e.status,e.statusPage??null)}function Hx(){let e=Date.now()-f.readAt;return f.pollFailures<2?u("div",{class:"status"}):u("div",{class:"status",children:u("span",{class:e>iO?"tone-error":void 0,children:["Last read ",Ie(e),de,"retrying"]})})}function lO({line:e}){return e?u("span",{class:"count-box","data-count":jr(e.id),children:u("span",{class:`count tone-${e.id}`,children:e.badge})}):null}function Ux({v:e}){let t=s=>f.lastCounts?.find(o=>o.id===s)??null,n=He();return u("nav",{children:[u("div",{class:"tabs",children:Ft().map(s=>u("button",{type:"button",class:`tab ${n===s.id&&!f.ui.isHelpShown?"shown":""}`,title:s.label,"data-tab":s.id,onClick:()=>W([{type:"show-tab",tab:s.id}]),children:[u("span",{class:"tab-symbol","aria-hidden":"true",children:s.symbol}),u("span",{class:"tab-word","data-label":s.label,children:s.label}),u(lO,{line:t(s.id)})]}))}),u("button",{type:"button",class:`tab help-tab ${f.ui.isHelpShown?"shown":""}`,title:`${Dn.name} (?)`,"aria-label":Dn.name,"aria-pressed":f.ui.isHelpShown,onClick:()=>W([{type:"show-help",isShown:!f.ui.isHelpShown}]),children:u(rO,{})}),u("div",{class:"banner-stack","data-motion":"banners",children:(f.lastBanners??[]).map(({id:s,banner:o})=>u("div",{...oe(Fl(s)),children:o.kind==="server-builds-differ"?u(ze,{banner:o,label:"Reload",press:()=>location.reload()}):o.kind==="tab-update-failed"?u(ze,{banner:o,label:ie.retry,press:()=>{let r=f.updateError?.page;f.updateError=null,f.draw(),r&&pl(r)}}):o.kind==="herdr-mod-ask"?u(Sx,{v:e,banner:o}):u(ze,{banner:o})},s))})]})}async function jx(){HS(),f.isDemo=!f.isDemo,f.readError=null,f.pollFailures=0,f.draw(),await yt()}function dO(e,t){let n=e.cloneNode(!0),s=e.getBoundingClientRect().width;n.style.cssText=`position: absolute; visibility: hidden; margin-left: 0; padding-left: 0; text-indent: 0; width: ${s}px`;let o=n.querySelector(".title-tint");e.after(n);let r=m=>{o&&(o.textContent=m)};r(t);let i=n.clientHeight/jp,a=m=>(r(m),n.scrollHeight<=n.clientHeight+.5&&n.scrollWidth<=n.clientWidth+.5),l=nn(t,a);r(l);let c=l!==t&&n.scrollHeight<=(jp-1)*i+.5?`${kd(t,a)}\\u2026`:l;return n.remove(),c===t?null:c}function uO(e,t,n){let s=e.cloneNode(!0);s.style.cssText=`position: absolute; visibility: hidden; margin-left: 0; padding-left: 0; text-indent: 0; max-width: none; overflow: hidden; width: ${n}px`;let o=s.querySelector(".title-tint")??s;e.after(s);let r=nn(t,i=>(o.textContent=i,s.scrollWidth<=s.clientWidth+.5));return s.remove(),r===t?null:r}function cO(e,t,n){let s=e.cloneNode(!0);s.style.cssText=`position: absolute; visibility: hidden; white-space: nowrap; overflow: hidden; text-indent: 0; margin: 0; padding: 0; max-width: none; width: ${n}px`,e.after(s);let o=nn(t,r=>(s.textContent=r,s.scrollWidth<=s.clientWidth+.5));return s.remove(),o===t?null:o}function Ql({text:e,tint:t}){let n=ko(null),[s,o]=_l(null);return yo(()=>{let r=n.current,i=r?.parentElement,a=r?.querySelector(".outcome-label");if(!r||!i||!a)return;let l=-1,d=()=>{let m=i.getBoundingClientRect().width-parseFloat(getComputedStyle(r).paddingLeft);Math.abs(m-l)<.5||(l=m,o(cO(a,e,m)))};d();let c=new ResizeObserver(d);return c.observe(i),()=>c.disconnect()},[e]),u("span",{ref:n,class:"part settled-result",children:[u(Ue,{}),u("span",{class:"outcome-label",children:t?u(zt,{...t,children:s??e}):s??e})]})}function Gx({title:e,tint:t,tone:n}){let s=ko(null),[o,r]=_l(null);return yo(()=>{let i=s.current,a=i?.parentElement;if(!i||!a)return;let l=-1,d=()=>{let m=a.getBoundingClientRect().width-parseFloat(getComputedStyle(i).marginLeft);Math.abs(m-l)<.5||(l=m,r(uO(i,e,m)))};d();let c=new ResizeObserver(d);return c.observe(a),()=>c.disconnect()},[e]),u("span",{ref:s,class:"part what",children:u(zt,{row:t,tone:n,children:o??e})})}function Wx({lead:e,title:t,tint:n,isClamped:s}){let o=ko(null),[r,i]=_l(null);return yo(()=>{let a=o.current;if(!a||!s)return i(null);let l=-1,d=()=>{let m=a.getBoundingClientRect().width;Math.abs(m-l)<.5||(l=m,i(dO(a,t)))};d();let c=new ResizeObserver(d);return c.observe(a),()=>c.disconnect()},[t,s]),u("span",{ref:o,class:"part title-part",children:[e?u(Q,{children:[u("span",{class:"lead",children:e})," "]}):null,u(zt,{row:n,tone:"key",children:s&&r!==null?r:t})]})}var zl={question:"questions",task:"tasks",finding:"findings"};function Kx(e){let t=Date.now(),n=Xp(e,qp(e)),s=He(),o=N(s)?go(s):void 0,r=new Set,i=new Set;Lx();let a=s==="prs"?Mx(e,t,r,i):null,l=s==="overview"?Cx(e.statusPage,t,r,i):null,d=Oe(Fx(e),f.lastBanners??void 0,Fl,t,r,i),c=Oe($x(e),f.lastCounts??void 0,jr,t,r,i);Ax(s,n,t,r,i);for(let m of Object.keys(zl).filter(p=>xx[p]===s)){let p=n[zl[m]],g=new Set(p.map(pt)),k=f.lastLists?.[zl[m]]??[],w=ss(p,k,pt,S=>L.has(pt(S))),y=new Map(k.map(S=>[pt(S),S])),b=[];for(let S of w){let A=pt(S),T=L.get(A),R=g.has(A)?"settled"in S?Qt(A)?"undoing":"settled":A===o?"open":"closed":"gone",_=Rn(T?.track,R,t,Ve.has(A),me()),O=Sl(A)?no(_,t):_;if(!O)continue;let P=jb(T,O,y.get(A),t,re=>"row"in re!="row"in S,re=>"row"in re&&"row"in S&&Vx(re.row)===Vx(S.row)),{track:E,left:v}=P;E!==T?.track&&r.add(A),L.set(A,P),i.add(A),b.push(S);let C=ts(E)&&"row"in S?S.row:null;!C&&!ke(A)&&ap(A),vx(A,C!==null&&v!==void 0&&"row"in v);let $=C??(v&&"row"in v&&E.hasOpenForm?v.row:null);$&&Wl($,C?void 0:_o.get($.id),t,r,i)}n[zl[m]]=b}n.findingGroups=Tx(n);for(let m of[...L.keys()])i.has(m)||L.delete(m);for(let m of un.keys())L.has(m)||un.delete(m);for(let m of[..._o.keys()])L.has(m)||_o.delete(m);for(let m of[...Zl.keys()])L.has(m)||Zl.delete(m);for(let m of[...gs.keys()])L.has(m)||gs.delete(m);for(let m of _k())L.has(m)||ap(m);return{lists:n,prs:a,status:l,banners:d,counts:c,changed:r,drawnAt:t}}var Vx=e=>JSON.stringify([e.view&&[e.view.detail,e.view.fileName,e.view.steps,e.view.optionDescriptions,e.view.holdsUpLine,e.view.contextLine,e.view.earlierLine],e.holdsUp,[e.options,e.keys,e.more].map(t=>t.map(n=>n.label)),e.typing!==void 0]),pO=(e,t)=>ye({action:"undo",id:e.id},t);function df(e){return e.typing&&f.ui.typing===e.id?{options:[],keys:[],more:[]}:{options:e.options,keys:e.keys,more:e.more}}var lf=!1;function Jl({row:e,track:t,onSelect:n,now:s,isLeft:o=!1}){let r=ts(t)&&(t.state==="closing"||t.state==="leaving"),i=ts(t)&&!r,a=e.hasTree&&(i||r),l=e.isMarkDone??e.handleTone===void 0,d=u(So,{id:e.id,f:l?e.feedback:null,children:u(Le,{text:e.handle})}),c=u("span",{class:`${Qe(e.handleTone??null,e.isHandleRunning??!1)}${a?" has-tree":""}`,ref:e.isHandleRunning&&!a?lt:void 0,children:[u(zt,{row:$u(_n(f.ui),e.id,He()),tone:"key",children:a?u("span",{class:"glyph",ref:e.isHandleRunning?lt:void 0,children:d}):d}),a?u("span",{class:"trunk"}):null]}),m=o?_o.get(e.id)??Hl(e):Hl(e),{pending:p,isSending:g,isStatusSending:k,f:w,label:y,tone:b,result:S}=m,A=oa(e.feedback,null),T=K=>{let pe=!k&&aa(p??w,K)?y:null,Se=pe?null:y,dt=g?mo:A!==null?Xn(s-A):e.age;return{last:Se?{text:Se,tone:b,isHidden:!1,isLeaving:!1}:null,side:dt,isStatusUnder:k||pe!==null}},R=i||r,_=T(R),O=o?m.after!==void 0?m.after:_.last:R?Pk(e.id,_.last,{isStatusUnder:_.isStatusUnder,isFailed:Au(p??w),isPressUnderWay:ke(e.id)!==null||Rk(p??w)},Date.now()):_.last,P={..._,last:O};o||_o.set(e.id,{...m,after:P.last});let E=r?T(!1):null,v=(K,pe)=>{if(!K.last)return null;let{text:Se,tone:dt,isHidden:Jt,isLeaving:ws}=K.last,Nt=pe==="open"?"part open-only":pe==="closed"?"part closed-only":"part",Ln=ws?`${Nt} leaving`:Nt;return u("span",{class:Jt?`${Ln} held-hidden`:Ln,"aria-hidden":Jt?"true":void 0,children:[u(Ue,{}),u("span",{class:dt==="muted"?"after":`after tone-${dt}`,children:u(So,{id:e.id,f:S,children:Se})})]})},C=E!==null&&E.side!==P.side,$=r||ts(t),re=K=>u(Q,{children:[u(Wx,{lead:e.lead,title:e.title,tint:$u(_n(f.ui),e.id,He()),isClamped:K}),v(P,E?"open":void 0),E?v(E,"closed"):null]});return u("div",{class:`row ${i?"selected":"collapsed"}${r?" closing":""}`,onPointerDown:K=>{lf=Jp(K)||Zp(K,K.currentTarget),K.currentTarget.toggleAttribute("data-kept",lf)},onClick:K=>{let pe=ds(K),Se=pe==="click";if(Se&&K.detail>1)return;let dt=Jp(K)||Se&&(lf||Zp(K,K.currentTarget));(!i||!dt)&&n(K.altKey,pe)},children:[c,u("div",{class:"content",children:[u("button",{type:"button",class:"line","aria-expanded":i,children:[u("span",{class:"text parted",children:re(!i&&!r)}),$?u("span",{class:"text parted short","aria-hidden":"true",children:re(!0)}):null,e.meta?u("span",{class:"meta parted",children:e.meta.split(de).map((K,pe)=>u("span",{class:"part",children:[pe>0?u(Ue,{}):null,K]}))}):null,e.holdsUp?u("span",{class:"holds-up",children:e.holdsUp}):null]}),e.holdsUp&&(i||r)?u("span",{class:"holds-up","aria-hidden":"true",children:e.holdsUp}):null]}),u("span",{class:g?"side sending":"side","data-room":mo,children:C?u(Q,{children:[u("span",{class:"open-only",children:P.side}),u("span",{class:"closed-only",children:E.side})]}):P.side}),i||r?u(fO,{row:e,isClosing:r,isLeft:o}):null]})}function fO({row:e,isClosing:t,isLeft:n}){let{keys:s,more:o}=df(e),r=qn.get(e.id),i=!!e.typing&&f.ui.typing===e.id,a=n?gs.get(e.id):void 0,l=(a?.status??Po.get(e.id))?.[0],d=e.body?e.bodyEnd?.()??"prText":"title",c=l?"status":d,m=a?.press??To.get(e.id)??[],p=i?"field":"buttons";return u("div",{class:`panel${t?" closing":""}${DS(e.id)?" guarded":""}`,inert:t,children:[e.body?u("div",{class:"body",...e.bodyEnd?{}:we("title","prText"),children:e.body()}):null,l?u(Ex,{line:l,above:d,under:p,hasMotion:!a}):null,e.view?.type==="dialog"?null:u(kl,{part:we(c,p),keys:s,more:o,followsAnswers:e.options.length>0&&s[0]?.emphasis!=="quiet",reply:i&&e.typing?{id:e.id,hint:e.typing.hint,draft:()=>f.ui.drafts[e.id]?.text??"",onDraft:(g,k)=>W([{type:"edit-draft",id:e.id,text:g}],{isDrawn:k}),send:e.typing.send,exit:e.view?pu(e.view):"cancel",onExit:()=>W([{type:"close-field",id:e.id,isDiscard:!!e.view&&pu(e.view)==="discard"}])}:null}),m.map((g,k)=>u("div",{class:g.tone==="muted"?"muted":`tone-${g.tone}`,...we(k===0?p:"result","result"),...a?{}:oe(Ul(g.id)),children:u(So,{id:g.id,f:g.result,children:g.text})},g.id)),r?u("div",{class:"copy-box",...we(m.length>0?"result":p,"copy"),children:[u("div",{class:"muted",children:["Copy ",r.name," from here:"]}),u("textarea",{rows:3,readOnly:!0,value:r.text,onFocus:g=>g.currentTarget.select()}),u("button",{type:"button",class:"key",onClick:()=>{qn.delete(e.id),f.draw()},children:u("span",{class:"key-label",children:"Close"})})]}):null]})}var Zl=new Map;function Bx({settled:e,wasOpen:t,isLeft:n=!1}){let{state:s}=e;if(s.is!=="settled")return null;let o=Date.now(),r=Ji(s),i=new Map(Object.entries(f.ui.closedSeen)),a=r==="muted"?void 0:Mh(i,e.id,s.at,o),l=Zl.get(e.id),d=f.ui.undoSeen[e.id]??l?.start??o,c=n?l?.error??null:at(e.id);return n||Zl.set(e.id,{error:c,start:d}),u("div",{class:t?"row settled was-open":"row settled",children:[u(Ll,{mark:rr(s),tint:{row:a,tone:r}}),u("div",{class:"content",children:u("div",{class:"settled-head",children:[u("div",{class:"settled-line parted",children:[u(Gx,{title:e.title,tint:a,tone:r}),u(Ql,{text:Zi(s.label,s.delivery,s.reply),tint:{row:a,tone:r}}),c?u("span",{class:"part tone-error",children:[u(Ue,{}),c]}):null]}),u(Ml,{label:s.undoLabel,start:d,isUndoing:Qt(e.id),canUndo:s.canUndo,offersUndo:s.offersUndo,onUndo:m=>pO(e,m)})]})})]})}function qx({entries:e,now:t}){return e.length===0?null:u("div",{class:"list",children:e.map(n=>{let s=pt(n),o=L.get(s),{track:r,left:i}=o;return u("div",{class:i?"entry swaps-form":"entry","data-motion":s,children:["row"in n?u(Jl,{row:n.row,track:r,now:t,onSelect:(a,l)=>Il(n.row.id,a,l)}):u(Bx,{settled:n.settled,wasOpen:r.hasOpenForm}),i?u("div",{class:"form-left",inert:!0,children:"row"in i?u(Jl,{row:i.row,track:mO(r),now:t,onSelect:()=>{},isLeft:!0}):u(Bx,{settled:i.settled,wasOpen:!1,isLeft:!0})}):null]},s)})})}var mO=({since:e,hasOpenForm:t})=>({state:t?"open":"closed",since:e,hasOpenForm:t});var uf={needsYou:Ei,findings:"No findings yet",prs:"No PRs",prsFetching:"Checking for PRs\\u2026"};function Yx(e){return`Reading ${e} ${e===1?"session":"sessions"}\\u2026`}var gO={title:Td("overview").label,hint:"What this session\'s work is for, where each part stands, and what changed. It fills in once the work starts."};function hO(e){return`Your PRs show here when this ${e} opens or links one, or when your branch has one.`}function hs(e,t){if(t.tab==="overview"){let i=e.statusPage;return i.isEmpty?{...gO,under:{is:"set-goal",keys:Gi(i),isFieldOpen:t.isGoalFieldOpen},titleMark:null}:null}if(t.tab==="prs"){if(t.drawn>0)return null;let{refresh:i}=e.prs,a=t.unreadSessions??0;return{title:a>0?Yx(a):t.isFetchingPrs?uf.prsFetching:uf.prs,hint:wa(e.prs.gh)?.text??hO(t.place),under:i?{is:"pr-refresh",refresh:i}:null,titleMark:null}}if(t.drawn>0||t.hasBlocker)return null;if(t.tab==="needsYou"&&t.hostText)return{...t.hostText,under:null,titleMark:null};let n=t.tab==="needsYou"?`${t.agent===null?"Agents\'":`${t.agent}\'s`} questions and the tasks only you can do show up here.`:t.agent===null?"Agents flag issues and opportunities they spot beyond your task.":`${t.agent} flags issues and opportunities it spots beyond your task.`,s=t.unreadSessions??0;if(s>0)return{title:Yx(s),hint:n,under:null,titleMark:{isRunning:!0}};let{text:o,isChecking:r}=mS(e.sync.ledger,uf[t.tab]);return{title:o,hint:n,under:null,titleMark:{isRunning:r}}}var cf=(e,t)=>e.filter(n=>t(n)>0);var wO=e=>e.filter(t=>L.get(pt(t))?.track.state!=="leaving");function Xx({kind:e,title:t,entries:n,now:s}){let o=wO(n).flatMap(r=>"row"in r?[r.row]:[]);return u("section",{class:Rx(e),"data-motion":Ro(e),children:[u(fs,{title:t,count:Eg(o.map(r=>r.view))}),u(qx,{entries:n,now:s})]})}function bO(e){return e.heard==="heard"||e.hooksTrust?null:e.heard==="none"?["The inbox starts with your next message."]:[`Items from ${ue.agent}\\u2019s replies are missing.`,"The inbox has not heard from this chat\\u2019s hooks."]}function yO({v:e,now:t}){let n=Ko(e.source?.session.stop??null);if(!n)return null;let s=Xf(n,e.lastActions,e.turns.turnsStarted,e.source?.session.sent),o=e.supportsResume===!0&&xd(n),r=o?[{label:du(s.isSent),emphasis:"primary",isOut:s.isSent,run:a=>ye({action:"resume",id:"session"},a)}]:void 0,i=s.failure?u("div",{class:"outcome tone-error",children:["Not sent: ",s.failure]}):s.isUnconfirmed?u("div",{class:"outcome muted",children:Gt("unconfirmed",du(!1))}):u("div",{class:"muted",children:[de,Ie(t-n.at)]});return u("section",{children:u(ze,{banner:zf(n,ue.client,o),keys:r,under:i})})}function Qx({v:e,lists:t,now:n}){let s=bO(e),o=Ko(e.source?.session.stop??null)!==null,r=hs(e,{tab:"needsYou",agent:ue.agent,drawn:or.reduce((i,a)=>i+t[a.list].length,0),hasBlocker:o,hostText:s?{title:s[0],hint:s[1]??null}:null});return r?u(ps,{empty:r}):u("main",{children:[u(yO,{v:e,now:n}),s?u("section",{children:u("div",{class:"group-title",children:[s[0],s[1]?u("div",{class:"muted",children:s[1]}):null]})}):null,cf(or,i=>t[i.list].length).map(i=>u(Xx,{kind:i.kind,title:i.title,entries:t[i.list],now:n},i.kind))]})}function zx({v:e,lists:t,now:n}){let s=hs(e,{tab:"findings",agent:ue.agent,drawn:t.findings.length,hasBlocker:!1});return s?u(ps,{empty:s}):u("main",{children:cf(t.findingGroups,o=>o.entries.length).map(o=>u(Xx,{kind:o.kind,title:o.title,entries:o.entries,now:n},o.kind))})}function Zx(e){return e.prs.clear.map(t=>ed(yr,t))}function pf(e){return(e.prs.order?.changed?.actions??[]).map(t=>ed(mn,t))}function ed(e,t){return{...t.hotkey?{hotkey:t.hotkey}:{},label:t.label,emphasis:t.emphasis,...t.isOut||ke(e)?.action===t.press.action?{isOut:!0}:{},run:n=>ye(t.press,n,{pending:null,kind:t.kind})}}function kO({pr:e,state:t}){let n=H(e.ref),s=f.ui.undoSeen[n]??Date.now(),o=at(n);return u("div",{class:"row settled",children:[u(Ll,{mark:rr(t)}),u("div",{class:"content",children:u("div",{class:"settled-head",children:[u("div",{class:"settled-line parted",children:[u("span",{class:"part what",children:[u("span",{class:"tone-prs",children:_e(e.ref,e.number)})," ",e.title]}),u(Ql,{text:Zi(t.label,t.delivery,t.reply)}),o?u("span",{class:"part tone-error",children:[u(Ue,{}),o]}):null]}),u(Ml,{label:t.undoLabel,start:s,isUndoing:Qt(n),canUndo:t.canUndo,offersUndo:t.offersUndo,onUndo:r=>ye({action:"pr-undo",ref:e.ref},r)})]})})]})}function SO({v:e,order:t}){let n=pf(e),s=t.changed?Dl(e,mn,t.changed.showsPress):null;return u("section",{class:"pr-order",children:[u("div",{class:"pr-order-title",children:t.title}),t.why?u("div",{class:"muted",children:t.why}):null,t.changed?u("div",{class:"pr-order-changed",children:[t.changed.text?u("span",{children:t.changed.text}):null,n.length>0?u("span",{class:"pr-actions keys",children:n.map(o=>u(xo,{k:o}))}):null]}):null,s?u(ff,{line:s}):null]})}function eR(e){return e.actions.map(t=>({...ed(Vt,t),run:n=>{let s=Rr(null,t.press);return ye(t.press,n,{pending:s&&Nl(s),kind:null})}}))}function tR({v:e,refresh:t}){let n=Dl(e,Vt,t.showsPress);return n?u(ff,{line:n}):null}function Jx({v:e,refresh:t}){let n=eR(t);return u("section",{class:"pr-order",children:[u("div",{class:"pr-order-changed pr-refresh-line",children:[t.text?u("span",{class:"pr-refresh-text",children:t.text}):null,n.length>0?u("span",{class:"pr-actions keys",children:n.map(s=>u(xo,{k:s}))}):null]}),u(tR,{v:e,refresh:t})]})}function xO({b:e,v:t,prs:n,now:s}){let o=H(e.pr.ref),r=e.wasOpen,i=e.state.is==="settled"?e.state:null,a=r?.block??e,l=!i||r!==null,d=r?i?"pr-body pr-was-open closing":"pr-body closing":"pr-body";return u("section",{class:"pr-entry","data-id":o,"data-motion":Vl(o),children:u("div",{class:"pr-entry-content",children:[i?u(kO,{pr:e.pr,state:i},"settled"):u(RO,{v:t,...a},"head"),l?u("div",{class:d,inert:r!==null,children:u(AO,{...a,v:t,prs:n,now:s,tracks:r?.tracks})},"body"):null]})})}function RO({v:e,pr:t}){let n=br(t,wr(e.sync,t.ref),Bt(e.lastActions),ue.agent),s=n?Sh[n.status]:null;return u("div",{class:"pr-head",children:u("div",{class:"parted",children:[u("span",{class:"part",children:[u("span",{class:"tone-prs num",children:_e(t.ref,t.number)})," ",t.title]}),n?u("span",{class:s?`part pr-verdict tone-${s}`:"part pr-verdict muted",children:[u(Ue,{}),n.head]}):null,(n?.unlisted??[]).map(o=>u("span",{class:"part pr-verdict muted",children:[u(Ue,{}),o]}))]})})}function AO({v:e,pr:t,drawn:n,line:s,prs:o,now:r,tracks:i}){let a=Bt(e.lastActions),l=H(t.ref),d=sw(t,a,e.prs.branchRef,Cl(e),wr(e.sync,t.ref)).actions.map(c=>ei(l,t,c));return u(Q,{children:[t.error?u("div",{class:"pr-status tone-error",children:gh(t.error)}):null,u("div",{class:"pr-actions keys",children:d.map(c=>u(xo,{k:c}))}),s?u("div",{"data-motion":i?void 0:tf(l),children:u(ff,{line:s})}):null,u("div",{class:"pr-groups",children:ti.map(c=>u(TO,{motion:i?void 0:ef(l,c),group:c,rows:n[c],prs:o,now:r,tracks:i},c))})]})}function ff({line:e}){return u("div",{class:e.tone==="muted"?"pr-last muted":"pr-last",children:[u("span",{class:e.tone==="muted"?void 0:`tone-${e.tone}`,children:u(So,{id:e.id,f:e.result,children:e.text})}),e.age?u("span",{class:"age",children:e.age}):null]})}function TO({motion:e,group:t,rows:n,prs:s,now:o,tracks:r}){if(!n)return null;let i=n.filter(a=>s.rows.includes(a));return u("div",{class:"pr-group","data-motion":e,children:[u(fs,{title:hh[t],count:i.length}),u("div",{class:"list",children:n.map(a=>u("div",{class:"entry","data-motion":r?void 0:a.id,children:u(Jl,{row:a,track:r?.get(a.id)??L.get(a.id).track,now:o,onSelect:(l,d)=>Il(a.id,l,d)})},a.id))})]})}function nR({v:e,prs:t,now:n}){let s=wa(e.prs.gh),o=hs(e,{tab:"prs",place:"chat",drawn:t.blocks.length,isFetchingPrs:e.isFetchingPrs});if(o)return u(ps,{empty:o,children:o.under?.is==="pr-refresh"?u(Jx,{v:e,refresh:o.under.refresh}):null});let r=s!==null&&e.prs.refresh!==null&&e.prs.refresh.text===null,i=e.prs.refresh,a=Xh(t.blocks)?.pr.ref??null;return u("main",{children:[s?u("div",{class:"banner-place",children:u(ze,{banner:Ze(s.kind,s.text),...r&&i?{keys:eR(i),under:u(tR,{v:e,refresh:i})}:{}})}):null,i&&!r?u(Jx,{v:e,refresh:i}):null,t.clear?u("section",{class:"pr-entry","data-motion":nf,children:u("div",{class:"pr-entry-content",inert:e.prs.clear.length===0,children:u("div",{class:"pr-actions keys",children:t.clear.map(l=>u(xo,{k:ed(yr,l)}))})})}):null,e.prs.order?u(SO,{v:e,order:e.prs.order}):null,t.blocks.flatMap(l=>[...l.pr.ref===a?[u("section",{class:"other-prs",children:u("div",{class:"group-title muted",children:Yh})},"other-prs")]:[],u(xO,{b:l,v:e,prs:t,now:n},H(l.pr.ref))]),e.prs.olderText?u("section",{class:"older-prs",children:u("div",{class:"group-title muted",children:e.prs.olderText})}):null]})}function PO(e,t){let n=e.words.at(-1)??"";return t===null?e.words:e.place==="after-name"?[...e.words.slice(0,-1),`${n}${_a}${t}`]:[...e.words,...e.stallWords]}function sR(e,t,n){let s=pm(e),o=t===null?[]:n.textWidth(t)<=n.width?[t]:t.split(" "),r=t===null?["after-name"]:["after-name","own-line"],i=d=>PO(d,t).every(c=>n.textWidth(c)<=n.width)&&n.lineCount(d)<=st,a=s.map((d,c)=>{let m=s.slice(0,s.length-c);return c===0?m:[...m.slice(0,-1),`${m.at(-1)??""}\\u2026`]});return a.flatMap(d=>r.map(c=>({words:d,place:c,stallWords:o}))).find(i)??{words:a.at(-1)??[e],place:r.at(-1)??"own-line",stallWords:o}}var _O={muted:"muted",faint:"faint"},td=e=>_O[e],mf=({was:e})=>u(Q,{children:[u("span",{"aria-hidden":"true",children:`${mc} `}),fc,e]}),nd=({was:e})=>u("div",{class:`${td(Ea)} clamp`,style:{"--lines":st},children:u(mf,{was:e})});function si(e,t){let n=fw(e,t);return n==="plain"?"":n}var rR=e=>`${e.isBold?"bold ":""}${si(e,e.isMuted?"muted":"plain")}`,iR="\\xA0";function aR(e){let t=e.map(o=>o.replaceAll(" ",iR)),n=t.at(-1)??"",s=t.slice(0,-1);return{head:s.length===0?"":`${s.join(" ")} `,last:n}}var oR;function EO(e,t,n){let s=e?.querySelector(".flow"),o=e?.querySelector(".head"),r=e?.querySelector(".last");if(!e||!s||!o||!r)return;let i=e.querySelector(".stall-gap"),a=e.querySelector(".stall-break"),l=e.querySelector(".stall-words");oR??=document.createElement("canvas").getContext("2d");let d=oR;d&&(d.font=getComputedStyle(e).font);let c=k=>d?d.measureText(k).width:0,m=k=>{let{head:w,last:y}=aR(k.words);o.textContent=w,r.textContent=y,r.classList.toggle("wider-than-column",c(y)>e.clientWidth);let b=k.place==="own-line";i&&(i.hidden=b),a&&(a.hidden=!b),l&&(l.textContent=k.stallWords.map(S=>S.replaceAll(" ",iR)).join(" "))},p=document.createRange();p.selectNodeContents(s);let g=k=>{m(k);let w=[...p.getClientRects()],y=e.getBoundingClientRect().right;return w.some(S=>S.right>y+.5)?1/0:new Set(w.map(S=>Math.round(S.top))).size};m(sR(t,n,{width:e.clientWidth,textWidth:c,lineCount:g}))}function Eo({name:e,stall:t,chevron:n=null}){if(!t&&!n)return u("div",{class:"clamp",style:{"--lines":st},children:e});let{head:s,last:o}=aR(e.split(" "));return u("div",{ref:r=>EO(r,e,t?.text??null),children:u("span",{class:"flow",children:[u("span",{class:"head",children:s}),u("span",{class:"unbroken",children:[u("span",{class:"last",children:o}),t?u(Q,{children:[u("span",{class:"muted stall stall-gap",children:_a}),u("br",{class:"stall-break",hidden:!0}),u("span",{class:"muted stall stall-words",children:t.text})]}):null,n?u("span",{class:`${td(n.level)} parent-chevron`,children:[" ",u(us,{name:n.isFolded?"right":"down"}),n.isFolded&&n.count!==null?u("span",{class:"parent-count",children:[" ",n.count]}):null]}):null]})]})})}function gf(e){return e.kind==="ask"||e.kind==="link"?!1:e.kind!=="subject"?!0:!e.text&&!e.merged&&!e.was&&ji(e).length===0}var oi=e=>!e.text&&!e.was&&!e.subject?.merged;function vO(e){return e.map((t,n)=>{let s=e[n-1];if(s===void 0||s.kind==="part"||t.kind==="part")return null;let o=gf(s)&&gf(t);if(t.depth>0)return o?4:8;if(s.kind==="work-fold")return 4;if(t.kind==="work-fold")return 12;let r=e.findLastIndex((i,a)=>a<n&&i.depth===0);return o&&r===n-1?4:12})}var lR=e=>e?4:12;function vo(e,t){let n=vO(e);return e.map((s,o)=>{let r=lR(gf(s));return{above:o===0&&t!==void 0?t:(n[o]??r)/2,below:(n[o+1]??r)/2}})}var Lo=e=>lR(oi(e))/2,hf=(e,t)=>vo(t,8-Lo(e)),dR=(e,t)=>Math.max(0,12-e-Lo(t)),E4=4/2;var uR=(e,t)=>hf(e,t).at(-1)?.below??Lo(e);var cR;function bf(e,t){if(!e)return;cR??=document.createElement("canvas").getContext("2d");let n=cR;n&&(n.font=getComputedStyle(e).font),e.textContent=cw(t,s=>!n||n.measureText(s).width<=e.clientWidth)}var LO=e=>W([{type:"open-field",id:le,seed:e}]);function OO({press:e,label:t,emphasis:n,kind:s}){return e.action==="show-row"?{label:t,emphasis:n,run:o=>W([{type:"show-row",tab:e.tab,id:e.id,by:o}])}:e.action==="toggle-fold"?{label:t,emphasis:n,run:()=>Np(e.foldId)}:e.action==="toggle-collapse"?{label:t,emphasis:n,run:()=>Bl(e.id)}:e.action==="type-goal"?{label:t,emphasis:n,run:()=>LO(e.text)}:{label:t,emphasis:n,...ke(le)===null?{}:{isOut:!0},run:o=>ye({action:e.action,id:le},o,{pending:null,kind:s})}}var MO=e=>({"--depth":e.depth}),wf=e=>{let t=gc(e);return t.length>0?{[Yn]:t.join(" ")}:{}},sd=e=>`${e}px`,pR=e=>!1;function ri(e,t=vo(e),n=pR){let s=(o,r)=>{let i=o+r;for(let a=e[i];a!==void 0&&n(a);a=e[i])i+=r;return t[i]};return t.map((o,r)=>{let i={"--status-row-pad":sd(o.above),"--status-row-pad-below":sd(o.below)},a=s(r,-1),l=s(r,1);return e[r]?.kind!=="part"?i:{...i,...a?{"--row-above-pad":sd(a.below)}:{},...l?{"--row-below-pad":sd(l.above)}:{}}})}function fR(e,t,n=pR){let s=Math.max(0,e.findIndex(o=>!n(o)));return e[s]?.kind==="part"?0:t[s]?.above??0}function IO(e,t){return!e.hasChildren&&e.ask===null?null:t!==void 0&&t.length>0?vn(Ct(t)):zm(e,Me)?"":null}function ii({row:e,motion:t,under:n,pad:s,isAboveFold:o=!1}){let r=ax(Yl),i={...MO(e),...s};if(e.kind==="subject"){let a=IO(e,n),l=e.merged;return u("div",{class:["row",a===null?"":"has-children",a??""].filter(Boolean).join(" "),style:i,...wf(e),...oe(t),children:[u("span",{class:Qe(e.tone,e.isRunning),ref:e.isRunning?lt:void 0,children:u(Le,{text:e.mark})}),u("div",{class:"content tight",children:[u(ql,{id:e.id,foldCount:e.foldCount,class:si(e,"plain"),children:u(Eo,{name:e.name,stall:e.stall,chevron:Kl(e)})}),e.text?u("div",{class:`${vr(e)} clamp`,style:{"--lines":st},children:e.text}):null,l?u("div",{class:"outcome muted clamp",style:{"--lines":st},ref:d=>bf(d,l)}):null,e.was?u(nd,{was:e.was}):null]})]})}if(e.kind==="ask"||e.kind==="link")return u("div",{class:e.branch?`row child branch-${e.branch}`:"row",style:i,...oe(t),children:[u("span",{class:Qe(e.tone,!1),children:u(Le,{text:e.mark})}),u("div",{class:"content tight",children:[u("div",{class:e.kind==="ask"?`tone-${e.tone}`:"muted",children:u(Eo,{name:e.text,stall:e.kind==="link"?e.state:null})}),u(od,{keys:ji(e)})]})]});if(e.kind==="child")return u("div",{class:e.branch?`row child branch-${e.branch}`:"row",style:i,...wf(e),...oe(t),children:[u("span",{class:Qe(e.tone,e.isRunning),ref:e.isRunning?lt:void 0,children:u(Le,{text:e.mark})}),u("div",{class:"content tight",children:[u("div",{class:si(e,"muted"),children:u(Eo,{name:e.name,stall:null})}),e.text?u("div",{class:`${vr(e)} clamp`,style:{"--lines":st},children:e.text}):null]})]});if(e.kind==="more")return u("div",{class:e.branch?`row child branch-${e.branch}`:"row",style:i,...oe(t),children:[u("span",{class:"mark"}),u("div",{class:"content tight muted",children:e.text})]});if(e.kind==="work-fold"){let a=f.ui.statusUnfolded.includes(e.id),l=Yr(e.id),d=r[e.id],c=e.text.lastIndexOf(" ")+1;return u("div",{class:"fold-block",style:s,...oe(t),children:[u("div",{class:"row fold-row",style:i,children:u("button",{type:"button",class:"fold","data-fold":l,onClick:m=>bl(m,a,()=>Np(e.id)),children:[e.text.slice(0,c),u("span",{class:"fold-end",children:[e.text.slice(c),u(us,{name:a?"down":"right"})]})]})}),d?u("div",{class:"fold-rows","data-motion":`closed-${l}`,children:u(CO,{rows:d,isAboveFold:o})}):null]})}return e.kind==="part"?u("div",{class:"row part-line",style:s,...oe(t),children:[u("div",{class:e.text?"part-rule part-title":"part-rule",children:e.text}),e.description?u("div",{class:"muted part-description",children:e.description}):null]}):u("div",{class:"row",style:i,...wf(e),...oe(t),children:[u("span",{class:Qe(e.tone,!1),children:u(Le,{text:e.mark})}),u("div",{class:`content tight ${si(e,"muted")}`,children:e.text})]})}function CO({rows:e,isAboveFold:t}){let n=ms(ni),s=so(e,n,vo),o=e.findLastIndex(a=>!n(a)),r=s.map((a,l)=>t&&l===o?{...a,below:12-4/2}:a),i=ri(e,r,n);return u(Q,{children:e.map((a,l)=>u(ii,{row:a,motion:ni(a.id),under:Ao(e,l,ni),pad:i[l]},a.id))})}function od({keys:e}){return e.length>0?u(kl,{keys:e.map(OO),more:[],reply:null}):null}var NO=e=>["goal-segment",`segment-is-${e?e.state:"spare"}`,e?.tone?`toned tone-${e.tone}`:""].filter(Boolean).join(" ");function mR({id:e,bar:t}){let n=Array.from({length:t.slots},(s,o)=>t.segments[o]);return u("div",{...oe(sf(e)),children:u("div",{class:"goal-bar",role:"img","aria-label":t.label,style:{"--slots":t.slots},children:n.map((s,o)=>u("span",{class:NO(s),children:[u("span",{class:"segment-to-come"}),u("span",{class:"segment-under-way"}),u("span",{class:"segment-done"})]},o))})})}function gR({m:e,motion:t,connector:n}){let s=e.subject,o=s?.isRunning??!1,r=s?.merged??null,i=["row milestone",oi(e)?"":"long",n===null?"":"connector-down",vn(n?.motion??null)],a=rR(e);return u("div",{class:i.filter(Boolean).join(" "),[Yn]:eb(e).join(" "),...oe(t),children:[u("span",{class:Qe(e.tone,o),ref:o?lt:void 0,children:u(Le,{text:e.mark})}),u("div",{class:"content tight",children:[u("div",{class:"milestone-name",children:u(ql,{id:e.id,foldCount:e.foldCount,class:a,children:u(Eo,{name:e.name,stall:s?.stall??null,chevron:Kl(e)})})}),e.text?u("div",{class:`${vr(e)} clamp`,style:{"--lines":st},children:e.text}):null,r?u("div",{class:"outcome muted clamp",style:{"--lines":st},ref:l=>bf(l,r)}):null,e.was?u(nd,{was:e.was}):null]})]})}function DO(e,t){let n=s=>e.flatMap((o,r)=>r>=s&&t[r]?.arm?[$e(o.id)]:[]);return e.map((s,o)=>{let r=Ct(n(o+1));return{above:t[o]?.arm?Ct(n(o)):r,below:r}})}function FO({row:e,joint:t,motion:n,under:s,column:o,pad:r}){let i=u(ii,{row:e,motion:n,under:s,pad:r});if(!t)return i;let a=n?Ct([n]):null,l=t.arm==="tee"&&t.beside==="connector",d=t.arm==="elbow"?a:t.beside==="connector"?o?.above??null:null,c=["work-joint",a?`arm-${a}`:"",vn(d),t.arm?`arm-${t.arm}`:"",t.beside==="connector"?"beside-connector":""];return u("div",{class:c.filter(Boolean).join(" "),style:r,children:[i,l?u("span",{class:["joint-below",vn(o?.below??null)].filter(Boolean).join(" ")}):null]})}function yf(e){let t=[];for(let n of e)"milestone"in n?t.push({m:n.milestone,rows:[]}):t.at(-1)?.rows.push(n.row);return t}function rd(e){let t=ms($e),n=e.rows.filter(s=>!t(s));return uR(e.m,n)}function $O(e,t,n){return{...e?{"--next-row-pad":`${Lo(e)}px`}:{},...t===null?{}:{"--space-size":`${t}px`},...n===null?{}:{"--next-space":`${n}px`}}}function HO({group:e,next:t,isSpaced:n,motion:s,isGapUnder:o,space:r,nextSpace:i}){let{m:a,rows:l}=e,d=kw(l,a.line),c=DO(l,d),m=ms($e),p=ri(l,so(l,m,w=>hf(a,w)),m),g=l.length>0&&a.line===null?{motion:Ct(l.map(w=>$e(w.id)))}:null,k=["milestone-group",oi(a)?"":"long",n?"spaced":"",a.line?`path-${a.line}`:"",a.line&&o?"gap-under":"",a.line?vn(s):""];return u("div",{class:k.filter(Boolean).join(" "),style:$O(t,r,i),...s?{"data-step":s}:{},children:[u(gR,{m:a,motion:$e(a.id),connector:g}),l.map((w,y)=>u(FO,{row:w,joint:d[y],motion:$e(w.id),under:Ao(l,y,$e),column:c[y],pad:p[y]},w.id))]})}function UO(e,t){return{"--row-below-pad":`${Lo(t)}px`,...e?{"--row-above-pad":`${rd(e)}px`}:{}}}function hR({lines:e,later:t}){let n=yf(e),s=n.map(r=>r.m),o=n.map((r,i)=>{let a=n[i-1];return a?dR(rd(a),r.m):null});return u("div",{class:"list milestones",children:n.flatMap((r,i)=>[...t.some(a=>a.id===r.m.id)?[u("div",{class:"row part-line",style:UO(n[i-1],r.m),...oe(Xl(r.m.id)),children:u("div",{class:"part-rule",children:ww})},Xl(r.m.id))]:[],u(HO,{group:r,next:s[i+1],isSpaced:i>0&&!r.m.startsLater&&ec(s,i,Me),motion:Ct([$e(r.m.id)]),isGapUnder:ec(s,i+1,Me)&&i+1<s.length,space:o[i]??null,nextSpace:o[i+1]??null},r.m.id)])})}function wR({line:e}){return u("div",{class:"milestones-line muted",...oe(rf(e.id)),children:e.text})}function bR({page:e}){let t=()=>f.ui.drafts[le]?.text??"",n=ke(le)!==null,s=n?" out":"";return u("div",{class:"actions",children:u("form",{class:"goal-field",onSubmit:o=>{o.preventDefault();let r=t().trim();r&&!n&&ye({action:"type",id:le,text:r},"key")},children:[u(Fp,{id:le,value:t(),hint:ng.placeholder,onDraft:(o,r)=>W([{type:"edit-draft",id:le,text:o}],{isDrawn:r})}),u($p,{submit:u("button",{type:"submit",class:`${wo(ho.submit)}${s}`,disabled:n,children:u("span",{class:"key-label",children:sg(e)})}),leave:u("button",{type:"button",class:`${wo(ho.leave)}${s}`,disabled:n,onClick:()=>W([{type:"close-field",id:le,isDiscard:!1}]),children:u("span",{class:"key-label",children:ie.cancel})})})]})})}function jO({page:e,bar:t,head:n,milestonesLine:s,lines:o,later:r}){let i=e.goal,a=f.ui.typing===le,l=Gi(e),d=i?u("h1",{children:i.text}):u("p",{class:"muted",children:xw}),c=i?.mark??null,m=yf(o),p=m.at(-1),g=p?{"--last-row-pad":`${rd(p)}px`}:{},k=Ct(m.map(w=>$e(w.m.id)))==="leaving";return u("section",{style:g,...k?{"data-step":"leaving"}:{},children:[u("div",{class:c?"goal-heading marked":"goal-heading","data-motion":"goal-heading",children:[c?u("span",{class:`${Qe(c.tone,!1)} goal-mark`,children:u(Le,{text:c.mark})}):null,u("span",{class:c?.tone?`goal-title tone-${c.tone}`:"goal-title",children:i?.label??tc}),u("span",{class:"goal-rule"}),a||l.length===0?null:u("span",{class:"goal-actions",children:l.map((w,y)=>u("span",{class:"goal-action",children:[u(od,{keys:[w]}),u("span",{class:"muted goal-sep",children:y<l.length-1?"\\xB7":""})]},w.label))})]}),u("div",{class:"status-head goal","data-motion":"goal-head",children:[u("div",{class:"goal-text","data-motion":"goal-text",children:a?u(bR,{page:e}):d}),t.map(w=>u(mR,{...w},w.id)),n.map(w=>u("p",{class:td(w.level??"muted"),...oe(of(w.id)),children:w.id===af?u(mf,{was:w.text}):w.text},w.id)),u(yR,{})]}),s.map(w=>u(wR,{line:w},w.id)),o.length>0?u(hR,{lines:o,later:r}):null]})}function GO({page:e,keys:t,isFieldOpen:n}){return u("div",{class:"status-head","data-motion":"empty-goal",children:[n?u(bR,{page:e}):u(od,{keys:t}),u(yR,{})]})}function yR(){let e=at(le);return e?u("p",{class:"tone-error",children:e}):null}function kR({v:e,drawn:t}){let n=e.statusPage,s=hs(e,{tab:"overview",isGoalFieldOpen:f.ui.typing===le});if(s)return u(ps,{empty:s,children:s.under?.is==="set-goal"?u(GO,{page:n,...s.under}):null});let o=n.goal!==null||n.rows[0]?.kind==="part",r=ms(is),i=so(t.rows,r,vo),a=ri(t.rows,i,r),l=fR(t.rows,i,r),d=l>0?{"--first-row-pad":`${l}px`}:{};return u(Yl.Provider,{value:t.folded,children:u("main",{class:"status-page",children:[u(jO,{page:n,bar:t.bar,head:t.head,milestonesLine:t.milestonesLine,lines:t.goal,later:t.later}),t.rows.length>0?u("section",{class:o?"unruled":void 0,style:d,children:u("div",{class:"list",children:t.rows.map((c,m)=>u(ii,{row:c,motion:is(c.id),under:Ao(t.rows,m,is),pad:a[m],isAboveFold:t.rows[m+1]?.kind==="work-fold"},c.id))})}):null]})})}var RR=!1,ai=null,SR=!1,AR={},WO=300;function VO({lists:e,prs:t,status:n}){if(!f.view||!e)return f.readError!==null?u(ze,{banner:Ze("read-failed",`Could not read the inbox. ${f.readError}`),label:"Reload",press:()=>{f.isConnected?yt():Sf()}}):RR?u("div",{class:"notice muted",children:tm}):null;let s=f.view,o=s.at,r=He();return u(Q,{children:[f.isDemo?u("div",{class:"banner-place",children:u(ze,{banner:Ze("demo",em),label:"Hide demo",press:()=>{jx()}})}):null,u(Ux,{v:s}),f.ui.isHelpShown?u(Dx,{version:am("0.10.1",s.isNextBuild===!0)}):r==="needsYou"?u(Qx,{v:s,lists:e,now:o}):r==="findings"?u(zx,{v:s,lists:e,now:o}):r==="prs"?t?u(nR,{v:s,prs:t,now:o}):null:u(kR,{v:s,drawn:n??{bar:[],head:[],milestonesLine:[],goal:[],later:[],rows:[],folded:{}}}),u("footer",{children:[(f.isDemo,null),u("div",{class:"footer-end",children:u(Hx,{})})]})]})}var kf=null;function Oo(){if(f.isDisposed||!f.isActive)return;let e=`${He()}${f.ui.isHelpShown?" help":""}`,t=kf!==null&&e!==kf,n=f.ui.isHelpShown?"help":He(),s=AS(n);t&&document.documentElement.classList.add("page-switched","page-switching"),kf=e,t&&Qy();let o=rk();Vk();let r=mk(),i=f.view?Kx(f.view):null;f.lastLists=i?.lists??null,f.lastPrs=i?.prs??null,f.lastStatus=i?.status??null,f.lastBanners=i?.banners??null,f.lastCounts=i?.counts??null,ak(i?.drawnAt??Date.now()),Gk();let a=()=>u(VO,{lists:f.lastLists,prs:f.lastPrs,status:f.lastStatus});Go(a(),I),Wp(I)&&Go(a(),I),Lk(),BO(),Wk(),dk(o,i?.changed??new Set,i?.drawnAt??Date.now()),gk(r),t&&TR(),s&&TS(n),xf();let l=f.focusField,d=l!==null?document.getElementById(`type-${l}`):null;d&&(f.focusField=null,d.focus()),CS()}f.draw=Oo;function TR(){I.getBoundingClientRect(),document.documentElement.classList.remove("page-switching")}var BO=XS(I,Oo,fe.signal);function xf(){if(!(f.isActive&&document.visibilityState==="visible"&&!f.isDemo&&f.ui.tab==="overview"&&!f.ui.isHelpShown))return;let t=Array.from(I.querySelectorAll(`[${Yn}]`),n=>({work:n.getAttribute(Yn)??"",top:n.getBoundingClientRect().top}));xg(Sg(t,window.innerHeight),Date.now())}window.addEventListener("scroll",xf,{passive:!0,signal:fe.signal});window.addEventListener("resize",xf,{passive:!0,signal:fe.signal});document.addEventListener("click",e=>{!(e.detail>1)||!(e.target instanceof Element)||!e.target.closest(\'button, a, [role="button"]\')||(e.preventDefault(),e.stopPropagation())},{capture:!0,signal:fe.signal});var li=null;document.addEventListener("pointerdown",e=>{f.isActive&&(!(e.target instanceof Element)||!I.contains(e.target)||!e.target.closest(".list, .fold")||(li={x:e.clientX,y:e.clientY},document.body.classList.add("still")))},{signal:fe.signal});document.addEventListener("pointermove",e=>{f.isActive&&(!li||Math.hypot(e.clientX-li.x,e.clientY-li.y)<3||(li=null,document.body.classList.remove("still")))},{signal:fe.signal});document.addEventListener("keydown",e=>{if(!f.isActive||e.metaKey||e.ctrlKey||e.altKey||!f.view)return;let t=e.target;if(t?.closest("input, textarea")){let k=f.ui.typing;e.key==="Escape"&&t.matches("input, textarea.field")&&k!==null&&W([{type:"close-field",id:k,isDiscard:!1}]);return}let n=f.ui.isHelpShown;if(e.key==="?"||e.key==="Escape"&&n){e.preventDefault(),W([{type:"show-help",isShown:e.key==="?"&&!n}]);return}if(yx(f.view,e.key)){e.preventDefault();return}let s=Ft().find(k=>k.hotkey===e.key);if(s){W([{type:"show-tab",tab:s.id}]);return}if(e.key===vd&&!n){e.preventDefault(),Xr(null);return}let o=He();if(n||!N(o))return;let r=o==="prs"?[...pf(f.view),...Zx(f.view)].find(k=>k.hotkey===e.key):void 0;if(r){e.preventDefault(),r.isOut||r.run("key");return}let i=gx(f.view,o),a=e.key==="j"||e.key==="ArrowDown"?1:e.key==="k"||e.key==="ArrowUp"?-1:0;if(a!==0){e.preventDefault(),W([{type:"step",by:a,ids:i.map(k=>k.id)}]);return}if(e.key===Yo){let k=f.ui.nextPressId;W([{type:"undo-key"}]),f.ui.nextPressId!==k&&e.preventDefault();return}let l=IS(o);if(e.key===Ed){e.preventDefault(),px(l);return}let d=i.find(k=>k.id===l);if(!d||f.view.collapsed.includes(d.id))return;let{options:c,keys:m,more:p}=df(d),g=[...c,...m,...p].find(k=>k.hotkey===e.key);g&&(e.preventDefault(),g.isOut||g.run("key"))},{signal:fe.signal});function PR(){f.isDisposed||!f.isActive||!f.isConnected||SR||(SR=!0,ea(AR),ea(f.stagedHostChanges),parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/initialized",params:{}},"*"),Ip())}function Sf(){return f.isDisposed?Promise.resolve(!1):f.isConnected?Promise.resolve(!0):ai||(f.readError=null,f.isActive&&Oo(),ai=dr("ui/initialize",{protocolVersion:"2026-01-26",appInfo:{name:"inbox",version:"0.10.1"},appCapabilities:{tools:{}}},ct).then(e=>{if(f.isDisposed)return!1;let t=e;return AR=t?.hostContext??{},f.hostCapabilities=t?.hostCapabilities??{},f.isConnected=!0,PR(),!0}).catch(()=>(f.isActive&&!f.isDisposed&&(f.readError=ue.connectError,Oo()),!1)).finally(()=>{ai=null}),ai)}function xR(){PR(),J(()=>{RR=!0,!f.view&&f.readError===null&&Oo()},WO)}async function KO(e){return f.isDisposed||!De||De.aborted?!1:(cl(e),await yt(),f.serverView!==null)}function qO(e){if(f.isDisposed||!De||De.aborted)throw new Error("The new page stopped.");cl(e),Yb(),FS(),f.isActive=!0,Br(),document.documentElement.classList.add("page-switched","page-switching"),Oo(),TR()}De?De.ready({initialize:Sf,prepare:KO,activate:qO,start:xR,dispose:()=>($a(),lr())}):(Br(),cl()||Mp(),Sf(),xR());})();\n\n    </script>\n  </body>\n</html>\n';
 
 // src/server-handler.ts
 var dist = dirname4(fileURLToPath(import.meta.url));
@@ -18334,7 +18818,7 @@ var log = herdrLog(dir);
 var agyPid = process.ppid;
 var target = herdrTarget(env);
 var hcs = target?.kind === "terminal" ? target.hc : ["hc"];
-var comparePage = join20(dist, COMPARE_PAGE_FILE);
+var comparePage = join21(dist, COMPARE_PAGE_FILE);
 agyStore.useQuestionHistory(questionHistoryPlace(env, dir, "antigravity", agyStore.readState));
 var outcomes = pressOutcomeMap();
 var summary = summaryOnWrite(env, dir, Date.now, agyPid, outcomes);
@@ -18353,15 +18837,15 @@ function spawnEvents(args) {
   };
 }
 function createHandler({ startedAt, loaderBuild, handover, loadError, isBundleGone }) {
-  const isNextBuild = existsSync3(join20(pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync3(join21(pluginRoot, NEXT_BUILD_MARK));
   const about = () => {
     const serverLoadError = loadError();
     return {
-      serverBuild: "2ac721ab5cc6",
+      serverBuild: "c6d826b68c0c",
       ...isNextBuild ? { isNextBuild } : {},
       ...serverLoadError ? { serverLoadError } : {},
       ...isBundleGone() ? { isPluginFolderGone: true } : {},
-      ...loaderBuild !== "cc1c167f14cb" ? { isRestartNeeded: true } : {}
+      ...loaderBuild !== "0136f4fe1b2b" ? { isRestartNeeded: true } : {}
     };
   };
   const locks = lockWatcher(agyCliDir(env));
@@ -18387,7 +18871,7 @@ function createHandler({ startedAt, loaderBuild, handover, loadError, isBundleGo
     },
     version: "0.10.1",
     agyPid,
-    activation: () => hostActivation({ run, hc: hcs, agyPid, env, dir: join20(dir, "activation"), isRunning: isPidRunning }),
+    activation: () => hostActivation({ run, hc: hcs, agyPid, env, dir: join21(dir, "activation"), isRunning: isPidRunning }),
     hcs,
     spawn: spawnEvents,
     every: unrefEvery,
@@ -18415,7 +18899,7 @@ function createHandler({ startedAt, loaderBuild, handover, loadError, isBundleGo
           run,
           startFiles,
           target,
-          join20(dist, "herdr-mod"),
+          join21(dist, "herdr-mod"),
           Date.now(),
           (text7) => log(`agy ${"0.10.1"}: ${text7}`)
         );
