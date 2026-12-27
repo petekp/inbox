@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-27T09:13:42.796Z. 1004214 characters follow.
+// Built at 2026-12-27T12:15:08.244Z. 1023524 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2020,6 +2020,7 @@ function keptDiscards(discarded, shownSince) {
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)));
 }
 var hasWords = (d) => d.text.trim() !== "";
+var hasTypedWords = (d) => hasWords(d) && d.text !== d.seed;
 function draftedRows(drafts) {
   return Object.keys(drafts).filter((id) => drafts[id] !== undefined && hasWords(drafts[id]));
 }
@@ -5369,6 +5370,7 @@ function freshUi(config, tab = "needsYou") {
     typing: null,
     drafts: {},
     discarded: {},
+    beforeDemo: null,
     pressesOut: {},
     nextPressId: 1,
     sentReplies: {},
@@ -5394,6 +5396,7 @@ function isReplyWaiting(sent, last) {
   const state = last?.delivery?.state;
   return isReplySaved(sent, last) && (state === "held" || state === "queued");
 }
+var mayStillBeTaken = (sent, now) => sent.waitsUntil !== undefined && now < sent.waitsUntil;
 function replyDeliveryId(sent, last) {
   if (sent.deliveryId || !isReplySaved(sent, last))
     return sent.deliveryId;
@@ -5695,7 +5698,8 @@ function openField(ui, view, id, seed, now) {
   const sent = ui.sentReplies[id];
   const isWaitingReply = sent !== undefined && isSentDraft(ui, id) && opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id);
   const kept = isWaitingReply ? undefined : ui.drafts[id];
-  const draft = seed !== undefined ? { text: seed, since: now } : kept ?? { text: "", since: now };
+  const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept));
+  const draft = isSeeded ? { text: seed, since: now, seed } : kept ?? { text: "", since: now };
   const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies;
   let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, sentReplies, repliedOn: null };
   const tab = ui.tab;
@@ -5704,7 +5708,7 @@ function openField(ui, view, id, seed, now) {
   return withCommands(next, { kind: "focus-field", id });
 }
 function editDraft(ui, id, text, now) {
-  return { ...ui, drafts: { ...ui.drafts, [id]: { text, since: ui.drafts[id]?.since ?? now } } };
+  return { ...ui, drafts: { ...ui.drafts, [id]: { ...ui.drafts[id], text, since: ui.drafts[id]?.since ?? now } } };
 }
 function closeField(ui, view, id, isDiscard, now) {
   const typing = ui.typing === id ? null : ui.typing;
@@ -5857,11 +5861,11 @@ function expirePresses(ui, view, now) {
   const isReplyEnded = ended.some((o) => o.pressId === ui.repliedOn?.pressId);
   return { ...ui, pressesOut, repliedOn: isReplyEnded ? null : ui.repliedOn };
 }
-function sentFate(ui, view, row) {
+function sentFate(ui, view, row, now) {
   const sent = ui.sentReplies[row];
   if (sent === undefined)
     return "keep";
-  const isOut = ui.pressesOut[sent.pressId]?.rowId === row;
+  const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now);
   return replyFate(sent, view.lastActions[row], isOut);
 }
 function replyFate(sent, last, isOut) {
@@ -5905,7 +5909,7 @@ function releasedDrafts(ui, view, now) {
     const deliveryId = replyDeliveryId(prior, view.lastActions[row]);
     if (deliveryId && deliveryId !== prior.deliveryId)
       next = { ...next, sentReplies: { ...next.sentReplies, [row]: { ...prior, deliveryId } } };
-    const fate = sentFate(next, view, row);
+    const fate = sentFate(next, view, row, now);
     if (fate === "keep" || fate === "unconfirmed")
       next = replyKept(next, view, row, fate === "keep", now);
     const sent = next.sentReplies[row];
@@ -6224,6 +6228,16 @@ function resetUi(ui, now) {
     optionsShown: ui.optionsShown
   };
 }
+function withoutDemo(ui) {
+  return ui.beforeDemo ? { ...ui, typing: null, ...ui.beforeDemo, beforeDemo: null } : ui;
+}
+function demoShown(ui, isShown, now) {
+  const real = withoutDemo(ui);
+  if (!isShown)
+    return { ...resetUi(real, now), sentReplies: real.sentReplies };
+  const { drafts, discarded, sentReplies } = real;
+  return { ...resetUi(real, now), drafts: {}, discarded: {}, beforeDemo: { drafts, discarded, sentReplies } };
+}
 function read(ui, view, host, now) {
   const recorded = recordTabs(ui, view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
@@ -6273,6 +6287,8 @@ function handle(ui, view, e, now) {
       return withCommands(closed(ui));
     case "reset":
       return withCommands(resetUi(ui, now));
+    case "demo":
+      return withCommands(demoShown(ui, e.isShown, now));
     case "read":
       return read(ui, view, e.host, now);
     case "visible":
@@ -7541,8 +7557,7 @@ function buttonEvents(d, ui, by, isAll = false) {
   if (d.is === "press")
     return [{ type: "press", press: d.press, by }];
   if (d.is === "type") {
-    const isSeeded = ui.drafts[d.rowId] === undefined && d.text !== "";
-    return [{ type: "open-field", id: d.rowId, ...isSeeded ? { seed: d.text } : {} }];
+    return [{ type: "open-field", id: d.rowId, ...d.text === "" ? {} : { seed: d.text } }];
   }
   if (d.is === "send") {
     const text = ui.drafts[d.rowId]?.text ?? "";
@@ -9880,6 +9895,7 @@ function emptySession() {
     lastActions: {},
     remoteCommandFloor: 0,
     commandWrite: null,
+    typed: null,
     heldRows: [],
     collapsed: {},
     shownSince: null,
@@ -9949,6 +9965,7 @@ function sessionFields(saved, views) {
     remoteCommandFloor: saved.remoteCommandFloor ?? 0,
     commandWrite: saved.commandWrite ?? null,
     ...saved.lastHerdrPress && { lastHerdrPress: saved.lastHerdrPress },
+    typed: saved.typed ?? null,
     heldRows: saved.heldRows ?? [],
     collapsed: saved.collapsed ?? {},
     shownSince: saved.shownSince ?? null,
@@ -16611,6 +16628,7 @@ function sendPress(page, pane, c, timed, from, cx) {
     return tellIfAway();
   const projectFolder = readable?.projectFolder ?? null;
   const send = async (cx) => {
+    await pane.scopes.saveTyped(entry.sessionKey, cx);
     await sent.finish((effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)), () => cx.notify());
     fadeLines(queue, cx);
     tellIfAway();
@@ -18245,6 +18263,254 @@ function placesOn(calls, local, ioOn) {
   return (machine, labelledHome = null) => machine === null ? here : remote(machine, labelledHome);
 }
 
+// ../core/view/typed-words.ts
+var TYPED_SAVE_MS = 1000;
+var orNull = (typed) => Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed;
+var sentTextOf = (typed, row) => typed.sent[row]?.text ?? typed.drafts[row]?.text.trim();
+function typedWords(ui, lastActions) {
+  const drafts = Object.fromEntries(Object.entries(ui.drafts).filter(([, d]) => hasTypedWords(d)));
+  const sent = {};
+  for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
+    if (drafts[row]?.text.trim() === text)
+      sent[row] = reply;
+    else if (!drafts[row] && reply.isDraftCleared)
+      sent[row] = { ...reply, text };
+  }
+  return settledTyped({ drafts, sent }, lastActions);
+}
+function typedFate(typed, row, lastActions, isOut = false) {
+  const reply = typed?.sent[row];
+  const text = typed ? sentTextOf(typed, row) : undefined;
+  return reply && text !== undefined ? replyFate({ ...reply, text, pressId: 0 }, lastActions[row], isOut) : null;
+}
+function settledTyped(typed, lastActions) {
+  if (typed === null)
+    return null;
+  const isOver = (row) => [null, "release"].includes(typedFate(typed, row, lastActions));
+  const arrived = Object.entries(typed.sent).filter(([row]) => isOver(row));
+  if (arrived.length === 0)
+    return orNull(typed);
+  const [drafts, sent] = [{ ...typed.drafts }, { ...typed.sent }];
+  for (const [row, reply] of arrived) {
+    if (reply.text === undefined)
+      delete drafts[row];
+    delete sent[row];
+  }
+  return orNull({ drafts, sent });
+}
+function withTypedWords(ui, typed) {
+  if (!typed)
+    return ui;
+  const drafts = { ...ui.drafts };
+  const sentReplies = { ...ui.sentReplies };
+  let nextPressId = ui.nextPressId;
+  const isHeldHere = (row) => {
+    const draft = ui.drafts[row];
+    return draft !== undefined && hasTypedWords(draft) || ui.sentReplies[row] !== undefined;
+  };
+  for (const [row, draft] of Object.entries(typed.drafts))
+    if (!isHeldHere(row))
+      drafts[row] = draft;
+  for (const [row, reply] of Object.entries(typed.sent)) {
+    const text = sentTextOf(typed, row);
+    if (text !== undefined && !isHeldHere(row))
+      sentReplies[row] = { ...reply, text, pressId: nextPressId++ };
+  }
+  return { ...ui, drafts, sentReplies, nextPressId };
+}
+var isSameTyped = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var rowsOf = (typed) => Object.keys({ ...typed?.drafts, ...typed?.sent });
+function typedChanges(saved, now) {
+  const at = (typed, row) => ({
+    draft: typed?.drafts[row] ?? null,
+    sent: typed?.sent[row] ?? null
+  });
+  const changed = [...new Set([...rowsOf(saved), ...rowsOf(now)])].filter((row) => JSON.stringify(at(saved, row)) !== JSON.stringify(at(now, row)));
+  return changed.length === 0 ? null : Object.fromEntries(changed.map((row) => [row, at(now, row)]));
+}
+function withTypedChanges(typed, changes) {
+  const [drafts, sent] = [{ ...typed?.drafts }, { ...typed?.sent }];
+  for (const [row, now] of Object.entries(changes)) {
+    delete drafts[row];
+    delete sent[row];
+    if (now.draft)
+      drafts[row] = now.draft;
+    if (now.sent)
+      sent[row] = now.sent;
+  }
+  return orNull({ drafts, sent });
+}
+var isRecord3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isDraft = (d) => isRecord3(d) && typeof d.text === "string" && typeof d.since === "number" && (d.seed === undefined || typeof d.seed === "string");
+var isSavedReply = (r) => isRecord3(r) && typeof r.isConfirmed === "boolean" && (r.atBefore === null || typeof r.atBefore === "number") && (r.text === undefined || typeof r.text === "string") && (r.waitsUntil === undefined || typeof r.waitsUntil === "number");
+function typedRowsOf(rows) {
+  if (!isRecord3(rows))
+    return null;
+  const areWords = Object.values(rows).every((r) => isRecord3(r) && (r.draft === null || isDraft(r.draft)) && (r.sent === null || isSavedReply(r.sent)));
+  return areWords ? rows : null;
+}
+
+// src/typed-files.ts
+var TYPED_FORMAT = 1;
+var DAY_MS4 = 24 * 60 * 60000;
+var TYPED_KEEP_MS = 30 * DAY_MS4;
+var FIRST_TIDY_MS = 60000;
+var TIDY_MS = 60 * 60000;
+var SAVE_LEASE_MS = 1e4;
+var MOST_TRIES = 3;
+function typedFileName({ machine, sessionId, place }) {
+  const file = sessionFile(sessionId);
+  if (machine === null)
+    return file;
+  return [hostOf(machine), place.appHome(), file].map(encodeURIComponent).join("@");
+}
+function parsed2(text) {
+  const nothing = { typed: null, seenAt: null };
+  try {
+    const file = JSON.parse(text || "null");
+    if (file === null)
+      return nothing;
+    if (file.format !== TYPED_FORMAT)
+      return null;
+    const rows = typedRowsOf(file.rows);
+    return { typed: rows && withTypedChanges(null, rows), seenAt: typeof file.seenAt === "number" ? file.seenAt : null };
+  } catch {
+    return nothing;
+  }
+}
+function leftBefore(typed, seenAt) {
+  if (typed === null)
+    return null;
+  const waiting = Object.entries(typed.sent).map(([row, sent]) => {
+    const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS;
+    return [row, sent.isConfirmed ? sent : { ...sent, waitsUntil }];
+  });
+  return { ...typed, sent: Object.fromEntries(waiting) };
+}
+
+class TypedFiles {
+  io;
+  files = new Map;
+  saves = new ReadGate(SAVE_LEASE_MS);
+  tidyAt = Date.now() + FIRST_TIDY_MS;
+  constructor(io) {
+    this.io = io;
+  }
+  at(session) {
+    const path = this.io.pathOf(typedFileName(session));
+    const file = this.files.get(path) ?? {
+      path,
+      text: null,
+      saved: null,
+      typed: null,
+      seenAt: 0,
+      isRead: false,
+      isRunning: true,
+      senders: new Map
+    };
+    file.isRunning = !session.ended;
+    this.files.set(path, file);
+    return file;
+  }
+  async read(session) {
+    const file = this.at(session);
+    if (file.isRead)
+      return;
+    const text = await this.io.read(file.path).catch(() => {
+      return;
+    });
+    if (text === undefined || file.isRead)
+      return;
+    const held = parsed2(text);
+    if (held === null)
+      return;
+    const seenAt = held.seenAt ?? 0;
+    const typed = leftBefore(held.typed, seenAt);
+    Object.assign(file, { text, saved: typed, typed, seenAt, isRead: true });
+  }
+  isDue(file, now) {
+    const isSeenDue = file.isRunning && file.typed !== null && now - file.seenAt >= DAY_MS4;
+    return file.isRead && (isSeenDue || file.text === "" || !isSameTyped(file.saved, file.typed));
+  }
+  save(sessions, cx) {
+    for (const file of sessions.map((s) => this.at(s)))
+      if (this.isDue(file, Date.now()))
+        this.saves.run(file.path, true, cx, () => this.write(file));
+  }
+  async saveNow(sessions) {
+    const due = sessions.map((s) => this.at(s)).filter((file) => this.isDue(file, Date.now()));
+    await Promise.all(due.map((file) => this.write(file)));
+  }
+  async write(file) {
+    const { io } = this;
+    for (let tries = 0;tries < MOST_TRIES && this.isDue(file, Date.now()); tries += 1) {
+      const { path, typed } = file;
+      if (file.text === null) {
+        if (!await io.make(path).catch(() => false))
+          return;
+        file.text = "";
+      }
+      const seenAt = Date.now();
+      const rows = typedChanges(null, typed);
+      const text = rows === null ? "" : JSON.stringify({ format: TYPED_FORMAT, seenAt, rows });
+      const expected = file.text;
+      const isWritten = await io.write(path, text, expected).then(() => true, () => false);
+      if (isWritten)
+        Object.assign(file, { text, saved: typed, seenAt });
+      else if (!await this.takeOther(file, expected, { text, typed, seenAt }))
+        return;
+      if (file.text !== "" || file.typed !== null)
+        continue;
+      await io.removeEmpty(path);
+      file.text = null;
+    }
+  }
+  async takeOther(file, expected, own) {
+    const text = await this.io.read(file.path).catch(() => {
+      return;
+    });
+    if (text === undefined)
+      return false;
+    if (text === file.text)
+      return text !== expected;
+    if (text === own.text) {
+      Object.assign(file, { text, saved: own.typed, seenAt: own.seenAt });
+      return true;
+    }
+    const theirs = parsed2(text);
+    if (theirs === null)
+      return false;
+    const changes = typedChanges(file.saved, file.typed);
+    const typed = changes === null ? theirs.typed : withTypedChanges(theirs.typed, changes);
+    Object.assign(file, { text, saved: theirs.typed, seenAt: theirs.seenAt ?? 0, typed });
+    return true;
+  }
+  tidy(running, cx, now = Date.now()) {
+    if (now < this.tidyAt)
+      return;
+    this.tidyAt = now + TIDY_MS;
+    const kept = new Set(running.map((s) => this.at(s).path));
+    this.saves.run("tidy", true, cx, async () => {
+      for (const name of await this.io.names()) {
+        const path = this.io.pathOf(name);
+        if (kept.has(path))
+          continue;
+        const text = await this.io.read(path);
+        if (text === null)
+          continue;
+        const seenAt = parsed2(text)?.seenAt ?? await this.io.changedAt(path);
+        if (seenAt === null || now - seenAt < TYPED_KEEP_MS)
+          continue;
+        await this.io.write(path, "", text);
+        await this.io.removeEmpty(path);
+        const file = this.files.get(path);
+        if (file)
+          Object.assign(file, { text: null, saved: null, typed: null });
+      }
+    });
+  }
+}
+
 // src/session-store.ts
 var NO_VIEW = { readable: null, view: null, viewEndsAt: null };
 
@@ -18350,6 +18616,10 @@ var fileKeyOf = (machine, labelledHome, sessionId) => `${machine ?? ""}\x00${lab
 
 class SessionStore {
   sessions = new Map;
+  typed;
+  constructor(typedIo = null) {
+    this.typed = typedIo && new TypedFiles(typedIo);
+  }
   at(fileKey, machine, before = null) {
     const stored = this.sessions.get(fileKey)?.deref() ?? this.add(fileKey, machine);
     if (before !== null && stored.held.read === null)
@@ -18612,6 +18882,9 @@ class ListScroll {
   }
   scrolledY(place) {
     return this.handles.get(place)?.offset().y ?? 0;
+  }
+  statusY(homeKey) {
+    return homeKey === null ? 0 : this.scrolledY(this.placeOf(homeKey, "overview"));
   }
   watch(cx, place = this.shown) {
     this.shown = place;
@@ -21566,14 +21839,14 @@ class CachedSession {
 
 // src/settled-views.ts
 var rowsIn2 = new WeakMap;
-function rowsOf(view) {
+function rowsOf2(view) {
   if (view === null)
     return [];
   const rows = rowsIn2.get(view) ?? settledRowsOf(view);
   rowsIn2.set(view, rows);
   return rows;
 }
-var rowsOnTheirWay = (entry) => rowsOf(entry.pressed?.view ?? entry.view);
+var rowsOnTheirWay = (entry) => rowsOf2(entry.pressed?.view ?? entry.view);
 var lastPlaced = new WeakMap;
 function lastPlacedAt(read) {
   const at = lastPlaced.get(read) ?? placingTimes(read.session).reduce((last, t) => Math.max(last, t.at), 0);
@@ -21634,9 +21907,9 @@ class SettledViews {
       return onTheirWay;
     const view = kept.cache.keptView(shown);
     if (view !== null)
-      return rowsOf(view);
+      return rowsOf2(view);
     const sentIds = new Set(onTheirWay.map(({ row }) => row.id));
-    const others = rowsOf(kept.cache.lastView).filter(({ row }) => !sentIds.has(row.id));
+    const others = rowsOf2(kept.cache.lastView).filter(({ row }) => !sentIds.has(row.id));
     return others.length === 0 ? onTheirWay : [...onTheirWay, ...others];
   }
   shownOf({ readable: read, queue, machine }) {
@@ -22258,8 +22531,11 @@ class HerdrProvider {
     this.store = store;
     this.homes = new SessionHomes(placeOn, hasPage);
   }
+  get every() {
+    return [...this.sessions.values()];
+  }
   get live() {
-    return [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
+    return this.every.filter((s) => s.summary.state !== "ended");
   }
   syncTerminals(rawTerminals, now, followed = null) {
     this.terminals = rawTerminals.map(liveTerminalOf);
@@ -22439,6 +22715,7 @@ class HerdrProvider {
     const number = stored.startRead();
     const held = () => isCheck ? stored.held.read : null;
     const got = await place.read(entry.sessionId, clock, held, stored.tries);
+    await this.store.typed?.read(entry);
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease);
     if (!isNewest())
       return;
@@ -22522,11 +22799,10 @@ class HerdrProvider {
       queue.takeRefusalFor("scoped", uiPressId);
       return { is: "not-taken", reason: queue.lines[pressRowId(press)]?.text ?? "Refused." };
     }
-    const finished = sent.finish(async (_effects, pending) => pending, () => {
+    await o.onSent?.();
+    await sent.finish(async (_effects, pending) => pending, () => {
       return;
     });
-    o.onSent?.();
-    await finished;
     const refusal = queue.takeRefusalFor("scoped", uiPressId);
     if (refusal !== null)
       return { is: "not-taken", reason: refusal };
@@ -22874,7 +23150,7 @@ function drawAllScreen(o) {
 
 // ../core/view/next-session.ts
 var byNeed = (a, b) => Number(b.finding.kind === "issue") - Number(a.finding.kind === "issue") || a.finding.at - b.finding.at || a.sessionKey.localeCompare(b.sessionKey);
-function rowsOf2(view, tab) {
+function rowsOf3(view, tab) {
   const nodes = new Map(view.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
   const from = (sessionKey) => ({
     sessionKey,
@@ -22901,7 +23177,7 @@ function elsewhereOf(view, pageKey, tab, kept) {
   const onPage = new Set([pageKey, ...page ? everyUnder(page).map((n) => n.sessionKey) : []]);
   const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
   const unreachable = new Set(nodes.filter((n) => n.state === "unreachable").map((n) => n.sessionKey));
-  const rows = rowsOf2(view, tab);
+  const rows = rowsOf3(view, tab);
   const canBeNext = ({ id, sessionKey }) => {
     const isReadNow = !unreadable.has(sessionKey) && !unreachable.has(sessionKey);
     return !onPage.has(sessionKey) && (isReadNow || kept?.isInUse === true && id === kept.id);
@@ -23219,6 +23495,37 @@ class SentReplies {
         return true;
     return false;
   }
+  holdsWordsFor(key, homeKey) {
+    return [...this.draftOwners.values()].some((o) => o.sessionKey === key && o.homeKey === homeKey);
+  }
+  heldUnder(prefix, drafts) {
+    const held = { drafts: {}, sentReplies: {} };
+    for (const [blockId, text] of [...this.returning, ...drafts])
+      if (blockId.startsWith(prefix))
+        held.drafts[blockId.slice(prefix.length)] = { text, since: 0 };
+    for (const [pressId, reply] of this.sent) {
+      const { blockId, rowId, text, atBefore, isConfirmed, deliveryId, isDraftCleared, waitsUntil } = reply;
+      if (blockId.startsWith(prefix))
+        held.sentReplies[rowId] = {
+          pressId,
+          text,
+          atBefore,
+          isConfirmed,
+          ...deliveryId === undefined ? {} : { deliveryId },
+          ...isDraftCleared === undefined ? {} : { isDraftCleared },
+          ...waitsUntil === undefined ? {} : { waitsUntil }
+        };
+    }
+    return held;
+  }
+  restore(blockId, sessionKey, homeKey, reply) {
+    this.forget(blockId);
+    this.rememberHome(blockId, sessionKey, homeKey);
+    if (reply === null)
+      return;
+    const over = { hint: null, moves: -1, listUses: -1, isSending: false, refusal: null };
+    this.sent.set(reply.uiPressId, { ...reply, ...over, blockId, sessionKey });
+  }
   dropStrayDrafts(list, provider) {
     for (const [blockId, { sessionKey, homeKey }] of this.draftOwners) {
       if (!list.drafts.has(blockId) && !this.hasPending(blockId)) {
@@ -23267,6 +23574,9 @@ class SentReplies {
       refusal: null,
       isConfirmed: false
     });
+  }
+  drop(uiPressId) {
+    this.sent.delete(uiPressId);
   }
   sendEnded(uiPressId, refusal) {
     const reply = this.sent.get(uiPressId);
@@ -23319,7 +23629,7 @@ class SentReplies {
       const last = session.view.lastActions[reply.rowId];
       reply.deliveryId = replyDeliveryId({ ...reply, pressId: uiPressId }, last);
       const sent = { ...reply, pressId: uiPressId };
-      const fate = replyFate(sent, last, false);
+      const fate = replyFate(sent, last, mayStillBeTaken(sent, Date.now()));
       if (fate === "wait" || fate === "release" && now.typing === reply.blockId)
         continue;
       const isKept = fate === "keep" || fate === "unconfirmed";
@@ -23470,17 +23780,9 @@ class ScopedList {
     const { provider } = this.host;
     const uiPressId = this.host.presses.nextId++;
     const hint = this.typingHint;
-    const press = { action: "type", id: target.rowId, text: trimmed };
-    const apply = (runCx, onTaken) => provider.apply(target.sessionKey, press, {
-      homeKey,
-      preconditions: target.preconditions,
-      label: target.label,
-      uiPressId,
-      now: Date.now(),
-      onSent: () => runCx.notify(),
-      onTaken,
-      keepsOutcome: true
-    });
+    const { sessionKey, rowId, preconditions, label } = target;
+    const press = { action: "type", id: rowId, text: trimmed };
+    const terms = { homeKey, preconditions, label, keepsOutcome: true };
     const settle = async (outcome, runCx) => {
       this.sentReplies.sendEnded(uiPressId, outcome.is === "not-taken" ? outcome.reason : null);
       if (outcome.is === "not-taken")
@@ -23491,20 +23793,19 @@ class ScopedList {
         runCx.notify();
       await this.host.readAfterPress(runCx);
     };
-    const sending = { sessionKey: target.sessionKey, press, uiPressId };
-    const isStarted = this.startSending(blockId, cx, sending, { apply, settle }, (reason) => {
+    this.moved(true);
+    const view = provider.entryOf(sessionKey)?.view;
+    this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view);
+    const sending = { sessionKey, press, uiPressId };
+    const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, (reason) => {
       this.sentReplies.sendEnded(uiPressId, reason);
       this.host.onRefused(blockId, reason);
       this.settleReplies();
     });
     if (!isStarted)
-      return;
+      return this.sentReplies.drop(uiPressId);
     this.typing = null;
     this.typingHint = null;
-    this.moved(true);
-    const { sessionKey, rowId } = target;
-    const view = provider.entryOf(sessionKey)?.view;
-    this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view);
     this.host.onField(false);
     cx.notify();
   }
@@ -23552,8 +23853,15 @@ class ScopedList {
     };
     const start = new PressStart({ queue, sender: "scoped", uiPressId, press }, cx, checked);
     const send = async (runCx) => {
-      if (!start.isOver)
-        await run.settle(await run.apply(runCx, start.taken), runCx);
+      if (start.isOver)
+        return;
+      const onSent = () => {
+        run.onSent?.();
+        runCx.notify();
+        return this.host.saveTyped(sessionKey, runCx);
+      };
+      const sending = { ...run.terms, uiPressId, now: Date.now(), onSent, onTaken: start.taken };
+      await run.settle(await this.host.provider.apply(sessionKey, press, sending), runCx);
     };
     const isStarted = this.startPress(errorKey, cx, send, (reason) => {
       start.taken();
@@ -23685,30 +23993,21 @@ class ScopedList {
       return;
     }
     const uiPressId = presses.nextId++;
-    const { sessionKey } = target;
-    const apply = (runCx, onTaken) => provider.apply(sessionKey, press, {
-      homeKey,
-      preconditions: target.preconditions,
-      label: target.label,
-      uiPressId,
-      now: Date.now(),
-      holds: this.settled.holdsFor(press, Date.now()),
-      onSent: () => {
-        if (press.action === "undo" && !providerHomeMismatch(provider, sessionKey, homeKey)) {
-          this.sentReplies.rememberHome(errorKey, sessionKey, homeKey);
-          this.reopen(errorKey, target.heldReply);
-        }
-        runCx.notify();
-      },
-      onTaken
-    });
+    const { sessionKey, preconditions, label } = target;
+    const terms = { homeKey, preconditions, label, holds: this.settled.holdsFor(press, Date.now()) };
+    const onSent = () => {
+      if (press.action !== "undo" || providerHomeMismatch(provider, sessionKey, homeKey))
+        return;
+      this.sentReplies.rememberHome(errorKey, sessionKey, homeKey);
+      this.reopen(errorKey, target.heldReply);
+    };
     const settle = async (outcome, runCx) => {
       if (outcome.is === "not-taken" || outcome.is === "unknown")
         this.refused(errorKey, outcome.reason);
       await this.host.readAfterPress(runCx);
     };
     const sending = { sessionKey, press, uiPressId };
-    const isStarted = this.startSending(errorKey, cx, sending, { apply, settle });
+    const isStarted = this.startSending(errorKey, cx, sending, { terms, onSent, settle });
     if (isStarted)
       cx.notify();
   }
@@ -23789,6 +24088,171 @@ class ScopedList {
   }
 }
 
+// src/typed-saves.ts
+var SENDER_LEASE_MS = 1e4;
+var SAVE_BEFORE_SEND_MS = 150;
+var at2 = (typed, row) => ({
+  draft: typed?.drafts[row] ?? null,
+  sent: typed?.sent[row] ?? null
+});
+var sentKey = ({ sent }) => sent && JSON.stringify([
+  sent.isConfirmed,
+  sent.atBefore,
+  sent.deliveryId,
+  sent.isDraftCleared === true,
+  sent.text,
+  sent.waitsUntil
+]);
+var isSameRow = (a, b) => a.draft?.text === b.draft?.text && sentKey(a) === sentKey(b);
+function changedRows(from, to) {
+  return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at2(from, row), now));
+}
+function pageLook(page, view, cx) {
+  return {
+    owner: page,
+    typing: page.ui.typing,
+    words: typedWords(page.ui, view.lastActions),
+    take(changes) {
+      const isTaken = (row) => (row in changes);
+      const others = (rows) => Object.fromEntries(Object.entries(rows).filter(([row]) => !isTaken(row)));
+      const ui = { ...page.ui, drafts: others(page.ui.drafts), sentReplies: others(page.ui.sentReplies) };
+      page.ui = withTypedWords(ui, withTypedChanges(null, changes));
+      if (cx && page.isCurrent())
+        page.viewCache.prepare(cx);
+    }
+  };
+}
+function listLook(list, entry, view, nextPressId) {
+  const { sessionKey, homeKey } = entry;
+  const prefix = `scoped:${sessionKey}/`;
+  const { typing, drafts, sentReplies } = list;
+  return {
+    owner: list,
+    typing: typing?.startsWith(prefix) ? typing.slice(prefix.length) : null,
+    words: typedWords(sentReplies.heldUnder(prefix, drafts), view.lastActions),
+    take(changes) {
+      for (const [rowId, { draft, sent }] of Object.entries(changes)) {
+        const blockId = prefix + rowId;
+        if (draft)
+          drafts.set(blockId, draft.text);
+        else
+          drafts.delete(blockId);
+        const text = sent?.text ?? draft?.text.trim();
+        const reply = sent && text !== undefined ? { ...sent, text, rowId, uiPressId: nextPressId() } : null;
+        sentReplies.restore(blockId, sessionKey, homeKey, reply);
+      }
+    }
+  };
+}
+
+class TypedSaves {
+  pane;
+  files;
+  seen = new WeakMap;
+  constructor(pane, files) {
+    this.pane = pane;
+    this.files = files;
+  }
+  looksAt(entry, cx) {
+    const { pane } = this;
+    const pages = [...pane.pages()].flatMap((page) => page.homeKey === entry.homeKey && page.view !== null ? [pageLook(page, page.view, cx)] : []);
+    const { view } = entry;
+    if (view === null)
+      return pages;
+    const { sessionKey, homeKey } = entry;
+    const lists = pane.lists().filter((l) => l.drawn.homes.get(sessionKey) === homeKey || l.sentReplies.holdsWordsFor(sessionKey, homeKey));
+    return [...pages, ...lists.map((list) => listLook(list, entry, view, pane.nextPressId))];
+  }
+  give(look, seen, file, now) {
+    for (const [row, words] of changedRows(seen, look.words)) {
+      const isOver = words.draft === null && words.sent === null;
+      if (words.sent === null && file.senders.get(row)?.look === look.owner)
+        file.senders.delete(row);
+      if (isOver && !isSameRow(at2(seen, row), at2(file.typed, row)))
+        continue;
+      const draft = words.draft && { ...words.draft, since: words.draft.since || now };
+      file.typed = withTypedChanges(file.typed, { [row]: { ...words, draft } });
+      if (words.sent)
+        file.senders.set(row, { look: look.owner, at: now });
+      else
+        file.senders.delete(row);
+    }
+  }
+  freeEnded(looks, entry, view, file, now) {
+    for (const [row, sender] of file.senders) {
+      const isHere = looks.some((l) => l.owner === sender.look);
+      if (isHere)
+        sender.at = now;
+      const isOut = !isHere || entry.queue.outs.some((o) => o.rowId === row);
+      const fate = typedFate(file.typed, row, view.lastActions, isOut);
+      const isOnItsWay = fate === "wait" || fate === "release";
+      if (!isOnItsWay || now - sender.at > SENDER_LEASE_MS)
+        file.senders.delete(row);
+    }
+  }
+  take(look, file) {
+    const isElsewhere = (row) => file.senders.has(row) && file.senders.get(row)?.look !== look.owner;
+    const hidden = Object.keys(file.typed?.sent ?? {}).filter(isElsewhere);
+    const shown = withTypedChanges(file.typed, Object.fromEntries(hidden.map((row) => [row, { draft: null, sent: null }])));
+    const isBusy = (row) => row === look.typing || file.senders.get(row)?.look === look.owner;
+    const changes = changedRows(look.words, shown).filter(([row]) => !isBusy(row));
+    if (changes.length === 0)
+      return false;
+    look.take(Object.fromEntries(changes));
+    return true;
+  }
+  sync(cx, now = Date.now()) {
+    let isTaken = false;
+    for (const entry of this.pane.provider.every) {
+      const file = this.files.at(entry);
+      if (!file.isRead)
+        continue;
+      const looks = this.looksAt(entry, cx);
+      for (const look of looks)
+        this.give(look, this.seenBy(look.owner).get(file.path) ?? null, file, now);
+      const { view } = entry;
+      if (view !== null) {
+        file.typed = settledTyped(file.typed, view.lastActions);
+        this.freeEnded(looks, entry, view, file, now);
+      }
+      for (const look of looks)
+        isTaken = this.take(look, file) || isTaken;
+      for (const { owner, words } of this.looksAt(entry))
+        this.seenBy(owner).set(file.path, words);
+    }
+    if (isTaken)
+      cx?.notify();
+  }
+  seenBy(owner) {
+    const seen = this.seen.get(owner) ?? new Map;
+    this.seen.set(owner, seen);
+    return seen;
+  }
+  save(cx) {
+    this.sync(cx);
+    const { every, live } = this.pane.provider;
+    this.files.save(every, cx);
+    this.files.tidy(live, cx);
+  }
+  async saveBeforeSend(entry, cx) {
+    const save = async () => {
+      this.sync(cx);
+      await this.files.saveNow([entry]);
+    };
+    await endsWithin(save(), SAVE_BEFORE_SEND_MS, cx.timer).catch(() => false);
+  }
+  async close() {
+    this.sync();
+    const { every } = this.pane.provider;
+    const owners = new Set([...this.pane.pages(), ...this.pane.lists()]);
+    for (const { senders } of every.map((entry) => this.files.at(entry)))
+      for (const [row, { look }] of senders)
+        if (owners.has(look))
+          senders.delete(row);
+    await this.files.saveNow(every);
+  }
+}
+
 // src/scope-controller.ts
 var SCOPED_REFRESH_MS = 3000;
 var EVERY_SESSION2 = "every-session";
@@ -23801,9 +24265,17 @@ class ScopeController {
   runs = new Map;
   pollStarted = false;
   refreshes = new ReadGate;
+  typed;
   constructor(placeOn, hooks = {}) {
     this.hooks = hooks;
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store);
+    const pane = {
+      provider: this.provider,
+      lists: () => this.lists,
+      pages: () => hooks.pages?.() ?? [],
+      nextPressId: () => this.presses.nextId++
+    };
+    this.typed = hooks.store?.typed ? new TypedSaves(pane, hooks.store.typed) : null;
   }
   init(isChecking, isVisible, cx) {
     if (isChecking || this.pollStarted)
@@ -23816,6 +24288,7 @@ class ScopeController {
         for (const list of this.lists)
           list.rest();
     });
+    cx.timer.every(TYPED_SAVE_MS, (saveCx) => this.typed?.save(saveCx));
   }
   runBy(rootKey) {
     const list = this.runs.get(rootKey) ?? new ScopedList(this);
@@ -23853,6 +24326,11 @@ class ScopeController {
       if (!shown.some((s) => s.list === list))
         list.settled.leave();
     return shown.some(({ list, entries }) => list.settled.buildPart(entries, cx));
+  }
+  async saveTyped(key, cx) {
+    const entry = this.provider.entryOf(key);
+    if (entry !== undefined)
+      await this.typed?.saveBeforeSend(entry, cx);
   }
   onField(isMove) {
     this.hooks.onField?.(isMove);
@@ -23939,6 +24417,29 @@ function queueIoOn(calls, machine) {
     }
   };
 }
+var MAKE_PRIVATE = [
+  "-c",
+  'umask 077; d=$(dirname "$1"); mkdir -p "$d" && chmod 700 "$d" && set -C && { true > "$1"; } 2>/dev/null; test -f "$1"',
+  "sh"
+];
+function typedIoOn(calls) {
+  const run = runOn(calls, null);
+  const folder = () => joinPath(calls.appHome(), "inbox", "drafts");
+  const opts = { cwd: "/", timeoutMs: 5000 };
+  return {
+    pathOf: (name) => joinPath(folder(), name),
+    read: (path) => calls.readTextFile(path),
+    write: calls.writeTextFile,
+    make: async (path) => (await run(["sh", ...MAKE_PRIVATE, path], opts)).code === 0,
+    removeEmpty: (path) => run(["sh", "-c", 'test -s "$1" || rm -f "$1"', "sh", path], opts),
+    changedAt: async (path) => {
+      const { code, stdout } = await run(["stat", "-f", "%m", path], opts);
+      return code === 0 && stdout.trim() !== "" ? Number(stdout) * 1000 : null;
+    },
+    names: async () => (await run(["ls", folder()], opts)).stdout.split(`
+`).filter((name) => name.endsWith(".json"))
+  };
+}
 function herdrIo(calls) {
   const herdrRun = runOn(calls, null);
   const queueIo = queueIoOn(calls, null);
@@ -23949,7 +24450,13 @@ function herdrIo(calls) {
     projectFolder,
     copy: (text) => cx.write_to_clipboard(text)
   });
-  return { queueIo, hereIo, run: herdrRun, placeOn: placesOn(calls, queueIo, (m) => queueIoOn(calls, m)) };
+  return {
+    queueIo,
+    typedIo: typedIoOn(calls),
+    hereIo,
+    run: herdrRun,
+    placeOn: placesOn(calls, queueIo, (m) => queueIoOn(calls, m))
+  };
 }
 
 // src/last-session.ts
@@ -24372,12 +24879,13 @@ class OwnTab {
 }
 
 // src/main.ts
-var { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome });
+var calls = { exec, hc, readTextFile, writeTextFile, home, appHome };
+var { queueIo, typedIo, hereIo, run: herdrRun, placeOn } = herdrIo(calls);
 var isChecking = checkingOf(herdr);
 var focusedTerminal = () => focused()?.terminal ?? null;
 
 class Inbox extends View2 {
-  static store = new SessionStore;
+  static store = new SessionStore(typedIo);
   tab = null;
   ownTab = new OwnTab(herdr);
   last = null;
@@ -24423,7 +24931,8 @@ class Inbox extends View2 {
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx) => this.readHooks(cx),
     hasPage: (homeKey) => this.shownNext.kept.has(homeKey),
-    store: Inbox.store
+    store: Inbox.store,
+    pages: () => this.shownNext.kept.values()
   });
   undrawn = firstMemory(new PanePages(this));
   get drawn() {
@@ -24649,14 +25158,12 @@ class Inbox extends View2 {
   async checkLook(isClosing = false) {
     const { isInboxShown, page } = this.pages;
     const isShown = !isClosing && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab);
-    const { homeKey } = page;
-    const scrolledY = homeKey === null || !this.scroll ? 0 : this.scroll.scrolledY(this.scroll.placeOf(homeKey, "overview"));
-    await this.look.check(isShown, page, Date.now(), scrolledY);
+    await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey));
   }
-  close() {
+  async close() {
     this.width.close();
     this.steps.close();
-    return this.checkLook(true);
+    await Promise.all([this.scopes.typed?.close(), this.checkLook(true)]);
   }
   track(cx) {
     if (!this.focus?.is_focused())

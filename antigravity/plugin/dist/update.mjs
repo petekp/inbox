@@ -3500,6 +3500,7 @@ function emptySession() {
     lastActions: {},
     remoteCommandFloor: 0,
     commandWrite: null,
+    typed: null,
     heldRows: [],
     collapsed: {},
     shownSince: null,
@@ -3565,6 +3566,7 @@ function sessionFields(saved, views) {
     remoteCommandFloor: saved.remoteCommandFloor ?? 0,
     commandWrite: saved.commandWrite ?? null,
     ...saved.lastHerdrPress && { lastHerdrPress: saved.lastHerdrPress },
+    typed: saved.typed ?? null,
     heldRows: saved.heldRows ?? [],
     collapsed: saved.collapsed ?? {},
     shownSince: saved.shownSince ?? null,
@@ -7129,43 +7131,6 @@ function withUpdate(item, updated) {
   );
 }
 
-// ../core/view/arrivals.ts
-var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
-var NEW_HOLD_MS = 1500;
-var NEW_FADE_MS = 3e3;
-var TINT_MS = NEW_HOLD_MS + NEW_FADE_MS;
-
-// ../core/view/pr-ended.ts
-function endedLinkedPrs(s) {
-  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
-    const view = s.prViews.views[ref];
-    if (view !== void 0)
-      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
-    const mark = dismissal(s.lastActions, ref);
-    if (mark === null) return [];
-    const { how } = prCloseOf(mark);
-    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
-  });
-}
-
-// ../core/view/other-machine-last.ts
-function lastThere(last, row) {
-  const result = last?.result;
-  if (last === void 0 || result === void 0 || row.otherMachine === null) return last;
-  if (row.otherMachine.recordsLookCopies) return last;
-  const action = result.action ?? last.action;
-  const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
-  const step = stepIndex === void 0 ? null : Number(stepIndex);
-  const hostLabel = step === null ? void 0 : row.steps[step]?.hostLabel;
-  const matchesStep = hostLabel !== void 0 && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
-  const isDrawnOtherwise = action === "previews" && !row.otherMachine.canOpenFiles || matchesStep;
-  if (!isDrawnOtherwise) return last;
-  const error = result.parts.find((p) => p.error !== null)?.error ?? null;
-  const press = step === null ? { action: "previews" } : { action: "step", step };
-  const parts = pendingResult(localEffects(row, press), result.at).parts.map((p) => ({ ...p, error }));
-  return { ...last, result: { ...result, parts } };
-}
-
 // ../core/view/action-plan.ts
 var CHOICE_KEYS = [..."abcfghilm"];
 function showsCompare(item) {
@@ -7270,6 +7235,51 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   ];
 }
 var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1;
+
+// ../core/view/arrivals.ts
+var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
+var NEW_HOLD_MS = 1500;
+var NEW_FADE_MS = 3e3;
+var TINT_MS = NEW_HOLD_MS + NEW_FADE_MS;
+
+// ../core/view/press-preconditions.ts
+function drawnVersions(s, rowIds, prs) {
+  return {
+    rows: rowVersions(s, rowIds),
+    prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]]))
+  };
+}
+
+// ../core/view/pr-ended.ts
+function endedLinkedPrs(s) {
+  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
+    const view = s.prViews.views[ref];
+    if (view !== void 0)
+      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
+    const mark = dismissal(s.lastActions, ref);
+    if (mark === null) return [];
+    const { how } = prCloseOf(mark);
+    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
+  });
+}
+
+// ../core/view/other-machine-last.ts
+function lastThere(last, row) {
+  const result = last?.result;
+  if (last === void 0 || result === void 0 || row.otherMachine === null) return last;
+  if (row.otherMachine.recordsLookCopies) return last;
+  const action = result.action ?? last.action;
+  const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
+  const step = stepIndex === void 0 ? null : Number(stepIndex);
+  const hostLabel = step === null ? void 0 : row.steps[step]?.hostLabel;
+  const matchesStep = hostLabel !== void 0 && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
+  const isDrawnOtherwise = action === "previews" && !row.otherMachine.canOpenFiles || matchesStep;
+  if (!isDrawnOtherwise) return last;
+  const error = result.parts.find((p) => p.error !== null)?.error ?? null;
+  const press = step === null ? { action: "previews" } : { action: "step", step };
+  const parts = pendingResult(localEffects(row, press), result.at).parts.map((p) => ({ ...p, error }));
+  return { ...last, result: { ...result, parts } };
+}
 
 // ../core/view/view.ts
 function needsYouOrder(ledger) {
@@ -7614,14 +7624,6 @@ function viewSync(s, now, inputs) {
     turn: turnSync(s, inputs),
     gh: ghSync(s.prViews),
     prs
-  };
-}
-
-// ../core/view/press-preconditions.ts
-function drawnVersions(s, rowIds, prs) {
-  return {
-    rows: rowVersions(s, rowIds),
-    prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]]))
   };
 }
 
@@ -8155,9 +8157,54 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
   };
 }
 
+// ../core/view/ui-controller-sent-reply.ts
+var isReplySaved = (sent, last) => last !== void 0 && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
+function isReplyWaiting(sent, last) {
+  const state = last?.delivery?.state;
+  return isReplySaved(sent, last) && (state === "held" || state === "queued");
+}
+
+// ../core/view/ui-controller-reply.ts
+function replyFate(sent, last, isOut) {
+  if (last === void 0) return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
+  if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
+    return last.priorReply.arrived ? "release" : "unconfirmed";
+  if (!isReplySaved(sent, last)) return isOut ? "wait" : "keep";
+  if (isReplyWaiting(sent, last)) return "wait";
+  const state = last.delivery?.state;
+  if (state === "unconfirmed") return state;
+  return state === "failed" ? "keep" : "release";
+}
+
+// ../core/view/typed-words.ts
+var orNull = (typed) => Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed;
+var sentTextOf = (typed, row) => typed.sent[row]?.text ?? typed.drafts[row]?.text.trim();
+function typedFate(typed, row, lastActions, isOut = false) {
+  const reply = typed?.sent[row];
+  const text3 = typed ? sentTextOf(typed, row) : void 0;
+  return reply && text3 !== void 0 ? replyFate({ ...reply, text: text3, pressId: 0 }, lastActions[row], isOut) : null;
+}
+function settledTyped(typed, lastActions) {
+  if (typed === null) return null;
+  const isOver = (row) => [null, "release"].includes(typedFate(typed, row, lastActions));
+  const arrived = Object.entries(typed.sent).filter(([row]) => isOver(row));
+  if (arrived.length === 0) return orNull(typed);
+  const [drafts, sent] = [{ ...typed.drafts }, { ...typed.sent }];
+  for (const [row, reply] of arrived) {
+    if (reply.text === void 0) delete drafts[row];
+    delete sent[row];
+  }
+  return orNull({ drafts, sent });
+}
+
 // ../core/runtime/session-presses.ts
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
-  const rows = /* @__PURE__ */ new Set([...s.heldRows, ...remoteHeldRows(viewers, s, now), ...pendingCommandRows(s)]);
+  const rows = /* @__PURE__ */ new Set([
+    ...s.heldRows,
+    ...Object.keys(s.typed?.drafts ?? {}),
+    ...remoteHeldRows(viewers, s, now),
+    ...pendingCommandRows(s)
+  ]);
   for (const [id, last] of Object.entries(s.lastActions)) {
     const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
@@ -8172,7 +8219,8 @@ function pruned(s, now = Date.now(), viewers = {}) {
   return settledCollapses({
     ...s,
     ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
-    prViews: keptPrViews(s, now)
+    prViews: keptPrViews(s, now),
+    typed: settledTyped(s.typed, s.lastActions)
   });
 }
 
@@ -10196,7 +10244,7 @@ import { join as join13 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
-  (field) => field !== "remoteCommandFloor" && field !== "commandWrite" && field !== "lastAnswers"
+  (field) => field !== "remoteCommandFloor" && field !== "commandWrite" && field !== "lastAnswers" && field !== "typed"
 );
 function presentedSession(session) {
   return Object.fromEntries(SESSION_FIELDS.map((field) => [field, session[field]]));
