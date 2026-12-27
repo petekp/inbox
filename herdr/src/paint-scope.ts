@@ -13,7 +13,7 @@ import type { Followed } from './follow'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
 import type { ListPlace } from './list-places'
-import type { NearView } from './near-view'
+import { leftOutOf } from './near-view'
 import { moveRows } from './motion'
 import { pageEvents } from './paint-events'
 import { tabRowsOf, type DrawnOn } from './page-rows'
@@ -33,7 +33,7 @@ import { CARD_EDGE, EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { FIELD_LOST, bannersOf, terminalNotes } from './pane-notes'
 import type { PanePages } from './pane-pages'
-import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
+import type { PaneSteps } from './paint-steps'
 import type { PaneSight } from './pane-sight'
 import type { PaneWidth } from './pane-width'
 import type { ReducedMotion } from './reduced-motion'
@@ -41,6 +41,7 @@ import type { RefusalNotice } from './refusal-notice'
 import { helpVersionOf } from './screen'
 import { pagesAt, slideEndsAt } from './slide'
 import { statusDrawn } from './status-look'
+import type { Page, PageRow, PageWork } from './paint-page'
 import { LIST_INPUT_STEP_MS } from './view-inputs'
 import type { LookReports } from './look-reports'
 import { timeLeftDraws } from './time-left'
@@ -86,11 +87,6 @@ export type DrawnKeys = DrawnOn & {
   typing: string | null
   /** Names the page on top at the draw. */
   place: string
-}
-
-/** Whether the draw before the one `near` picks next left out a block. */
-const leftOutOf = ({ lastDrawn }: NearView): Paint['wasLeftOut'] => {
-  return id => lastDrawn !== null && !lastDrawn.has(id)
 }
 
 /** Works out the page to show, with what draws it. `isShort` is as in `PaneSteps`. */
@@ -247,7 +243,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     host.look.status = status
     if (scoped) list?.drew(scoped)
     if (runRows) under?.list.drew(runRows)
-    host.turned(paneCx(shownCx))
+    host.turned(steps.personContextOf(shownCx))
     sight.shown()
     setOffSlide(next, shownCx)
   }
@@ -279,6 +275,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       }),
       isShort: false,
       pickedAgain: () => null,
+      heldUntil: () => null,
       picksAgainAt: () => slideEndsAt(next.slide),
       shown: showed,
       drew: () => {
@@ -352,6 +349,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const comesInto = () => (isInboxShown && revealed?.tab === ui.tab ? revealed.id : pages.cameFrom(moved.blocks))
   next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
   let { near } = next
+  let isOnlyInView = isNewPage
   if (listScroll) {
     const heightBeforeRead = (next.listHeight ?? window.viewport_size().height) / zoom
     const wrapsAt = `${host.paneWidth} ${zoom}`
@@ -362,7 +360,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null)
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt }
       const isAgain = near !== next.near
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain)
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isOnlyInView)
     }
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {
@@ -385,6 +383,16 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       nextDrawAt(now, moved, ownWakes) === null &&
       next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES))
     )
+  }
+  // Only a page worked out anew centres text in the list's height.
+  const isCentred = moved.blocks.some(b => b.kind === 'empty' && !b.isAtTop)
+  const heldUntil = ({ slide }: DrawMemory) => {
+    const canWait = isForming && !isCentred && !next.heights.isPageDue && isAtRest()
+    return canWait ? slideEndsAt(pagesAt(slide, Date.now())) : null
+  }
+  const hasMoreInView = (memory: DrawMemory) => {
+    const read = listScroll?.readAt(pagePlace)
+    return next.heights.newlySized.size > 0 || (!!read && memory.near.isShortAt(pagePlace, read.y, read.height))
   }
   const canTakeSizes = () => !isForming && !next.heights.wasForming && takesSizes(moved.motion, next.heights)
   const heldField = () => {
@@ -415,7 +423,12 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         }),
     }),
     isShort: leavesOutRows || (isShort && sight.isNextAtRest),
-    pickedAgain: () => (listScroll && isAtRest() && canTakeSizes() ? pickAgain(memory) : null),
+    pickedAgain: () => {
+      const isHeld = heldUntil(memory) !== null
+      const canPick = isHeld ? hasMoreInView(memory) : listScroll && isAtRest() && canTakeSizes()
+      return canPick ? pickAgain(memory, isHeld) : null
+    },
+    heldUntil: () => heldUntil(memory),
     // Each draw holds up the frames of a slide, so rows are picked again only once it ends.
     picksAgainAt: () => slideEndsAt(memory.slide) ?? (leavesOutRows ? null : memory.near.nextAt),
     shown: shownCx => {
@@ -455,8 +468,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       ])
     },
   })
-  const pickAgain = function* (last: DrawMemory): PageWork {
+  const pickAgain = function* (last: DrawMemory, isHeld: boolean): PageWork {
     near = copied(last.near)
+    isOnlyInView = isHeld && near.isScrolledTo(listScroll?.readAt(pagePlace).y ?? 0)
     paint.wasLeftOut = leftOutOf(near)
     const memory = { ...next, near, unseen: copied(next.unseen), slide: pagesAt(last.slide, Date.now()) }
 

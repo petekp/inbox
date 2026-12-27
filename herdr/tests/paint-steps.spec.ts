@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import type { PaneContext } from '../src/paint-context'
-import type { Page, PageWork } from '../src/paint-steps'
+import type { Page, PageWork } from '../src/paint-page'
 import { NOW } from './fixtures'
 import { appModules } from './gpui-stand-in'
 import { HostTasks } from './host-tasks'
@@ -31,6 +31,7 @@ function paneOn(clock: HostTasks) {
     partMs: [] as number[],
     calls: [] as string[],
     isAtRest: false,
+    heldUntil: null as number | null,
     isChecking: false,
     isPlaced: true,
     sight: new PaneSight(),
@@ -72,6 +73,7 @@ function paneOn(clock: HostTasks) {
       memory: {} as never,
       isShort: isShort && pane.leavesOut,
       pickedAgain: () => (pane.isAtRest ? again() : null),
+      heldUntil: () => pane.heldUntil,
       picksAgainAt: () => null,
       screen: rows => (rows.forEach(drawRow), div()),
       leaving: { rows: [], els: () => [], memory: {} as never },

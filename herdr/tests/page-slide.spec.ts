@@ -16,7 +16,10 @@ import {
   nameOn,
   openedOn,
   pageRow,
+  scopedRow,
   startedAfresh,
+  toAll,
+  writeAsks,
 } from './agents'
 import { allOf, hostTasks, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -42,6 +45,7 @@ const lefts = (root: Painted) => pagesOn(root).map(({ title, left }) => [title, 
 
 const drawAfter = (panel: Panel, ms: number) => {
   later(ms)
+  hostTasks().runWaiting(ms)
   return panel.paint()
 }
 
@@ -239,6 +243,108 @@ test('a slide draws only the rows in view, and the rest once it ends', async () 
   const slides = waited(FRAME_MS)
   expect(slides).toBe(starts)
   expect(waited(SLIDE_MS * 2)).toBeGreaterThan(slides)
+})
+
+const ASK = scopedRow(WORKER, 'd12')
+
+async function slidingToAll(): Promise<Panel> {
+  const panel = await measuredOn(LEAD)
+  toAll(panel)
+  measure(panel)
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.paint()
+  drawAfter(panel, SLIDE_MS * 2)
+  await panel.settle()
+  pressOnTop(panel, panel.paint(), 'back')
+  panel.paint()
+  drawAfter(panel, FRAME_MS)
+  return panel
+}
+
+const isSliding = (root: Painted) => pagesOn(root).length > 1
+
+const isAskOn = (root: Painted) => allOf(root).some(n => n.id === ASK)
+
+async function changedInSlide(panel: Panel) {
+  const list = found(pageOf(panel.drawOnce(), 'All sessions'), 'inbox-list')
+  list.onSize?.({ width: WIDTH, height: 1_960 }, panel.cx)
+  await writeAsks(panel, WORKER, false)
+}
+
+test('what the person did not do waits for the slide to end, and then shows', async () => {
+  const panel = await slidingToAll()
+  const { heights } = panel.panel.drawn
+  await changedInSlide(panel)
+  const slides = [FRAME_MS, FRAME_MS, FRAME_MS].map(ms => drawAfter(panel, ms))
+  expect(slides.map(root => [isSliding(root), isAskOn(root)])).toEqual(slides.map(() => [true, true]))
+  expect(panel.panel.drawn.heights).toBe(heights)
+  later(SLIDE_MS)
+  hostTasks().runWaiting(SLIDE_MS)
+  panel.drawAsked()
+  expect([isSliding(panel.drawAsked()), panel.panel.drawn.listHeight]).toEqual([false, 1_960])
+  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+})
+
+const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: Panel) => unknown }> = {
+  'a key': {
+    act: panel => panel.press('j'),
+    shows: panel => panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)?.id,
+  },
+  'a press on a row': {
+    act: panel => panel.click(found(panel.drawOnce(), ASK)),
+    shows: panel => allOf(found(panel.drawOnce(), ASK)).some(n => n.label === 'Reply'),
+  },
+  'the answer to a press': {
+    act: panel => panel.panel.steps.hand(cx => cx.notify()),
+    shows: panel => panel.panel.drawn.heights,
+  },
+}
+
+test('a reply typed while its page slides in shows at each key', async () => {
+  const panel = await slidingToAll()
+  const press = (label: string) => {
+    const button = allOf(found(panel.drawOnce(), ASK)).find(n => n.label === label)
+    if (button === undefined) throw new Error(`${label} is not drawn`)
+    panel.click(button)
+    panel.drawAsked()
+  }
+  if (allOf(found(panel.drawOnce(), ASK)).every(n => n.label !== 'Reply')) panel.click(found(panel.drawOnce(), ASK))
+  panel.drawAsked()
+  later(SLIDE_MS / 4)
+  press('Reply')
+  const { input } = panel.panel
+  if (input === null) throw new Error('no reply is open')
+  typeIn(input.state, 'Ship on Friday')
+  const { heights } = panel.panel.drawn
+  panel.drawAsked()
+  expect(isSliding(panel.drawOnce())).toBe(true)
+  expect(panel.panel.drawn.heights).not.toBe(heights)
+  expect(input.state.value()).toBe('Ship on Friday')
+})
+
+for (const [what, { act, shows }] of Object.entries(doneInSlide)) {
+  test(`${what} shows while the page still slides, with what waited`, async () => {
+    const panel = await slidingToAll()
+    const before = shows(panel)
+    act(panel)
+    await panel.settle()
+    panel.drawAsked()
+    const root = drawAfter(panel, FRAME_MS)
+    expect(isSliding(root)).toBe(true)
+    expect(shows(panel)).not.toBe(before)
+  })
+}
+
+test('what waited for a slide shows on the page a press goes to before the slide ends', async () => {
+  const panel = await slidingToAll()
+  await changedInSlide(panel)
+  panel.click(nameOn(panel.drawOnce(), WORKER))
+  panel.paint()
+  const asks = (root: Painted) => allOf(pageOf(root, WORKER.address)).filter(n => n.id === pageRow('d13')).length
+  expect(asks(drawAfter(panel, FRAME_MS))).toBe(0)
+  toAll(panel)
+  drawAfter(panel, SLIDE_MS * 2)
+  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
 })
 
 test('a pane that nobody sees ends a slide, and none plays as it comes back', async () => {
