@@ -7,13 +7,11 @@ members App
   action alignRouteTab
     nav = replace(select(nav, top(nav).name), top(nav).url)
   action restoreNavigation
-    places = savedNavigation.places
+    places = savedNavigation.places.map(p => Place(p, reply="", asksTop=0, statusTop=0, findsTop=0, prsTop=0))
     let nextSession = searchParam(top(nav), "session") != "" ? searchParam(top(nav), "session") : savedNavigation.selected
     selectedSession = nextSession
     search = savedNavigation.search
     listTop = savedNavigation.listTop
-    let rememberedReply = placeFor(savedNavigation.places, nextSession).reply
-    replyId = savedNavigation.places.map(p => p.id).includes(nextSession) ? rememberedReply : replyId
     if searchParam(top(nav), "session") == ""
       if not wideWeb and (savedNavigation.tab == "sessions" or nextSession == "" or top(nav).name == "sessions")
         pickingSession = true

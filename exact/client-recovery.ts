@@ -94,6 +94,19 @@ export async function readPending(storage: Storage): Promise<Pending[]> {
   return (await readAll(storage)).filter(p => !p.settled)
 }
 
+const isKeptReply = (action: Pending) => action.draft !== '' && action.keepDraft !== false
+
+const queuedReply = (action: Pending) => ({
+  id: action.id,
+  draft: action.draft,
+  text: action.text,
+  revision: action.revision ?? 0,
+})
+
+export async function unsettledReplies(storage: Storage, session: string): Promise<Result<'loadUnsettledReplies'>> {
+  return (await readPending(storage)).filter(p => p.session === session && isKeptReply(p)).map(queuedReply)
+}
+
 export async function nextRecovery(
   storage: Storage,
   session: string,
@@ -118,12 +131,11 @@ export async function nextRecovery(
     }
   let finished: Pending | undefined
   for (const action of pending) {
-    const isReply = action.draft !== '' && action.keepDraft !== false && action.row !== 'goal'
+    const isReply = isKeptReply(action) && action.row !== 'goal'
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
     if (isFinalState(state)) finished ??= action
-    if (isReply && state === 'submitted')
-      queued.push({ id: action.id, draft: action.draft, text: action.text, revision: action.revision ?? 0 })
+    if (isReply && state === 'submitted') queued.push(queuedReply(action))
   }
   const action = finished ?? selected
   return {

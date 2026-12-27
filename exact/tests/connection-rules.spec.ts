@@ -271,8 +271,7 @@ test('keeps failure reason and message across retries for uncached inbox and ses
   expect(driver.view()).toMatchObject({
     label: 'Connecting…',
     readError: '',
-    showAutoReconnect: false,
-    showReconnecting: false,
+    canRetry: false,
   })
 
   driver.advance(10_000)
@@ -282,8 +281,7 @@ test('keeps failure reason and message across retries for uncached inbox and ses
     label: 'Disconnected',
     readError: macAsleep,
     dirError: macAsleep,
-    showAutoReconnect: true,
-    showReconnecting: false,
+    canRetry: true,
   })
 
   driver.advance(RETRY_FAST_MS)
@@ -292,8 +290,7 @@ test('keeps failure reason and message across retries for uncached inbox and ses
     label: 'Reconnecting…',
     readError: macAsleep,
     dirError: macAsleep,
-    showReconnecting: true,
-    showAutoReconnect: false,
+    canRetry: true,
   })
 
   driver.advance(10_000)
@@ -474,11 +471,11 @@ test('uses session list failure when no session is selected and keeps Update nee
     label: 'Disconnected',
     readError: 'Mac asleep',
     dirError: 'Mac asleep',
-    showAutoReconnect: true,
+    canRetry: true,
     retryFast: true,
   })
   noSession.advance(RETRY_FAST_MS)
-  expect(noSession.view()).toMatchObject({ label: 'Reconnecting…', readError: 'Mac asleep', showReconnecting: true })
+  expect(noSession.view()).toMatchObject({ label: 'Reconnecting…', readError: 'Mac asleep', canRetry: true })
   noSession.settleDirFailure('app-version', 'Update app to reconnect.')
   expect(noSession.view()).toMatchObject({ label: 'Update needed', readError: 'Update app to reconnect.' })
   noSession.settleDirSuccess()

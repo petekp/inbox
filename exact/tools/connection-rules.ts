@@ -55,8 +55,7 @@ export type ConnectionView = {
   label: string
   readError: string
   dirError: string
-  showAutoReconnect: boolean
-  showReconnecting: boolean
+  canRetry: boolean
   pollLive: boolean
   retryFast: boolean
   retryMedium: boolean
@@ -186,14 +185,13 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
     ? 'This device is offline. Reconnect to Wi-Fi or cellular to update.'
     : effectiveDirMessage || (input.dirFailed ? 'Can’t read your sessions.' : '')
 
-  const showReconnecting = readError !== '' && helperFailed && activePending && !isOffline
-  const showAutoReconnect = readError !== '' && (!activePending || isOffline)
+  const canRetry = helperFailed || input.draftsFailed
 
   const pollLive = isVisible && isOnline && helperAnswered && !helperFailed && !input.foregroundReconnecting
-  const canRetry = isVisible && isOnline && helperFailed && !input.inboxPending && !input.dirPending
-  const retryFast = canRetry && input.retryStep < RETRY_FAST_LIMIT
-  const retryMedium = canRetry && input.retryStep >= RETRY_FAST_LIMIT && input.retryStep < RETRY_SLOW_LIMIT
-  const retrySlow = canRetry && input.retryStep >= RETRY_SLOW_LIMIT
+  const retriesItself = isVisible && isOnline && helperFailed && !input.inboxPending && !input.dirPending
+  const retryFast = retriesItself && input.retryStep < RETRY_FAST_LIMIT
+  const retryMedium = retriesItself && input.retryStep >= RETRY_FAST_LIMIT && input.retryStep < RETRY_SLOW_LIMIT
+  const retrySlow = retriesItself && input.retryStep >= RETRY_SLOW_LIMIT
   const pollReceipt = input.receiptId !== '' && isVisible && isOnline && !helperFailed && !input.receiptPending
   const heartbeatActive = hasSession && isVisible && isOnline && !helperFailed
 
@@ -208,8 +206,7 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
     label,
     readError,
     dirError,
-    showAutoReconnect,
-    showReconnecting,
+    canRetry,
     pollLive,
     retryFast,
     retryMedium,

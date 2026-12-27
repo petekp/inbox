@@ -13,6 +13,7 @@ import {
 import {
   loadSavedDrafts,
   nextRecovery,
+  unsettledReplies,
   settlePending,
   prepareSubmission,
   SubmissionRefusedError,
@@ -336,6 +337,7 @@ const sources: Sources = {
       released: result.released,
     }
   },
+  loadUnsettledReplies: ([session], _store, storage) => unsettledReplies(storage, session),
   loadRecovery: async ([session, active], _store, storage) =>
     nextRecovery(storage, session, active, async pending => {
       const origin = await resolveApi()

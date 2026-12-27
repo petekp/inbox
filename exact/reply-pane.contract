@@ -8,6 +8,7 @@ component ReplyPane
     discardLabel: string
     reduced: bool
     goalReply: bool
+    detached: bool
     submitLabel: string
     title: string
     draft: string
@@ -30,11 +31,11 @@ component ReplyPane
       preventDefault()
     stopPropagation()
   view
-    column gap=8 -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
+    column gap=8 padding=(detached ? "6px 16px 12px 40px" : "0") -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
       if title != ""
         text title font-weight=600 color="ink.primary"
       PressGuard(answer=false)
-        textarea autofocus key=typedKey value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font-size=12 testId=`reply-${tab}`
+        textarea autofocus key=typedKey value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" testId=`reply-${tab}`
       row gap=8 align-items="center"
         PressGuard(answer=false)
           button press=onSend disabled=(not canSend) appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(not canSend ? 0.4 : 1) testId=`send-${tab}`

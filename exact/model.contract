@@ -389,8 +389,7 @@ shape ConnectionView
   label: string
   readError: string
   dirError: string
-  showAutoReconnect: bool
-  showReconnecting: bool
+  canRetry: bool
   pollLive: bool
   retryFast: bool
   retryMedium: bool

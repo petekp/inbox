@@ -24,6 +24,8 @@ component ScopeSheet
     search: string
     selected: string
     error: string
+    canRetry: bool
+    onRetry: action
     loading: bool
     restoreTop: number
     onScroll: action
@@ -40,4 +42,4 @@ component ScopeSheet
             text "Scope" role="heading" aria-level=2 flex=1 font-size=15 font-weight=600
             button press=onClose aria-label="Close scope switcher" testId="close-scope-sheet"
               text "Done"
-          SessionList(entries=entries, search=search, selected=selected, error=error, loading=loading, rail=false, restoreTop=restoreTop, onScroll=onScroll, onSearch=onSearch, onSelect=onSelect)
+          SessionList(entries=entries, search=search, selected=selected, error=error, canRetry=canRetry, onRetry=onRetry, loading=loading, rail=false, restoreTop=restoreTop, onScroll=onScroll, onSearch=onSearch, onSelect=onSelect)

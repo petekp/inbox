@@ -79,6 +79,7 @@ component StatusRowView
   derive foldActions = s.actions.filter(a => a.action == "toggle-fold" or a.action == "toggle-collapse")
   derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
   derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-collapse" and a.action != "toggle-ask")
+  derive isFirstKeyQuiet = match first(keyActions) { case some(a) => a.emphasis == "quiet", case none => false }
   derive indent = s.depth * 24
   derive parentX = (s.depth - 1) * 24 + 7
   derive armY = s.padTop + 10
@@ -181,7 +182,7 @@ component StatusRowView
               if s.was != ""
                 text s.was selectionchange=noteSelection("was") color="ink.faint"
               if keyActions.length > 0
-                row gap=8 flex-wrap="wrap" padding-top=8
+                row gap=8 flex-wrap="wrap" padding-top=8 margin-left=(isFirstKeyQuiet ? textPillInset(-1) : 0)
                   for a in keyActions key=(a.key != "" ? a.key : a.action)
                     PressGuard(answer=false)
                       ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
