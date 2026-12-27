@@ -11,7 +11,7 @@ import { childPos, type PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
 import type { PaneRows } from './pane-rows'
 import { OTHER_PRS_TEXT, otherPrsStart } from '../../core/view/pr-order'
-import type { PrPress } from '../../core/view/pr-press'
+import { longestLabel, type PrPress } from '../../core/view/pr-press'
 import {
   ghNoticeOf,
   PR_GROUP_TITLES,
@@ -28,10 +28,11 @@ import {
 import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
 import { DOT, type SettledState } from '../../core/view/rows'
-import { desktopTextPt } from './desktop-metrics'
+import { desktopButtonPt, desktopTextPt } from './desktop-metrics'
 import { glued, partedLines, terminalSettledTitle } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import { openRowStep } from './pane-open-step'
+import { DESKTOP_CELL_PT, DESKTOP_SIDE_CELLS } from './pane-sizes'
 import type { PanePrRows } from './pane-pr-rows'
 
 export function panePrBlocks({
@@ -172,7 +173,14 @@ export function panePrBlocks({
         {isStatusBeside ? null : statusLines.map((line, n) => <Text wrap="wrap">{statusText(line, n)}</Text>)}
       </Box>
     )
-    const { step } = openRowStep(look, look === 'desktop' ? desktopRowTextPt : listColumns - 2)
+    const { step: rowStep } = openRowStep(look, look === 'desktop' ? desktopRowTextPt : listColumns - 2)
+    const widestButtonPt = Math.max(
+      0,
+      ...prActions.map(a => desktopButtonPt(longestLabel(desktopLabel(a)), a.emphasis === 'primary')),
+    )
+    const blockPt = desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT
+    const roomBesideButtonPt = Math.max(0, blockPt - widestButtonPt)
+    const step = look === 'desktop' ? Math.min(rowStep, roomBesideButtonPt / DESKTOP_CELL_PT) : rowStep
     const statusBlock = (
       <Box flexDirection="column">
         {pr.error ? (
