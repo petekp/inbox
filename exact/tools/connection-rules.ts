@@ -1,3 +1,5 @@
+import { REPLIES_KEPT } from '../connection-copy'
+
 export const FOREGROUND_GRACE_MS = 2000
 export const POLL_LIVE_MS = 1000
 export const RETRY_FAST_MS = 3000
@@ -29,6 +31,7 @@ export type ConnectionInput = {
   lastInboxReason: string
   lastInboxMessage: string
   dirCurrent: boolean
+  dirEmpty: boolean
   dirPending: boolean
   dirFailed: boolean
   dirError: string
@@ -55,8 +58,9 @@ export type ConnectionView = {
   label: string
   readError: string
   dirError: string
-  showAutoReconnect: boolean
-  showReconnecting: boolean
+  canRetry: boolean
+  pageReportsOutage: boolean
+  isSessionListUnread: boolean
   pollLive: boolean
   retryFast: boolean
   retryMedium: boolean
@@ -163,37 +167,40 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
     label = 'Connected'
   }
 
-  let readError: string
-  if (input.draftsFailed) {
-    readError = 'Can’t read your saved replies. Try refreshing.'
-  } else if (isOffline) {
-    readError = input.matchingInbox
-      ? 'This device is offline. Reconnect to Wi-Fi or cellular to update. Showing the last loaded Inbox. Your saved replies are kept.'
+  let connectionError: string
+  if (isOffline) {
+    connectionError = input.matchingInbox
+      ? 'This device is offline. Reconnect to Wi-Fi or cellular to update. Showing the last loaded Inbox.' +
+        REPLIES_KEPT
       : 'This device is offline. Reconnect to Wi-Fi or cellular to update.'
   } else if (hasSession) {
     if (hasInboxFailure) {
-      readError = effectiveInboxMessage || 'Can’t reach your agent. Check the connection and try again.'
+      connectionError = effectiveInboxMessage || 'Can’t reach your agent. Check the connection and try again.'
     } else {
-      readError = input.matchingInbox ? input.inboxFailureText : ''
+      connectionError = input.matchingInbox ? input.inboxFailureText : ''
     }
   } else if (hasDirFailure) {
-    readError = effectiveDirMessage || 'Can’t read your sessions.'
+    connectionError = effectiveDirMessage || 'Can’t read your sessions.'
   } else {
-    readError = input.dirError
+    connectionError = input.dirError
   }
+  const readError = input.draftsFailed
+    ? `${connectionError.replace(REPLIES_KEPT, '')} Can’t read your saved replies. Try again.`.trim()
+    : connectionError
 
   const dirError = isOffline
     ? 'This device is offline. Reconnect to Wi-Fi or cellular to update.'
     : effectiveDirMessage || (input.dirFailed ? 'Can’t read your sessions.' : '')
 
-  const showReconnecting = readError !== '' && helperFailed && activePending && !isOffline
-  const showAutoReconnect = readError !== '' && (!activePending || isOffline)
+  const canRetry = helperFailed || input.draftsFailed
+  const pageReportsOutage = helperFailed && connectionError !== ''
+  const isSessionListUnread = dirError !== '' && input.dirEmpty
 
   const pollLive = isVisible && isOnline && helperAnswered && !helperFailed && !input.foregroundReconnecting
-  const canRetry = isVisible && isOnline && helperFailed && !input.inboxPending && !input.dirPending
-  const retryFast = canRetry && input.retryStep < RETRY_FAST_LIMIT
-  const retryMedium = canRetry && input.retryStep >= RETRY_FAST_LIMIT && input.retryStep < RETRY_SLOW_LIMIT
-  const retrySlow = canRetry && input.retryStep >= RETRY_SLOW_LIMIT
+  const retriesItself = isVisible && isOnline && helperFailed && !input.inboxPending && !input.dirPending
+  const retryFast = retriesItself && input.retryStep < RETRY_FAST_LIMIT
+  const retryMedium = retriesItself && input.retryStep >= RETRY_FAST_LIMIT && input.retryStep < RETRY_SLOW_LIMIT
+  const retrySlow = retriesItself && input.retryStep >= RETRY_SLOW_LIMIT
   const pollReceipt = input.receiptId !== '' && isVisible && isOnline && !helperFailed && !input.receiptPending
   const heartbeatActive = hasSession && isVisible && isOnline && !helperFailed
 
@@ -208,8 +215,9 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
     label,
     readError,
     dirError,
-    showAutoReconnect,
-    showReconnecting,
+    canRetry,
+    pageReportsOutage,
+    isSessionListUnread,
     pollLive,
     retryFast,
     retryMedium,

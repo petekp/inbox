@@ -1,7 +1,7 @@
 import { isScopeId } from './view-limits'
 import { isFinalState, record, strings } from './client-view'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from './submission-id'
-import type { Storage, Result } from './app.contract.d.ts'
+import type { Args, Storage, Result } from './app.contract.d.ts'
 
 const DRAFTS = 'app:/data/drafts.json'
 const PENDING = 'app:/data/pending'
@@ -94,6 +94,19 @@ export async function readPending(storage: Storage): Promise<Pending[]> {
   return (await readAll(storage)).filter(p => !p.settled)
 }
 
+const isKeptReply = (action: Pending) => action.draft !== '' && action.keepDraft !== false
+
+const queuedReply = (action: Pending) => ({
+  id: action.id,
+  draft: action.draft,
+  text: action.text,
+  revision: action.revision ?? 0,
+})
+
+export async function unsettledReplies(storage: Storage, session: string): Promise<Result<'loadUnsettledReplies'>> {
+  return (await readPending(storage)).filter(p => p.session === session && isKeptReply(p)).map(queuedReply)
+}
+
 export async function nextRecovery(
   storage: Storage,
   session: string,
@@ -118,12 +131,11 @@ export async function nextRecovery(
     }
   let finished: Pending | undefined
   for (const action of pending) {
-    const isReply = action.draft !== '' && action.keepDraft !== false && action.row !== 'goal'
+    const isReply = isKeptReply(action) && action.row !== 'goal'
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
     if (isFinalState(state)) finished ??= action
-    if (isReply && state === 'submitted')
-      queued.push({ id: action.id, draft: action.draft, text: action.text, revision: action.revision ?? 0 })
+    if (isReply && state === 'submitted') queued.push(queuedReply(action))
   }
   const action = finished ?? selected
   return {
@@ -151,8 +163,16 @@ export async function settlePending(storage: Storage, id: string, confirmed: boo
   }
 }
 
-function isSubmittedDraft(draft: Result<'loadDrafts'>[number] | undefined, action: Pending) {
-  return draft?.id === action.draft && draft.text === action.text && draft.revision === (action.revision ?? 0)
+function isSubmittedDraft(
+  draft: Result<'loadDrafts'>[number] | undefined,
+  sent: Pick<Pending, 'draft' | 'text' | 'revision'>,
+) {
+  return draft?.id === sent.draft && draft.text === sent.text && draft.revision === (sent.revision ?? 0)
+}
+
+/** The drafts whose exact words were sent and are not confirmed. A draft edited after its send is not one of them. */
+export function findUnconfirmed([drafts, sent]: Args<'findUnconfirmed'>): Result<'findUnconfirmed'> {
+  return { ids: drafts.filter(d => sent.some(reply => isSubmittedDraft(d, reply))).map(d => d.id) }
 }
 
 async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Promise<Result<'loadDrafts'>> {
@@ -182,6 +202,7 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
           revision: action.revision ?? 0,
           key: action.key,
           version: '',
+          start: '',
           text: action.text,
         },
       ])
@@ -313,6 +334,7 @@ export async function loadSavedDrafts(
     ...d,
     revision: Number.isSafeInteger(d.revision) && d.revision >= 0 ? d.revision : 0,
     version: typeof d.version === 'string' ? d.version : '',
+    start: typeof d.start === 'string' ? d.start : '',
   }))
   const drafts = await recoverDrafts(storage, saved as Result<'loadDrafts'>)
   const validSessionOrScope = (id: string) => /^[a-f0-9]{64}$/.test(id) || isScopeId(id)

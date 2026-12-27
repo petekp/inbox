@@ -13,6 +13,8 @@ import {
 import {
   loadSavedDrafts,
   nextRecovery,
+  unsettledReplies,
+  findUnconfirmed,
   settlePending,
   prepareSubmission,
   SubmissionRefusedError,
@@ -141,6 +143,7 @@ const sources: Sources = {
     return { origin, local: isLocalOrigin(origin), known: true }
   },
   planConnection: args => planConnection(args),
+  findUnconfirmed: args => findUnconfirmed(args),
   pairDevice: async ([typed], store) => {
     const refused = (error: string) => ({ ok: false, id: '', state: 'refused' as const, error })
     const code = codeDigits(typed)
@@ -336,6 +339,7 @@ const sources: Sources = {
       released: result.released,
     }
   },
+  loadUnsettledReplies: ([session], _store, storage) => unsettledReplies(storage, session),
   loadRecovery: async ([session, active], _store, storage) =>
     nextRecovery(storage, session, active, async pending => {
       const origin = await resolveApi()

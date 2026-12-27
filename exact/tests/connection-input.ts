@@ -1,0 +1,45 @@
+import type { ConnectionInput } from '../tools/connection-rules'
+
+export const BASE: ConnectionInput = {
+  selectedSession: 's1',
+  pageCurrent: true,
+  pageVisible: true,
+  pageOnLine: true,
+  originKnown: true,
+  localApi: false,
+  matchingInbox: false,
+  inboxConnected: false,
+  inboxConnectionState: '',
+  inboxRunning: false,
+  inboxFailureText: '',
+  inboxPending: false,
+  inboxFailed: false,
+  inboxFailReason: '',
+  inboxFailMessage: '',
+  lastInboxReason: '',
+  lastInboxMessage: '',
+  dirCurrent: false,
+  dirEmpty: false,
+  dirPending: false,
+  dirFailed: false,
+  dirError: '',
+  dirFailReason: '',
+  dirFailMessage: '',
+  lastDirReason: '',
+  lastDirMessage: '',
+  draftsFailed: false,
+  verifiedSession: '',
+  foregroundReconnecting: false,
+  retryStep: 0,
+  receiptId: '',
+  receiptPending: false,
+}
+
+export const ACTIVE = { connected: true, connectionState: 'active' }
+export const LIVE: Partial<ConnectionInput> = {
+  matchingInbox: true,
+  inboxConnected: true,
+  inboxConnectionState: 'active',
+  verifiedSession: 's1',
+  dirCurrent: true,
+}
