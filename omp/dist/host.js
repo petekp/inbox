@@ -4632,6 +4632,12 @@ function everyStatusRow(page) {
 
 // ../core/view/status-keys.ts
 var GOAL_KEYS_ID = "goal";
+function goalEditOf(ui) {
+  if (ui.typing === GOAL_KEYS_ID)
+    return "typing";
+  const isGoalOut = Object.values(ui.pressesOut).some((p) => p.isReply && p.rowId === GOAL_KEYS_ID);
+  return isGoalOut ? "saving" : null;
+}
 var VIEW_ASK_LABELS = { question: "View question", task: "View task" };
 var viewRow = (tab, id, label) => ({
   press: { action: "show-row", tab, id },
@@ -12777,6 +12783,7 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = [
 // ../core/view/goal-bar.ts
 var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
+var isGoalBarShown = (edit) => edit === null;
 function goalBar(milestones, isMet) {
   const kept = milestones.filter((m) => m.place !== "dropped");
   if (kept.length === 0)
@@ -15955,8 +15962,7 @@ function goalPartId(part) {
 }
 var goalPartWorkIds = (part) => part.is === "milestone" ? seenMilestoneIds(part.row) : [];
 var goalEntry = (part) => ({ kind: "goal", part });
-function goalSection(page, typing, isCollapsed) {
-  const isTyping = typing === GOAL_KEYS_ID;
+function goalSection(page, edit, isCollapsed) {
   const g = page.goal;
   const milestones = shownMilestones(g);
   const milestonesLine = g?.milestonesLine ?? null;
@@ -15966,9 +15972,9 @@ function goalSection(page, typing, isCollapsed) {
       is: "heading",
       text: g?.label ?? GOAL_HEADING,
       mark: g?.mark ?? null,
-      page: isTyping ? null : page
+      page: edit === "typing" ? null : page
     }),
-    goalEntry({ is: "title", goal: g, isTyping }),
+    goalEntry({ is: "title", goal: g, edit }),
     ...milestonesLine === null ? [] : [goalEntry({ is: "milestones-line", text: milestonesLine })],
     ...milestones.flatMap((row, n) => {
       const rows = milestoneRows(row, isCollapsed);
@@ -16070,9 +16076,10 @@ function drawGoalPart(part, d, isSelected) {
     return [partHeading(LATER_TEXT, width, s)];
   if (part.is === "title") {
     const g = part.goal;
-    const text = part.isTyping ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
+    const text = part.edit === "typing" ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
     const notes = goalNotes(g).flatMap((n) => at(n.kind === "was" ? `${WAS_PREFIX}${n.text}` : n.text, s.dim));
-    return [...text, ...g?.bar ? [barLine(g.bar, textAt, d)] : [], ...notes];
+    const bar = g?.bar && isGoalBarShown(part.edit) ? [barLine(g.bar, textAt, d)] : [];
+    return [...text, ...bar, ...notes];
   }
   if (part.is === "milestone")
     return milestoneLines(part.row, d, isSelected);
@@ -16344,14 +16351,14 @@ function orderEntries(screen, order, now) {
   });
   return out;
 }
-function pageEntries(view, typing, isUnfolded, now) {
+function pageEntries(view, goalEdit, isUnfolded, now) {
   const isCollapsed = collapsedIn(view);
   const page = view.statusPage;
   const blank = { kind: "note", text: "" };
-  const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: typing === GOAL_KEYS_ID });
+  const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: goalEdit === "typing" });
   if (empty)
     return emptyEntries(empty, now, empty.under?.is === "set-goal" ? setGoal(empty.under) : []);
-  const top = goalSection(page, typing, isCollapsed);
+  const top = goalSection(page, goalEdit, isCollapsed);
   const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed).map((row) => ({ kind: "page", row }));
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== "part";
   return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows];
@@ -16377,7 +16384,7 @@ function entriesOf(screen, ui, tab, now) {
   if (ui.isHelpShown && tab === ui.tab)
     return helpEntries(screen);
   if (!isRowTab(tab))
-    return pageEntries(screen.view, ui.typing, (id) => ui.statusUnfolded.includes(id), now);
+    return pageEntries(screen.view, goalEditOf(ui), (id) => ui.statusUnfolded.includes(id), now);
   const collapsed = new Set(screen.view.collapsed);
   const entries = tab === "prs" ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now);
   const shown = (drawn) => {
