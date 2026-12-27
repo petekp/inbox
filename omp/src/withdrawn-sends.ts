@@ -11,12 +11,38 @@ export type EditorContext = { hasUI: boolean; ui: { getEditorText(): string; set
 // omp joins restored queue entries and the pre-existing draft with a blank line.
 const SEPARATOR = '\n\n'
 
-function withoutEntry(editor: string, text: string): string | null {
-  if (!text) return null
-  const index = (SEPARATOR + editor + SEPARATOR).indexOf(SEPARATOR + text + SEPARATOR)
-  if (index < 0) return null
-  if (index === 0) return editor.slice(text.length + SEPARATOR.length)
-  return editor.slice(0, index - SEPARATOR.length) + editor.slice(index + text.length)
+type Span = { start: number; end: number; whole: boolean }
+
+function matchEntry(editor: string, text: string, used: Span[]): Span | null {
+  let edited: Span | null = null
+  for (let start = editor.indexOf(text); start !== -1; start = editor.indexOf(text, start + 1)) {
+    const end = start + text.length
+    if (used.some(span => start < span.end && end > span.start)) continue
+    const startsEntry =
+      start === 0 || (start >= SEPARATOR.length && editor.startsWith(SEPARATOR, start - SEPARATOR.length))
+    const endsEntry = end === editor.length || editor.startsWith(SEPARATOR, end)
+    if (startsEntry && endsEntry) return { start, end, whole: true }
+    edited ??= { start, end, whole: false }
+  }
+  return edited
+}
+
+// A restored reply can contain another message as a prefix or a quoted paragraph. Reserve its full span
+// before matching shorter messages, even when the person edited around it before agent_end.
+function matchWithdrawals(sent: Session['sent'], editor: string) {
+  const matches = new Map<Session['sent'][number], Span>()
+  if (!editor || !sent.length) return matches
+  const candidates = sent
+    .filter(x => x.deliveryId !== null && x.phase === 'accepted' && x.text.length > 0)
+    .sort((a, b) => b.text.length - a.text.length)
+  const used: Span[] = []
+  for (const send of candidates) {
+    const span = matchEntry(editor, send.text, used)
+    if (!span) continue
+    matches.set(send, span)
+    used.push(span)
+  }
+  return matches
 }
 
 /**
@@ -26,20 +52,7 @@ function withoutEntry(editor: string, text: string): string | null {
  * omp refuses a send. If another press replaced the row's action, the editor may hold the only copy of the reply.
  */
 export function withdrawnSends<S extends Session>(s: S, editorText: string, commands?: CommandStore) {
-  let unmatched = editorText
-  const withdrawn = new Set<Session['sent'][number]>()
-  for (const send of s.sent) {
-    if (send.deliveryId === null || send.phase !== 'accepted') continue
-    const rest = withoutEntry(unmatched, send.text)
-    if (rest !== null) unmatched = rest
-    else {
-      // A person can edit around a restored entry before agent_end. Only whole entries leave the editor.
-      const at = send.text ? unmatched.indexOf(send.text) : -1
-      if (at < 0) continue
-      unmatched = unmatched.slice(0, at) + unmatched.slice(at + send.text.length)
-    }
-    withdrawn.add(send)
-  }
+  const withdrawn = matchWithdrawals(s.sent, editorText)
   const replaced: Session['sent'] = []
   const report = async () => {
     for (const send of replaced) {
@@ -52,7 +65,10 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
   }
   if (!withdrawn.size) return { state: s, editorText, report }
   let { lastActions, ledger, told } = s
-  for (const x of withdrawn) {
+  const remove: Span[] = []
+  for (const x of s.sent) {
+    const span = withdrawn.get(x)
+    if (!span) continue
     const rows = Object.keys(lastActions).filter(id => {
       const delivery = lastActions[id]?.delivery
       return delivery?.state === 'queued' && delivery.id === x.deliveryId
@@ -64,8 +80,9 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
       ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at))
     }
     const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
-    if (rows.length || notified.length) editorText = withoutEntry(editorText, x.text) ?? editorText
-    else if (x.commandIds?.length) replaced.push(x)
+    if (rows.length || notified.length) {
+      if (span.whole) remove.push(span)
+    } else if (x.commandIds?.length) replaced.push(x)
     lastActions = notified.reduce(
       (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
       lastActions,
@@ -73,6 +90,12 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
     if (x.deliveryId !== null) ledger = reopenRefusedDone(ledger, x.deliveryId)
   }
 
+  for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {
+    editorText =
+      start === 0
+        ? editorText.slice(end + SEPARATOR.length)
+        : editorText.slice(0, start - SEPARATOR.length) + editorText.slice(end)
+  }
   return {
     state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.has(x)) },
     editorText,
