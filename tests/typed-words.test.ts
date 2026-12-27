@@ -79,6 +79,19 @@ test('a late receipt leaves identical words retyped before a restart', () => {
   }
 })
 
+test('spaces typed around a sent reply leave it sent: it goes out once, and its receipt clears the field', () => {
+  const sending = send(openOn(S).ui, S, { type: 'open-field', id: 'i1' }, T0 + 10).ui
+  const typed = send(sending, S, { type: 'edit-draft', id: 'i1', text: 'Use Node' }, T0 + 20).ui
+  const reply = { type: 'press', press: { action: 'type', id: 'i1', text: 'Use Node' }, by: 'key' } as const
+  const out = send(typed, S, reply, T0 + 30).ui
+  const spaced = send(out, S, { type: 'edit-draft', id: 'i1', text: 'Use Node\n' }, T0 + 40).ui
+  const back = send(spaced, S, { type: 'edit-draft', id: 'i1', text: 'Use Node' }, T0 + 50).ui
+  expect(back.sentReplies.i1?.text).toBe('Use Node')
+  expect(send(back, S, reply, T0 + 60).commands.filter(c => c.kind === 'press')).toEqual([])
+  const closed = { ...back, typing: null, pressesOut: {} }
+  expect(read(closed, delivered(T0 + 70, 'arrived'), T0 + 80).ui.drafts).toEqual({})
+})
+
 test('a sent reply keeps its words until its receipt, and a failed one keeps them after it', () => {
   const { ui } = openOn(S)
   const typed = saved({ ...ui, drafts: { i1: words('Use Node') }, sentReplies: { i1: SENT } })

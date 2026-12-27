@@ -407,8 +407,8 @@ tells Claude a few seconds later, or once Claude's running turn ends.
 - Your theme setting, to match its colors.
 
 **What it keeps.** Claude Code saves session items, tracked PRs and unsent
-replies locally in plugin storage. It keeps up to 40 ended
-sessions remain, fewer if storage fills. Question history finds earlier answers
+replies locally in plugin storage. It keeps up to 40 ended sessions, or
+fewer if storage fills. Question history finds earlier answers
 across sessions for 180 days. Items can name people. Nothing goes to the
 plugin's author unless you approve a [fault report](docs/fault-reports.md).
 

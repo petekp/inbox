@@ -10,11 +10,10 @@ import type { UiState } from '../../types'
 type TypedCalls = Parameters<typeof changeSession>[0]
 
 async function saveDesktopEdits(m: TypedCalls) {
-  const owner = currentOwner()
   do {
     paneState.desktopSaveAgain = false
     await saveTyped(m).catch(() => undefined)
-  } while (paneState.desktopSaveAgain && isCurrent(owner))
+  } while (paneState.desktopSaveAgain)
   paneState.desktopSave = undefined
 }
 
