@@ -84,7 +84,6 @@ export function paneDesktopCard({
     textRoom,
     status,
     keys,
-    isKeysBelow,
     gapY,
   }: {
     row: Row
@@ -98,8 +97,6 @@ export function paneDesktopCard({
     textRoom: number
     status: JSX.Element | null
     keys: JSX.Element
-    /** Draws `keys` across the side column too, as `desktopFrame`'s `below`. */
-    isKeysBelow: boolean
     gapY: number
   }) => {
     const { step, trunk, armEnd } = openRowColumns(textRoom)
@@ -162,8 +159,8 @@ export function paneDesktopCard({
             isBordered: false,
             padY: 0,
             padBelow: 0,
-            children: [status, isKeysBelow ? null : keys],
-            below: isKeysBelow ? keys : null,
+            children: [status],
+            below: keys,
           })}
         </Box>
       </Box>

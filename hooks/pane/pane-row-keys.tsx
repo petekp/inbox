@@ -75,15 +75,16 @@ export function paneRowKeys(
   const desktopTextColumns = (markCells: number) => listColumns - markCells - DESKTOP_SIDE_CELLS
   const desktopColumnPt = (markCells: number) => desktopTextColumns(markCells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
   const desktopRowTextPt = desktopColumnPt(DESKTOP_MARK_CELLS)
+  /** The width a button's line has: `widthPt`, or the title's text column when none is given. */
+  const desktopLinePt = (widthPt: number) => (Number.isFinite(widthPt) ? widthPt : desktopRowTextPt)
   const desktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) =>
     a.icon ? `${a.icon} ${shownLabel(a)}` : shownLabel(a)
   /**
-   * A native Button grows to its whole label and widens its row with it, so a label wider than the row, or than `widthPt`,
-   * is cut here.
+   * A native Button grows to its whole label and widens its row with it, so a label wider than its line is cut here.
    */
   const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>, widthPt: number) => {
     const icon = a.icon ? `${a.icon} ` : ''
-    const room = Math.min(desktopRowTextPt, widthPt)
+    const room = desktopLinePt(widthPt)
     const fits = (label: string) => desktopButtonPt(icon + label, a.variant === 'primary') <= room
     const label = actionLabel({ label: a.label, isPrimary: a.variant === 'primary', isOut: a.isOut }, fits)
 
@@ -152,8 +153,7 @@ export function paneRowKeys(
       pad: DESKTOP_PILL_PAD_CELLS,
       fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
       slack: DESKTOP_LINK_SLACK_CELLS,
-      fallbackColumns:
-        desktopTextColumns(DESKTOP_MARK_CELLS) - Math.max(0, desktopRowTextPt - widthPt) / DESKTOP_CELL_PT,
+      fallbackColumns: desktopLinePt(widthPt) / DESKTOP_CELL_PT,
       isGuarded: isRowGuarded(rowId),
       colors: { rest: pal[BUTTON_LABEL.quietLevel], hover: null, pressed: pal.pressed ?? null },
     }
@@ -187,6 +187,7 @@ export function paneRowKeys(
             flexDirection="row"
             flexWrap="wrap"
             alignItems="center"
+            minWidth={0}
             columnGap={look === 'desktop' && hasClient ? DESKTOP_LINK_GAP_CELLS : space.buttonGap}
           >
             {reply ? (

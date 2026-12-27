@@ -155,9 +155,9 @@ export function paneRows(
     const textWidth = listColumns - 1 - markColumns.textAt
     const { step, room } = openRowStep(look, look === 'desktop' ? desktopRowTextPt : textWidth)
     const submitLabel = look === 'desktop' ? ROW_COPY.send : 'send'
-    const isDesktopFieldLine = isTyping && look === 'desktop'
-    /** The field's line runs under the row's side column, which holds only the age beside the title. */
-    const fieldPt = desktopFieldPt(room + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT)
+    /** On desktop the buttons and the field run under the row's side column, which holds only the age beside the title. */
+    const keysRoom = look === 'desktop' ? room + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT : room
+    const fieldPt = desktopFieldPt(keysRoom)
     const fieldColumns = terminalFieldColumns(release, room, e.props.bodyColumns)
     const fieldRowCount = (text: string) =>
       look === 'desktop'
@@ -263,7 +263,7 @@ export function paneRows(
               textColumns: room,
               fieldColumns,
             })
-          : actionRows(row.id, keys, more, room)}
+          : actionRows(row.id, keys, more, keysRoom)}
         {isStatusUnder ? (
           <Box key="result" marginTop={spaceBetween(actionsPart, 'result')}>
             {resultText(f.text, feedbackColor(f))}
@@ -317,7 +317,6 @@ export function paneRows(
         textRoom: desktopRowTextPt,
         status: statusBlock,
         keys: keysBlock,
-        isKeysBelow: isDesktopFieldLine,
         gapY: selectedGapY,
       })
     if (look === 'desktop' && isSelected)
@@ -345,9 +344,8 @@ export function paneRows(
               bodyBlock,
               descriptionsBlock,
               statusBlock,
-              isDesktopFieldLine ? null : keysBlock,
             ],
-            below: isDesktopFieldLine ? keysBlock : null,
+            below: keysBlock,
           })}
         </Box>
       )
