@@ -118,5 +118,5 @@ component PrPane
                   PressGuard(answer=false)
                     ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or busy or (control.scope == "row" and (guarded or v.guarded or not isPrOpen(v, selected))) or (control.command == "local" and localActive) or (sending and submittedKey == control.key)), dimmed=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
           if resultLine(v, sending, submittedKey) != ""
-            row margin-left=((isPrRow(v.row) ? 24 : 0) + partStep(isUnderButtons(v, selected) ? "result" : "titleStatus")) -exact-layout-transition=rowLayout(reduced)
+            row margin-left=((isPrRow(v.row) ? 24 : 0) + partStep(isUnderButtons(v, selected) ? "result" : "titleStatus")) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced))
               ResultText(line=resultLine(v, sending, submittedKey), color=(v.localText != "" and v.localFailed or v.localText == "" and v.row.failed and not isSendingPr(v, sending, submittedKey) ? "tone.error" : "ink.muted"), testId="")
