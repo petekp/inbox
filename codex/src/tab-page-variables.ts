@@ -32,6 +32,7 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--pill-pad-x', layout.TEXT_PILL_PAD_X_PT],
   ['--fill-inset', layout.FILL_INSET_PT],
   ['--fill-radius', layout.FILL_RADIUS_PT],
+  ['--open-trunk-top', layout.OPEN_TRUNK_TOP_PT],
 ]
 
 export function applyPageVariables() {
@@ -45,18 +46,37 @@ export function applyPageVariables() {
   document.documentElement.style.setProperty('--page-fade', `${ENTER_FADE_MS}ms ${FADE_EASING}`)
   const lineWait = enterDelayMs(layout.LINE_PT)
   document.documentElement.style.setProperty('--enter-fade', `${ENTER_FADE_MS}ms ${FADE_EASING} ${lineWait}ms`)
-  watchStatusStep()
+  watchPageWidth()
 }
 
-let stepWatch: ResizeObserver | null = null
+/** Sets an open row's columns for a page `width` wide, and a PR's rows' own, whose titles start a mark further in. */
+function setOpenRowColumns(width: number) {
+  const titleRoom = width - 2 * layout.EDGE_PT - layout.MARK_PT
+  for (const [prefix, room] of [
+    ['--open', titleRoom],
+    ['--pr-open', titleRoom - layout.MARK_PT],
+  ] as const) {
+    const { step, trunk, armEnd } = layout.openRowColumns(room)
+    const { style } = document.documentElement
+    style.setProperty(`${prefix}-step`, `${step}px`)
+    style.setProperty(`${prefix}-trunk`, `${trunk}px`)
+    style.setProperty(`${prefix}-arm-end`, `${armEnd}px`)
+  }
+}
 
-/** Sets the Status step from the page's width, and again at once whenever the width changes. */
-function watchStatusStep() {
-  setPageWidth(document.body.clientWidth)
-  stepWatch ??= new ResizeObserver(entries => {
-    if (tabState.isDisposed) return stepWatch?.disconnect()
+let widthWatch: ResizeObserver | null = null
+
+/** Sets the Status step and an open row's columns from the page's width, and again at once whenever the width changes. */
+function watchPageWidth() {
+  const setWidth = (width: number) => {
+    setPageWidth(width)
+    setOpenRowColumns(width)
+  }
+  setWidth(document.body.clientWidth)
+  widthWatch ??= new ResizeObserver(entries => {
+    if (tabState.isDisposed) return widthWatch?.disconnect()
     const width = entries.at(-1)?.contentRect.width
-    if (width !== undefined) setPageWidth(width)
+    if (width !== undefined) setWidth(width)
   })
-  stepWatch.observe(document.body)
+  widthWatch.observe(document.body)
 }

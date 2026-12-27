@@ -25,10 +25,10 @@ import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
 import { MIN_TEXT_COLUMN_PT } from '../../core/view/layout'
 import { settledLine } from '../../core/view/settled-line'
 import { TIMED_W } from './paint-timer'
-import { INSET, MARK_W, TEXT_PILL_PAD_X } from './paint-theme'
+import { INSET, TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
+import { rowColumns } from './row-columns'
 import { resultTintOf } from './paint-title-tint'
-import { trunkEl } from './paint-tree'
 
 /**
  * A line a row draws between its title and its panel. `isStatus` marks the row's status or held line, which sits in a
@@ -106,7 +106,7 @@ export function settledLineEl(el: Element, r: RowBlock, above: number, p: Paint,
   if (buttons.length > 0 && settledLineOf(p).isButtonUnder)
     return v_flex()
       .child(el)
-      .child(buttonsEl(buttons, p, r.isAtEdge ? 0 : MARK_W, isInert, false, 0))
+      .child(buttonsEl(buttons, p, rowColumns(r, p).text, isInert, 0))
   const line = h_flex().items_start().child(div().flex_1().min_w(0).child(el))
   if (buttons.length === 0) return line
 
@@ -115,17 +115,13 @@ export function settledLineEl(el: Element, r: RowBlock, above: number, p: Paint,
       .flex_none()
       .ml(INSET)
       .when(buttons.at(-1)?.emphasis === 'quiet', e => e.mr(-2 * TEXT_PILL_PAD_X))
-      .child(buttonsEl(buttons, p, 0, isInert, false, above)),
+      .child(buttonsEl(buttons, p, 0, isInert, above)),
   )
 }
 
-/** `el` with the trunk beside it, `trunk`, outside its fade, so the tree stays whole while the line fades or hides. */
-const withTrunk = (el: Element, trunk: Element | null): Element =>
-  trunk ? v_flex().relative().child(el).child(trunk) : el
-
 /**
- * The lines a row draws between its title and its panel, drawn by `lineEl`, for `shown`, the form the row draws, each
- * with the trunk `trunkOf` gives beside it, which fades only with the panel. A closing row keeps the lines of the open
+ * The lines a row draws between its title and its panel, drawn by `lineEl`, for `shown`, the form the row draws.
+ * A closing row keeps the lines of the open
  * form it closes from while its panel holds its height, as it keeps that form's panel, so a line its closed form adds,
  * such as a press's "Sending…" that its buttons held under them, does not push the fading panel down. A kept line its
  * closed form drops fades out with the panel (`withPanel`). When a press closed the row (`isPanelPressed`), a line its
@@ -143,14 +139,13 @@ export function titleLineEls(
   m: RowMotion | undefined,
   p: Paint,
   lineEl: (l: TitleLine, n: number, fade?: (el: Element) => Element) => Element,
-  trunkOf: (n: number) => Element | null,
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null
     const fade = label ? (el: Element) => fadedLabel(div().child(el), `settled label ${r.id}`, label, p) : undefined
     const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n))
-    return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped)
+    return leavingEl(r, l, el, n, p, isFadeStopped)
   }
   const closing = m?.closing ?? null
   const lines = linesOf(shown, p)
@@ -171,7 +166,7 @@ export function titleLineEls(
 
   const comes = lines.map((l, n) => {
     const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined || (l.isStatus === true && m.isLineCome)
-    return !isAdded(l) || isMovedByHold ? drawn(l, n) : addedLineEl(r, m, lineEl(l, n), n, p, trunkOf(n))
+    return !isAdded(l) || isMovedByHold ? drawn(l, n) : addedLineEl(r, m, lineEl(l, n), n, p)
   })
 
   return { lines: comes, over: [] }
@@ -180,13 +175,12 @@ export function titleLineEls(
 /**
  * A line a closing row's closed form adds once its panel is left out, in a box of its own. While the panel still shows
  * as it fades, as in a close that turns back an open before its panel faded in, the box stays shut and the line hidden,
- * so the panel does not move and the tree beside it, which fades with the panel, stays whole. Then the box opens from
+ * so the panel does not move. Then the box opens from
  * none, with the row's box. A box that opens in the close's first draw does the same, and one under a panel that faded
  * before the close left it out takes the line's height at once. The line fades in once its box is nearly open and the
- * part of the row's box under its title is nearly at its height (`restFadesAt`). The trunk beside the line spans the
- * box at the height it is drawn, so the tree stays whole as the box opens.
+ * part of the row's box under its title is nearly at its height (`restFadesAt`).
  */
-function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint, trunk: Element | null): Element {
+function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint): Element {
   const name = addedStatusId(r.id, n)
   const boxKey = addedAboveId(r.id, n)
   const lineKey = addedAboveLineId(r.id, n)
@@ -200,7 +194,7 @@ function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint
   const fade = isShut ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt }
   const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p)
 
-  return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk)
+  return sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown)))
 }
 
 /** Lines drawn over what follows them, from where they start, taking no space. */
@@ -216,29 +210,17 @@ const overEl = (els: Element[]): Element =>
  * in a box that never opened, holds no space. A status at rest reports its height as its box's, so a status that comes
  * in its place moves the box from where it is drawn. Other lines draw as they are.
  */
-function leavingEl(
-  r: RowBlock,
-  l: TitleLine,
-  el: Element,
-  n: number,
-  p: Paint,
-  trunk: Element | null,
-  isFadeStopped: boolean,
-): Element {
+function leavingEl(r: RowBlock, l: TitleLine, el: Element, n: number, p: Paint, isFadeStopped: boolean): Element {
   const leftAt = l.leftAt
-  if (l.cameAt !== undefined) return comingEl(r, l, l.cameAt, el, n, p, trunk, isFadeStopped)
-  if (leftAt === undefined) {
-    const whole = withTrunk(el, trunk)
-    return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
-  }
+  if (l.cameAt !== undefined) return comingEl(r, l, l.cameAt, el, n, p, isFadeStopped)
+  if (leftAt === undefined) return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, el)) : el
   const name = statusLineId(r.id, n)
   const isStart = p.now === leftAt
   const shownNow = isStart
     ? (p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedStatusId(r.id, n), p.now) ?? 1)
     : (p.fades.shownOf(name, p.now) ?? 1)
   const isFading = p.now < leftAt + HOLD_MS && (l.isHidden === true || shownNow > 0)
-  const faded = l.isHidden ? el : fadeEl(el, name, isStart ? shownNow : 0, { duration: LEAVE_FADE_MS }, p)
-  const shown = withTrunk(faded, trunk)
+  const shown = l.isHidden ? el : fadeEl(el, name, isStart ? shownNow : 0, { duration: LEAVE_FADE_MS }, p)
   const box = springBox(`fit ${aboveId(r.id)}`, isFading ? p.heights.get(aboveLineId(r.id)) : 0)
 
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)))
@@ -259,7 +241,6 @@ function comingEl(
   el: Element,
   n: number,
   p: Paint,
-  trunk: Element | null,
   isFadeStopped: boolean,
 ): Element {
   const isStart = p.now === cameAt
@@ -273,7 +254,7 @@ function comingEl(
     startsAt: isStart ? p.now : boxOpensAt(p, boxId, boxTo, enterDelayMs(height ?? 0, { x: from, v: 0 })),
     isStopped: isFadeStopped,
   }
-  const shown = withTrunk(fadeEl(el, name, isStart ? (l.isSwapped ? 0 : FAINT_OPACITY) : 1, fade, p), trunk)
+  const shown = fadeEl(el, name, isStart ? (l.isSwapped ? 0 : FAINT_OPACITY) : 1, fade, p)
   const box = springBox(boxId, boxTo)
 
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)))
@@ -283,8 +264,7 @@ function comingEl(
  * A row's body lines, `els` drawn for `lines`, with the lines the open row dropped, as `withDropped` puts them in
  * `lines`, in a box of their own, or null when it dropped none: they fade out while the box holds its height, then the
  * box shuts, with the row's box, so the lines under them glide up. In a panel the row no longer acts on, `isLeft`, the
- * box holds its height and the lines the opacity they show, so they fade out with the panel. The trunk beside lines the
- * tree goes on under does not fade, so it keeps joining the lines above and under them.
+ * box holds its height and the lines the opacity they show, so they fade out with the panel.
  */
 function droppedEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, isLeft: boolean): Element[] | null {
   const d = r.droppedLines
@@ -295,15 +275,13 @@ function droppedEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, 
   const name = droppedId(r.id)
   const isHolding = isLeft || p.now < d.leftAt + HOLD_MS
   const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft }
-  const faded = fadeEl(
+  const shown = fadeEl(
     v_flex().id(name).children(els.slice(d.at, end).flat()),
     name,
     p.now === d.leftAt ? 1 : 0,
     fade,
     p,
   )
-  const isOnTrunk = d.lines.some(l => l.tree === 'tee' || l.tree === 'trunk') && !d.lines.some(l => l.tree === 'last')
-  const shown = withTrunk(faded, isOnTrunk ? trunkEl(0, null, p.t, r.isSelected) : null)
   const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0)
 
   return [

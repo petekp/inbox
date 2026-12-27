@@ -76,10 +76,14 @@ export function paneRowKeys(
   const desktopRowTextPt = desktopColumnPt(DESKTOP_MARK_CELLS)
   const desktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) =>
     a.icon ? `${a.icon} ${shownLabel(a)}` : shownLabel(a)
-  /** A native Button grows to its whole label and widens its row with it, so a label wider than the row is cut here. */
-  const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) => {
+  /**
+   * A native Button grows to its whole label and widens its row with it, so a label wider than the row, or than `widthPt`,
+   * is cut here.
+   */
+  const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>, widthPt: number) => {
     const icon = a.icon ? `${a.icon} ` : ''
-    const fits = (label: string) => desktopButtonPt(icon + label, a.variant === 'primary') <= desktopRowTextPt
+    const room = Math.min(desktopRowTextPt, widthPt)
+    const fits = (label: string) => desktopButtonPt(icon + label, a.variant === 'primary') <= room
     const label = actionLabel({ label: a.label, isPrimary: a.variant === 'primary', isOut: a.isOut }, fits)
 
     return icon + cutLine(label, fits)
@@ -87,6 +91,7 @@ export function paneRowKeys(
   /** A terminal button's label, wrapped to `width` cells when it is given and the label is wider. */
   const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey' | 'isOut'>, width = Infinity) =>
     terminalLabelLines(shownLabel(a), a, width).join(`\n${' '.repeat(terminalLabelCells(a))}`)
+  /** A row's button, its label wrapped or cut to `width`, points on desktop and cells in the terminal. */
   const keyedButton =
     (rowId: string, isFollowUp = false, width = Infinity, isPrimaryBold = false) =>
     ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, ...action }: KeyAction) => {
@@ -98,7 +103,7 @@ export function paneRowKeys(
         <Button
           {...action}
           {...(isFollowUp ? { plain: true } : emphasis === 'primary' ? { variant: 'primary' as const } : {})}
-          label={fittedDesktopLabel({ ...action, isOut, ...(icon ? { icon } : {}) })}
+          label={fittedDesktopLabel({ ...action, isOut, ...(icon ? { icon } : {}) }, width)}
           {...(isDim || isFollowUp ? { dimColor: true } : {})}
           onPress={press => unlessGuarded(rowId, press, action.onPress)}
         />
@@ -129,7 +134,7 @@ export function paneRowKeys(
     }
   // Emptied here, after the drawing's reads, so a click that lands while they run still finds the last presses.
   if (hasClient) followUpPresses.clear()
-  const followUpLinks = (rowId: string, more: KeyAction[]) => {
+  const followUpLinks = (rowId: string, more: KeyAction[], widthPt: number) => {
     if (!hasClient || maySendBeHeld(lastActions, rowId)) return null
     for (const a of more) followUpPresses.set(a.key, press => unlessGuarded(rowId, press, a.onPress))
     const props: LinksProps = {
@@ -146,7 +151,8 @@ export function paneRowKeys(
       pad: DESKTOP_PILL_PAD_CELLS,
       fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
       slack: DESKTOP_LINK_SLACK_CELLS,
-      fallbackColumns: desktopTextColumns(DESKTOP_MARK_CELLS),
+      fallbackColumns:
+        desktopTextColumns(DESKTOP_MARK_CELLS) - Math.max(0, desktopRowTextPt - widthPt) / DESKTOP_CELL_PT,
       isGuarded: isRowGuarded(rowId),
       colors: { muted: pal.muted, hover: null, pressed: pal.pressed ?? null },
     }
@@ -184,10 +190,12 @@ export function paneRowKeys(
           >
             {reply ? (
               <Box marginLeft={-DESKTOP_BUTTON_PAD_CELLS} marginRight={-DESKTOP_BUTTON_PAD_CELLS}>
-                {keyedButton(rowId, true)(reply)}
+                {keyedButton(rowId, true, width)(reply)}
               </Box>
             ) : null}
-            {links.length > 0 ? (followUpLinks(rowId, links) ?? links.map(keyedButton(rowId, true, width))) : null}
+            {links.length > 0
+              ? (followUpLinks(rowId, links, width) ?? links.map(keyedButton(rowId, true, width)))
+              : null}
           </Box>
         ) : null}
       </Box>
@@ -227,23 +235,23 @@ export function paneRowKeys(
     )
   }
   // Desktop's links Box wraps as a whole by its own width, so only the terminal draws a second row.
-  const actionRows = (rowId: string, keys: KeyAction[], more: KeyAction[], terminalWidth: number) =>
-    look === 'terminal' && terminalActionLines(keys, more, terminalWidth).isFollowUpLineNew ? (
+  const actionRows = (rowId: string, keys: KeyAction[], more: KeyAction[], width: number) =>
+    look === 'terminal' && terminalActionLines(keys, more, width).isFollowUpLineNew ? (
       <Box flexDirection="column">
-        {keyRow(rowId, keys, [], terminalWidth)}
-        {keyRow(rowId, [], more, terminalWidth)}
+        {keyRow(rowId, keys, [], width)}
+        {keyRow(rowId, [], more, width)}
       </Box>
     ) : (
-      keyRow(rowId, keys, more, terminalWidth)
+      keyRow(rowId, keys, more, width)
     )
   const pressable = (keys: KeyAction[]) => keys.filter(k => Input || !k.key.startsWith('typekey-'))
-  /** Whether a question's answers fit side by side on one line of its text column, `width` cells in the terminal. */
+  /** Whether a question's answers fit side by side on one line of `width`, points on desktop and cells in the terminal. */
   const answersFit = (answers: KeyAction[], width: number) =>
     look === 'desktop'
       ? answersFitLine(
           answers.map(a => desktopButtonPt(shownLabel(a), a.variant === 'primary')),
           space.buttonGap * DESKTOP_CELL_PT,
-          desktopRowTextPt,
+          width,
         )
       : answersFitLine(answers.map(terminalKeyCells), space.buttonGap, width)
   const rowActions = (

@@ -31,7 +31,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/panel-entries.ts` | omp adapter. Each tab's entries: the Asks and Finds groups, the stop line, the PRs tab, the Status page and Help. |
 | `omp/src/panel-keys.ts` | omp adapter. `handleKey`, which maps each key to controller events and the panel's own focus and scroll, `applyEvents`, which runs them through `reduceUi`, `selectedLine`, the line the cursor draws on, and `herdrAnswerOf`, which answers the Herdr install question from y and q on any tab. |
 | `omp/src/panel-text.ts` | omp adapter. Measures, cuts and wraps text that holds ANSI styles, and draws inline Markdown as those styles (`inlineIndented`). |
-| `omp/src/panel-ask-tree.ts` | omp adapter. An open row's Holds up line, context and option lines as ├─, └─ and │ lines. |
+| `omp/src/panel-ask-tree.ts` | omp adapter. An open row's Holds up line, context and earlier answer, then its answers on ├─, └─ and │ lines. |
 | `omp/src/panel-draw.ts` | omp adapter. Draws a line with its marks and buttons, a banner in its box, and the Herdr install question's answers under its banner. |
 | `omp/src/panel-page.ts` | omp adapter. Draws the Status page's rows: the columns they sit at, the tree, stall words, rules and buttons. |
 | `omp/src/panel-goal.ts` | omp adapter. Draws the Status page's goal section: its heading, the goal or the line that says none is set, its buttons, its text field, the Now line and the milestones. |

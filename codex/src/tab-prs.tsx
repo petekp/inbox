@@ -34,6 +34,7 @@ import { KeyButton, ResultMarkView, GroupTitle, Banner, EmptyState } from './tab
 import { prPressEffect } from '../../core/view/pr-press'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { ListRow } from './tab-list'
+import { STEPPED_IN } from './tab-part-gap'
 import { pressLine } from './tab-pr-lines'
 import { ResultTint } from './tab-title-tint'
 import type { PressLine } from './tab-pr-lines'
@@ -244,13 +245,13 @@ function PrBody({
   return (
     <>
       {pr.error ? <div class="pr-status tone-error">{prRefreshFailedText(pr.error)}</div> : null}
-      <div class="pr-actions keys">
+      <div class="pr-actions keys" {...STEPPED_IN}>
         {keys.map(k => (
           <KeyButton k={k} />
         ))}
       </div>
       {line ? (
-        <div data-motion={tracks ? undefined : prLineMotion(id)}>
+        <div data-motion={tracks ? undefined : prLineMotion(id)} {...STEPPED_IN}>
           <PrLine line={line} />
         </div>
       ) : null}

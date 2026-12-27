@@ -49,6 +49,24 @@ const SUPPORTING_PARTS: readonly RowPart[] = ['holdsUp', 'context', 'detail', 'n
 /** Whether `part` draws at the supporting text level, a step brighter than muted. */
 export const isSupportingPart = (part: RowPart): boolean => SUPPORTING_PARTS.includes(part)
 
+/** The title and the text that explains it, which share the row's left edge. */
+const TITLE_LEVEL_PARTS: readonly RowPart[] = [
+  'title',
+  'titleStatus',
+  'holdsUp',
+  'context',
+  'earlier',
+  'detail',
+  'file',
+  'prText',
+]
+
+/**
+ * Whether `part` sits one step in from the row's title: what the person can act on, and the lines that go with it. Each
+ * look draws the step with `openRowColumns` or `openRowCells` in `core/view/layout.ts`.
+ */
+export const isSteppedIn = (part: RowPart): boolean => !TITLE_LEVEL_PARTS.includes(part)
+
 /**
  * The steps of the scale a gap between two parts takes. `inside` and `list` join two parts into one group, as a title
  * and the line under it, or an answer and its note. `child`, `control` and `item` sit between groups. Every step inside

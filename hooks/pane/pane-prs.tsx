@@ -31,6 +31,7 @@ import { DOT, type SettledState } from '../../core/view/rows'
 import { desktopTextPt } from './desktop-metrics'
 import { glued, partedLines, terminalSettledTitle } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
+import { openRowStep } from './pane-open-step'
 import type { PanePrRows } from './pane-pr-rows'
 
 export function panePrBlocks({
@@ -171,6 +172,7 @@ export function panePrBlocks({
         {isStatusBeside ? null : statusLines.map((line, n) => <Text wrap="wrap">{statusText(line, n)}</Text>)}
       </Box>
     )
+    const { step } = openRowStep(look, look === 'desktop' ? desktopRowTextPt : listColumns - 2)
     const statusBlock = (
       <Box flexDirection="column">
         {pr.error ? (
@@ -186,6 +188,7 @@ export function panePrBlocks({
           columnGap={space.buttonGap}
           rowGap={look === 'desktop' ? 1 : 0}
           marginTop={blankLine}
+          marginLeft={step}
         >
           {prActions.map(a =>
             a.emphasis === 'quiet' ? (
@@ -203,7 +206,11 @@ export function panePrBlocks({
             ),
           )}
         </Box>
-        {prLast ? <Box marginTop={look === 'desktop' ? 1 : 0}>{prLast}</Box> : null}
+        {prLast ? (
+          <Box marginTop={look === 'desktop' ? 1 : 0} marginLeft={step}>
+            {prLast}
+          </Box>
+        ) : null}
       </Box>
     )
 

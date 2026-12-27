@@ -1,6 +1,7 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
+import { MARK_PT } from '../core/view/layout'
+import { DESKTOP_CELL_PT, DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
@@ -154,7 +155,7 @@ test('a reply field that opens without the keys says to click it, until it has t
   expect(await pane.find({ text: 'Click the field to type' })).toBeUndefined()
 })
 
-test('a desktop reply field’s line takes the row’s whole width less its mark column, beside nothing, in a docked pane', async ($, on) => {
+test('a desktop reply field’s line takes the row’s whole width less its mark column and the open row’s step, beside nothing, in a docked pane', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -201,7 +202,10 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 26 } })
   await pane.press({ key: 'typekey-i1' })
   await clock.settle()
-  expect(await cellsBesideField('i1')).toBe(DESKTOP_MARK_CELLS)
+  const widest = DESKTOP_MARK_CELLS + MARK_PT / DESKTOP_CELL_PT
+  const besideQuestion = await cellsBesideField('i1')
+  expect(besideQuestion).toBeGreaterThan(DESKTOP_MARK_CELLS)
+  expect(besideQuestion).toBeLessThanOrEqual(widest)
 
   const { tabs, gap } = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
   const findingsAt = tabs
@@ -214,7 +218,7 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
   await clock.settle()
   await pane.press({ key: 'typekey-f3' })
   await clock.settle()
-  expect(await cellsBesideField('f3')).toBe(DESKTOP_MARK_CELLS)
+  expect(await cellsBesideField('f3')).toBe(besideQuestion)
 })
 
 test('a press on a question Claude closed since the draw sends nothing and says so', async ($, on) => {

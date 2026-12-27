@@ -327,7 +327,7 @@ test('in the terminal and desktop looks, a question’s context draws whole, mut
   }
 })
 
-test('in the terminal and desktop looks, a recommended answer with a description draws its reason after the description on its own line, the earlier answer draws between the context and the answers, and the answers hang on the row’s tree', async ($, on) => {
+test('in the terminal and desktop looks, a recommended answer with a description draws its reason after the description on its own line, the earlier answer draws between the context and the answers, and only the answers hang on the row’s tree', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -359,12 +359,13 @@ test('in the terminal and desktop looks, a recommended answer with a description
     const optionAt = texts.findIndex(t => t.includes('Touch thumb and finger together'))
     expect([contextAt < earlierAt, earlierAt < optionAt], look).toEqual([true, true])
     if (look === 'terminal') {
-      for (const key of ['trunk-d11', 'tree-context', 'tree-option-0', 'tree-option-1', 'tree-holds-up'])
+      for (const key of ['tree-option-0', 'tree-option-1'])
         expect(await pane.find({ key }), `${look} ${key}`).toBeTruthy()
+      for (const key of ['tree-holds-up', 'tree-context', 'tree-earlier'])
+        expect(await pane.find({ key }), `${look} ${key}`).toBeFalsy()
     } else {
-      expect(await pane.find({ key: 'row-d11-trunk' }), look).toBeTruthy()
       expect(await pane.find({ key: 'row-d11-option-0-tree' }), look).toBeTruthy()
-      expect(await pane.find({ key: 'row-d11-holds-up-tree' }), look).toBeTruthy()
+      expect(await pane.find({ key: 'row-d11-holds-up-tree' }), look).toBeFalsy()
     }
   }
 })

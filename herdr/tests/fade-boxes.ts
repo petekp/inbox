@@ -8,7 +8,6 @@ const FADE_PREFIXES = [
   'tall ',
   'short ',
   'form ',
-  'trunk ',
   'mark ',
   'age ',
   'warning ',

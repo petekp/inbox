@@ -41,9 +41,10 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-herdr-ask.tsx` | Mod only. The Herdr install question's buttons under its banner, and `herdrAskKeys`, the y and q bindings the pane draws hidden in the terminal. |
 | `hooks/pane/pane-row-frame.tsx` | Mod only. `desktopFrame`, the frame a desktop row, group title, PR block or Status row draws in: its mark column, side column and padding. |
 | `hooks/pane/pane-asks.tsx` | Mod only. The Asks and Finds tabs: question, task and finding rows, the Needs you and Finds groups, and a tab's empty state. |
-| `hooks/pane/pane-ask-tree.tsx` | Mod only. An open question's or task's Holds up line, context, option lines, hung on one connector in the terminal, and the entries desktop draws on its own lines. |
+| `hooks/pane/pane-ask-tree.tsx` | Mod only. An open question's or task's text lines and answers, the answers on a connector in the terminal, and the entries desktop draws on its own lines. |
+| `hooks/pane/pane-open-step.ts` | Mod only. How far an open row's answers and buttons step in, in a Box's cells. |
 | `hooks/pane/pane-part-space.ts` | Mod only. `partSpace` turns `partGap` into the value a Box writes: desktop's padding in lines, or the terminal's blank rows. |
-| `hooks/pane/pane-desktop-card.tsx` | Mod only. The selected card of an open question or task on desktop when it has a tree: the title, branch and button frames, inside one Box that draws the border, fill and padding. |
+| `hooks/pane/pane-desktop-card.tsx` | Mod only. The selected card of an open question or task on desktop when it has answers: the text, answer and button frames, inside one Box that draws the border, fill and padding. |
 | `hooks/pane/pane-desktop-tree.tsx` | Mod only. A desktop tree line drawn from 1 pt pieces in a frame's mark column, for the Status tree and an open question's tree. |
 | `hooks/pane/pane-rows.tsx` | Mod only. `listRow`, which draws one list row, selected or not, in both looks. |
 | `hooks/pane/pane-title-tint.ts` | Mod only. `newTitleTint` and `closedMarkTint`, the color a new row's title or a closed row's mark takes for a time. |

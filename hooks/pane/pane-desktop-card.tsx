@@ -5,28 +5,40 @@ import type { PaneRowFrame } from './pane-row-frame'
 import type { PaneRowKeys } from './pane-row-keys'
 import type { PaneRowLines } from './pane-row-lines'
 import type { RowPart } from '../../core/view/row-parts'
+import { OPEN_TRUNK_TOP_PT, openRowColumns } from '../../core/view/layout'
 import {
   DESKTOP_ANSWER_BUTTON_PT,
   DESKTOP_ANSWER_LABEL_CELLS,
-  DESKTOP_ARM_GAP,
+  DESKTOP_CELL_PT,
   DESKTOP_HAIR_PT,
   DESKTOP_MARK_CELLS,
   DESKTOP_ROW_PT,
-  DESKTOP_TREE_AT,
+  desktopPad,
 } from './pane-sizes'
 
 /** An answer's arm meets its button's middle, which sits lower than a line of text's middle. */
 const ANSWER_ARM_AT = (DESKTOP_ANSWER_BUTTON_PT - DESKTOP_HAIR_PT) / 2 / DESKTOP_ROW_PT
 
-const isAnswer = (en: AskEntry | undefined) => en?.option !== undefined || en?.options !== undefined
+/** An answer with its note or reason under it. One frame and one piece of the trunk hold them. */
+type AnswerGroup = { answer: AskEntry; notes: AskEntry[] }
 
-/** An answer's note or reason joins the answer above it, so one frame and one piece of the tree hold both. */
-const isJoined = (en: AskEntry) => en.noteOf !== undefined
+function answerGroups(answers: AskEntry[]): AnswerGroup[] {
+  const groups: AnswerGroup[] = []
+  for (const en of answers) {
+    const last = groups.at(-1)
+    if (last && en.noteOf !== undefined) last.notes.push(en)
+    else groups.push({ answer: en, notes: [] })
+  }
+
+  return groups
+}
+
+const groupEnd = (g: AnswerGroup): RowPart => (g.notes.at(-1) ?? g.answer).part
 
 /**
- * A selected row's card on desktop when its lines hang from the row's ?, ◆ or □ on a tree: the title, each branch, and the
- * answer buttons. The card's border, fill and top and bottom padding sit on one Box around the frames, so the app
- * rounds the whole card once. The app rounds each filled Box, so the frames inside draw no fill or border.
+ * A selected row's card on desktop when it has answers: its title and the text under it, its answers on a trunk, and its
+ * buttons. The card's border, fill and top and bottom padding sit on one Box around the frames, so the app rounds the
+ * whole card once. The app rounds each filled Box, so the frames inside draw no fill or border.
  */
 export function paneDesktopCard({
   Box,
@@ -39,90 +51,59 @@ export function paneDesktopCard({
   sideAge,
   keyedButton,
   partSpace,
-  restColor,
+  entryText,
 }: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'space'> & {
   /** The space between two parts of the card, from `partSpace`. */
   partSpace: (above: RowPart, below: Exclude<RowPart, 'title'>) => number
-  /** The color of an entry's text after its label, from `paneAskTree`. */
-  restColor: (en: AskEntry) => string | undefined
+  /** Draws an entry with no button, from `paneAskTree`. */
+  entryText: (en: AskEntry) => JSX.Element
 } & Pick<PaneRowKeys, 'keyedButton'> &
   Pick<PaneRowFrame, 'desktopFrame'> &
   Pick<ReturnType<typeof paneDesktopTree>, 'desktopTreeLine'> &
   Pick<PaneRowLines, 'gutterMark' | 'sideAge'>) {
-  const hungMarkCenter = DESKTOP_TREE_AT - 1
-  const text = (en: AskEntry) => (
-    <Text wrap="wrap">
-      {en.lead ? <Text color={pal.muted}>{en.lead}</Text> : null}
-      {en.label ? <Text bold={en.lead !== undefined}>{en.label}</Text> : null}
-      <Text color={restColor(en)}>{en.rest}</Text>
-    </Text>
-  )
-  const line = (rowId: string, en: AskEntry, above: AskEntry | undefined) =>
+  const line = (rowId: string, en: AskEntry, above: AskEntry | undefined, widthPt: number) =>
     en.options ? (
       <Box key={en.key} flexDirection="row" columnGap={space.buttonGap}>
-        {en.options.map(keyedButton(rowId))}
+        {en.options.map(keyedButton(rowId, false, widthPt))}
       </Box>
     ) : en.option ? (
       <Box key={en.key} flexDirection="row">
-        {keyedButton(rowId)(en.option)}
-      </Box>
-    ) : en.noteOf ? (
-      <Box key={en.key} marginTop={partSpace(above?.part ?? 'title', en.part)} paddingLeft={DESKTOP_ANSWER_LABEL_CELLS}>
-        {text(en)}
+        {keyedButton(rowId, false, widthPt)(en.option)}
       </Box>
     ) : (
-      <Box key={en.key}>{text(en)}</Box>
+      <Box key={en.key} marginTop={partSpace(above?.part ?? 'title', en.part)} paddingLeft={DESKTOP_ANSWER_LABEL_CELLS}>
+        {entryText(en)}
+      </Box>
     )
-  /** The frames inside the card draw no border, so nothing lies between one frame's line and the next. */
-  const treeBox = (
-    key: string,
-    shape: 'down' | 'pass' | 'mid' | 'last',
-    edge: number,
-    edgeBelow = edge,
-    armAt?: number,
-  ) =>
-    desktopTreeLine(key, shape, {
-      at: hungMarkCenter,
-      arm: DESKTOP_MARK_CELLS - DESKTOP_ARM_GAP - hungMarkCenter,
-      edge,
-      edgeBelow,
-      seam: 0,
-      ...(armAt === undefined ? {} : { armAt }),
-    })
-  /** The space above a frame's first part, under the title or the frame above it. */
-  const spaceAbove = (above: AskEntry[] | undefined, below: AskEntry[], top: RowPart) =>
-    partSpace(above?.at(-1)?.part ?? top, below[0]!.part)
 
   return ({
     row,
-    entries,
-    title,
-    titleStatus,
-    body,
+    answers,
+    text,
+    textEnd,
+    textRoom,
     status,
     keys,
     isKeysBelow,
     gapY,
   }: {
     row: Row
-    entries: AskEntry[]
-    title: JSX.Element
-    /** Why the row's last press was not sent, under the title. */
-    titleStatus: JSX.Element | null
-    /** The row's body under its title, and the part it ends with. */
-    body: { node: JSX.Element; end: RowPart } | null
-    status: { text: string; color: string | undefined }[]
+    /** The row's answers and their notes. */
+    answers: AskEntry[]
+    /** The row's title and the text under it, down to its answers. */
+    text: (JSX.Element | null)[]
+    /** The part `text` ends with. */
+    textEnd: RowPart
+    /** The width of the title's text column, in points. */
+    textRoom: number
+    status: JSX.Element | null
     keys: JSX.Element
     /** Draws `keys` across the side column too, as `desktopFrame`'s `below`. */
     isKeysBelow: boolean
     gapY: number
   }) => {
-    const titleEnd: RowPart = titleStatus ? 'titleStatus' : 'title'
-    const top = body?.end ?? titleEnd
-    const groups = entries.reduce<AskEntry[][]>(
-      (all, en) => (isJoined(en) ? [...all.slice(0, -1), [...all.at(-1)!, en]] : [...all, [en]]),
-      [],
-    )
+    const { step, trunk, armEnd } = openRowColumns(textRoom)
+    const groups = answerGroups(answers)
 
     return (
       <Box
@@ -145,42 +126,34 @@ export function paneDesktopCard({
             padBelow: 0,
             mark: gutterMark(row),
             side: <Text color={pal.selectionFaint ?? pal.faint}>{sideAge(row)}</Text>,
-            tree: treeBox(`row-${row.id}-trunk`, 'down', 0),
-            children: [
-              title,
-              titleStatus,
-              row.subtitle ?? null,
-              body ? (
-                <Box key="detail" marginTop={partSpace(titleEnd, body.end === 'prText' ? 'prText' : 'detail')}>
-                  {body.node}
-                </Box>
-              ) : null,
-            ],
+            children: text,
           })}
           {groups.map((group, n) => {
-            // Two frames split the space between them, so the tree's piece in each reaches the other's.
-            const above = spaceAbove(groups[n - 1], group, top)
-            const padY = n > 0 ? above / 2 : above
-            const padBelow = n < groups.length - 1 ? spaceAbove(group, groups[n + 1]!, top) / 2 : 0
-            const { pos } = group[0]!
-            const shape = pos === 'mid' || pos === 'last' || pos === 'pass' ? pos : null
+            const above = groups[n - 1]
+            const below = groups[n + 1]
+            const key = `row-${row.id}-${group.answer.key}`
+            const lines = [group.answer, ...group.notes]
+            // Two frames split the space between them, so the trunk's piece in each reaches the other's.
+            const padY = above
+              ? partSpace(groupEnd(above), group.answer.part) / 2
+              : partSpace(textEnd, group.answer.part)
+            const padBelow = below ? partSpace(groupEnd(group), below.answer.part) / 2 : 0
 
             return desktopFrame({
-              key: `row-${row.id}-${group[0]!.key}`,
-              markCells: DESKTOP_MARK_CELLS,
+              key,
+              markCells: DESKTOP_MARK_CELLS + step / DESKTOP_CELL_PT,
               isBordered: false,
               padY,
               padBelow,
-              tree: shape
-                ? treeBox(
-                    `row-${row.id}-${group[0]!.key}-tree`,
-                    shape,
-                    padY,
-                    padBelow,
-                    isAnswer(group[0]) ? ANSWER_ARM_AT : undefined,
-                  )
-                : null,
-              children: group.map((en, k) => line(row.id, en, group[k - 1])),
+              tree: desktopTreeLine(`${key}-tree`, below ? 'mid' : 'last', {
+                at: DESKTOP_MARK_CELLS + trunk / DESKTOP_CELL_PT,
+                arm: (armEnd - trunk) / DESKTOP_CELL_PT,
+                edge: above ? padY : padY - desktopPad(OPEN_TRUNK_TOP_PT),
+                edgeBelow: padBelow,
+                seam: 0,
+                armAt: ANSWER_ARM_AT,
+              }),
+              children: lines.map((en, k) => line(row.id, en, lines[k - 1], textRoom - step)),
             })
           })}
           {desktopFrame({
@@ -189,18 +162,7 @@ export function paneDesktopCard({
             isBordered: false,
             padY: 0,
             padBelow: 0,
-            children: [
-              status.length > 0 ? (
-                <Box key="status" flexDirection="column" marginTop={partSpace(entries.at(-1)?.part ?? top, 'status')}>
-                  {status.map(st => (
-                    <Text color={st.color} wrap="wrap">
-                      {st.text}
-                    </Text>
-                  ))}
-                </Box>
-              ) : null,
-              isKeysBelow ? null : keys,
-            ],
+            children: [status, isKeysBelow ? null : keys],
             below: isKeysBelow ? keys : null,
           })}
         </Box>

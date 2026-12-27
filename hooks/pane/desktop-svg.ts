@@ -72,7 +72,7 @@ const findingMarkShape = (mark: string): string =>
 const CHECKBOX_SCALE = 1.25
 /**
  * A toned mark's shape on desktop, or null for one the Svg draws as text from its left edge. An open question's ? and
- * an open task's □ are centred on the trunk as ◆ is, since a tree hangs from each.
+ * an open task's □ are centred where ◆ is.
  */
 export function desktopMarkShape(mark: string): string | null {
   if (mark === WAITS_ON_YOU_MARK.mark) return waitsMarkShape(DESKTOP_LINE_PT / 2)

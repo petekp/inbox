@@ -1,0 +1,35 @@
+import { openRowColumns } from '../../core/view/layout'
+import type { RowPart } from '../../core/view/row-parts'
+import { isSteppedIn } from '../../core/view/row-parts'
+import type { RowBlock } from './blocks'
+import { MARK_W } from './paint-theme'
+import type { Paint } from './paint-theme'
+
+/**
+ * Where a row's parts sit across it, from its mark's left edge: `text`, its title and the text under it, `controls`, the
+ * parts one step in, `controlsRoom`, the width those have, and the trunk and arms of its answers.
+ */
+export type RowColumns = { text: number; controls: number; controlsRoom: number; trunk: number; armEnd: number }
+
+/** How far a row steps in per depth: a row on a tree's arm by the tree's step, other rows by a mark. */
+export const rowStep = (r: RowBlock, p: Paint) => (r.tree ? p.step : MARK_W)
+
+/** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
+export const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))
+
+export function rowColumns(r: RowBlock, p: Paint): RowColumns {
+  const text = r.isAtEdge ? 0 : MARK_W
+  const textRoom = contentWidth(r, p) - text
+  const { step, trunk, armEnd } = openRowColumns(textRoom)
+
+  return {
+    text,
+    controls: text + step,
+    controlsRoom: Math.max(0, textRoom - step),
+    trunk: text + trunk,
+    armEnd: text + armEnd,
+  }
+}
+
+/** Where `part` starts in a row with columns `x`. */
+export const partX = (part: RowPart, x: RowColumns): number => (isSteppedIn(part) ? x.controls : x.text)

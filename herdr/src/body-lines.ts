@@ -117,18 +117,13 @@ export const addedRise = (r: RowBlock, now: number, heights: Sizes): number =>
 export const droppedDrop = (r: RowBlock, now: number, heights: Sizes): number =>
   r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? (heights.get(droppedId(r.id)) ?? 0) : 0
 
-/**
- * The body lines an open row draws: its own, with the lines it dropped where they were, while they leave. Lines that
- * ended the tree leave without their strokes, as the line above them already draws the tree's end.
- */
+/** The body lines an open row draws: its own, with the lines it dropped where they were, while they leave. */
 export function withDropped(r: RowBlock, lines: BodyLine[]): BodyLine[] {
   const d = r.droppedLines
   const isThere = d !== undefined && lines.map(bodyKey).join('\n') === d.keys.join('\n')
   if (!isThere) return lines
-  const isTreeEnd = d.lines.some(l => l.tree === 'last')
-  const leaving = isTreeEnd ? d.lines.map(({ tree: _, ...l }) => l) : d.lines
 
-  return [...lines.slice(0, d.at), ...leaving, ...lines.slice(d.at)]
+  return [...lines.slice(0, d.at), ...d.lines, ...lines.slice(d.at)]
 }
 
 /** What `stepBodies` steps from: each open row's body lines as last drawn, and the lines it added or dropped. */

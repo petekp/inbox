@@ -185,12 +185,17 @@ export const terminalDeepestAt =
 /**
  * The step the terminal and omp nest Status rows by in `columns` cells, counted from the list's mark column to the last cell its
  * text may take, after marks `markCells` wide, with the deepest row's mark at `deepestAt`. They lay out in whole cells,
- * so the step drops from full to narrow when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text.
+ * so the step drops from full to narrow when the deepest row would keep less than `minText` cells of text.
  */
-export function cellStep(columns: number, markCells: number, deepestAt: DeepestMarkAt): number {
+export function cellStep(
+  columns: number,
+  markCells: number,
+  deepestAt: DeepestMarkAt,
+  minText: number = MIN_TEXT_COLUMN_CELLS,
+): number {
   const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full)
 
-  return textAtFull >= MIN_TEXT_COLUMN_CELLS ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow
+  return textAtFull >= minText ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow
 }
 
 /**
@@ -201,6 +206,46 @@ export function cellStep(columns: number, markCells: number, deepestAt: DeepestM
 export function actionsOutdent(step: number, s: IndentSizes): number {
   return (s.mark * (s.mark - step)) / (s.mark - s.minStep)
 }
+
+/**
+ * The text an open row's button labels and notes keep before its step shrinks, in points, and in cells for the terminal
+ * and omp: a short answer with its "(recommended)" on one line.
+ */
+export const OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT
+export const OPEN_MIN_TEXT_CELLS = 22
+
+/** How far right of its title an open row's trunk runs, at the full step. */
+export const OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT
+
+/** From the last line of text over an open row's answers down to the trunk that starts under it. */
+export const OPEN_TRUNK_TOP_PT = 3
+
+/** From the end of an arm to the answer it points at. */
+export const OPEN_ARM_GAP_PT = SPACE_UNIT
+
+/**
+ * Where an open row's parts sit in the point looks, from its title's left edge: `step`, where the parts `isSteppedIn`
+ * names start, `trunk`, where the line to its answers runs, and `armEnd`, where that line's arms stop.
+ */
+export type OpenRowColumns = { step: number; trunk: number; armEnd: number }
+
+/**
+ * An open row's columns, with `textRoom` for its title's text. The step is the Status page's, and shrinks by the same
+ * rule where a button's label, and the note under it, would keep less than `OPEN_MIN_TEXT_PT`.
+ */
+export function openRowColumns(textRoom: number): OpenRowColumns {
+  const sizes = { ...STATUS_INDENT_PT, minText: OPEN_MIN_TEXT_PT, deepest: 1 }
+  const step = indentStep(textRoom + 2 * EDGE_PT + MARK_PT, sizes, BUTTON_BORDER_PT + BUTTON_PAD_X_PT)
+
+  return { step, trunk: Math.round((step * OPEN_TRUNK_X_PT) / MARK_PT), armEnd: step - OPEN_ARM_GAP_PT }
+}
+
+/**
+ * How far the terminal and omp step an open row's parts in, in cells, with `textColumns` for its title's text and notes
+ * `noteInset` cells in from their answers. The step is a trunk, its arm and a space, or in a narrow row no space.
+ */
+export const openRowCells = (textColumns: number, noteInset: number): number =>
+  cellStep(textColumns, noteInset, step => step, OPEN_MIN_TEXT_CELLS)
 
 /**
  * How far the path's line stops from the middle of a milestone's mark, above it and below it. Each stretch between two

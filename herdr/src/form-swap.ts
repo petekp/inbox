@@ -251,8 +251,7 @@ export function waitSwap(
  * The change with its new form's lines shown at once when `isPressed` says a press holds the row's panel faint while
  * they wait (`panelPressOf`, `isPanelFaint`): from the press's own draw, or, when the press came while the old lines still faded out,
  * from the draw after the new form's first, which drew them hidden as it took their place. The panel's own steps then
- * hold it faint and fade it in, so the press shows at once and the trunk beside the title, which fades with the panel,
- * never shows over lines still hidden.
+ * hold it faint and fade it in, so the press shows at once.
  */
 export function pressSwap(s: FormSwap | null, isPressed: boolean, now: number): FormSwap | null {
   const isWaiting =
@@ -326,8 +325,8 @@ export const swapTimes = (s: FormSwap | null): number[] =>
  * until their wait for the row's space ends (`waitSwap`), or `FAINT_OPACITY` from `faintFrom` when the change follows
  * the person's input, then fades in with them, so it never trails them. A change
  * that turned back to the open form (`isBack`) shows its panel whole at once when it showed whole as the change started,
- * and its steps say so, so a close after it holds the panel's space (`isBackWhole`). That panel, and the trunk beside
- * the title, ease back with the lines from what their fade out had reached. One whose panel still waited or
+ * and its steps say so, so a close after it holds the panel's space (`isBackWhole`). That panel eases
+ * back with the lines from what its fade out had reached. One whose panel still waited or
  * faded in as its row opened goes on as any opening row's panel does. A form Undo brought back closed has no panel, so a row the selection then opens shows
  * its panel as any opening row does. A press that ended the lines' wait keeps its own steps. `isWithLines` says the
  * panel shows what the open form's lines show, which the row's form fades as a whole.

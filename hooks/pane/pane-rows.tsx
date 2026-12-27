@@ -4,6 +4,7 @@ import { paneState } from '../mod/mod-state'
 import { paneAskTree } from './pane-ask-tree'
 import { paneDesktopCard } from './pane-desktop-card'
 import { paneDesktopTree } from './pane-desktop-tree'
+import { openRowStep } from './pane-open-step'
 import { partSpace } from './pane-part-space'
 import { newTitleTint } from './pane-title-tint'
 import type { PaneHandlers, PaneRowsCtx, Row } from './pane-context'
@@ -26,6 +27,7 @@ import {
   terminalFieldRows,
   TREE_LINE_AT,
 } from './pane-sizes'
+import { isSteppedIn } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
 import { DOT, ROW_COPY } from '../../core/view/rows'
 import { lineCount, partedLines, SELECTION_BAR, statusAfterTitle, type TreePos } from './terminal-text'
@@ -88,12 +90,7 @@ export function paneRows(
   const handleTint = (row: Row) =>
     newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted) ??
     (row.isMarkDone ? feedbackLabel(row.id, row)?.done?.color : undefined)
-  const { askTree, rowEntries, hasTree, restColor, treeTextIndent } = paneAskTree(
-    { look, Box, Text, pal, space },
-    { branch },
-    keyedButton,
-    answersFit,
-  )
+  const { askTree, rowEntries, entryText } = paneAskTree({ Box, Text, pal, space }, { branch }, keyedButton, answersFit)
   const { desktopTreeLine } = paneDesktopTree({ Box, desktopHairline, pal })
   const spaceBetween = partSpace(look, isInline)
   const desktopCard = paneDesktopCard({
@@ -102,7 +99,7 @@ export function paneRows(
     pal,
     space,
     partSpace: spaceBetween,
-    restColor,
+    entryText,
     desktopFrame,
     desktopTreeLine,
     gutterMark,
@@ -155,15 +152,16 @@ export function paneRows(
       )
     const isTyping = Input !== null && !!row.typeHint && typing === row.id
     const textWidth = listColumns - 1 - markColumns.textAt
+    const { step, room } = openRowStep(look, look === 'desktop' ? desktopRowTextPt : textWidth)
     const submitLabel = look === 'desktop' ? ROW_COPY.send : 'send'
     const isDesktopFieldLine = isTyping && look === 'desktop'
     /** The field's line runs under the row's side column, which holds only the age beside the title. */
-    const fieldPt = desktopFieldPt(desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT)
-    const fieldColumns = terminalFieldColumns(release, textWidth, e.props.bodyColumns)
+    const fieldPt = desktopFieldPt(room + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT)
+    const fieldColumns = terminalFieldColumns(release, room, e.props.bodyColumns)
     const fieldRowCount = (text: string) =>
       look === 'desktop'
         ? desktopFieldRows(text, fieldPt, (line, pt) => desktopLines(line, pt).length)
-        : terminalFieldRows(text, submitLabel, { textColumns: textWidth, boxColumns: fieldColumns }, lineCount)
+        : terminalFieldRows(text, submitLabel, { textColumns: room, boxColumns: fieldColumns }, lineCount)
     const fieldRowsNow = !isTyping ? 1 : fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')
     const field =
       Input && isTyping ? (
@@ -181,14 +179,10 @@ export function paneRows(
     const f = feedbackLabel(row.id, row)
     const isStatusUnder = f !== null && isStatusUnderActions(f.feedback, isSelected)
     const titleAfter = (isStatusUnder ? null : pressedAge(row)) ?? (isAgeInSide ? undefined : row.titleAfter)
-    const { treeEntries, isDesktopTree, descriptionEntries } = rowEntries(row.view, {
-      options,
-      answerRow,
-      textWidth,
-      isSelected,
-    })
-    const fitsStatusLine = (text: string) =>
-      look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= textWidth
+    const entries = row.view && isSelected ? rowEntries(row.view, options, answerRow, room) : []
+    const answerEntries = entries.filter(en => isSteppedIn(en.part))
+    const isDesktopTree = look === 'desktop' && answerEntries.length > 0
+    const fitsStatusLine = (text: string) => (look === 'desktop' ? desktopTextPt(text) : cellWidth(text)) <= room
     const noteLines = row.fold?.note ? partedLines(row.fold.note.split(DOT), fitsStatusLine) : []
     const status = [
       ...noteLines.map(text => ({ text, color: pal.muted })),
@@ -221,8 +215,8 @@ export function paneRows(
           titleLines -
           (titleStatus ? lineCount(titleStatus.text, textWidth) : 0) -
           status.length -
-          keyLines(keys, more, textWidth) -
-          (isStatusUnder ? lineCount(f.text, textWidth) : 0)
+          keyLines(keys, more, room) -
+          (isStatusUnder ? lineCount(f.text, room) : 0)
         : null
     const body =
       bodyLines !== null && row.clippedBody && row.body
@@ -230,42 +224,44 @@ export function paneRows(
         : row.bodyAt
           ? row.bodyAt(look === 'desktop' ? fitsTitleLine : s => cellWidth(s) <= textWidth)
           : (row.body ?? null)
-    const isTrunkBridged = look === 'terminal' && isSelected && row.view !== undefined && hasTree(row.view, options)
-    const descriptionsBlock = row.view ? askTree(row.view.id, descriptionEntries, textWidth, spaceBetween) : null
     const bodyEnd: RowPart = body ? (row.bodyEnd ?? 'prText') : titleEnd
-    const treeEnd = (isDesktopTree ? treeEntries : descriptionEntries).at(-1)?.part ?? bodyEnd
+    const treeEnd = entries.at(-1)?.part ?? bodyEnd
+    const descriptionsBlock = row.view
+      ? askTree(
+          row.view.id,
+          isDesktopTree ? entries.filter(en => !isSteppedIn(en.part)) : entries,
+          { top: bodyEnd, step, width: room },
+          spaceBetween,
+        )
+      : null
     const actionsPart = isTyping ? 'field' : 'buttons'
     const bodyBlock = body ? (
       <Box marginTop={spaceBetween(titleEnd, row.bodyEnd ? 'detail' : 'prText')}>{body}</Box>
     ) : null
-    const trunked = (above: JSX.Element) =>
-      isTrunkBridged ? (
-        <Box
-          flexDirection="column"
-          position="relative"
-          overflow="hidden"
-          marginLeft={-treeTextIndent}
-          paddingLeft={treeTextIndent}
-        >
-          {branch('pass', 0, 0, pal.selectionLine ?? pal.line, 1, `trunk-${row.id}`)}
-          {above}
+    const statusBlock =
+      status.length > 0 ? (
+        <Box key="status" flexDirection="column" marginLeft={step} marginTop={spaceBetween(treeEnd, 'status')}>
+          {status.map(st => (
+            <Text color={st.color} wrap="wrap">
+              {st.text}
+            </Text>
+          ))}
         </Box>
-      ) : (
-        above
-      )
+      ) : null
     const keysBlock = (
       <Box
         key="actions"
         flexDirection="column"
+        marginLeft={step}
         marginTop={spaceBetween(status.length > 0 ? 'status' : treeEnd, actionsPart)}
       >
         {isTyping && field
           ? fieldOverButtons({ look, Box }, `field-${row.id}`, field, fieldKeyRow(row.id, fieldActions(row)), {
               desktopPt: fieldPt,
-              textColumns: textWidth,
+              textColumns: room,
               fieldColumns,
             })
-          : actionRows(row.id, keys, more, textWidth)}
+          : actionRows(row.id, keys, more, room)}
         {isStatusUnder ? (
           <Box key="result" marginTop={spaceBetween(actionsPart, 'result')}>
             <Text color={f.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">
@@ -314,11 +310,11 @@ export function paneRows(
     if (isDesktopTree)
       return desktopCard({
         row,
-        entries: treeEntries,
-        title: desktopTitle,
-        titleStatus: titleStatusBlock,
-        body: body ? { node: body, end: bodyEnd } : null,
-        status,
+        answers: answerEntries,
+        text: [desktopTitle, titleStatusBlock, row.subtitle ?? null, bodyBlock, descriptionsBlock],
+        textEnd: entries.findLast(en => !isSteppedIn(en.part))?.part ?? bodyEnd,
+        textRoom: desktopRowTextPt,
+        status: statusBlock,
         keys: keysBlock,
         isKeysBelow: isDesktopFieldLine,
         gapY: selectedGapY,
@@ -347,15 +343,7 @@ export function paneRows(
               row.subtitle ?? null,
               bodyBlock,
               descriptionsBlock,
-              status.length > 0 ? (
-                <Box key="status" flexDirection="column" marginTop={spaceBetween(treeEnd, 'status')}>
-                  {status.map(st => (
-                    <Text color={st.color} wrap="wrap">
-                      {st.text}
-                    </Text>
-                  ))}
-                </Box>
-              ) : null,
+              statusBlock,
               isDesktopFieldLine ? null : keysBlock,
             ],
             below: isDesktopFieldLine ? keysBlock : null,
@@ -392,33 +380,15 @@ export function paneRows(
         </Box>
         {isSelected ? (
           <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1} paddingY={space.rowPad}>
-            {trunked(
-              <Box flexDirection="column">
-                {openTitle(
-                  row,
-                  () => void pressTitle(row.id),
-                  textWidth - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0),
-                  after,
-                  {
-                    titleColor: newTitleColor(row.id),
-                    done: isStatusUnder ? null : f?.done,
-                  },
-                )}
-                {titleStatusBlock}
-                {row.subtitle}
-                {bodyBlock}
-              </Box>,
-            )}
+            {openTitle(row, () => void pressTitle(row.id), textWidth - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0), after, {
+              titleColor: newTitleColor(row.id),
+              done: isStatusUnder ? null : f?.done,
+            })}
+            {titleStatusBlock}
+            {row.subtitle}
+            {bodyBlock}
             {descriptionsBlock}
-            {status.length > 0 ? (
-              <Box key="status" flexDirection="column" marginTop={spaceBetween(treeEnd, 'status')}>
-                {status.map(s => (
-                  <Text color={s.color} wrap="wrap">
-                    {s.text}
-                  </Text>
-                ))}
-              </Box>
-            ) : null}
+            {statusBlock}
             {keysBlock}
           </Box>
         ) : (

@@ -9,7 +9,6 @@ import { actionLabel } from '../../core/view/rows'
 import type { Button, Mark } from './blocks'
 import {
   BUTTON_H,
-  BUTTON_LABEL_X,
   BUTTON_PAD_X,
   BUTTON_PAD_Y,
   CONTROL_GAP,
@@ -224,20 +223,18 @@ export const buttonsEl = (
   p: Paint,
   indent: number,
   isInert: boolean | ((b: Button) => boolean) = false,
-  followsAnswers = false,
   above: number = CONTROL_GAP,
   shown: (b: Button, el: Element) => Element = (_, el) => el,
   width?: number,
   endGap?: number,
 ): Element => {
   const inertOf = (b: Button) => (typeof isInert === 'boolean' ? isInert : isInert(b))
-  const outdent = followsAnswers ? BUTTON_LABEL_X : 0
   const followUps = buttons.filter(b => b.isFollowUp)
   const others = buttons.filter(b => !b.isFollowUp)
   const lastPill = others.findLastIndex(b => b.emphasis !== 'quiet')
   const upToLastPill = others.slice(0, lastPill + 1)
   const recommended = others.filter(b => b.unmarkedLabel !== undefined)
-  const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent))
+  const room = width === undefined ? undefined : Math.max(0, width - indent)
 
   const quietCount = others.length - upToLastPill.length
   const isGroupOneButton = quietCount + followUps.length === 1
@@ -246,27 +243,18 @@ export const buttonsEl = (
   const areWidthsRead = canSplitGroup && !isAnyTimed && room !== undefined
   const fitCount = areWidthsRead ? besidePillCount(others, lastPill, p, room) : null
   const besidePill = canSplitGroup ? (fitCount ?? quietCount) : 0
-  // Before its button's width is in, a quiet button that wraps would draw `outdent` left of its place.
-  const isPlaceUnknown = areWidthsRead && fitCount === null && outdent > 0
   const firstLines = others.slice(0, upToLastPill.length + besidePill)
   const quietAtEnd = others.slice(firstLines.length)
-  const firstInGroup = quietAtEnd[0] ?? followUps[0]
-  const outdentOf = (b: Button) => (b === firstInGroup ? outdent : 0)
 
   const otherEl = (b: Button) => {
     const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, e =>
       e.on_size_change(p.sizeReport(buttonWidthKey(b), true)),
     )
 
-    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined, undefined, outdentOf(b))
+    return buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined)
   }
-  const firstLinesEl = (b: Button) => {
-    const isUnseen = isPlaceUnknown && !upToLastPill.includes(b)
-
-    return shown(b, otherEl(b).pb(CONTROL_GAP).mb(0)).when(isUnseen, e => e.opacity(0))
-  }
-  const followUpEl = (b: Button) =>
-    shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0, outdentOf(b)))
+  const firstLinesEl = (b: Button) => shown(b, otherEl(b).pb(CONTROL_GAP).mb(0))
+  const followUpEl = (b: Button) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0))
   const followUpsEl = h_flex()
     .relative()
     .flex_wrap()
@@ -281,7 +269,7 @@ export const buttonsEl = (
     .items_start()
     .gap_x(CONTROL_GAP)
     .pt(above)
-    .pl(indent - outdent)
+    .pl(indent)
     .mb((endGap ?? 0) - CONTROL_GAP)
     .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
     .children(firstLines.map(firstLinesEl))
@@ -291,7 +279,6 @@ export const buttonsEl = (
           .flex_wrap()
           .items_start()
           .min_w(0)
-          .ml(outdent)
           .gap(CONTROL_GAP)
           .pb(endGap === undefined ? CONTROL_GAP : 0)
           .children(quietAtEnd.map(b => shown(b, otherEl(b))))
