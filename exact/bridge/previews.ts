@@ -3,7 +3,16 @@ import { basename } from 'node:path'
 import type { HostBinding } from './binding'
 import { comparisonIn, comparisonPage, type Comparison } from './comparison-page'
 import { besidePath, namedFiles } from './named-files'
-import { besideType, isPicture, kindOf, readAgentFile, TooLargeError, type PreviewKind } from './preview-files'
+import {
+  besideType,
+  isPicture,
+  kindOf,
+  pageText,
+  readAgentFile,
+  TooLargeError,
+  type PreviewKind,
+} from './preview-files'
+import { endsAfter } from './time-limit'
 
 const MB = 1024 * 1024
 /** How long a preview's address works after its row opened it. */
@@ -31,7 +40,7 @@ const KIND_WORDS: Record<PreviewKind, string> = {
   other: 'File',
 }
 
-type BesideFile = { bytes: Buffer; type: string }
+type BesideFile = { content: Blob; type: string }
 export type Preview = {
   token: string
   name: string
@@ -39,7 +48,8 @@ export type Preview = {
   /** The two lines of the header over it: the file's name, and which session it comes from. */
   title: string
   from: string
-  bytes: Buffer
+  /** What the file holds, with a page's text as UTF-8. A blob, so answers to many requests share one copy. */
+  content: Blob
   /** Inbox's own comparison page, which runs only its own script. */
   isComparison: boolean
   /** Whether the iPhone app opened it, whose web view closes what Safari leaves open to a page's script. */
@@ -50,11 +60,13 @@ export type Preview = {
   children: string[]
   source: PreviewSource
   isOwnFolder: boolean
+  /** Which folder the file was in when it was opened. */
+  folder: string
   named: Set<string>
   files: Map<string, Promise<BesideFile | null>>
   usedBytes: number
   leftOut: number
-  expires: number
+  hasEnded: () => boolean
 }
 type Option = { parent: Preview; path: string; opened?: Promise<Preview | null> }
 
@@ -70,8 +82,7 @@ export function endPreview(token: string): void {
 }
 
 function prune() {
-  const now = performance.now()
-  for (const preview of [...previews.values()]) if (preview.expires <= now) endPreview(preview.token)
+  for (const preview of [...previews.values()]) if (preview.hasEnded()) endPreview(preview.token)
 }
 
 const usedByAll = () => [...previews.values()].reduce((sum, preview) => sum + preview.usedBytes, 0)
@@ -91,24 +102,26 @@ async function readPreview(
   source: PreviewSource,
   { token, isInApp, parent }: { token: string; isInApp: boolean; parent: Preview | null },
 ): Promise<Preview> {
-  const { bytes, isOwnFolder } = await readAgentFile(source.binding, source.path, source.projectFolder)
+  const { bytes, isOwnFolder, folder } = await readAgentFile(source.binding, source.path, source.projectFolder)
   const name = basename(source.path)
   const kind = kindOf(name, bytes)
   const isOptionPage = source.optionPreviews !== null
+  const text = kind === 'page' ? pageText(bytes) : ''
+  const content = new Blob([kind === 'page' ? text : new Uint8Array(bytes)])
   const comparison = kind === 'page' ? comparisonIn(bytes) : null
   const preview: Preview = {
-    ...{ token, name, kind, bytes, isInApp, parent, source, isOwnFolder },
+    ...{ token, name, kind, content, isInApp, parent, source, isOwnFolder, folder },
     title: isOptionPage ? 'Previews' : name,
     from: isOptionPage ? `From ${source.session}` : `${KIND_WORDS[kind]} from ${source.session}`,
     isComparison: comparison !== null,
     children: [],
-    named: kind === 'page' && comparison === null ? namedFiles(bytes.toString('utf8')) : new Set(),
+    named: kind === 'page' && comparison === null ? namedFiles(text) : new Set(),
     files: new Map(),
-    usedBytes: bytes.length,
+    usedBytes: content.size,
     leftOut: 0,
-    expires: parent?.expires ?? performance.now() + PREVIEW_TTL_MS,
+    hasEnded: parent?.hasEnded ?? endsAfter(PREVIEW_TTL_MS),
   }
-  if (comparison !== null) preview.bytes = Buffer.from(await comparisonPage(withOptions(preview, comparison)))
+  if (comparison !== null) preview.content = new Blob([await comparisonPage(withOptions(preview, comparison))])
   return preview
 }
 
@@ -144,6 +157,7 @@ export async function openPreview(source: PreviewSource, isInApp: boolean): Prom
   const preview = await readPreview(source, { token: newToken(), isInApp, parent: null })
   makeRoom(preview.usedBytes)
   previews.set(preview.token, preview)
+  setTimeout(() => endPreview(preview.token), PREVIEW_TTL_MS).unref()
   return preview
 }
 
@@ -174,7 +188,10 @@ async function readBeside(preview: Preview, path: string, type: string): Promise
   const { binding, projectFolder } = preview.source
   let bytes: Buffer
   try {
-    ;({ bytes } = await readAgentFile(binding, preview.source.path, projectFolder, path))
+    ;({ bytes } = await readAgentFile(binding, preview.source.path, projectFolder, {
+      path,
+      folder: preview.folder,
+    }))
   } catch (error) {
     if (error instanceof TooLargeError) preview.leftOut += 1
     return null
@@ -186,7 +203,7 @@ async function readBeside(preview: Preview, path: string, type: string): Promise
   }
   preview.usedBytes += bytes.length
   if (type.startsWith('text/css')) for (const name of namedFiles(bytes.toString('utf8'), path)) preview.named.add(name)
-  return { bytes, type }
+  return { content: new Blob([new Uint8Array(bytes)]), type }
 }
 
 /**
@@ -196,7 +213,7 @@ async function readBeside(preview: Preview, path: string, type: string): Promise
 export async function besideFile(preview: Preview, written: string): Promise<BesideFile | null> {
   if (preview.kind === 'picture' && written === preview.name) {
     const type = besideType(preview.name)
-    return type === null ? null : { bytes: preview.bytes, type }
+    return type === null ? null : { content: preview.content, type }
   }
   const path = besidePath(written)
   const type = path === null ? null : besideType(path)

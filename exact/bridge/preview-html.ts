@@ -64,21 +64,32 @@ const TEXT_STYLE = `:root{color-scheme:light dark}body{margin:0;background:light
 pre{margin:0;padding:16px;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}`
 export const textPage = (name: string, text: string) => page(name, `<pre>${escaped(text)}</pre>`, TEXT_STYLE)
 
+/** One attribute as HTML reads it. HTML's own spaces only: `\s` also takes others, such as a non-breaking one. */
+const ATTRIBUTE = /[\t\n\f\r ]+([a-z-]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"|'[^']*'|[^\s"'<>=`]+))?/gi
+const PLAIN_LINK = new RegExp(`<link(?:${ATTRIBUTE.source})*[\\t\\n\\f\\r ]*/?>`, 'iy')
 const LINKS_KEPT = new Set(['stylesheet', 'alternate', 'preload', 'modulepreload'])
 
-/**
- * The page without the links that only prepare a connection, such as `preconnect`. Safari's policy does not cover those,
- * so it would reach the server they name. With scripts off, Safari also reads what is in `noscript`, so that is searched
- * too. The bytes keep the page's own encoding.
- */
-export function withoutConnections(page: Buffer, isScriptOff: boolean): Buffer {
-  const written = page.toString('latin1')
-  const read = isScriptOff ? written.replace(/<(\/?)noscript(?=[\s/>])/gi, '<$1div') : written
-  const links = new HTMLRewriter().on('link', {
-    element(link) {
-      const kinds = (link.getAttribute('rel') ?? '').trim().toLowerCase().split(/\s+/)
-      if (!kinds.every(kind => LINKS_KEPT.has(kind))) link.remove()
-    },
-  })
-  return Buffer.from(links.transform(read), 'latin1')
+function isLinkKept(html: string, at: number): boolean {
+  PLAIN_LINK.lastIndex = at
+  const link = PLAIN_LINK.exec(html)?.[0]
+  if (link === undefined) return false
+  const rels = [...link.matchAll(ATTRIBUTE)].filter(([, name]) => name?.toLowerCase() === 'rel')
+  const kinds = rels.flatMap(([, , value = '']) =>
+    value
+      .replace(/^["']|["']$/g, '')
+      .trim()
+      .toLowerCase()
+      .split(/\s+/),
+  )
+  return kinds.every(kind => LINKS_KEPT.has(kind))
 }
+
+/**
+ * A page for a browser that runs none of its scripts, without what could still reach another server: a link that prepares
+ * a connection, such as `preconnect`, which no policy covers, and a frame's own text, which could hold one. It searches
+ * the whole text and keeps only a link it can read in full, because a browser may see a tag where a parser sees text.
+ */
+export const withoutConnections = (html: string) =>
+  html
+    .replace(/<link(?=[\s/>])/gi, (tag, at: number) => (isLinkKept(html, at) ? tag : '<meta'))
+    .replace(/srcdoc(?=\s*=)/gi, 'data-srcdoc')

@@ -2,6 +2,8 @@ import { posix } from 'node:path'
 import { besideType } from './preview-files'
 
 const LONGEST_NAME = 300
+/** How many names are read from one file, so that a long one cannot hold up the helper. */
+const MOST_NAMES = 5000
 const FILE_END = /\.[a-z0-9]{2,5}(?=[\s"'`()<>,;?#\\]|$)/gi
 /** What may stand before a file's name: a quote or bracket for one with spaces, any of these for one without. */
 const QUOTED_START = /["'`()<>\n]/
@@ -36,7 +38,7 @@ export function besidePath(path: string): string | null {
 /** The files beside a page that `text` names, as paths from the page's folder. `from` is the naming file's own path. */
 export function namedFiles(text: string, from = ''): Set<string> {
   const plain = text.replaceAll('&amp;', '&')
-  const written = [...plain.matchAll(FILE_END)].flatMap(match => {
+  const written = [...plain.matchAll(FILE_END).take(MOST_NAMES)].flatMap(match => {
     const end = match.index + match[0].length
     return besideType(match[0]) === null
       ? []

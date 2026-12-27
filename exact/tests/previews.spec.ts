@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { HostBinding } from '../bridge/binding'
@@ -245,18 +245,63 @@ test('a previews page opens only the option files its question recorded, each at
   expect(await (await page(agents)).text()).not.toContain('"shown"')
 })
 
-test('a page opens without the links that only prepare a connection, and keeps its styles and its other bytes', async () => {
-  const kept = '<link rel="stylesheet" href="a.css"><p>café'
-  const removed = [
+test('without scripts, a page keeps its styles and loses every link and frame that could reach another server', async () => {
+  const kept = '<link rel="stylesheet" href="a.css?b=1&amp;c=2"><link href=b.css rel=stylesheet /><p>café'
+  const hiding = [
     '<link rel=preconnect href=//a.example>',
     '<LINK REL="DNS-Prefetch" href=//a.example>',
     '<link rel="&#112;reconnect" href=//a.example>',
+    '<link/rel=preconnect href=//a.example>',
+    '<link title=">" rel=preconnect href=//a.example>',
+    `<link title=${String.fromCharCode(160)}"a rel=preconnect href=//a.example b">`,
+    '<link rel=stylesheet rel=preconnect href=//a.example>',
+    '<noscript><link rel=preconnect href=//a.example></noscript>',
+    '<select><title></select><link rel=preconnect href=//a.example></title>',
   ]
-  const hidden = '<noscript><link rel=preconnect href=//a.example></noscript>'
-  await put('page.html', Buffer.from(removed.join('') + hidden + kept, 'latin1'))
-  const preview = await open('page.html', { isInApp: false })
-  const shown = async (agent: string) =>
-    Buffer.from(await (await page(preview, agent)).arrayBuffer()).toString('latin1')
-  expect(await shown(SAFARI)).toBe('<div></div>' + kept)
-  expect(await shown(CHROME)).toBe(hidden + kept)
+  const frames = ['<iframe srcdoc="&lt;link rel=preconnect href=//a.example&gt;">', "<iframe SRCDOC = '&lt;p&gt;'>"]
+  const written = [...hiding, ...frames, kept].join('')
+  await put('page.html', written)
+  await put('wide.html', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(written, 'utf16le')]))
+  for (const name of ['page.html', 'wide.html']) {
+    const preview = await open(name, { isInApp: false })
+    const shown = await page(preview, SAFARI)
+    const text = await shown.text()
+    expect(shown.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(text).toEndWith(kept)
+    expect(text.slice(0, -kept.length)).not.toMatch(/<link|[\s"]srcdoc/i)
+    expect(await (await page(preview, CHROME)).text()).toBe(written)
+  }
+})
+
+test('a page in an older encoding keeps its letters', async () => {
+  await put('declared.html', Buffer.from([...Buffer.from('<meta charset="shift_jis">'), 0x93, 0xfa]))
+  await put('plain.html', Buffer.from('café', 'latin1'))
+  expect(await (await page(await open('declared.html'))).text()).toEndWith('日')
+  expect(await (await page(await open('plain.html'))).text()).toBe('café')
+})
+
+test('a folder swapped for another one under an open page offers nothing', async () => {
+  await put('site/page.html', '<script src=k.js></script><img src=a.png>')
+  await Promise.all(['site/a.png', 'other/k.js'].map(path => put(path)))
+  const preview = await open('site/page.html')
+  expect((await beside(preview, 'a.png')).status).toBe(200)
+  await rename(join(folder, 'site'), join(folder, 'first'))
+  await symlink(join(folder, 'other'), join(folder, 'site'))
+  expect((await beside(preview, 'k.js', 'script')).status).toBe(404)
+})
+
+test('an address ends after its time even when the Mac slept through it', async () => {
+  await put('page.html')
+  const preview = await open('page.html')
+  const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + PREVIEW_TTL_MS)
+  const response = await page(preview)
+  clock.mockRestore()
+  expect(response.status).toBe(404)
+})
+
+test('a page that names thousands of files opens at once', async () => {
+  await put('page.html', 'a.js '.repeat(1_000_000))
+  const began = performance.now()
+  await open('page.html')
+  expect(performance.now() - began).toBeLessThan(2000)
 })

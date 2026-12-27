@@ -11,7 +11,8 @@ A row's file opens over the app on the iPhone and in a browser tab on the web. T
 | `exact/bridge/preview-files.ts` | Exact helper host. `readAgentFile` reads a file on the agent's machine, up to its size limit, and follows no link for a file beside a page. Says whether the page has its folder to itself, and which kind of file it is. |
 | `exact/bridge/named-files.ts` | Exact helper host. `namedFiles` lists the files a page or its CSS names, and `besidePath` refuses a path outside the page's folder, a hidden one and one of another type. |
 | `exact/bridge/comparison-page.ts` | Exact helper host. `comparisonIn` reads the comparison in a file an agent wrote, and `comparisonPage` draws it with Inbox's own page. |
-| `exact/bridge/preview-html.ts` | Exact helper host. The tab with its header, the frame the iPhone app shows, an option at full size, and the pages for a picture and for text. |
+| `exact/bridge/preview-html.ts` | Exact helper host. The tab with its header, the frame the iPhone app shows, an option at full size, and the pages for a picture and for text. `withoutConnections` takes out what could still reach another server in a browser that runs no page scripts. |
+| `exact/bridge/time-limit.ts` | Exact helper host. `endsAfter` ends an address on time even when the Mac slept. |
 | `exact/bridge/artifacts.ts` | Exact helper host. Answers a file no page can show as a download (`downloadOf`). For the iPhone app, which hands it to Safari, it keeps the file at an address for five minutes (`keepDownload`, `artifactResponse`). |
 | `exact/client-local-work.ts` | Exact client adapter. `localEffects` checks what the helper asks this device to do, and `withPdfFile` saves a PDF on the iPhone, since its frame cannot send the key. |
 | `exact/app-preview.contract` | The iPhone app's pane: the file's name, its session and Done, over the frame. |

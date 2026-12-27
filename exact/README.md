@@ -52,7 +52,7 @@ To see the devices that have access, run `bun run devices`. To remove one, pass 
 
 Every request needs a device's key. There are three exceptions. Two work only at the private address: the app's icon, and a file you download from a row. The third is what a file you open from a row shows. All three still need the owner's login at the private address.
 
-A page you open from a row runs in a sealed frame, which cannot send a key. Its address holds a random token instead. The token opens only that page and the files beside it that the page names, for up to 30 minutes. It ends when you press Done. The page cannot reach Inbox, the helper's other addresses or the network. The helper saves a hash of each key in the `devices` folder of `.scratch/exact-prototype`, one file for each device. Only your account may read that folder. When it can be read by others, no device gets in until you set its mode back to `0700`.
+A page you open from a row runs in a sealed frame, which cannot send a key. Its address holds a random token instead. The token opens only that page, the files beside it that the page names, and pictures in the page's own folder, for up to 30 minutes. It ends when you press Done. The page cannot reach Inbox, the helper's other addresses or the network. The helper saves a hash of each key in the `devices` folder of `.scratch/exact-prototype`, one file for each device. Only your account may read that folder. When it can be read by others, no device gets in until you set its mode back to `0700`.
 
 Configure the same origin as `API_BASE_URL` in an untracked `.env.local`, then build both clients:
 

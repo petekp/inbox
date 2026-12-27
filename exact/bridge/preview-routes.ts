@@ -3,7 +3,6 @@ import { json } from './access-routes'
 import { downloadOf } from './artifacts'
 import { filePressOf } from './local-actions'
 import { besideFile, endPreview, openPreview, previewAt, type Preview } from './previews'
-import { isUtf8 } from './preview-files'
 import {
   framePage,
   optionPage,
@@ -42,7 +41,7 @@ const runsScripts = (preview: Preview, request: Request) =>
 
 /** Every answer that shows a file or part of one. A policy starts from nothing allowed, and `policy` adds to it. */
 function answer(
-  body: string | Buffer,
+  body: string | Blob,
   {
     type = 'text/html; charset=utf-8',
     policy = 'sandbox',
@@ -55,7 +54,7 @@ function answer(
     headers?: Record<string, string>
   } = {},
 ): Response {
-  return new Response(typeof body === 'string' ? body : new Uint8Array(body), {
+  return new Response(body, {
     status,
     headers: {
       'cache-control': 'no-store',
@@ -167,7 +166,7 @@ export async function previewTabRoute(request: Request, origin: string): Promise
   const isPdf = preview.kind === 'pdf'
   if (part === '/file') {
     if (!isPdf) return refused()
-    return answer(preview.bytes, { type: 'application/pdf', policy: "frame-ancestors 'self'" })
+    return answer(preview.content, { type: 'application/pdf', policy: "frame-ancestors 'self'" })
   }
   const address = isPdf ? `/preview/${token}/file` : `/api/previews/${token}/files/`
   const frames = isPdf ? origin + address : `${origin}/api/previews/`
@@ -183,33 +182,32 @@ async function shownFile(preview: Preview, request: Request, origin: string): Pr
   if (preview.kind === 'picture')
     return answer(picturePage(preview.name), { policy: `sandbox; ${inline}; img-src ${own}` })
   if (preview.kind === 'text')
-    return answer(textPage(preview.name, preview.bytes.toString('utf8')), { policy: `sandbox; ${inline}` })
+    return answer(textPage(preview.name, await preview.content.text()), { policy: `sandbox; ${inline}` })
   if (preview.kind !== 'page') return refused()
   if (preview.isComparison) {
-    const script = /<script>([\s\S]*?)<\/script>/.exec(preview.bytes.toString('utf8'))?.[1] ?? ''
+    const script = /<script>([\s\S]*?)<\/script>/.exec(await preview.content.text())?.[1] ?? ''
     const all = `${origin}/api/previews/`
-    return answer(preview.bytes, {
+    return answer(preview.content, {
       policy: `sandbox allow-scripts; script-src ${sha256(script)}; ${inline}; img-src ${all}; frame-src ${all}`,
     })
   }
   const canRun = runsScripts(preview, request)
   const scripts = canRun ? `sandbox allow-scripts; script-src 'unsafe-inline' ${own}` : 'sandbox'
-  return answer(withoutConnections(preview.bytes, !canRun), {
-    type: isUtf8(preview.bytes) ? 'text/html; charset=utf-8' : 'text/html',
+  return answer(canRun ? preview.content : withoutConnections(await preview.content.text()), {
     policy: `${scripts}; ${inline} ${own}; img-src ${own} data: blob:; font-src ${own} data:; media-src ${own} data: blob:`,
   })
 }
 
-function partOf(bytes: Buffer, type: string, request: Request, headers: Record<string, string>): Response {
+function partOf(content: Blob, type: string, request: Request, headers: Record<string, string>): Response {
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '')
-  if (range === null) return answer(bytes, { type, headers: { ...headers, 'accept-ranges': 'bytes' } })
+  if (range === null) return answer(content, { type, headers: { ...headers, 'accept-ranges': 'bytes' } })
   const from = Number(range[1])
-  const to = Math.min(range[2] ? Number(range[2]) : bytes.length - 1, bytes.length - 1)
-  if (from > to) return answer('', { status: 416, headers: { 'content-range': `bytes */${bytes.length}` } })
-  return answer(bytes.subarray(from, to + 1), {
+  const to = Math.min(range[2] ? Number(range[2]) : content.size - 1, content.size - 1)
+  if (from > to) return answer('', { status: 416, headers: { 'content-range': `bytes */${content.size}` } })
+  return answer(content.slice(from, to + 1), {
     type,
     status: 206,
-    headers: { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${to}/${bytes.length}` },
+    headers: { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${to}/${content.size}` },
   })
 }
 
@@ -233,7 +231,7 @@ export async function previewFileRoute(request: Request, origin: string): Promis
     const file = await besideFile(preview, path)
     if (file === null) return refused()
     const isReadAcrossSeal = use === 'font' || use === 'script'
-    return partOf(file.bytes, file.type, request, isReadAcrossSeal ? { 'access-control-allow-origin': '*' } : {})
+    return partOf(file.content, file.type, request, isReadAcrossSeal ? { 'access-control-allow-origin': '*' } : {})
   }
   if (use !== 'iframe') return refused()
   if (part === 'files/') return shownFile(preview, request, origin)
