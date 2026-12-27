@@ -100,7 +100,7 @@ export async function filePressOf(value: unknown): Promise<{ source: PreviewSour
 }
 
 async function fileEffect(source: PreviewSource, name: string): Promise<Work['effects'][number]> {
-  const preview = await openPreview(source)
+  const preview = await openPreview(source, true)
   const { token, title, from, kind } = preview
   const shown = { name, title, from, isCommand: false }
   if (kind === 'other') return { ...shown, kind: 'open', value: keepDownload(preview) }

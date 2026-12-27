@@ -28,7 +28,7 @@ const privateHost = hostOf(origin)
 const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'tailscale-user-login']
 const ARTIFACT_PATH = /^\/api\/artifacts\/[a-f0-9]{64}$/
 const PREVIEW_FILE_PATH = /^\/api\/previews\/[a-f0-9]{64}\//
-const PREVIEW_TAB_PATH = /^\/preview\/(?:open|[a-f0-9]{64})$/
+const PREVIEW_TAB_PATH = /^\/preview\/(?:open|[a-f0-9]{64}(?:\/file)?)$/
 export const ICON_PATH = '/assets/icon.png'
 
 /** The entrance the request's Host names, or null for any other Host and for a forwarded request with a local one. */

@@ -28,7 +28,7 @@ const page = (title: string, body: string, style = STYLE) => `<!doctype html>
  * no browser buttons to leave that tab with, so it keeps the frame and says so.
  */
 export const TAB_SCRIPT = `const at=id=>document.getElementById(id),own=location.pathname
-if(at('pdf')&&navigator.maxTouchPoints>1){if(matchMedia('(display-mode:standalone)').matches)at('note').textContent='Only the first page shows here. Open Inbox in the browser to see the rest.'
+if(at('pdf')&&matchMedia('(pointer:coarse)').matches){if(matchMedia('(display-mode:standalone)').matches)at('note').textContent='Only the first page shows here. Open Inbox in the browser to see the rest.'
 else location.replace(own+'/file')}
 at('done').onclick=()=>{if(at('note'))fetch(own,{method:'DELETE',keepalive:true}).catch(()=>{});close();setTimeout(()=>{at('stay').hidden=false},400)}
 const read=()=>fetch(own+'/note').then(r=>r.ok?r.json():null).then(v=>{if(v&&v.text)at('note').textContent=v.text}).catch(()=>{})

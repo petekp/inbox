@@ -10,10 +10,17 @@ const FILE = /^\/api\/previews\/([a-f0-9]{64})\/(frame|option|files\/(.*))$/
 const BESIDE_USES = new Set(['image', 'font', 'style', 'script', 'video', 'audio', 'track'])
 const ENDED = 'This page has closed. Open it again from its row in Inbox.'
 const BLOCKED = 'The browser did not open it. Allow pop-ups for Inbox, then try again.'
+/** The oldest Chrome checked to close WebRTC for a page with `Connection-Allowlist`. */
+const CHROME_THAT_CLOSES_WEBRTC = 159
 const TAB_ARRIVAL_MS = 5000
 const OPENING_KEPT_MS = 60_000
 
 const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`
+
+/** Whether a page's script can send out what it reads: over WebRTC, which the iPhone app and a new Chrome close. */
+const canSendOut = ({ isInApp }: Preview, request: Request) =>
+  !isInApp &&
+  Number(/\bChrome\/(\d+)/.exec(request.headers.get('user-agent') ?? '')?.[1] ?? 0) < CHROME_THAT_CLOSES_WEBRTC
 
 /** Every answer that shows a file or part of one. A policy starts from nothing allowed, and `policy` adds to it. */
 function answer(
@@ -99,7 +106,7 @@ async function openTab(url: URL): Promise<Response> {
   opening.arrive()
   try {
     const { source, name } = await filePressOf(press)
-    const preview = await openPreview(source)
+    const preview = await openPreview(source, false)
     opening.end({ name, error: '' })
     if (preview.kind === 'other') {
       endPreview(preview.token)
@@ -114,9 +121,13 @@ async function openTab(url: URL): Promise<Response> {
   }
 }
 
-function noteOf({ leftOut }: Preview): string {
-  if (leftOut === 0) return ''
-  return `${leftOut === 1 ? '1 file was' : `${leftOut} files were`} too large or too many to show.`
+function noteOf({ leftOut, hasScriptOff }: Preview): string {
+  return [
+    hasScriptOff ? 'This page’s script files are off in this browser, so some buttons may not work.' : '',
+    leftOut > 0 ? `${leftOut === 1 ? '1 file was' : `${leftOut} files were`} too large or too many to show.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 /** The routes that need a device's key: opening a file in a tab, the tab itself, and a PDF's bytes. */
@@ -198,6 +209,11 @@ export async function previewFileRoute(request: Request, origin: string): Promis
     }
     const file = await besideFile(preview, path)
     if (file === null) return refused()
+    if (file.type.startsWith('text/javascript') && canSendOut(preview, request)) {
+      const tab = preview.parent ?? preview
+      tab.hasScriptOff = true
+      return refused()
+    }
     const isReadAcrossSeal = use === 'font' || use === 'script'
     return partOf(file.content, file.type, request, isReadAcrossSeal ? { 'access-control-allow-origin': '*' } : {})
   }

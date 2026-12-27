@@ -6,7 +6,7 @@ A row's file opens over the app on the iPhone and in a browser tab on the web. T
 
 | File | Role |
 | --- | --- |
-| `exact/bridge/preview-routes.ts` | Exact helper host. `previewTabRoute` answers what needs a device's key: opening a file in a tab, the tab, its note and a PDF. `previewFileRoute` answers what needs only the token: the file and what it shows. `answer` builds each answer's policy from nothing allowed. `openedTab` tells the row whether its tab arrived. |
+| `exact/bridge/preview-routes.ts` | Exact helper host. `previewTabRoute` answers what needs a device's key: opening a file in a tab, the tab, its note and a PDF. `previewFileRoute` answers what needs only the token: the file and what it shows. `answer` builds each answer's policy from nothing allowed. `canSendOut` names the browsers where a page's script files are off. `openedTab` tells the row whether its tab arrived. |
 | `exact/bridge/previews.ts` | Exact helper host. Keeps the open files and their limits (`openPreview`, `besideFile`, `endPreview`). A question's previews page gets an address for each option's file the question recorded. |
 | `exact/bridge/preview-files.ts` | Exact helper host. `readAgentFile` reads a file on the agent's machine, up to its size limit, and follows no link for a file beside a page. Says whether the page has its folder to itself, and which kind of file it is. |
 | `exact/bridge/named-files.ts` | Exact helper host. `namedFiles` lists the files a page or its CSS names, and `besidePath` refuses a path outside the page's folder, a hidden one and one of another type. |

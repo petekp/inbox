@@ -24,9 +24,9 @@ async function put(path: string, content: string | Uint8Array = 'x') {
   await mkdir(dirname(join(folder, path)), { recursive: true })
   await writeFile(join(folder, path), content)
 }
-async function open(path: string, { optionPreviews = null as string[] | null } = {}) {
+async function open(path: string, { isInApp = true, optionPreviews = null as string[] | null } = {}) {
   const source = { binding, path: join(folder, path), projectFolder: null, session: 'Garden', optionPreviews }
-  const preview = await openPreview(source)
+  const preview = await openPreview(source, isInApp)
   opened.push(preview)
   return preview
 }
@@ -147,6 +147,29 @@ test('a page’s own script runs, sealed', async () => {
   await put('page.html', '<button onclick="go()">')
   const shown = await page(await open('page.html'))
   expect(policyOf(shown)).toContain("sandbox allow-scripts; script-src 'unsafe-inline'")
+})
+
+test('a script file beside a page is off where the page could send out what the file holds', async () => {
+  await put('page.html', '<script src="config.js"></script>')
+  await put('config.js', 'window.held = 1')
+  const safari = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/26.2 Safari/604.1'
+  const chromeOnIphone = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/170.0 Safari/604.1'
+  const chrome = (version: number) => `Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/${version}.0.0.0 Safari/537.36`
+  const noted = expect.stringContaining('script files are off')
+  for (const [isInApp, agent, status, text] of [
+    [true, safari, 200, ''],
+    [false, safari, 404, noted],
+    [false, chromeOnIphone, 404, noted],
+    [false, '', 404, noted],
+    [false, chrome(158), 404, noted],
+    [false, chrome(159), 200, ''],
+  ] as const) {
+    const preview = await open('page.html', { isInApp })
+    const headers = { 'sec-fetch-dest': 'script', 'user-agent': agent }
+    const script = await load(preview, 'files/config.js', headers)
+    const note = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/note`), ORIGIN)
+    expect([agent, script.status, await note?.json()]).toEqual([agent, status, { text }])
+  }
 })
 
 test('a preview ends after its time, and a reload says how to open it again', async () => {
