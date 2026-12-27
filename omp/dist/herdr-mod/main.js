@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-27T01:19:05.859Z. 1000322 characters follow.
+// Built at 2026-12-27T03:54:05.987Z. 1002621 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -633,30 +633,77 @@ function localPath(raw, root, home) {
     return raw;
   return joinPath(root, raw.replace(/^\.\//, ""));
 }
-var LAUNCHES = /\.(app|command|tool|terminal|workflow|scpt|scptd|applescript|pkg|mpkg|dmg|webloc|inetloc|fileloc|prefpane|kext)$/i;
-function openCommands(path, isFile, isExecutable) {
-  if (!isFile || isExecutable || LAUNCHES.test(path))
-    return { argv: ["open", "-R", path], fallback: null };
-  return { argv: ["open", path], fallback: ["open", "-t", path] };
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+function typeOf(path) {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
 }
+var KINDS = ["file", "program", "own-app", "folder"];
+function openCommands({ path, kind }) {
+  const inFinder = { argv: ["open", "-R", path], fallback: null };
+  const inEditor = ["open", "-t", path];
+  if (kind !== "file")
+    return inFinder;
+  const type = typeOf(path);
+  if (type !== null && SHOWN_TYPES.has(type))
+    return { argv: ["open", path], fallback: inEditor };
+  const isHiddenFile = baseName(path).startsWith(".");
+  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder;
+}
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
 var OPEN_TIMEOUT_MS = 1e4;
-async function openTarget(run, probe, target, root, home) {
-  const open = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
+async function openTarget(run, target, root, home) {
+  const start = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
   const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
   if (/^https?:\/\//.test(target) || isAppLink(target)) {
-    const r = await open(["open", target]);
+    const r = await start(["open", target]);
     return r.code === 0 ? null : failure(r);
   }
   const path = localPath(target, root || "/", home);
-  const info = await probe.stat(path);
-  if (!info)
+  const looked = await start(["sh", "-c", FIND, "sh", path]);
+  if (looked.code === GONE_CODE)
     return "it no longer exists";
-  const isFile = info.isFile();
-  const isExecutable = isFile && await probe.isExecutable(path);
-  const { argv, fallback } = openCommands(path, isFile, isExecutable);
-  const r = await open(argv);
-  const retry = r.code !== 0 && fallback ? await open(fallback) : r;
+  const found = looked.code === 0 ? readFound(looked.stdout) : null;
+  if (!found)
+    return looked.stderr.trim() || "the inbox could not check it";
+  const { argv, fallback } = openCommands(found);
+  const r = await start(argv);
+  const retry = r.code !== 0 && fallback ? await start(fallback) : r;
   return retry.code === 0 ? null : failure(retry);
+}
+function readFound(printed) {
+  const [, name, path = ""] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? [];
+  const kind = KINDS.find((k) => k === name);
+  return kind ? { path, kind } : null;
 }
 
 // ../core/domain/press-messages.ts
@@ -758,12 +805,25 @@ function prUrlOf(ref) {
   const { host, path } = gitlabParts(repo);
   return `https://${host}/${path}/-/merge_requests/${number}`;
 }
-function prPageOf(url, ref, schemes = ["https:", "http:"]) {
-  return [url ?? "", prUrlOf(ref)].map((text) => webLinkOf(text, schemes)).find(Boolean) ?? "";
+var WEB_SCHEMES = ["https:", "http:"];
+function prPageOf(url, ref, schemes = WEB_SCHEMES) {
+  return prLinkOf(url, ref, schemes) || prLinkOf(prUrlOf(ref), ref, schemes);
 }
-function webLinkOf(text, schemes) {
+function prLinkOf(url, ref, schemes = WEB_SCHEMES) {
+  const link = webLinkOf(url, schemes);
+  const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES);
+  if (!link || !own)
+    return "";
+  const { hostname, port } = new URL(own);
+  const page = new URL(link);
+  return page.hostname === hostname && (port === "" || page.port === port) ? page.href : "";
+}
+function checkLinkOf(url, ref) {
+  return forgeOfRef(ref) === "gitlab" ? prLinkOf(url, ref) : webLinkOf(url, WEB_SCHEMES);
+}
+function webLinkOf(url, schemes) {
   try {
-    const link = new URL(text);
+    const link = new URL(url ?? "");
     return schemes.includes(link.protocol) && !link.username && !link.password ? link.href : "";
   } catch {
     return "";
@@ -919,7 +979,7 @@ function prSteps(item, { tracked, repo }) {
   });
   const named = namedPrs([item.ask, item.context ?? "", item.instructions ?? ""].join(`
 `), [...urls.keys()], repo).flatMap((ref) => {
-    const url = urls.get(ref) ?? prUrlOf(ref);
+    const url = prPageOf(urls.get(ref), ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
   const links = named.map(({ ref, url }) => ({
@@ -2297,7 +2357,7 @@ function took(ms) {
 
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
 
 // ../core/domain/mr-query.ts
 var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
@@ -2834,13 +2894,14 @@ var VERBS = {
   scroll: { pending: "Showing", done: "Shown", failed: "show" }
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
+var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
 function localText(r, look, there) {
   const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
   const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
   const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
   if (r.state === "pending")
     return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`;
-  const text = parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
+  const text = partsText(parts);
   if (r.state === "failed")
     return text;
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
@@ -3093,13 +3154,15 @@ function isPrPress(p) {
   return "ref" in p || p.action === "pr-rank-again" || p.action === "pr-refresh" || p.action === "pr-clear-finished";
 }
 function commentEffect(pr, t) {
-  return { kind: "open", target: t.reply?.url || t.url || pr.url, name: "the comment" };
+  const target = prLinkOf(t.reply?.url, pr.ref) || prLinkOf(t.url, pr.ref);
+  return target ? { kind: "open", target, name: "the comment" } : prPageEffect(pr);
 }
 function prPageEffect(pr) {
-  return { kind: "open", target: pr.url, name: prName(pr.ref, pr.number) };
+  return { kind: "open", target: prPageOf(pr.url, pr.ref), name: prName(pr.ref, pr.number) };
 }
 function logEffect(pr, check) {
-  return { kind: "open", target: check.url ?? pr.url, name: check.url ? "the log" : prName(pr.ref, pr.number) };
+  const target = checkLinkOf(check.url, pr.ref);
+  return target ? { kind: "open", target, name: "the log" } : prPageEffect(pr);
 }
 var RERUN_LABEL = "Re-run";
 function rerunEffect(pr, c) {
@@ -16463,7 +16526,7 @@ async function runHere(effects, pending, io) {
       continue;
     }
     const isElsewhere = io.machine !== null && isOnlyThere(e.target);
-    const error = isElsewhere ? `it is on ${io.machine}` : await openTarget(io.run, io.probe, e.target, io.projectFolder ?? "/", io.home);
+    const error = isElsewhere ? `it is on ${io.machine}` : await openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
     if (error === null)
       continue;
     parts[i] = { ...parts[i], error };
@@ -23827,20 +23890,9 @@ function queueIoOn(calls, machine) {
 function herdrIo(calls) {
   const herdrRun = runOn(calls, null);
   const queueIo = queueIoOn(calls, null);
-  const isTrue = (args) => herdrRun(["test", ...args], { cwd: "/", timeoutMs: 5000 }).then((r) => r.code === 0);
-  const probe = {
-    async stat(path) {
-      if (!await isTrue(["-e", path]))
-        return null;
-      const isFile = await isTrue(["-f", path]);
-      return { isFile: () => isFile };
-    },
-    isExecutable: (path) => isTrue(["-x", path])
-  };
   const hereIo = (projectFolder, machine, cx) => ({
     machine,
     run: herdrRun,
-    probe,
     home: calls.home(),
     projectFolder,
     copy: (text) => cx.write_to_clipboard(text)

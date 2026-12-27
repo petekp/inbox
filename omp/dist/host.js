@@ -23,7 +23,9 @@ fi
 old_ifs="$IFS"; IFS=:
 for d in $dirs; do
   if [ -f "$d/config.yml" ]; then
-    awk '/^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*$/ || /^[[:space:]]*ssh_host:/' "$d/config.yml"
+    awk '/^[[:space:]]*[^[:space:]#][^[:space:]]*:([[:space:]]*|[[:space:]]+#.*)$/ || /^[[:space:]]*ssh_host:/ {
+      sub(/[[:space:]]+#.*$/, ""); print
+    }' "$d/config.yml"
     exit 0
   fi
 done
@@ -66,7 +68,7 @@ function glabHostsOf(printed) {
 }
 async function glabHostsIn(run, folder) {
   const r = await run(["sh", "-c", READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5000 });
-  return glabHostsOf(r.code === 0 ? r.stdout : "");
+  return { ...glabHostsOf(r.code === 0 ? r.stdout : ""), isRead: r.code === 0 };
 }
 async function sshHostnameIn(run, folder, alias) {
   if (alias.startsWith("-"))
@@ -102,7 +104,7 @@ async function gitPlaceIn(run, folder) {
     repo: listed ? forgeRepoIn(listed, gitlabHosts) : undefined
   };
 }
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
 async function gitlabHostsFor(run, folder, remotes) {
   const known = await glabHostsIn(run, folder);
   const isUnknownSsh = (r) => r.isSsh && !known.hosts.has(r.host) && !known.ssh.has(r.host);
@@ -230,6 +232,30 @@ function prUrlOf(ref) {
     return `https://github.com/${repo}/pull/${number}`;
   const { host, path } = gitlabParts(repo);
   return `https://${host}/${path}/-/merge_requests/${number}`;
+}
+var WEB_SCHEMES = ["https:", "http:"];
+function prPageOf(url, ref, schemes = WEB_SCHEMES) {
+  return prLinkOf(url, ref, schemes) || prLinkOf(prUrlOf(ref), ref, schemes);
+}
+function prLinkOf(url, ref, schemes = WEB_SCHEMES) {
+  const link = webLinkOf(url, schemes);
+  const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES);
+  if (!link || !own)
+    return "";
+  const { hostname, port } = new URL(own);
+  const page = new URL(link);
+  return page.hostname === hostname && (port === "" || page.port === port) ? page.href : "";
+}
+function checkLinkOf(url, ref) {
+  return forgeOfRef(ref) === "gitlab" ? prLinkOf(url, ref) : webLinkOf(url, WEB_SCHEMES);
+}
+function webLinkOf(url, schemes) {
+  try {
+    const link = new URL(url ?? "");
+    return schemes.includes(link.protocol) && !link.username && !link.password ? link.href : "";
+  } catch {
+    return "";
+  }
 }
 
 // ../core/domain/pr-refs.ts
@@ -708,6 +734,36 @@ function firstMrRef(json) {
   } catch {
     return null;
   }
+}
+
+// ../core/domain/mr-hosts.ts
+var DEFAULT_HOST = "gitlab.com";
+var hostOf = (repo) => glabHostname(gitlabParts(repo).host).toLowerCase();
+function refusalOf(repo, known) {
+  const host = hostOf(repo);
+  if (host === DEFAULT_HOST || known?.hosts.has(host))
+    return null;
+  return known?.isRead === false ? { text: "glab's hosts could not be read", isUnsure: true } : { text: `glab is not set up for ${gitlabParts(repo).host}`, isUnsure: false };
+}
+var onlyDefaultHost = async (repo) => refusalOf(repo, null);
+function mrHostReader(sh) {
+  let known = null;
+  return async (repo) => {
+    if (hostOf(repo) === DEFAULT_HOST)
+      return null;
+    known ??= glabHostsIn(async ([, ...args]) => {
+      const { exitCode, stdout, stderr } = await sh(args);
+      return { code: exitCode, stdout, stderr };
+    }, "/");
+    return refusalOf(repo, await known);
+  };
+}
+async function mrsByHost(refs, refusal = onlyDefaultHost) {
+  const asked = await Promise.all(refs.map(async (ref) => ({ ref, why: await refusal(parseRef(ref).repo) })));
+  return {
+    onKnownHosts: asked.flatMap(({ ref, why }) => why ? [] : [ref]),
+    elsewhere: asked.flatMap(({ ref, why }) => why ? [{ ref, ...why }] : [])
+  };
 }
 
 // ../core/domain/pr-checks.ts
@@ -1296,6 +1352,43 @@ function limitResetOf(json) {
   }
 }
 
+// ../core/domain/branch-pr.ts
+var BRANCH_HAS_NO_PR = /no pull requests found/i;
+var NOT_ON_A_BRANCH2 = /not on any branch/i;
+var NO_BRANCH_TO_LOOK_UP = /not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i;
+var NO_GITHUB_REMOTE = /none of the git remotes configured for this repository point to a known github host/i;
+async function branchRefOf({ gh, glab, detachedRef }, placeForge, known, at, onFailure) {
+  if (placeForge === "gitlab")
+    return glab ? branchMrRef(glab, known, at, onFailure, detachedRef) : known;
+  const looked = gh ? await branchPrRef(gh, known, at, onFailure, detachedRef) : null;
+  const isGitlabNext = glab !== null && placeForge !== "github" && (looked === null || looked.triesGlab);
+  return isGitlabNext ? branchMrRef(glab, known, at, onFailure, detachedRef) : looked ? looked.ref : known;
+}
+async function branchPrRef(gh, known, at, onFailure, detachedRef) {
+  const r = await gh(["pr", "view", "--json", "url"]);
+  if (r.exitCode === 0)
+    return { ref: urlRef(r.stdout) ?? known, triesGlab: false };
+  if (r.exitCode === UNSTARTABLE_CODE)
+    return { ref: known, triesGlab: true };
+  if (BRANCH_HAS_NO_PR.test(r.stderr))
+    return { ref: null, triesGlab: false };
+  if (NOT_ON_A_BRANCH2.test(r.stderr))
+    return { ref: await detachedRef(), triesGlab: false };
+  if (NO_BRANCH_TO_LOOK_UP.test(r.stderr))
+    return { ref: known, triesGlab: NO_GITHUB_REMOTE.test(r.stderr) };
+  const why = asksForSignIn(r) ? null : runFailureOf(r, TIMED_OUT_CODE, at);
+  if (why)
+    onFailure(why);
+  return { ref: known, triesGlab: false };
+}
+function urlRef(json) {
+  try {
+    return prRefs(String(JSON.parse(json).url ?? ""))[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // ../core/domain/pr-fetch.ts
 var MAX_PRS = 12;
 var MAX_ORDERED_PRS = 30;
@@ -1418,17 +1511,25 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       toRead.push(ref);
   }
   const github = toRead.filter((ref) => forgeOfRef(ref) === "github");
+  const { onKnownHosts, elsewhere } = await mrsByHost(toRead.filter((ref) => forgeOfRef(ref) === "gitlab"), runs.mrHostRefusal);
   const chunks = [
     ...Array.from({ length: Math.ceil(github.length / PRS_PER_QUERY) }, (_, n) => ({
       forge: "github",
       host: "",
       refs: github.slice(n * PRS_PER_QUERY, (n + 1) * PRS_PER_QUERY)
     })),
-    ...mrChunks(toRead.filter((ref) => forgeOfRef(ref) === "gitlab")).map((c) => ({ forge: "gitlab", ...c }))
+    ...mrChunks(onKnownHosts).map((c) => ({ forge: "gitlab", ...c }))
   ];
   const read = [];
   const unread = {};
+  const staysOnTab = (ref) => !links.prs.includes(ref) || links.madePrs?.includes(ref) || links.prOrder?.refs.includes(ref);
   const noPrs = [];
+  for (const { ref, text, isUnsure } of elsewhere) {
+    if (isUnsure || staysOnTab(ref))
+      unread[ref] = text;
+    else
+      noPrs.push(ref);
+  }
   const skipped = new Map;
   let isAnswered = false;
   for (const chunk of chunks) {
@@ -1498,41 +1599,6 @@ function fetchFailureWords(f) {
 function withSeen(view, previous) {
   return { ...view, wasSeenOpen: view.state === "OPEN" || previous?.wasSeenOpen === true };
 }
-var BRANCH_HAS_NO_PR = /no pull requests found/i;
-var NOT_ON_A_BRANCH2 = /not on any branch/i;
-var NO_BRANCH_TO_LOOK_UP = /not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i;
-var NO_GITHUB_REMOTE = /none of the git remotes configured for this repository point to a known github host/i;
-async function branchRefOf({ gh, glab, detachedRef }, placeForge, known, at, onFailure) {
-  if (placeForge === "gitlab")
-    return glab ? branchMrRef(glab, known, at, onFailure, detachedRef) : known;
-  const looked = gh ? await branchPrRef(gh, known, at, onFailure, detachedRef) : null;
-  const isGitlabNext = glab !== null && placeForge !== "github" && (looked === null || looked.triesGlab);
-  return isGitlabNext ? branchMrRef(glab, known, at, onFailure, detachedRef) : looked ? looked.ref : known;
-}
-async function branchPrRef(gh, known, at, onFailure, detachedRef) {
-  const r = await gh(["pr", "view", "--json", "url"]);
-  if (r.exitCode === 0)
-    return { ref: urlRef(r.stdout) ?? known, triesGlab: false };
-  if (r.exitCode === UNSTARTABLE_CODE)
-    return { ref: known, triesGlab: true };
-  if (BRANCH_HAS_NO_PR.test(r.stderr))
-    return { ref: null, triesGlab: false };
-  if (NOT_ON_A_BRANCH2.test(r.stderr))
-    return { ref: await detachedRef(), triesGlab: false };
-  if (NO_BRANCH_TO_LOOK_UP.test(r.stderr))
-    return { ref: known, triesGlab: NO_GITHUB_REMOTE.test(r.stderr) };
-  const why = asksForSignIn(r) ? null : runFailureOf(r, TIMED_OUT_CODE, at);
-  if (why)
-    onFailure(why);
-  return { ref: known, triesGlab: false };
-}
-function urlRef(json) {
-  try {
-    return prRefs(String(JSON.parse(json).url ?? ""))[0] ?? null;
-  } catch {
-    return null;
-  }
-}
 function timedOutText(forge) {
   return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1000} seconds`;
 }
@@ -1540,12 +1606,12 @@ var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // src/host.ts
 import { existsSync } from "fs";
-import { stat as stat9 } from "fs/promises";
+import { stat as stat8 } from "fs/promises";
 import { homedir as homedir2 } from "os";
 import { dirname as dirname4, join as join8 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
-var version = "0.10.1";
+var version = "0.11.0";
 
 // ../node-host/clipboard.ts
 import { spawn } from "child_process";
@@ -1969,30 +2035,77 @@ function localPath(raw, root, home) {
     return raw;
   return joinPath(root, raw.replace(/^\.\//, ""));
 }
-var LAUNCHES = /\.(app|command|tool|terminal|workflow|scpt|scptd|applescript|pkg|mpkg|dmg|webloc|inetloc|fileloc|prefpane|kext)$/i;
-function openCommands(path, isFile, isExecutable) {
-  if (!isFile || isExecutable || LAUNCHES.test(path))
-    return { argv: ["open", "-R", path], fallback: null };
-  return { argv: ["open", path], fallback: ["open", "-t", path] };
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+function typeOf(path) {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
 }
+var KINDS = ["file", "program", "own-app", "folder"];
+function openCommands({ path, kind }) {
+  const inFinder = { argv: ["open", "-R", path], fallback: null };
+  const inEditor = ["open", "-t", path];
+  if (kind !== "file")
+    return inFinder;
+  const type = typeOf(path);
+  if (type !== null && SHOWN_TYPES.has(type))
+    return { argv: ["open", path], fallback: inEditor };
+  const isHiddenFile = baseName(path).startsWith(".");
+  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder;
+}
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
 var OPEN_TIMEOUT_MS = 1e4;
-async function openTarget(run, probe, target, root, home) {
-  const open = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
+async function openTarget(run, target, root, home) {
+  const start = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
   const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
   if (/^https?:\/\//.test(target) || isAppLink(target)) {
-    const r = await open(["open", target]);
+    const r = await start(["open", target]);
     return r.code === 0 ? null : failure(r);
   }
   const path = localPath(target, root || "/", home);
-  const info = await probe.stat(path);
-  if (!info)
+  const looked = await start(["sh", "-c", FIND, "sh", path]);
+  if (looked.code === GONE_CODE)
     return "it no longer exists";
-  const isFile = info.isFile();
-  const isExecutable = isFile && await probe.isExecutable(path);
-  const { argv, fallback } = openCommands(path, isFile, isExecutable);
-  const r = await open(argv);
-  const retry = r.code !== 0 && fallback ? await open(fallback) : r;
+  const found = looked.code === 0 ? readFound(looked.stdout) : null;
+  if (!found)
+    return looked.stderr.trim() || "the inbox could not check it";
+  const { argv, fallback } = openCommands(found);
+  const r = await start(argv);
+  const retry = r.code !== 0 && fallback ? await start(fallback) : r;
   return retry.code === 0 ? null : failure(retry);
+}
+function readFound(printed) {
+  const [, name, path = ""] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? [];
+  const kind = KINDS.find((k) => k === name);
+  return kind ? { path, kind } : null;
 }
 
 // ../core/domain/status-limits.ts
@@ -3332,7 +3445,7 @@ function prSteps(item, { tracked, repo }) {
   });
   const named = namedPrs([item.ask, item.context ?? "", item.instructions ?? ""].join(`
 `), [...urls.keys()], repo).flatMap((ref) => {
-    const url = urls.get(ref) ?? prUrlOf(ref);
+    const url = prPageOf(urls.get(ref), ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
   const links = named.map(({ ref, url }) => ({
@@ -3937,7 +4050,7 @@ function goalRevision(o, start, named, placed) {
   };
   return held.filter((s) => !isCarried(s) && !isPlaced(s));
 }
-function refusalOf(o, kind, now) {
+function refusalOf2(o, kind, now) {
   const g = o.goal;
   if (g === null || isGoalMet(o))
     return kind === "goal" ? null : "met";
@@ -3967,12 +4080,12 @@ function isWorkTakenUp(o, start, now) {
   return !isHeldWorkAtRest(o, now) || isStatusNew || isMilestoneMoved;
 }
 function goalRefusal(o, start, kind, now) {
-  const why = refusalOf(o, kind, now);
+  const why = refusalOf2(o, kind, now);
   const isSameGoal = o.goal?.setAt === start.goal?.setAt;
   const isTakenUp = why === "work-open" && isWorkTakenUp(o, start, now);
   if (why === null || start === o || !isSameGoal || isTakenUp)
     return why;
-  return refusalOf(start, kind, now) === null ? null : why;
+  return refusalOf2(start, kind, now) === null ? null : why;
 }
 
 // ../core/domain/status-goal-ops.ts
@@ -8441,13 +8554,14 @@ var VERBS = {
   scroll: { pending: "Showing", done: "Shown", failed: "show" }
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
+var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
 function localText(r, look, there) {
   const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
   const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
   const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
   if (r.state === "pending")
     return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}\u2026`;
-  const text = parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
+  const text = partsText(parts);
   if (r.state === "failed")
     return text;
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
@@ -8486,13 +8600,15 @@ function isPrPress(p) {
   return "ref" in p || p.action === "pr-rank-again" || p.action === "pr-refresh" || p.action === "pr-clear-finished";
 }
 function commentEffect(pr, t) {
-  return { kind: "open", target: t.reply?.url || t.url || pr.url, name: "the comment" };
+  const target = prLinkOf(t.reply?.url, pr.ref) || prLinkOf(t.url, pr.ref);
+  return target ? { kind: "open", target, name: "the comment" } : prPageEffect(pr);
 }
 function prPageEffect(pr) {
-  return { kind: "open", target: pr.url, name: prName(pr.ref, pr.number) };
+  return { kind: "open", target: prPageOf(pr.url, pr.ref), name: prName(pr.ref, pr.number) };
 }
 function logEffect(pr, check) {
-  return { kind: "open", target: check.url ?? pr.url, name: check.url ? "the log" : prName(pr.ref, pr.number) };
+  const target = checkLinkOf(check.url, pr.ref);
+  return target ? { kind: "open", target, name: "the log" } : prPageEffect(pr);
 }
 var RERUN_LABEL = "Re-run";
 function rerunEffect(pr, c) {
@@ -12482,7 +12598,9 @@ function refusal(s, when, now) {
       return "This changed before your press. Nothing was sent.";
     if (c.kind === "pr-head-sha") {
       const pr = s.prViews.views[c.ref];
-      if (pr?.headSha !== undefined && pr.headSha !== c.sha)
+      if (pr && pr.headSha === undefined)
+        return `The commit of ${prName(c.ref, pr.number)} is not known. Nothing was sent. Refresh the PRs tab, then press again.`;
+      if (pr && pr.headSha !== c.sha)
         return `${capitalized(prName(c.ref, pr.number))} has new commits since you pressed. Nothing was sent.`;
     }
     if (c.kind === "expires-at" && now >= c.at)
@@ -12526,8 +12644,24 @@ function drawnPreconditions(view, p) {
   const version = view.drawnVersions.rows[p.id];
   return version === undefined ? [] : [{ kind: "row-version", row: p.id, version }];
 }
+function missingCheck(p, when) {
+  switch (p.action) {
+    case "answer":
+    case "type":
+      return when.some((c) => c.kind === "row-version" && c.row === p.id) ? null : "This press does not name the version of its row. Nothing was sent. Update the inbox you pressed in, then press again.";
+    case "pr-merge":
+      return when.some((c) => c.kind === "pr-head-sha" && c.ref === p.ref) ? null : "This press does not name the commit to merge. Nothing was sent. Refresh the PRs tab, then press Merge again.";
+    default:
+      return null;
+  }
+}
 function isCancelOfHeld(s, p) {
   return !isPrPress(p) && p.action === "undo" && isHeldSend(s.lastActions[p.id]);
+}
+function rowUnchanged(s, p) {
+  if (isPrPress(p) || isCancelOfHeld(s, p))
+    return [];
+  return [{ kind: "row-version", row: p.id, version: rowVersion(s, p.id) }];
 }
 function lateCancel(s, p) {
   if (isPrPress(p) || p.action !== "undo")
@@ -13389,9 +13523,12 @@ async function fetchPrs(host, findsBranchPr, isPress = false) {
   const s = await host.read();
   const shared = await host.gh.shared?.read() ?? NO_PR_SHARED;
   const now = await host.now();
-  const need = toolsNeeded(s);
+  const mrHostRefusal = mrHostReader(host.gh.run(s, "sh", () => {
+    return;
+  }));
+  const need = await toolsNeeded(s, mrHostRefusal);
   const ghLimit = !isPress && shared.limit && isLimitInForce(shared.limit, now) ? shared.limit : null;
-  if (ghLimit && !need.glab) {
+  if (ghLimit && !need.hasMrs) {
     const limit = ghLimit;
     await host.update((cur) => {
       const skipped = untriedPrs(cur);
@@ -13425,10 +13562,11 @@ async function fetchPrs(host, findsBranchPr, isPress = false) {
     ghLimit,
     program: (bin) => host.gh.run(s, bin, () => {
       return;
-    })
+    }),
+    mrHostRefusal
   });
   let bins = await find();
-  const isAllMissing = (b) => (!need.gh || b.gh === null) && (!need.glab || b.glab === null);
+  const isAllMissing = (b) => (need.gh || need.glab) && (!need.gh || b.gh === null) && (!need.glab || b.glab === null);
   const noteMissing = async (b) => {
     host.gh.noteMissing(need.gh && b.gh === null);
     const isGlabMissing = need.glab && b.glab === null;
@@ -13475,14 +13613,17 @@ async function fetchPrs(host, findsBranchPr, isPress = false) {
   const glab = { isSignedOut: isGlabSignedOut, isMissing: need.glab && bins.glab === null };
   await host.update((cur) => withoutNoPrs(withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread, glab), noPrs));
 }
-function toolsNeeded(s) {
+async function toolsNeeded(s, mrHostRefusal) {
   const placeForge = s.place?.repo ? forgeOfRepo(s.place.repo) : null;
   const refs = [...splitLinked(s.prViews, s.ledger).tracked, ...s.prViews.branchRef ? [s.prViews.branchRef] : []];
   const hasGithub = refs.some((ref) => forgeOfRef(ref) === "github");
-  const hasGitlab = refs.some((ref) => forgeOfRef(ref) === "gitlab");
+  const mrs = refs.filter((ref) => forgeOfRef(ref) === "gitlab");
+  const hasMrs = mrs.length > 0;
+  const { onKnownHosts } = await mrsByHost(mrs, mrHostRefusal);
   return {
-    gh: hasGithub || placeForge === "github" || placeForge === null && !hasGitlab,
-    glab: hasGitlab || placeForge === "gitlab",
+    gh: hasGithub || placeForge === "github" || placeForge === null && !hasMrs,
+    glab: onKnownHosts.length > 0 || placeForge === "gitlab",
+    hasMrs,
     mayUseGh: placeForge !== "gitlab",
     mayUseGlab: placeForge !== "github",
     placeForge
@@ -13491,12 +13632,18 @@ function toolsNeeded(s) {
 var ALREADY_RUNNING = /already running/i;
 async function rerunRun(host, e) {
   const forge = forgeOfRepo(e.repo);
+  const s = await host.read();
+  const refusal = forge === "gitlab" ? await mrHostReader(host.gh.run(s, "sh", () => {
+    return;
+  }))(e.repo) : null;
+  if (refusal)
+    return refusal.text;
   const tool = forge === "gitlab" ? host.glab : host.gh;
   const cli = cliName(forge);
   const bin = await tool.find();
   if (bin === null)
     return `the inbox could not find ${cli}`;
-  const r = await host.gh.run(await host.read(), bin, () => tool.forget())(rerunArgs(e));
+  const r = await host.gh.run(s, bin, () => tool.forget())(rerunArgs(e));
   if (r.exitCode === 0 || ALREADY_RUNNING.test(r.stderr))
     return null;
   return r.exitCode === TIMED_OUT_CODE ? timedOutText(forge) : r.stderr.trim().split(`
@@ -17568,6 +17715,16 @@ function withResult(lastActions, rowId, pendingAt, result) {
   if (last?.result?.state !== "pending" || last.result.at !== pendingAt || last.result.pressId !== result.pressId)
     return lastActions;
   return { ...lastActions, [rowId]: { ...last, result } };
+}
+var NOT_RUN_BY_LOOK = "This press says the inbox you pressed in already ran it, which only an open or a copy can say. Nothing was sent. Press again.";
+var changesNothing = ({ effects, ledger, lasts, drop }, s) => effects.length === 0 && ledger === s.ledger && Object.keys(lasts).length === 0 && drop.length === 0;
+function isRunByLook({ effects, ledger, lasts, drop }, s) {
+  const holdsMessage = Object.entries(lasts).some(([id, last]) => isHeldSend(last) && last.delivery !== s.lastActions[id]?.delivery);
+  if (holdsMessage)
+    return false;
+  if (effects.length > 0)
+    return effects.every((e) => e.kind === "open" || e.kind === "copy");
+  return changesNothing({ effects, ledger, lasts, drop }, s);
 }
 function withRan(lasts, rowId, ran) {
   const last = lasts[rowId];
@@ -22514,6 +22671,11 @@ function withoutCheck(s, check) {
   const { [check.rowId]: _check, ...rest } = s.lastActions;
   return { ...s, lastActions: check.before ? { ...rest, [check.rowId]: check.before } : rest };
 }
+async function isPlanRunByLook(host, p, holds) {
+  const s = withHolds(await host.read(), holds);
+  const planned = pressOn(s, p, await host.now(), { settleWindowMs: host.settleWindowMs, holds }, host);
+  return "stale" in planned || isRunByLook(planned, s);
+}
 async function checkPrFirst(host, p, rowId, pressId, holds) {
   const checking = {};
   await host.update(async (saved) => {
@@ -22538,17 +22700,20 @@ async function checkPrFirst(host, p, rowId, pressId, holds) {
   if (!check)
     return "stale";
   await host.refreshPrs();
-  let isRead = false;
+  const read = {};
   await host.update(async (s) => {
     const pr = s.prViews.views[p.ref];
-    isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt;
+    const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt;
+    const why = pr?.error ?? "gh could not read it";
+    read.failure = isRead ? undefined : `Nothing was sent. ${why}`;
     const pending = s.lastActions[rowId]?.result;
     if (isRead || !pending)
       return s;
-    const failed = finishedResult(pending, [pr?.error ?? "gh could not read it"], await host.now());
+    const failed = finishedResult(pending, [why], await host.now());
+    read.failure = `Nothing was sent. ${partsText(failed.parts)}`;
     return { ...s, lastActions: withResult(s.lastActions, rowId, check.pendingAt, failed) };
   });
-  return isRead ? check : "unread";
+  return read.failure === undefined ? check : { unread: read.failure };
 }
 
 // ../core/runtime/host-press.ts
@@ -22573,6 +22738,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
   const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now());
   if (early)
     return refusedPress(early);
+  if (ran && !isStale && !await isPlanRunByLook(host, p, holds))
+    return refusedPress(NOT_RUN_BY_LOOK);
   const rowId = pressRowId(p);
   const replacesRow = !isPrPress(p) && p.action !== "undo";
   const localPressId = commandId ?? host.newId();
@@ -22639,11 +22806,13 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
   };
   const check = isPrPress(p) && (isPrReadFirstPress(p) || isPrStaleReadPress(p)) && !isStale && await isReadFirst() && !await isOut() ? await checkPrFirst(host, p, rowId, localPressId, holds).catch((err) => {
     error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
-    return "unread";
+    return { unread: error };
   }) : null;
-  if (check === "stale" || check === "unread")
+  const isUnread = check !== null && check !== "stale" && "unread" in check;
+  if (check === "stale" || isUnread)
     return {
       effects: null,
+      ...isUnread ? { unread: check.unread } : {},
       finish: async () => ({
         copy,
         error,
@@ -22667,16 +22836,23 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       return s;
     const last = s.lastActions[rowId];
     const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun);
-    if (replacesRow && waitsForSend) {
-      if (waitingFor && isHeldSend(last) && last?.commandId === waitingFor) {
-        note = "stale";
-        return s;
-      }
-      waitingFor = last?.commandId;
-      throw releaseFirst;
+    const isStillHeld = waitingFor !== undefined && isHeldSend(last) && last?.commandId === waitingFor;
+    if (replacesRow && isStillHeld) {
+      note = "stale";
+      return s;
     }
     const at = typeof pressedAt === "number" && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now;
     const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId);
+    const isDoneByLook = "stale" in r || isRunByLook(r, s);
+    if (ran && !isDoneByLook) {
+      error = NOT_RUN_BY_LOOK;
+      return s;
+    }
+    const leavesHeld = isHeldSend(last) && isDoneByLook;
+    if (replacesRow && waitsForSend && !leavesHeld) {
+      waitingFor = last?.commandId;
+      throw releaseFirst;
+    }
     if ("stale" in r) {
       error = lateCancel(s, p);
       note = error ? null : "stale";
@@ -22684,7 +22860,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     }
     const firstSend = r.effects.find((e) => e.kind === "send");
     const deliveryId = firstSend ? commandId ? `${commandId}:send` : host.newId() : undefined;
-    const lasts = withRan(r.lasts, rowId, ran);
+    const lasts = withRan(r.lasts, rowId, ran?.parts);
     const pressLasts = firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts;
     const undoneId = !isPrPress(p) && p.action === "undo" ? undoneCommand(s, rowId) : undefined;
     const next = {
@@ -22769,7 +22945,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       } catch {
         isUnconfirmed = true;
       }
-      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), withRan(r.lasts, rowId, ran)[rowId]?.result);
+      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), withRan(r.lasts, rowId, ran?.parts)[rowId]?.result);
       if (opensPr)
         host.fetchPrsInBackground();
       const isDone = !isPrPress(p) && p.action === "done";
@@ -22851,6 +23027,13 @@ async function matchesRow(s, command) {
   const id = pressRowId(command.press);
   const matches = async (held) => command.expected === (id === "session" || isPrRowId(id) ? canonical(remoteFields(held, id)) : rowVersion(held, id)) || command.expected === await remoteRowDigest(held, id);
   return await matches(s) || isPrRowId(id) && await matches(withDrawnPrData(s));
+}
+function headCheck(s, press) {
+  if (!isPrPress(press))
+    return { when: rowUnchanged(s, press) };
+  const when = drawnPreconditions({ drawnVersions: drawnVersions(s, [], Object.values(s.prViews.views)) }, press);
+  const missing = missingCheck(press, when);
+  return missing === null ? { when } : { missing };
 }
 async function requireDurableWrite(host, seq, issuedAt) {
   if (!host.readDurable)
@@ -22934,6 +23117,13 @@ async function settled(host, store, command, outcome) {
     return remoteCommandState(withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }), s);
   });
   return outcome;
+}
+async function refused(store, id, from, why) {
+  await store.update((log) => {
+    const c = log.commands[id];
+    return c?.state === from ? withRecord(log, id, { ...c, state: "refused", error: why.slice(0, 256), runner: null }) : log;
+  });
+  return done({ ...rejected(why), isUnconfirmed: false });
 }
 async function startRemoteCommand(host, command, sessionId) {
   if (!Number.isSafeInteger(command.issuedAt) || command.issuedAt < 0 || !/^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(command.id))
@@ -23028,6 +23218,9 @@ async function startRemoteCommand(host, command, sessionId) {
       ...rejected(record.error ?? "This command was already accepted; its outcome is retained."),
       note: record.state === "stale" ? "stale" : null
     });
+  const head = headCheck(s, command.press);
+  if ("missing" in head)
+    return refused(store, command.id, "accepted", head.missing);
   let executing = false;
   await store.update((log) => {
     const c = log.commands[command.id];
@@ -23077,13 +23270,21 @@ async function startRemoteCommand(host, command, sessionId) {
   const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity);
   const expires = { kind: "expires-at", at: deadline };
   const holds = { ...NO_HOLDS, shownSince: now };
-  const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch((error) => failed(error));
+  const started = await startPress(stamped, command.press, false, holds, command.id, [...head.when, expires]).catch((error) => failed(error));
   if (becameStale)
     return done(await settled(host, store, command, staleOutcome("This item changed before the action.")));
   if (!("finish" in started))
     return done(await settled(host, store, command, started));
+  if (started.effects === null) {
+    const moved = refusal(await host.read(), head.when, now);
+    if (moved !== null)
+      return done(await settled(host, store, command, staleOutcome(moved)));
+    const outcome = await started.finish();
+    const isExplained = outcome.note === "stale" || outcome.error !== null;
+    return isExplained ? done(await settled(host, store, command, outcome)) : refused(store, command.id, "attempting", started.unread ?? "Nothing was sent. Press again.");
+  }
   const finish = async () => settled(host, store, command, await started.finish().catch(failed));
-  const isHeldUntilRun = host.isDeliveryHeldUntilRun === true && (started.effects?.some((e) => e.kind === "send") ?? false);
+  const isHeldUntilRun = host.isDeliveryHeldUntilRun === true && started.effects.some((e) => e.kind === "send");
   return isHeldUntilRun ? { is: "waiting", finish } : done(await finish());
 }
 
@@ -23096,15 +23297,7 @@ function pressFileProblem(info) {
   return info.size > PRESS_FILE_LIMIT_BYTES ? `over ${PRESS_FILE_LIMIT_BYTES} bytes` : null;
 }
 
-// ../core/remote/herdr-app.ts
-async function isPublishedHere(read, appHome, sessionId, host, terminal) {
-  try {
-    const envelope = JSON.parse(await read(publishedSessionPath(appHome, sessionId)));
-    return envelope?.host === host && envelope.terminal === terminal;
-  } catch {
-    return false;
-  }
-}
+// ../core/remote/publish-limit.ts
 var PUBLISH_LIMIT_BYTES = 1024 * 1024;
 function utf8Bytes(text) {
   let bytes = 0;
@@ -23114,7 +23307,17 @@ function utf8Bytes(text) {
   }
   return bytes;
 }
-var isOverLimit = (text) => text.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text) > PUBLISH_LIMIT_BYTES;
+var isOverPublishLimit = (text) => text.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text) > PUBLISH_LIMIT_BYTES;
+
+// ../core/remote/herdr-app.ts
+async function isPublishedHere(read, appHome, sessionId, host, terminal) {
+  try {
+    const envelope = JSON.parse(await read(publishedSessionPath(appHome, sessionId)));
+    return envelope?.host === host && envelope.terminal === terminal;
+  } catch {
+    return false;
+  }
+}
 function withoutFoldedClosed(s, now, viewers) {
   const inPlace = rowsInPlace(s, now, viewers);
   const { closed, closedFindings } = s.ledger;
@@ -23130,10 +23333,10 @@ function withoutFoldedClosed(s, now, viewers) {
 function publishedText(source, session, log) {
   const drawn = withDrawnPrData(session);
   const text = JSON.stringify(herdrEnvelope(source, drawn));
-  if (!isOverLimit(text))
+  if (!isOverPublishLimit(text))
     return text;
   const trimmed = JSON.stringify(herdrEnvelope(source, withoutFoldedClosed(drawn, source.writtenAt, source.viewers), true));
-  if (isOverLimit(trimmed))
+  if (isOverPublishLimit(trimmed))
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`);
   return trimmed;
 }
@@ -23359,13 +23562,18 @@ async function applyHerdrFile(host, file, sessionId) {
     await host.update((s) => withCollapse(s, row, isCollapsed, at));
     return finished(LOOK_OUTCOME);
   }
+  const missing = missingCheck(file.press, file.when ?? []);
+  if (missing !== null) {
+    await host.update((s) => ({ ...s, lastHerdrPress: { id: file.id, outcome: "refused", why: missing } }));
+    return finished({ ...LOOK_OUTCOME, error: missing });
+  }
   const { result } = file;
   const expires = { kind: "expires-at", at: file.pressedAt + PRESS_LIFETIME_MS };
-  const started = await startPress(result ? { ...host, perform: async () => result.error } : host, file.press, false, file.holds, undefined, result ? [] : [...file.when ?? [], expires], file.pressedAt, result?.parts);
+  const started = await startPress(result ? { ...host, perform: async () => result.error } : host, file.press, false, file.holds, undefined, result ? [] : [...file.when ?? [], expires], file.pressedAt, result);
   const lastOf = (outcome) => {
     if (outcome?.note === "stale")
       return { id: file.id, outcome: "stale" };
-    const why = started.effects === null ? outcome?.error : null;
+    const why = started.effects === null ? outcome?.error ?? started.unread : null;
     return why ? { id: file.id, outcome: "refused", why } : { id: file.id, outcome: "applied" };
   };
   const saveLast = (outcome) => host.update((s) => ({ ...s, lastHerdrPress: lastOf(outcome) }));
@@ -23495,19 +23703,17 @@ function failedCheck(s, p, when, now) {
   const isExpired = when.some((c) => c.kind === "expires-at" && now >= c.at);
   return { outcome: isExpired ? "expired" : "stale", at: now, reason };
 }
-async function ranOutcome(host, outcome, isApplied, p, when) {
+async function ranOutcome(host, outcome, started, p, when) {
   const at = await host.now();
   if (outcome.note === "stale")
     return { outcome: "stale", at, reason: outcome.error };
   if (outcome.isUnconfirmed)
     return null;
-  if (!outcome.error)
+  const why = outcome.error ?? started.unread;
+  if (!why)
     return { outcome: "applied", at };
-  return (isApplied ? null : failedCheck(await host.read(), p, when, at)) ?? {
-    outcome: "refused",
-    at,
-    reason: outcome.error
-  };
+  const isApplied = started.effects !== null;
+  return (isApplied ? null : failedCheck(await host.read(), p, when, at)) ?? { outcome: "refused", at, reason: why };
 }
 var done2 = (outcome) => ({ is: "done", outcome });
 var refusedOutcome = (error) => ({
@@ -23525,6 +23731,9 @@ async function startLocalPress(host, file, record) {
   };
   if (!isPressFile(file) || file.result !== undefined)
     return refuse("Only a press can come from another inbox.");
+  const missing = missingCheck(file.press, file.when ?? []);
+  if (missing !== null)
+    return refuse(missing);
   const when = withRemoteExpiry(file.when ?? [], file.pressedAt);
   const [s, now] = await Promise.all([host.read(), host.now()]);
   const expired = failedCheck(s, file.press, when.filter((c) => c.kind === "expires-at"), now);
@@ -23540,14 +23749,15 @@ async function startLocalPress(host, file, record) {
     record(file.id, failed);
     return done2({ ...refusedOutcome(failed.reason ?? ""), note: "stale" });
   }
-  const started = await startPress(host, file.press, false, file.holds, undefined, when, file.pressedAt);
+  const checked = [...when, ...rowUnchanged(s, file.press)];
+  const started = await startPress(host, file.press, false, file.holds, undefined, checked, file.pressedAt);
   const isQueued = host.isDeliveryHeldUntilRun === true && (started.effects?.some((e) => e.kind === "send") ?? false);
   if (isQueued) {
     record(file.id, { outcome: "applied", at: await host.now() });
     return { is: "waiting", finish: () => started.finish() };
   }
   const outcome = await started.finish();
-  const ran = await ranOutcome(host, outcome, started.effects !== null, file.press, when);
+  const ran = await ranOutcome(host, outcome, started, file.press, checked);
   if (ran)
     record(file.id, ran);
   return done2(outcome);
@@ -24199,16 +24409,6 @@ var nodeStatusRecords = (host, dir, sessionId) => ({
   files: nodeRecordFiles
 });
 
-// src/commands.ts
-import { constants as constants2 } from "fs";
-import { access, stat as stat7 } from "fs/promises";
-function openTarget2(run, target, root, home) {
-  return openTarget(run, {
-    stat: (path) => stat7(path).catch(() => null),
-    isExecutable: (path) => access(path, constants2.X_OK).then(() => true, () => false)
-  }, target, root, home);
-}
-
 // src/host-sessions.ts
 var WAKE_MARGIN_MS = 250;
 function sessionIdInFile(file) {
@@ -24364,7 +24564,7 @@ function sessionCalls(context) {
         const why = await sendToAgent(ctx, text);
         return why === null ? { state: "accepted", queuedId: null } : { state: "rejected", reason: why };
       },
-      perform: async (_s, effect) => effect.kind === "scroll" ? NO_CONVERSATION_SCROLL : effect.kind === "copy" ? deps.copy(effect.text) : openTarget2(run, effect.target, cwd, deps.home),
+      perform: async (_s, effect) => effect.kind === "scroll" ? NO_CONVERSATION_SCROLL : effect.kind === "copy" ? deps.copy(effect.text) : openTarget(run, effect.target, cwd, deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       refreshPrs: () => prFetches.fetchNow(id, async () => {
@@ -24535,9 +24735,9 @@ function sessionCalls(context) {
 }
 
 // ../node-host/found-paths.ts
-import { stat as stat8 } from "fs/promises";
+import { stat as stat7 } from "fs/promises";
 import { homedir } from "os";
-var nodeFoundPaths = (raw) => foundPathSteps(raw, { exists: (path) => stat8(path).then(() => true), home: async () => homedir() });
+var nodeFoundPaths = (raw) => foundPathSteps(raw, { exists: (path) => stat7(path).then(() => true), home: async () => homedir() });
 
 // src/host-tools.ts
 function toolAnswerer(context, calls) {
@@ -25346,7 +25546,7 @@ function createInbox(pi, deps = defaultDeps) {
     });
   }
   const openHerdrPanel = herdrPanelOpener();
-  const isFile = (path) => stat9(path).then((s) => s.isFile());
+  const isFile = (path) => stat8(path).then((s) => s.isFile());
   pi.registerCommand("inbox", {
     description: INBOX_COMMAND_TEXT,
     handler: async (args, ctx) => {

@@ -146,6 +146,26 @@ function prUrlOf(ref) {
   const { host, path } = gitlabParts(repo);
   return `https://${host}/${path}/-/merge_requests/${number}`;
 }
+var WEB_SCHEMES = ["https:", "http:"];
+function prPageOf(url, ref, schemes = WEB_SCHEMES) {
+  return prLinkOf(url, ref, schemes) || prLinkOf(prUrlOf(ref), ref, schemes);
+}
+function prLinkOf(url, ref, schemes = WEB_SCHEMES) {
+  const link2 = webLinkOf(url, schemes);
+  const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES);
+  if (!link2 || !own) return "";
+  const { hostname, port } = new URL(own);
+  const page = new URL(link2);
+  return page.hostname === hostname && (port === "" || page.port === port) ? page.href : "";
+}
+function webLinkOf(url, schemes) {
+  try {
+    const link2 = new URL(url ?? "");
+    return schemes.includes(link2.protocol) && !link2.username && !link2.password ? link2.href : "";
+  } catch {
+    return "";
+  }
+}
 
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
@@ -1160,6 +1180,36 @@ function commandStepForm(help) {
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
 }
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
 
 // ../core/domain/press-messages.ts
 function findingBody(finding) {
@@ -1382,7 +1432,7 @@ function prSteps(item, { tracked, repo }) {
     [...urls.keys()],
     repo
   ).flatMap((ref) => {
-    const url = urls.get(ref) ?? prUrlOf(ref);
+    const url = prPageOf(urls.get(ref), ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
   const links = named.map(({ ref, url }) => ({
@@ -2560,7 +2610,9 @@ fi
 old_ifs="$IFS"; IFS=:
 for d in $dirs; do
   if [ -f "$d/config.yml" ]; then
-    awk '/^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*$/ || /^[[:space:]]*ssh_host:/' "$d/config.yml"
+    awk '/^[[:space:]]*[^[:space:]#][^[:space:]]*:([[:space:]]*|[[:space:]]+#.*)$/ || /^[[:space:]]*ssh_host:/ {
+      sub(/[[:space:]]+#.*$/, ""); print
+    }' "$d/config.yml"
     exit 0
   fi
 done
@@ -2594,7 +2646,7 @@ function glabHostsOf(printed2) {
 }
 async function glabHostsIn(run2, folder) {
   const r = await run2(["sh", "-c", READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5e3 });
-  return glabHostsOf(r.code === 0 ? r.stdout : "");
+  return { ...glabHostsOf(r.code === 0 ? r.stdout : ""), isRead: r.code === 0 };
 }
 async function sshHostnameIn(run2, folder, alias) {
   if (alias.startsWith("-")) return null;
@@ -2628,7 +2680,7 @@ async function gitPlaceIn(run2, folder) {
     repo: listed ? forgeRepoIn(listed, gitlabHosts) : void 0
   };
 }
-var DEFAULT_GLAB_HOSTS = { hosts: /* @__PURE__ */ new Set(["gitlab.com"]), ssh: /* @__PURE__ */ new Map() };
+var DEFAULT_GLAB_HOSTS = { hosts: /* @__PURE__ */ new Set(["gitlab.com"]), ssh: /* @__PURE__ */ new Map(), isRead: true };
 async function gitlabHostsFor(run2, folder, remotes) {
   const known = await glabHostsIn(run2, folder);
   const isUnknownSsh = (r) => r.isSsh && !known.hosts.has(r.host) && !known.ssh.has(r.host);
@@ -4044,12 +4096,13 @@ var VERBS = {
   scroll: { pending: "Showing", done: "Shown", failed: "show" }
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
+var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
 function localText(r, look, there) {
   const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
   const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
   const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
   if (r.state === "pending") return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}\u2026`;
-  const text3 = parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
+  const text3 = partsText(parts);
   if (r.state === "failed") return text3;
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
   return `${text3}${isCommand ? `. ${runIt(look, there)}` : ""}`;
@@ -8004,15 +8057,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
 // ../core/remote/press-file-checks.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
 
-// ../core/remote/herdr-app.ts
-async function isPublishedHere(read, appHome, sessionId, host, terminal) {
-  try {
-    const envelope = JSON.parse(await read(publishedSessionPath(appHome, sessionId)));
-    return envelope?.host === host && envelope.terminal === terminal;
-  } catch {
-    return false;
-  }
-}
+// ../core/remote/publish-limit.ts
 var PUBLISH_LIMIT_BYTES = 1024 * 1024;
 function utf8Bytes(text3) {
   let bytes = 0;
@@ -8022,7 +8067,17 @@ function utf8Bytes(text3) {
   }
   return bytes;
 }
-var isOverLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
+var isOverPublishLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
+
+// ../core/remote/herdr-app.ts
+async function isPublishedHere(read, appHome, sessionId, host, terminal) {
+  try {
+    const envelope = JSON.parse(await read(publishedSessionPath(appHome, sessionId)));
+    return envelope?.host === host && envelope.terminal === terminal;
+  } catch {
+    return false;
+  }
+}
 function withoutFoldedClosed(s, now, viewers) {
   const inPlace = rowsInPlace(s, now, viewers);
   const { closed, closedFindings } = s.ledger;
@@ -8038,11 +8093,11 @@ function withoutFoldedClosed(s, now, viewers) {
 function publishedText(source, session, log) {
   const drawn = withDrawnPrData(session);
   const text3 = JSON.stringify(herdrEnvelope(source, drawn));
-  if (!isOverLimit(text3)) return text3;
+  if (!isOverPublishLimit(text3)) return text3;
   const trimmed2 = JSON.stringify(
     herdrEnvelope(source, withoutFoldedClosed(drawn, source.writtenAt, source.viewers), true)
   );
-  if (isOverLimit(trimmed2))
+  if (isOverPublishLimit(trimmed2))
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`);
   return trimmed2;
 }
@@ -8469,7 +8524,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
         isFetchingPrs: isPrFetchRunning(s),
         turnReadFailedAt: s.turnReadFailedAt,
         hooksTrust: s.hooksTrust,
-        version: "0.10.1"
+        version: "0.11.0"
       }),
       dialogs: () => [],
       settleWindowMs: SETTLE_WINDOW_MS,
