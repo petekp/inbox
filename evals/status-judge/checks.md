@@ -8,7 +8,7 @@ Judge only the checks in `<checks>`. Code leaves out each check that has nothing
 
 The head tells the person what the session is focused on now, in the person's own words. Compare it with `Focus now` in the facts.
 
-The head passes when it names that focus, in any words. While a goal is set, the head is the one `Now:` line under the goal, or, when code leaves that line out, the milestone being worked on. The goal already names the aim, so the `Now:` line names the part of the focus underway now: one piece, one step of a piece, or the next few steps. It passes when that part serves the focus. It fails when it names work outside the focus. In the two-line form, the title names the focus in a few words, like a row's name, and the description says what the session is doing about it. When the focus is work that has finished and the facts give no newer focus, a head that names that finished work passes, with or without a description.
+The head passes when it names that focus, in any words. While a goal is set, the head is the one `Now:` line under the goal, or, when code leaves that line out, the milestone being worked on. The goal already names the aim, so the `Now:` line names the part of the focus underway now: one piece, one step of a piece, or the pieces being worked on together. It passes when that part serves the focus. It fails when it names work outside the focus. In the two-line form, the title names the focus in a few words, like a row's name, and the description says what the session is doing about it. When the focus is work that has finished and the facts give no newer focus, a head that names that finished work passes, with or without a description.
 
 The head fails when it does any of these:
 
@@ -16,6 +16,7 @@ The head fails when it does any of these:
 - Its title, or its `Now:` line, names one small part of the work in place of the focus: a step on the way that the focus does not need, or one stream of a coordinator whose focus covers more. In the two-line form, a description that names the step underway on the focus passes.
 - It names where one piece stands in place of the focus.
 - Its `Now:` line names only the goal's aim, in the goal's words or in others.
+- Its `Now:` line adds work that comes after the work underway, as `then shipping 3.0` does.
 - It names the focus by an id or a tool's handle, in place of the person's words.
 - In the two-line form, the description only repeats the title, or the title is a sentence.
 - The page has no head while the facts give a focus.
@@ -122,7 +123,7 @@ The check fails when a row's words do any of these:
 - They name an id, such as a PR or ticket number, a hash or a file.
 - They report what was said in the conversation.
 - They only repeat the row's name.
-- They contradict the facts. Words that say the piece waits on the person do so when the facts have no open ask.
+- They contradict the facts. Words that say the piece waits on the person do so only when `<checks>` leaves out `no-restating`, which judges them otherwise.
 - They put parts that the facts give different states into one word, or leave out such a part.
 - They repeat what a child row under the same piece already shows.
 
@@ -158,7 +159,7 @@ The check fails when any of these is on the page:
 - A label that says nothing about the work, such as `Subagent` or `Background task`.
 - A label that says the child does something other than what the facts say.
 - A child under the row of a piece other than the one it serves.
-- A child with no `├` or `└` while the piece it serves has a row on the page.
+- A child that still runs, with no `├` or `└`, while the piece it serves has a row on the page. A finished child, marked `✓`, may sit in the list of finished work instead.
 
 Examples:
 
@@ -194,7 +195,7 @@ When the session drops one plan for another, the row shows the plan it replaced 
 
 Compare each Prev line with the facts' `Plan changed; it was …` and `Merged into it: …` for that row's piece.
 
-A row on the page needs a Prev line when the facts give its piece a plan change or a merge, and the piece changed since the person last looked or the facts say the piece changed at this step.
+A row on the page needs a Prev line when the facts give its piece a plan change or a merge, and say the piece changed at this step. After that step the person may have looked, which the facts do not say, so a row with no Prev line passes.
 
 The check passes when every Prev line names the plan that the facts say was replaced, or the piece that the facts say merged in, by its short name, and every row that needs a Prev line has one.
 

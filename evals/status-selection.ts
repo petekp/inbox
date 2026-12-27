@@ -34,6 +34,8 @@ export function statusSelection(args: string[]) {
   ] as const
   for (const [flag, value, other, set] of needs)
     if (value !== undefined && set === undefined) throw new Error(`${flag} needs ${other}`)
+  if (values.preflight && (values['judge-saved'] !== undefined || values['judge-pages'] !== undefined))
+    throw new Error('--preflight checks a replay run. Use --dry-run with --judge-saved or --judge-pages')
   if (values['judge-saved'] !== undefined && values['judge-pages'] !== undefined)
     throw new Error('Use --judge-saved or --judge-pages, not both')
 

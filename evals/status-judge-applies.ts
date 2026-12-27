@@ -46,7 +46,9 @@ function factLines(facts: string, heading: string): string[] {
   return (end < 0 ? rest : rest.slice(0, end)).filter(l => l !== '- none')
 }
 
-const CLOSED_PIECE = /: (?:delivered|dropped|filed for later)\b/
+/** A piece's state is the first of these on its line. Its text may name another. */
+const PIECE_STATE = /: (being worked on now|not started yet|set aside|waits on|delivered|dropped|filed for later)\b/
+const CLOSED_STATES = new Set(['delivered', 'dropped', 'filed for later'])
 
 /**
  * The checks that have something to judge on `page`, from the page and the facts alone. The judge is asked only these, so
@@ -55,7 +57,7 @@ const CLOSED_PIECE = /: (?:delivered|dropped|filed for later)\b/
 export function checksToAsk(page: PageShown, milestoneIds: ReadonlySet<string>, facts: string): JudgeCheckId[] {
   const has = pageParts(page, milestoneIds)
   const pieces = factLines(facts, 'Pieces of work:')
-  const hasOpenPiece = pieces.some(l => !CLOSED_PIECE.test(l))
+  const hasOpenPiece = pieces.some(l => !CLOSED_STATES.has(PIECE_STATE.exec(l)?.[1] ?? ''))
   const hasReplacedPlan = pieces.some(l => l.includes(' Plan changed; it was ') || l.includes(' Merged into it: '))
   const hasLinkedPiece = pieces.some(l => /serves (?:the|a) milestone|the goal does not need it/i.test(l))
   const hasAskOrFinding =

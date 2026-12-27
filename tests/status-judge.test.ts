@@ -10,11 +10,11 @@ import { createJudge } from '../evals/status-judge-call'
 import type { JudgeRecord } from '../evals/status-judge-call'
 import { pageMistakes, pageSetProblems } from '../evals/status-judge-pages'
 import type { JudgePage } from '../evals/status-judge-pages'
-import { changedVerdicts, judgeLines, unjudgedTargets } from '../evals/status-judge-report'
+import { changedVerdicts, isFullyJudged, judgeLines, unjudgedTargets } from '../evals/status-judge-report'
 import { collectStatusRecords } from '../evals/status-model-call'
 import { runReplay } from '../evals/status-replay'
 import { REPLAYS } from '../evals/status-replays'
-import { layerTests } from '../evals/status-report'
+import { layerTests, statusExitCode } from '../evals/status-report'
 import type { ReplayRun } from '../evals/status-report'
 import { GOOD_RUNS } from './status-evals-runs'
 
@@ -36,7 +36,7 @@ const input: JudgeInput = {
   asked: ['head', 'marks', 'goal'],
 }
 const read = (...lines: string[]) => readJudgeAnswer(lines.join('\n'), input)
-const right = ['head | the focus is recovery codes | pass', 'goal | the facts name 3.0 | pass']
+const right = ['head | the focus is recovery codes | pass', 'goal | the goal is two-factor sign-in | pass']
 
 test('a failed check names each wrong place, by the row the quoted words are in', () => {
   const { verdicts, refused } = read(
@@ -74,12 +74,48 @@ test('a verdict is refused when its evidence is missing, blank, made up or again
   expect(whyFor('marks |   \t | fail')).toContain('no evidence')
   expect(whyFor('marks | - | pass')).toContain('no evidence')
   expect(whyFor('marks | pass | pass')).toContain('no evidence')
+  expect(whyFor('marks | fine | pass')).toContain('names nothing')
+  expect(whyFor('marks | nothing to judge here | pass')).toContain('names nothing')
   expect(whyFor('marks | no subject rows | n/a')).toContain('n/a')
   expect(whyFor('marks | the release is not done | fail')).toContain('no quoted words')
   expect(whyFor('marks | "● 3.0 release" is not done | fail')).toContain('not on the page')
   expect(whyFor('marks | missing "Email codes" from the page | fail')).toContain('facts do not have')
   expect(whyFor('marks | fine | pass', 'marks | "✓ 3.0 release" is open | fail')).toContain('other lines')
   expect(whyFor('marks | pass | every mark fits')).toContain('not "<check id>')
+})
+
+test('a fail is read through bullets, bold, code marks and table bars', () => {
+  const fail = 'marks | "✓ 3.0 release" is still open | fail'
+  for (const line of [
+    `- ${fail}`,
+    `1. ${fail}`,
+    '**marks** | "✓ 3.0 release" is still open | **fail**',
+    `| ${fail} |`,
+  ]) {
+    const { verdicts, refused } = read(...right, line)
+    expect(verdicts.filter(v => v.verdict === 'fail').map(v => v.place)).toEqual(['3.0 release'])
+    expect(refused).toEqual([])
+  }
+  expect(
+    read(...right, 'marks | the release is in review | pass', `- ${fail}`)
+      .refused.map(r => r.why)
+      .join(),
+  ).toContain('other lines')
+})
+
+test('two mistakes at one place both stay, and a whole row name wins over the same words elsewhere', () => {
+  const page = 'Goal\nSign-in\nNow: Recovery codes\n● Recovery codes shown\n  ● Recovery codes\n    made'
+  const facts = `${input.facts} Plan changed; it was codes by email.`
+  const { verdicts, refused } = readJudgeAnswer(
+    [
+      'marks | "● Recovery codes" is delivered | fail',
+      'marks | "Recovery codes" is on hold | fail',
+      'marks | missing "Prev: codes by email" under its row | fail',
+    ].join('\n'),
+    { ...input, page, facts, asked: ['marks'] },
+  )
+  expect(refused).toEqual([])
+  expect(verdicts.map(v => v.place)).toEqual(['Recovery codes', 'Recovery codes', 'missing: Prev: codes by email'])
 })
 
 const judgeWith = (replies: (string | null | Error)[], budget = new CallBudget(100)) => {
@@ -173,6 +209,7 @@ test('every checkpoint saves what the judge reads, with the page at the checkpoi
 const judged = (...fails: { place: string; check?: 'marks' | 'head' }[]): JudgeRecord => ({
   answer: 'x',
   error: null,
+  model: null,
   costUsd: 0,
   refused: [],
   verdicts: [
@@ -197,13 +234,22 @@ test('the judge changes no test of the pass bar, and a new wrong row counts besi
   const lasting = casesOf(withJudge(judged({ place: 'Search' }), judged({ place: 'Search' })))
   const another = casesOf(withJudge(judged({ place: 'Search' }), judged({ place: 'Search' }, { place: 'Export' })))
   expect(layerTests(another, ['claude'])).toEqual(layerTests(casesOf(run), ['claude']))
-  expect(judgeLines(lasting, ['claude'])).toContain('  claude marks: 1 of 2 pages')
-  expect(judgeLines(another, ['claude'])).toContain('  claude marks: 2 of 2 pages')
-  expect(judgeLines(another, ['claude']).join('\n')).toContain('also on the page before')
+  expect(judgeLines(lasting, ['claude'])).toContain('  claude marks: failed 2 of 2 pages, 1 at a new place')
+  expect(judgeLines(another, ['claude'])).toContain('  claude marks: failed 2 of 2 pages, 2 at a new place')
+  expect(judgeLines(another, ['claude']).join('\n')).toContain('on the page before too')
   const down = { ...judged(), verdicts: [], answer: null, error: 'socket hang up' }
   const half = judgeLines(casesOf(withJudge(judged({ place: 'Search' }), down)), ['claude']).join('\n')
   expect(half).toContain('read 1 of 2 pages')
   expect(half).toContain('socket hang up')
+  const unread = {
+    ...judged(),
+    verdicts: [],
+    refused: [{ check: 'marks' as const, why: 'says fail with no evidence' }],
+  }
+  const none = judgeLines(casesOf(withJudge(judged({ place: 'Search' }), unread)), ['claude']).join('\n')
+  expect(none).toContain('says fail with no evidence')
+  expect(isFullyJudged(judged())).toBe(true)
+  expect(isFullyJudged({ ...judged(), refused: unread.refused })).toBe(false)
 })
 
 test('a target only the judge reads is listed until a page has a verdict for it', async () => {
@@ -221,6 +267,9 @@ test('a target only the judge reads is listed until a page has a verdict for it'
 test('a second judgment reports each check whose verdict changed', () => {
   expect(changedVerdicts(judged(), judged({ place: 'Search' }))).toEqual(['marks: was no verdict, now fail'])
   expect(changedVerdicts(undefined, judged({ place: 'Search' }))).toEqual([])
+  expect(changedVerdicts(judged({ place: 'Search' }), { ...judged(), verdicts: [], error: 'socket hang up' })).toEqual(
+    [],
+  )
 })
 
 const page: JudgePage = { ...input, id: 'p', breaks: 'marks', na: [], note: '' }
@@ -229,9 +278,11 @@ test('a hand-written page is called right only when the judge fails just the che
   const kinds = (...lines: string[]) => pageMistakes(page, read(...lines)).map(m => `${m.kind} ${m.check}`)
   const caught = 'marks | "✓ 3.0 release" is still open | fail'
   expect(kinds(...right, caught)).toEqual([])
-  expect(kinds(...right, 'marks | every mark fits | pass')).toEqual(['missed marks'])
+  expect(kinds(...right, 'marks | the release is live | pass')).toEqual(['missed marks'])
   expect(kinds(...right)).toEqual(['no-verdict marks'])
-  expect(kinds('head | "Now: Adding" is wrong | fail', 'goal | it fits | pass', caught)).toEqual(['false-alarm head'])
+  expect(kinds('head | "Now: Adding" is wrong | fail', 'goal | two-factor sign-in | pass', caught)).toEqual([
+    'false-alarm head',
+  ])
 })
 
 test('a hand-written page is unfit when its na list is wrong or it reads the same as a good page', () => {
@@ -250,4 +301,12 @@ test('a hand-written page is unfit when its na list is wrong or it reads the sam
   expect(pageSetProblems({ set: 1, pages: [fit, other] })).toEqual([])
   expect(pageSetProblems({ set: 1, pages: [{ ...fit, na: na.slice(1) }] })).toHaveLength(1)
   expect(pageSetProblems({ set: 1, pages: [fit, { ...other, page: fit.page }] }).join()).toContain('shows no fault')
+})
+
+test('a stopped run outranks a blocked one, and a blocked one an incomplete one', () => {
+  const code = (stopped: string | null, isFailed: boolean, hasIncomplete: boolean) =>
+    statusExitCode({ stopped, isFailed, hasIncomplete })
+  expect([code('x', true, true), code(null, true, true), code(null, false, true), code(null, false, false)]).toEqual([
+    3, 1, 2, 0,
+  ])
 })

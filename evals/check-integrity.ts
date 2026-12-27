@@ -20,6 +20,7 @@ import { agyCli } from './agy-cli'
 import { agySteps } from './agy-plugin'
 import { runCompareIntegrityChecks } from './check-compare-integrity'
 import { runIntegritySimulations } from './check-integrity-sims'
+import { runJudgeSavedChecks } from './check-judge-saved'
 import { runRegradeChecks } from './check-regrade'
 import { codexCli } from './codex-cli'
 import { HostCircuitBreaker } from './eval-budget'
@@ -290,8 +291,11 @@ try {
   if (realTamper?.kind !== 'tampered')
     fail(`real agy transcript fixture missed argument tampering: ${JSON.stringify(realTamper)}`)
 
-  // 8. End-to-end simulations of Status breaker, ledger timeout/outage order, and judge failure exit codes.
+  // 8. End-to-end simulations of Status breaker, and ledger timeout/outage order.
   await runIntegritySimulations(fail)
+
+  // 8b. What judging a saved run refuses, and what it keeps when no call can be made.
+  await runJudgeSavedChecks(fail, root, dir)
 
   // 9. Offline regrader verification across model, agent, status, and `--regrade` CLI dispatch.
   await runRegradeChecks(fail, root, dir)

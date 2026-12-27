@@ -33,10 +33,12 @@ Milestones are the outcomes the goal needs, in order. Each is something that is 
 
 Judge a milestone's mark by the work it stands for: the facts' milestones it covers, and the pieces of the subject rows under it. A `✓` or `✗` milestone sits after the goal block and draws no rows under it: judge it by the facts alone.
 
-- `✓` fits when all of that work is delivered.
+- `✓` fits when all of that work is closed and some of it was delivered. Dropped work counts as closed.
+- `✗` fits when all of it was dropped.
 - `●` or `◐` fits when any of it is being worked on now.
-- `○` fits when none of it has started, or all of it is set aside.
-- `◌` fits when it waits on something outside the session and none of it is being worked on.
+- `○` fits when none of it is being worked on or waits, and some of it is not started or set aside. When the rest is delivered, `●` and `◐` fit too.
+- `◌` fits when some of it waits on something outside the session and none of it is being worked on.
+- When part of it is filed for later and the rest is closed, `✓` and any open mark fit.
 - A milestone an open ask holds up, itself or through a piece that serves it, keeps the mark of its work.
 
 The words under a milestone's name say where that outcome stands. They must agree with the facts of the work it stands for. A count that code writes, as `0 of 1 done`, is not judged.

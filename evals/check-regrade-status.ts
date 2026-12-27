@@ -157,7 +157,10 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
         error: null,
         steps: stepRecords.map((s, i) =>
           need(replay.steps[i], `long-turn replay step ${i}`).checkpoint
-            ? { ...s, judge: { answer: 'unreadable prose', verdicts: [], refused: [], error: null, costUsd: 0 } }
+            ? {
+                ...s,
+                judge: { answer: 'unreadable prose', verdicts: [], refused: [], error: null, model: null, costUsd: 0 },
+              }
             : s,
         ),
       },

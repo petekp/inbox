@@ -20,6 +20,10 @@ type JudgedPage = {
 export const isJudged = (judge: Pick<JudgeRecord, 'verdicts'> | undefined): boolean =>
   judge !== undefined && judge.verdicts.length > 0
 
+/** Whether every check asked of the page has a verdict, with no line refused. */
+export const isFullyJudged = (judge: Pick<JudgeRecord, 'verdicts' | 'refused'> | undefined): boolean =>
+  judge !== undefined && isJudged(judge) && judge.refused.length === 0
+
 function judgedPages(cases: GradedCase[]): JudgedPage[] {
   return cases.flatMap(({ replay, runs }) =>
     runs.flatMap(run => {
@@ -41,7 +45,7 @@ function judgedPages(cases: GradedCase[]): JudgedPage[] {
 const failsOf = (judge: JudgeRecord | undefined): JudgeVerdict[] =>
   (judge?.verdicts ?? []).filter(v => v.verdict === 'fail')
 
-/** Whether the page before had the same wrong place, so one lasting mistake counts once. */
+/** Whether the same check failed at the same place on the page before. What is wrong there may have changed. */
 const isCarried = (p: JudgedPage, v: JudgeVerdict) =>
   failsOf(p.before).some(b => b.check === v.check && b.place === v.place)
 
@@ -54,20 +58,24 @@ function wrongLine(p: JudgedPage, v: JudgeVerdict): string {
   const notes = [
     ...(isTarget(p, v.check) ? ['the step was written for this check'] : []),
     ...(until ? [`expected until ${until}`] : []),
-    ...(isCarried(p, v) ? ['also on the page before'] : []),
+    ...(isCarried(p, v) ? ['it failed there on the page before too'] : []),
   ]
 
   return `  ${v.check}, ${v.place ?? 'the page'}: ${v.fact} [${whereOf(p)}${notes.length > 0 ? `; ${notes.join('; ')}` : ''}]`
 }
 
-/** Each check's count of pages with a new mistake, for each model. */
+/** Each check's count of pages it failed, and of those where it failed at a place it passed on the page before. */
 function countLines(pages: JudgedPage[], agents: Agent[]): string[] {
   return agents.flatMap(agent =>
     JUDGE_CHECKS.flatMap(({ id }) => {
       const read = pages.filter(p => p.run.agent === agent && p.judge?.verdicts.some(v => v.check === id))
-      const wrong = read.filter(p => failsOf(p.judge).some(v => v.check === id && !isCarried(p, v)))
+      const failsAt = (p: JudgedPage) => failsOf(p.judge).filter(v => v.check === id)
+      const wrong = read.filter(p => failsAt(p).length > 0)
+      const isNew = wrong.filter(p => failsAt(p).some(v => !isCarried(p, v)))
 
-      return wrong.length === 0 ? [] : [`  ${agent} ${id}: ${wrong.length} of ${read.length} pages`]
+      return wrong.length === 0
+        ? []
+        : [`  ${agent} ${id}: failed ${wrong.length} of ${read.length} pages, ${isNew.length} at a new place`]
     }),
   )
 }
@@ -86,18 +94,18 @@ function staleUntils(pages: JudgedPage[]): string[] {
 }
 
 /**
- * What the judge said, for a person to read: how many pages have a new mistake for each check, then every wrong
+ * What the judge said, for a person to read: how many pages each check failed, then every wrong
  * statement with its evidence, then the verdicts code refused and the pages with none. It blocks nothing.
  */
 export function judgeLines(cases: GradedCase[], agents: Agent[]): string[] {
   const pages = judgedPages(cases)
   const read = pages.filter(p => isJudged(p.judge))
   const wrong = read.flatMap(p => failsOf(p.judge).map(v => wrongLine(p, v)))
-  const refused = read.flatMap(p => (p.judge?.refused ?? []).map(r => `  ${r.check}: ${r.why} [${whereOf(p)}]`))
+  const refused = pages.flatMap(p => (p.judge?.refused ?? []).map(r => `  ${r.check}: ${r.why} [${whereOf(p)}]`))
   const missed = pages.filter(p => !isJudged(p.judge))
   const stale = staleUntils(pages)
   const whyMissed = (judge: JudgeRecord | undefined) =>
-    judge === undefined ? 'not tried' : (judge.error ?? 'the answer could not be read')
+    judge === undefined ? 'not tried' : (judge.error ?? 'every verdict was refused')
 
   return [
     `The judge read ${read.length} of ${pages.length} pages. It advises, and blocks nothing.`,
@@ -125,7 +133,7 @@ export function unjudgedTargets(cases: GradedCase[]): string[] {
 
 /** How a page's verdicts differ between two judgments of it, by check. */
 export function changedVerdicts(before: JudgeRecord | undefined, after: JudgeRecord): string[] {
-  if (before === undefined || !isJudged(before)) return []
+  if (before === undefined || !isJudged(before) || !isJudged(after)) return []
   const verdictOf = (judge: JudgeRecord, check: JudgeCheckId) => {
     const mine = judge.verdicts.filter(v => v.check === check)
     if (mine.length === 0) return 'no verdict'

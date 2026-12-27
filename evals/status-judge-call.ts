@@ -10,11 +10,13 @@ export type JudgeRecord = JudgeReading & {
   answer: string | null
   /** Why the page was not judged. Null once the judge answered, readable or not. */
   error: string | null
+  /** The model that answered, as the CLI names it, so an answer from a fallback model shows. */
+  model: string | null
   /** The cost of every call the judgment took. */
   costUsd: number
 }
 
-type JudgeReply = { text: string | null; costUsd?: number | null; error?: string | null }
+type JudgeReply = { text: string | null; model?: string | null; costUsd?: number | null; error?: string | null }
 
 type JudgeDeps = {
   ask: (input: JudgeInput) => Promise<JudgeReply>
@@ -33,7 +35,14 @@ const RETRY_WAIT_MS = 10_000
 export function createJudge({ ask, breaker, budget, wait }: JudgeDeps): (input: JudgeInput) => Promise<JudgeRecord> {
   return async input => {
     let costUsd = 0
-    const failed = (error: string): JudgeRecord => ({ answer: null, verdicts: [], refused: [], error, costUsd })
+    const failed = (error: string): JudgeRecord => ({
+      answer: null,
+      verdicts: [],
+      refused: [],
+      error,
+      model: null,
+      costUsd,
+    })
     for (let tries = 0; ; tries++) {
       if (breaker.isOpen(BREAKER_KEY)) return failed('the judge is out after repeated sign-in or quota failures')
       if (!budget.reserve(1)) return failed(`the call budget is spent (${budget.max} calls)`)
@@ -48,7 +57,7 @@ export function createJudge({ ask, breaker, budget, wait }: JudgeDeps): (input: 
       const answer = reply.text?.trim() ?? ''
       if (answer !== '') {
         breaker.recordSuccess(BREAKER_KEY)
-        return { answer, ...readJudgeAnswer(answer, input), error: null, costUsd }
+        return { answer, ...readJudgeAnswer(answer, input), error: null, model: reply.model ?? null, costUsd }
       }
       const why = reply.error ?? 'the reply was empty'
       if (isAuthOrQuotaError(why)) {

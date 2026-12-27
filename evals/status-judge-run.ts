@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { claude } from './claude-model'
 import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
@@ -15,7 +16,7 @@ import { createJudge } from './status-judge-call'
 import type { JudgeRecord } from './status-judge-call'
 import { pageMistakes, pageScoreLines, pageSetProblems } from './status-judge-pages'
 import type { JudgePageSet, PageMistake } from './status-judge-pages'
-import { changedVerdicts, isJudged, judgeLines } from './status-judge-report'
+import { changedVerdicts, isFullyJudged, isJudged, judgeLines } from './status-judge-report'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
 import { REPLAYS } from './status-replays'
 import type { ReplayRun, StepRecord } from './status-report'
@@ -50,7 +51,7 @@ async function judgeAll<P extends ToJudge>(
     return {
       go: async () => {
         const record = await judge(page.input)
-        return { ...base, durationMs: 0, error: record.error, page, judge: record }
+        return { ...base, model: record.model, durationMs: 0, error: record.error, page, judge: record }
       },
       unrun: error => ({ ...base, durationMs: 0, error, page, judge: null }),
     }
@@ -113,7 +114,7 @@ export async function judgeRuns<R extends ReplayRun>(
 function totals<P extends ToJudge>(pages: P[], done: Judged<P>[]) {
   return {
     costUsd: done.reduce((n, d) => n + (d.judge?.costUsd ?? 0), 0),
-    unjudged: pages.length - done.filter(d => d.judge && isJudged(d.judge)).length,
+    unjudged: pages.length - done.filter(d => d.judge && isFullyJudged(d.judge)).length,
   }
 }
 
@@ -147,21 +148,36 @@ async function openReceipt(
   return { path: resultsPath(options.out, about), about, budget: new CallBudget(maxCalls) }
 }
 
+/** What stops a saved run from being read against today's replays: one that is gone, or whose steps changed. */
+function changedReplays(runs: ReplayRun[]): string[] {
+  const changed = runs.flatMap(r => {
+    const replay = REPLAYS.find(x => x.name === r.name)
+    if (!replay) return [`${r.name} is no longer a replay`]
+    const isSame = r.steps.every((s, i) => replay.steps[i]?.label === s.label)
+    return isSame ? [] : [`${r.name} has other steps now`]
+  })
+
+  return [...new Set(changed)]
+}
+
 /** Judges the pages a replay run saved, without running its sessions again. The run's own file is left as it was. */
 export async function judgeSaved(source: string, options: StatusOptions, root: string): Promise<number> {
+  if (options.out !== undefined && resolve(options.out) === resolve(source))
+    throw new Error(`--judge-saved ${source} is also this run's --out, which would replace it`)
   const text = readFileSync(source, 'utf8')
   const receipt: { suite?: string; runId?: string; results?: ReplayRun[] } = JSON.parse(text)
   if (receipt.suite !== 'status' || !Array.isArray(receipt.results))
     throw new Error(`${source} is not the results file of a Status replay run`)
   const agents = options.agent === undefined ? null : selectAgents(options.agent)
   const replays = selectNamed(REPLAYS, options.replay, 'replay')
-  const runs = receipt.results.filter(
-    r => (agents === null || agents.some(a => a === r.agent)) && replays.some(x => x.name === r.name),
-  )
+  const ofAgents = receipt.results.filter(r => agents === null || agents.some(a => a === r.agent))
+  const runs = options.replay === undefined ? ofAgents : ofAgents.filter(r => replays.some(x => x.name === r.name))
+  const changed = changedReplays(runs)
+  if (changed.length > 0) throw new Error(`${source}: ${changed.join('; ')}. Name the replays to judge with --replay.`)
   const saved = savedPages(runs)
   if (saved.length === 0)
     throw new Error(`${source} has no saved page to judge. A run saves them since the judge became a step of its own.`)
-  const pages = options.unjudged ? saved.filter(p => !isJudged(p.before)) : saved
+  const pages = options.unjudged ? saved.filter(p => !isFullyJudged(p.before)) : saved
   const system = judgeSystemText(root)
   const own = await openReceipt(
     options,
