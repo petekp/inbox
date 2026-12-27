@@ -58,6 +58,13 @@ With no `Intl`, QuickJS formats dates and numbers its own way and ignores the op
 
 `herdr/tests/mod-load.spec.ts` loads the built `herdr/mods/inbox/main.js` with only these globals. After a Herdr app update, run the probe again and update `HERDR_GLOBALS` to match.
 
+## Modes of the files a mod writes
+
+Checked on 2026-12-26 with `herdr-app check` in a scratch app home.
+
+- `writeTextFile` makes a missing folder with mode 0755 and a new file with mode 0644.
+- It keeps the mode of a file it replaces, and of a folder that is there. So `herdr/src/io.ts` makes a private file with `sh` first, empty, then writes it.
+
 ## How often the app draws a mod
 
 Checked on 2026-11-30 with Herdr app 0.1.18 in a VM, with a probe in the inbox's mod that logged the time of each `cx.notify()` and each render of its view.

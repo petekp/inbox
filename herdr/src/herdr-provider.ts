@@ -114,9 +114,13 @@ export class HerdrProvider {
     this.homes = new SessionHomes(placeOn, hasPage)
   }
 
+  get every(): CachedSession[] {
+    return [...this.sessions.values()]
+  }
+
   /** The sessions a refresh reads. */
   get live(): CachedSession[] {
-    return [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+    return this.every.filter(s => s.summary.state !== 'ended')
   }
 
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
@@ -339,6 +343,7 @@ export class HerdrProvider {
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)
     const got = await place.read(entry.sessionId, clock, held, stored.tries)
+    await this.store.typed?.read(entry)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
     if (!isNewest()) return
     await stored.endRead(number, got, clock, held, isNewest)
@@ -432,8 +437,8 @@ export class HerdrProvider {
       label: string
       uiPressId: number
       now: number
-      /** Called once the press is out, so the scope draws it at once. */
-      onSent?: () => void
+      /** Called once the press is out, so the scope draws it at once. The press file waits for what it gives. */
+      onSent?: () => unknown
       /** Called as soon as the queue took the press or refused it, or the session is no longer open. */
       onTaken?: () => void
       /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
@@ -462,12 +467,11 @@ export class HerdrProvider {
       queue.takeRefusalFor('scoped', uiPressId)
       return { is: 'not-taken', reason: queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
     }
-    const finished = sent.finish(
+    await o.onSent?.()
+    await sent.finish(
       async (_effects, pending) => pending,
       () => undefined,
     )
-    o.onSent?.()
-    await finished
     const refusal = queue.takeRefusalFor('scoped', uiPressId)
     if (refusal !== null) return { is: 'not-taken', reason: refusal }
     if (!o.keepsOutcome) queue.forget('scoped', uiPressId)

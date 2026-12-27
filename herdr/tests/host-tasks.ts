@@ -111,9 +111,23 @@ export class HostTasks {
     }
   }
 
-  every() {
+  every<C>(cx: C, ms: number, fn: (cx: C) => void) {
     const end = this.take('cx.timer.every(ms, fn)')
-    return { cancel: end, is_done: () => false }
+    let isOver = false
+    const next = (): Due =>
+      this.schedule(ms, () => {
+        if (!isOver) due = next()
+        fn(cx)
+      })
+    let due = next()
+    return {
+      cancel: () => {
+        isOver = true
+        due.isCancelled = true
+        end()
+      },
+      is_done: () => isOver,
+    }
   }
 
   clock() {

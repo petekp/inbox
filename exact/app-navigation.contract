@@ -1,4 +1,4 @@
-use Place, placeFor, sessionName, sessionPath, sessionTab, draftFor, CollapseEntry from "./model.contract"
+use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, draftFor, CollapseEntry from "./model.contract"
 
 members App
   action restoreListLayout
@@ -137,6 +137,8 @@ members App
     let saved = draftFor(drafts, id)
     let tab = saved.row == "goal" ? "status" : inbox.findings.map(r => r.id).includes(saved.row) ? "findings" : "asks"
     replyId = id
+    isReplyJustOpened = true
+    apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)])
     nav = open(nav, sessionPath(tab, selectedSession))
     navigationRevision = navigationRevision + 1

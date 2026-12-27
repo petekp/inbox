@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { isSubjectSeen, LOOK_MIN_MS } from '../../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { NO_HOLDS } from '../../core/view/timing'
+import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import { createInbox } from '../src/host'
 import {
   call,
@@ -18,6 +19,8 @@ import {
   settle,
   startWorld,
   state,
+  theme,
+  tuiCtx,
   w,
 } from './host-harness'
 
@@ -144,38 +147,6 @@ test('the /inbox command reports the counts, and /inbox demo reports the demo co
   expect(w.notices[0]).toBe('Asks 1, Finds 0')
   expect(w.notices[1]).not.toBe(w.notices[0])
 })
-
-const theme = {
-  isLight: false,
-  bold: (s: string) => s,
-  inverse: (s: string) => s,
-  underline: (s: string) => s,
-  fg: (_color: string, s: string) => s,
-}
-
-function tuiCtx() {
-  const widgets: { key: string; content: unknown; options: unknown }[] = []
-  const components: any[] = []
-  const renders = { count: 0 }
-  const base = makeCtx() as any
-  const ctx = {
-    ...base,
-    mode: 'tui',
-    setInterval: () => 0,
-    clearTimer: () => {},
-    ui: {
-      ...base.ui,
-      setWidget: (key: string, content: unknown, options: unknown) => widgets.push({ key, content, options }),
-      custom: (factory: any) =>
-        new Promise(resolve => {
-          const tui = { requestRender: () => renders.count++, terminal: { rows: 40 } }
-          Promise.resolve(factory(tui, theme, {}, resolve)).then(component => components.push(component))
-        }),
-    },
-  }
-
-  return { ctx, widgets, components, renders }
-}
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5))
 const until = async (isReady: () => boolean) => {
@@ -450,6 +421,20 @@ test('a reply draft survives closing and reopening /inbox, and its row stays hel
   expect(lines).toContain('draft kept')
   second.panel.handleInput('\x1b')
   await closePanel(second.opened, second.panel)
+})
+
+test('a reply draft in an open panel is saved a second after an edit, so an omp that is killed loses no more', async () => {
+  createInbox(pi(), deps())
+  const { ctx, components } = tuiCtx()
+  await record({ kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] }, ctx)
+  const { panel } = await openInboxPanel(ctx, components)
+  panel.handleInput('t')
+  for (const ch of 'draft kept') panel.handleInput(ch)
+  await settle()
+  for (const timer of w.timers.filter(t => t.ms === TYPED_SAVE_MS)) timer.fn()
+  await settle()
+  expect(Object.values(state().ui.drafts).map((d: any) => d.text)).toEqual(['draft kept'])
+  panel.dispose()
 })
 
 test('a reply draft in a panel still open when the session shuts down is saved for the next omp', async () => {

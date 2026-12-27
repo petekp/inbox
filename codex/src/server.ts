@@ -12,6 +12,7 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { LocalApply } from '../../node-host/local-presses'
 import { withCollapse } from '../../core/view/collapse'
+import { typedPressOf, withTypedChanges } from '../../core/view/typed-words'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
@@ -223,6 +224,14 @@ export function makeServer(given: ServerDeps): Server {
         if (asked.action === 'herdr-ask' && deps.herdrAsk) {
           const r = await deps.herdrAsk.answer(asked.isYes === true)
           return { ...text(r.failure ?? 'Done'), structuredContent: r }
+        }
+        const typedRows = typedPressOf(asked)
+        if (typedRows && typeof args.thread === 'string') {
+          await sessionStore(dir, args.thread, now, deps.onWrite).update(s => ({
+            ...s,
+            typed: withTypedChanges(s.typed, typedRows),
+          }))
+          return { ...text('Done'), structuredContent: { isSaved: true } }
         }
         if (asked.action === 'collapse' && typeof asked.id === 'string' && asked.id !== '') {
           const [row, isCollapsed, holds] = [asked.id, asked.isCollapsed === true, holdsOf(args)]

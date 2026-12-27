@@ -7,7 +7,7 @@ import {
   prepareSubmission,
   readPending,
   nextRecovery,
-  unsettledReplies,
+  loadSavedReplies,
   settlePending,
   storeDrafts,
   loadSavedDrafts,
@@ -352,15 +352,20 @@ test('a restarted client keeps pending replies separate through a failure and a 
     const restarted = diskStorage(root)
     const pending = await nextRecovery(restarted, session, first, async () => 'submitted')
     expect(pending.queued.map(d => [d.draft, d.text]).sort()).toEqual(drafts.map(d => [d.id, d.text]))
-    expect((await unsettledReplies(restarted, session)).map(d => [d.draft, d.text]).sort()).toEqual(
-      drafts.map(d => [d.id, d.text]),
-    )
-    expect(await unsettledReplies(restarted, 'f'.repeat(64))).toEqual([])
+    const unconfirmedReplies = async () =>
+      (
+        await loadSavedReplies(
+          restarted,
+          async () => ({ entries: [] }),
+          async () => '',
+        )
+      ).sent
+    expect((await unconfirmedReplies()).map(d => [d.draft, d.text]).sort()).toEqual(drafts.map(d => [d.id, d.text]))
     const mixed = await nextRecovery(restarted, session, second, async a => (a.id === first ? 'failed' : 'submitted'))
     expect(mixed.queued.map(d => d.id)).toEqual([second])
     await settlePending(restarted, first, false)
     await settlePending(restarted, second, true)
-    expect(await unsettledReplies(restarted, session)).toEqual([])
+    expect(await unconfirmedReplies()).toEqual([])
     expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual(drafts.slice(0, 1))
   } finally {
     await rm(root, { recursive: true, force: true })

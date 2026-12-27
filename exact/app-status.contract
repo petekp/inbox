@@ -54,7 +54,9 @@ members App
       scrollIntoView(target, block="nearest")
       revealId = ""
   action statusAction(item: StatusAction)
-    if item.action == "type-goal" and not item.disabled
+    if item.action == "type-goal" and not item.disabled and not draftsLoaded
+      askForReplies()
+    else if item.action == "type-goal" and not item.disabled
       let id = `${inbox.key}:goal`
       let kept = draftFor(drafts, id)
       let isEdited = kept.text != kept.start

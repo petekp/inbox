@@ -75,8 +75,7 @@ export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false)
   if (d.is === 'collapse') return [{ type: 'collapse', id: d.id, isCollapsed: d.isCollapsed }]
   if (d.is === 'press') return [{ type: 'press', press: d.press, by }]
   if (d.is === 'type') {
-    const isSeeded = ui.drafts[d.rowId] === undefined && d.text !== ''
-    return [{ type: 'open-field', id: d.rowId, ...(isSeeded ? { seed: d.text } : {}) }]
+    return [{ type: 'open-field', id: d.rowId, ...(d.text === '' ? {} : { seed: d.text }) }]
   }
   if (d.is === 'send') {
     const text = ui.drafts[d.rowId]?.text ?? ''

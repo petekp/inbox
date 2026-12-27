@@ -24,7 +24,7 @@ members App
   derive dirFailReason = match failure(directory) { case some(f) => f.reason, case none => "" }
   derive dirFailMessage = match failure(directory) { case some(f) => f.message, case none => "" }
 
-  resource connView = planConnection(ConnectionInput(selectedSession=selectedSession, pageCurrent=current(page), pageVisible=(page.visibilityState == "visible"), pageOnLine=page.onLine, originKnown=apiOrigin.known, localApi=apiOrigin.local, matchingInbox=matchingInbox, inboxConnected=inbox.connected, inboxConnectionState=inbox.connectionState, inboxRunning=inbox.running, inboxFailureText=inbox.failure, inboxPending=pending(inbox), inboxFailed=failed(inbox), inboxFailReason=inboxFailReason, inboxFailMessage=inboxFailMessage, lastInboxReason=lastInboxReason, lastInboxMessage=lastInboxMessage, dirCurrent=current(directory), dirEmpty=(directory.entries.length == 0), dirPending=pending(directory), dirFailed=failed(directory), dirError=directory.error, dirFailReason=dirFailReason, dirFailMessage=dirFailMessage, lastDirReason=lastDirReason, lastDirMessage=lastDirMessage, draftsFailed=failed(savedDrafts), verifiedSession=verifiedSession, foregroundReconnecting=foregroundReconnecting, retryStep=retryStep, receiptId=receiptId, receiptPending=pending(receipt))) as shape ConnectionView else empty(isOffline=false, isVisible=true, isOnline=true, isCachedFailure=false, helperAnswered=false, helperFailed=false, disconnected=true, label="Connecting…", readError="", dirError="", canRetry=false, pageReportsOutage=false, isSessionListUnread=false, pollLive=false, retryFast=false, retryMedium=false, retrySlow=false, pollReceipt=false, heartbeatActive=false) transient
+  resource connView = planConnection(ConnectionInput(selectedSession=selectedSession, pageCurrent=current(page), pageVisible=(page.visibilityState == "visible"), pageOnLine=page.onLine, originKnown=apiOrigin.known, localApi=apiOrigin.local, matchingInbox=matchingInbox, inboxConnected=inbox.connected, inboxConnectionState=inbox.connectionState, inboxRunning=inbox.running, inboxFailureText=inbox.failure, inboxPending=pending(inbox), inboxFailed=failed(inbox), inboxFailReason=inboxFailReason, inboxFailMessage=inboxFailMessage, lastInboxReason=lastInboxReason, lastInboxMessage=lastInboxMessage, dirCurrent=current(directory), dirEmpty=(directory.entries.length == 0), dirPending=pending(directory), dirFailed=failed(directory), dirError=directory.error, dirFailReason=dirFailReason, dirFailMessage=dirFailMessage, lastDirReason=lastDirReason, lastDirMessage=lastDirMessage, repliesFailed=(failed(savedReplies) or (hasRepliesFailed and not draftsLoaded)), verifiedSession=verifiedSession, foregroundReconnecting=foregroundReconnecting, retryStep=retryStep, receiptId=receiptId, receiptPending=pending(receipt))) as shape ConnectionView else empty(isOffline=false, isVisible=true, isOnline=true, isCachedFailure=false, helperAnswered=false, helperFailed=false, disconnected=true, label="Connecting…", readError="", dirError="", canRetry=false, pageReportsOutage=false, isSessionListUnread=false, pollLive=false, retryFast=false, retryMedium=false, retrySlow=false, pollReceipt=false, heartbeatActive=false) transient
 
   derive isOffline = connView.isOffline
   derive isVisible = connView.isVisible
@@ -202,10 +202,8 @@ members App
       refresh inbox
     if not navigationLoaded and not pending(savedNavigation)
       refresh savedNavigation
-    if not draftsLoaded and not pending(savedDrafts)
-      refresh savedDrafts
-    if failed(unsettledReplies) and not pending(unsettledReplies)
-      refresh unsettledReplies
+    if (not draftsLoaded or failed(savedReplies)) and not pending(savedReplies)
+      refresh savedReplies
 
   action reconnectNow
     retryStep = 0
@@ -228,7 +226,5 @@ members App
       refresh receipt
     if not navigationLoaded and not pending(savedNavigation)
       refresh savedNavigation
-    if (not draftsLoaded or failed(savedDrafts)) and not pending(savedDrafts)
-      refresh savedDrafts
-    if failed(unsettledReplies) and not pending(unsettledReplies)
-      refresh unsettledReplies
+    if (not draftsLoaded or failed(savedReplies)) and not pending(savedReplies)
+      refresh savedReplies

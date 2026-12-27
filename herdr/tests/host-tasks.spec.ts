@@ -73,7 +73,7 @@ function contextOn(tasks: HostTasks) {
       after: (ms, fn) => tasks.after(cx, ms, fn),
       every: (ms, fn) => {
         ticks.push({ ms, fn })
-        return tasks.every()
+        return tasks.every(cx, ms, () => undefined)
       },
     },
     notify() {},

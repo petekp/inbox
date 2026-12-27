@@ -2,7 +2,13 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
-import { isReplyUnsent, opensWithoutSentText, replyDeliveryId } from '../../core/view/ui-controller-sent-reply'
+import {
+  isReplyUnsent,
+  mayStillBeTaken,
+  opensWithoutSentText,
+  replyDeliveryId,
+} from '../../core/view/ui-controller-sent-reply'
+import type { UiState } from '../../types'
 import type { HomeKey } from './session-homes'
 import type { HerdrProvider } from './herdr-provider'
 import type { Ended } from './out'
@@ -29,6 +35,7 @@ type SentReply = {
   isConfirmed: boolean
   deliveryId?: string
   isDraftCleared?: boolean
+  waitsUntil?: number
 }
 
 /** What the look holds when it settles its sent replies: drafts, press errors, the open field, moves and next press id. */
@@ -68,6 +75,50 @@ export class SentReplies {
     if (this.returning.has(blockId)) return true
     for (const reply of this.sent.values()) if (reply.blockId === blockId) return true
     return false
+  }
+
+  /** Whether the list holds words, or a sent reply, for a row of session `key` under `homeKey`. */
+  holdsWordsFor(key: SessionKey, homeKey: HomeKey): boolean {
+    return [...this.draftOwners.values()].some(o => o.sessionKey === key && o.homeKey === homeKey)
+  }
+
+  /** The words and the newest sent reply of each row whose block id starts with `prefix`, by row, as a session's page has them. */
+  heldUnder(prefix: string, drafts: ReadonlyMap<string, string>): Pick<UiState, 'drafts' | 'sentReplies'> {
+    const held: Pick<UiState, 'drafts' | 'sentReplies'> = { drafts: {}, sentReplies: {} }
+    for (const [blockId, text] of [...this.returning, ...drafts])
+      if (blockId.startsWith(prefix)) held.drafts[blockId.slice(prefix.length)] = { text, since: 0 }
+    for (const [pressId, reply] of this.sent) {
+      const { blockId, rowId, text, atBefore, isConfirmed, deliveryId, isDraftCleared, waitsUntil } = reply
+      if (blockId.startsWith(prefix))
+        held.sentReplies[rowId] = {
+          pressId,
+          text,
+          atBefore,
+          isConfirmed,
+          ...(deliveryId === undefined ? {} : { deliveryId }),
+          ...(isDraftCleared === undefined ? {} : { isDraftCleared }),
+          ...(waitsUntil === undefined ? {} : { waitsUntil }),
+        }
+    }
+
+    return held
+  }
+
+  /** Has row `blockId` wait for `reply`, which another page or an earlier run of the app sent, or for none. */
+  restore(
+    blockId: string,
+    sessionKey: SessionKey,
+    homeKey: HomeKey,
+    reply: Pick<
+      SentReply,
+      'rowId' | 'uiPressId' | 'text' | 'atBefore' | 'isConfirmed' | 'deliveryId' | 'isDraftCleared' | 'waitsUntil'
+    > | null,
+  ): void {
+    this.forget(blockId)
+    this.rememberHome(blockId, sessionKey, homeKey)
+    if (reply === null) return
+    const over = { hint: null, moves: -1, listUses: -1, isSending: false, refusal: null }
+    this.sent.set(reply.uiPressId, { ...reply, ...over, blockId, sessionKey })
   }
 
   /** Drops each draft whose session id is now listed under another app home, which is another session. */
@@ -128,6 +179,11 @@ export class SentReplies {
     })
   }
 
+  /** Forgets the reply under `uiPressId`, whose press Herdr refused to start. */
+  drop(uiPressId: number): void {
+    this.sent.delete(uiPressId)
+  }
+
   /** Notes that the look finished sending the reply under `uiPressId`, refused for `refusal` when it found that itself. */
   sendEnded(uiPressId: number, refusal: string | null): void {
     const reply = this.sent.get(uiPressId)
@@ -183,7 +239,7 @@ export class SentReplies {
       const last = session.view.lastActions[reply.rowId]
       reply.deliveryId = replyDeliveryId({ ...reply, pressId: uiPressId }, last)
       const sent = { ...reply, pressId: uiPressId }
-      const fate = replyFate(sent, last, false)
+      const fate = replyFate(sent, last, mayStillBeTaken(sent, Date.now()))
       if (fate === 'wait' || (fate === 'release' && now.typing === reply.blockId)) continue
       const isKept = fate === 'keep' || fate === 'unconfirmed'
       const isComingBack = isKept && isNewest && reply.isDraftCleared && isReplyUnsent(sent, last)

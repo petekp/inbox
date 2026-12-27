@@ -12,12 +12,13 @@ import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
-import { draftedRows, hasWords, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
+import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
 import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
 import {
   isReplySaved,
   isReplyUnsent,
   isReplyWaiting,
+  mayStillBeTaken,
   opensWithoutSentText,
   replyDeliveryId,
 } from './ui-controller-sent-reply'
@@ -61,7 +62,7 @@ const isSentDraft = (ui: UiState, id: string) =>
   ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text
 
 /**
- * Opens row `id`'s field with its draft, or a seed, and holds the row. The cursor then stays, whatever reply is out. A
+ * Opens row `id`'s field with the words the person typed there, else a seed, and holds the row. The cursor then stays, whatever reply is out. A
  * reply its host still holds stays out of the field, so the agent does not get its words twice.
  */
 export function openField(ui: UiState, view: SessionView, id: string, seed: string | undefined, now: number): UiStep {
@@ -71,7 +72,8 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
     isSentDraft(ui, id) &&
     opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id)
   const kept = isWaitingReply ? undefined : ui.drafts[id]
-  const draft = seed !== undefined ? { text: seed, since: now } : (kept ?? { text: '', since: now })
+  const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept))
+  const draft = isSeeded ? { text: seed, since: now, seed } : (kept ?? { text: '', since: now })
   const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies
   let next: UiState = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, sentReplies, repliedOn: null }
   const tab = ui.tab
@@ -82,7 +84,7 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
 }
 
 export function editDraft(ui: UiState, id: string, text: string, now: number): UiState {
-  return { ...ui, drafts: { ...ui.drafts, [id]: { text, since: ui.drafts[id]?.since ?? now } } }
+  return { ...ui, drafts: { ...ui.drafts, [id]: { ...ui.drafts[id], text, since: ui.drafts[id]?.since ?? now } } }
 }
 
 export function closeField(ui: UiState, view: SessionView, id: string, isDiscard: boolean, now: number): UiStep {
@@ -302,10 +304,10 @@ export function expirePresses(ui: UiState, view: SessionView, now: number): UiSt
 type SentFate = 'wait' | 'release' | 'keep' | 'unconfirmed'
 
 /** What the view says about a sent reply: still on its way, arrived, refused, or not confirmed yet. */
-function sentFate(ui: UiState, view: SessionView, row: string): SentFate {
+function sentFate(ui: UiState, view: SessionView, row: string, now: number): SentFate {
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
-  const isOut = ui.pressesOut[sent.pressId]?.rowId === row
+  const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now)
 
   return replyFate(sent, view.lastActions[row], isOut)
 }
@@ -360,7 +362,7 @@ export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiS
     const deliveryId = replyDeliveryId(prior, view.lastActions[row])
     if (deliveryId && deliveryId !== prior.deliveryId)
       next = { ...next, sentReplies: { ...next.sentReplies, [row]: { ...prior, deliveryId } } }
-    const fate = sentFate(next, view, row)
+    const fate = sentFate(next, view, row, now)
     if (fate === 'keep' || fate === 'unconfirmed') next = replyKept(next, view, row, fate === 'keep', now)
     const sent = next.sentReplies[row]
     const last = view.lastActions[row]

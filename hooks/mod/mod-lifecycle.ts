@@ -15,11 +15,12 @@ import { pollPrs } from './mod-prs'
 import { followLocalPresses } from './mod-local-presses'
 import { herdrPress, localPress } from './mod-publish'
 import { replaceDrawn } from './mod-session-write'
-import { AWAY_MS, conversation, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
+import { AWAY_MS, conversation, currentOwner, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
 import { liftSendHold } from './mod-consent'
 import { forgetPaneBuilds } from './mod-pane-reuse'
 import { mod, paneState, resetTurn, sessionState } from './mod-state'
 import { registerAgentTools } from './mod-tools'
+import { typedAtEnd } from './mod-typed-words'
 import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
 import { cleared } from '../../core/runtime/session-turns'
@@ -178,6 +179,7 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   const wasOn = mod.isOn
   const previous = conversation.id
+  const owner = currentOwner()
   const isLeaving = reason !== 'clear' && reason !== 'resume'
   if (isLeaving) {
     mod.isOn = false
@@ -194,7 +196,9 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   sessionState.loadRevision++
   liftSendHold()
   if (wasOn) {
+    const typed = await typedAtEnd(m, owner)
     await Promise.all([
+      isLeaving ? typed.saving : null,
       // A sign-in stop stays for the next process, which uses the same login.
       replaceDrawn(m, s => (s.stop && s.stop.kind !== 'sign-in' ? { ...s, stop: null } : s)),
       m.atoms.dialogs.update(() => []),

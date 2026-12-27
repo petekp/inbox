@@ -107,4 +107,35 @@ export type RowNote = { note: 'stale'; at: number }
  * A reply the person began in a row's field and has not sent. `since` is when they began it, as the time of the
  * view that showed the row open, so a close the person could not have seen then holds the row in place.
  */
-export type Draft = { text: string; since: number }
+export type Draft = {
+  text: string
+  since: number
+  /** The text the field opened with, as Edit's goal. A draft that still equals it holds nothing the person typed. */
+  seed?: string
+}
+
+/** A sent reply whose draft waits for the view to say how the reply went. */
+export type SentReply = {
+  pressId: number
+  text: string
+  /** The row's last action's `at` when the reply was pressed, or null when it had none. */
+  atBefore: number | null
+  isConfirmed: boolean
+  deliveryId?: string
+  /** Whether its words left the row's draft while a host held them. They come back when the reply does not arrive. */
+  isDraftCleared?: boolean
+  /** Until when its host may still take it, on a reply that an earlier run of the look sent. */
+  waitsUntil?: number
+}
+
+/**
+ * A sent reply as a session keeps it for the next process. `text` is saved only while the words are in no draft: they
+ * left the field for a host that still holds them. Missing, the row's draft has the same words.
+ */
+export type SavedReply = Omit<SentReply, 'pressId' | 'text'> & { text?: string }
+
+/** What the person typed in a session's fields and the agent has not received, by row id. */
+export type TypedWords = { drafts: Record<string, Draft>; sent: Record<string, SavedReply> }
+
+/** What one look changed in a session's `TypedWords`, by row id, so two looks on a session keep each other's words. */
+export type TypedChanges = Record<string, { draft: Draft | null; sent: SavedReply | null }>

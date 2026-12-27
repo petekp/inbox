@@ -195,6 +195,13 @@ test('blank chat returns empty view, and record + inbox_view + inbox_press + inb
   ).structuredContent
   expect(blankCollapse.error).toBe('Send a message first to start this conversation.')
 
+  const draft = { text: 'Only at night', since: 5 }
+  const keepTyped = { press: { action: 'keep-typed', rows: { [qid]: { draft, sent: null } } }, thread: CONV_A }
+  await s.tool('inbox_press', keepTyped, { [CONV_META]: CONV_A })
+  expect((await agyStore.readState(s.dir, CONV_A)).typed).toEqual({ drafts: { [qid]: draft }, sent: {} })
+  const byAgent = (await s.tool('inbox_press', keepTyped, { [ROOT_META]: CONV_A, [CONV_META]: CONV_A }))?.result
+  expect((byAgent as { isError?: boolean }).isError).toBe(true)
+
   const conflictingMeta = (
     await s.tool(
       'inbox_view',

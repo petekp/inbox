@@ -16,6 +16,7 @@ import { emptySession, upgradeSession } from '../../core/view/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { movedLegacyCommands } from '../../core/runtime/command-store'
 import { heldReplies } from '../../core/view/timing'
+import { typedWords } from '../../core/view/typed-words'
 import { viewerLeases } from './mod-state'
 
 type SessionWriteCalls = Pick<
@@ -42,7 +43,7 @@ export async function replaceDrawn(
  * written only if no other write landed meanwhile; otherwise it runs again on what landed. Once the conversation
  * moved on, the change goes to its saved session. A change that returns the session it was given writes nothing.
  * Every write saves the pane's `held` rows and its showing of the real session, and prunes the session with `pruned`.
- * A write that changes more than the running turn saves.
+ * A write that changes more than the running turn saves, with what the person typed in the pane.
  */
 export async function changeSession(
   m: SessionWriteCalls,
@@ -68,8 +69,9 @@ export async function changeSession(
     const leases = viewerLeases.peek(owner.id)
     const commands = m.saves.commands?.(owner.id)
     const moved = commands ? await movedLegacyCommands(commands, changed, m.saves.log) : changed
+    const typed = isTurnOnly || demo !== null ? moved.typed : typedWords(ui, moved.lastActions)
     const kept = pruned(
-      { ...moved, heldRows: [...held], shownSince: demo === null ? ui.shownSince : null },
+      { ...moved, typed, heldRows: [...held], shownSince: demo === null ? ui.shownSince : null },
       await m.clock.now(),
       leases,
     )

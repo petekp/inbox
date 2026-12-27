@@ -27,7 +27,7 @@ export const BASE: ConnectionInput = {
   dirFailMessage: '',
   lastDirReason: '',
   lastDirMessage: '',
-  draftsFailed: false,
+  repliesFailed: false,
   verifiedSession: '',
   foregroundReconnecting: false,
   retryStep: 0,

@@ -39,7 +39,7 @@ export type ConnectionInput = {
   dirFailMessage: string
   lastDirReason: string
   lastDirMessage: string
-  draftsFailed: boolean
+  repliesFailed: boolean
   verifiedSession: string
   foregroundReconnecting: boolean
   retryStep: number
@@ -175,7 +175,7 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
       : 'This device is offline. Reconnect to Wi-Fi or cellular to update.'
   } else if (hasSession) {
     if (hasInboxFailure) {
-      connectionError = effectiveInboxMessage || 'Can’t reach your agent. Check the connection and try again.'
+      connectionError = effectiveInboxMessage || 'Can’t reach your agent. Check the connection.'
     } else {
       connectionError = input.matchingInbox ? input.inboxFailureText : ''
     }
@@ -184,15 +184,15 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
   } else {
     connectionError = input.dirError
   }
-  const readError = input.draftsFailed
-    ? `${connectionError.replace(REPLIES_KEPT, '')} Can’t read your saved replies. Try again.`.trim()
+  const readError = input.repliesFailed
+    ? `${connectionError.replace(REPLIES_KEPT, '')} Can’t read your saved replies.`.trim()
     : connectionError
 
   const dirError = isOffline
     ? 'This device is offline. Reconnect to Wi-Fi or cellular to update.'
     : effectiveDirMessage || (input.dirFailed ? 'Can’t read your sessions.' : '')
 
-  const canRetry = helperFailed || input.draftsFailed
+  const canRetry = helperFailed || input.repliesFailed
   const pageReportsOutage = helperFailed && connectionError !== ''
   const isSessionListUnread = dirError !== '' && input.dirEmpty
 

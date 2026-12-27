@@ -18,6 +18,7 @@ import type { PressOutcome } from '../../core/runtime/host-press'
 import { heldReplies, NO_HOLDS, RUNNING_FRAME_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
 import type { RowNote } from '../../types'
+import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import { isUiWorthKeeping } from '../../core/view/ui-controller'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
@@ -99,6 +100,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
 
   async function releasePanel(id: string, reason?: 'clear') {
     const wasOpen = openPanels.delete(id)
+    typedSaves.delete(id)
     const shown = takeShownRows(id)
     if (reason === 'clear') {
       uiStates.delete(id)
@@ -113,6 +115,23 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       shownSince: null,
     }))
     if (!openPanels.has(id) && uiStates.get(id) === ui) uiStates.delete(id)
+  }
+
+  /** The sessions whose panel has typed words that wait for their save. */
+  const typedSaves = new Set<string>()
+
+  function saveTyped(id: string) {
+    typedSaves.delete(id)
+    const ui = uiStates.get(id)
+    if (ui && openPanels.has(id)) deps.background(change(id, s => ({ ...s, ui: keptUi(ui).ui })))
+  }
+
+  /** Saves the panel's typed words: at once when no field is open, else `TYPED_SAVE_MS` after the first unsaved edit. */
+  function typedChanged(ctx: OmpContext, id: string, ui: UiState) {
+    if (ui.typing === null) return saveTyped(id)
+    if (typedSaves.has(id)) return
+    ctx.setTimeout(() => saveTyped(id), TYPED_SAVE_MS)
+    typedSaves.add(id)
   }
 
   const inbox: Inbox = {
@@ -172,6 +191,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       if (!openPanels.has(id)) return
       const prior = uiStates.get(id)
       uiStates.set(id, ui)
+      if (ui.drafts !== prior?.drafts || ui.sentReplies !== prior.sentReplies) typedChanged(ctx, id, ui)
       if (prior && prior.shownSince === holds.shownSince) {
         const before = Object.keys(heldReplies(prior.typing, prior.drafts))
         const after = Object.keys(holds.replies)

@@ -16,6 +16,8 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
+import { withTypedChanges } from '../../core/view/typed-words'
+import type { TypedChanges } from '../../types'
 import type { Background } from '../../node-host/background'
 import { pageName } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
@@ -304,6 +306,11 @@ export function createDesktopHandlers({
     return viewOf(id, holds, didWake ? undefined : s)
   }
 
+  /** Saves the words the person typed in `id`'s pane and has not sent. */
+  async function onTyped(id: string, rows: TypedChanges): Promise<void> {
+    await storeOf(id).update(s => ({ ...s, typed: withTypedChanges(s.typed, rows) }))
+  }
+
   async function onPress(
     id: string,
     p: RowPress | PrPress | { action: 'collapse'; id: string; isCollapsed: boolean },
@@ -458,6 +465,7 @@ export function createDesktopHandlers({
     onAfterUpdate,
     onView,
     onPress,
+    onTyped,
     onDelivery,
     isAwaitingArrival: () => [...deliveries.values()].some(delivery => delivery.isAwaitingArrival()),
     stop: () => {
