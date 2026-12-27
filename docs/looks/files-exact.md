@@ -1,4 +1,4 @@
-# Files: the Exact Web and iOS looks (private)
+# Files: the Exact Web and iOS looks (early alpha)
 
 Part of [the look map](../looks.md#files).
 

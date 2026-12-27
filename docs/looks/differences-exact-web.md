@@ -1,4 +1,4 @@
-# Differences on purpose: the Exact web look (private)
+# Differences on purpose: the Exact web look (early alpha)
 
 Part of [the look map](../looks.md#differences-on-purpose).
 

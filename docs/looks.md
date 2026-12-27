@@ -41,7 +41,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [The Herdr look's pages, with All and a coordinator's page](looks/files-herdr-scope.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)
 - [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)
-- [Exact Web and iOS (private)](looks/files-exact.md)
+- [Exact Web and iOS (early alpha)](looks/files-exact.md)
 
 ## Who owns each rule
 
@@ -123,12 +123,12 @@ The Herdr look is a Herdr app mod that draws the session a host publishes. This 
 - [The Herdr look's row buttons](looks/differences-herdr-buttons.md)
 - [The Herdr look's sessions on other machines](looks/differences-herdr-machines.md)
 
-### Exact Web and iOS (private)
+### Exact Web and iOS (early alpha)
 
 The Exact Web and iOS looks (`exact-web` and `exact-ios`) are early alpha clients built under `exact/` that read published Herdr sessions and opted-in Codex companion sessions through the helper in `exact/bridge/server.ts`. Their tables compare them with the Codex tab, and the structure check reads `differences-exact-web*.md` and `differences-exact-ios*.md`.
 
-- [Exact Web (private)](looks/differences-exact-web.md)
-- [Exact iOS (private)](looks/differences-exact-ios.md)
+- [Exact Web (early alpha)](looks/differences-exact-web.md)
+- [Exact iOS (early alpha)](looks/differences-exact-ios.md)
 
 ## Adding a host
 
