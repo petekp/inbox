@@ -12,7 +12,17 @@ import {
   withTypedWords,
 } from '../core/view/typed-words'
 import type { SentReply, Session, TypedWords, UiState } from '../types'
-import { LOOK, openOn, question, replyAction, send, sessionWith, T0, withLastAction } from './ui-controller-helpers'
+import {
+  LOOK,
+  openOn,
+  question,
+  read,
+  replyAction,
+  send,
+  sessionWith,
+  T0,
+  withLastAction,
+} from './ui-controller-helpers'
 
 const S = sessionWith({ items: [question('i1'), question('i2')] })
 const words = (text: string) => ({ text, since: T0 })
@@ -59,6 +69,18 @@ test('a sent reply keeps its words until its receipt, and a failed one keeps the
   expect(settledTyped(typed, delivered(T0 + 50, 'arrived').lastActions)).toBe(null)
   const failed = settledTyped(typed, delivered(T0 + 50, 'failed').lastActions)
   expect(reopened(failed).drafts.i1?.text).toBe('Use Node')
+})
+
+test('a reply sent before a restart keeps its record through other news, until it arrives or can no longer be taken', () => {
+  const sent = { atBefore: null, isConfirmed: false, waitsUntil: T0 + 1_000 }
+  const back = reopened({ drafts: { i1: words('Use Node') }, sent: { i1: sent } })
+  const news = withLastAction(S, 'i2', replyAction('Yes', T0 + 40, { state: 'arrived' }))
+  const waiting = read(back, news, T0 + 50).ui
+  expect(waiting.drafts.i1?.text).toBe('Use Node')
+  const arrived = read(waiting, delivered(T0 + 60, 'arrived'), T0 + 70).ui
+  expect([arrived.drafts, arrived.sentReplies]).toEqual([{}, {}])
+  const over = read(waiting, news, T0 + 1_000).ui
+  expect([over.drafts.i1?.text, over.sentReplies]).toEqual(['Use Node', {}])
 })
 
 test('the saved words of a reply whose row is gone go once the reply was confirmed, and stay while it was not', () => {

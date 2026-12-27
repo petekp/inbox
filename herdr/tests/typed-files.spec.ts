@@ -299,6 +299,28 @@ test('two apps that save words on different rows of one session keep both', asyn
   expect(fresh.at(HERE_ENTRY).typed).toEqual(drafts({ [ROW]: WORDS, [OTHER_ROW]: 'Ship it' }))
 })
 
+test('a save that another save of the same app overtook ends once its own words are in the file', async () => {
+  let writes = 0
+  let last: Promise<unknown> = Promise.resolve()
+  const writeTextFile: typeof calls.writeTextFile = (...file) => {
+    writes += 1
+    const isLater = writes > 2
+    const turn = last.then(() => (isLater ? Bun.sleep(50) : until(() => writes >= 2)))
+    const write = turn.then(() => calls.writeTextFile(...file))
+    last = write.catch(() => null)
+    return write
+  }
+  const files = new TypedFiles(herdrIo({ ...calls, writeTextFile }).typedIo)
+  await files.read(HERE_ENTRY)
+  files.at(HERE_ENTRY).typed = drafts({ [ROW]: 'Numbers' })
+  const first = files.saveNow([HERE_ENTRY])
+  await until(() => writes === 1)
+  files.at(HERE_ENTRY).typed = drafts({ [ROW]: WORDS })
+  await files.saveNow([HERE_ENTRY])
+  expect(await textAt(join(folder(), 's1.json'))).toContain(WORDS)
+  await first
+})
+
 test('sessions with one id on two machines, or under two app homes, have files of their own', () => {
   const names = [null, 'box-2', 'box-3'].flatMap(machine =>
     ['/app', '/remote'].map(home => typedFileName({ machine, sessionId: 's1', place: placeAt(home) })),
