@@ -5,7 +5,7 @@ import { pressSending } from '../hooks/mod/mod-consent'
 import { hostOf } from '../hooks/mod/mod-host'
 import type { Mod } from '../hooks/mod/mod-ports'
 import { runPress } from '../hooks/mod/mod-press-run'
-import { sessionState } from '../hooks/mod/mod-state'
+import { mod, sessionState } from '../hooks/mod/mod-state'
 import { recorded } from '../core/runtime/session-presses'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -31,6 +31,16 @@ function stoppedSession(records: Record<string, unknown>[]) {
     atoms: { session: { read: async () => state }, demo: { read: async () => null } },
     clock: {
       now: async () => now,
+      after: (ms: number, wake: () => void) => {
+        const pending = { at: now + ms, wake }
+        sleepers.push(pending)
+        return {
+          cancel: () => {
+            const index = sleepers.indexOf(pending)
+            if (index >= 0) sleepers.splice(index, 1)
+          },
+        }
+      },
       sleep: (ms: number) => new Promise<void>(wake => sleepers.push({ at: now + ms, wake })),
     },
     commit: async (_owner: unknown, change: (s: Session) => Session | Promise<Session>) => {
@@ -52,6 +62,8 @@ function stoppedSession(records: Record<string, unknown>[]) {
     hostOf: (owner: Parameters<typeof hostOf>[1]) => hostOf(m as unknown as Parameters<typeof hostOf>[0], owner),
   }
   const pressMod = m as unknown as Parameters<typeof runPress>[0] & Pick<Mod, 'atoms' | 'clock'>
+  const wasOn = mod.isOn
+  mod.isOn = true
   sessionState.isSendHeld = true
 
   const flush = async () => {
@@ -83,9 +95,13 @@ function stoppedSession(records: Record<string, unknown>[]) {
     await flush()
   }
   const finish = async () => {
-    await advance(20_000)
-    await Promise.all(running)
-    sessionState.isSendHeld = false
+    try {
+      await advance(20_000)
+      await Promise.all(running)
+    } finally {
+      sessionState.isSendHeld = false
+      mod.isOn = wasOn
+    }
   }
   const ids = () => state.ledger.items.map(i => i.id)
   const pressedAt = (row: string) => state.lastActions[row]?.at ?? 0

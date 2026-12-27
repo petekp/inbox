@@ -5,7 +5,7 @@ import { collapseProjection } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { projectPrs } from './pr-view'
 import { tabBadge } from '../../core/view/tabs'
-import { remoteRowDigest } from '../../core/remote/remote-commands'
+import { remoteRowDigest, remoteRowDigests } from '../../core/remote/remote-commands'
 import { emptyTab } from '../../core/view/empty-tab'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
 import type { OtherMachine } from '../../core/domain/other-machine'
@@ -22,7 +22,7 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { projectStatus } from './status-view'
-import { renderVersion } from './render-version'
+import { sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
 import type { Result } from '../app.contract'
 
@@ -83,14 +83,13 @@ export async function projectInbox(
     source.agent,
   )
   const allowed = new Map<string, AllowedAction>()
-  const versions = new Map(
-    await Promise.all(
-      [...state.ledger.items, ...state.ledger.findings, ...state.ledger.closed, ...state.ledger.closedFindings].map(
-        async row => [row.id, await remoteRowDigest(source.published, row.id)] as const,
-      ),
-    ),
-  )
-  versions.set('goal', await remoteRowDigest(source.published, 'goal'))
+  const { items, findings, closed, closedFindings } = state.ledger
+  const rowIds = new Set<string>()
+  for (const list of [items, findings, closed, closedFindings]) {
+    for (const row of list) rowIds.add(row.id)
+  }
+  rowIds.add('goal')
+  const versions = await remoteRowDigests(source.published, rowIds)
   const prVersion = await remoteRowDigest(source.published, 'pr:remote')
   const remoteActions = source.actions
   const foldPlans = projectFolds(view, collapsedView.offer)
@@ -168,8 +167,6 @@ export async function projectInbox(
         .join(' '),
       fresh: source.reliable && !isMaybeStale(view.sync.ledger),
       statusError: footerError('overview', view.status, view.statusPage) ?? '',
-      asks: groups.askGroups.flatMap(group => group.rows),
-      findings: groups.findingGroups.flatMap(group => group.rows),
       ...groups,
       ...projectPrs(
         view,
@@ -219,16 +216,10 @@ export async function projectInbox(
 
 type ProjectedSnapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
 
-/** Applies read-only button gating and computes `rowVersion` for a single session snapshot. */
-export function finalizeSessionSnapshot(
-  snapshot: ProjectedSnapshot,
-  key: string,
-  connectionState: string,
-  readOnly: boolean,
-): Result<'loadInbox'> {
+function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
   const gate = (action: ProjectedSnapshot['asks'][number]['actions'][number]) => ({
     ...action,
-    disabled: action.disabled || (readOnly && action.command !== 'options' && action.command !== 'local'),
+    disabled: action.disabled || (action.command !== 'options' && action.command !== 'local'),
   })
   const buttons = (values: ProjectedSnapshot['asks'][number]['actions']) => values.map(gate)
   const rows = (values: ProjectedSnapshot['asks']) =>
@@ -246,33 +237,40 @@ export function finalizeSessionSnapshot(
       rows: rows(group.rows),
       actions: buttons(group.actions),
     }))
-  const projection = {
+  const askGroups = groups(snapshot.askGroups)
+  const findingGroups = groups(snapshot.findingGroups)
+  return {
     ...snapshot,
-    banners: snapshot.banners.map(banner => ({ ...banner, disabled: banner.disabled || readOnly })),
+    banners: snapshot.banners.map(banner => ({ ...banner, disabled: true })),
     prLines: snapshot.prLines.map(line => ({
       ...line,
       controls: line.controls.map(control => ({
         ...control,
-        disabled: control.disabled || (readOnly && control.href === ''),
+        disabled: control.disabled || control.href === '',
       })),
     })),
-    statusGoalKey: readOnly ? '' : snapshot.statusGoalKey,
-    statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: a.disabled || readOnly })),
-    asks: rows(snapshot.asks),
-    findings: rows(snapshot.findings),
-    askGroups: groups(snapshot.askGroups),
-    findingGroups: groups(snapshot.findingGroups),
+    statusGoalKey: '',
+    statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: true })),
+    asks: askGroups.flatMap(group => group.rows),
+    findings: findingGroups.flatMap(group => group.rows),
+    askGroups,
+    findingGroups,
+  }
+}
+
+/** Applies read-only button gating and computes `rowVersion` for a single session snapshot. */
+export function finalizeSessionSnapshot(
+  snapshot: ProjectedSnapshot,
+  key: string,
+  connectionState: string,
+  readOnly: boolean,
+): Result<'loadInbox'> {
+  const projection = readOnly ? readOnlySnapshot(snapshot) : snapshot
+  return {
+    ...projection,
     key,
     connectionState,
     readOnly,
-  }
-  return {
-    ...projection,
-    rowVersion: renderVersion([
-      projection.askGroups,
-      projection.findingGroups,
-      projection.readOnly,
-      projection.connected,
-    ]),
+    rowVersion: sessionRowsVersion(projection, readOnly),
   }
 }

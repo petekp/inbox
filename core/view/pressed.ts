@@ -104,11 +104,16 @@ export function recordPress(
   ctx: { now: number; turnsStarted: number },
   previous?: LastAction,
 ): LastAction {
+  const priorReply =
+    previous?.action === 'type' && previous.delivery?.state === 'unconfirmed' && previous.delivery.id
+      ? { id: previous.delivery.id, arrived: false }
+      : previous?.priorReply
   return {
     kind,
     action,
     text,
     at: ctx.now,
+    ...(action !== 'type' && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
     ...keptExplanation(previous),
@@ -123,6 +128,9 @@ export type PressContext = PressTexts & {
   holdMs: number
   localPressId?: string
 }
+
+/** Whether a row whose last press is `last` shows that press's age, as `rowAgeAt` gives it. */
+const setsAge = (last: LastAction): boolean => last.kind !== 'local' && last.delivery?.state !== 'failed'
 
 /** Whether nothing still has to be recorded on `last`, so it can wait in a held press for Cancel to put it back. */
 function isOver(last: LastAction): boolean {
@@ -184,6 +192,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   const answerMessage = ctx.answerMessage ?? messages.answer
   const record = (kind: LastAction['kind']): LastAction => ({
     ...recordPress(kind, actionId(p), pressText(p), ctx, last),
+    ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
     ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
   })
   const unchanged = { ledger, last: null, effects: [] }

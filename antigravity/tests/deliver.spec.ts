@@ -19,6 +19,24 @@ test('an idle agy gets the exact text through plain hc send, and the press resol
   expect(h.state().held).toEqual([])
 })
 
+test('a save notification between a successful send and the arrival wait cannot reject the message', async () => {
+  const h = harness([0], 1000, 'hc', { open: ['root'], notifyBeforeReturn: true })
+  const outcome = h.press('d1', 'answer')
+  await h.sent
+  expect(await h.settled(outcome)).toBe('pending')
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.calls).toEqual([['hc', 'send', 't31', 'answer']])
+})
+
+test('a failed save after paste never types the message a second time', async () => {
+  const h = harness([0], 1000, 'hc', { open: ['root'], failRemoval: true })
+  expect(await h.press('d1', 'answer')).toMatchObject({ state: 'unconfirmed' })
+  await h.save(s => s)
+  expect(h.calls).toEqual([['hc', 'send', 't31', 'answer']])
+  expect(h.state().held).toEqual([])
+})
+
 test('messages pressed while a turn runs wait, then go one per turn, each after the last one arrived', async () => {
   const h = harness([0, 0])
   await h.save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: true } }))

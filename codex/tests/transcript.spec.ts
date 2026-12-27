@@ -205,6 +205,26 @@ test('a rollout reads no line for a command the person declined or a hook blocke
   ])
 })
 
+test('a repeated turn keeps its own messages across starts with an attributed turn id', async () => {
+  const attributed = (id: string) => ({
+    type: 'event_msg',
+    payload: { type: 'task_started', turn_attribution: { turn_id: id } },
+  })
+  const path = rolloutOf(
+    rows(
+      started('first'),
+      message('assistant', 'Before'),
+      attributed('other'),
+      message('assistant', 'Separate turn'),
+      attributed('first'),
+      message('assistant', 'After'),
+    ),
+  )
+  assert.deepEqual((await turnIn(path, 'first')).texts, ['Before', 'After'])
+  assert.deepEqual((await turnIn(path, 'other')).texts, ['Separate turn'])
+  assert.deepEqual((await turnIn(path, undefined)).texts, ['Before', 'After'])
+})
+
 test('a rollout over the size limit keeps its newest turns and drops the cut line, compressed or not', async () => {
   const filler = 'x'.repeat(1024 * 1024)
   const old = Array.from({ length: 10 }, (_, n) => message('user', `Old ${n} ${filler}`))

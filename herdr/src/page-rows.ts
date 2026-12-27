@@ -105,7 +105,7 @@ function undoLast({ page, view, all, runs }: DrawnOn, event: UiEvent, cx: LookCo
     : null
   const own = isOwnShown && ownLists ? latestUndo(tabUndos(tab, ownLists, view.prs.drawn)) : null
   const isTheirsLast = theirs !== null && (!own || theirs.at > own.at)
-  if (from !== null && isTheirsLast) from.list.pressTarget(theirs.target, cx)
+  if (from !== null && isTheirsLast) from.list.pressTarget(theirs.target, from.rows, cx)
   else if (all === null) page.apply([event], cx)
 }
 

@@ -200,7 +200,13 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
   const outcome = await controller.provider.apply(
     'herdr:host-b:s-child',
     yesButton!.does.is === 'press' ? yesButton!.does.press : { action: 'done', id: 'i1' },
-    { preconditions: [], label: 'Yes', uiPressId: 1, now },
+    {
+      homeKey: controller.provider.entryOf('herdr:host-b:s-child')?.homeKey,
+      preconditions: [],
+      label: 'Yes',
+      uiPressId: 1,
+      now,
+    },
   )
   // Expect local press file written onto host-b with remote 2-minute expiry and zero statusShown writes.
   expect(outcome.is).toBe('taken')
@@ -429,7 +435,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   const unsureOutcome = await provider.apply(
     'herdr:box-2:r1',
     { action: 'done', id: 'i1' },
-    { preconditions: [], label: 'Done', uiPressId: 1, now },
+    { homeKey: provider.entryOf('herdr:box-2:r1')?.homeKey, preconditions: [], label: 'Done', uiPressId: 1, now },
   )
   expect(unsureOutcome.is).toBe('unknown')
 

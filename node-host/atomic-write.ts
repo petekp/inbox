@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import type { PublishFiles } from '../core/remote/herdr-app'
 
@@ -8,22 +9,24 @@ export async function ensurePrivateDir(dir: string): Promise<void> {
 }
 
 export async function writePrivateFile(path: string, text: string): Promise<void> {
-  await ensurePrivateDir(dirname(path))
-  await writeFile(path, text, { mode: 0o600 })
+  try {
+    await writeFile(path, text, { mode: 0o600 })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+    await ensurePrivateDir(dirname(path))
+    await writeFile(path, text, { mode: 0o600 })
+  }
 }
 
 export async function removeFile(path: string): Promise<void> {
   await rm(path, { force: true })
 }
 
-let tmpCount = 0
-
 /** Writes `text` to a private temporary file beside `path` and atomically renames it into place, cleaning up on failure. */
 export async function atomicWritePrivateFile(path: string, text: string): Promise<void> {
-  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`
-  await ensurePrivateDir(dirname(path))
+  const tmp = join(dirname(path), `.inbox-${randomUUID()}.tmp`)
   try {
-    await writeFile(tmp, text, { mode: 0o600 })
+    await writePrivateFile(tmp, text)
     await rename(tmp, path)
   } catch (error) {
     await unlink(tmp).catch(() => undefined)

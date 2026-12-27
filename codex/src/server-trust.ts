@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
 
+import { rememberRecent } from '../../core/runtime/recent'
 import { isTurnHeard } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
@@ -73,14 +74,14 @@ export function makeHooksTrustNow(
         : now() - known.at >= (known.answer === null ? HOOKS_UNCLEAR_CACHE_MS : HOOKS_STOPPED_CACHE_MS))
     if (isAskDue && !askingHooksIn.has(folder)) {
       askingHooksIn.add(folder)
-      if (unheardTurn !== null) askedTurns.set(id, unheardTurn)
+      if (unheardTurn !== null) rememberRecent(askedTurns, id, unheardTurn)
       const askedAt = now()
       track(
         (async () => {
           const answer = await Promise.resolve(s.cliPath ?? deps.fallbackCli())
             .then(cli => ask(cli, folder))
             .catch(() => null)
-          hooksTrust.set(folder, { at: now(), askedAt, answer })
+          rememberRecent(hooksTrust, folder, { at: now(), askedAt, answer })
           askingHooksIn.delete(folder)
           await saveTrust(id, answer, askedAt)
         })(),

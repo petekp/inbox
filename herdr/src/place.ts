@@ -66,9 +66,10 @@ async function parsed(
   clock: ReadClock,
   tries: CutTries<string | null>,
 ): Promise<ReadSession | typeof UNCHANGED> {
-  if (!tries.isDue(file, Date.now())) return UNCHANGED
+  const cut = tries.onCutIfDue(file, Date.now())
+  if (!cut) return UNCHANGED
   const step = await ownStep(() => readSession(text), clock)
-  if (step === null) tries.cutOff(file, Date.now())
+  if (step === null) cut(Date.now())
   return step?.value ?? UNCHANGED
 }
 

@@ -15,16 +15,16 @@ import { sessionView } from '../../core/view/session-view'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { press, wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
-import { heldReplies, NO_HOLDS } from '../../core/view/timing'
+import { heldReplies, NO_HOLDS, RUNNING_FRAME_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
 import type { RowNote } from '../../types'
 import { isUiWorthKeeping } from '../../core/view/ui-controller'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import type { PanelSource } from './controller'
-import type { PanelScreen } from './panel'
+import { bandLines, withScreenReadFailed, type PanelScreen, type Style } from './panel'
 import { readState } from './state'
-import { sessionIdOf } from './host-context'
+import { sessionIdOf, sessionOwner } from './host-context'
 import { withCollapse } from '../../core/view/collapse'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
@@ -97,6 +97,24 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     return rows
   }
 
+  async function releasePanel(id: string, reason?: 'clear') {
+    const wasOpen = openPanels.delete(id)
+    const shown = takeShownRows(id)
+    if (reason === 'clear') {
+      uiStates.delete(id)
+      return
+    }
+    const ui = uiStates.get(id)
+    if (!wasOpen && !ui) return
+    const now = deps.now()
+    await change(id, s => ({
+      ...lookEndedOn(s, now, shown),
+      ...keptUi(ui ?? s.ui),
+      shownSince: null,
+    }))
+    if (!openPanels.has(id) && uiStates.get(id) === ui) uiStates.delete(id)
+  }
+
   const inbox: Inbox = {
     screen: async (ctx, holds = NO_HOLDS, notes = {}) => {
       const id = sessionIdOf(ctx)
@@ -144,29 +162,32 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       if (isChanged && tab === 'overview') checkDelegatesWhenDue(ctx)
       if (isChanged && tab === 'prs') fetchPrsWhenDue(ctx, true)
     },
-    closePanel: ctx => {
-      const id = sessionIdOf(ctx)
-      openPanels.delete(id)
-      const shown = takeShownRows(id)
-      const kept = keptUi(uiStates.get(id) ?? null)
-      deps.background(change(id, s => ({ ...lookEndedOn(s, deps.now(), shown), ...kept, shownSince: null })))
-    },
+    closePanel: ctx => deps.background(releasePanel(sessionIdOf(ctx))),
     savedUi: async ctx => {
       const id = sessionIdOf(ctx)
       return uiStates.get(id) ?? (await readState(dir, id)).ui
     },
     keepUi: (ctx, ui, holds) => {
       const id = sessionIdOf(ctx)
+      if (!openPanels.has(id)) return
+      const prior = uiStates.get(id)
       uiStates.set(id, ui)
+      if (prior && prior.shownSince === holds.shownSince) {
+        const before = Object.keys(heldReplies(prior.typing, prior.drafts))
+        const after = Object.keys(holds.replies)
+        if (before.length === after.length && before.every((row, index) => row === after[index])) return
+      }
       deps.background(change(id, s => withHolds(s, holds)))
     },
     showRows: (ctx, ids) => {
       const id = sessionIdOf(ctx)
+      if (openPanels.get(id) !== 'overview') return
+      const first = !shownRows.has(id)
       const rows = shownRows.get(id) ?? new Map<string, number>()
       const now = deps.now()
       for (const row of ids) rows.set(row, now)
       shownRows.set(id, rows)
-      if (openPanels.get(id) === 'overview') deps.background(change(id, s => withLook(s, true, now, {})))
+      if (first) deps.background(change(id, s => withLook(s, true, now, {})))
     },
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
@@ -176,30 +197,77 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       set.add(listener)
       listeners.set(id, set)
 
-      return () => void set.delete(listener)
+      return () => {
+        set.delete(listener)
+        if (set.size === 0 && listeners.get(id) === set) listeners.delete(id)
+      }
     },
     press: async (ctx, p, holds, when) => {
+      const owner = sessionOwner(ctx, memory)
       const outcome = await press(hostFor(ctx), p, false, holds, undefined, when)
-      if (outcome.wakesAfterSettle) wakeLater(ctx)
+      if (outcome.wakesAfterSettle) wakeLater(ctx, owner)
 
       return outcome
     },
     herdrFile: async (ctx, file) => {
+      const owner = sessionOwner(ctx, memory)
       return startedFile(await startHerdrFile(hostFor(ctx), file, sessionIdOf(ctx)), outcome => {
-        if (outcome.wakesAfterSettle) wakeLater(ctx)
+        if (outcome.wakesAfterSettle) wakeLater(ctx, owner)
       })
     },
     localPress: async (ctx, file) => {
+      const owner = sessionOwner(ctx, memory)
       const id = sessionIdOf(ctx)
       const record = (pressId: string, o: LocalPressOutcome) => context.pressOutcomes.add(id, pressId, o)
       return startedFile(await startLocalPress(hostFor(ctx), file, record), outcome => {
-        if (outcome.wakesAfterSettle) wakeLater(ctx)
+        if (outcome.wakesAfterSettle) wakeLater(ctx, owner)
       })
     },
     resume: async (ctx, holds) => (await press(hostFor(ctx), RESUME_PRESS, false, holds)).error,
     collapse: async (ctx, row, isCollapsed) => {
       await change(sessionIdOf(ctx), s => withCollapse(s, row, isCollapsed, deps.now()))
     },
+  }
+
+  function band(ctx: OmpContext, style: Style, render: () => void) {
+    const owner = sessionOwner(ctx, memory)
+    let screen: PanelScreen | null = null
+    let newest = 0
+    let frames: ReturnType<typeof setInterval> | null = null
+    let disposed = false
+    const refresh = async () => {
+      const mine = ++newest
+      const next = await inbox.screen(ctx).catch(() => null)
+      if (disposed || !owner.isCurrent() || newest !== mine) return
+      if (!next && (!screen || screen.isReadFailed)) return
+      if (next) screen = next
+      else if (screen) screen = withScreenReadFailed(screen)
+      const checking = screen?.view.sync.ledger.is === 'checking'
+      if (!frames && checking) {
+        frames = setInterval(render, RUNNING_FRAME_MS)
+        frames.unref()
+      } else if (frames && !checking) {
+        clearInterval(frames)
+        frames = null
+      }
+      render()
+    }
+    const stop = inbox.onChange(ctx, () => void refresh())
+    function dispose() {
+      if (disposed) return
+      disposed = true
+      if (frames) clearInterval(frames)
+      owner.signal.removeEventListener('abort', dispose)
+      stop()
+    }
+    owner.signal.addEventListener('abort', dispose, { once: true })
+    void refresh()
+
+    return {
+      render: (width: number) => (screen ? bandLines(screen, width, deps.now(), style) : []),
+      invalidate: () => {},
+      dispose,
+    }
   }
 
   const liveSource = (ctx: OmpContext): PanelSource => ({
@@ -226,5 +294,5 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     onChange: listener => inbox.onChange(ctx, listener),
   })
 
-  return { inbox, liveSource }
+  return { inbox, liveSource, releasePanel, band }
 }

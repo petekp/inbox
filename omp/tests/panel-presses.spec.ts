@@ -161,12 +161,26 @@ test('a settled row’s long label is cut at a word with an ellipsis, not in the
   state.ledger = closeItem(state.ledger, 'd14', { how: 'claude', outcome: reason }, NOW)
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const screen = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
-  const shown = /Put on the…\s+✓ (.*…)/.exec(text(screen, INITIAL_UI, 60))?.[1]
+  const shown = /Put on the glasses and pair them [^\n]*\n.*✓ (.*…)/.exec(text(screen, INITIAL_UI, 60))?.[1]
   expect(shown).toBeDefined()
   const words = (shown ?? '').slice(0, -1)
   expect(reason.startsWith(words)).toBe(true)
   expect(reason.charAt(words.length)).toBe(' ')
   expect(words.length).toBeGreaterThan(20)
+})
+
+test('a title whole on a closed row stays whole as the row settles, with an arrival time and without', () => {
+  const title = 'Put on the glasses and pair them with this Mac'
+  const drawn = (at: number | undefined, isSettled: boolean, width: number) => {
+    const state = demoState(NOW)
+    for (const i of state.ledger.items) if (i.id === 'd14') i.reportedAt = at
+    if (isSettled) state.ledger = closeItem(state.ledger, 'd14', { how: 'claude', outcome: 'Paired' }, NOW)
+    const view = sessionView(state, NOW, SETTLED_MS, { ...NO_HOLDS, shownSince: NOW })
+    return text({ ...screenOf(), view }, INITIAL_UI, width).includes(title)
+  }
+  const widths = Array.from({ length: 30 }, (_, i) => 45 + i)
+  for (const at of [NOW - 12 * 60_000, undefined])
+    expect(widths.filter(w => drawn(at, true, w))).toEqual(widths.filter(w => drawn(at, false, w)))
 })
 
 async function afterPresses(...presses: Parameters<ReturnType<typeof demoSource>['press']>[0][]) {
@@ -208,16 +222,46 @@ test('after the reply, an explained row that stays open reads its result', async
   expect(text(screen, onRow(waiting(screen, 'd11')))).toContain('✓ Explained')
 })
 
-test('a row closed with Done shows its label and Undo, u returns the undo press, and the row leaves the list when Undo ends', async () => {
+test('a row closed with Done shows its label with Undo at the end of that line, u returns the undo press, and the row leaves the list when Undo ends', async () => {
   const demo = await afterPresses({ action: 'done', id: 'd14' })
   const screen = await demo.screen()
   const out = text(screen, INITIAL_UI)
-  expect(out).toMatch(/Put on the glasses and pair them with this Mac\s+✓ Done\s+u Undo/)
-  for (const width of [30, 46])
-    expect(text(screen, INITIAL_UI, width), `at ${width} columns`).toMatch(/Put on the.*… {2}✓ Done/)
+  expect(out).toMatch(/Put on the glasses and pair them with this Mac\n.*✓ Done +u Undo $/m)
+  expect(text(screen, INITIAL_UI, 46)).toMatch(/Put on the.*…\n.*✓ Done +u Undo $/m)
+  expect(text(screen, INITIAL_UI, 30)).toMatch(/Put on the.*…\n.*✓ Done\n.*u Undo/)
   expect(keyed(screen, INITIAL_UI, 'u', NOW).press).toEqual({ action: 'undo', id: 'd14' })
   const later = text(await demo.advance(), INITIAL_UI)
   expect(later).not.toContain('Put on the glasses')
+})
+
+test('an answered row’s title and result keep their colors, cut and place when Cancel ends, and the title is not dim', async () => {
+  const row = firstQuestion(screenOf())
+  const answer = 'go with the second one, and keep the first as a setting people can turn on'
+  const state = demoState(NOW)
+  state.ledger = closeItem(state.ledger, row.id, { how: 'answered', outcome: answer }, NOW)
+  state.lastActions = {
+    [row.id]: {
+      kind: 'mark',
+      action: 'answer',
+      text: answer,
+      at: NOW,
+      delivery: { state: 'held', message: answer, until: NOW + SETTLED_MS, by: null },
+    },
+  }
+  const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
+  const linesAt = (now: number) => {
+    const lines = drawn({ ...screenOf(), view: sessionView(state, now, SETTLED_MS, holds) }, INITIAL_UI, 60)
+    const at = lines.findIndex(l => strip(l).includes('Dismiss a glance with a pinch'))
+
+    return { title: lines[at] ?? '', result: lines[at + 1] ?? '' }
+  }
+  const held = linesAt(NOW)
+  const ended = linesAt(NOW + SETTLED_MS)
+  expect(strip(held.result)).toMatch(/… +u Cancel $/)
+  expect(strip(held.result).length).toBe(60)
+  expect(ended.title).toBe(held.title)
+  expect(ended.title).not.toContain(`${ESC}2mDismiss`)
+  expect(ended.result.trimEnd()).toBe(held.result.replace(/ +\x1b\[2mu Cancel\x1b\[22m $/, ''))
 })
 
 test('a settled row is skipped when moving and the selection leaves it', async () => {
@@ -293,12 +337,12 @@ async function afterReply() {
   return { row, screen: await demo.screen() }
 }
 
-test('a reply folds its row to one line with its mark, label and Cancel, and the selection moves to the next row that waits', async () => {
+test('a reply folds its row to its title and a line with its mark, label and Cancel, and the selection moves to the next row that waits', async () => {
   const { row, screen } = await afterReply()
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
-  expect(lines[at]).toMatch(/[├└]─ .*[●◉◎] Sending reply: go with B\s+u Cancel/)
-  expect(lines[at + 1]).not.toContain('↵')
+  expect(lines[at + 1]).toMatch(/[●◉◎] Sending reply: go with B +u Cancel $/)
+  expect(lines[at + 2]).not.toContain('↵')
 
   const read = {
     type: 'read',
@@ -323,7 +367,7 @@ test('a dismissed PR shows its label dim, as a dismissed row does, with Undo, an
   const demo = await afterPresses({ action: 'pr-dismiss', ref: 'acme/visor#29' })
   const screen = await demo.screen()
   const ui = { ...INITIAL_UI, tab: 'prs' as const }
-  expect(text(screen, ui)).toMatch(/#29 Show the battery level as a glance\s+✕ Dismissed\s+u Undo/)
+  expect(text(screen, ui)).toMatch(/#29 Show the battery level as a glance\n.*✕ Dismissed +u Undo $/m)
   expect(drawn(screen, ui).join('\n')).toContain(`${ESC}2mDismissed${ESC}22m`)
   expect(keyed(screen, ui, 'u', NOW).press).toEqual({ action: 'pr-undo', ref: 'acme/visor#29' })
 })

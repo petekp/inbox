@@ -1,4 +1,5 @@
 import { answeringOf, HERDR_ASK_BUTTONS, herdrAskBanner } from '../../core/remote/herdr-ask'
+import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { HerdrAsk, OpenHerdrAsk } from '../../core/remote/herdr-ask'
 import type { BannerView } from '../../core/view/banners'
@@ -12,9 +13,13 @@ async function answerHerdrAsk(ask: OpenHerdrAsk, isYes: boolean) {
   tabState.herdrAsk = answeringOf(ask, isYes)
   tabState.herdrFailure = null
   tabState.draw()
-  const r = await callTool<{ ask: HerdrAsk | null; failure: string | null }>('inbox_press', {
-    press: { action: 'herdr-ask', isYes },
-  }).catch((err: unknown) => ({ ask: null, failure: err instanceof Error ? err.message : String(err) }))
+  const r = await callTool<{ ask: HerdrAsk | null; failure: string | null }>(
+    'inbox_press',
+    {
+      press: { action: 'herdr-ask', isYes },
+    },
+    PRESS_TIMEOUT_MS,
+  ).catch((err: unknown) => ({ ask: null, failure: err instanceof Error ? err.message : String(err) }))
   if (tabState.isDisposed) return
   tabState.herdrAsk = r.ask
   tabState.herdrFailure = r.failure

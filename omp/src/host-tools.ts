@@ -8,7 +8,7 @@ import { type ChangeSaved, shownPersonLine, type ToolAnswer, toolCallText } from
 import { summaryFiles } from '../../node-host/summary-files'
 import { nodeFoundPaths } from '../../node-host/found-paths'
 import { NO_FOUND_PATHS } from '../../core/domain/record-input'
-import { isUnattended, sessionIdOf } from './host-context'
+import { isUnattended, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { sessionCalls } from './host-sessions'
 import type { ToolDetails } from './omp-messages'
@@ -32,24 +32,25 @@ export function toolAnswerer(context: HostContext, calls: ToolCalls) {
     ctx: OmpContext,
   ): Promise<{ text: string; details?: ToolDetails }> => {
     if (isUnattended(ctx)) return { text: 'The inbox is not shown in this session.' }
+    const { id, isCurrent } = sessionOwner(ctx, context.memory)
     let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
     let saved: ChangeSaved = 'not confirmed'
     const text = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        name === 'record' ? context.delegate(sessionIdOf(ctx)).then(delegateOf) : null,
+        name === 'record' ? context.delegate(id).then(delegateOf) : null,
         name === 'record' ? recordMatchesNow(input, deps.now()) : [],
         name === 'record' ? asksBelow(input) : [],
         name === 'record' ? nodeFoundPaths(input) : NO_FOUND_PATHS,
       ])
       let addsPr = false
-      await calls.changeByTool(sessionIdOf(ctx), s => {
+      await calls.changeByTool(id, s => {
         const r = recorded(OMP, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
         answer = r
         addsPr = addsTabPr(s, r.state)
 
         return r.state
       })
-      if (addsPr) calls.fetchPrsNow(ctx)
+      if (addsPr && isCurrent()) calls.fetchPrsNow(ctx)
       saved = 'saved'
 
       return answer.result

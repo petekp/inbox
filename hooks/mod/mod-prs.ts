@@ -3,7 +3,7 @@ import { isPrsTabShown } from './mod-drawn'
 import type { Mod } from './mod-ports'
 import { isPrFetchBusy, queuePrFetch } from './mod-pr-queue'
 import { commitLedger } from './mod-session-write'
-import { currentOwner } from './mod-sessions'
+import { currentOwner, isCurrent } from './mod-sessions'
 import { mod } from './mod-state'
 import type { FetchAsk } from '../../core/domain/pr-fetch'
 import { withMadePrs } from '../../core/runtime/session-turns'
@@ -35,10 +35,13 @@ export async function findPrs(m: PrCalls) {
 
 export async function linkPrs(m: PrCalls, refs: string[]) {
   if (refs.length === 0) return
+  const owner = currentOwner()
   const { ledger } = await m.atoms.session.read()
   if (refs.every(r => ledger.prs.includes(r) && ledger.madePrs?.includes(r))) return
-  await commitLedger(m, l => withMadePrs(l, refs))
-  void m.fetchPrs(await isPrsTabShown(m))
+  if (!isCurrent(owner)) return
+  await commitLedger(m, l => withMadePrs(l, refs), owner)
+  const shown = await isPrsTabShown(m)
+  if (isCurrent(owner)) void m.fetchPrs(shown)
 }
 
 /** Marks whether a PR fetch runs, which the PRs tab shows. */

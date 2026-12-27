@@ -9,14 +9,18 @@ import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
 import type { ResumeAllDraw } from './resume-all'
-import type { SettledBySession } from './settled-views'
+import type { Sessions } from './scope'
+import type { SettledBySession, SettledViews } from './settled-views'
 
 type Listed = ReturnType<HerdrProvider['list']>
 type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly RowOut[] }
 
 /** What a list's rows read of a session. The provider changes a `CachedSession` in place, so a draw copies these. */
 export type RowSession = Readonly<
-  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'>
+  Pick<
+    CachedSession,
+    'homeKey' | 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'
+  >
 > & { readonly queue: RowQueue }
 
 /** Where a session's page draws rows of other sessions: those of the sessions it runs, and the next one that needs the person. */
@@ -72,6 +76,26 @@ export type RowInputs = TabRows & {
   lastNextByTab: NextByTab
 }
 
+export function sessionInputs(
+  { summaries, degraded, unread, terminals, tree, followedKey }: Sessions,
+  provider: HerdrProvider,
+  settled: SettledViews,
+) {
+  const sessions = new Map<SessionKey, CachedSession>()
+  for (const { sessionKey } of summaries) {
+    const entry = provider.entryOf(sessionKey)
+    if (entry) sessions.set(sessionKey, entry)
+  }
+  return {
+    listed: { summaries, degraded, unread, terminals },
+    sessions,
+    tree,
+    followedKey,
+    settled: settled.rowsBySession(sessions.values()),
+    broughtBack: settled.broughtBack,
+  }
+}
+
 /** How a draw keeps an input that changes in place, and whether an input is the same as the one kept. */
 type Rule<T> = { keep?: (value: T) => T; isSame: (kept: T, now: T) => boolean }
 type Rules<T> = { readonly [K in keyof T]-?: Rule<T[K]> }
@@ -122,6 +146,7 @@ const fieldsOf = <T extends object>(rules: Rules<T>) => {
 }
 
 const SESSION: Rules<RowSession> = {
+  homeKey: replaced,
   terminal: replaced,
   machine: replaced,
   ended: replaced,
@@ -164,7 +189,9 @@ const INPUTS: Rules<RowInputs> = {
   lastNextByTab: byText,
 }
 
-const heldQueue = mapOf<RowSession>({ isSame: (was, now) => SESSION.queue.isSame(was.queue, now.queue) })
+const heldQueue = mapOf<RowSession>({
+  isSame: (was, now) => was.homeKey === now.homeKey && SESSION.queue.isSame(was.queue, now.queue),
+})
 
 /**
  * `now` with the sessions `was` had, for a try after one Herdr cut off, so files that keep changing cannot make each try

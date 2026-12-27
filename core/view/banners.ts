@@ -126,6 +126,7 @@ export type BannerKind =
   | 'hooks-trust'
   | 'server-gone'
   | 'server-load-failed'
+  | 'server-restart-needed'
   | 'server-builds-differ'
   | 'tab-update-failed'
   | 'herdr-mod-failed'
@@ -153,6 +154,7 @@ const BANNER_TONES: Record<BannerKind, BannerTone> = {
   'hooks-trust': 'error',
   'server-gone': 'error',
   'server-load-failed': 'error',
+  'server-restart-needed': 'warning',
   'server-builds-differ': 'warning',
   'tab-update-failed': 'warning',
   'herdr-mod-failed': 'warning',

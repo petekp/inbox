@@ -15,7 +15,14 @@ export type LastAction = {
   text: string
   /** The words the person typed, on a reply. Missing on a reply saved before the inbox kept them, which reads without them. */
   reply?: string
+  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
+  priorReply?: { id: string; arrived: boolean }
   at: number
+  /**
+   * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
+   * settles keeps that age's room. Missing when no earlier press did, and on a press saved before the inbox kept it.
+   */
+  priorAgeAt?: number
   /** Order of presses in the Claude host while their saves may overlap. */
   pressOrder?: number
   /** The turns started when it was pressed, so a handed-off row folds until the update for a later turn applies. */

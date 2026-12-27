@@ -99,7 +99,7 @@ export function startWorld() {
     agentKind: 'main',
     hasUI: true,
     branch: [],
-    activeTools: ['read', 'bash', 'record', 'close'],
+    activeTools: ['read', 'bash', 'record', 'close', 'order_prs'],
     sendAnswer: null,
     editorText: '',
   }
@@ -119,7 +119,12 @@ export function endWorld() {
 export const pi = () =>
   ({
     on: (name: string, handler: Handler) => w.handlers.set(name, handler),
-    events: { on: (channel: string, handler: Handler) => w.handlers.set(channel, handler) },
+    events: {
+      on: (channel: string, handler: Handler) => {
+        w.handlers.set(channel, handler)
+        return () => w.handlers.delete(channel)
+      },
+    },
     registerTool: (tool: any) => w.tools.set(tool.name, tool),
     registerCommand: (name: string, command: any) => w.commands.set(name, command),
     sendMessage: (message: { content: string }, options: unknown) => {

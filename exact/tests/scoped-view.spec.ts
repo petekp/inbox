@@ -133,7 +133,14 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     const cold = createBridgeLocalProvider({ stateFolder: dir })
     expect((await cold.findByCatalogId(entries[0]!.id))?.sessionId).toBe('local-live')
 
+    let pendingId: string | undefined
     const submitted = await applyLocalScopedPress({
+      beforePublish: async receipt => {
+        pendingId = receipt.sent?.pressId
+        if (!pendingId) throw new Error('Expected a saved press id')
+        expect(receipt.state).toBe('unconfirmed')
+        expect(await cold.isPressGone(receipt.session, pendingId)).toBe(true)
+      },
       id: 'b'.repeat(64),
       requestKey: 'k'.repeat(64),
       requestText: '',
@@ -146,7 +153,9 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     })
     expect('saved' in submitted).toBe(true)
     if ('saved' in submitted) {
-      const pressId = submitted.saved.sent!.pressId
+      const pressId = submitted.saved.sent?.pressId
+      if (!pressId || !pendingId) throw new Error('Expected both press ids')
+      expect(pressId).toBe(pendingId)
       const written = pressFile(await Bun.file(join(dir, 'presses', live.sessionId, `${pressId}.json`)).text())
       expect(written.ok && 'when' in written.file ? written.file.when : null).toContainEqual({
         kind: 'row-version',
@@ -390,7 +399,7 @@ test('viewer heartbeat on scope:all returns disabled no-op, and drafts saved wit
   const drafts = await loadSavedDrafts(storage as never, async () => {
     throw new Error('directory should not be fetched for scope drafts')
   })
-  expect(drafts).toEqual(saved.map(d => ({ ...d, version: '' })))
+  expect(drafts).toEqual(saved.map(d => ({ ...d, version: '', revision: 0 })))
 })
 
 test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, support Open PR, and guard dialog/options/status', async () => {

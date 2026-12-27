@@ -36,6 +36,7 @@ const LONGEST_WAIT_AFTER_CHANGE_MS = 10_000
  */
 export class CutTries<Work> {
   private cut: { work: Work; count: number; at: number } | null = null
+  private generation = 0
 
   /** Whether Herdr cut off the last try. */
   get isCut(): boolean {
@@ -52,11 +53,22 @@ export class CutTries<Work> {
     return this.cut.at + Math.min(longest, FIRST_WAIT_MS * 2 ** (this.cut.count - 1))
   }
 
+  /** Panes can start the same read together. Count one interruption, and ignore a late one after a successful read. */
+  onCutIfDue(work: Work, now: number): ((at: number) => void) | null {
+    if (!this.isDue(work, now)) return null
+    const started = this.generation
+    return at => {
+      if (started === this.generation) this.cutOff(work, at)
+    }
+  }
+
   cutOff(work: Work, now: number): void {
+    this.generation++
     this.cut = { work, count: (this.cut?.count ?? 0) + 1, at: now }
   }
 
   finished(): void {
+    this.generation++
     this.cut = null
   }
 }

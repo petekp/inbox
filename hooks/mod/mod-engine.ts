@@ -91,7 +91,7 @@ function herdrCalls(engine: Engine): HerdrCalls {
     stat: engine.stat,
     spawn: engine.spawn,
     now: engine.now,
-    after: (ms, fn) => void engine.after(ms, fn),
+    after: engine.after,
     every: engine.every,
     log: text => void engine.log(text),
     pluginRoot: engine.pluginRoot,

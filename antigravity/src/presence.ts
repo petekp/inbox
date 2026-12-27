@@ -62,9 +62,13 @@ export async function openConversations({
 /**
  * Watches agy's presence folder in `cliDir` with one watcher for the process, started at the first subscription. Each
  * subscriber gets the conversation id of every lock created there, as `/clear` creates the new conversation's lock
- * about 50 ms after Enter. A subscription returns its stop, or null when the folder cannot be watched.
+ * about 50 ms after Enter. A subscription returns its stop, or null when the folder cannot be watched. `close` ends the
+ * watcher.
  */
-export function lockWatcher(cliDir: string): (created: (conversationId: string | null) => void) => (() => void) | null {
+export function lockWatcher(cliDir: string): {
+  subscribe: (created: (conversationId: string | null) => void) => (() => void) | null
+  close: () => void
+} {
   const dir = join(cliDir, 'presence')
   const subscribers = new Set<(conversationId: string | null) => void>()
   let watcher: FSWatcher | null = null
@@ -90,9 +94,15 @@ export function lockWatcher(cliDir: string): (created: (conversationId: string |
     }
   }
 
-  return created => {
-    if (!started()) return null
-    subscribers.add(created)
-    return () => void subscribers.delete(created)
+  return {
+    subscribe: created => {
+      if (!started()) return null
+      subscribers.add(created)
+      return () => void subscribers.delete(created)
+    },
+    close: () => {
+      watcher?.close()
+      watcher = null
+    },
   }
 }

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,6 +13,7 @@ import { copyBuilt } from './install-copy'
 
 declare const VERSION: string
 declare const NODE_MAJOR: number
+declare const LOADER_BUILD: string
 
 /** Quotes `text` as one argument for `sh`, which expands nothing inside single quotes. */
 const shellQuoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
@@ -73,12 +74,16 @@ async function main() {
   const root = pluginFolder(resolve(home))
   const built = dirname(fileURLToPath(import.meta.url))
   const dist = join(root, 'dist')
-  await copyBuilt(built, dist)
-  await atomicWritePrivateFile(join(dist, 'node-path'), `${process.execPath}\n`)
+  // A running Antigravity or agy keeps the `server.mjs` it started, which holds its loader's build from 0.11.0 on.
+  const replacedServer = await readFile(join(dist, 'server.mjs'), 'utf8').catch(() => null)
+  const isRestartNeeded = replacedServer !== null && !replacedServer.includes(LOADER_BUILD)
+  await mkdir(root, { recursive: true })
   // A build from the next branch carries the mark beside dist, and the version label reads it from the installed folder.
   await copyFile(join(dirname(built), NEXT_BUILD_MARK), join(root, NEXT_BUILD_MARK)).catch(() =>
     rm(join(root, NEXT_BUILD_MARK), { force: true }),
   )
+  await copyBuilt(built, dist)
+  await atomicWritePrivateFile(join(dist, 'node-path'), `${process.execPath}\n`)
   const runNode = join(dist, 'run-node.sh')
   // agy runs a hook with `sh -c`, and `exec` keeps that shell from staying between agy and Node, as Debian's dash does.
   const command = (...args: string[]) => `exec ${['/bin/sh', runNode, ...args].map(shellQuoted).join(' ')}`
@@ -109,6 +114,10 @@ async function main() {
     json({ mcpServers: { inbox: { command: '/bin/sh', args: [runNode, join(dist, 'server.mjs')] } } }),
   )
   console.log(`Installed inbox ${VERSION} for agy in ${root}`)
+  if (isRestartNeeded)
+    console.log(
+      'Quit and reopen Antigravity, and each running agy, once. This update changes a part of the inbox that only a restart loads.',
+    )
   console.log(await installHerdrMod(resolve(home), join(built, 'herdr-mod'), process.argv.includes(FORCE_HERDR_MOD)))
 }
 

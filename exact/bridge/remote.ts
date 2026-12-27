@@ -141,9 +141,8 @@ export async function readPublished(
   }
   const key = JSON.stringify([binding.socket, machineId, binding.machine, path])
   const now = performance.now()
-  for (const [oldKey, old] of remoteReads) if (now - old.at >= 1000) remoteReads.delete(oldKey)
   const cached = remoteReads.get(key)
-  if (!fresh && cached) return cached.result
+  if (!fresh && cached && now - cached.at < 1000) return cached.result
   const result = coreRequest('file.read', { on: machineId, path }, binding)
     .then(value => {
       if (value.last < value.lines || Buffer.byteLength(value.text, 'utf8') > PUBLISH_LIMIT_BYTES)
@@ -156,6 +155,10 @@ export async function readPublished(
       if (classified instanceof HostUnreachableError) forgetRemoteClock(binding)
       throw classified
     })
-  remoteReads.set(key, { at: now, result })
+  const at = now
+  remoteReads.set(key, { at, result })
+  setTimeout(() => {
+    if (remoteReads.get(key)?.at === at) remoteReads.delete(key)
+  }, 1000).unref()
   return result
 }

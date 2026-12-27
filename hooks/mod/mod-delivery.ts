@@ -47,29 +47,39 @@ export function withLostSendsUncertain<S extends Session>(s: S): S {
   }
 }
 
-/**
- * The prompt rows of the mod's own messages Claude Code has stored, by text: how many rows were stored before
- * each, and the sent record each matched. A rewritten message is confirmed from these, since its row may be stored
- * before `$.prompt.submit` returns.
- */
-export const stored = {
-  count: 0,
-  at: new Map<string, number>(),
-  by: new Map<string, { count: number; deliveryId: string | null }>(),
+// Another plugin can rewrite a submitted message. Its final text may arrive in session.append before submit returns.
+let sequence = 0
+const submitting = new Set<number>()
+const stored = new Map<string, { count: number; deliveryId: string | null }>()
+
+export function beginSubmission(): number {
+  const since = ++sequence
+  submitting.add(since)
+  return since
+}
+
+export function endSubmission(since: number) {
+  submitting.delete(since)
+  const first = submitting.values().next()
+  if (first.done) stored.clear()
+  else for (const [text, row] of stored) if (row.count <= first.value) stored.delete(text)
 }
 
 export function forgetStored() {
-  stored.at.clear()
-  stored.by.clear()
+  submitting.clear()
+  stored.clear()
 }
 
-/** Records that Claude Code stored a prompt row of the mod's own. Returns the row's count, for `arrived`. */
 export function noteStored(text: string): number {
-  const count = ++stored.count
-  stored.at.set(text, count)
-  stored.by.set(text, { count, deliveryId: null })
+  const count = ++sequence
+  if (submitting.size > 0) stored.set(text, { count, deliveryId: null })
 
   return count
+}
+
+export function storedSince(text: string, since: number) {
+  const row = stored.get(text)
+  return row && row.count > since && submitting.has(since) ? row : null
 }
 
 /**
@@ -91,7 +101,7 @@ export function arrived(s: Session, text: string, count: number): { state: Sessi
       sentBy: { press: null },
     }
   }
-  if (stored.by.get(text)?.count === count) stored.by.set(text, { count, deliveryId: match.deliveryId })
+  if (stored.get(text)?.count === count) stored.set(text, { count, deliveryId: match.deliveryId })
   const lastActions = tracked
     .slice(index + 1)
     .filter(x => x.text === text && x.row !== null)
@@ -120,7 +130,8 @@ export function settleRewrite(
   entered: string,
   since: number,
 ): { state: Session; outcome: SendOutcome } | null {
-  if ((stored.at.get(entered) ?? 0) <= since) return null
+  const row = storedSince(entered, since)
+  if (!row) return null
   const record = s.sent.find(x => x.deliveryId === deliveryId)
   const rows = Object.entries(s.lastActions).filter(
     ([_id, a]) => a.delivery && 'id' in a.delivery && a.delivery.id === deliveryId,
@@ -129,8 +140,7 @@ export function settleRewrite(
     (actions, [id, a]) => withRewrite(actions, [id], a.at, text, entered, deliveryId),
     s.lastActions,
   )
-  const isConfirmed =
-    !s.sent.some(x => x.deliveryId !== deliveryId && x.text === entered) && stored.by.get(entered)?.deliveryId === null
+  const isConfirmed = !s.sent.some(x => x.deliveryId !== deliveryId && x.text === entered) && row.deliveryId === null
   if (isConfirmed)
     return {
       state: {

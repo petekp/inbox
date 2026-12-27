@@ -25,12 +25,11 @@ import type { SessionHost } from '../../core/runtime/session-host'
 import { agentTools } from '../../core/runtime/tools'
 import type { AgentTool } from '../../core/runtime/tools'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
-import { NO_HOLDS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { INBOX_COMMAND_TEXT } from '../../core/view/tabs'
 import { createPanel } from './controller'
 import { demoSource } from './demo'
-import { bandLines, withScreenReadFailed } from './panel'
-import type { InboxModel, PanelScreen } from './panel'
+import type { InboxModel } from './panel'
 import { wrapText } from './panel-text'
 import { countCellsAsOmp, panelView, screenRows } from './panel-view'
 import { inboxEffort, inboxModel } from './inbox-model'
@@ -43,7 +42,7 @@ import { pressOutcomeMap } from '../../core/remote/session-summary'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import { OMP, TOOL_LABELS } from './texts'
 import { activityHandlers } from './host-activity'
-import type { HostContext, OmpContext } from './host-context'
+import { isUnattended, sessionOwner, type HostContext, type OmpContext } from './host-context'
 import { ompPresses, startOmpInHerdrApp } from './host-presses'
 import { herdrLog } from '../../node-host/herdr-log'
 import { agentSender, messageOf } from './host-send'
@@ -196,10 +195,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     }
   }
 
-  /** Takes record and close out of a session nobody watches, so its agent does not spend calls on them. */
+  const tools = agentTools(OMP)
   const dropTools = async () => {
     const active = pi.getActiveTools()
-    const kept = active.filter(name => name !== 'record' && name !== 'close')
+    const kept = active.filter(name => !tools.some(tool => tool.name === name))
     if (kept.length !== active.length) await pi.setActiveTools(kept)
   }
 
@@ -247,6 +246,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       isGhMissing: false,
       prShared: NO_PR_SHARED,
       shownId: null,
+      session: new AbortController(),
       framesFor: null,
       shownCwd: null,
       herdrModFailure: null,
@@ -265,35 +265,52 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   }
   const sessions = sessionCalls(context)
   const answerTool = toolAnswerer(context, sessions)
-  const turns = turnHandlers(context, sessions)
-  const { start } = turns
   const activity = activityHandlers(context, sessions)
   const herdrAsk = ompHerdrAsk(deps.herdrTarget, context.memory, () => {
     for (const listeners of context.listeners.values()) for (const listener of listeners) listener()
   })
-  const { inbox, liveSource } = panelCalls(context, sessions, herdrAsk)
-
-  pi.events.on('task:subagent:lifecycle', activity.onSubagentLifecycle)
-  pi.events.on('task:subagent:progress', activity.onSubagentProgress)
-  let isHerdrStarted = false
-  pi.on('session_start', (_event, ctx) => {
-    if (!isHerdrStarted)
+  const { inbox, liveSource, releasePanel, band } = panelCalls(context, sessions, herdrAsk)
+  const turns = turnHandlers(context, sessions, releasePanel)
+  let subscribed: (() => void)[] = []
+  function start(ctx: OmpContext, parentFile?: string) {
+    if (isUnattended(ctx)) return dropTools()
+    activity.reset()
+    if (subscribed.length === 0) {
+      const active = [
+        pi.events.on('task:subagent:lifecycle', activity.onSubagentLifecycle),
+        pi.events.on('task:subagent:progress', activity.onSubagentProgress),
+      ]
+      subscribed = active
       void startOmpInHerdrApp(deps.herdrTarget, run, logHerdr)
-        .then(result => herdrAsk.started(result))
+        .then(result => {
+          if (subscribed === active) herdrAsk.started(result)
+        })
         .catch(() => undefined)
-    isHerdrStarted = true
-    return start(ctx)
-  })
+    }
+    return turns.start(ctx, parentFile)
+  }
+  pi.on('session_start', (_event, ctx) => start(ctx))
   pi.on('session_switch', (event, ctx) => start(ctx, event.reason === 'fork' ? event.previousSessionFile : undefined))
   // A `/btw` promotion, a fork from an entry and a command's branch give the session a new id, with the old file as
   // `previousSessionFile`. A `/branch` in the same file keeps the id, and the fork step then finds nothing to copy.
   pi.on('session_branch', (event, ctx) => start(ctx, event.previousSessionFile))
-  pi.on('session_shutdown', turns.onSessionShutdown)
+  pi.on('session_shutdown', (event, ctx) => {
+    if (!isUnattended(ctx) && sessionOwner(ctx, context.memory).isCurrent()) {
+      for (const stop of subscribed) stop()
+      subscribed = []
+      herdrAsk.stop()
+      activity.reset()
+    }
+    return turns.onSessionShutdown(event, ctx)
+  })
   pi.on('session_compact', turns.onSessionCompact)
   // omp sends session_clear at `/clear` from 18.20.1, and tool approvals from 19.4.2. Older omp never sends them, and
   // the pinned types do not list them.
   const onLater = pi.on as unknown as (event: string, handler: (event: never, ctx: OmpContext) => unknown) => void
-  onLater('session_clear', turns.onSessionClear)
+  onLater('session_clear', (event, ctx) => {
+    if (!isUnattended(ctx)) activity.reset()
+    return turns.onSessionClear(event, ctx)
+  })
   pi.on('before_agent_start', turns.onBeforeAgentStart)
   pi.on('input', turns.onInput)
   pi.on('agent_start', (event, ctx) => {
@@ -345,52 +362,15 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     })
   }
 
-  for (const { name, description, inputSchema } of agentTools(OMP)) tool(name, description, inputSchema)
+  for (const { name, description, inputSchema } of tools) tool(name, description, inputSchema)
 
   const hideBand = (ctx: ExtensionContext) => ctx.ui.setWidget(BAND_KEY, undefined)
 
   function showBand(ctx: ExtensionContext): void {
     if (ctx.mode !== 'tui') return
-    ctx.ui.setWidget(
-      BAND_KEY,
-      (tui, theme) => {
-        const style = styleOf(theme)
-        let screen: PanelScreen | null = null
-        let newestRefresh = 0
-        const refresh = () => {
-          const mine = ++newestRefresh
-
-          return inbox
-            .screen(ctx)
-            .then(next => {
-              if (mine !== newestRefresh) return
-              screen = next
-              tui.requestRender()
-            })
-            .catch(() => {
-              if (mine === newestRefresh && screen && !screen.isReadFailed) {
-                screen = withScreenReadFailed(screen)
-                tui.requestRender()
-              }
-            })
-        }
-        void refresh()
-        const stop = inbox.onChange(ctx, () => void refresh())
-        const frames = setInterval(() => {
-          if (screen?.view.sync.ledger.is === 'checking') tui.requestRender()
-        }, RUNNING_FRAME_MS)
-
-        return {
-          render: width => (screen ? bandLines(screen, width, deps.now(), style) : []),
-          invalidate: () => {},
-          dispose: () => {
-            clearInterval(frames)
-            stop()
-          },
-        }
-      },
-      { placement: 'aboveEditor' },
-    )
+    ctx.ui.setWidget(BAND_KEY, (tui, theme) => band(ctx, styleOf(theme), () => tui.requestRender()), {
+      placement: 'aboveEditor',
+    })
   }
 
   /**
@@ -398,8 +378,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
    * command's handler still runs, so a turn a press starts would not end until the panel closed.
    */
   async function openPanelUi(ctx: ExtensionContext, isDemo: boolean): Promise<void> {
+    const owner = sessionOwner(ctx, context.memory)
     const openedAt = deps.now()
     const tui = await import('@oh-my-pi/pi-tui')
+    if (!owner.isCurrent()) return
     const source = isDemo
       ? demoSource({
           now: deps.now,
@@ -412,10 +394,13 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       : liveSource(ctx)
     hideBand(ctx)
     if (!isDemo) await inbox.openPanel(ctx, openedAt)
+    if (!owner.isCurrent()) return
     // omp 19.2 calls no dispose on a node view, so the panel is disposed once the view closes.
     let dispose = () => {}
     const onClosed = () => {
+      owner.signal.removeEventListener('abort', dispose)
       dispose()
+      if (!owner.isCurrent()) return
       if (!isDemo) inbox.closePanel(ctx)
       showBand(ctx)
     }
@@ -437,6 +422,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         })
         const shown = panelView(tui, ui, panel)
         dispose = shown.dispose
+        owner.signal.addEventListener('abort', dispose, { once: true })
         panel.start().then(resolve, reject)
 
         return shown.view as never

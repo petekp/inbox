@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import {
   addNewRows,
-  closedTitleClock,
+  closedMarkClock,
   followTo,
   isPrsTabEmpty,
   NEW_FADE_MS,
@@ -39,16 +39,16 @@ test("a new row's tint stays full until its tab shows, holds, fades, and is gone
   expect(steppedShare(showNewRows(added, 'findings', 0).get('f1'), NEW_HOLD_MS + 1)).toBe(1)
 })
 
-test("a closed row's title tint starts when a look first draws the row, and a row closed long ago has none", () => {
+test("a closed row's mark tint starts when a look first draws the row, and a row closed long ago has none", () => {
   const seen = new Map<string, number>()
-  const clock = closedTitleClock(seen, 'q1', 5000, 7000)
+  const clock = closedMarkClock(seen, 'q1', 5000, 7000)
   expect(clock?.shownAt).toBe(7000)
-  expect(closedTitleClock(seen, 'q1', 5000, 7000 + NEW_HOLD_MS)).toEqual(clock)
+  expect(closedMarkClock(seen, 'q1', 5000, 7000 + NEW_HOLD_MS)).toEqual(clock)
   expect(steppedTitleTint(clock, 7000 + NEW_HOLD_MS)).toBe(TITLE_TINT)
   expect(steppedTitleTint(clock, 7000 + NEW_HOLD_MS + NEW_FADE_MS)).toBe(0)
-  expect(closedTitleClock(seen, 'q1', 5000, 7000 + NEW_HOLD_MS + NEW_FADE_MS)).toBe(undefined)
-  expect(closedTitleClock(seen, 'q2', 5000, 5000 + NEW_HOLD_MS + NEW_FADE_MS)).toBe(undefined)
-  expect(closedTitleClock(seen, 'q1', 9000, 9000)?.shownAt).toBe(9000)
+  expect(closedMarkClock(seen, 'q1', 5000, 7000 + NEW_HOLD_MS + NEW_FADE_MS)).toBe(undefined)
+  expect(closedMarkClock(seen, 'q2', 5000, 5000 + NEW_HOLD_MS + NEW_FADE_MS)).toBe(undefined)
+  expect(closedMarkClock(seen, 'q1', 9000, 9000)?.shownAt).toBe(9000)
 })
 
 test('a press result takes its tint once it is done, however long it waited, then rests, and one from before the look opened never does', () => {

@@ -1,3 +1,4 @@
+import { mapFiles } from '../../core/runtime/file-batches'
 import { isMaybeStale } from '../../core/view/band'
 import { reconcileUpdateStatus } from './update'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
@@ -44,12 +45,11 @@ export function makeCompanion(
   }
   return async (request, configured) => {
     if (request.operation === 'list') {
-      const sessions = []
-      for (const entry of configured) {
+      const sessions = await mapFiles(configured, async entry => {
         try {
           const { state, savedAt } = await known(entry.id)
           const view = sessionView(state, deps.now(), SETTLE_WINDOW_MS)
-          sessions.push({
+          return {
             available: true,
             fresh: !isMaybeStale(view.sync.ledger),
             error: '',
@@ -61,9 +61,9 @@ export function makeCompanion(
             findings: view.findings.count,
             prs: view.prs.count,
             writtenAt: savedAt,
-          })
+          }
         } catch {
-          sessions.push({
+          return {
             id: entry.id,
             name: entry.name || 'Codex chat',
             available: false,
@@ -75,26 +75,29 @@ export function makeCompanion(
             findings: 0,
             prs: 0,
             writtenAt: 0,
-          })
+          }
         }
-      }
+      })
       return { version: 1, sessions }
     }
     const entry = configured.find(s => s.id === request.session)
     if (!entry) throw new Error('This chat is not shared with the companion.')
-    await known(entry.id)
-    const warnings = request.operation === 'view' && request.opened ? await operations.opened(entry.id) : []
-    if (request.operation === 'apply') await operations.apply(entry.id, request.file)
     let captured = await known(entry.id)
-    if (request.operation === 'view' && request.opened && captured.state.presence.isUpdating) {
+    const opened = request.operation === 'view' && request.opened
+    const warnings = opened ? await operations.opened(entry.id) : []
+    if (request.operation === 'apply') await operations.apply(entry.id, request.file)
+    if (opened || request.operation === 'apply') captured = await known(entry.id)
+    if (opened && captured.state.presence.isUpdating) {
       await reconcileUpdateStatus(deps.dir, entry.id)
       captured = await known(entry.id)
     }
     const { state, savedAt } = captured
-    const viewers = await readViewers(deps.dir, entry.id)
-    const commands = await commandsOf(lockedCommandStore(deps.dir, entry.id, deps.now), state)
-    if (request.operation === 'view' && request.opened) void operations.fetch(entry.id, state)
-    const trust = request.operation === 'view' && request.opened ? operations.trust(state, entry.id) : null
+    const [viewers, commands] = await Promise.all([
+      readViewers(deps.dir, entry.id),
+      commandsOf(lockedCommandStore(deps.dir, entry.id, deps.now), state),
+    ])
+    if (opened) void operations.fetch(entry.id, state).catch(() => undefined)
+    const trust = opened ? operations.trust(state, entry.id) : null
     const result: CompanionView = {
       sessionId: entry.id,
       name: entry.name || basename(state.root) || 'Codex chat',

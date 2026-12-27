@@ -2,7 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { DESKTOP_MARK_CELLS, DESKTOP_SIDE_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
-import { PRESS_GUARD_MS } from '../core/view/timing'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
 
@@ -302,11 +302,14 @@ for (const look of ['terminal', 'desktop'] as const) {
     await pane.press({ key: 'dismiss-pr-acme/greet#15' })
     await clock.settle()
     expect(await pane.find({ key: 'settled-pr:acme/greet#15' })).toBeDefined()
-    expect(await heads()).toEqual(['#12', 'Other PRs', '#16'])
+    expect(await heads()).toEqual(['#15', '#12', 'Other PRs', '#16'])
     if (look === 'terminal') {
       await pane.press({ key: 'undo-pr:acme/greet#15' })
       await clock.settle()
       expect(await heads()).toEqual(['#15', '#12', 'Other PRs', '#16'])
+    } else {
+      await clock.advance(SETTLED_MS)
+      expect(await heads()).toEqual(['#12', 'Other PRs', '#16'])
     }
 
     await $.tool.call({ tool: 'mcp__inbox__order_prs', numbers: [] })

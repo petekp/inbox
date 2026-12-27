@@ -1,3 +1,5 @@
+import { hasProcessEnded } from './activation'
+import { isPidRunning } from '../../node-host/pid'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
@@ -70,6 +72,9 @@ export type HostDeps = {
   watchLocks?: (created: (conversationId: string | null) => void) => (() => void) | null
 }
 
+/** `during` counts `run` as open until it settles, so a newer build takes over only after it. */
+type SessionsDeps = HostDeps & { during: <T>(run: () => Promise<T>) => Promise<T> }
+
 /** Where press messages go: Herdr terminal `hc send`, or the Antigravity desktop iframe's `ui/message`. */
 type DeliveryTarget = { mode: 'herdr'; terminal: string; hc: () => string | null } | { mode: 'desktop' }
 
@@ -100,23 +105,34 @@ function coalesced(fn: (key: string) => Promise<void>) {
  * The sessions this agy process serves: each one's `SessionHost`, and the server's reactions to the presses, saves and
  * terminal statuses it follows. Press messages go out one session at a time through `agyDelivery` or `desktopDelivery`.
  */
-export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Background, desktop?: DesktopHostOptions) {
+export function agySessions(
+  deps: SessionsDeps,
+  target: DeliveryTarget,
+  work: Background,
+  desktop?: DesktopHostOptions,
+) {
   const { dir, now, run } = deps
   const isDesktop = target.mode === 'desktop'
   const settleWindowMs = isDesktop ? DESKTOP_SETTLE_WINDOW_MS : SETTLED_MS
   const gh = ghFinder(run)
   const glab = ghFinder(run, 'glab')
+  const pendingWakes = new Set<() => void>()
+  let stopped = false
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
   const sends = orderedKeys()
   const isHerdrCheckDue = herdrCheckGate()
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
   const prFetches = prFetchTracker(now, id => {
-    const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
-    work.track(storeOf(id).update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
+    work.track(
+      storeOf(id, 'existing').update(s => {
+        const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
+        return s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid }
+      }),
+    )
   })
-  const storeOf = (id: string) => {
-    const base = agyStore.sessionStore(dir, id, now, deps.onWrite)
+  const storeOf = (id: string, mode?: 'existing') => {
+    const base = agyStore.sessionStore(dir, id, now, deps.onWrite, mode)
     if (!isDesktop) return base
     return {
       ...base,
@@ -136,6 +152,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
         after: deps.after,
         comparePage: deps.comparePage,
         desktop,
+        ownerEnded: owner => hasProcessEnded(run, owner, isPidRunning),
         work,
         storeOf,
         hostFor,
@@ -149,10 +166,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     : null
 
   function deliveryOf(id: string) {
+    if (stopped) throw new Error(LEFT_REASON)
     const known = deliveries.get(id)
     if (known) return known
     if (target.mode !== 'herdr') throw new Error('Herdr delivery used in desktop mode.')
-    const store = storeOf(id)
+    const store = storeOf(id, 'existing')
     const made = agyDelivery<AgyState>({
       exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
       serialize: attempt => sends.run('send', attempt),
@@ -161,7 +179,15 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       hc: target.hc,
       terminal: target.terminal,
       read: store.read,
-      update: store.update,
+      update: async change => {
+        let found = false
+        const after = await store.update(s => {
+          found = true
+          return change(s)
+        })
+        if (!found) throw new Error(LEFT_REASON)
+        return after
+      },
       conversations: deps.conversations,
       watchLocks: deps.watchLocks,
       refuse: async (ids, reason) => {
@@ -187,17 +213,19 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       ),
   }
 
-  function hostFor(id: string): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
-    const store = storeOf(id)
+  function hostFor(id: string, mode?: 'existing'): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
+    const store = storeOf(id, mode)
 
     return {
       ...store,
       viewers: fileViewerStore(dir, id, now, reported(id)),
       commands: lockedCommandStore(dir, id, now, reported(id)),
-      deliver: (s, text, deliveryId) =>
-        isDesktop && desktopHost
-          ? desktopHost.deliveryOf(id).deliver(s, text, deliveryId)
-          : deliveryOf(id).deliver(s, text, deliveryId),
+      deliver: async (s, text, deliveryId) => {
+        if (stopped) return { state: 'rejected', reason: LEFT_REASON }
+        const delivery = isDesktop && desktopHost ? desktopHost.deliveryOf(id) : deliveryOf(id)
+
+        return deps.during(() => delivery.deliver(s, text, deliveryId))
+      },
       isDeliveryHeldUntilRun: true,
       supportsResume: true,
       perform: async (s, e) =>
@@ -208,7 +236,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
             : openTarget(run, files, e.target, s.root ?? '', deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
-      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
+      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
       gh: {
         shared: {
@@ -235,12 +263,12 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const linkedPrs = linkedPrReads(id => agyStore.readState(dir, id), fetchPrsNow)
 
   function fetchPrsNow(id: string): void {
-    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true)))
+    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true)))
   }
 
   function fetchPrsWhenDue(id: string, s: AgyState, isTabShown: boolean): void {
     const seen = { ...s, prViews: { ...s.prViews, isGhMissing } }
-    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id), true))
+    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id, 'existing'), true))
     if (fetching) work.track(fetching)
   }
 
@@ -248,17 +276,20 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     if (!isHerdrCheckDue(id, now())) return
     const s = await agyStore.readState(dir, id)
     const states = await delegatesInHerdr(s.ledger.overview, run, deps.herdrTarget ?? null)
-    if (states) await storeOf(id).update(x => statusChanged(x, o => delegatesSettled(o, states, now())))
+    if (states) await storeOf(id, 'existing').update(x => statusChanged(x, o => delegatesSettled(o, states, now())))
   }
 
-  const wake = (id: string) => wakeAfterSettle(hostFor(id))
+  const wake = (id: string) => wakeAfterSettle(hostFor(id, 'existing'))
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
-    if (!outcome.wakesAfterSettle) return
-    deps.after(settleWindowMs, () => {
+    if (stopped || !outcome.wakesAfterSettle) return
+    const cancel = deps.after(settleWindowMs, () => {
+      pendingWakes.delete(cancel)
+      if (stopped) return
       if (isDesktop && desktopHost) void desktopHost.wakeInBackground(id)
       else work.track(wake(id))
     })
+    pendingWakes.add(cancel)
   }
 
   const onDesktopView: NonNullable<typeof desktopHost>['onView'] = (id, opts) => {
@@ -310,9 +341,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    * session is heard too, and writes nothing.
    */
   const heard = coalesced(async id => {
+    if (stopped) return
     const isDeleted = (await files.stat(statePath(dir, id))) === null
-    if (isDeleted) return
+    if (isDeleted || stopped) return
     const s = await agyStore.readState(dir, id)
+    if (stopped) return
     if (isDesktop) {
       desktopHost?.onSaved(id, s)
       const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
@@ -322,6 +355,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       return
     }
     await endOthers(id)
+    if (stopped) return
     await deliveryOf(id).onSaved(s)
     const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
     if (isTurnIdle) await wake(id)
@@ -331,13 +365,14 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
 
   /** Saves a change the server made to a session, and lets its held messages go when the change frees them. */
   async function changed(id: string, change: (s: AgyState) => AgyState): Promise<AgyState> {
-    const saved = await storeOf(id).update(change)
+    const saved = await storeOf(id, 'existing').update(change)
+    if (stopped) return saved
     if (isDesktop) {
       desktopHost?.onSaved(id, saved)
       return saved
     }
     await endOthers(id)
-    await deliveryOf(id).onSaved(saved)
+    if (!stopped) await deliveryOf(id).onSaved(saved)
 
     return saved
   }
@@ -349,7 +384,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   async function ended(id: string, end: (s: AgyState) => AgyState): Promise<void> {
     let before: AgyState | null = null
     await agyStore
-      .sessionStore(dir, id, now, async () => undefined)
+      .sessionStore(dir, id, now, async () => undefined, 'existing')
       .update(s => {
         if (s.endedAt !== null) return s
         before = s
@@ -361,9 +396,15 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   }
 
   const stopDeliveries = () => {
+    stopped = true
+    for (const cancel of pendingWakes) cancel()
+    pendingWakes.clear()
     for (const delivery of deliveries.values()) delivery.stop()
+    deliveries.clear()
     desktopHost?.stop()
   }
+
+  const isAwaitingArrival = () => desktopHost?.isAwaitingArrival() ?? false
 
   return {
     hostFor,
@@ -376,9 +417,11 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     onDesktopPress,
     onDesktopDelivery,
     reconcileDesktopTurn,
+    endDesktopTurn: (id: string) => desktopHost?.endOwnTurn(id) ?? Promise.resolve(),
     heard,
     changed,
     ended,
+    isAwaitingArrival,
     stopDeliveries,
   }
 }

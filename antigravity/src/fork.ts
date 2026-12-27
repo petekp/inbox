@@ -1,6 +1,9 @@
+import { createReadStream } from 'node:fs'
+import { createInterface } from 'node:readline'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 
+import { mapFiles } from '../../core/runtime/file-batches'
 import { forkedFrom, hasLedger, isUnseen } from '../../core/runtime/session-status'
 import { isSessionFile } from '../../core/view/session-files'
 import { agyStore } from './state'
@@ -30,13 +33,17 @@ async function headOf(path: string): Promise<string | null> {
 
 /** The steps of a transcript that began by `time`, as its text. */
 function stepsBy(transcript: string, time: number): string {
-  const lines = transcript.split('\n')
-  const end = lines.findIndex(line => {
+  let start = 0
+  while (start < transcript.length) {
+    const end = transcript.indexOf('\n', start)
+    const line = transcript.slice(start, end < 0 ? undefined : end)
     const createdAt = /"created_at":"([^"]+)"/.exec(line)?.[1]
-    return createdAt === undefined || Date.parse(createdAt) > time
-  })
+    if (createdAt === undefined || Date.parse(createdAt) > time) break
+    if (end < 0) return transcript
+    start = end + 1
+  }
 
-  return lines.slice(0, end === -1 ? undefined : end).join('\n')
+  return transcript.slice(0, Math.max(0, start - 1))
 }
 
 /**
@@ -48,7 +55,12 @@ const withForkId = (text: string, parentId: string, forkId: string) => text.repl
 type Relative = { state: AgyState; sessionId: string; path: string; childPath: string }
 
 /** The saved session, when its transcript and the one `id` has beside it start with the same step. */
-async function relativeOf(dir: string, sessionId: string, id: string): Promise<Relative | null> {
+async function relativeOf(
+  dir: string,
+  sessionId: string,
+  id: string,
+  childHeads: Map<string, Promise<string | null>>,
+): Promise<Relative | null> {
   const state = await agyStore.readState(dir, sessionId).catch(() => null)
   const path = state?.transcriptPath ?? null
   if (state === null || path === null) return null
@@ -57,7 +69,9 @@ async function relativeOf(dir: string, sessionId: string, id: string): Promise<R
     .map(part => (part === sessionId ? id : part))
     .join(sep)
   if (childPath === path) return null
-  const [head, childHead] = await Promise.all([headOf(path), headOf(childPath)])
+  const readChild = childHeads.get(childPath) ?? headOf(childPath)
+  childHeads.set(childPath, readChild)
+  const [head, childHead] = await Promise.all([headOf(path), readChild])
 
   if (head === null || childHead === null) return null
   const isSameStart = withForkId(head, sessionId, id) === withForkId(childHead, sessionId, id)
@@ -79,29 +93,32 @@ async function findAppParent(dir: string, id: string): Promise<AgyState | null> 
   if (!isUnseen(await agyStore.readState(dir, id))) return null
   const names = await readdir(join(dir, 'sessions')).catch(() => [])
   const others = names.filter(isSessionFile).map(name => name.slice(0, -'.json'.length))
-  const read = await Promise.all(others.filter(other => other !== id).map(other => relativeOf(dir, other, id)))
+  const childHeads = new Map<string, Promise<string | null>>()
+  const read = await mapFiles(
+    others.filter(other => other !== id),
+    other => relativeOf(dir, other, id, childHeads),
+  )
   const relatives = read.filter(r => r !== null)
   const childPath = relatives[0]?.childPath
   if (childPath === undefined) return null
   const child = await transcriptAt(childPath)
   if (child === null) return null
   const copiedSteps = stepsBy(child.text, child.createdAt)
-  const matches = await Promise.all(
-    relatives.map(async ({ state, sessionId, path }) => {
-      const parent = await transcriptAt(path)
-      if (parent === null || parent.createdAt >= child.createdAt) return null
-      const copied = withForkId(copiedSteps, sessionId, id)
-      const parentText = withForkId(parent.text, sessionId, id)
-      const hadTheCopy = stepsBy(parentText, child.createdAt) === copied
-      const wasCreatedWithIt = stepsBy(parentText, parent.createdAt) === copied
+  let parent: AgyState | null = null
+  for (const { state, sessionId, path } of relatives) {
+    const info = await stat(path).catch(() => null)
+    if (!info || info.birthtimeMs >= child.createdAt) continue
+    const text = await readFile(path, 'utf8').catch(() => null)
+    if (text === null) continue
+    const copied = withForkId(copiedSteps, sessionId, id)
+    const parentText = withForkId(text, sessionId, id)
+    if (stepsBy(parentText, child.createdAt) !== copied) continue
+    if (stepsBy(parentText, info.birthtimeMs) === copied) continue
+    if (parent) return null
+    parent = state
+  }
 
-      return hadTheCopy && !wasCreatedWithIt ? state : null
-    }),
-  )
-  const parents = matches.filter(state => state !== null)
-  const [parent] = parents
-
-  return parents.length === 1 && parent !== undefined && hasLedger(parent) ? parent : null
+  return parent && hasLedger(parent) ? parent : null
 }
 
 const transcriptAt = async (path: string): Promise<{ text: string; createdAt: number } | null> => {
@@ -126,12 +143,24 @@ async function findCliParent(dir: string, cliDir: string | undefined, id: string
   if (cliDir === undefined || !isUnseen(await agyStore.readState(dir, id))) return null
   const logDir = join(cliDir, 'log')
   const names = await readdir(logDir).catch(() => [])
-  const logs = await Promise.all(
-    names.filter(name => name.endsWith('.log')).map(name => readFile(join(logDir, name), 'utf8').catch(() => '')),
-  )
   const parents = new Map<string, string>()
-  for (const [, parent, fork] of logs.flatMap(log => [...log.matchAll(FORKED)]))
-    if (parent !== undefined && fork !== undefined) parents.set(fork, parent)
+  for (const name of names) {
+    if (!name.endsWith('.log')) continue
+    const input = createReadStream(join(logDir, name), { encoding: 'utf8' })
+    const lines = createInterface({ input, crlfDelay: Infinity })
+    const found = new Map<string, string>()
+    try {
+      for await (const line of lines) {
+        for (const [, parent, fork] of line.matchAll(FORKED)) if (parent && fork) found.set(fork, parent)
+      }
+      for (const [fork, parent] of found) parents.set(fork, parent)
+    } catch {
+      continue
+    } finally {
+      lines.close()
+      input.destroy()
+    }
+  }
 
   let parent = parents.get(id)
   while (parent !== undefined && isSessionFile(`${parent}.json`)) {

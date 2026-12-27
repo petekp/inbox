@@ -60,6 +60,17 @@ export class ScopeController implements ListHost {
     return list
   }
 
+  dropClosed(pages: ReadonlySet<SessionKey | null>): void {
+    for (const [key, list] of this.runs) {
+      if (pages.has(key) || this.provider.entryOf(key)) continue
+      const inUse = list.typing !== null || list.drafts.size > 0 || list.sentReplies.hasPending()
+      if (!inUse) {
+        list.settled.leave()
+        this.runs.delete(key)
+      }
+    }
+  }
+
   /** The lists that `pages` show, and the sessions whose rows each draws. A session's page draws its own itself. */
   private shownOn({ shown, under, sessions }: ListPages): { list: ScopedList; entries: CachedSession[] }[] {
     return [shown, under].flatMap(rows => {

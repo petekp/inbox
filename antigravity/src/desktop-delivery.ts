@@ -226,6 +226,9 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
   const hasDelivery = (deliveryId: string): boolean =>
     waiters.has(deliveryId) || queue.some(e => e.deliveryId === deliveryId)
 
+  /** Whether the turn of the last accepted message has yet to start, which holds back the next one. */
+  const isAwaitingArrival = (): boolean => awaitingArrival !== null && now() - awaitingArrival.since < ARRIVAL_WAIT_MS
+
   const stop = (): void => {
     isStopped = true
     clearExpiry()
@@ -244,5 +247,17 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     }
   }
 
-  return { deliver, onEnqueue, pendingFor, hasQueued, hasDelivery, noteSeen, expireIfClosed, report, onSaved, stop }
+  return {
+    deliver,
+    onEnqueue,
+    pendingFor,
+    hasQueued,
+    hasDelivery,
+    isAwaitingArrival,
+    noteSeen,
+    expireIfClosed,
+    report,
+    onSaved,
+    stop,
+  }
 }

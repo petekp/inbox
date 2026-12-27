@@ -94,3 +94,34 @@ the root and Herdr types, Exact types when set up, the Herdr runtime and
 a short fuzz run. [Checks](checks.md) lists the dependencies and coverage.
 Run `./scripts/check.sh` before asking for a merge. A new check that
 needs neither sign-in nor the Herdr app goes in both.
+
+## Performance benchmarks
+
+Run `node scripts/benchmark.mjs` to measure committed `HEAD`. Install the root development
+dependencies first. The full set uses Node, Bun and the Claude CLI. Run
+`node scripts/benchmark.mjs --help` for case names. The benchmarks use synthetic data
+and make no model calls.
+
+Compare with the commit where your branch diverged from `next` on the same idle Mac.
+
+```sh
+node scripts/benchmark.mjs --base "$(git merge-base HEAD origin/next)"
+node scripts/benchmark.mjs --base HEAD~1 --only core --only codex-turn --samples 12 --json
+```
+
+Use only trusted revisions. The runner extracts and executes their code in temporary
+folders. It ignores uncommitted edits. The same driver runs both versions in alternating
+order and checks that the measured results match.
+
+Each case starts six fresh processes per revision by default. The table shows the
+median of their warm median times in milliseconds. It also reports each process's
+peak memory footprint on macOS, including startup and output checks, as a median in MiB.
+The JavaScript heap reading follows garbage collection with the last result still in
+memory. The Claude runner does not expose it. Use `--json` for runtime versions and
+individual samples.
+
+The core and list cases use 100 questions. Codex reads a conversation or its last turn.
+Antigravity reads a transcript tail or checks a running turn through its desktop server.
+Claude’s plugin runner switches between Finds and Asks in each look. The omp and Herdr
+cases build terminal lines and pane blocks with test styles. Exact measures the shared
+helper, cache and selection code. To measure display time, use the running client.

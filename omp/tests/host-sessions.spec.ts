@@ -7,6 +7,7 @@ import { pressFileText } from '../../core/remote/herdr-press-write'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
+import { updateState } from '../src/state'
 import {
   call,
   deps,
@@ -27,7 +28,7 @@ import {
 beforeEach(startWorld)
 afterEach(endWorld)
 
-test('a session with no UI leaves no state and takes record and close out of its tools', async () => {
+test('a session with no UI leaves no state and takes all Inbox tools out of its active tools', async () => {
   w.hasUI = false
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
@@ -43,7 +44,7 @@ test('a session with no UI leaves no state and takes record and close out of its
   expect(() => state()).toThrow()
 })
 
-test('a subagent leaves no state and takes record and close out of its tools', async () => {
+test('a subagent leaves no state and takes all Inbox tools out of its active tools', async () => {
   w.agentKind = 'sub'
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
@@ -59,7 +60,7 @@ test('an omp that gives no agent kind still watches a main session and skips one
   w.agentKind = undefined
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
-  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close'])
+  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs'])
   await prompt('hello')
   expect(() => state()).not.toThrow()
   w.hasUI = false
@@ -72,7 +73,7 @@ test('an omp that gives no agent kind still watches a main session and skips one
 test('a watched session keeps record and close in its tools', async () => {
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
-  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close'])
+  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs'])
 })
 
 test('state from a crashed process that left an update or a turn running is cleared when the session starts', async () => {
@@ -237,6 +238,37 @@ test('a resume keeps its own ledger even when the event names another session fi
   await call('session_switch', { ...forkOf('parent'), reason: 'resume' }, makeCtx('other'))
   await settle()
   expect(state('other').ledger.items).toEqual([])
+})
+
+test('a session switch defers a pending catch-up until the original branch is readable again', async () => {
+  createInbox(pi(), deps())
+  const ctx = makeCtx() as { sessionManager: { getSessionId: () => string } }
+  let id = 's1'
+  ctx.sessionManager.getSessionId = () => id
+  await call('session_start', { type: 'session_start' }, ctx)
+  await settle()
+  await prompt('Which runtime?', ctx)
+  await updateState(w.dir, id, s => ({ ...s, presence: { ...s.presence, ledgerState: 'behind' } }))
+  const ended = endAgent('Plan written.', {}, ctx)
+  id = 's2'
+  await ended
+  await settle()
+  expect(w.completions).toEqual([])
+  expect(state().presence).toMatchObject({
+    isConversationUnreadable: false,
+    isUpdating: false,
+    turnsApplied: 0,
+    failedAttempts: 0,
+  })
+  expect(state().pending).toHaveLength(1)
+  id = 's1'
+  w.branch = earlierBranch()
+  await call('session_switch', { type: 'session_switch', reason: 'resume' }, ctx)
+  await settle()
+  expect(w.completions).toHaveLength(1)
+  expect(w.completions[0]?.prompt).toContain('Add a greeting CLI.')
+  expect(state().presence.ledgerState).toBe('current')
+  expect(state().pending).toEqual([])
 })
 
 test('a failed catch-up is tried again at the next agent end, before the exchange', async () => {

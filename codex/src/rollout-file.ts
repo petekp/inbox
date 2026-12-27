@@ -3,34 +3,18 @@
 import { createReadStream } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import * as zlib from 'node:zlib'
+import { plainBytesBefore, type TranscriptBytes } from '../../node-host/transcript-file'
 
 /** Node reads zstd from 22.15 and 23.8. On an older Node, a compressed rollout is not read. */
 export const canReadZstd = typeof zlib.createZstdDecompress === 'function'
 
 const isCompressed = (path: string): boolean => path.endsWith('.zst')
 
-type Bytes = { buf: Buffer; start: number }
-
-/** The last `bytes` before `end` of a plain file, and the offset they start at. */
-async function plainBytesBefore(path: string, bytes: number, end: number): Promise<Bytes> {
-  const file = await open(path, 'r')
-  try {
-    const stop = Math.min(end, (await file.stat()).size)
-    const start = Math.max(0, stop - bytes)
-    const buf = Buffer.alloc(stop - start)
-    const { bytesRead } = await file.read(buf, 0, buf.length, start)
-
-    return { buf: buf.subarray(0, bytesRead), start }
-  } finally {
-    await file.close()
-  }
-}
-
 /**
  * The last `bytes` before `end` of a compressed file's content. It streams the whole file up to `end`, keeping only the
  * window, since a compressed rollout can hold hundreds of megabytes.
  */
-async function compressedBytesBefore(path: string, bytes: number, end: number): Promise<Bytes> {
+async function compressedBytesBefore(path: string, bytes: number, end: number): Promise<TranscriptBytes> {
   if (!canReadZstd) throw new Error('This Node cannot read zstd')
   const kept: Buffer[] = []
   let keptBytes = 0
@@ -58,7 +42,7 @@ async function compressedBytesBefore(path: string, bytes: number, end: number): 
 }
 
 /** The tails of compressed rollouts read, newest last. Codex does not change a compressed rollout. */
-const tails = new Map<string, { version: string; tail: Bytes }>()
+const tails = new Map<string, { version: string; tail: TranscriptBytes }>()
 const KEPT_TAILS = 4
 const TAIL_KEPT_BYTES = 8 * 1024 * 1024
 
@@ -66,7 +50,7 @@ const TAIL_KEPT_BYTES = 8 * 1024 * 1024
  * The last `bytes` before `end` of a rollout's content, and the offset they start at. The tab polls a chat's newest turn
  * every few seconds, so the end of a compressed rollout is kept once read.
  */
-export async function bytesBefore(path: string, bytes: number, end = Infinity): Promise<Bytes> {
+export async function bytesBefore(path: string, bytes: number, end = Infinity): Promise<TranscriptBytes> {
   if (!isCompressed(path)) return plainBytesBefore(path, bytes, end)
   if (end !== Infinity || bytes > TAIL_KEPT_BYTES) return compressedBytesBefore(path, bytes, end)
   const info = await stat(path)

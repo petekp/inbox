@@ -13,6 +13,7 @@ import type { TabView as View } from './core'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { HostContext } from './tab-host'
 import type { DrawnPrs, OpenPrBlock } from './tab-pr-steps'
+import type { ServerNote } from './tab-server-note'
 import type { DrawnStatus } from './tab-status-steps'
 import type { BannerLine } from './tab-line-steps'
 import type { CountLine } from './tab-count-motion'
@@ -98,6 +99,7 @@ export const closingFolds = new Set<string>()
  */
 type DrawnRow = { track: RowTrack; openBlock?: OpenPrBlock; left?: Entry }
 export const drawnRows = new Map<string, DrawnRow>()
+export const formHolds = new Map<string, { since: number; ms: number }>()
 
 export type Kept = {
   /**
@@ -162,7 +164,7 @@ class TabState {
   thread: string | null = null
   isDemo = false
   readError: string | null = null
-  serverNote: { text: string; kind: 'server-gone' | 'server-load-failed' | 'server-builds-differ' } | null = null
+  serverNote: ServerNote | null = null
   isConnected = false
   hostCapabilities: Record<string, unknown> = {}
   stagedHostChanges: HostContext = {}

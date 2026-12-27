@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
+import { closeItem } from '../../core/domain/ledger-close'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { demoState } from '../src/demo'
-import { INITIAL_UI } from '../src/panel'
-import type { PanelScreen } from '../src/panel'
-import { NOW, screenOf, text } from './panel-harness'
+import { INITIAL_UI, render } from '../src/panel'
+import type { PanelScreen, PanelUi, Style } from '../src/panel'
+import { NOW, screenOf, style, text } from './panel-harness'
 
 const OLDER = 'Older PRs from before this session are not listed.'
 
@@ -44,4 +45,22 @@ test('a PR’s section headings start at its number, and Other PRs starts where 
 
   expect(lines[headingAt]?.search(/Review threads/)).toBe(owner.search(/#\d+ /))
   expect(columnOf(lines, /Other PRs/)).toBe(columnOf(lines, /Merge in this order/))
+})
+
+test('a new row’s title keeps its tint as the row settles, while a settled row that is not new takes none', () => {
+  const s = demoState(NOW)
+  const settled = sessionView(
+    { ...s, ledger: closeItem(s.ledger, 'd11', { how: 'dismissed', outcome: 'dismissed' }, NOW) },
+    NOW,
+    SETTLED_MS,
+    { ...NO_HOLDS, shownSince: NOW },
+  )
+  const tinted: Style = { ...style, tint: (tone, _share, shown) => `<${tone}>${shown}` }
+  const titleTint = (screen: PanelScreen, ui: PanelUi) =>
+    render(screen, ui, 120, NOW, tinted).some(l => /<key>.*Dismiss a glance with a pinch/.test(l))
+  const isNew = { ...INITIAL_UI, newRows: { d11: { tab: 'needsYou', shownAt: NOW } } }
+
+  expect(titleTint(screenOf(), isNew)).toBe(true)
+  expect(titleTint(screenOf({ view: settled }), isNew)).toBe(true)
+  expect(titleTint(screenOf({ view: settled }), INITIAL_UI)).toBe(false)
 })

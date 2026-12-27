@@ -87,6 +87,8 @@ test('the desktop pane draws each action as one button and the tabs as one click
       links.links.findIndex(l => l.key === 'explain-i2'),
     )
     .reduce((x, l) => x + l.width + links.gap, 0)
+  const terminal = await $.ui.mount(PANE)
+  await terminal.redraw({ ...PANE.props, bodyColumns: 45 })
   await click(pane, { x: explainAt, y: 0, in: 'links-i2' })
   await clock.settle()
   expect(w.sent).toHaveLength(1)

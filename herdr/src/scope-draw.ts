@@ -1,3 +1,4 @@
+import type { HomeKey } from './session-homes'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
 import type { ShownOrder } from '../../core/view/scoped-cards'
@@ -17,6 +18,7 @@ import { scopedViewOf } from './scope'
 
 /** What a finished draw of a list showed: its cursor, its open field, and what its presses and keys act on. */
 export type DrawnRows = {
+  homes: ReadonlyMap<SessionKey, HomeKey>
   selectedKey: string | null
   typing: string | null
   /** Its rows, or on a session's page those the cursor can go to when its row closes. */
@@ -32,6 +34,7 @@ export type DrawnRows = {
 }
 
 export const NO_ROWS: DrawnRows = {
+  homes: new Map(),
   selectedKey: null,
   typing: null,
   rowIds: [],
@@ -212,6 +215,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const drawn = {
+    homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
     selectedKey: result.selectedKey ?? (scope.kind === 'fleet' ? null : nextKey),
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),

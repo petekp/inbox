@@ -2,7 +2,7 @@ import type { GoalPart } from './panel-goal'
 import type { PressKind } from '../../types'
 import type { PrAction } from '../../core/view/pr-press'
 import {
-  closedTitleTone,
+  closedMarkTone,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -19,7 +19,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import type { AnswerRow } from '../../core/view/action-plan'
+import type { AnswerRow, RowKeyPlan } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { Feedback } from '../../core/view/feedback'
@@ -85,11 +85,14 @@ export type Line = {
   detail: string | null
   file: string | null
   feedback: { text: string; tone: Tone | null; source: Feedback | null } | null
-  /** Set once the row has closed and its label shows until it leaves. */
-  /** `tint` is the tone the row's title, mark and label take while it fades, or null for a PR, which takes none. */
+  /**
+   * Set once the row has closed and its result shows until it leaves. `markTint` is the tone its mark takes while the tint
+   * lasts, or null for none. `offersUndo` keeps the button's place on the result line after `undo` has ended.
+   */
   settled: {
     label: string
-    tint: 'done' | 'muted' | 'error' | null
+    markTint: 'done' | null
+    offersUndo: boolean
     undo: PanelPress | null
     undoLabel: UndoLabel
     at: number
@@ -167,14 +170,7 @@ export const blankLine = (id: string): Line => ({
 
 const feedbackToneOf = (f: Feedback): Tone | null => (feedbackTone(f) === 'error' ? 'error' : null)
 
-function answerRowOf(row: RowView, isAllShown: boolean): { answerRow?: AnswerRow } {
-  const { answerRow } = rowKeyPlan(row, isAllShown)
-
-  return answerRow ? { answerRow } : {}
-}
-
-function rowButtons(row: RowView, isAllShown: boolean): Button[] {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown)
+function rowButtons(row: RowView, { options, keys, more }: RowKeyPlan): Button[] {
   const recommended = row.item?.rec
   const answers = options.map((o): Button => ({
     label: o.action.label,
@@ -234,6 +230,7 @@ export function prButtons(actions: PrAction[]): Button[] {
 }
 
 function lineOfRow(row: RowView, isAllShown: boolean): Line {
+  const plan = rowKeyPlan(row, isAllShown)
   const feedbackLabel = rowFeedbackText(row, AGENT)
   const f = row.feedback
   const state = row.state
@@ -245,7 +242,6 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
     lead: { text: icon?.text ?? '', tone: icon?.tone ?? null },
     mark: rowResultMark(row),
     title: rowTitle(row, AGENT),
-    isDim: state.is === 'settled',
     age: rowAgeAt(f, row.at),
     detail: row.detail,
     file: row.fileName,
@@ -254,14 +250,15 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
       state.is === 'settled'
         ? {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
+            markTint: closedMarkTone(state) === 'done' ? 'done' : null,
+            offersUndo: state.offersUndo,
             undo: undo ? undo.press : null,
             undoLabel: state.undoLabel,
             at: state.at,
           }
         : null,
-    buttons: state.is === 'settled' ? [] : rowButtons(row, isAllShown),
-    ...answerRowOf(row, isAllShown),
+    buttons: state.is === 'settled' ? [] : rowButtons(row, plan),
+    ...(plan.answerRow ? { answerRow: plan.answerRow } : {}),
     row,
     isWaiting: isWaitingRow(row),
     isFolded: state.is === 'handedOff',

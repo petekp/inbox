@@ -39,7 +39,7 @@ export type HistoryFile = {
 
 const DAY_MS = 24 * 60 * 60_000
 /** How long an answer stays in the history. */
-const HISTORY_KEEP_MS = 180 * DAY_MS
+export const HISTORY_KEEP_MS = 180 * DAY_MS
 /** How long after the history began the rows draw no earlier answer: the week that gives the baseline. */
 export const BASELINE_MS = 7 * DAY_MS
 /**
@@ -196,7 +196,20 @@ export function isHistoryChanged(previous: HistoryFile | null, next: HistoryFile
 export function upgradeHistoryFile(raw: unknown): HistoryFile | null {
   if (!raw || typeof raw !== 'object') return null
   const f = raw as Partial<HistoryFile>
-  if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== 'string') return null
+  const knownFile =
+    f.version === HISTORY_VERSION &&
+    typeof f.session === 'string' &&
+    typeof f.host === 'string' &&
+    Number.isFinite(f.created)
+  if (!knownFile || !Array.isArray(f.questions)) return null
+  const readable = f.questions.every(
+    q =>
+      typeof q?.id === 'string' &&
+      typeof q.ask === 'string' &&
+      typeof q.answer === 'string' &&
+      Number.isFinite(q.answeredAt),
+  )
+  if (!readable) return null
 
   return f as HistoryFile
 }
@@ -224,7 +237,7 @@ export function answerKey(host: string, session: string, id: string): string {
 }
 
 /** When the history began: the oldest file's `created`, or `now` when there is none. */
-export function historyStart(files: readonly HistoryFile[], now: number): number {
+export function historyStart(files: readonly Pick<HistoryFile, 'created'>[], now: number): number {
   return files.reduce((start, f) => Math.min(start, f.created), now)
 }
 

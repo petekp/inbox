@@ -1,7 +1,7 @@
 import { publishedSessionsFolder } from '../../core/remote/herdr'
 import { hasRowAgeTurned } from './ages'
 import { isSessionChange } from './files'
-import { ReadGate, READ_LEASE_MS, resultWithin } from './reads'
+import { ReadGate, READ_LEASE_MS } from './reads'
 import { AGE_TICK_MS, LOOK_TICK_MS, REMOTE_REREAD_MS, REREAD_MS } from './status-look'
 
 /** The parts of the look's context that its work between draws and its view cache use. */
@@ -106,16 +106,39 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   })
 }
 
-/** One call to Herdr's folder watch, and what it ends with: the changed files, or null when it failed. */
-type Watch = { call: ReturnType<App['watchFolder']>; answer: Promise<{ files: readonly string[] | null }> }
+type Watch = ReturnType<typeof startWatch>
 
-function startWatch(app: App): Watch {
+function startWatch(app: App) {
   const call = app.watchFolder(publishedSessionsFolder(app.appHome()))
-  const answer = call.then(
-    files => ({ files }),
-    () => ({ files: null }),
-  )
-  return { call, answer }
+  let changed: readonly string[] | null | undefined
+  let waiting: (() => void) | null = null
+  const finish = (files: readonly string[] | null) => {
+    changed = files
+    waiting?.()
+  }
+  // A quiet watch can span any number of lease renewals. Subscribe to the host promise only once.
+  void call.then(finish, () => finish(null))
+
+  return {
+    cancel() {
+      if (changed === undefined) call.cancel?.()
+      finish(null)
+    },
+    next(timer: LookContext['timer']) {
+      if (changed !== undefined) return Promise.resolve(changed)
+      return new Promise<readonly string[] | null | undefined>(resolve => {
+        const bound = timer.after(WATCH_SLICE_MS, () => {
+          waiting = null
+          resolve(undefined)
+        })
+        waiting = () => {
+          waiting = null
+          bound.cancel()
+          resolve(changed)
+        }
+      })
+    },
+  }
 }
 
 /**
@@ -126,11 +149,14 @@ function startWatch(app: App): Watch {
  */
 function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
   const loops = new ReadGate()
+  let active: Watch | null = null
 
   return cx => {
     const lease = loops.ask(WATCH, false, Date.now())
     if (lease === null) return
     try {
+      active?.cancel()
+      active = null
       cx.spawn(async cx => {
         let watching: Watch | null = null
         try {
@@ -139,12 +165,15 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
             let changed: readonly string[] | null
             try {
               watching ??= startWatch(app)
-              const answered = await resultWithin(watching.answer, WATCH_SLICE_MS, cx.timer)
-              if (answered === null) continue
-              changed = answered.value.files
-              watching = null
+              active = watching
+              const files = await watching.next(cx.timer)
+              if (!loops.holds(lease)) return
+              if (files === undefined) continue
+              changed = files
+              active = watching = null
             } catch {
-              watching?.call.cancel?.()
+              if (active === watching) active = null
+              watching?.cancel()
               watching = null
               changed = null
             }
@@ -158,7 +187,8 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
             if (isShownChanged) look.page.load(cx, true)
           }
         } finally {
-          watching?.call.cancel?.()
+          if (active === watching) active = null
+          watching?.cancel()
           loops.release(lease)
         }
       })

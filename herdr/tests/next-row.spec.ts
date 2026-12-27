@@ -313,6 +313,18 @@ test('an answered row and its Cancel are still there after a look at the other t
   expect(pressesSent().length).toBe(sent + 1)
 })
 
+test('an answered row and its Cancel are still there after a look at another terminal', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11', 'd12'] }]])
+  const first = scopedRow(WORKER, 'd11')
+  panel.click(buttonOf(panel, first, 'Flick'))
+  await panel.settle()
+
+  await goTo(panel, LEAD)
+  await goTo(panel, HERE)
+  settled(panel)
+  expect(rowOn(panel, first).settled?.label).toBe('Sending: Flick')
+})
+
 test('a row left open closes as the person goes to another terminal, so the page’s own question takes the keys', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
   const next = scopedRow(WORKER, 'd11')

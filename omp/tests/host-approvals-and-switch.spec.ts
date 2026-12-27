@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import { createInbox } from '../src/host'
 import { permissionOf } from '../src/tool-calls'
-import { call, deps, endWorld, makeCtx, pi, prompt, settle, startWorld, w } from './host-harness'
+import { call, deps, endWorld, makeCtx, pi, prompt, record, settle, startWorld, state, w } from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
@@ -43,4 +43,17 @@ test('switching away from a running turn and shutting down clear openDialogs cle
   await call('session_start', { type: 'session_start' }, makeCtx('s1'))
   await settle()
   expect(lastHerdrArgs()).not.toContain('inbox=Allow edit?')
+})
+
+test('a record stays with its starting session when omp retargets the same manager', async () => {
+  createInbox(pi(), deps())
+  const ctx = makeCtx() as { sessionManager: { getSessionId: () => string } }
+  let id = 's1'
+  ctx.sessionManager.getSessionId = () => id
+  const pending = record({ kind: 'task', ask: 'Read the build output' }, ctx)
+  id = 's2'
+  await pending
+  await settle()
+  expect(state('s1').ledger.items.map((item: { ask: string }) => item.ask)).toEqual(['Read the build output'])
+  expect(() => state('s2')).toThrow()
 })

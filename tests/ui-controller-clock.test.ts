@@ -101,27 +101,9 @@ test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a t
   expect(noticeOf(ended.ui, T0 + 20 + SETTLED_MS)).toBe(null)
 })
 
-test('an answer or Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
+test('a Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
   const at = T0
-  const answered = {
-    ...S,
-    ledger: closeItem(S.ledger, 'i1', { how: 'answered', outcome: 'Yes' }, at),
-    lastActions: {
-      i1: {
-        kind: 'mark' as const,
-        action: 'answer',
-        text: 'Yes',
-        at,
-        delivery: { state: 'queued' as const, message: 'Yes' },
-      },
-    },
-  }
   const { ui } = openOn(S, at - 100)
-  const afterUndo = at + SETTLED_MS + 1
-  const listed = send(ui, answered, { type: 'list-input' }, afterUndo - 2)
-  expect(readWakeAt(listed.ui, viewOf(answered, listed.ui, afterUndo), afterUndo)).toBe(
-    at + SETTLED_MS + QUEUED_AFTER_MS,
-  )
   const sentAt = at + SETTLED_MS + 300
   const fixed = {
     ...S,

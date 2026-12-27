@@ -97,6 +97,36 @@ test('a row that arrives while the pane is open gets a tinted title in the termi
   expect(await tints('i2')).toEqual([null, null])
 })
 
+test('a new row’s title keeps its tint in the terminal and on desktop as the row settles', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(PANE)
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await clock.settle()
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const settledTitles = async () =>
+    Promise.all(
+      [pane, desktop].map(async look => {
+        await look.redraw()
+        const drawn = JSON.stringify(await look.find({ key: 'settled-i1' }))
+
+        return /"color":"(\w+)"[^[]*"children":\["Use Node or Python\?"\]/.exec(drawn)?.[1] ?? null
+      }),
+    )
+  await pane.press({ key: 'answer-i1-0' })
+  await clock.settle()
+
+  expect(await settledTitles()).toEqual(['remember', 'remember'])
+  await clock.advance(NEW_HOLD_MS + NEW_FADE_MS)
+  expect(await settledTitles()).toEqual([null, null])
+})
+
 test('a row that arrives while the pane is closed gets no tint once the pane shows', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

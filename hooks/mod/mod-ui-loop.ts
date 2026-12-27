@@ -4,10 +4,11 @@ import { demoReply } from './mod-demo'
 import { drawnState, isPaneShown, readUi, redraw } from './mod-drawn'
 import { saveCollapse } from './mod-pane-input'
 import { focusOpenedField, tabShown } from './mod-pane-open'
+import { forgetPaneBuilds } from './mod-pane-reuse'
 import { revealRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { runPress } from './mod-press-run'
-import { conversation, isCurrent } from './mod-sessions'
+import { isCurrent } from './mod-sessions'
 import { paneState } from './mod-state'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
 import { openFields } from '../pane/pane-keys'
@@ -130,13 +131,12 @@ async function runUiCommand(m: UiLoopCalls, c: UiCommand, surface?: UiPressArgum
 }
 
 /** Keeps the leaving conversation's state among the others kept, and starts the pane over, closed, on the same tab. */
-export function leaveUi(m: UiLoopCalls) {
+export function leaveUi(m: UiLoopCalls, id: string) {
   return inUiQueue(async () => {
     const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
-    const id = conversation.id
     paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui, shownAt: now } }, null)
     paneState.listInput = null
-    paneState.paintedVersions = null
+    forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))
   })
 }

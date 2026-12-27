@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
+import { join } from 'node:path'
 
 import { flattenConversation } from '../../core/domain/conversation'
 import { conversationTurns, isTranscriptTurnEnded, lastReply, readTranscript } from '../src/transcript'
+import { readTranscriptSteps } from '../src/transcript-file'
 import { fixtureText } from './replay'
 
 const simple = fixtureText('transcript-simple.jsonl')
@@ -32,16 +34,20 @@ test('readTranscript parses recorded agy 1.5.28 transcripts including tool-only 
   )
 })
 
-test('readTranscript skips and counts malformed lines, and skips a cut first line uncounted with isTail', () => {
+test('readTranscript skips and counts malformed lines', () => {
   const broken = `not-json\n${simple}{"step_index":"bad","source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"}\n`
   const full = readTranscript(broken)
   expect(full.steps).toHaveLength(2)
   expect(full.unreadable).toBe(2)
+})
 
-  const cutFirst = `{"step_index":0,"content":"trun\n${simple}`
-  const tail = readTranscript(cutFirst, { isTail: true })
-  expect(tail.steps).toHaveLength(2)
-  expect(tail.unreadable).toBe(0)
+test('a read starting inside a transcript line keeps the next step without reporting the fragment as unreadable', async () => {
+  const path = join(import.meta.dir, 'fixtures', 'transcript-simple.jsonl')
+  const logs: string[] = []
+  const steps = await readTranscriptSteps(path, Buffer.byteLength(simple) - 1, line => logs.push(line))
+
+  expect(steps).toEqual(readTranscript(simple).steps.slice(1))
+  expect(logs).toEqual([])
 })
 
 test('readTranscript decodes agy 1.5.27 JSON-encoded argument strings while keeping plain 1.5.28 values', () => {

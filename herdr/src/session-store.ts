@@ -65,17 +65,26 @@ export class StoredSession {
     }
     const file = got.is === 'read' ? fileNameOf(got) : null
     const isHeldAlready = () => file !== null && file === fileNameOf(held())
+    if (!isCurrent()) return
     if (got.is !== 'read') keep(got)
     else if (isHeldAlready()) keep(UNCHANGED)
-    else await this.buildView(got, this.tries, clock, viewed => (isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed)))
+    else
+      await this.buildView(got, this.tries, clock, isCurrent, viewed =>
+        isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed),
+      )
     const { readable, viewEndsAt } = this
     const isViewOver = viewEndsAt !== null && viewEndsAt <= Date.now()
     if (readable === null || !isViewOver || !isCurrent()) return
-    await this.buildView(readable, this.agedViewTries, clock, viewed => {
-      if (this.readable !== readable) return
-      Object.assign(this, viewed)
-      this.revision++
-    })
+    await this.buildView(
+      readable,
+      this.agedViewTries,
+      clock,
+      () => isCurrent() && this.readable === readable,
+      viewed => {
+        Object.assign(this, viewed)
+        this.revision++
+      },
+    )
   }
 
   /**
@@ -86,29 +95,42 @@ export class StoredSession {
     read: Read,
     tries: CutTries<string | null>,
     clock: ReadClock,
+    isCurrent: () => boolean,
     keep: (viewed: Viewed) => void,
   ): Promise<void> {
     const file = fileNameOf(read)
-    if (!tries.isDue(file, Date.now())) return
+    const cut = tries.onCutIfDue(file, Date.now())
+    if (!cut) return
     const started = await ownStep(() => {
       const now = Date.now()
       return { now, undrawable: undrawableReadView(read, now, NO_HOLDS, {}, this.machine) }
     }, clock)
+    if (!isCurrent()) return
     const finished =
       started &&
       (await ownStep(() => {
+        if (!isCurrent()) return
         const { now, undrawable } = started.value
         const view = drawableReadView(read, undrawable)
         keep({ readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) })
       }, clock))
-    if (finished === null) tries.cutOff(file, Date.now())
+    if (!isCurrent()) return
+    if (finished === null) cut(Date.now())
     else tries.finished()
   }
 
   private hold(got: PlaceRead, viewed: Partial<Viewed>): void {
     const next = heldAfter(this.held, got, this.machine, Date.now())
     if (next === null) return
-    Object.assign(this, next.read?.is === 'missing' ? NO_VIEW : viewed)
+    if (next.read?.is === 'missing') {
+      this.tries.finished()
+      this.agedViewTries.finished()
+      this.summary = null
+      Object.assign(this, NO_VIEW)
+    } else {
+      if (viewed.readable) this.agedViewTries.finished()
+      Object.assign(this, viewed)
+    }
     this.held = next
     this.revision++
     this.heldChanges++

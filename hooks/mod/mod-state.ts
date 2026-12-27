@@ -86,8 +86,8 @@ export function suspendUndoReveal(): number {
 class SessionState {
   /** The conversation whose first prompt has had the Status's head and open subjects carried beside it. */
   carriedFor: string | null = null
-  /** Why the last conversation ended, until the next conversation loads. */
-  endReason: string | null = null
+  /** A fork can inherit the last conversation even after its writable owner is gone. */
+  ended: { id: string; reason: string } | null = null
   stepTexts: string[] = []
   /** True while session.state reports that Claude Code waits on a permission dialog. */
   isAskingPermission = false

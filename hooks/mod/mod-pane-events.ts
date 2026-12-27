@@ -3,6 +3,7 @@ import type { Hook } from 'claude-code'
 import { pressTitle, setFold, toggleHelp, toggleParent } from './mod-pane-input'
 import { redraw } from './mod-drawn'
 import { showTab } from './mod-pane-open'
+import { forgetPaneBuilds } from './mod-pane-reuse'
 import { type Mod, PANE } from './mod-ports'
 import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
 import { focusHintFor, followUpPresses, paneHasKeys } from '../pane/pane-keys'
@@ -103,6 +104,7 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
 
 /** The pane closed: it has no keys and no terminal frame, the controller hears it, and the Status look ends. */
 export async function paneClosed(m: PaneEventCalls) {
+  forgetPaneBuilds()
   paneHasKeys.clear()
   paneState.runningClients.clear()
   paneState.drawsTerminal = false

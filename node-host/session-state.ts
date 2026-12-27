@@ -1,7 +1,5 @@
-import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, stat, unlink } from 'node:fs/promises'
 
-import { KEPT_SESSIONS } from '../core/domain/ledger'
 import type { AnswerDoc } from '../core/domain/earlier-answers'
 import { followCommandRows, movedLegacyCommands } from '../core/runtime/command-store'
 import { historyStep, recordMatches } from '../core/runtime/history-store'
@@ -9,18 +7,17 @@ import type { HistoryPlace } from '../core/runtime/history-store'
 import { pruned } from '../core/runtime/session-presses'
 import { orderedKeys } from '../core/runtime/session-host'
 import type { SessionHost } from '../core/runtime/session-host'
-import { isSessionFile, missingAsNull, sessionFile, staleSessionFiles } from '../core/view/session-files'
+import { missingAsNull } from '../core/view/session-files'
 import type { Session } from '../types'
 import type { CommandStore } from '../core/runtime/remote-command-state'
 import { commandsLockPath, commandsPath, nodeCommandStore, removeCommands } from './command-log'
 import { herdrLog } from './herdr-log'
 import { tryWithLock, withLock } from './lock'
 import { readViewers, removeViewers, viewersLockPath } from './viewer-files'
+import { atomicWritePrivateFile } from './atomic-write'
+import { sessionsToPrune, statePath } from './session-files'
 
-/** Where a session's saved state is kept: one JSON file per session, in the `sessions` folder of the data folder. */
-export function statePath(dir: string, sessionId: string): string {
-  return join(dir, 'sessions', sessionFile(sessionId))
-}
+export { statePath }
 
 /**
  * A session's command log for a host whose hook, update and server processes can all save one session, so each change
@@ -81,12 +78,20 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
     sessionId: string,
     change: (s: S) => S | Promise<S>,
     now: () => number = Date.now,
+    mode: 'create' | 'existing' = 'create',
   ): Promise<S> {
     const path = statePath(dir, sessionId)
 
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir, sessionId)
-      const changed = await historyStep(questionHistory, sessionId, current, await change(current), Date.now())
+      if (!isSaved && mode === 'existing') return current
+      const { session: changed, record } = await historyStep(
+        questionHistory,
+        sessionId,
+        current,
+        await change(current),
+        Date.now(),
+      )
       if (isSaved && changed === current) return current
       const commands = lockedCommandStore(dir, sessionId, now)
       const log = herdrLog(dir)
@@ -95,9 +100,8 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
         pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
         log,
       )
-      const tmp = `${path}.${process.pid}.tmp`
-      await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
-      await rename(tmp, path)
+      await atomicWritePrivateFile(path, JSON.stringify(next))
+      await record?.(changed)
       await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
 
       return next
@@ -107,40 +111,23 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
   /**
    * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
    * Only readable files of a version this build supports count and can go, and the `keep` session never does. A session
-   * stays when its state's lock or update lock, its command log's lock or its viewer leases' lock is held, or when its
-   * file was saved again since the ranking. The prune holds all four locks while it deletes the three files.
+   * stays when it has changed since ranking or any of its locks is held. A Status call outlives the update lock,
+   * so pruning must also hold the results lock until the files are gone.
    */
   async function pruneSessions(dir: string, keep: string): Promise<void> {
-    const folder = join(dir, 'sessions')
-    const names = (await readdir(folder)).filter(isSessionFile)
-    if (names.length <= KEPT_SESSIONS) return
-    const readable = await Promise.all(
-      names.map(async name => {
-        const path = join(folder, name)
-        try {
-          const { mtimeMs } = await stat(path)
-          upgrade(JSON.parse(await readFile(path, 'utf8')), name.slice(0, -'.json'.length))
-          return { name, path, mtimeMs }
-        } catch {
-          return null
-        }
-      }),
-    )
-    for (const { name, path, mtimeMs } of staleSessionFiles(
-      readable.filter(f => f !== null),
-      keep,
-    )) {
-      const sessionId = name.slice(0, -'.json'.length)
+    for (const { sessionId, path, mtimeMs } of await sessionsToPrune(dir, keep, upgrade)) {
       try {
         await tryWithLock(`${path}.updating`, () =>
-          tryWithLock(`${path}.lock`, () =>
-            tryWithLock(commandsLockPath(dir, sessionId), () =>
-              tryWithLock(viewersLockPath(dir, sessionId), async () => {
-                if ((await stat(path)).mtimeMs !== mtimeMs) return
-                await unlink(path)
-                await removeViewers(dir, sessionId)
-                await removeCommands(dir, sessionId)
-              }),
+          tryWithLock(`${path}.results`, () =>
+            tryWithLock(`${path}.lock`, () =>
+              tryWithLock(commandsLockPath(dir, sessionId), () =>
+                tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                  if ((await stat(path)).mtimeMs !== mtimeMs) return
+                  await unlink(path)
+                  await removeViewers(dir, sessionId)
+                  await removeCommands(dir, sessionId)
+                }),
+              ),
             ),
           ),
         )
@@ -153,13 +140,14 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
   /**
    * The members that read and change one session's file. The update lock is a `.updating` file beside it. With
    * `onWrite`, each change sets the state's `writtenAt` for the report, even a change that changes nothing else.
-   * Without it, a change that changes nothing writes nothing.
+   * Background work uses `existing` to leave a pruned file absent and to skip publishing unchanged state.
    */
   function sessionStore(
     dir: string,
     sessionId: string,
     now: () => number,
     onWrite?: (s: S) => Promise<void>,
+    mode: 'create' | 'existing' = 'create',
   ): Pick<SessionHost<S>, 'now' | 'read' | 'readDurable' | 'update' | 'exclusive'> {
     const read = () => readState(dir, sessionId)
 
@@ -168,18 +156,20 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
       read,
       readDurable: read,
       update: async change => {
+        let publish = false
         const s = await updateState(
           dir,
           sessionId,
-          onWrite
-            ? async current => ({
-                ...(await change(current)),
-                writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1),
-              })
-            : change,
+          async current => {
+            const changed = await change(current)
+            if (!onWrite || (mode === 'existing' && changed === current)) return changed
+            publish = true
+            return { ...changed, writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1) }
+          },
           now,
+          mode,
         )
-        await onWrite?.(s)
+        if (publish) await onWrite?.(s)
 
         return s
       },

@@ -69,7 +69,7 @@ export function paneUndo(
       </Button>
     )
   }
-  // A desktop title wraps beside Undo, so Undo's place keeps its size after Undo ends and the title keeps its wrap.
+  // A desktop result is cut beside the button, so the button's place keeps its size after it ends and the words stay.
   const undoPlace = (
     id: string,
     undo: RowPress | PrPress | null,
