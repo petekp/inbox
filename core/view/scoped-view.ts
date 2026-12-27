@@ -90,6 +90,8 @@ export type ScopedStatusNode = {
   head: SessionSummary['head']
   orphanedUnder: OrphanProvenance | null
   isUnread: boolean
+  /** Whether its summary says that nothing in it needs the person. */
+  needsNothing: boolean
   delegates: readonly SummaryDelegate[]
   hasCoordinatorLabel?: true
   asks: readonly ScopedAskRow[]
@@ -327,6 +329,7 @@ export function buildScopedView(
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
     isUnread: unreadKeys.has(node.summary.sessionKey),
+    needsNothing: node.summary.needsNothing === true,
     delegates: node.summary.delegates,
     hasCoordinatorLabel: node.summary.hasCoordinatorLabel,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),

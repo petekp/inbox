@@ -406,7 +406,7 @@ export function stepsPage(
       runningUnseen:
         steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
-      isNothingElsewhere: known.isNothingElsewhere,
+      isNothingNeeded: known.isNothingNeeded,
       openDialog: known.openDialog,
     }),
     stop,
@@ -427,7 +427,7 @@ export const withoutNothingNeeded = (page: StepsPage): StepsPage => ({
   summary: summaryOutOfTouch(page.summary),
 })
 
-const NOTHING_KNOWN: StepsKnown = { isTurnFresh: false, openDialog: null, isNothingElsewhere: false }
+const NOTHING_KNOWN: StepsKnown = { isTurnFresh: false, openDialog: null, isNothingNeeded: false }
 
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
 export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'other'> {

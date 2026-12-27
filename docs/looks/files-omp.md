@@ -12,6 +12,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/command-log.ts` | omp host. `ompCommandStore`: binds `node-host/command-log.ts` with in-process serialization. |
 | `omp/src/host-herdr-ask.ts` | omp host. `ompHerdrAsk` keeps the question before omp installs the inbox's Herdr mod: it asks after a start that found no answer, checks every `PRESS_POLL_MS` whether another session answered, runs an Install or Don't install press, and shows the question again for `/inbox herdr`. |
 | `omp/src/host-turns.ts` | omp host. The handlers for omp's session and turn events: a session's start and shutdown, a prompt's arrival, the reply, and the turn's end. |
+| `omp/src/own-process.ts` | omp host. This omp process: its pid, when it started and its machine, which a turn it runs is saved with. |
 | `omp/src/turn-recovery.ts` | omp host. What a session's start changes in a session another omp process left: a lost queue, a lost turn and its subagents. |
 | `omp/src/withdrawn-sends.ts` | omp host. Finds the queued presses that a stopped run put back in omp's editor, marks each Not sent, and takes its text out of the editor. |
 | `omp/src/host-activity.ts` | omp host. The handlers for the main agent's activity: subagent frames, tool calls, the ask dialogs and tool approvals that wait on the person, and bash calls that wait on Herdr delegates. |

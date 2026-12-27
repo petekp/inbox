@@ -1,3 +1,5 @@
+import { MACHINE_LOOKUP } from '../core/domain/machine-lookup'
+
 const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
   stdout,
@@ -49,7 +51,7 @@ export function ownLookup(argv: readonly string[], ownPid: number) {
   if (argv[0] !== 'sh') return null
   if (argv[2] === 'echo $PPID') return answer(0, '', `${ownPid}\n`)
 
-  return argv[2]?.startsWith('uname -n') ? answer(0, '', `${MACHINE}\n`) : null
+  return argv[2] === MACHINE_LOOKUP ? answer(0, '', `${MACHINE}\n`) : null
 }
 
 type Processes = { endedPids: readonly number[]; psExitCode?: number; processAgeMs: number }

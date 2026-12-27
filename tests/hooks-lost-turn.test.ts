@@ -13,8 +13,10 @@ async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0], { ow
   world($, on, [])
   w.ownPid = ownPid
   let session: Session | null = null
+  const saved: Session[] = []
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
     session = e.value as never
+    saved.push(e.value as never)
     return next(e)
   })
   const start = async () => {
@@ -35,7 +37,7 @@ async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0], { ow
     await clock.settle()
   }
 
-  return { clock, start, quit, isLost, read: () => session }
+  return { clock, start, quit, isLost, read: () => session, saved }
 }
 
 test('a turn whose Claude Code process ended reads as stopped at the time it was last active once the session opens again, until the next turn', async ($, on) => {
@@ -126,6 +128,29 @@ for (const reason of ['answer', 'aborted'] as const)
     await t.start()
     expect(t.isLost()).toBe(false)
   })
+
+test('a turn an API error ended reads as stopped while git is still asked after it', async ($, on) => {
+  const t = await startedTurn($, on)
+  let isAsked = false
+  w.ghAnswers.push({
+    match: argv => argv[0] === 'git',
+    stdout: '',
+    hold: () => {
+      isAsked = true
+      return new Promise<void>(() => {})
+    },
+  })
+  const savedBefore = t.saved.length
+  void $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't1', reason: 'error' })
+  await t.clock.settle()
+  expect(isAsked).toBe(true)
+  const ended = t.saved.slice(savedBefore).filter(s => !s.presence.isTurnRunning)
+  expect(ended.length).toBeGreaterThan(0)
+  expect(ended.every(s => s.stop?.kind === 'api-error')).toBe(true)
+  const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  expect(await band.find({ text: /Stopped/ })).toBeDefined()
+  expect(await band.find({ text: /Nothing needed/ })).toBeUndefined()
+})
 
 test('a process counts as ended only when it ran on this machine', async () => {
   const processes = { endedPids: [100], processAgeMs: 0 }

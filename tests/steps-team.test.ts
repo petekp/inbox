@@ -76,7 +76,7 @@ function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
     unreadSessionKeys: unread.map(keyOf),
   })
   const page = coordinatorPage(scoped, keyOf(ROOT), [])
-  const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome, false)
+  const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome)
 
   return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team)
 }
@@ -205,5 +205,14 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     expect(pageWith(under).summary).toContain('Nothing needs you now.')
     expect(pageWith(under, { unread: ['Sails'] }).summary ?? '').not.toContain('Nothing needs you')
     expect(pageWith(under, { isMissingSome: true }).summary ?? '').not.toContain('Nothing needs you')
+  })
+
+  test('nor while a session does not say so itself, or it or the coordinator has a helper with no session to read', () => {
+    const website = session('Website', ROOT)
+    const unknown = session('Sails', ROOT, { needsNothing: undefined })
+    const withLostHelper = session('Sails', ROOT, { delegates: [helper('Rigging', 'finished')] })
+
+    for (const under of [[unknown, website], [withLostHelper, website], [website]])
+      expect(pageWith(under).summary ?? '').not.toContain('Nothing needs you')
   })
 })

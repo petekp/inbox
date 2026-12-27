@@ -98,12 +98,14 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
   void findRunner(m).catch(() => undefined)
 }
 
-function withTurnOver(s: Session, endedAt: number, reason: TurnCompleteEvent['reason']): Session {
+function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompleteEvent): Session {
   const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
   // A stop can take back what Claude Code queued, so a queued message may never run.
   const queued = reason === 'aborted' ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
 
-  return { ...turnOver, lastActions: withReplyWaitEnded(queued) }
+  const stop = reason === 'error' ? withApiError({ ...stopOfMessage(answer), at: endedAt }) : turnOver.stop
+
+  return { ...turnOver, stop, lastActions: withReplyWaitEnded(queued) }
 }
 
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */
@@ -114,10 +116,12 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   const isStopped = e.reason === 'aborted'
   if (isStopped && mod.isOn) sessionState.isSendHeld = true
   const endedAt = await m.clock.now()
-  // Saved before anything is looked up: the person can quit during a look-up, and an open turn reads as cut off.
-  if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e.reason))
+  // Saved before anything is looked up: the person can quit during a look-up, and an open turn reads as cut off. The
+  // stop of an error is saved with it, and `setStopFromLastReply` gives it its cause.
+  if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e))
   await closeDialogs(m, null)
   if (!mod.isOn || !isCurrent(owner)) return
+  if (e.reason === 'error') await setStopFromLastReply(m)
   const [listed, inHerdr, place] = await Promise.all([
     m.conversation.agents().catch(() => null),
     m.atoms.session.read().then(s => delegatesAsked(m.herdr, upgradeSession(s).ledger.overview)),
@@ -131,8 +135,6 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
       : withSubagents
     return place ? place(withDelegates) : withDelegates
   })
-  if (!isCurrent(owner)) return
-  if (e.reason === 'error') await setStopFromLastReply(m)
   if (!isCurrent(owner)) return
   void wakeAfterSettle(m).catch(() => undefined)
   wakeLocalPresses()

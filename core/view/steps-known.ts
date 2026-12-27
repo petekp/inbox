@@ -1,5 +1,6 @@
 import type { Dialog, Session } from '../../types'
 import { splitLinked } from '../domain/pr-fetch'
+import { shownStopOf } from './banners'
 import type { SessionView } from './session-view'
 import type { StepsTeam } from './steps-team'
 
@@ -8,36 +9,63 @@ export type StepsKnown = {
   isTurnFresh: boolean
   /** The agent's own dialog that waits on the person, or null. */
   openDialog: Dialog['kind'] | null
-  /**
-   * Whether all that could need the person is current, and none of it that the page draws elsewhere does. "Nothing
-   * needs you now" is a promise, so the page leaves it out otherwise.
-   */
-  isNothingElsewhere: boolean
+  /** Whether nothing needs the person in the session or in one it runs, by `needsNothing`. */
+  isNothingNeeded: boolean
 }
 
-type KnownParts = Pick<SessionView, 'sync'> & { prs: Pick<SessionView['prs'], 'count'> }
+type KnownParts = Pick<SessionView, 'sync'> & {
+  needsYou: Pick<SessionView['needsYou'], 'count'>
+  prs: Pick<SessionView['prs'], 'count'>
+}
 
-/** Whether the last fetch read every PR the session tracks. */
-function isEveryPrRead(s: Session, gh: SessionView['sync']['gh']): boolean {
+/** Everything in a session that can need the person. */
+type NeedSource = 'asks' | 'dialog' | 'stop' | 'turn' | 'status' | 'prs'
+
+/** Whether every PR the session tracks is merged, closed, or open and read lately. A PR it leaves out is not known. */
+function isEveryPrKnown(s: Session, sync: SessionView['sync']): boolean {
   const { branchRef, views } = s.prViews
-  const { tracked } = splitLinked(s.prViews, s.ledger)
+  const { tracked, older } = splitLinked(s.prViews, s.ledger)
   const refs = branchRef === null ? tracked : [...tracked, branchRef]
-  const isRead = (ref: string) => views[ref] !== undefined && !views[ref].error
+  const isKnown = (ref: string) => {
+    const view = views[ref]
+    if (view === undefined || view.error) return false
+    const isFinished = view.state !== 'OPEN'
+    const isReadNow = sync.gh.is === 'fresh' && sync.prs[ref]?.is === 'fresh'
+    return isFinished || isReadNow
+  }
 
-  return refs.length === 0 || (gh.is === 'fresh' && refs.every(isRead))
+  return older.length === 0 && refs.every(isKnown)
 }
 
-/** What `view` knows, with what the sessions in `team` hold for the page of the coordinator that runs them. */
-export function stepsKnown(s: Session, { sync, prs }: KnownParts, team: StepsTeam | null = null): StepsKnown {
-  const isTurnFresh = sync.turn.is === 'fresh'
-  const isUpdateFailed = sync.status.is === 'stale' && sync.status.why === 'failed'
-  const isInboxCurrent = sync.ledger.is === 'fresh' && !isUpdateFailed && isTurnFresh
-  const isTeamClear = team === null || (team.isAllRead && !team.hasPrForPerson)
-  const isPrsClear = prs.count === 0 && isEveryPrRead(s, sync.gh)
+/**
+ * Whether nothing in the session itself needs the person. "Nothing needs you now" is a promise, so a source counts only
+ * once it was read, is current and holds nothing for them. What its delegates hold is not here.
+ */
+export function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts): boolean {
+  const isClear: Record<NeedSource, boolean> = {
+    asks: sync.ledger.is === 'fresh' && needsYou.count === 0,
+    dialog: sync.openDialog === null,
+    stop: shownStopOf(s) === null,
+    turn: sync.turn.is === 'fresh',
+    status: !s.overviewFailure,
+    prs: prs.count === 0 && isEveryPrKnown(s, sync),
+  }
+
+  return Object.values(isClear).every(Boolean)
+}
+
+/**
+ * What the page of session `s` knows. `team` is what the sessions it runs hold, or null in a look that does not read
+ * them, where a session with a delegate, also a finished one, cannot say that nothing is needed.
+ */
+export function stepsKnown(s: Session, view: KnownParts, team: StepsTeam | null = null): StepsKnown {
+  const { sync } = view
+  const hasDelegate = s.ledger.overview?.children.some(c => c.kind === 'delegate') === true
+  const areDelegatesClear = team === null ? !hasDelegate : team.needsNothing
 
   return {
-    isTurnFresh,
+    isTurnFresh: sync.turn.is === 'fresh',
     openDialog: sync.openDialog,
-    isNothingElsewhere: isInboxCurrent && isPrsClear && isTeamClear,
+    isNothingNeeded: needsNothing(s, view) && areDelegatesClear,
   }
 }

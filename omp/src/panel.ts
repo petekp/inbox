@@ -7,7 +7,7 @@ import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBa
 import type { BannerView, ShownStop } from '../../core/view/banners'
 import type { UnsavedResume } from '../../core/view/scoped-resume'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
-import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
+import { bandCounts, bandIdleText, isStopOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
 import { withReadFailed } from '../../core/view/session-view'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
@@ -316,20 +316,20 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
   return { ...screen, isReadFailed: true, view: withReadFailed(screen.view) }
 }
 
-/** The band above the prompt: the counts, and under them why the last turn stopped. */
+/** The band above the prompt: the counts, and under them why the last turn stopped, or that alone with nothing counted. */
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
   const { stop } = screen
-  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'omp', now, false) : null
-  const nothingDrawn = signIn
-    ? `${style.tone('error', signIn.lead)} ${style.dim(signIn.fix)}`
-    : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
-  const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : nothingDrawn}`
+  const said = stop && bandStopLine(stop, 'omp', now, false)
+  const stopDrawn = said
+    ? [style.tone('error', said.lead), said.why, said.fix ? style.dim(said.fix) : ''].filter(Boolean).join(' ')
+    : null
+  const isStopFirst = isStopOnCountLine(stop, counts.length)
+  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
+  const uncounted = isStopFirst && stopDrawn !== null ? stopDrawn : nothingDrawn
+  const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : uncounted}`
   const countLine = spread(left, style.dim('/inbox to open '), width)
-  if (!stop || signIn) return [countLine]
-  const { lead, why, fix } = bandStopLine(stop, 'omp', now, false)
-  const stopLine = ` ${[style.tone('error', lead), why, fix ? style.dim(fix) : ''].filter(Boolean).join(' ')}`
 
-  return [countLine, fit(stopLine, width)]
+  return stopDrawn === null || isStopFirst ? [countLine] : [countLine, fit(` ${stopDrawn}`, width)]
 }

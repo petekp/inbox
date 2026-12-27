@@ -110,6 +110,11 @@ export type SessionSummary = {
   findings: readonly SummaryFinding[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
+  /**
+   * Nothing in the session needs the person, by `needsNothing` in `core/view/steps-known.ts`, and `delegates` lists all
+   * of its delegates. Missing means that something does, or that it is not known.
+   */
+  needsNothing?: true
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */
   hasCoordinatorLabel?: true
   unreachableSince: number | null

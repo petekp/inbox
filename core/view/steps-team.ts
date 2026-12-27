@@ -26,10 +26,8 @@ export type StepsTeam = {
   needs: readonly TeamNeed[]
   /** The sessions that work now and are no helper in the Status. */
   running: readonly { id: string; name: string }[]
-  /** Whether every session was read, so the page can say that nothing needs the person. */
-  isAllRead: boolean
-  /** Whether a PR that waits on the person is on no PRs tab but those of these sessions. */
-  hasPrForPerson: boolean
+  /** Whether each session says that nothing in it needs the person, and each helper is one of those sessions. */
+  needsNothing: boolean
 }
 
 /** The helper that leads to each session, by the session's key: its own, or the one that runs it at any depth. */
@@ -67,12 +65,14 @@ export function teamOf(
   host: string,
   terminals: readonly LiveTerminal[],
   isMissingSome: boolean,
-  hasPrForPerson: boolean,
 ): StepsTeam {
   const { sessions } = page
   const helpers = helperSessions(children, host, terminals)
   const helperOf = helperBySession(helpers, sessions)
-  const nameOf = new Map(sessions.flatMap(everyRunSession).map(s => [s.sessionKey, s.name]))
+  const all = sessions.flatMap(everyRunSession)
+  const nameOf = new Map(all.map(s => [s.sessionKey, s.name]))
+  const isEverySessionRead = page.unreadSessions === 0 && !isMissingSome
+  const isEveryHelperRead = children.every(c => c.kind !== 'delegate' || nameOf.has(helpers.get(c.id) ?? ''))
   const helperFor = (row: ScopedAskRow) => {
     const helper = children.find(c => c.id === helperOf.get(row.sessionKey))
     return helper && isAboutWorkOf(helper, row) ? helper.id : null
@@ -122,8 +122,7 @@ export function teamOf(
     running: sessions
       .filter(s => !s.isEnded && !helperKeys.has(s.sessionKey) && isWorking(s))
       .map(s => ({ id: `run ${s.sessionKey}`, name: s.name })),
-    isAllRead: page.unreadSessions === 0 && !isMissingSome,
-    hasPrForPerson,
+    needsNothing: isEverySessionRead && isEveryHelperRead && all.every(s => s.needsNothing),
   }
 }
 

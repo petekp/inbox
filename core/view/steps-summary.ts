@@ -56,8 +56,8 @@ type SummaryInput = {
   runningUnseen: string | null
   /** Whether an open ask holds up a step. */
   isStepHeld: boolean
-  /** Whether the page can promise that nothing else needs the person, from `StepsKnown`. */
-  isNothingElsewhere: boolean
+  /** Whether the page can promise that nothing needs the person, from `StepsKnown`. */
+  isNothingNeeded: boolean
   openDialog: Dialog['kind'] | null
 }
 
@@ -95,8 +95,8 @@ function hasUnreadAnswer({ presence, ledger }: Session): boolean {
 }
 
 /** Says that nothing needs the person, except while a hold stops the goal, since it may be theirs to clear. */
-function nothingNeededSentences({ s, isNothingElsewhere }: SummaryInput, hold: StepHold | null): string[] {
-  const nothing = hold === null && isNothingElsewhere ? [NOTHING_NEEDED_SENTENCE] : []
+function nothingNeededSentences({ s, isNothingNeeded }: SummaryInput, hold: StepHold | null): string[] {
+  const nothing = hold === null && isNothingNeeded ? [NOTHING_NEEDED_SENTENCE] : []
   const answered = hasUnreadAnswer(s) ? ['The agent has your answer.'] : []
 
   return [...nothing, ...answered]
@@ -129,11 +129,11 @@ export function stepsSummary(x: SummaryInput): string | null {
   const isGoalIdle = isGoalOpen && x.stop === null && !x.isTurnRunning && !x.isGoalWorkRunning && !x.isAgentShown
   const hold = isGoalIdle && !x.isStepHeld ? x.hold : null
   const waitingDialog = x.stop === null ? x.openDialog : null
-  const isNothingNeeded = !x.isPersonNeeded && x.goal !== null && x.stop === null && waitingDialog === null
+  const mayBeUnneeded = !x.isPersonNeeded && x.goal !== null && x.stop === null && waitingDialog === null
   const sentences = [
     ...(isGoalOpen && x.goal?.hasSteps === false ? ['No steps yet.'] : []),
     ...(waitingDialog === null ? [] : [DIALOG_SENTENCE[waitingDialog]]),
-    ...(isNothingNeeded ? nothingNeededSentences(x, hold) : []),
+    ...(mayBeUnneeded ? nothingNeededSentences(x, hold) : []),
     ...stopSentences(x),
     goingText(x, hold),
   ].filter(t => t !== null)

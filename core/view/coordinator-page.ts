@@ -43,6 +43,8 @@ export type RunSession = {
   /** Its agent works, and nothing in it waits on the person. */
   isRunning: boolean
   isEnded: boolean
+  /** It says that nothing in it needs the person, and each delegate in its Status is a session of the page. */
+  needsNothing: boolean
   under: RunSession[]
 }
 
@@ -129,6 +131,9 @@ export function coordinatorPage(
     opens: a.opens === rootKey ? null : a.opens,
   }))
 
+  const isDelegateRead = (host: string, ref: string | undefined) =>
+    ref !== undefined && nodes.has(sessionOfHelper(ref, host, view.terminals) ?? '')
+
   const byName = (a: RunSession, b: RunSession) =>
     a.name.localeCompare(b.name) || a.sessionKey.localeCompare(b.sessionKey)
   /** `above` names the sessions that lead down to this one, the coordinator's own first. */
@@ -140,6 +145,7 @@ export function coordinatorPage(
       name: nameUnderSession(name, above),
       isRunning: sessionMark(node).isRunning && !holders.has(node.sessionKey),
       isEnded,
+      needsNothing: node.needsNothing && node.delegates.every(d => isDelegateRead(node.host, d.ref)),
       under: isEnded ? [] : runBy(node).map(under => runSessionOf(under, [...above, name])),
     }
   }
@@ -176,6 +182,10 @@ export function prSessionNames(row: ScopedPrRow, rootKey: SessionKey): string[] 
   return [...owner, ...others].map(name => sessionDisplayName(name))
 }
 
+/** The session of the terminal that a Status on machine `host` calls `ref`, or null when no session is known there. */
+const sessionOfHelper = (ref: string, host: string, terminals: readonly LiveTerminal[]): SessionKey | null =>
+  terminals.find(t => t.host === host && t.ref === ref)?.sessionKey ?? null
+
 /**
  * The session of each helper a Status lists, by the helper's id there, also of one that finished its turn. The Status
  * names a helper by its terminal, on the machine `host` of the session that started it.
@@ -187,7 +197,7 @@ export function helperSessions(
 ): ReadonlyMap<string, SessionKey> {
   return new Map(
     children.flatMap((child): [string, SessionKey][] => {
-      const key = child.kind === 'delegate' && terminals.find(t => t.host === host && t.ref === child.ref)?.sessionKey
+      const key = child.kind === 'delegate' && sessionOfHelper(child.ref, host, terminals)
       return key ? [[child.id, key]] : []
     }),
   )
