@@ -6433,6 +6433,23 @@ function tasksText(tasks) {
   return keptTasks(tasks).map((t) => `TASK: ${t.status} | ${t.text}`).join(NL6);
 }
 
+// ../core/view/response.ts
+var RESPONSE_MARK = "\u21B3";
+var RESPONSE_ARROW = {
+  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
+  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
+  stroke: 1.2
+};
+var at = ([x, y]) => `${x} ${y}`;
+var RESPONSE_ARROW_D = (({ stem, head }) => `M${at(stem.from)}L${at(stem.to)}Q${at(stem.control)} ${at(stem.corner)}L${at(stem.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(RESPONSE_ARROW);
+var responseLine = (words) => `${RESPONSE_MARK} ${words}`;
+function responseLeadCells(line) {
+  return /^(?:\S\s)?\u21B3\s/.exec(line)?.[0].length ?? 0;
+}
+function responseWords(line) {
+  return /^\u21B3\s(.*)$/s.exec(line)?.[1] ?? null;
+}
+
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
@@ -6441,6 +6458,7 @@ var NEEDS_YOU_GROUPS = [
   { kind: "task", title: "Tasks", list: "tasks" }
 ];
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
+  const isResponse = closed.how === "answered" && closed.askedAs === undefined;
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
   return {
     is: "settled",
@@ -6450,7 +6468,8 @@ function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnsw
     offersUndo: isPressedAnswer || offersUndo(closed),
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
-    delivery
+    delivery,
+    ...isResponse ? { isResponse } : {}
   };
 }
 var isTerminalLike = (look) => look === "terminal" || look === "omp";
@@ -6566,20 +6585,7 @@ function sendStepOf(delivery) {
 function replyLine(words) {
   return words.replace(/\s+/g, " ").trim();
 }
-function deliveryLabel(step, label, reply) {
-  if (reply !== undefined) {
-    const words = replyLine(reply);
-    switch (step) {
-      case "sending":
-        return `Sending reply: ${words}`;
-      case "queued":
-        return `Queued reply: ${words}`;
-      case "unconfirmed":
-        return `Reply not confirmed: ${words}`;
-      case "arrived":
-        return `Replied: ${words}`;
-    }
-  }
+function deliveryLabel(step, label) {
   switch (step) {
     case "sending":
       return `Sending: ${label}`;
@@ -6591,6 +6597,9 @@ function deliveryLabel(step, label, reply) {
       return label;
   }
 }
+function responseLabel(step, words) {
+  return responseLine(deliveryLabel(step, replyLine(words)));
+}
 function settledMark({ closedAs, delivery }) {
   if (sendStepOf(delivery) === "sending")
     return RUNNING_RESULT;
@@ -6601,8 +6610,10 @@ function settledMark({ closedAs, delivery }) {
 function closedMarkTone(state) {
   return state.closedAs === "handled" ? "done" : "muted";
 }
-function settledLabel(label, delivery, reply) {
-  return deliveryLabel(sendStepOf(delivery), label, reply);
+function settledLabel(state) {
+  const step = sendStepOf(state.delivery);
+  const sent = state.reply ?? (state.isResponse ? state.label : undefined);
+  return sent === undefined ? deliveryLabel(step, state.label) : responseLabel(step, sent);
 }
 var MAX_OUTCOME_CHARS = 120;
 function shortOutcome(outcome) {
@@ -8433,7 +8444,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
   if (pending === "queued" || pending === "unconfirmed")
-    return { is: pending, label: deliveryLabel(pending, last.text, last.reply), at: last.at };
+    return { is: pending, label: pressLabel(pending, last), at: last.at };
   if (delivery?.state === "failed")
     return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
   const isAwaiting = isAwaitingReply(last, turns);
@@ -8452,7 +8463,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   if (pending === "sending")
     return {
       is: "sending",
-      label: deliveryLabel("sending", last.text, last.reply),
+      label: pressLabel("sending", last),
       at: last.at,
       sentAt: queuedSentAt(last)
     };
@@ -8463,7 +8474,7 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
   const isHandedStep = last.kind === "handoff" && last.action.startsWith("step-");
   return {
     is: "done",
-    label: deliveryLabel("arrived", doneLabel(last), last.reply),
+    label: pressLabel("arrived", last),
     at: last.at,
     ...isHandedStep ? { isHandedStep: true } : {},
     ...STILL_WAITING_AFTER.has(last.action) ? { isStillWaiting: true } : {}
@@ -8514,6 +8525,12 @@ var DONE_LABELS = {
 };
 function doneLabel(last) {
   return DONE_LABELS[last.action]?.(last.text) ?? last.text;
+}
+function pressLabel(step, last) {
+  const sent = last.reply ?? (last.action === "answer" ? last.text : undefined);
+  if (sent !== undefined)
+    return responseLabel(step, sent);
+  return deliveryLabel(step, step === "arrived" ? doneLabel(last) : last.text);
 }
 var STILL_WAITING_AFTER = new Set(["check-fix"]);
 function isFailure(f) {
@@ -8588,6 +8605,8 @@ function feedbackText(f, look, there = null) {
     case "notSent":
       return `Not sent: ${f.reason}`;
     case "done":
+      if (responseWords(f.label) !== null)
+        return f.label;
       return f.isHandedStep ? `\u2713 Handed off: ${f.label}` : `\u2713 ${f.label}`;
     case "working":
       return f.label;
@@ -8727,8 +8746,9 @@ function lastPressOf(presses, rowId, fetchedAt) {
   const isChecking = last?.kind === "handoff" && pressing === null && isAwaitingFreshRead(last, fetchedAt, presses.now);
   return isChecking ? { last, pressing: last.action, out: last.action } : { last, pressing, out };
 }
+var AGAIN = " again";
 function again(row, action, label) {
-  return isAgain(row.last, action, row.pressing === action) ? `${label} again` : label;
+  return isAgain(row.last, action, row.pressing === action) ? `${label}${AGAIN}` : label;
 }
 function withOut(row, actions) {
   return actions.map((a) => ({ ...a, isOut: a.press.action === row.out }));
@@ -12414,7 +12434,7 @@ function inboxView({
 }
 function heldLabel(c, unconfirmed, isDrafted) {
   if (unconfirmed)
-    return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
+    return pressLabel("unconfirmed", unconfirmed);
   const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
   return isDrafted ? `${why} \xB7 ${ROW_COPY.draftKept}` : why;
 }
@@ -14777,12 +14797,19 @@ var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
 var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
 var MIN_STEP_PT = 3 * SPACE_UNIT;
+var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
+var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
+var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
 var MIN_TEXT_COLUMN_CELLS = 10;
 var STATUS_STEP_CELLS = { full: 3, narrow: 2 };
-function cellStep(columns, markCells, deepestAt) {
+function cellStep(columns, markCells, deepestAt, minText = MIN_TEXT_COLUMN_CELLS) {
   const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full);
-  return textAtFull >= MIN_TEXT_COLUMN_CELLS ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow;
+  return textAtFull >= minText ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow;
 }
+var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
+var OPEN_MIN_TEXT_CELLS = 22;
+var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
+var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
@@ -14796,6 +14823,17 @@ var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/row-parts.ts
+var TITLE_LEVEL_PARTS = [
+  "title",
+  "titleStatus",
+  "holdsUp",
+  "context",
+  "earlier",
+  "detail",
+  "file",
+  "prText"
+];
+var isSteppedIn = (part) => !TITLE_LEVEL_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
 var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
 var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
@@ -15174,6 +15212,12 @@ function wrapText(text, width) {
   }
   return out;
 }
+function wrapResult(text, width) {
+  const lead = responseLeadCells(text);
+  if (lead === 0)
+    return wrapText(text, width);
+  return wrapText(text.slice(lead), width - lead).map((l, n) => (n === 0 ? text.slice(0, lead) : " ".repeat(lead)) + l);
+}
 var FIELD_MAX_COLUMNS = 80;
 var fieldColumns = (at, width) => Math.min(FIELD_MAX_COLUMNS, Math.max(10, width - at - 1));
 function fieldTextLines(text, at, width, s) {
@@ -15199,7 +15243,7 @@ function titleLines(title, first, next, maxLines) {
 }
 function indented(text, indent, width, maxLines, paint) {
   const room = Math.max(10, width - indent - 1);
-  const wrapped = wrapText(text, room);
+  const wrapped = wrapResult(text, room);
   const shown = wrapped.slice(0, maxLines);
   if (wrapped.length > maxLines)
     shown[maxLines - 1] = `${cutForEllipsis(shown[maxLines - 1], (t) => cellWidth(t) <= room)}\u2026`;
@@ -15227,57 +15271,52 @@ function inlineIndented(text, indent, width, maxLines, paint, s) {
 var collapsedIn = (view) => (id) => view.collapsed.includes(id);
 
 // src/panel-ask-tree.ts
-var TRUNK = "\u2502  ";
-var TEE = "\u251C\u2500 ";
-var LAST = "\u2514\u2500 ";
-var NONE = "   ";
-function askTreeLines(line, at, width, s, cell, labelCells) {
+function askTreeLines(line, partAt, width, s, cell, labelCells) {
   const row = line.row;
   if (!row || row.state.is === "settled")
     return [];
-  const margin = " ".repeat(at);
-  const room = Math.max(10, width - margin.length - TRUNK.length - 1);
-  const branches = line.buttons.flatMap((b, index) => b.option ? [{ b, index, note: b.option.note }] : []);
-  const holdsUp = row.holdsUpLine;
-  const draw = (arm, text, rest, indent = 0) => wrapText(text, room - indent).map((l, i) => s.dim(margin + (i === 0 ? arm : rest) + " ".repeat(indent)) + s.dim(l));
-  const heads = holdsUp ? [{ text: holdsUp }] : [];
-  const answerRow = line.answerRow ?? null;
-  const oneLine = branches.map((a) => cell(a.b, a.index, Infinity)[0]);
-  const isSideBySide = answerRow !== null && answersFitLine(oneLine.map(visibleLength), 0, room);
-  const lastBranch = heads.length + (isSideBySide ? 1 : branches.length) - 1;
-  const drawHead = (text, n) => {
-    const isLast = n === lastBranch;
-    return draw(isLast ? LAST : TEE, text, isLast ? NONE : TRUNK);
-  };
-  const drawAnswer = (a, n) => {
-    const isLast = n === lastBranch;
-    const rest = isLast ? NONE : TRUNK;
-    const [first, ...more] = cell(a.b, a.index, room);
-    return [
-      s.dim(margin + (isLast ? LAST : TEE)) + first,
-      ...more.map((l) => s.dim(margin + rest) + l),
-      ...a.note ? draw(rest, a.note, rest, labelCells(a.b)) : []
-    ];
-  };
-  const contextArm = branches.length > 0 ? TRUNK : NONE;
-  const out = heads.flatMap((b, n) => drawHead(b.text, n));
-  if (row.contextLine)
-    out.push(...draw(contextArm, row.contextLine, contextArm));
+  const titleAt = partAt("title");
+  const step = partAt("answer") - titleAt;
+  const margin = " ".repeat(titleAt);
+  const room = Math.max(10, width - partAt("answer") - 1);
+  const trunk = "\u2502".padEnd(step);
+  const tee = "\u251C\u2500".padEnd(step);
+  const last = "\u2514\u2500".padEnd(step);
+  const none = " ".repeat(step);
+  const answers = line.buttons.flatMap((b, index) => b.option ? [{ b, index, note: b.option.note }] : []);
+  const marginOf = (part) => " ".repeat(partAt(part));
+  const wrapped = (part, t) => wrapText(t, Math.max(10, width - partAt(part) - 1));
+  const text = (part, t) => wrapped(part, t).map((l) => marginOf(part) + s.dim(l));
+  const note = (t, gutter, indent) => wrapText(t, room - indent).map((l) => s.dim(margin + gutter + " ".repeat(indent) + l));
+  const out = [
+    ...row.holdsUpLine ? text("holdsUp", row.holdsUpLine) : [],
+    ...row.contextLine ? text("context", row.contextLine) : []
+  ];
   const earlier = row.earlierLine;
   if (earlier) {
     const head = earlier.lead + earlier.answer;
-    wrapText(earlierLineText(earlier), room).forEach((l, i) => {
-      const arms = s.dim(margin + contextArm);
+    wrapped("earlier", earlierLineText(earlier)).forEach((l, i) => {
       const isAnswerWhole = i === 0 && l.startsWith(head);
-      out.push(isAnswerWhole ? arms + s.dim(earlier.lead) + s.bold(earlier.answer) + s.dim(l.slice(head.length)) : arms + s.dim(l));
+      out.push(isAnswerWhole ? marginOf("earlier") + s.dim(earlier.lead) + s.bold(earlier.answer) + s.dim(l.slice(head.length)) : marginOf("earlier") + s.dim(l));
     });
   }
-  if (answerRow && isSideBySide && branches[0]) {
-    out.push(s.dim(margin + LAST) + oneLine.join(""));
+  const answerRow = line.answerRow ?? null;
+  const oneLine = answers.map((a) => cell(a.b, a.index, Infinity)[0] ?? "");
+  const first = answers[0];
+  if (answerRow && first && answersFitLine(oneLine.map(visibleLength), 0, room)) {
+    out.push(s.dim(margin + last) + oneLine.join(""));
     if (answerRow.recLine)
-      out.push(...draw(NONE, answerRow.recLine, NONE, labelCells(branches[0].b)));
-  } else
-    branches.forEach((b, n) => out.push(...drawAnswer(b, heads.length + n)));
+      out.push(...note(answerRow.recLine, none, labelCells(first.b)));
+    return out;
+  }
+  answers.forEach((a, n) => {
+    const isLast = n === answers.length - 1;
+    const gutter = isLast ? none : trunk;
+    const [top = "", ...more] = cell(a.b, a.index, room);
+    out.push(s.dim(margin + (isLast ? last : tee)) + top, ...more.map((l) => s.dim(margin + gutter) + l));
+    if (a.note)
+      out.push(...note(a.note, gutter, labelCells(a.b)));
+  });
   return out;
 }
 
@@ -15382,7 +15421,7 @@ function lineOfRow(row, isAllShown) {
     file: row.fileName,
     feedback: feedbackLabel && f ? { text: feedbackLabel, tone: feedbackToneOf(f), source: f } : null,
     settled: state.is === "settled" ? {
-      label: settledLabel(state.label, state.delivery, state.reply),
+      label: settledLabel(state),
       markTint: closedMarkTone(state) === "done" ? "done" : null,
       offersUndo: state.offersUndo,
       undo: undo ? undo.press : null,
@@ -15460,6 +15499,12 @@ function withUnshownPress(line, screen, ui) {
   };
 }
 
+// src/panel-row-parts.ts
+function partsAt(titleAt, textRoom, labelCells) {
+  const step = openRowCells(textRoom, labelCells);
+  return (part) => isSteppedIn(part) ? titleAt + step : titleAt;
+}
+
 // src/panel-draw.ts
 function tintOf(tone, clock, now) {
   const share = steppedTitleTint(clock, now);
@@ -15495,6 +15540,7 @@ function herdrAskKeyLines(width, s) {
   return visibleLength(together) <= room ? [together] : cells;
 }
 var buttonLabelCells = (b) => b.key ? b.key.length + 2 : 1;
+var KEYED_LABEL_CELLS = buttonLabelCells({ key: "1" });
 function buttonCell(b, isFocused, s, mark = "") {
   return buttonCellLines(b, isFocused, s, mark, Infinity)[0];
 }
@@ -15568,7 +15614,7 @@ function paintMark(m, now, s) {
 }
 function wholeStatus(text, mark, indent, room, paint) {
   const markCells = visibleLength(mark);
-  return wrapText(text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
+  return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
 }
 var SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1;
 var SETTLED_LINE_GAP = 2;
@@ -15581,8 +15627,8 @@ function settledResultLines(settled, { mark, indent, room, s }) {
     minResult: SETTLED_RESULT_MIN_CELLS
   }) : { isButtonUnder: false, resultRoom: lineRoom };
   const mostLines = isButtonUnder ? 2 : 1;
-  const cut = cutLine(settled.label, (text) => wrapText(text, resultRoom).length <= mostLines);
-  const [first = "", ...rest] = wrapText(cut, resultRoom);
+  const cut = cutLine(settled.label, (text) => wrapResult(text, resultRoom).length <= mostLines);
+  const [first = "", ...rest] = wrapResult(cut, resultRoom);
   const result = `${" ".repeat(indent)}${mark}${s.dim(first)}`;
   const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : "";
   if (!isButtonUnder)
@@ -15659,33 +15705,36 @@ function drawLine(line, isSelected, d) {
   const holdsUp = line.row?.holdsUpLine;
   const focused = ui.typing === line.id ? -1 : focusOf2(line, ui);
   const answerCell = (b, n, cellRoom) => buttonCellLines(b, n === focused, s, labelMark(b, Infinity, s), cellRoom);
-  const tree = isOpen ? askTreeLines(line, leadAt, room, s, answerCell, buttonLabelCells) : [];
-  if (tree.length > 0)
-    out.push(...tree);
+  const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS);
+  if (isOpen)
+    out.push(...askTreeLines(line, partAt, room, s, answerCell, buttonLabelCells));
   else if (holdsUp)
     out.push(fit(`${" ".repeat(indent)}${s.dim(holdsUp)}`, room));
   if (line.body && isOpen)
-    out.push(...inlineIndented(line.body, indent, room, BODY_LINES, (t) => t, s));
+    out.push(...inlineIndented(line.body, partAt("prText"), room, BODY_LINES, (t) => t, s));
   const isAgentDetail = line.row !== null;
+  const detailAt = partAt(isAgentDetail ? "detail" : "prText");
   if (line.detail && (isOpen || line.isDetailShown))
-    out.push(...isAgentDetail ? inlineIndented(line.detail, indent, room, 4, s.dim, s) : indented(line.detail, indent, room, 4, s.dim));
+    out.push(...isAgentDetail ? inlineIndented(line.detail, detailAt, room, 4, s.dim, s) : indented(line.detail, detailAt, room, 4, s.dim));
   if (!isOpen)
     return lines(out);
   if (line.file)
-    out.push(" ".repeat(indent) + s.tone("accent", line.file));
+    out.push(" ".repeat(partAt("file")) + s.tone("accent", line.file));
   if (line.buttons.some((b) => !b.option) && ui.typing !== line.id)
-    out.push(...buttonLines(line, ui, indent - 1, room, s));
+    out.push(...buttonLines(line, ui, partAt("buttons"), room, s));
   if (ui.typing === line.id) {
     const hint = line.row ? replyHint(line.row, AGENT) : "Your reply";
     const text = ui.drafts[line.id]?.text ?? "";
     const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel;
-    out.push(" ".repeat(indent) + s.dim(`${hint}:`), ...fieldTextLines(text, indent, room, s), fieldKeysLine({ leave, submit: ROW_COPY.send }, indent, room, s));
+    const fieldAt = partAt("field");
+    out.push(" ".repeat(fieldAt) + s.dim(`${hint}:`), ...fieldTextLines(text, fieldAt, room, s), fieldKeysLine({ leave, submit: ROW_COPY.send }, fieldAt, room, s));
   }
   if (statusUnder) {
+    const resultAt = partAt("result");
     const markCells = mark ? 2 : 0;
-    const [top, ...under] = indented(statusUnder.text, indent + markCells, room, 4, paintFeedback);
+    const [top, ...under] = indented(statusUnder.text, resultAt + markCells, room, 4, paintFeedback);
     if (top !== undefined)
-      out.push(" ".repeat(indent) + mark + top.slice(indent + markCells), ...under);
+      out.push(" ".repeat(resultAt) + mark + top.slice(resultAt + markCells), ...under);
   }
   return lines(out);
 }
@@ -16212,7 +16261,7 @@ function prEntries(screen, ui, now) {
           mark: settledMark(state),
           title: pr.title,
           settled: {
-            label: settledLabel(state.label, state.delivery, state.reply),
+            label: settledLabel(state),
             markTint: null,
             offersUndo: state.offersUndo,
             undo: state.canUndo ? { action: "pr-undo", ref: pr.ref } : null,
