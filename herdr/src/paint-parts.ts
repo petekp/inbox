@@ -3,6 +3,7 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { TASK_MARK } from '../../core/view/help'
+import { BUTTON_LABEL } from '../../core/view/tones'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { actionLabel } from '../../core/view/rows'
@@ -21,7 +22,7 @@ import {
   filledHoverOf,
   filledPressedOf,
   pressedFillOf,
-  supportingOf,
+  quietLabelOf,
 } from './paint-theme'
 import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -46,8 +47,8 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
- * that fill as `under`: its label while its press is out takes the supporting text level over it, since a faded muted
- * label is hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
+ * that fill as `under`: its label while its press is out draws muted and does not fade, since a faded muted label is
+ * hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
  */
 export function buttonEl(
   planned: Button,
@@ -72,6 +73,7 @@ export function buttonEl(
     .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
+    .font_weight(BUTTON_LABEL.weight)
     .when(isPill, e => e.justify_center())
     .when(!b.isSpent, e => e.accessibility_label(b.label))
     .when(runsOutAt !== undefined, e => e.relative())
@@ -102,14 +104,14 @@ export function buttonEl(
     runsOutAt === undefined
       ? el.opacity(opacity)
       : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
-  if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
+  if (b.isOut && under) return shaped.border_color(t.input).text_color(t.muted).disabled(true)
   if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(t.muted), OUT_OPACITY, 0).disabled(true)
   const inTone =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
       : b.emphasis === 'normal'
         ? shaped.border_color(t.input).text_color(t.foreground)
-        : shaped.text_color(t.muted)
+        : shaped.text_color(quietLabelOf(t, under))
   if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
   const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
   if (isInert) return shownEl(inTone)
@@ -174,6 +176,7 @@ export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
             .opacity(0)
             .h(0)
             .whitespace_nowrap()
+            .font_weight(BUTTON_LABEL.weight)
             .px(BUTTON_PAD_X)
             .border_1()
             .child(b.label)

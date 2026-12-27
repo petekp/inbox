@@ -1,5 +1,6 @@
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import * as layout from '../../core/view/layout'
+import { BUTTON_LABEL } from '../../core/view/tones'
 import { ENTER_FADE_MS, enterDelayMs, FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { FADE_EASING } from './tab-glide'
@@ -39,6 +40,8 @@ const SPACING_VARIABLES: [string, number][] = [
 
 export function applyPageVariables() {
   for (const [name, pt] of SPACING_VARIABLES) document.documentElement.style.setProperty(name, `${pt}px`)
+  document.documentElement.style.setProperty('--button-weight', String(BUTTON_LABEL.weight))
+  document.documentElement.style.setProperty('--quiet-button', `var(--${BUTTON_LABEL.quietLevel})`)
   document.documentElement.style.setProperty('--pulse', `${RUNNING_PULSE_MS}ms`)
   document.documentElement.style.setProperty('--fade', `${FADE_MS}ms ${FADE_EASING}`)
   document.documentElement.style.setProperty('--settle', `${HEIGHT_SETTLE_MS}ms ease-out`)

@@ -186,6 +186,12 @@ export const SUPPORTING_TEXT_SHARE = 0.45
 export const supportingOver = (muted: string, text: string): string => fadedOver(text, muted, SUPPORTING_TEXT_SHARE)
 
 /**
+ * How a button's label draws in every look that sets a button's own type: how heavy each label is, and the text level
+ * of a quiet button, which has no fill or border.
+ */
+export const BUTTON_LABEL = { weight: 500, quietLevel: 'supporting' } as const
+
+/**
  * How many hover steps a control moves from its rest look while the pointer holds it down. A held row or bordered button
  * takes its hover fill at this many times its alpha, and a filled button moves this many hover steps toward the
  * background. A control whose hover changes only its text takes a held row's fill.

@@ -368,7 +368,7 @@ code {
   border: var(--button-border) solid color-mix(in oklab, var(--text) 28%, transparent);
   border-radius: calc(3.5 * var(--unit));
   background: transparent;
-  font-weight: 400;
+  font-weight: var(--button-weight);
   /* A label that wraps starts each line where its first line starts, as the option's note under it does. */
   text-align: start;
   max-width: 100%;
@@ -410,7 +410,7 @@ code {
   border-color: transparent;
   border-radius: var(--fill-radius);
   background: none;
-  color: var(--muted);
+  color: var(--quiet-button);
 }
 .key.ghost:not(:disabled):hover {
   background: none;

@@ -21,6 +21,7 @@ import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { wrapped } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
 import { roundedFill } from './client-copy'
+import { BUTTON_LABEL } from '../../core/view/tones'
 
 export const HOTKEY_SEPARATOR = ': '
 
@@ -154,7 +155,7 @@ export function paneRowKeys(
       fallbackColumns:
         desktopTextColumns(DESKTOP_MARK_CELLS) - Math.max(0, desktopRowTextPt - widthPt) / DESKTOP_CELL_PT,
       isGuarded: isRowGuarded(rowId),
-      colors: { muted: pal.muted, hover: null, pressed: pal.pressed ?? null },
+      colors: { rest: pal[BUTTON_LABEL.quietLevel], hover: null, pressed: pal.pressed ?? null },
     }
 
     // A Client takes no flexShrink or minWidth, so this Box gives it the room left on its line. In the Claude app,
