@@ -1,10 +1,11 @@
-import type { SavedReply, TypedWords } from '../../types'
-import { isReplySaved, mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
+import type { LastPress } from '../../core/remote/herdr-read'
+import { noteText } from '../../core/view/press-reducer'
+import { mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import { responseLabel } from '../../core/view/rows'
-import type { SessionView } from '../../core/view/session-view'
+import type { RecoveredReply } from './typed-files'
 import { tintStepsAfter } from '../../core/view/arrivals'
 import { isDoneResult } from '../../core/view/feedback'
-import { besideUnsent, type RowLine } from './out'
+import { besideUnsent, refusedLine, type RowLine } from './out'
 
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
 export class RowLines {
@@ -12,41 +13,34 @@ export class RowLines {
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
 
-  private readonly restored = new Map<
-    string,
-    { text: string; atBefore: number | null; waitsUntil: number; line: RowLine }
-  >()
+  private readonly restored = new Map<string, { reply: RecoveredReply; line: RowLine }>()
 
-  syncRestored(words: TypedWords | null, view: SessionView, now: number) {
-    if (words === null && this.restored.size === 0) return
-    for (const [row, prior] of this.restored) {
-      if (mayStillBeTaken(prior, now) && !isReplySaved(prior, view.lastActions[row])) continue
-      this.restored.delete(row)
-      if (this.all[row] === prior.line) this.clear(row)
+  syncRestored(waiting: ReadonlyMap<string, RecoveredReply>, last: LastPress | null, now: number) {
+    for (const [id, prior] of this.restored) {
+      if (waiting.get(id) === prior.reply) continue
+      this.restored.delete(id)
+      if (this.all[id] !== prior.line) continue
+      if (last && last.id === prior.reply.requestId && last.outcome !== 'applied') {
+        this.set(id, refusedLine(last.outcome === 'refused' ? last.why : noteText()))
+      } else this.clear(id)
     }
-    if (!words) return
-    for (const [row, sent] of Object.entries(words.sent)) {
-      if (this.restored.has(row) || sent.waitsUntil === undefined || !mayStillBeTaken(sent, now)) continue
-      const text = sent.text ?? words.drafts[row]?.text.trim()
-      if (!text || isReplySaved({ text, atBefore: sent.atBefore }, view.lastActions[row])) continue
-      const label = responseLabel('unconfirmed', text)
+    for (const [id, reply] of waiting) {
+      if (this.restored.has(id)) continue
+      const label = responseLabel('unconfirmed', reply.text)
       const line: RowLine = {
         text: label,
         tone: 'muted',
-        pendingReply: text,
+        pendingReply: reply.text,
         source: { is: 'unconfirmed', label, at: now },
       }
-      this.restored.set(row, { text, atBefore: sent.atBefore, waitsUntil: sent.waitsUntil, line })
-      if (!this.all[row]) this.set(row, line)
+      this.restored.set(id, { reply, line })
+      if (!this.all[id]) this.set(id, line)
     }
   }
 
-  pendingReply(rowId: string, text: string, now: number): SavedReply | null {
-    const prior = this.restored.get(rowId)
-    if (!prior || !mayStillBeTaken(prior, now) || prior.text !== text.trim()) return null
-    const { atBefore, waitsUntil } = prior
-
-    return { atBefore, waitsUntil, text: prior.text, isDraftCleared: true, isConfirmed: false }
+  pendingReply(rowId: string, text: string, now: number) {
+    const prior = this.restored.get(rowId)?.reply
+    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim()
   }
 
   clear(rowId: string): void {

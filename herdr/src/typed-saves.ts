@@ -1,3 +1,4 @@
+import { isReplySaved, mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import type { SessionView } from '../../core/view/session-view'
 import {
   settledTyped,
@@ -14,7 +15,7 @@ import { endsWithin } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
-import type { TypedFile, TypedFiles } from './typed-files'
+import type { RecoveredReply, TypedFile, TypedFiles } from './typed-files'
 
 type RowWords = TypedChanges[string]
 
@@ -40,13 +41,10 @@ type Pane = {
   nextPressId(): number
 }
 
-/** A sent reply with its own text alongside a draft must not take the newer draft with it when it arrives. */
-function shownAt(typed: TypedWords | null, row: string): RowWords {
-  const draft = typed?.drafts[row] ?? null
-  const sent = typed?.sent[row] ?? null
-
-  return { draft, sent: draft && sent?.text !== undefined ? null : sent }
-}
+const at = (typed: TypedWords | null, row: string): RowWords => ({
+  draft: typed?.drafts[row] ?? null,
+  sent: typed?.sent[row] ?? null,
+})
 
 const sentKey = ({ sent }: RowWords) =>
   sent &&
@@ -63,10 +61,7 @@ const sentKey = ({ sent }: RowWords) =>
 const isSameRow = (a: RowWords, b: RowWords): boolean => a.draft?.text === b.draft?.text && sentKey(a) === sentKey(b)
 
 function changedRows(from: TypedWords | null, to: TypedWords | null): [string, RowWords][] {
-  return Object.keys(typedChanges(from, to) ?? {}).flatMap(row => {
-    const now = shownAt(to, row)
-    return isSameRow(shownAt(from, row), now) ? [] : [[row, now]]
-  })
+  return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at(from, row), now))
 }
 
 function pageLook(page: SessionPage, view: SessionView, cx: ScopeContext | undefined): Look {
@@ -139,7 +134,7 @@ export class TypedSaves {
     for (const [row, words] of changedRows(seen, look.words)) {
       const isOver = words.draft === null && words.sent === null
       if (words.sent === null && file.senders.get(row)?.look === look.owner) file.senders.delete(row)
-      if (isOver && !isSameRow(shownAt(seen, row), shownAt(file.typed, row))) continue
+      if (isOver && !isSameRow(at(seen, row), at(file.typed, row))) continue
       const draft = words.draft && { ...words.draft, since: words.draft.since || now }
       file.typed = withTypedChanges(file.typed, { [row]: { ...words, draft } })
       if (words.sent) file.senders.set(row, { look: look.owner, at: now })
@@ -177,6 +172,24 @@ export class TypedSaves {
     return true
   }
 
+  private settleRecovered(entry: CachedSession, file: TypedFile, view: SessionView, now: number) {
+    const last = entry.readable?.lastPress
+    let waiting: Map<string, RecoveredReply> | undefined
+    for (const [id, reply] of file.recovered) {
+      const refused = last && last.id === reply.requestId && last.outcome !== 'applied'
+      const onItsWay = mayStillBeTaken(reply, now) && !isReplySaved(reply, view.lastActions[id])
+      if (!refused && onItsWay) continue
+      waiting ??= new Map(file.recovered)
+      waiting.delete(id)
+      const sent = file.typed?.sent[id]
+      if (refused && sent?.waitsUntil === reply.waitsUntil) {
+        const draft = file.typed?.drafts[id] ?? { text: reply.text, since: now }
+        file.typed = withTypedChanges(file.typed, { [id]: { draft, sent: null } })
+      }
+    }
+    if (waiting) file.recovered = waiting
+  }
+
   /** Shares what changed on each page and list since the last call, and draws when one took words in. */
   sync(cx?: ScopeContext, now = Date.now()): void {
     let isTaken = false
@@ -189,7 +202,8 @@ export class TypedSaves {
       if (view !== null) {
         file.typed = settledTyped(file.typed, view.lastActions)
         const lines = entry.queue.lines
-        entry.queue.restoreReplies(file.typed, view, now)
+        this.settleRecovered(entry, file, view, now)
+        entry.queue.restoreReplies(file.recovered, entry.readable?.lastPress ?? null, now)
         if (lines !== entry.queue.lines) isTaken = true
         this.freeEnded(looks, entry, view, file, now)
       }

@@ -153,7 +153,7 @@ export function besideUnsent(line: RowLine | null, unsent: RowLine): RowLine {
 }
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
-const refusedLine = (why: string): RowLine => ({
+export const refusedLine = (why: string): RowLine => ({
   text: why,
   tone: 'error',
   source: { is: 'notSent', reason: why, retry: null },
