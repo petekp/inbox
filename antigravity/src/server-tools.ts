@@ -3,6 +3,7 @@ import type { RowPress } from '../../core/domain/presses'
 import { holdsOf, isMcpPress, shownRowsOf, shownTabOf } from '../../core/view/mcp-tab'
 import { noteText } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
+import { typedPressOf } from '../../core/view/typed-words'
 import { stamped } from '../../node-host/mcp-tab'
 import type { createDesktopHandlers } from './desktop-host'
 import { agentTools } from '../../core/runtime/tools'
@@ -168,6 +169,7 @@ export async function callDesktopTool(
       onDesktopView: ReturnType<typeof createDesktopHandlers>['onView']
       onDesktopPress: ReturnType<typeof createDesktopHandlers>['onPress']
       onDesktopDelivery: ReturnType<typeof createDesktopHandlers>['onDelivery']
+      onDesktopTyped: ReturnType<typeof createDesktopHandlers>['onTyped']
     }
   },
 ) {
@@ -191,6 +193,11 @@ export async function callDesktopTool(
   if (name === 'inbox_press') {
     if (id !== '') prepare(id)
     const asked = isRecord(args.press) ? args.press : null
+    const typedRows = typedPressOf(asked)
+    if (typedRows && typeof args.thread === 'string' && isSafeId(args.thread)) {
+      await sessions.onDesktopTyped(args.thread, typedRows)
+      return { ...text('Done'), structuredContent: { isSaved: true } }
+    }
     const when = preconditionsOf(args.when)
     if (when === null) return { ...text('when is not a list of known checks'), isError: true }
     const isCollapse = asked?.action === 'collapse' && typeof asked.id === 'string' && asked.id !== ''

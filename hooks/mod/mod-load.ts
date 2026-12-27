@@ -21,7 +21,7 @@ import {
   withoutRowActions,
 } from './mod-sessions'
 import { cancelUndoScroll, mod, paneState, sessionState } from './mod-state'
-import { enterUi } from './mod-ui-loop'
+import { bringTypedBack, enterUi } from './mod-ui-loop'
 import { catchUpNow } from './mod-updates'
 import { upgradeState } from './mod-upgrade'
 import { tabPrs } from '../../core/domain/pr-fetch'
@@ -186,7 +186,7 @@ async function loadConversationRows(
   const [current] = await Promise.all([upgradeState(m), syncTheme(m)])
   const loadedAt = await m.clock.now()
   // The pane now shows another conversation, so it opens on it as on a new showing.
-  await enterUi(m, id)
+  await enterUi(m, id, saved?.session?.typed)
   const turns = await earlierTurns(m)
   const cutOff = (s: Session) => {
     const loaded = statusChanged(cutOffTurn(cutOffUpdate(s), loadedAt), o => childrenCutOff(o, loadedAt))
@@ -282,6 +282,7 @@ export async function readAgain(m: Mod) {
   if (conversation.id !== id) return
   sessionState.isReadingAgain = false
   if (saved !== null) {
+    await bringTypedBack(m, saved.session?.typed)
     await m.atoms.unreadable.update(() => null)
     const current = (await m.atoms.session.read()).ledger
     const hasRun = current.turn !== 0 || !isBlankLedger(current)

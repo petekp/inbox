@@ -9,6 +9,7 @@ import { tabState, inboxWindow, handoff, root, CODEX_LOOK } from './tab-state'
 import type { Kept, CandidatePage, PageHandoff } from './tab-state'
 import { later, cancelTimer, dispose, callTool, READ_TIMEOUT_MS } from './tab-host'
 import { applyPageVariables } from './tab-page-variables'
+import { saveTyped } from './tab-typed'
 
 const KEPT_KEY = 'inbox-tab-kept'
 
@@ -171,6 +172,7 @@ export async function swapPage(target: string) {
       if (isCurrent || tries >= PREPARE_TRIES - 1) break
     }
     if (tabState.isDisposed || tabState.requestedPage !== target || staged.aborted) return
+    saveTyped()
     const kept = keptOf(tabState.ui, tabState.isDemo)
     root.replaceWith(nextRoot)
     try {

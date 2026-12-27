@@ -38,6 +38,7 @@ import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
 import { noteReadDrawn, noteSight } from './tab-sight'
 import { startOver } from './tab-places'
+import { leaveTyped, saveTyped, takeTyped, typedChanged } from './tab-typed'
 import { withShownPresses } from './tab-shown-press'
 import { serverNoteOf } from './tab-server-note'
 import { clearDelivered, drainPendingMessages } from './tab-delivery'
@@ -155,6 +156,7 @@ function step(events: UiEvent[], v: View, now: number) {
   }
   tabState.ui = ui
   tabState.view = drawnView(v, ui)
+  typedChanged()
   schedule(wakeAt, v)
   for (const c of commands) run(c)
 }
@@ -377,6 +379,7 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
   }
   let appliedAnswers = answers
   if (tabState.thread !== null && next.thread !== tabState.thread) {
+    leaveTyped()
     resetForConversation()
     appliedAnswers = []
   }
@@ -386,6 +389,7 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
   tabState.pollFailures = 0
   tabState.readAt = Date.now()
   tabState.serverView = next
+  takeTyped(next, isFreshOpen)
   const isVisible = document.visibilityState === 'visible'
   const events: UiEvent[] = [
     ...(isFreshOpen ? [{ type: 'opened', isFirst: true } as const] : []),
@@ -507,6 +511,7 @@ document.addEventListener(
   () => {
     if (!tabState.isActive) return
     noteSight()
+    if (document.visibilityState === 'hidden') saveTyped()
     dispatch([{ type: 'visible', isVisible: document.visibilityState === 'visible' }], { isDrawn: false })
     if (document.visibilityState === 'visible') void read()
   },

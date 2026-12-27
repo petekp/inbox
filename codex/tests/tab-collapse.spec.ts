@@ -52,7 +52,9 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
       request.method === 'ui/initialize'
         ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
         : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
-    const name = String(request.params?.name ?? '')
+    const args = request.params?.arguments as { press?: { action?: string } } | undefined
+    const isWordsSave = args?.press?.action === 'keep-typed'
+    const name = isWordsSave ? 'keep-typed' : String(request.params?.name ?? '')
     const view = name === 'inbox_view' ? ++viewsAsked : null
     const deliver = async () => {
       const data = await response

@@ -9,10 +9,13 @@ import { revealRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { runPress } from './mod-press-run'
 import { isCurrent } from './mod-sessions'
+import { typedChanged } from './mod-typed-words'
 import { paneState } from './mod-state'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
 import { openFields } from '../pane/pane-keys'
 import type { SessionView } from '../../core/view/session-view'
+import { withTypedWords } from '../../core/view/typed-words'
+import type { TypedWords } from '../../types'
 import { earliestOf } from '../../core/view/timing'
 import { keptUiStates, restoredUi } from '../../core/view/ui-controller'
 import { nextWakeAt } from '../../core/view/ui-controller-clock'
@@ -21,6 +24,7 @@ import { freshUi, type UiCommand, type UiEvent, type UiState } from '../../core/
 type UiLoopCalls = Pick<
   Mod,
   | 'atoms'
+  | 'writeSession'
   | 'clock'
   | 'pane'
   | 'saves'
@@ -76,6 +80,7 @@ async function applyUi(
   paneState.listInput = applied.ui.listInput
   paneState.nextPressId = applied.ui.nextPressId
   if (withoutListInput(applied.ui) !== withoutListInput(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
+  typedChanged(m, drawn.ui, applied.ui)
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
 
@@ -141,15 +146,21 @@ export function leaveUi(m: UiLoopCalls, id: string) {
   })
 }
 
+/** Gives the pane the words a session saved once the store reads it again, beside those typed meanwhile. */
+export function bringTypedBack(m: UiLoopCalls, typed: TypedWords | null | undefined) {
+  return inUiQueue(() => m.atoms.ui.update(ui => (ui ? withTypedWords(ui, typed) : ui)))
+}
+
 /**
- * Takes the state kept for conversation `id`, else goes on from the current one. No press's answer survives a load.
- * The pane opens on the conversation once the load ends.
+ * Takes the state kept for conversation `id`, else goes on from the current one with the words `typed` its session
+ * saved. No press's answer survives a load. The pane opens on the conversation once the load ends.
  */
-export function enterUi(m: UiLoopCalls, id: string) {
+export function enterUi(m: UiLoopCalls, id: string, typed: TypedWords | null | undefined) {
   return inUiQueue(async () => {
     const { [id]: kept, ...others } = paneState.keptUi
     paneState.keptUi = others
-    const ui = restoredUi(kept?.ui ?? (await readUi(m)))
+    const ui = restoredUi(kept?.ui ?? withTypedWords(await readUi(m), typed))
+    paneState.nextPressId = Math.max(paneState.nextPressId, ui.nextPressId)
     openFields.clear()
     await m.atoms.ui.update(() => ({ ...ui, shownSince: null }))
   })

@@ -17,6 +17,8 @@ class PaneState {
   uiQueue: Promise<void> = Promise.resolve()
   /** The one timer the controller asks for. `isRead` when the view changes then, not only a drawn frame. */
   uiWake: { at: number; isRead: boolean; timer: Timer } | null = null
+  /** The save of what the person typed that is due, or null. */
+  typedSave: Timer | null = null
   /** The terminal look draws the pane, so the timer keeps its frames and steps while desktop draws beside it. */
   drawsTerminal = false
   /** The terminal drew the last frame. A frame due before then waits for that render, so no frame supersedes it. */

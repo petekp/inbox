@@ -16,6 +16,7 @@ import type { Session } from '../../types'
 import type { SavedSession } from '../../core/view/session-files'
 import { orderedKeys } from '../../core/runtime/session-host'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
+import { typedWords } from '../../core/view/typed-words'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { OMP_LOOK } from './panel'
@@ -41,6 +42,15 @@ function upgraded(saved: Saved, sessionId: string): OmpState {
   const ui = saved.ui ? { ...freshUi(OMP_LOOK), ...saved.ui, config: OMP_LOOK } : null
 
   return { version: SESSION_VERSION, sessionId, ...upgradeSession(saved), ui }
+}
+
+/** `s` with its panel's state without the replies the session shows arrived. */
+function withTypedSettled(s: OmpState): OmpState {
+  if (s.ui === null || Object.keys(s.ui.sentReplies).length === 0) return s
+  const typed = typedWords(s.ui, s.lastActions)
+  const sentReplies = Object.fromEntries(Object.entries(s.ui.sentReplies).filter(([row]) => typed?.sent[row]))
+
+  return { ...s, ui: { ...s.ui, drafts: typed?.drafts ?? {}, sentReplies } }
 }
 
 async function readSaved(dir: string, sessionId: string): Promise<{ state: OmpState; isSaved: boolean }> {
@@ -103,7 +113,11 @@ export async function updateState(
     if (isSaved && changed === current) return current
     const commands = ompCommandStore(dir, sessionId, now)
     const log = herdrLog(dir)
-    const next = await movedLegacyCommands(commands, pruned(changed, now(), viewerLeases.peek(sessionId)), log)
+    const next = await movedLegacyCommands(
+      commands,
+      withTypedSettled(pruned(changed, now(), viewerLeases.peek(sessionId))),
+      log,
+    )
     await atomicWritePrivateFile(path, JSON.stringify(next))
     await record?.(changed)
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log)

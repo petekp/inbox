@@ -64,6 +64,7 @@ export function cleared<S extends Session>(s: S): S {
       isUpdating: false,
     },
     lastActions: {},
+    typed: null,
     stop: null,
     overviewFailure: null,
     overviewTurn: nextTurn,

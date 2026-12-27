@@ -240,6 +240,9 @@ export function keptDiscards(discarded: Record<string, number>, shownSince: numb
 
 export const hasWords = (d: Draft) => d.text.trim() !== ''
 
+/** Whether the person typed the words draft `d` holds, which a field opened with a seed starts without. */
+export const hasTypedWords = (d: Draft) => hasWords(d) && d.text !== d.seed
+
 /** The rows whose draft holds words. */
 export function draftedRows(drafts: Record<string, Draft>): string[] {
   return Object.keys(drafts).filter(id => drafts[id] !== undefined && hasWords(drafts[id]))

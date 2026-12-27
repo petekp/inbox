@@ -176,13 +176,14 @@ describe('herdrLabels', () => {
 })
 
 describe('herdrEnvelope', () => {
-  test('keeps presentation state and omits private command and viewer records and the inbox model’s last answers', () => {
-    const session = emptySession()
+  test('keeps presentation state and omits private command and viewer records, the words typed and not sent, and the inbox model’s last answers', () => {
+    const session = { ...emptySession(), typed: { drafts: { i1: { text: 'Use Deno', since: 1 } }, sent: {} } }
     const {
       remoteCommands: _commands,
       remoteCommandFloor: _floor,
       commandWrite: _write,
       lastAnswers: _answers,
+      typed: _typed,
       ...presentation
     } = session
     const hostState = { ...session, herdrReport: { seq: 4 }, revision: 9 }
