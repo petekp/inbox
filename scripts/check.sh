@@ -16,8 +16,8 @@
 # `claude plugin test`. Then that no Status replay pattern's short last word also matches longer words, with
 # scripts/check-replay-patterns.ts. Then the Codex plugin in codex/, the omp extension in
 # omp/, the Herdr look in herdr/, the Antigravity host in antigravity/ (each
-# built into the working tree), the Exact client tests in exact/tests, that no action in the Exact app reads
-# a state it has just assigned, with exact/tools/stale-read-check.ts, a reply sent in the built Exact web app, with
+# built into the working tree), the Exact client tests in exact/tests, that no action in the Exact app directly
+# reads a state it has just assigned, with exact/tools/stale-read-check.ts, a reply sent in the built Exact web app, with
 # exact/tools/send-check.ts, and, when the Herdr app is installed, a load of
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or

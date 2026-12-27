@@ -35,8 +35,12 @@ function compile(source?: string): Diagnostic[] {
 }
 
 async function findings(): Promise<string[]> {
-  if (!compile(KNOWN_STALE_READ).some(found => found.id === STALE_READ))
-    return [`The Exact compiler no longer reports ${STALE_READ} on a known fault, so this check would miss one.`]
+  const known = compile(KNOWN_STALE_READ)
+  if (!known.some(found => found.id === STALE_READ))
+    return [
+      `The Exact compiler did not report ${STALE_READ} on this script's known fault, so this check could miss one.`,
+      ...known.map(found => `Known fault, line ${found.line}: ${found.message}`),
+    ]
   await prepareClient()
   return compile()
     .filter(found => found.id === STALE_READ || found.severity === 'error')

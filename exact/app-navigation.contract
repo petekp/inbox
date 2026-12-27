@@ -50,14 +50,16 @@ members App
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     navigationRevision = navigationRevision + 1
+  derive isListReady = listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
   action keepListPlace
-    measureList()
-    navigationRevision = navigationRevision + 1
+    if isListReady
+      measureList()
+      navigationRevision = navigationRevision + 1
   action measureList
     let port = frame(wideWeb ? "rail-list" : "sessions-list")
     let content = frame(wideWeb ? "rail-list-page" : "sessions-list-page")
     let isMeasured = not port.unavailable and not port.provisional and not content.unavailable and not content.provisional
-    if isMeasured and listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
+    if isMeasured and isListReady
       listTop = max(0, port.y - content.y)
   action searchSessions(value: string)
     search = value
