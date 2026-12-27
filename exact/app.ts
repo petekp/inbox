@@ -14,6 +14,7 @@ import {
   loadSavedDrafts,
   nextRecovery,
   unsettledReplies,
+  findUnconfirmed,
   settlePending,
   prepareSubmission,
   SubmissionRefusedError,
@@ -142,6 +143,7 @@ const sources: Sources = {
     return { origin, local: isLocalOrigin(origin), known: true }
   },
   planConnection: args => planConnection(args),
+  findUnconfirmed: args => findUnconfirmed(args),
   pairDevice: async ([typed], store) => {
     const refused = (error: string) => ({ ok: false, id: '', state: 'refused' as const, error })
     const code = codeDigits(typed)

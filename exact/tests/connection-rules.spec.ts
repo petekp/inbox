@@ -14,49 +14,7 @@ import {
   type ConnectionInput,
   type ConnectionView,
 } from '../tools/connection-rules'
-
-const BASE: ConnectionInput = {
-  selectedSession: 's1',
-  pageCurrent: true,
-  pageVisible: true,
-  pageOnLine: true,
-  originKnown: true,
-  localApi: false,
-  matchingInbox: false,
-  inboxConnected: false,
-  inboxConnectionState: '',
-  inboxRunning: false,
-  inboxFailureText: '',
-  inboxPending: false,
-  inboxFailed: false,
-  inboxFailReason: '',
-  inboxFailMessage: '',
-  lastInboxReason: '',
-  lastInboxMessage: '',
-  dirCurrent: false,
-  dirPending: false,
-  dirFailed: false,
-  dirError: '',
-  dirFailReason: '',
-  dirFailMessage: '',
-  lastDirReason: '',
-  lastDirMessage: '',
-  draftsFailed: false,
-  verifiedSession: '',
-  foregroundReconnecting: false,
-  retryStep: 0,
-  receiptId: '',
-  receiptPending: false,
-}
-
-const ACTIVE = { connected: true, connectionState: 'active' }
-const LIVE: Partial<ConnectionInput> = {
-  matchingInbox: true,
-  inboxConnected: true,
-  inboxConnectionState: 'active',
-  verifiedSession: 's1',
-  dirCurrent: true,
-}
+import { ACTIVE, BASE, LIVE } from './connection-input'
 
 type DraftItem = { id: string; session: string; row: string; text: string }
 

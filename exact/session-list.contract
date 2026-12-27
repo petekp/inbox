@@ -48,6 +48,7 @@ component SessionList
     search: string
     selected: string
     error: string
+    unread: bool
     canRetry: bool
     onRetry: action
     loading: bool
@@ -121,6 +122,6 @@ component SessionList
         else
           for s in entries key=s.id
             SessionRow(s=s, selected=selected, rail=rail, onSelect=onSelect)
-        if entries.length == 0 and (not unsearched or error == "")
+        if entries.length == 0 and not unread
           text (loading and unsearched ? "Reading your sessions…" : "No matching sessions.") padding="12px 10px"
             color="ink.muted"

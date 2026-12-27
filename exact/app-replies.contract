@@ -1,9 +1,9 @@
-use isUndoAction, terminalReceipt, QueuedReply, Draft, Place, draftFor, rowVersionOf from "./model.contract"
+use isUndoAction, terminalReceipt, QueuedReply, UnconfirmedDrafts, Draft, Place, draftFor, rowVersionOf from "./model.contract"
 
 members App
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
-  derive unconfirmedDrafts = drafts.filter(d => unsettledReplies.concat(submittedReply).filter(q => q.draft == d.id and q.revision == d.revision and q.text == d.text).length > 0).map(d => d.id)
+  resource unconfirmed = findUnconfirmed(drafts, unsettledReplies.concat(submittedReply)) as shape UnconfirmedDrafts else empty() transient
   derive activeReplyWaiting = receiptWaiting and submittedDraft == replyId
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
   derive isSubmittedText = (activeReplyWaiting and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
@@ -17,7 +17,7 @@ members App
     else if input
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(inbox.asks.concat(inbox.findings), row), text=kept.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(inbox.asks.concat(inbox.findings), row), start="", text=kept.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id

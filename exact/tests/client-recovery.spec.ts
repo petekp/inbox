@@ -136,7 +136,7 @@ test('a replaced unconfirmed reply does not come back as a saved reply once its 
     const storage = diskStorage(root)
     const draft = {
       ...{ id: 'draft-i1', row: 'i1', session: 'a'.repeat(64), title: 'Question' },
-      ...{ key: 'b'.repeat(64), version: '', revision: 0, text: 'old' },
+      ...{ key: 'b'.repeat(64), version: '', start: '', revision: 0, text: 'old' },
     }
     await storeDrafts(storage, [draft])
     const reply = { session: draft.session, key: draft.key, row: draft.row, draft: draft.id }
@@ -226,7 +226,7 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
   try {
     const storage = diskStorage(root)
     const old = {
-      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', revision: 0 },
+      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', start: '', revision: 0 },
       ...{ title: 'Question', text: 'Earlier text' },
     }
     await storeDrafts(storage, [old])
@@ -293,6 +293,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       title: 'Question',
       key: 'b'.repeat(64),
       version: '',
+      start: '',
       revision: 0,
       text: 'Discard this pending reply',
     }
@@ -330,6 +331,7 @@ test('a restarted client keeps pending replies separate through a failure and a 
       title: row,
       text: 'Reply ' + row,
       version: '',
+      start: '',
       revision: 0,
     }))
     await storeDrafts(storage, drafts)
@@ -379,6 +381,7 @@ test.each(['', '  \n'])(
         key: 'b'.repeat(64),
         title: 'Plan',
         version: '',
+        start: '',
         text: 'Use plan A',
         revision: 1,
       }
@@ -415,6 +418,7 @@ test('retyping the same words on two waiting rows keeps both new drafts after th
       title: row,
       text: 'Keep these words',
       version: '',
+      start: '',
       revision: 1,
     }))
     await storeDrafts(storage, drafts)

@@ -266,10 +266,12 @@ shape Draft
   title: string
   key: string
   version: string
+  start: string
   text: string
 
+fn hasUnsentText(d: Draft): bool = d.text.trim() != "" and d.text != d.start
 fn firstId(rows: Row[]): string = match first(rows) { case some(r) => r.id, case none => "" }
-fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(revision=0, id="", row="", session="", title="", key="", version="", text="") }
+fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(revision=0, id="", row="", session="", title="", key="", version="", start="", text="") }
 fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.version, case none => "" }
 fn rowTitleOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.title, case none => "" }
 fn replyAction(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => match first(r.actions.filter(a => a.input)) { case some(a) => a.key, case none => "" }, case none => "" }
@@ -364,6 +366,7 @@ shape ConnectionInput
   lastInboxReason: string
   lastInboxMessage: string
   dirCurrent: bool
+  dirEmpty: bool
   dirPending: bool
   dirFailed: bool
   dirError: string
@@ -390,6 +393,8 @@ shape ConnectionView
   readError: string
   dirError: string
   canRetry: bool
+  pageReportsOutage: bool
+  isSessionListUnread: bool
   pollLive: bool
   retryFast: bool
   retryMedium: bool
@@ -402,6 +407,9 @@ shape QueuedReply
   id: string
   draft: string
   text: string
+
+shape UnconfirmedDrafts
+  ids: string[]
 
 shape Recovery
   revision: number

@@ -399,7 +399,7 @@ test('viewer heartbeat on scope:all returns disabled no-op, and drafts saved wit
   const drafts = await loadSavedDrafts(storage as never, async () => {
     throw new Error('directory should not be fetched for scope drafts')
   })
-  expect(drafts).toEqual(saved.map(d => ({ ...d, version: '', revision: 0 })))
+  expect(drafts).toEqual(saved.map(d => ({ ...d, version: '', start: '', revision: 0 })))
 })
 
 test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, support Open PR, and guard dialog/options/status', async () => {
