@@ -1,5 +1,23 @@
 # The inbox in the Herdr app
 
+In a Herdr app terminal, the inbox can open in a pane beside the terminal.
+
+## The first time
+
+1. Start Claude Code or omp in a Herdr app terminal, and type `/inbox`. The
+   first time, the inbox opens in the terminal and asks "Install the inbox's
+   Herdr mod?". Press Install. The ChatGPT app asks the same question on its
+   Inbox tab. For agy, the [Antigravity install](../antigravity/README.md#install)
+   adds the mod.
+2. Type `/inbox` again. The inbox opens in a pane to the right of the
+   terminal.
+3. The pane follows the last terminal you focused in its tab. **All** adds
+   other sessions. Use ← and → to switch tabs, `j` and `k` to move between
+   rows, and esc to return to the terminal.
+
+Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
+asked again.
+
 ## Opening the pane
 
 In Claude Code and omp, type `/inbox`. In agy, type `/inbox` and
