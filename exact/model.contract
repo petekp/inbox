@@ -323,6 +323,9 @@ shape Navigation
 
 shape Viewport
   width: number
+  height: number
+  keyboardHeight: number
+  pointer: string
   prefersReducedMotion: bool
 
 shape Page
