@@ -187,16 +187,18 @@ function memoryPlace(files: Record<string, string>): HistoryPlace & { writes: st
         Object.keys(files)
           .filter(p => p.startsWith(`${folder}/`))
           .map(p => ({ name: p.slice(folder.length + 1), mtimeMs: files[p]!.length })),
-      read: async path => {
-        if (!(path in files)) throw new Error('ENOENT')
-        return files[path]!
-      },
+      read: async path => files[path] ?? null,
       write: async (path, text) => {
         writes.push(path)
         files[path] = text
       },
     },
   }
+}
+
+async function saveAnswers(place: HistoryPlace, id: string, before: Session, after: Session, now: number) {
+  const step = await historyStep(place, id, before, after, now)
+  await step.record?.(step.session)
 }
 
 function seededPlace(created: number) {
@@ -237,17 +239,23 @@ describe('the history step on a save', () => {
 
   test('stores a match on a new question, drawn only once the baseline week has passed', async () => {
     const during = await historyStep(seededPlace(NOW - BASELINE_MS + DAY), 's1', before, added(), NOW)
-    expect(during.ledger.items[0]?.earlier).toMatchObject({ answer: 'Yes, after five', repo: 'kiosk', isShown: false })
+    expect(during.session.ledger.items[0]?.earlier).toMatchObject({
+      answer: 'Yes, after five',
+      repo: 'kiosk',
+      isShown: false,
+    })
     const after = await historyStep(seededPlace(NOW - BASELINE_MS - DAY), 's1', before, added(), NOW)
-    expect(after.ledger.items[0]?.earlier?.isShown).toBe(true)
+    expect(after.session.ledger.items[0]?.earlier?.isShown).toBe(true)
   })
 
   test('writes the session’s file when a question closes, and leaves a save that adds and closes nothing alone', async () => {
     const place = seededPlace(NOW - 30 * DAY)
     const open = added()
-    expect(await historyStep(place, 's1', open, open, NOW)).toBe(open)
+    expect((await historyStep(place, 's1', open, open, NOW)).session).toBe(open)
     const closed = { ...open, ledger: closeItem(open.ledger, 'i1', { how: 'answered', outcome: 'Five' }, NOW) }
-    await historyStep(place, 's1', open, closed, NOW)
+    const step = await historyStep(place, 's1', open, closed, NOW)
+    expect(place.writes).toEqual([])
+    await step.record?.(step.session)
     expect(place.writes).toEqual([`${place.folder}/${historyFileName('codex', 's1')}`])
   })
 
@@ -255,7 +263,7 @@ describe('the history step on a save', () => {
     const seeded = seededPlace(NOW - 30 * DAY)
     const place = { ...seeded, fs: { ...seeded.fs, list: () => Promise.reject(new Error('locked')) } }
     const changed = added()
-    expect(await historyStep(place, 's1', before, changed, NOW)).toBe(changed)
+    expect((await historyStep(place, 's1', before, changed, NOW)).session).toBe(changed)
   })
 })
 
@@ -271,6 +279,7 @@ describe('the date of an answer the agent reused', () => {
   })
   const savedIn = async (place: HistoryPlace) => {
     const text = await place.fs.read(`${place.folder}/${historyFileName('codex', 's1')}`)
+    if (text === null) throw new Error('No question history was saved')
     const { questions }: HistoryFile = JSON.parse(text)
     return questions.map(q => [q.answer, q.answeredAt])
   }
@@ -279,10 +288,10 @@ describe('the date of an answer the agent reused', () => {
     for (const answer of ['Yes, after five', 'answered before: "Yes, after five".']) {
       const place = seededPlace(NOW - 30 * DAY)
       const closed = answeredBy(open, answer, 1)
-      await historyStep(place, 's1', open, closed, NOW)
+      await saveAnswers(place, 's1', open, closed, NOW)
       expect(await savedIn(place)).toEqual([['Yes, after five', NOW - 3 * DAY]])
       const later = { ...closed, ledger: { ...closed.ledger, turn: 2, closed: [...closed.ledger.closed] } }
-      await historyStep(place, 's1', closed, later, NOW + DAY)
+      await saveAnswers(place, 's1', closed, later, NOW + DAY)
       expect(await savedIn(place)).toEqual([['Yes, after five', NOW - 3 * DAY]])
     }
   })
@@ -306,7 +315,7 @@ describe('the date of an answer the agent reused', () => {
       [pressed, 'Yes, after five'],
     ] as const) {
       const place = seededPlace(NOW - 30 * DAY)
-      await historyStep(place, 's1', open, closed, NOW)
+      await saveAnswers(place, 's1', open, closed, NOW)
       expect(await savedIn(place)).toEqual([[answer, NOW]])
     }
   })
@@ -321,7 +330,7 @@ describe('the date of an answer the agent reused', () => {
 
   test('is not guessed when no earlier answer is the one the close names', async () => {
     const place = seededPlace(NOW - 30 * DAY)
-    await historyStep(place, 's1', open, answeredBy(open, 'answered before: After ten', 1), NOW)
+    await saveAnswers(place, 's1', open, answeredBy(open, 'answered before: After ten', 1), NOW)
     expect(place.writes).toEqual([])
   })
 })

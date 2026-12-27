@@ -17,7 +17,7 @@ import { childEnded } from '../../core/domain/status-children'
 import { refreshStatus } from '../../core/runtime/status-records'
 import { activityOf, askOutcome, askQuestions, permissionOf } from './tool-calls'
 import type { Dialog, SessionStatus } from '../../types'
-import { isRunContinuing, isUnattended, sessionIdOf } from './host-context'
+import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
 import { textOfBlocks } from './omp-messages'
@@ -36,6 +36,18 @@ type BranchEntry = {
     isError?: unknown
     details?: unknown
   }
+}
+
+function lastToolCall(branch: readonly BranchEntry[], id: unknown): Block | undefined {
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i]
+    const blocks = entry?.type === 'message' ? entry.message?.content : undefined
+    if (!Array.isArray(blocks)) continue
+    const call = blocks.findLast(block => block.type === 'toolCall' && block.id === id)
+    if (call) return call
+  }
+
+  return undefined
 }
 
 export function activityHandlers(context: HostContext, sessions: SessionCalls) {
@@ -68,7 +80,8 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     if (!id || !isOwnSubagent(ref)) return
     const at = deps.now()
     const label = labelOf(frame.description)
-    if (label !== null) labels.set(ref, label)
+    if (frame.status !== 'started') labels.delete(ref)
+    else if (label !== null) labels.set(ref, label)
     const started = (o: SessionStatus | null) => {
       const name = label ?? o?.children.find(c => c.ref === ref)?.name ?? nameInWords(ref)
       return childStarted(o, { ref, kind: 'subagent', name }, at)
@@ -89,26 +102,6 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     if (!isNewLabel && !isActivityWorthSaving(ref, at)) return
     if (label !== null) labels.set(ref, label)
     await change(id, s => statusChanged(s, o => childWorked(named(o, ref, label), ref, at))).catch(() => undefined)
-  }
-
-  /**
-   * Notes the main agent's activity, and runs the Status call when the running turn is due one. Activity notes are
-   * best effort, so a failed write never surfaces as an extension error.
-   */
-  const noteQuietly = async (ctx: OmpContext, line: string | null) => {
-    if (!line) return
-    let isClaimed = false
-    try {
-      await change(sessionIdOf(ctx), s => {
-        const noted = noteActivity(s, line)
-        const claimed = claimedStatusRefresh(noted, deps.now())
-        isClaimed = claimed !== noted
-        return claimed
-      })
-    } catch {
-      return
-    }
-    if (isClaimed) deps.background(refreshStatus(updateHostFor(ctx)))
   }
 
   /** Each running bash call that waits on a delegate: its command, when it started, and the Status before it started. */
@@ -168,14 +161,13 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     const id = sessionIdOf(ctx)
     const target = rewindTargets.get(id)
     rewindTargets.delete(id)
+    if (event.newLeafId === target) return
     const branch = ctx.sessionManager.getBranch() as readonly BranchEntry[]
     const leaf = branch.at(-1)
     const result = leaf?.type === 'message' ? leaf.message : undefined
-    const isNewAnswer = leaf?.id === event.newLeafId && leaf?.id !== target
-    if (!isNewAnswer || result?.role !== 'toolResult' || result.toolName !== 'ask') return
-    const call = branch
-      .flatMap(e => (e.type === 'message' && Array.isArray(e.message?.content) ? e.message.content : []))
-      .findLast(block => block.type === 'toolCall' && block.id === result.toolCallId)
+    const isNewAnswer = leaf?.id === event.newLeafId && result?.role === 'toolResult' && result.toolName === 'ask'
+    if (!isNewAnswer) return
+    const call = lastToolCall(branch, result.toolCallId)
     await onToolResult(
       {
         toolCallId: String(result.toolCallId),
@@ -241,23 +233,31 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   ) => {
     if (isUnattended(ctx)) return
     waits.delete(event.toolCallId)
-    await noteQuietly(ctx, activityOf(event.toolName, event.input))
-    if (event.toolName === 'bash') {
-      const command = (event.input as { command?: unknown }).command
-      if (typeof command !== 'string') return
-      let addsPr = false
+    const { id, isCurrent } = sessionOwner(ctx, memory)
+    const activity = activityOf(event.toolName, event.input)
+    const command = event.toolName === 'bash' && typeof event.input.command === 'string' ? event.input.command : null
+    if (activity || command !== null) {
       const at = deps.now()
+      let addsPr = false
+      let isClaimed = false
       try {
-        await change(sessionIdOf(ctx), s => {
-          const after = noteCommandOutput(s, command, textOfBlocks(event.content))
-          addsPr = addsTabPr(s, after)
-          return statusChanged(after, o => delegatesRan(o, command, at))
+        await change(id, s => {
+          let after = noteActivity(s, activity)
+          if (command !== null) {
+            after = noteCommandOutput(after, command, textOfBlocks(event.content))
+            addsPr = addsTabPr(s, after)
+            after = statusChanged(after, o => delegatesRan(o, command, at))
+          }
+          const claimed = activity ? claimedStatusRefresh(after, at) : after
+          isClaimed = claimed !== after
+          return claimed
         })
       } catch {
         return
       }
+      if (!isCurrent()) return
+      if (isClaimed) deps.background(refreshStatus(updateHostFor(ctx)))
       if (addsPr) fetchPrsNow(ctx)
-      return
     }
     if (event.toolName !== 'ask') return
     const outcome = askOutcome(event)
@@ -265,7 +265,7 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     const questions = askQuestions(event.input)
     const line = dialogActivity(questions, outcome)
     const endedAt = deps.now()
-    await change(sessionIdOf(ctx), s => {
+    await change(id, s => {
       const noted = noteActivity(s, line)
       if (outcome.kind === 'dismissed') return noteDialog(noted, null, questions)
 
@@ -274,6 +274,12 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   }
 
   return {
+    reset: () => {
+      labels.clear()
+      waits.clear()
+      runningCalls.clear()
+      rewindTargets.clear()
+    },
     onSubagentLifecycle,
     onSubagentProgress,
     onToolExecutionStart,

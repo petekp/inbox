@@ -84,7 +84,7 @@ test('a Group press its host never takes ends at its give-up time while the sess
   const outcome = await provider.apply(
     KEY,
     { action: 'explain', id: question.id },
-    { preconditions: [], label: 'Explain', uiPressId: 1, now: start },
+    { homeKey: entry().homeKey, preconditions: [], label: 'Explain', uiPressId: 1, now: start },
   )
   expect(outcome.is).toBe('taken')
   await provider.refresh(NO_WAIT, false, start)
@@ -106,7 +106,14 @@ test('an answer pressed in Group leaves its row at the press, and the row return
   const pressed = provider.apply(
     KEY,
     { action: 'answer', id: question.id, option },
-    { preconditions: [], label: option, uiPressId: 1, now: start, onSent: () => drawsAsked++ },
+    {
+      homeKey: entry().homeKey,
+      preconditions: [],
+      label: option,
+      uiPressId: 1,
+      now: start,
+      onSent: () => drawsAsked++,
+    },
   )
   provider.summarizePressed()
   expect(asks()).not.toContain(question.id)

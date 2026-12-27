@@ -438,8 +438,8 @@ export class SessionPage {
   private saveCollapse(row: string, isCollapsed: boolean, cx: LookContext): void {
     const read = this.readSession
     if (this.entry === null || read === null) return
-    const { place, sessionKey, sessionId } = this.entry
+    const { place, homeKey, sessionId } = this.entry
     const to = { appHome: place.appHome(), sessionId }
-    this.pane.collapses.save({ io: place.io, sessionKey, to, read, row, collapse: { isCollapsed, at: Date.now() } }, cx)
+    this.pane.collapses.save({ io: place.io, homeKey, to, read, row, collapse: { isCollapsed, at: Date.now() } }, cx)
   }
 }

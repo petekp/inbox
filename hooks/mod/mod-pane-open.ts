@@ -8,8 +8,8 @@ import { scrollToTabStart } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { wakeForHeldSends } from './mod-press-run'
 import { findPrs } from './mod-prs'
-import { currentOwner } from './mod-sessions'
-import { cancelUndoScroll, paneState } from './mod-state'
+import { currentOwner, isCurrent } from './mod-sessions'
+import { cancelUndoScroll, mod, paneState } from './mod-state'
 import type { RenderSurface } from 'claude-code'
 import { fieldKey, FOCUS_REST_KEY, openedField, openFields, paneHasKeys } from '../pane/pane-keys'
 import { takeShownRows } from '../pane/pane-status-shown'
@@ -74,12 +74,14 @@ export async function paneOpened(m: PaneOpenCalls) {
  * leaves the real session's look alone. `isOpen` is whether the pane shows, when the caller knows.
  */
 export async function syncLook(m: PaneOpenCalls, isOpen?: boolean) {
+  const owner = currentOwner()
   if (await m.atoms.demo.read()) return
   const [ui, isPaneOpen, now] = await Promise.all([readUi(m), isOpen ?? isPaneShown(m), m.clock.now()])
+  if (!mod.isOn || !isCurrent(owner)) return
   const isShown = isPaneOpen && ui.tab === 'overview'
   const shown = isShown ? {} : takeShownRows()
-  await m.commit(currentOwner(), s => withLook(s, isShown, now, shown)).catch(() => undefined)
-  followDelegates(m, isShown)
+  await m.commit(owner, s => withLook(s, isShown, now, shown)).catch(() => undefined)
+  if (mod.isOn && isCurrent(owner)) followDelegates(m, isShown)
 }
 
 function delegateCallsOf(m: PaneOpenCalls) {

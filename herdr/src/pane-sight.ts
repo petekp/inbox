@@ -5,6 +5,7 @@ import type { ReadHooks } from './entry-reads'
 import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
 import type { PanePages } from './pane-pages'
+import type { HomeKey } from './session-homes'
 import type { SessionPage } from './session-page'
 
 /**
@@ -313,11 +314,12 @@ export function cameBack(look: Look, cx: PaneContext): void {
 
 /** Tells the session pages of the pane, and its sight, of each read of their sessions. */
 export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext'>, cx: LookContext): ReadHooks {
-  const shownOf = (key: SessionKey) => [look.page, look.shownNext.page].find(page => page.key === key)
+  const shownOf = (key: SessionKey, home: HomeKey) =>
+    [look.page, look.shownNext.page].find(page => page.key === key && page.homeKey === home)
 
   return {
-    held: key => shownOf(key)?.took(cx),
-    settled: key => shownOf(key)?.settled(cx),
+    held: (key, home) => shownOf(key, home)?.took(cx),
+    settled: (key, home) => shownOf(key, home)?.settled(cx),
     changed: () => cx.notify(),
     ended: (key, begunAt) => look.sight.readEnded(key, begunAt),
   }

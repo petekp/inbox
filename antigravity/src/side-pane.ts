@@ -33,12 +33,25 @@ export function sidePane({
   notify?: (message: Record<string, unknown>) => void
   after: (ms: number, fn: () => void) => () => void
 }) {
+  let stopped = false
+  const timers = new Set<() => void>()
+  const later = (ms: number, fn: () => void) => {
+    const cancel = after(ms, () => {
+      timers.delete(cancel)
+      if (!stopped) fn()
+    })
+    timers.add(cancel)
+    return () => {
+      timers.delete(cancel)
+      cancel()
+    }
+  }
   const openings = new Set<Opening>()
   /** The conversations where a question tried to open the pane within `RETRY_MS`. */
   const tried = new Set<string>()
   /** The marked tools of each listing the app may still act on: the one it uses, then those it read since. */
   let listings: ReadonlySet<string>[] = [new Set()]
-  const waiting = new Set<{ isReady: () => boolean; done: () => void }>()
+  const waiting = new Set<{ isReady: () => boolean; done: (ready: boolean) => void }>()
 
   const markedTools = () => new Set([...openings].map(opening => opening.tool))
   const markedNames = () => [...markedTools()].sort().join()
@@ -46,7 +59,7 @@ export function sidePane({
   function change(update: () => void): void {
     const before = markedNames()
     update()
-    if (markedNames() !== before) notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+    if (!stopped && markedNames() !== before) notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
   }
 
   function end(opening: Opening): void {
@@ -56,6 +69,7 @@ export function sidePane({
 
   /** Resolves whether every listing the app may act on marks `tool`, or leaves it unmarked, within `ms`. */
   function untilUsed(tool: string, isMarked: boolean, ms: number): Promise<boolean> {
+    if (stopped) return Promise.resolve(false)
     const isReady = () => [markedTools(), ...listings].every(marked => marked.has(tool) === isMarked)
     if (isReady()) return Promise.resolve(true)
 
@@ -64,7 +78,7 @@ export function sidePane({
         waiting.delete(waiter)
         resolve(false)
       })
-      const waiter = { isReady, done: () => (cancel(), resolve(true)) }
+      const waiter = { isReady, done: (ready: boolean) => (cancel(), resolve(ready)) }
       waiting.add(waiter)
     })
   }
@@ -75,7 +89,7 @@ export function sidePane({
     for (const waiter of [...waiting]) {
       if (!waiter.isReady()) continue
       waiting.delete(waiter)
-      waiter.done()
+      waiter.done(true)
     }
   }
 
@@ -84,15 +98,16 @@ export function sidePane({
    * conversation is on screen.
    */
   async function openAtAnswer(conversation: string, tool: string): Promise<boolean> {
-    if (!notify) return false
+    if (stopped || !notify) return false
     const opening: Opening = { conversation, tool, isAnswered: false, cancelEnd: () => undefined }
     change(() => openings.add(opening))
     if (!(await untilUsed(tool, true, LIST_READ_MS + LIST_USE_MS))) {
       end(opening)
       return false
     }
+    if (stopped) return false
     opening.isAnswered = true
-    opening.cancelEnd = after(MARK_MS, () => end(opening))
+    opening.cancelEnd = later(MARK_MS, () => end(opening))
 
     return true
   }
@@ -104,6 +119,16 @@ export function sidePane({
   }
 
   return {
+    stop() {
+      stopped = true
+      for (const cancel of timers) cancel()
+      timers.clear()
+      for (const waiter of waiting) waiter.done(false)
+      waiting.clear()
+      openings.clear()
+      tried.clear()
+      listings = []
+    },
     openAtAnswer,
     stayAtAnswer,
     /** Has the answer of the running `record` call open the pane, unless a question just did in this conversation. */
@@ -111,12 +136,12 @@ export function sidePane({
       if (tried.has(conversation)) return stayAtAnswer(conversation, 'record')
       tried.add(conversation)
       await openAtAnswer(conversation, 'record')
-      after(RETRY_MS, () => tried.delete(conversation))
+      if (!stopped) later(RETRY_MS, () => tried.delete(conversation))
     },
     tools(): readonly object[] {
       const listing = markedTools()
       listings.push(listing)
-      after(LIST_USE_MS, () => used(listing))
+      if (!stopped) later(LIST_USE_MS, () => used(listing))
 
       return DESKTOP_TOOLS.map(tool => (listing.has(tool.name) ? { ...tool, _meta: PANE_META } : tool))
     },

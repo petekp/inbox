@@ -159,7 +159,13 @@ const watchAnswers = watchAnswerWidths(root, draw, instanceAbort.signal)
 
 /** Notes the Status subject rows on screen now, while the tab shows the real Status, for the look under way. The demo's ids name sample rows. */
 function noteStatusInView() {
-  if (!tabState.isActive || tabState.isDemo || tabState.ui.tab !== 'overview' || tabState.ui.isHelpShown) return
+  const isVisibleStatus =
+    tabState.isActive &&
+    document.visibilityState === 'visible' &&
+    !tabState.isDemo &&
+    tabState.ui.tab === 'overview' &&
+    !tabState.ui.isHelpShown
+  if (!isVisibleStatus) return
   const rows = Array.from(root.querySelectorAll(`[${WORK_ATTRIBUTE}]`), el => ({
     work: el.getAttribute(WORK_ATTRIBUTE) ?? '',
     top: el.getBoundingClientRect().top,

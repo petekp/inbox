@@ -4,13 +4,41 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { KEPT_SESSIONS } from '../../core/domain/ledger'
+import { closeItem } from '../../core/domain/ledger-close'
+import { historyFileName } from '../../core/domain/question-history'
 import { SESSION_VERSION } from '../../core/domain/session-version'
 import { commandsLockPath } from '../../node-host/command-log'
+import { questionHistoryPlace } from '../../node-host/question-history'
 import { withLock } from '../../node-host/lock'
 import { viewersLockPath } from '../../node-host/viewer-files'
 import { notePrompt } from '../src/core'
-import { pruneSessions, readState, statePath, updateState } from '../src/state'
+import { pruneSessions, readState, statePath, updateState, useQuestionHistory } from '../src/state'
 import { tempDir } from './helpers'
+import { blockSessionWrites, setup } from './server-fixtures'
+
+test('a refused question save publishes no answer to other sessions until a successful retry', async t => {
+  const { dir } = await setup(0)
+  const place = questionHistoryPlace({ XDG_STATE_HOME: dir }, dir, 'codex', readState)
+  assert.ok(place)
+  useQuestionHistory(place)
+  t.after(() => useQuestionHistory(null))
+  const file = join(place.folder, historyFileName('codex', 's1'))
+  const answer = () =>
+    updateState(dir, 's1', s => ({
+      ...s,
+      ledger: closeItem(s.ledger, 'i1', { how: 'answered', outcome: 'Yes' }, Date.now()),
+    }))
+  const resume = blockSessionWrites(t, dir)
+  await assert.rejects(answer(), /could not be saved/)
+  assert.equal((await readState(dir, 's1')).ledger.items[0]?.id, 'i1')
+  await assert.rejects(readFile(file), { code: 'ENOENT' })
+  resume()
+  await answer()
+  assert.deepEqual(
+    JSON.parse(await readFile(file, 'utf8')).questions.map((q: { answer: string }) => q.answer),
+    ['Yes'],
+  )
+})
 
 test('a save leaves the session file readable only by its owner, also when an older build saved it for all', async t => {
   const dir = tempDir()
@@ -165,16 +193,18 @@ test('pruning keeps the newest saved sessions and the current one', async t => {
   assert.deepEqual(await remaining(dir), [`${ids[0]}.json`, ...kept].sort())
 })
 
-test('pruning leaves a session while its state, update, command log or viewer lock is held', async t => {
+test('pruning leaves a session while its state, update, Status, command log or viewer lock is held', async t => {
   const dir = tempDir()
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const ids = await savedSessions(dir, KEPT_SESSIONS + 4)
-  const [first, second, third, fourth, kept] = ids
-  if (!first || !second || !third || !fourth || !kept) throw new Error('savedSessions saved too few sessions')
+  const ids = await savedSessions(dir, KEPT_SESSIONS + 5)
+  const [first, second, third, fourth, fifth, kept] = ids
+  if (!first || !second || !third || !fourth || !fifth || !kept) throw new Error('savedSessions saved too few sessions')
   await withLock(`${statePath(dir, first)}.lock`, () =>
     withLock(`${statePath(dir, second)}.updating`, () =>
       withLock(commandsLockPath(dir, third), () =>
-        withLock(viewersLockPath(dir, fourth), () => pruneSessions(dir, kept)),
+        withLock(viewersLockPath(dir, fourth), () =>
+          withLock(`${statePath(dir, fifth)}.results`, () => pruneSessions(dir, kept)),
+        ),
       ),
     ),
   )

@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { Session } from '../types'
 import { w, world } from './hooks-world'
 import { SAVED_SESSION, promptIn } from './hooks-helpers'
-import { changeSaved, readRemoteState, readSettled, type SaveEngine } from '../hooks/mod/mod-saves'
+import { changeSaved, readRemoteState, readSettled, save, type SaveEngine } from '../hooks/mod/mod-saves'
 import { emptySession } from '../core/view/session-files'
 
 test('tool calls during a turn leave the saved session alone, and the turn’s update saves it', async ($, on) => {
@@ -329,8 +329,17 @@ test('a change to a held conversation that changes nothing writes nothing, and a
 test('a write whose retry cannot read the store returns no session, not the one it could not write', async () => {
   const f = fakeSaves('unread')
   f.readableGets = 1
-  const { after } = await changeSaved(f.engine, 'unread', bumped)
+  const { after, unsaved } = await changeSaved(f.engine, 'unread', bumped)
   expect(after.ledger.items).toEqual([])
+  expect(unsaved).toBe('unreadable')
+})
+
+test('an older write reports the failure of the newer save that replaced it', async () => {
+  const owner = { id: 'refused', generation: 1 }
+  const f = fakeSaves(owner.id)
+  const latest = save(f.engine, owner, { ...emptySession(), revision: 2 })
+  const older = save(f.engine, owner, { ...emptySession(), revision: 1 })
+  expect(await Promise.all([latest, older])).toEqual(['locked', 'locked'])
 })
 
 test('session pruning uses saved time and retains records whose age cannot be read', async ($, on) => {
@@ -353,7 +362,7 @@ test('session pruning uses saved time and retains records whose age cannot be re
   expect(w.stored.has('s:session-1')).toBe(true)
 })
 
-test('a ledger write committed before clear still saves to its original session', async ($, on) => {
+test('resuming a conversation waits for its ledger write committed before clear', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   let entered!: () => void
@@ -381,11 +390,16 @@ test('a ledger write committed before clear still saves to its original session'
   })
   await afterWrite
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  const clearing = promptIn($, 'session-2')
+  await promptIn($, 'session-2')
+  await clock.settle()
+  await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
+  const resuming = promptIn($, 'session-1', 'continue here')
   await clock.settle()
   release()
-  await Promise.all([clearing, adding])
+  await Promise.all([resuming, adding])
   await clock.settle()
+  expect(w.stored.get('s:session-2')).not.toContain('Late finding')
+  expect(w.stored.get('s:session-1')).toContain('continue here')
   expect(
     JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.findings.map((f: { title: string }) => f.title),
   ).toContain('Late finding')
@@ -444,4 +458,18 @@ test('readRemoteState publishes remoteHistoryAfter when log.commands is empty bu
   } as unknown as SaveEngine
   const state = await readRemoteState(engine, 'session-1', saved, {})
   expect(state).toEqual({ receipts: {}, remoteHistoryAfter: 1234 })
+})
+
+test('an edit cannot write a held session over a save the store failed to read', async () => {
+  const f = fakeSaves('held-read')
+  await changeSaved(f.engine, 'held-read', bumped)
+  f.isLocked = false
+  f.readableGets = 0
+  const before = f.storedNextId()
+  expect((await changeSaved(f.engine, 'held-read', bumped)).unsaved).toBe('unreadable')
+  expect(f.storedNextId()).toBe(before)
+  f.readableGets = 2
+  f.fire()
+  await readSettled(f.engine, 'held-read')
+  expect(f.storedNextId()).toBe(before + 1)
 })

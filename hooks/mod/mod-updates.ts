@@ -72,7 +72,7 @@ function catchUpStatus(m: UpdateCalls, owner: Owner, transcript: string): Status
  * The model's answer to a catch-up over the whole conversation: from a fork of it, or from the transcript when there
  * is nothing to fork.
  */
-async function catchUpReply(m: UpdateCalls, owner: Owner): Promise<CatchUpReply> {
+async function catchUpReply(m: UpdateCalls, owner: Owner, canAsk: () => Promise<boolean>): Promise<CatchUpReply> {
   if (!isCurrent(owner)) return { kind: 'failed', heard: null }
   const [{ ledger }, shown, transcript] = await Promise.all([
     m.atoms.session.read(),
@@ -82,6 +82,8 @@ async function catchUpReply(m: UpdateCalls, owner: Owner): Promise<CatchUpReply>
   // The Status call reads the transcript.
   const statusCall = transcript ? catchUpStatus(m, owner, transcript) : null
   const forkedAt = await m.clock.now()
+  if (!(await canAsk())) return { kind: 'superseded' }
+  if (!isCurrent(owner)) return { kind: 'failed', heard: null }
   const forked = await m.model.fork({ prompt: catchUpPrompt(CLAUDE_CODE, ledger, shown), effort: 'low' })
   if (!isCurrent(owner)) return { kind: 'failed', heard: null }
   // A fork has nothing to read until this process sends its first request,
@@ -148,7 +150,7 @@ export function updateLedger(m: UpdateCalls) {
       names: CLAUDE_CODE,
       delegate: () => modDelegate(m.herdr, m, owner.id),
       asksBelow: () => modAsksBelow(m),
-      catchUp: () => catchUpReply(m, owner),
+      catchUp: (_s, canAsk) => catchUpReply(m, owner, canAsk),
       inOrder: fn => resultsOrder.run(owner.id, fn),
       background: statuses => void statuses,
       records: recordsOf(m, owner),

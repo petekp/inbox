@@ -68,23 +68,20 @@ members App
     let direction = k == "j" or k == "ArrowDown" ? 1 : k == "k" or k == "ArrowUp" ? -1 : 0
     if direction != 0 and statusAskIds.length > 0
       let at = statusAskIds.indexOf(statusSelected)
-      let target = at < 0 ? statusAskIds.at(direction > 0 ? 0 : -1) : statusAskIds.at((at + direction + statusAskIds.length) % statusAskIds.length)
-      match target
-        case some(id)
-          selectStatusAsk(id)
-          match first(inbox.statusRows.filter(s => s.ask == id))
-            case some(line)
-              scrollIntoView(`content-${top(nav).id}-status-${line.id}`, block="nearest")
-            case none
-              interaction = interaction
+      let count = statusAskRows.length
+      let nextIndex = at < 0 ? (direction > 0 ? 0 : -1) : (at + direction + count) % count
+      match statusAskRows.at(nextIndex)
+        case some(line)
+          selectStatusAsk(line.ask)
+          scrollIntoView(`content-${top(nav).id}-status-${line.id}`, block="nearest")
         case none
           interaction = interaction
       preventDefault()
     else if k == keyMap.collapse and statusSelected != ""
       toggleStatusAsk(statusSelected)
       preventDefault()
-    else if not statusGuarded and not disconnected and not pending(sent) and not pending(forgotten)
-      match first(inbox.asks.filter(r => r.id == statusOpenAsk and statusOpenAsk != ""))
+    else if statusOpenAsk != "" and not statusGuarded and not disconnected and not pending(sent) and not pending(forgotten)
+      match first(inbox.asks.filter(r => r.id == statusOpenAsk))
         case some(row)
           match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
             case some(item)

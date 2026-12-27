@@ -1,4 +1,4 @@
-import type { Closed, LastAction, PrView, PrViews } from '../../types'
+import type { Closed, LastAction, PrView, PrViews, Session } from '../../types'
 import { inPrOrder, rankOf } from '../domain/prs'
 import { closedRowState } from './rows'
 import { isSettledInPlace, isShownSince, isUndoLeft } from './timing'
@@ -15,13 +15,11 @@ export const PR_DISMISSED_LABEL = 'Dismissed'
 export const PR_MERGED_LABEL = 'Merged'
 export const PR_CLOSED_LABEL = 'Closed'
 
-export function isTracked(prState: PrViews, links: PrLinks, ref: string): boolean {
-  return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref
-}
+export function trackedPrRefs(prState: PrViews, links: PrLinks): ReadonlySet<string> {
+  const refs = new Set(splitLinked(prState, links).tracked)
+  if (prState.branchRef !== null) refs.add(prState.branchRef)
 
-/** Whether the session keeps a PR's view: the tab tracks the PR, or it is on the tab and left out, which keeps a fetch from reading it again. */
-function keepsView(prState: PrViews, links: PrLinks, ref: string): boolean {
-  return isTracked(prState, links, ref) || (tabPrs(links).includes(ref) && isLeftOut(prState, ref, links.madePrs))
+  return refs
 }
 
 /** The PR's Dismiss, by the person or by a fetch that found it finished, or null when its last press did not dismiss it. */
@@ -46,23 +44,25 @@ export function isDismissed(lastActions: Record<string, LastAction>, ref: string
  */
 export const DISMISSED_VIEW_KEPT_MS = 60_000
 
-/**
- * Whether a session keeps a PR's view: `keepsView` keeps it, or the PR was dismissed less than
- * `DISMISSED_VIEW_KEPT_MS` before `now` or while the look that writes shows the PRs tab, so a settled block and Undo
- * can draw it.
- */
-export function isViewKept(
-  prState: PrViews,
-  links: PrLinks,
-  lastActions: Record<string, LastAction>,
-  ref: string,
-  shownSince: number | null,
+export function keptPrViews(
+  { prViews, ledger, lastActions, shownSince }: Pick<Session, 'prViews' | 'ledger' | 'lastActions' | 'shownSince'>,
   now: number,
-): boolean {
-  const at = dismissedAt(lastActions, ref)
-  const isDismissedLately = at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince))
+): PrViews {
+  const entries = Object.entries(prViews.views)
+  if (entries.length === 0) return prViews
+  const tracked = trackedPrRefs(prViews, ledger)
+  const linked = new Set(tabPrs(ledger))
+  const isViewKept = (ref: string) => {
+    if (tracked.has(ref)) return true
+    // Keeping a linked PR's excluded view prevents the next fetch from reading it again.
+    if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true
+    const at = dismissedAt(lastActions, ref)
 
-  return keepsView(prState, links, ref) || isDismissedLately
+    return at !== null && (now - at < DISMISSED_VIEW_KEPT_MS || isShownSince(at, shownSince))
+  }
+  const kept = entries.filter(([ref]) => isViewKept(ref))
+
+  return kept.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept) }
 }
 
 /**
@@ -107,8 +107,12 @@ export function drawnPrs(
 ): DrawnPr[] {
   const { now, settleWindowMs } = placing
   const ranked = links.prOrder?.refs ?? []
-  const drawn = inPrOrder(Object.values(prState.views), ranked).flatMap((pr): Omit<DrawnPr, 'isRanked'>[] => {
-    if (isTracked(prState, links, pr.ref)) return [{ pr, state: { is: 'open' } }]
+  const views = Object.values(prState.views)
+  if (views.length === 0) return []
+  const tracked = trackedPrRefs(prState, links)
+  const candidates = views.filter(pr => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null)
+  const drawn = inPrOrder(candidates, ranked).flatMap((pr): Omit<DrawnPr, 'isRanked'>[] => {
+    if (tracked.has(pr.ref)) return [{ pr, state: { is: 'open' } }]
     const mark = dismissal(lastActions, pr.ref)
     if (mark === null) return []
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)))

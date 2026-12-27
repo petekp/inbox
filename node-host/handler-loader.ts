@@ -36,7 +36,8 @@ export function handlerLoader<M, H>({
   let failed: { key: string; error: unknown } | null = null
   let loadError: string | null = null
   let isBundleGone = false
-  let turn: Promise<unknown> = Promise.resolve()
+  let loading: Promise<H> | null = null
+  const active = () => running?.handler ?? null
 
   async function newest(): Promise<H> {
     const path = await bundle()
@@ -73,12 +74,12 @@ export function handlerLoader<M, H>({
   return {
     /** The handler for the next message, from the newest build that may run. Calls resolve in the order they came. */
     current(): Promise<H> {
-      const next = turn.then(newest)
-      turn = next.catch(() => undefined)
-      return next
+      return (loading ??= newest().finally(() => {
+        loading = null
+      }))
     },
     /** The handler that runs once the calls to `current` so far ended. It loads none. */
-    running: (): Promise<H | null> => turn.then(() => running?.handler ?? null),
+    running: (): Promise<H | null> => (loading ? loading.then(active, active) : Promise.resolve(active())),
     loadError: () => loadError,
     isBundleGone: () => isBundleGone,
   }

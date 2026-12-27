@@ -248,14 +248,7 @@ export class HerdrProvider {
     return dirtyKeys
   }
 
-  /**
-   * Reads all cached sessions, bounded to 4 concurrent reads. With `isCheck`, a session whose file it holds and
-   * that has not changed is left as it is; a session it holds no file of, as one that left the terminal list and came
-   * back, is read in full.
-   * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
-   * has. A new refresh then starts. A session whose file is being read already is left to that read. Gives whether a
-   * read changed what the scope draws.
-   */
+  /** Overlapping refreshes share a read until its lease ends. A superseded worker starts no more reads. */
   refresh(clock: ReadClock, isCheck = true, _now = Date.now(), hooks: ReadHooks = {}): Promise<boolean> {
     const running = this.refreshing
     const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now()
@@ -286,10 +279,19 @@ export class HerdrProvider {
         },
       }
 
+      const failed: { error?: unknown } = {}
       const worker = async () => {
         while (index < targets.length) {
-          const { sessionKey } = targets[index++]!
-          await this.reads.runHere(sessionKey, isCheck, (check, lease) => this.readUnder(lease, check, clock, noted))
+          const entry = targets[index++]
+          if (!entry) break
+          try {
+            await this.reads.runHere(entry.sessionKey, isCheck, (check, lease) =>
+              this.readUnder(lease, check, clock, noted),
+            )
+          } catch (error) {
+            failed.error ??= error
+          }
+          if (this.refreshing?.done !== done) break
         }
       }
 
@@ -297,10 +299,11 @@ export class HerdrProvider {
         worker(),
       )
       await Promise.all(workers)
+      if ('error' in failed) throw failed.error
       return hasChanged
     }
 
-    const done = work().finally(() => {
+    const done: Promise<boolean> = work().finally(() => {
       if (this.refreshing?.done === done) this.refreshing = null
     })
     this.refreshing = { done, since: Date.now() }
@@ -423,6 +426,7 @@ export class HerdrProvider {
     key: SessionKey,
     press: RowPress | PrPress,
     o: {
+      homeKey: HomeKey | undefined
       preconditions: readonly Precondition[]
       holds?: Holds
       label: string
@@ -437,7 +441,7 @@ export class HerdrProvider {
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
-    if (!entry) {
+    if (!entry || entry.homeKey !== o.homeKey) {
       o.onTaken?.()
       return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
     }

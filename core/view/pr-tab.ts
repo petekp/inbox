@@ -19,7 +19,7 @@ import {
 } from './pr-rows'
 import type { PrSync } from './sync-state'
 import { PR_REFRESH_LABEL } from './pr-refresh'
-import { isTracked, PR_CLOSED_LABEL, PR_DISMISSED_LABEL, PR_MERGED_LABEL } from './pr-views'
+import { trackedPrRefs, PR_CLOSED_LABEL, PR_DISMISSED_LABEL, PR_MERGED_LABEL } from './pr-views'
 import { undoneDismiss } from './pr-undo'
 import { splitLinked, tabPrs } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
@@ -347,9 +347,8 @@ export function applyPrPress(
   if (p.action === 'pr-rank-again') {
     const order = ledger.prOrder
     if (!order) return stale
-    const open = Object.values(prState.views).filter(
-      pr => isTracked(prState, ledger, pr.ref) && rankOf(pr, order.refs) !== null,
-    )
+    const tracked = trackedPrRefs(prState, ledger)
+    const open = Object.values(prState.views).filter(pr => tracked.has(pr.ref) && rankOf(pr, order.refs) !== null)
     const changed = changedRankedPrs(order, open)
     if (changed.length === 0) return stale
     const repo = parseRef(order.refs[0] ?? '').repo
@@ -389,7 +388,7 @@ export function applyPrPress(
     const back = undoneDismiss(ledger, prState, lastActions, p.ref)
     return back ? applied(back) : stale
   }
-  if (!pr || !isTracked(prState, ledger, p.ref)) return stale
+  if (!pr || !trackedPrRefs(prState, ledger).has(p.ref)) return stale
   const record = (rowId: string, kind: 'talk' | 'handoff' | 'mark', action: PrActionId, text: string) =>
     recordPress(kind, action, text, ctx, lastActions[rowId])
   const send = (text: string): Effect => ({ kind: 'send', text, by: null })

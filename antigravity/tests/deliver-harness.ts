@@ -20,6 +20,8 @@ export type Conversations = {
   unrecognizedPromptMs?: number
   recheckMs?: number
   onRead?: () => void | Promise<void>
+  notifyBeforeReturn?: boolean
+  failRemoval?: boolean
 }
 
 export function harness(
@@ -52,7 +54,17 @@ export function harness(
     hc: () => hc,
     terminal: 't31',
     read: async () => state,
-    update: async change => (state = change(state)),
+    update: async (change): Promise<AgyState> => {
+      const before = state
+      const next = change(state)
+      if (conversations?.failRemoval && before.held.length > next.held.length) {
+        conversations.failRemoval = false
+        throw new Error('save interrupted')
+      }
+      state = next
+      if (conversations?.notifyBeforeReturn && before.held.length > state.held.length) await delivery.onSaved(state)
+      return state
+    },
     refuse: async (ids, reason) => {
       refused.push(ids)
       state = refusedUnread(state, ids, reason)

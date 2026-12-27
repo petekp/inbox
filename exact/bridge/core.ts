@@ -76,13 +76,13 @@ export async function coreRequest(
     stdout: 'pipe',
     stderr: 'pipe',
   })
-  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n')
-  child.stdin.end()
   const timer = setTimeout(() => child.kill(), method === 'file.read' ? 3000 : 5000)
   try {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n')
+    child.stdin.end()
     const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
+      limitedText(child.stdout, 8 * 1024 * 1024, () => child.kill()),
+      limitedText(child.stderr, 64 * 1024, () => child.kill()),
       child.exited,
     ])
     if (code !== 0) throw new Error(stderr.trim() || 'Herdr Core did not answer.')
@@ -95,18 +95,29 @@ export async function coreRequest(
     }
     throw new Error('Herdr Core returned no reply.')
   } finally {
+    if (child.exitCode === null) child.kill()
     clearTimeout(timer)
   }
 }
 
-const terminalReads = new Map<string, { at: number; terminals: Terminal[] }>()
+const terminalReads = new Map<string, { at: number; result: Promise<Terminal[]> }>()
 
-export async function listTerminals(endpoint: CoreEndpoint, fresh = false): Promise<Terminal[]> {
-  const cached = terminalReads.get(endpoint.socket)
-  if (!fresh && cached && Date.now() - cached.at < 1000) return cached.terminals
-  const { terminals } = await coreRequest('terminal.list', {}, endpoint)
-  terminalReads.set(endpoint.socket, { at: Date.now(), terminals })
-  return terminals
+export function listTerminals(endpoint: CoreEndpoint, fresh = false): Promise<Terminal[]> {
+  const key = JSON.stringify([endpoint.source, endpoint.socket])
+  const cached = terminalReads.get(key)
+  if (!fresh && cached && performance.now() - cached.at < 1000) return cached.result
+  const result = coreRequest('terminal.list', {}, endpoint).then(r => r.terminals)
+  const current = { at: performance.now(), result }
+  terminalReads.set(key, current)
+  const release = () => {
+    if (terminalReads.get(key) === current) terminalReads.delete(key)
+  }
+  void result.then(() => {
+    if (terminalReads.get(key) !== current) return
+    current.at = performance.now()
+    setTimeout(release, 1000).unref()
+  }, release)
+  return result
 }
 
 export async function currentTerminal(): Promise<Terminal | null> {

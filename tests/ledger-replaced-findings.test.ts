@@ -2,7 +2,15 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
-import { closeItem, closedState, reopenFinding, reopenItem } from '../core/domain/ledger-close'
+import {
+  closeFinding,
+  closeItem,
+  closedState,
+  MAX_CLOSED,
+  pruneClosed,
+  reopenFinding,
+  reopenItem,
+} from '../core/domain/ledger-close'
 import { addAgentItem, addFinding, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { applyPress } from '../core/view/press-reducer'
@@ -35,6 +43,48 @@ describe('a finding replaced by a question', () => {
       'NEW: decide | - | Fix dismissed findings coming back when recorded again? | Yes / Not now | -\nASKED: f1 | new 1'
     return applyUpdate(open, parseReply(reply)!, 6, 1)
   }
+
+  test('a question can still return its finding after newer closed findings fill the history', () => {
+    let ledger = asked()
+    for (let index = 0; index < MAX_CLOSED; index++) {
+      const title = `Fixed warning ${index}`
+      const withFinding = addFinding(ledger, finding(title)).ledger
+      const added = withFinding.findings.find(f => f.title === title)
+      if (!added) throw new Error('Expected a new finding')
+      ledger = closeFinding(withFinding, added.id, { how: 'update', outcome: 'fixed' }, 7)
+    }
+    const saved = upgradeLedger(JSON.parse(JSON.stringify(pruneClosed(ledger, new Set()))))
+    const dismissed = closeItem(saved, 'i2', { how: 'dismissed', outcome: '' }, 8)
+    expect(dismissed.findings.map(f => f.id)).toEqual(['f1'])
+  })
+
+  test('Undo takes back just the findings restored by that question in a batch', () => {
+    const a = asked()
+    const second = addFinding(a, finding('Export fails under load')).ledger
+    const both = addAgentItem(
+      second,
+      {
+        kind: 'question',
+        ask: 'Fix this issue: Export fails under load?',
+        options: [],
+        rec: null,
+        helps: [],
+      },
+      7,
+    ).ledger
+    expect(both.closedFindings.map(f => f.askedAs)).toEqual(['i2', 'i4'])
+    const later = { how: 'answered' as const, outcome: 'Not now' }
+    const batch = closeItem(closeItem(both, 'i2', later, 8), 'i4', later, 8)
+    const saved = upgradeLedger(JSON.parse(JSON.stringify(batch)))
+    expect(saved.findings.map(f => f.id)).toEqual(['f1', 'f3'])
+    expect(reopenItem(saved, 'i4').findings.map(f => f.id)).toEqual(['f1'])
+    expect(reopenItem(saved, 'i2').findings.map(f => f.id)).toEqual(['f3'])
+
+    const legacy = { ...saved, findings: saved.findings.map(({ reopenedBy: _id, ...finding }) => finding) }
+    const firstUndo = reopenItem(upgradeLedger(legacy), 'i2')
+    const loaded = upgradeLedger(JSON.parse(JSON.stringify(firstUndo)))
+    expect(reopenItem(loaded, 'i4').findings.map(f => f.id)).toEqual(['f1', 'f3'])
+  })
 
   test('an ASKED line for an unrelated item leaves the finding open', () => {
     const open = addFinding(EMPTY, finding('Tabs unreadable in light theme')).ledger

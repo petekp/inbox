@@ -20,7 +20,7 @@ import {
 } from '../core/runtime/session-status'
 import { sessionView } from '../core/view/session-view'
 import type { Session } from '../types'
-import { runUpdates } from '../core/runtime/session-host'
+import { askOverConversation, runUpdates } from '../core/runtime/session-host'
 import {
   STATUS_RECORD_VERSION,
   statusCallPrompt,
@@ -402,3 +402,38 @@ test('a failed Status call shows in the status line on the Status tab, in place 
   expect(footerError('needsYou', v.status, v.statusPage)).toBe(v.status.error)
   expect(footerError('prs', v.status, v.statusPage)).toBeNull()
 })
+
+for (const duringRead of [false, true]) {
+  test(`a catch-up waits for an active turn that began ${duringRead ? 'during' : 'before'} the conversation read`, async () => {
+    const { host } = fakeHost(async () => LEDGER_REPLY)
+    await host.update(s => {
+      const behind = finishTurn(s, 'Which runtime?')
+      return { ...behind, presence: { ...behind.presence, ledgerState: 'behind' as const } }
+    })
+    const start = () => host.update(s => turnStarted(notePrompt(CLAUDE_CODE, s, 'next', false, null).state, 10))
+    if (!duringRead) await start()
+    let interrupt = duringRead
+    const run = () =>
+      runUpdates({
+        ...host,
+        catchUp: async (s, canAsk) => {
+          if (interrupt) {
+            interrupt = false
+            await start()
+          }
+          return askOverConversation(host, CLAUDE_CODE, s, '', 'Person: next', canAsk)
+        },
+      })
+    await run()
+    const paused = await host.read()
+    expect(paused.presence).toMatchObject({ isTurnRunning: true, ledgerState: 'behind', isUpdating: false })
+    expect(paused.ledger.items).toEqual([])
+    expect(paused.pending).toHaveLength(1)
+    await host.update(s => turnEnded(s, 20))
+    await run()
+    const ended = await host.read()
+    expect(ended.ledger.items.map(item => item.ask)).toEqual(['Use Node or Python?'])
+    expect(ended.pending).toEqual([])
+    expect(ended.presence.ledgerState).toBe('current')
+  })
+}

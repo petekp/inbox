@@ -97,7 +97,8 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
       state === command.state
     )
       continue
-    commands = { ...commands, [id]: { ...command, deliveryId, delivered, pendingDelivery, error, state } }
+    if (commands === log.commands) commands = { ...commands }
+    commands[id] = { ...command, deliveryId, delivered, pendingDelivery, error, state }
   }
   for (const closed of s.ledger.closed) {
     const id = closed.commandId
@@ -106,8 +107,18 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
       continue
     const deliveryId = closed.doneNotification?.id ?? command.deliveryId
     const pendingDelivery = !command.delivered && awaitsDoneNotice(closed, s)
-    if (deliveryId !== command.deliveryId || pendingDelivery !== command.pendingDelivery)
-      commands = { ...commands, [id]: { ...command, deliveryId, pendingDelivery } }
+    if (deliveryId === command.deliveryId && pendingDelivery === command.pendingDelivery) continue
+    if (commands === log.commands) commands = { ...commands }
+    commands[id] = { ...command, deliveryId, pendingDelivery }
+  }
+  for (const send of s.sent) {
+    if (send.phase !== 'uncertain' || !send.deliveryId) continue
+    for (const id of send.commandIds ?? []) {
+      const command = commands[id]
+      if (command?.state !== 'applied' || command.delivered || command.deliveryId !== send.deliveryId) continue
+      if (commands === log.commands) commands = { ...commands }
+      commands[id] = { ...command, state: 'uncertain', runner: null }
+    }
   }
   return commands === log.commands ? log : { ...log, commands }
 }
@@ -128,7 +139,8 @@ export async function appliedCommands(store: CommandStore | undefined, s: Sessio
 export function hasCommandRows(s: Session): boolean {
   return (
     Object.values(s.lastActions).some(last => last.commandId !== undefined) ||
-    s.ledger.closed.some(c => c.commandId !== undefined)
+    s.ledger.closed.some(c => c.commandId !== undefined) ||
+    s.sent.some(send => send.phase === 'uncertain' && send.commandIds?.length)
   )
 }
 
@@ -338,25 +350,28 @@ function commandRows(s: Session): [string, string][] {
  * send as Not sent. Does the same for a row whose command the log has no record of, as after an unreadable log was
  * moved aside. Without this, such a command's message would wait forever.
  */
-export async function recoverStrandedCommands<S extends Session>(host: {
-  commands?: CommandStore
-  read(): Promise<S>
-  update(change: (s: S) => S | Promise<S>): Promise<S>
-}): Promise<void> {
+export async function recoverStrandedCommands<S extends Session>(
+  host: {
+    commands?: CommandStore
+    read(): Promise<S>
+    update(change: (s: S) => S | Promise<S>): Promise<S>
+  },
+  current?: S,
+): Promise<S> {
+  const s = current ?? (await host.read())
   const store = host.commands
-  if (!store) return
+  if (!store) return s
   const reason = 'This action was interrupted, so it may not have run.'
-  const s = await host.read()
   const log = await store.read()
   const stranded: [string, RemoteCommandRecord][] = []
   for (const [id, c] of Object.entries(log.commands))
     if (c.state === 'attempting' && c.runner && !(await store.isRunning(c.runner))) stranded.push([id, c])
   const known = withLegacy(log, s).commands
   const unknown = commandRows(s).filter(([id, row]) => !(id in known) && blockRemoteDeferred(s, id, row, reason) !== s)
-  if (stranded.length === 0 && unknown.length === 0) return
+  if (stranded.length === 0 && unknown.length === 0) return s
   const blocked: [string, string][] = [...stranded.map(([id, c]): [string, string] => [id, c.row]), ...unknown]
-  await host.update(x => blocked.reduce((y, [id, row]) => blockRemoteDeferred(y, id, row, reason), x))
-  if (stranded.length === 0) return
+  const after = await host.update(x => blocked.reduce((y, [id, row]) => blockRemoteDeferred(y, id, row, reason), x))
+  if (stranded.length === 0) return after
   await store.update(current =>
     stranded.reduce((next, [id]) => {
       const c = next.commands[id]
@@ -365,4 +380,5 @@ export async function recoverStrandedCommands<S extends Session>(host: {
         : next
     }, current),
   )
+  return after
 }

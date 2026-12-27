@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 
 import { HERDR_FORMAT } from '../../core/remote/herdr'
-import { writeCollapse } from '../src/collapse'
+import { CollapseSaves } from '../src/collapse'
+import { fakeIo } from './queue-fixtures'
 import { isSessionChange } from '../src/files'
 import { readSession } from '../../core/remote/herdr-read'
 import { dialogRowId } from '../../core/view/dialog-row'
@@ -20,27 +21,101 @@ test('a published session reads back with its source and its rows', () => {
   expect(read.projectFolder).toBeNull()
 })
 
+function folding() {
+  const jobs: Promise<void>[] = []
+  const cx = {
+    startTask: (run: () => Promise<void>) => {
+      jobs.push(run())
+    },
+  }
+  const saves = new CollapseSaves()
+  const { io, files, woken } = fakeIo()
+  const to = { appHome: '/app', sessionId: 's1' }
+  const fold = async (read: Extract<ReturnType<typeof readSession>, { is: 'read' }>, isCollapsed = true, at = 1000) => {
+    const row = read.session.ledger.items[0]?.id
+    if (!row) throw new Error('Expected a question')
+    saves.save({ io, homeKey: 's1', to, read, row, collapse: { isCollapsed, at } }, cx)
+    await Promise.all(jobs)
+  }
+  const retry = async () => {
+    saves.retry(cx)
+    await Promise.all(jobs)
+  }
+  return { fold, retry, io, files, woken }
+}
+
 test('a session from a host that saves no collapsed rows reads with none collapsed, and the look writes no collapse file for it', async () => {
   const { session, ...envelope } = JSON.parse(demoEnvelopeText())
   const { collapsed: _collapsed, ...older } = session
   const read = readSession(JSON.stringify({ ...envelope, session: older }))
   if (read.is !== 'read') throw new Error(`read as ${read.is}`)
   expect(read.session.collapsed).toEqual({})
-  const row = read.session.ledger.items[0]!.id
-  const written: string[] = []
-  const io = { random: () => 0.5, write: async (path: string) => (written.push(path), null), wake: async () => {} }
-  await writeCollapse(io, { appHome: '/app', sessionId: 's1' }, read, row, { isCollapsed: true, at: 1_000 })
-  expect(written).toEqual([])
+  const h = folding()
+  await h.fold(read)
+  expect(h.files.size).toBe(0)
 })
 
 test('a collapse made in the look for a host that saves collapses is written', async () => {
   const read = readSession(demoEnvelopeText())
   if (read.is !== 'read') throw new Error(`read as ${read.is}`)
-  const row = read.session.ledger.items[0]!.id
-  const written: string[] = []
-  const io = { random: () => 0.5, write: async (path: string) => (written.push(path), null), wake: async () => {} }
-  await writeCollapse(io, { appHome: '/app', sessionId: 's1' }, read, row, { isCollapsed: true, at: 1_000 })
-  expect(written.length).toBe(1)
+  const h = folding()
+  await h.fold(read)
+  expect(h.files.size).toBe(1)
+})
+
+test('a refused fold retries, and an uncertain write already present only wakes its host', async () => {
+  const read = readSession(demoEnvelopeText())
+  if (read.is !== 'read') throw new Error('Expected a saved session')
+  const h = folding()
+  const write = h.io.write
+  h.io.write = async () => 'temporarily unavailable'
+  await h.fold(read)
+  expect(h.files.size).toBe(0)
+  h.io.write = async (path, text) => {
+    await write(path, text)
+    return { unsure: 'unreachable' }
+  }
+  await h.retry()
+  h.io.write = async () => 'unexpected replacement'
+  await h.retry()
+  expect(h.woken).toHaveLength(1)
+  expect(h.files.size).toBe(1)
+})
+
+test('an uncertain fold that the host may have consumed is never published again', async () => {
+  const read = readSession(demoEnvelopeText())
+  if (read.is !== 'read') throw new Error('Expected a saved session')
+  const h = folding()
+  const write = h.io.write
+  h.io.write = async (path, text) => {
+    await write(path, text)
+    return { unsure: 'disconnected' }
+  }
+  await h.fold(read)
+  h.files.clear()
+  h.io.write = write
+  await h.retry()
+  expect([...h.files.values()]).toEqual([])
+  expect(h.woken).toEqual([])
+})
+
+test('expanding a row during a slow collapse leaves it expanded', async () => {
+  const read = readSession(demoEnvelopeText())
+  if (read.is !== 'read') throw new Error('Expected a saved session')
+  const h = folding()
+  const wait = Promise.withResolvers<void>()
+  const applied: boolean[] = []
+  h.io.write = async (_path, text) => {
+    const value = JSON.parse(text).collapse.isCollapsed
+    if (value) await wait.promise
+    applied.push(value)
+    return null
+  }
+  const first = h.fold(read)
+  const next = h.fold(read, false, 1001)
+  wait.resolve()
+  await Promise.all([first, next])
+  expect(applied).toEqual([true, false])
 })
 
 test('a session the host trimmed to fit reads as trimmed', () => {

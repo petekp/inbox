@@ -259,14 +259,16 @@ test('a press with no answer gives up after PRESS_TIMEOUT_MS unless its message 
   expect(Object.keys(read(pressed.ui, held, T0 + 10 + PRESS_TIMEOUT_MS).ui.pressesOut)).toEqual(['1'])
 })
 
-test('discarding a field deletes the draft and its sent reply, and keeps the row closed until the next open', () => {
+test('discarding a blank field before the host saves a reply keeps its words if the send fails', () => {
   const run = sent()
   const reopened = send(run.ui, S, { type: 'open-field', id: 'i1' }, T0 + 40)
   const discarded = send(reopened.ui, S, { type: 'close-field', id: 'i1', isDiscard: true }, T0 + 50)
   expect(discarded.ui.drafts).toEqual({})
-  expect(discarded.ui.sentReplies).toEqual({})
   expect(discarded.ui.discarded.i1).toBe(T0 + 50)
   expect(discarded.commands).toEqual([{ kind: 'read' }])
+  const refused = send(discarded.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 60)
+  expect(refused.ui.drafts.i1?.text).toBe('Use Node')
+  expect(refused.ui.sentReplies).toEqual({})
 })
 
 test('a confirmed Undo selects the row it brought back once a tab lists it, guarded against a second click when Undo was clicked', () => {

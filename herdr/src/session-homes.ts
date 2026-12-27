@@ -68,12 +68,15 @@ export class SessionHomes {
 
   /** Drops the queue of each session not `listed` once its page is gone and it holds no live press. */
   dropClosed(listed: ReadonlySet<HomeKey>): void {
+    const places = new Set<Place>()
     for (const [key, homes] of this.homes) {
       const kept = homes.filter(
         ({ homeKey, queue }) => listed.has(homeKey) || this.hasPage(homeKey) || queue.holdsLivePress(),
       )
+      for (const home of kept) places.add(home.place)
       if (kept.length > 0) this.homes.set(key, kept)
       else this.homes.delete(key)
     }
+    for (const [key, place] of this.places) if (!places.has(place)) this.places.delete(key)
   }
 }

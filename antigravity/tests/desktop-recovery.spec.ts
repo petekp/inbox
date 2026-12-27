@@ -2,6 +2,8 @@ import { afterEach, expect, test } from 'bun:test'
 import { readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { withLock } from '../../node-host/lock'
+import { statePath } from '../../node-host/session-files'
 import { handleHook } from '../src/hook'
 import type { HookDeps } from '../src/hook'
 import { agyStore } from '../src/state'
@@ -36,6 +38,18 @@ test('a session the prune deletes stays deleted, also when the app quits', async
   await rm(join(s1.dir, 'sessions', `${CONV_A}.json`))
   await s2.server.end()
   expect(await sessionFiles(s1.dir)).toEqual([])
+})
+
+test('the desktop watcher cannot recreate a session removed while it waits for the state lock', async () => {
+  const s = await makeDesktopServer(folders)
+  const path = statePath(s.dir, CONV_A)
+  await agyStore.updateState(s.dir, CONV_A, x => ({ ...x, root: '/repo' }))
+  await withLock(path + '.lock', async () => {
+    await s.hear(CONV_A)
+    await rm(path)
+  })
+  await s.server.end()
+  expect(await sessionFiles(s.dir)).toEqual([])
 })
 
 test('an answer whose pane closes is refused within seconds and never sent on a later reopen', async () => {
@@ -264,6 +278,47 @@ test('desktop recovers a turn left running by quit, crash, or lost Stop without 
   expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(true)
   await s.server.end()
   expect((await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning).toBe(false)
+})
+
+test('the retiring desktop server leaves a replacement process’s live turn alone', async () => {
+  const old = await makeDesktopServer(folders)
+  await old.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
+  await agyStore.updateState(old.dir, CONV_A, s => ({
+    ...s,
+    turnProcess: `${process.pid}-new`,
+    presence: { ...s.presence, isTurnRunning: true, turnsStarted: 2, turnStartedAt: old.clock() },
+  }))
+  await old.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A })
+  await old.server.end()
+  const next = await agyStore.readState(old.dir, CONV_A)
+  expect(next.presence.isTurnRunning).toBe(true)
+  expect(next.turnProcess).toBe(`${process.pid}-new`)
+})
+
+test('a second desktop server can recover a missed Stop only from the current turn’s settled transcript', async () => {
+  const s = await makeDesktopServer(folders)
+  const transcriptPath = join(s.dir, 'other.jsonl')
+  const reply = { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: 'All set.' }
+  await writeFile(transcriptPath, JSON.stringify(reply) + '\n')
+  const time = new Date(s.clock() - 10_000)
+  await utimes(transcriptPath, time, time)
+  await agyStore.updateState(s.dir, CONV_A, x => ({
+    ...x,
+    transcriptPath,
+    turnStartStep: 1,
+    turnProcess: `${process.pid}-other`,
+    presence: { ...x.presence, isTurnRunning: true, turnsStarted: 2, turnStartedAt: s.clock() },
+  }))
+  const poll = async () => {
+    await s.tool('inbox_view', {}, { [CONV_META]: CONV_A })
+    return (await agyStore.readState(s.dir, CONV_A)).presence.isTurnRunning
+  }
+  expect(await poll()).toBe(true)
+  const now = new Date(s.clock())
+  await utimes(transcriptPath, now, now)
+  s.advance(6000)
+  expect(await poll()).toBe(false)
+  await s.server.end()
 })
 
 test('a restarted desktop server marks a crashed process attempt unconfirmed instead of leaving it queued', async () => {

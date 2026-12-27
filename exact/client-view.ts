@@ -250,3 +250,11 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
 export function isReceipt(value: unknown): value is Result<'press'> {
   return record(value) && strings(value, ['id', 'state', 'error']) && typeof value.ok === 'boolean'
 }
+
+export const isFinalState = (state: string): boolean =>
+  state === 'confirmed' ||
+  state === 'stale' ||
+  state === 'failed' ||
+  state === 'cancelled' ||
+  state === 'refused' ||
+  state === 'expired'

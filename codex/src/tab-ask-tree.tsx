@@ -25,7 +25,7 @@ type AnswersProps = {
 const ANSWERS_ATTRIBUTE = 'data-answers'
 
 /** Whether each row's answers last fit one line, by row id. A row not yet measured draws them side by side. */
-const answersFit = new Map<string, boolean>()
+let wrappedAnswers = new Set<string>()
 
 /** Whether the answers' buttons, as drawn in `tree`, fit side by side on one line of it. */
 function fitsOneLine(tree: HTMLElement): boolean {
@@ -45,12 +45,15 @@ function fitsOneLine(tree: HTMLElement): boolean {
  */
 export function settleAnswers(root: HTMLElement): boolean {
   let isChanged = false
+  const wrapped = new Set<string>()
   for (const tree of root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)) {
-    const rowId = tree.getAttribute(ANSWERS_ATTRIBUTE)!
-    const fits = fitsOneLine(tree)
-    if ((answersFit.get(rowId) ?? true) !== fits) isChanged = true
-    answersFit.set(rowId, fits)
+    const rowId = tree.getAttribute(ANSWERS_ATTRIBUTE)
+    if (rowId === null) continue
+    const wraps = !fitsOneLine(tree)
+    if (wrappedAnswers.has(rowId) !== wraps) isChanged = true
+    if (wraps) wrapped.add(rowId)
   }
+  wrappedAnswers = wrapped
 
   return isChanged
 }
@@ -61,8 +64,18 @@ export function settleAnswers(root: HTMLElement): boolean {
  * error. Returns the call that watches the trees drawn now, which each draw makes.
  */
 export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal: AbortSignal): () => void {
-  const observer = new ResizeObserver(() => requestAnimationFrame(() => settleAnswers(root) && redraw()))
-  signal.addEventListener('abort', () => observer.disconnect())
+  let frame: number | null = null
+  const observer = new ResizeObserver(() => {
+    if (frame !== null || signal.aborted) return
+    frame = requestAnimationFrame(() => {
+      frame = null
+      if (!signal.aborted && settleAnswers(root)) redraw()
+    })
+  })
+  signal.addEventListener('abort', () => {
+    observer.disconnect()
+    if (frame !== null) cancelAnimationFrame(frame)
+  })
 
   return () => {
     observer.disconnect()
@@ -115,7 +128,7 @@ function Answers({ rowId, options, answerRow, above }: AnswersProps) {
 }
 
 const isSideBySide = (rowId: string, answerRow: AnswerRow | null): answerRow is AnswerRow =>
-  answerRow !== null && (answersFit.get(rowId) ?? true)
+  answerRow !== null && !wrappedAnswers.has(rowId)
 
 /** The last part the answers draw, in the form they are drawn in now. */
 function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null): RowPart {

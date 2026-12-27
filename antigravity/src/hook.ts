@@ -119,22 +119,22 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const stepsBeforeTurn = isRootHook && e.kind === 'PreInvocation' && e.invocationNum === 0 ? e.initialNumSteps : null
   const mayBeFork = stepsBeforeTurn !== null && stepsBeforeTurn > 0
   const isDesktop = activation.mode === 'desktop'
-  const toldInbox = e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
+  const toldInbox = isRootHook && e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
   // A subagent's hook names the subagent's transcript, not the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
   const [git, steps, delegates, viewers, delegate, parent] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
-    isEnd || stepsBeforeTurn !== null || toldInbox !== null
+    isRootHook && (isEnd || stepsBeforeTurn !== null || toldInbox !== null)
       ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log)
       : null,
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
-    readViewers(dir, root),
+    isRootHook ? readViewers(dir, root) : null,
     isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
     mayBeFork ? (isDesktop ? appForkParent(dir, root) : cliForkParent(dir, deps.cliDir, root)) : null,
   ])
-  const tab = viewedTab(viewers.leases, now())
+  const tab = viewers ? viewedTab(viewers.leases, now()) : null
   const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
   const isOpen = tab !== null || desktopOpen
   const effectiveTab = tab !== null ? screenTabOf(tab as ShownTab) : desktopOpen ? screenTabOf(saved.shownTab) : null
@@ -209,7 +209,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
         const turnProcess = x.presence.isTurnRunning ? activation.process : undefined
-        if (x.turnProcess !== turnProcess) x = { ...x, turnProcess }
+        if (isRootHook && x.turnProcess !== turnProcess) x = { ...x, turnProcess }
         if (isCommand && stepsBeforeTurn !== null) x = { ...x, turnStartStep: stepsBeforeTurn }
         // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
         if (!isDesktop && isCommand && !x.herdrPanelOpened) {

@@ -3,6 +3,8 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { withLock } from '../../node-host/lock'
+import { statePath } from '../../node-host/session-files'
 import type { Activation } from '../src/activation'
 import { handleHook } from '../src/hook'
 import { agyStore } from '../src/state'
@@ -237,4 +239,24 @@ test('a fork whose parent cannot be read starts empty and still takes its first 
   await cli.hook('fork', 3, TERMINAL)
   expect(await cli.asks('fork')).toEqual([])
   expect((await agyStore.readState(cli.dir, 'fork')).presence.isTurnRunning).toBe(true)
+})
+
+test('a watcher cannot recreate a pruned fork from a surviving transcript, but opening it can', async () => {
+  const app = await appFolder()
+  await app.began('parent', 'one')
+  await app.asked('parent', 'Ship it?')
+  await app.forked('parent', 'child')
+  await agyStore.updateState(app.dir, 'child', s => s)
+  const world = await makeDesktopServer(folders, { dir: app.dir })
+  const path = statePath(app.dir, 'child')
+  await withLock(path + '.lock', async () => {
+    await world.hear('child')
+    await rm(path)
+  })
+  await world.server.end()
+  expect(await app.asks('child')).toEqual([])
+  const reopened = await makeDesktopServer(folders, { dir: app.dir })
+  await reopened.tool('inbox_view', {}, { [CONV_META]: 'child' })
+  await reopened.server.end()
+  expect(await app.asks('child')).toEqual(['Ship it?'])
 })

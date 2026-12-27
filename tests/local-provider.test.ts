@@ -119,8 +119,15 @@ describe('local-provider', () => {
     expect(denied).toEqual({ is: 'not-taken', reason: 'permission denied' })
 
     failWrite = false
+    const before = [...mem.data.entries()]
+    const noReceipt = await local.apply(s.sessionKey, { action: 'done', id: 'i1' }, [], 1_000, async () => {
+      throw new Error('receipt unavailable')
+    })
+    expect(noReceipt).toEqual({ is: 'not-taken', reason: 'receipt unavailable' })
+    expect([...mem.data.entries()]).toEqual(before)
     const uncertain = await local.apply(s.sessionKey, { action: 'done', id: 'i1' }, [], 1_000)
     expect(uncertain.is).toBe('unknown')
+    expect([...mem.data.entries()]).toEqual(before)
 
     const broken: SessionProvider = {
       id: 'remote-ssh',

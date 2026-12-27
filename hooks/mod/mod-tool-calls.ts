@@ -32,6 +32,7 @@ import {
   endedCallRan,
   HOST_TASK_TOOLS,
   isActivityWorthSaving,
+  retireChild,
   MAX_PERSON_LINES,
   spawnedBy,
   startedWorkflowOf,
@@ -40,7 +41,7 @@ import {
 } from './mod-records'
 import { modPreviewPlace, writeModPreviewPages } from './mod-preview-pages'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
-import { answerToolCall, currentOwner } from './mod-sessions'
+import { answerToolCall, currentOwner, isCurrent } from './mod-sessions'
 import { mod, sessionState } from './mod-state'
 import { noteActivity } from './mod-updates'
 import { statusChanged } from '../../core/runtime/session-status'
@@ -122,7 +123,10 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
   const failure = answer.personLine === null ? null : unsaved
   call.saved = failure === null ? 'saved' : 'not saved'
   if (place) await writeModPreviewPages(m, place, saved.ledger)
-  if (addsPr) void m.fetchPrs(await isPrsTabShown(m))
+  if (addsPr) {
+    const isShown = await isPrsTabShown(m)
+    if (isCurrent(owner)) void m.fetchPrs(isShown)
+  }
 
   return failure === null ? answer.result : `${answer.result} ${NOT_SAVED[failure]}`
 }
@@ -132,11 +136,12 @@ export async function noteChild(
   change: (o: SessionStatus | null, at: number) => SessionStatus | null,
   isWorthSaving: (at: number) => boolean = () => true,
 ) {
+  const owner = currentOwner()
   const at = await m.clock.now()
-  if (!isWorthSaving(at)) return null
+  if (!isCurrent(owner) || !isWorthSaving(at)) return null
   let before: SessionStatus | null = null
   const changed = (o: SessionStatus | null) => change((before = o), at)
-  await m.commit(currentOwner(), s => statusChanged(s, changed)).catch(() => undefined)
+  await m.commit(owner, s => statusChanged(s, changed)).catch(() => undefined)
 
   return { before, at }
 }
@@ -169,6 +174,7 @@ export async function agentSpawned(m: ToolCallCalls, e: AgentSpawnEvent, agentId
  */
 export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolCallNext) {
   if (!mod.isOn) return next(e)
+  const owner = currentOwner()
   const input = callInput(e)
   const key = callKey(String(e.tool), input)
   const activity = e.agentId ? null : toolActivity(String(e.tool), input)
@@ -180,7 +186,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
       if (e.tool_use_id) askedCalls.delete(e.tool_use_id)
       await showAskedRow(m)
       call.didRun = endedCallRan(e.tool_use_id, String(e.tool))
-      if (call.didRun && activity) await noteActivity(m, activity)
+      if (isCurrent(owner) && call.didRun && activity) await noteActivity(m, activity)
     }
   }
   if (e.agentId) {
@@ -194,13 +200,18 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
     const isWait = waitsOnDelegate(e.command)
     const started = isWait ? await noteChild(m, (o, at) => delegatesStarted(o, e.command, at)) : null
     const ran = await run()
+    if (!isCurrent(owner)) return ran
     if (!call.didRun) {
       if (started) await noteChild(m, o => delegatesTakenBack(o, e.command, started.before, started.at))
       return ran
     }
     if (isDelegateCommand && !isWait) await noteChild(m, (o, at) => delegatesStarted(o, e.command, at))
     const found = commandFindings(e.command, ran.text ?? '')
-    for (const line of found.lines) await noteActivity(m, line)
+    for (const line of found.lines) {
+      if (!isCurrent(owner)) return ran
+      await noteActivity(m, line)
+    }
+    if (!isCurrent(owner)) return ran
     void linkPrs(m, found.prRefs)
     const taskId = toolRecord('Bash', ran.result)?.backgroundTaskId
     const waitsOn = steps.filter(step => step.isWaitForEnd && !step.hasTimeLimit).map(step => step.name)
@@ -214,13 +225,18 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
   }
   if (e.tool === 'Agent') {
     const ran = await run()
+    if (!isCurrent(owner)) return ran
     const agentId = endedAgentOf(ran.result)
-    if (agentId) await noteChild(m, (o, at) => childEnded(o, agentId, at))
+    if (agentId) {
+      retireChild(agentId)
+      await noteChild(m, (o, at) => childEnded(o, agentId, at))
+    }
 
     return ran
   }
   if (e.tool === 'Workflow') {
     const ran = await run()
+    if (!isCurrent(owner)) return ran
     const child = startedWorkflowOf(ran.result, e.description)
     if (child) {
       if (e.tool_use_id) workflowTasks.set(e.tool_use_id, child.ref)
@@ -234,6 +250,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
     const question = typeof questions[0]?.question === 'string' ? questions[0].question : 'A question'
     await openDialog(m, { kind: 'question', text: question, key })
     const ran = await run()
+    if (!isCurrent(owner)) return ran
     const outcome = dialogOutcome(ran)
     const asked = dialogQuestions(input.questions)
     const wasDismissed = outcome.kind === 'dismissed'
@@ -241,7 +258,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
     const line = dialogActivity(asked, outcome)
     const endedAt = await m.clock.now()
     await m
-      .commit(currentOwner(), s => {
+      .commit(owner, s => {
         const noted = noteTurnActivity(s, line)
         if (wasDismissed) return noteDialog(noted, null, asked)
 
@@ -253,11 +270,12 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
   }
   if (HOST_TASK_TOOLS.has(String(e.tool))) {
     const ran = await run()
+    if (!isCurrent(owner)) return ran
     const tool = String(e.tool)
     const didRun = !ran.isError && typeof ran.deny !== 'string'
     if (didRun)
       await m
-        .commit(currentOwner(), s => ({
+        .commit(owner, s => ({
           ...s,
           hostTasks: claudeTasksAfter(s.hostTasks, tool, input, ran.text ?? null),
         }))

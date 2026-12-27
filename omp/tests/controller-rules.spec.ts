@@ -40,6 +40,32 @@ test('a panel reopened on the Status page keeps it', async () => {
   expect(await openedOn('overview', true)).toBe('overview')
 })
 
+test('opening the panel retries unread drafts and the first screen independently', async () => {
+  const demo = demoOf(() => 1_700_000_000_000)
+  let savedFails = true
+  let screenFails = true
+  let shown = ''
+  const { panel, runFor } = open({
+    savedUi: async () => {
+      if (savedFails) throw new Error('drafts unavailable')
+      return freshUi(OMP_LOOK, 'overview')
+    },
+    screen: (holds, notes) =>
+      screenFails ? Promise.reject(new Error('screen unavailable')) : demo.screen(holds, notes),
+    shown: tab => {
+      shown = tab
+    },
+  })
+  await panel.start()
+  savedFails = false
+  await runFor(1000)
+  expect(shown).toBe('')
+  screenFails = false
+  await runFor(1000)
+  expect(shown).toBe('overview')
+  panel.dispose()
+})
+
 async function agentClosing() {
   let notify = () => {}
   const harness = open({

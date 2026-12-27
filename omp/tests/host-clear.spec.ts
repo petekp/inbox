@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import { createInbox } from '../src/host'
-import { call, deps, endAgent, endWorld, makeCtx, pi, prompt, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endAgent,
+  endWorld,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
@@ -65,3 +78,22 @@ test('/clear drops an in-flight Status call and an in-flight catch-up from the c
   expect(state('s2').ledger.items).toEqual([])
   expect(state('s2').ledger.overview).toBeNull()
 })
+
+for (const event of ['session_branch', 'session_clear']) {
+  test(`a panel discarded by ${event} closes even when the session id stays the same`, async () => {
+    const inbox = createInbox(pi(), deps())
+    const ctx = makeCtx()
+    await call('session_start', { type: 'session_start' }, ctx)
+    await prompt('before')
+    const openedAt = w.clock
+    await inbox.openPanel(ctx, openedAt)
+    await settle()
+    expect(state().shownSince).toBe(openedAt)
+    await call(event, { type: event }, ctx)
+    await settle()
+    expect(state().shownSince).toBeNull()
+    await record({ kind: 'task', ask: 'Check the new build' }, ctx)
+    const next = await prompt('after', ctx)
+    expect(next.message.content).toContain('/inbox panel is closed')
+  })
+}

@@ -71,6 +71,13 @@ function upgradeShape(ledger: Ledger): Ledger {
     milestones?: unknown
     card?: unknown
   }
+  const closed = rest.closed ?? decided ?? []
+  const withOrigin = <F extends Finding>(finding: F): F => {
+    if (finding.reopenedAt === undefined || finding.reopenedBy !== undefined) return finding
+    const matches = closed.filter(item => item.at === finding.reopenedAt)
+    const [only] = matches
+    return { ...finding, reopenedBy: only && matches.length === 1 ? only.id : null }
+  }
   const updates = typeof rest.updates === 'number' ? rest.updates : card ? 1 : 0
 
   return {
@@ -80,11 +87,11 @@ function upgradeShape(ledger: Ledger): Ledger {
     // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...(rest.findings ?? []), ...(notes ?? [])],
+    findings: [...(rest.findings ?? []), ...(notes ?? [])].map(withOrigin),
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
-    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
+    closedFindings: (rest.closedFindings ?? []).map(f => withOrigin(upgradeClosedFinding(f))),
     items: rest.items.map(upgradeItem),
-    closed: (rest.closed ?? decided ?? []).map(d => ({
+    closed: closed.map(d => ({
       ...d,
       kind: readKind(d.kind),
       how: d.how ?? howFromOutcome(d.outcome),

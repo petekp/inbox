@@ -70,7 +70,7 @@ export function serverFollowers(
     if (status.reading.state === 'unreadable')
       deps.log(`agy ${deps.version}: terminal status not read: ${JSON.stringify(status.reading.raw)}`)
     const id = await currentRoot(r)
-    if (id === null) return
+    if (id === null || isStopped) return
     prepare(r, id)
     const at = { now: now(), agyPid: deps.agyPid, foregroundPid }
     await r.sessions.changed(id, s => (s.endedAt === null ? withTerminalStatus(s, status, at) : s))
@@ -84,15 +84,15 @@ export function serverFollowers(
 
   let isTicking = false
   async function tick(r: InHerdr): Promise<void> {
-    if (isTicking) return
+    if (isStopped || isTicking) return
     isTicking = true
     try {
       const id = await currentRoot(r)
-      if (id === null) return
+      if (id === null || isStopped) return
       prepare(r, id)
-      const s = await r.sessions.storeOf(id).read()
+      const s = await r.sessions.storeOf(id, 'existing').read()
       const isClockChange = s.endedAt === null && withClock(s, now()) !== s
-      if (isClockChange) await r.sessions.changed(id, x => (x.endedAt === null ? withClock(x, now()) : x))
+      if (!isStopped && isClockChange) await r.sessions.changed(id, x => (x.endedAt === null ? withClock(x, now()) : x))
     } finally {
       isTicking = false
     }
