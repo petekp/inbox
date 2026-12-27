@@ -319,3 +319,25 @@ test('Undo drawn again as its time ends, after its page was last drawn, still ta
   expect(shownAfter(0)).toBe(1)
   expect(shownAfter(LEAVE_FADE_MS)).toBe(0)
 })
+
+test('a new row’s title keeps its color as the row settles', async () => {
+  const { titleColorOf } = await import('../src/paint-title-tint')
+  const { paintOf } = await import('./frame-paint')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const paint = paintOf(new Map(), new Heights(), () => true, NOW, new Map(), undefined, new HeldFades(), new BoxAims())
+  const colors: typeof paint.t = { ...paint.t, ansi4: '#0000ff', foreground: '#ffffff', muted: '#808080' }
+  const colorIn = (blocks: Block[], newRows: typeof paint.newRows) => {
+    const row = blocks.find(b => b.kind === 'row' && b.id === 'd13')
+    if (row?.kind !== 'row') throw new Error('Missing the row')
+
+    return titleColorOf(row, { ...paint, t: colors, newRows })
+  }
+  const isNew = new Map([['d13', { tab: 'needsYou', shownAt: NOW }]])
+  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
+
+  expect(colorIn(open, isNew)).not.toBe(colorIn(open, new Map()))
+  expect(colorIn(askWithUndo, isNew)).toBe(colorIn(open, isNew))
+  expect(colorIn(askWithUndo, new Map())).toBe(colorIn(open, new Map()))
+})

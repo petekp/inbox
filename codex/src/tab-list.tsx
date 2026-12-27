@@ -441,7 +441,7 @@ function SettledView({
       <ResultMarkView mark={settledMark(state)} tint={{ row: markClock, tone: 'done' }} />
       <div class="content">
         <SettledLine
-          title={<SettledTitlePart title={r.title} />}
+          title={<SettledTitlePart title={r.title} tint={newRowIn(newRowsOf(tabState.ui), r.id, drawnTab())} />}
           state={state}
           button={{ start, look: undoLook(r.id, state, start, isGoing), isGoing, onUndo: by => undo(r, by) }}
           error={error}

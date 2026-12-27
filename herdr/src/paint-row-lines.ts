@@ -63,7 +63,7 @@ const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
           tone: 'muted' as const,
           color: null,
           settled: r,
-          isOneLine: !settledLineOf(p).isButtonUnder,
+          isOneLine: true,
         },
       ]
     : []),

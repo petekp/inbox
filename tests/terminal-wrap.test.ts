@@ -1,7 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { terminalFieldColumns, terminalFieldRows } from '../hooks/pane/pane-sizes'
-import { collapsedRowText, terminalSettledLabel, wrapped } from '../hooks/pane/terminal-text'
+import { collapsedRowText, terminalSettledCells, terminalSettledLabel, wrapped } from '../hooks/pane/terminal-text'
 
 test('the terminal wraps wide characters by the two cells each draws, and splits a word wider than the line between characters', () => {
   expect(wrapped('検索検索検索 検索検索検索', 20)).toEqual(['検索検索検索', '検索検索検索'])
@@ -25,6 +25,9 @@ test('a narrow row’s sending label names what goes out on up to two lines with
   expect(narrow.lines[0]).toContain('Sending reply: I have')
   expect(terminalSettledLabel(label, 90, withButton)).toEqual({ lines: [label], isButtonUnder: false })
   expect(terminalSettledLabel('Sending: Fix', 30, withButton).lines).toEqual(['Sending: Fix'])
+  const answer = 'Sending: Fix it in this branch now'
+  const at46Columns = terminalSettledLabel(answer, terminalSettledCells(46), withButton)
+  expect(at46Columns.lines.join(' ')).toBe(answer)
   const unspaced = terminalSettledLabel(`Sending reply: ${'検索'.repeat(20)}`, 30, withButton).lines
   expect(unspaced.length).toBe(2)
   expect(unspaced[1]).toMatch(/検索.*…$/)

@@ -54,6 +54,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
         ? [r.state.label]
         : [],
   ),
+  openAgeAt: notText('It sets the width a settled row’s title takes, beside an age that does not show.'),
   feedback: text((r, d) => [rowFeedbackText(r, d.look)]),
   actions: BUTTON,
   optionDescriptions: text(r => r.optionDescriptions.filter(o => !o.isFolded).flatMap(o => [o.description, o.reason])),

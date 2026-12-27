@@ -7,23 +7,31 @@ import type { PressLine } from './press-line'
 import { colorOf, mixInto } from './paint-theme'
 import type { Paint } from './paint-theme'
 
-/** The tone a row's tint is in and how strong it is now, or null when the row has none. A settled row tints its mark alone. */
-function tintOf(r: RowBlock, p: Paint) {
-  const { t } = p
-  const clock = r.settled ? closedMarkClock(p.closedSeen, r.id, r.settled.at, p.now) : newRowIn(p.newRows, r.id, p.tab)
-  const tone = r.settled ? (r.settled.markTint ? colorOf(t, r.settled.markTint) : null) : t.ansi4
-  const share = steppedTitleTint(clock, p.now)
+type RowTint = { tone: Color; share: number }
 
-  return tone && share > 0 ? { tone, share } : null
+/** A new row's tint, in the theme's blue, or null once it has gone or for a row not new. */
+function newRowTint(r: RowBlock, p: Paint): RowTint | null {
+  const share = steppedTitleTint(newRowIn(p.newRows, r.id, p.tab), p.now)
+
+  return share > 0 ? { tone: p.t.ansi4, share } : null
+}
+
+/** A settled row's mark tint, in the tone of how the row closed, or null once it has gone or for a row that takes none. */
+function settledMarkTint({ id, settled }: RowBlock, p: Paint): RowTint | null {
+  if (!settled?.markTint) return null
+  const share = steppedTitleTint(closedMarkClock(p.closedSeen, id, settled.at, p.now), p.now)
+
+  return share > 0 ? { tone: colorOf(p.t, settled.markTint), share } : null
 }
 
 /**
  * A row's title color: the theme's own, or while a new row's tint lasts, the theme's blue mixed into it. GPUI glides no
- * text color, so the tint takes a step at each draw, and the look draws again at each step.
+ * text color, so the tint takes a step at each draw, and the look draws again at each step. A row that settles while it is
+ * new keeps the tint's clock, so its title does not change color as it folds.
  */
 export function titleColorOf(r: RowBlock, p: Paint) {
   const own = r.isDim ? p.t.muted : p.t.foreground
-  const tint = r.settled ? null : tintOf(r, p)
+  const tint = newRowTint(r, p)
 
   return tint ? mixInto(tint.tone, own, tint.share) : own
 }
@@ -40,7 +48,7 @@ export function resultTintOf(id: string, f: PressLine | null, p: Paint): Color |
  * result takes the result's tint.
  */
 export function markTintOf(r: RowBlock, p: Paint) {
-  const tint = tintOf(r, p)
+  const tint = r.settled ? settledMarkTint(r, p) : newRowTint(r, p)
   const isResultMark = r.mark?.text === SUBJECT_MARKS.done.mark
   if (!tint) return isResultMark ? resultTintOf(r.id, r.feedback, p) : null
   const own = r.mark === null || r.mark.tone === null ? p.t.muted : colorOf(p.t, r.mark.tone)

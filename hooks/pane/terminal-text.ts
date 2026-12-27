@@ -11,7 +11,7 @@ import {
 import { UNDO_KEY } from '../../core/view/help'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, ROW_COPY, settledLabel, type SettledState, type UndoLabel } from '../../core/view/rows'
-import { settledLine } from '../../core/view/settled-line'
+import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
@@ -294,8 +294,6 @@ export const SETTLED_BUTTON_CELLS =
   BUTTON_FRAME_CELLS
 /** The columns between a terminal settled row's result and its button. */
 const SETTLED_LINE_GAP = 2
-/** The narrowest result a terminal settled row draws beside its button. */
-const SETTLED_RESULT_MIN_CELLS = 16
 
 /** `label` cut to `fits` as `cutLine` cuts it, or at any character of a next word that `breaksAnywhere` in `cells`. */
 function cutLabel(label: string, cells: number, fits: (text: string) => boolean): string {

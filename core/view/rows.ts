@@ -178,6 +178,8 @@ export type RowView = {
   /** The Herdr machine the session runs on, when a look on another computer shows it, else null. */
   otherMachine: OtherMachine | null
   state: RowState
+  /** When the age a settled row showed while it was open counts from, whose room its title keeps. Null on any other row. */
+  openAgeAt: number | null
   feedback: Feedback | null
   actions: ActionView[]
   /** The description of each answer button that has one, in button order. A folded button's is folded with it. */

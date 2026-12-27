@@ -8,7 +8,7 @@ import type { Button, Mark, RowBlock } from './blocks'
 export const markOf = (m: ResultMark | null): Mark | null =>
   m ? { text: m.text, tone: m.tone ?? 'muted', isRunning: m.isRunning } : null
 
-/** Where a settled row is drawn: its block's id, its Undo button's, and how long ago the row arrived. */
+/** Where a settled row is drawn: its block's id, its Undo button's, and the age the row showed while open. */
 type SettledPlace = { id: string; undoId: string; age: string | null }
 
 /**

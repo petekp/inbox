@@ -1,5 +1,5 @@
 import { RESULT_MARK_CELLS } from './desktop-svg'
-import { closedMarkTint } from './pane-title-tint'
+import { closedMarkTint, newTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import { PANE_PAD_PER_CLIENT_PAD } from './client-copy'
 import { foldClient } from './pane-row-clients'
@@ -54,6 +54,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     space,
     now,
     ui,
+    shownTab,
     Button,
     settledLayout,
     desktopFrame,
@@ -314,15 +315,27 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     })
   }
   const closedMarkColor = closedMarkTint({ look, pal, now, ui })
+  const newTitleColor = newTitleTint({ look, pal, now, ui, shownTab })
   const settledRow = ({ settled: r, state }: Extract<Entry, { settled: RowView }>, pos: TreePos) => {
     const undo = r.actions.find(a => a.press.action === 'undo')?.press ?? null
     const markColor = closedMarkColor(r.id, state)
+    const titleColor = newTitleColor(r.id)
+    /** A row that settles while it is new keeps its tint, so its title does not change color as it folds. */
+    const drawTitle = (shown: string) =>
+      titleColor
+        ? [
+            <Text key="title" color={titleColor}>
+              {shown}
+            </Text>,
+          ]
+        : shown
     if (look === 'desktop')
       return (
         <Box key={`settled-${r.id}`} flexDirection="column">
           {desktopSettled(
             { id: r.id, title: r.title, state, undo },
             { key: `settled-frame-${r.id}`, padY: space.settledPad, markColor },
+            drawTitle,
           )}
           {undo && hasClient ? heldClients(elements, desktopFrame, r.id) : null}
         </Box>
@@ -334,10 +347,13 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         {treeRow(
           pos,
           <Text> </Text>,
-          settledContent(r.id, terminalSettledTitle(rowTitle(r, look), textCells - TERMINAL_SIDE_CELLS), state, undo, {
-            textCells,
-            markColor,
-          }),
+          settledContent(
+            r.id,
+            drawTitle(terminalSettledTitle(rowTitle(r, look), textCells - TERMINAL_SIDE_CELLS)),
+            state,
+            undo,
+            { textCells, markColor },
+          ),
         )}
       </Box>
     )

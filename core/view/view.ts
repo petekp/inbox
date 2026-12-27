@@ -15,7 +15,7 @@ import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliest
 import type { ListInput, TimeAway } from './timing'
 import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, deliveryLabel, ROW_COPY } from './rows'
 import type { RowView, RowState, SettledState } from './rows'
-import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
+import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn, rowAgeAt } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
@@ -310,7 +310,14 @@ export function inboxView({
   const rowOf = (
     row: Omit<
       RowView,
-      'state' | 'feedback' | 'actions' | 'optionDescriptions' | 'holdsUpLine' | 'contextLine' | 'earlierLine'
+      | 'state'
+      | 'openAgeAt'
+      | 'feedback'
+      | 'actions'
+      | 'optionDescriptions'
+      | 'holdsUpLine'
+      | 'contextLine'
+      | 'earlierLine'
     >,
   ): RowView => {
     const state = stateOf(row.id)
@@ -327,10 +334,14 @@ export function inboxView({
     )
 
     const held = state.is === 'open' ? heldWorkOf(ledger.overview, row.id) : []
+    const isSettledByLast = state.is === 'settled' && last?.at === state.at
+    const lastWhileOpen = isSettledByLast ? null : feedbackOf(row.id, last, undefined, turns, now, row.item?.reportedAt)
+    const openAgeAt = (isSettledByLast ? last?.priorAgeAt : undefined) ?? rowAgeAt(lastWhileOpen, row.at)
 
     return {
       ...row,
       state,
+      openAgeAt: state.is === 'settled' ? openAgeAt : null,
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),

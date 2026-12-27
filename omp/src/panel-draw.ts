@@ -13,7 +13,7 @@ import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import type { BannerView } from '../../core/view/banners'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import type { ResultMark } from '../../core/view/rows'
-import { settledLine } from '../../core/view/settled-line'
+import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { askTreeLines } from './panel-ask-tree'
 import { AGENT, LEAD_AT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
@@ -225,8 +225,6 @@ function wholeStatus(
 const SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1
 /** The columns between a settled row's result and its button. */
 const SETTLED_LINE_GAP = 2
-/** The narrowest result a settled row draws beside its button. */
-const SETTLED_RESULT_MIN_CELLS = 16
 
 /**
  * The lines under a settled row's title, at its column `indent`: its result, with its button at the right edge of the
@@ -291,18 +289,16 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     !(isLineItsOwnButton && isFinishedLocal)
       ? line.feedback
       : null
-  const clock = line.settled
-    ? closedMarkClock(seen, line.id, line.settled.at, now)
-    : line.isPrHead
-      ? undefined
-      : newRowIn(newRowsOf(ui), line.id, ui.tab)
-  const tint = tintOf(line.settled ? line.settled.markTint : 'key', clock, now)
-  const mark = markText(line.mark, now, s, line.settled ? tint : resultTint)
+  const newRowTint = tintOf('key', line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab), now)
+  const settledMarkTint = line.settled
+    ? tintOf(line.settled.markTint, closedMarkClock(seen, line.id, line.settled.at, now), now)
+    : undefined
+  const mark = markText(line.mark, now, s, line.settled ? settledMarkTint : resultTint)
   // omp marks a selected item with ❯, its `nav.cursor` symbol, and draws a fold's chevron as › and v.
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
   // A row on its group's tree puts its arm under the heading's first letter, in the column the cursor takes on other lines, so
   // its cursor moves one cell left. The group's other lines move one cell right, to keep their place under its titles.
-  const lead = leadText(line.lead, s, tint ?? (line.lead?.isDone ? resultTint : undefined))
+  const lead = leadText(line.lead, s, newRowTint ?? (line.lead?.isDone ? resultTint : undefined))
   const head = isOnTree
     ? `${cursor}${s.dim(line.tree === 'mid' ? '├─' : '└─')} ${lead}`
     : ` ${' '.repeat(pad)}${cursor} ${lead}`
@@ -315,7 +311,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : ''
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
-    return tint && !line.settled ? s.tint(tint.tone, tint.share, own) : own
+    return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own
   }
   // The lines under a row on the tree draw in the room right of its trunk, or of the space left of a last row's arm.
   const gutter = line.tree === 'mid' ? ` ${s.dim('│')} ` : line.tree === 'last' ? '   ' : ''
@@ -325,9 +321,9 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const titleRoom = besideAge - visibleLength(head)
   const isRowLine = line.row !== null && status === ''
   if (line.settled) {
-    const arrivedAt = line.row?.at ?? null
+    const openAgeAt = line.row?.openAgeAt ?? null
     // The age does not show on a settled row, and keeps its room, so the title is cut to the width it has beside it.
-    const heldAge = arrivedAt === null ? '' : `  ${ago(now - arrivedAt)} `
+    const heldAge = openAgeAt === null ? '' : `  ${ago(now - openAgeAt)} `
     const title = cutLine(line.title, text => cellWidth(text + heldAge) <= width - visibleLength(head))
     const under = settledResultLines(line.settled, {
       mark,

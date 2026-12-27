@@ -1,3 +1,6 @@
+/** The narrowest result a look that draws in cells puts beside its button. */
+export const SETTLED_RESULT_MIN_CELLS = 24
+
 /** What shares a settled row's result line, in the look's own unit: the button's width, the gap before it and the least a result keeps beside it. */
 type SettledLineSizes = { button: number; gap: number; minResult: number }
 

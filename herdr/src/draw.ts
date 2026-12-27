@@ -175,7 +175,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   const isAllShown = ui.optionsShown.includes(row.id)
   const isCollapsed = screen.view.collapsed.includes(row.id)
   if (state.is === 'settled') {
-    const age = row.at === null ? null : shortAgo(screen.now - row.at)
+    const age = row.openAgeAt === null ? null : shortAgo(screen.now - row.openAgeAt)
     const settled = settledRowBlock(row, state, { id: row.id, undoId: `${row.id} undo`, age })
     const plan = rowKeyPlan(row, isAllShown, outsideOf(screen))
     const buttons = [...rowButtons(row, plan, screen.agent), ...settled.buttons]

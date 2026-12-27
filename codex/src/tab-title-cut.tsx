@@ -72,9 +72,9 @@ function sideRoomOf(line: HTMLElement): number {
  * A settled row's title part, cut at a word to one line, as every look cuts it. The room is its `.parted`
  * line's width less the first part's separator space and the side column, so the title has the width it has on a row
  * that shows its age. It is read from the line, not the part, since a cut title narrows the part. Until the first
- * measure, CSS truncates the title.
+ * measure, CSS truncates the title. `tint` is a new row's, which its title keeps as the row settles.
  */
-export function SettledTitlePart({ title }: { title: string }) {
+export function SettledTitlePart({ title, tint }: { title: string; tint?: NewRow | undefined }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [cut, setCut] = useState<string | null>(null)
   useLayoutEffect(() => {
@@ -97,7 +97,9 @@ export function SettledTitlePart({ title }: { title: string }) {
 
   return (
     <span ref={ref} class="part what">
-      {cut ?? title}
+      <TitleTint row={tint} tone="key">
+        {cut ?? title}
+      </TitleTint>
     </span>
   )
 }
