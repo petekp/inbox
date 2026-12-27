@@ -68,7 +68,7 @@ function selectorsOf(prelude: string): string[] {
 }
 
 /** Short enough to list, and different once any part of the selector changes. */
-export function selectorName(selector: string): string {
+function selectorName(selector: string): string {
   const hash = createHash('sha256').update(selector).digest('hex').slice(0, 10)
   return `${hash} ${selector.length > 90 ? `${selector.slice(0, 90)}…` : selector}`
 }
