@@ -285,6 +285,41 @@ test('what the person did not do waits for the slide to end, and then shows', as
   expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
 })
 
+const ROW_HEIGHT = 44
+
+async function backToMeasuredAll(change = (_panel: Panel) => {}): Promise<Panel> {
+  const panel = await measuredOn(LEAD)
+  toAll(panel)
+  for (let draws = 0; draws < 6; draws += 1) {
+    panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 1_900 : ROW_HEIGHT }))
+    drawAfter(panel, SLIDE_MS * 2)
+  }
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.paint()
+  drawAfter(panel, SLIDE_MS * 2)
+  await panel.settle()
+  measure(panel)
+  change(panel)
+  pressOnTop(panel, panel.drawOnce(), 'back')
+  panel.drawAsked()
+  return panel
+}
+
+test('All comes back at the sizes it had, and measuring them again changes nothing', async () => {
+  const panel = await backToMeasuredAll()
+  const { drawn } = panel.panel
+  expect([drawn.listHeight, drawn.heights.get(ASK.replace(/^row/, 'title'))]).toEqual([1_900, ROW_HEIGHT])
+  const page = pageOf(panel.drawOnce(), 'All sessions')
+  for (const n of allOf(page))
+    n.onSize?.({ width: WIDTH, height: n.id === 'inbox-list' ? 1_900 : ROW_HEIGHT }, panel.cx)
+  expect(panel.panel.drawn.heights.newlySized.size).toBe(0)
+})
+
+test('All comes back with no sizes when the pane is another width by then', async () => {
+  const panel = await backToMeasuredAll(at => void (at.panel.paneWidth = WIDTH / 2))
+  expect(panel.panel.drawn.heights.get(ASK.replace(/^row/, 'title'))).toBeUndefined()
+})
+
 const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: Panel) => unknown }> = {
   'a key': {
     act: panel => panel.press('j'),
@@ -302,24 +337,22 @@ const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: 
 
 test('a reply typed while its page slides in shows at each key', async () => {
   const panel = await slidingToAll()
-  const press = (label: string) => {
-    const button = allOf(found(panel.drawOnce(), ASK)).find(n => n.label === label)
-    if (button === undefined) throw new Error(`${label} is not drawn`)
-    panel.click(button)
-    panel.drawAsked()
-  }
-  if (allOf(found(panel.drawOnce(), ASK)).every(n => n.label !== 'Reply')) panel.click(found(panel.drawOnce(), ASK))
+  panel.click(found(panel.drawOnce(), ASK))
+  await panel.settle()
+  for (let frames = 0; frames < 6; frames += 1) drawAfter(panel, FRAME_MS)
+  const reply = allOf(found(panel.drawOnce(), ASK)).find(n => n.label === 'Reply')
+  if (reply === undefined) throw new Error('Reply is not drawn')
+  panel.click(reply)
+  await panel.settle()
   panel.drawAsked()
-  later(SLIDE_MS / 4)
-  press('Reply')
   const { input } = panel.panel
   if (input === null) throw new Error('no reply is open')
-  typeIn(input.state, 'Ship on Friday')
+  const isFieldDrawn = () => allOf(panel.drawOnce()).some(n => n.field === (input.state as unknown))
   const { heights } = panel.panel.drawn
+  typeIn(input.state, 'Ship on Friday')
   panel.drawAsked()
-  expect(isSliding(panel.drawOnce())).toBe(true)
+  expect([isSliding(panel.drawOnce()), isFieldDrawn(), input.state.value()]).toEqual([true, true, 'Ship on Friday'])
   expect(panel.panel.drawn.heights).not.toBe(heights)
-  expect(input.state.value()).toBe('Ship on Friday')
 })
 
 for (const [what, { act, shows }] of Object.entries(doneInSlide)) {

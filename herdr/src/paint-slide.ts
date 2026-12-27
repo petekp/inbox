@@ -2,7 +2,7 @@ import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
-import { nextMemory, type DrawMemory } from './draw-memory'
+import { nextMemory, type DrawMemory, type LeftSizes } from './draw-memory'
 import type { Page, PageRow } from './paint-page'
 import type { Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
@@ -32,6 +32,19 @@ type SlideHost = {
   paneWidth: number
 }
 
+/** How many of the pages the person left last keep their sizes. */
+const MOST_LEFT = 8
+
+/** The sizes of the pages left before, with those of the page `last` drew on top. */
+function leftWith(last: DrawMemory, width: number): DrawMemory['left'] {
+  const { place } = topOf(last.slide)
+  const others = [...last.left].filter(([left]) => left !== place)
+  const { heights, listHeight } = last
+  const sizes: LeftSizes = { heights, listHeight, width }
+
+  return new Map([...others, [place, sizes] as const].slice(-MOST_LEFT))
+}
+
 /**
  * What the page worked out for `pages` begins from, with the pages on the pane once it shows. The page swaps at once in a
  * pane that is out of sight or not measured yet, with reduced motion on, and when it `isShort` (`PaneSteps`).
@@ -42,11 +55,16 @@ export function nextPageMemory(host: SlideHost, pages: PanePages, isShort: boole
   const canSlide = !host.sight.isOut && !host.reducedMotion.isOn && Number.isFinite(host.paneWidth) && !isShort
   const move = { to: place, turn: canSlide ? pages.turn : null, view: host.steps.onScreen?.leaving ?? null }
   const shown = host.sight.isOut ? atRest(last.slide) : pagesAt(last.slide, now)
-  const slide = place === topOf(last.slide).place ? shown : movedTo(last.slide, move, now)
+  const isSamePage = place === topOf(last.slide).place
+  const slide = isSamePage ? shown : movedTo(last.slide, move, now)
   const turnedBack = last.slide.find(page => page.view !== null && page.box === topOf(slide).box)?.view
-  const { heights, listHeight, fades, boxes, insets } = turnedBack?.memory ?? last
+  const { fades, boxes, insets } = turnedBack?.memory ?? last
+  const left = isSamePage ? last.left : leftWith(last, host.paneWidth)
+  const sizesLeft = isSamePage ? undefined : left.get(place)
+  const isAsWide = sizesLeft?.width === host.paneWidth
+  const { heights, listHeight } = turnedBack?.memory ?? (isAsWide ? sizesLeft : last)
 
-  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), slide }
+  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), left, slide }
 }
 
 const stop = (_event: unknown, cx: Context): void => cx.stop_propagation()

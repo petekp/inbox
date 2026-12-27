@@ -18,6 +18,9 @@ import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
 import { NO_TRACKS, type Tracks } from './tracks'
 
+/** The sizes a page had as the person left it, in a pane `width` wide at zoom 1. */
+export type LeftSizes = { heights: Heights; listHeight: number | null; width: number }
+
 /**
  * What the last finished draw leaves for the presses, keys and size reports that follow it, and for the next draw.
  * Herdr can stop a draw anywhere, and keeps the tree before it on screen. So a draw changes only its own copy, from
@@ -47,6 +50,8 @@ export type DrawMemory = {
   heights: Heights
   /** The height Herdr gave the page's list, or null before its first report. */
   listHeight: number | null
+  /** The sizes of the pages left lately, by place, so a page the person goes back to draws at its sizes at once. */
+  left: ReadonlyMap<string, LeftSizes>
   fetched: FetchedReads
   message: MessageLook
   fades: HeldFades
@@ -75,6 +80,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   tabCounts: new TabCounts(),
   heights: new Heights(),
   listHeight: null,
+  left: new Map(),
   fetched: new FetchedReads(),
   message: new MessageLook(),
   fades: new HeldFades(),
