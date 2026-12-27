@@ -2,7 +2,7 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { CONTROL_REACH_PT, LINE_LEADING_PT, OPEN_TRUNK_TOP_PT, TEXT_END_BEARING_PT } from '../../core/view/layout'
-import { partPt } from '../../core/view/row-parts'
+import { isSteppedIn, partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
@@ -308,7 +308,7 @@ function panelEl(
   const warning =
     !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt('status', next), false) : null
   const gapOf = (part: typeof next) => (warning ? 0 : partPt(body.end, part))
-  const under = underEls(r, from, m, p, x, partPt(end, 'result'))
+  const under = underEls(r, from, m, p, x, end)
   const controlsKey = `row controls ${r.id}`
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
@@ -362,7 +362,8 @@ function panelEl(
  * the box holds, as `underMotion` says. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
  * row leaves as it changes form, `from`, fades its status out from the opacity it shows, while the row's box holds its
  * height, so a status still fading in, as Undo's "Sending…" when the row comes back, never shows whole. A status at rest
- * there fades out with the form's lines.
+ * there fades out with the form's lines. It starts where `above` does, the part it stands under: one step in under the
+ * buttons, and at the title's edge in a folded row.
  */
 function underEls(
   r: RowBlock,
@@ -370,7 +371,7 @@ function underEls(
   m: RowMotion | undefined,
   p: Paint,
   x: RowColumns,
-  above: number,
+  above: RowPart,
 ): Element[] {
   const line = isStatusUnder(from) ? from.feedback : null
   const isLeftForm = from !== r
@@ -383,8 +384,11 @@ function underEls(
   const height = p.heights.get(key)
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
 
+  const part = isSteppedIn(above) ? 'result' : 'titleStatus'
+  const color = resultTintOf(r.id, u.line, p)
+
   return [
-    bodyLineEl({ ...u.line, part: 'result', color: resultTintOf(r.id, u.line, p) }, above, p, x, r.isSelected)
+    bodyLineEl({ ...u.line, part, color }, partPt(above, 'result'), p, x, r.isSelected)
       .id(key)
       .on_size_change(p.sizeReport(key))
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
