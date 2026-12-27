@@ -184,6 +184,7 @@ component App
       submittedRow = recovery.row
       submittedDraft = recovery.draft
       submittedText = recovery.text
+      savesGoal = recovery.row == "goal" and recovery.text != ""
       submittedRevision = recovery.revision
       receiptId = recovery.id
   members "./app-navigation.contract"
