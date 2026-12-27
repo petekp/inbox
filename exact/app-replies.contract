@@ -57,30 +57,59 @@ members App
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
-  // Safari reports a shorter keyboard, or none, while the page is zoomed in. So the space kept for the keyboard only
-  // grows while the reply has focus, unless the phone turns and the page gets wider.
+  // Safari reports a shorter keyboard, or none, while the page is zoomed in, which makes the page both narrower and
+  // shorter. So the space kept for the keyboard only grows while the reply has focus.
   state keyboardSpace = 0
-  state keyboardPageWidth = 0
+  state replyPageWidth = 0
+  state replyPageHeight = 0
   derive isReplyFocused = replyVisible and focusedField == replyField
-  derive needsKeyboardSpace = isReplyFocused and webKeyboard > 0 and (webKeyboard > keyboardSpace or viewport.width > keyboardPageWidth)
-  derive isKeyboardGone = keyboardSpace > 0 and webKeyboard == 0 and not isReplyFocused
-  task keyboardShown when needsKeyboardSpace
-    after(1, makeKeyboardSpace)
-  action makeKeyboardSpace
-    if needsKeyboardSpace
+  derive isPageZoomedIn = viewport.width < replyPageWidth and viewport.height < replyPageHeight
+  derive isPageTurned = replyPageWidth > 0 and viewport.width != replyPageWidth and not isPageZoomedIn
+  derive isReplyPageUnknown = isReplyFocused and replyPageWidth == 0
+  derive isKeyboardTaller = isReplyFocused and webKeyboard > keyboardSpace
+  derive isKeyboardTurned = isReplyFocused and webKeyboard > 0 and isPageTurned
+  derive isKeyboardUp = webKeyboard >= 120
+  derive isKeyboardGone = replyPageWidth > 0 and not isKeyboardUp and not isReplyFocused
+  task replyPageShown when isReplyPageUnknown
+    after(1, keepReplyPage)
+  action keepReplyPage
+    replyPageWidth = viewport.width
+    replyPageHeight = viewport.height
+  task keyboardShown when isKeyboardTaller
+    after(1, growKeyboardSpace)
+  action growKeyboardSpace
+    if isKeyboardTaller
       keyboardSpace = webKeyboard
-      keyboardPageWidth = viewport.width
+  // Safari may slide the whole page up to the field before it reports a keyboard. It then reports a shorter page and no
+  // keyboard, and Send can still be covered.
+  state isReplyRaised = false
+  derive isPageSlidUp = keyboardSpace == 0 and viewport.width == replyPageWidth and viewport.height < replyPageHeight
+  derive isReplyLeftLow = isReplyFocused and isPageSlidUp and not isReplyRaised
+  task pageSlidUp when isReplyLeftLow
+    after(1, raiseReply)
+  action raiseReply
+    if isReplyLeftLow
+      isReplyRaised = true
+      showReplyButtons()
+  // Safari reports a wrong height for up to 0.7 seconds after the device turns, often one that is too tall.
+  task keyboardTurned when isKeyboardTurned key=webKeyboard
+    after(1000, fitKeyboardSpace)
+  action fitKeyboardSpace
+    if isKeyboardTurned
+      keyboardSpace = webKeyboard
+      keepReplyPage()
   task keyboardHidden when isKeyboardGone
     after(1, removeKeyboardSpace)
   action removeKeyboardSpace
     if isKeyboardGone
       keyboardSpace = 0
-      keyboardPageWidth = 0
-  task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${keyboardPageWidth}`
+      replyPageWidth = 0
+      replyPageHeight = 0
+      isReplyRaised = false
+  task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${replyPageWidth}`
     after(1, showReplyButtons)
   action showReplyButtons
-    if keyboardSpace > 0
-      scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
+    scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
   action placeCaretAtEnd
     isReplyJustOpened = false
     setSelectionRange(replyField, draft.length, draft.length)

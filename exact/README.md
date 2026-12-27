@@ -59,7 +59,7 @@ bun run build:web
 bun run build:ios
 ```
 
-`build:web` writes the web bundle to `exact/dist`, outside `.derived-data`, so clearing build caches does not take the web app down. If `exact/dist` is missing, `/` answers 503 with the build command while `/api/*` keeps serving the iOS app. If `exact/dist` is older than its source at helper startup, the helper still serves it and logs the rebuild command.
+`build:web` writes the web bundle to `exact/dist`, outside `.derived-data`, so clearing build caches does not take the web app down. It writes to no other folder, and stops when `exact/dist` holds files that are not a web build. If `exact/dist` is missing, `/` answers 503 with the build command while `/api/*` keeps serving the iOS app. If `exact/dist` is older than its source at helper startup, the helper still serves it and logs the rebuild command.
 
 The build also takes five of the framework's `:has()` selectors out of the style sheet, because they freeze long pages in WebKit. When a framework update changes one, or adds another with `:disabled` or `:enabled` inside `:has()`, the build stops and names it. Update `DROPPED` in `exact/tools/web-styles.ts` then. A build that fails leaves the last one in `exact/dist`.
 
