@@ -1,4 +1,5 @@
 use LocalOpenTarget from "./app-local-actions.contract"
+use PreviewPane from "./app-preview.contract"
 use InboxBody from "./inbox-body.contract"
 use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
@@ -45,6 +46,7 @@ component App
   state statusSample = ""
   derive statusSampleKey = statusSampleVersion(inbox, selectedSession, top(nav).id)
   members "./app-local-actions.contract"
+  members "./app-preview.contract"
   state interaction = 0
   state recentInput = false
   state wakeCount = 0
@@ -211,7 +213,7 @@ component App
   members "./app-replies.contract"
 
   view
-    main key=keyPressed navigationKey=`${top(nav).id}` navigate=follow testId="app" width="100%" height="100%" font="-exact-body" font-size=(compact ? "13px" : page.navigationType != "" ? "14px" : "inherit") line-height=(compact ? "20px" : page.navigationType != "" ? "20px" : "normal") background-color="surface.bg" color="ink.primary"
+    main key=keyPressed navigationKey=`${top(nav).id}` navigate=follow testId="app" data-helper=apiOrigin.origin width="100%" height="100%" font="-exact-body" font-size=(compact ? "13px" : page.navigationType != "" ? "14px" : "inherit") line-height=(compact ? "20px" : page.navigationType != "" ? "20px" : "normal") background-color="surface.bg" color="ink.primary"
       display="flex" flex-direction="column"
       if wideWeb
         column position="absolute" left=0 top=0 bottom=0 width=260 box-sizing="border-box" display="flex" padding="12px 10px" gap=8 background-color="surface.rail" border-right="1px solid surface.soft" testId="session-rail"
@@ -244,3 +246,4 @@ component App
       if not wideWeb
         ScopeSheet(open=(inSessions and not needsPairing), entries=matches, search=search, selected=selectedSession, error=(pageReportsOutage and selectedSession != "" ? "" : dirError), unread=connView.isSessionListUnread, canRetry=connView.canRetry, onRetry=reconnectNow, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScrollEnd=keepListPlace, onSearch=searchSessions, onSelect=selectSession, onClose=closeSessions)
         TabBar(hidden=needsPairing, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=false, onPick=pick)
+      PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, isPdf=previewIsPdf, onClose=closePreview)

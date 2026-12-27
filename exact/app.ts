@@ -31,6 +31,7 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
+import { localEffects, previewPathOf, withPdfFile } from './client-local-work'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -73,7 +74,7 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nfs.write app:/tmp/preview.pdf\nsecret.keep inbox-device-key`
 let deviceStore: Store | null = null
 let viewing: { session: string; since: number } | null = null
 
@@ -136,6 +137,11 @@ let viewerId = ''
 let generation = 0
 const viewerFor = (session: string) => (activeViewer?.session === session ? activeViewer : null)
 
+async function endPreview(address: string): Promise<void> {
+  const path = previewPathOf(address)
+  if (path !== null) await request(path, { method: 'DELETE' }).catch(() => undefined)
+}
+
 const sources: Sources = {
   loadApiOrigin: async ([wake]) => {
     const origin = await resolveApi(wake > 0)
@@ -167,51 +173,15 @@ const sources: Sources = {
     const operation = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(
       '',
     )
+    const asked = { id: operation, session, row, version }
     try {
-      const artifactApi = await resolveApi()
-      const value = await request(
-        '/api/local',
-        {
-          method: 'POST',
-          body: JSON.stringify({ session, key, row, version, operation }),
-        },
-        { origin: artifactApi },
-      )
-      if (
-        !record(value) ||
-        value.ok !== true ||
-        value.id !== operation ||
-        value.session !== session ||
-        value.row !== row ||
-        value.version !== version ||
-        !Array.isArray(value.effects) ||
-        value.effects.length === 0 ||
-        !value.effects.every(effect => {
-          if (!record(effect) || !strings(effect, ['kind', 'value', 'name']) || typeof effect.isCommand !== 'boolean')
-            return false
-          if (effect.kind === 'copy') return true
-          if (effect.kind !== 'open') return false
-          if (/^\/api\/artifacts\/[a-f0-9]{64}$/.test(String(effect.value))) return true
-          try {
-            const url = new URL(String(effect.value))
-            return url.protocol === 'https:' && !url.username && !url.password
-          } catch {
-            return false
-          }
-        })
-      )
-        throw new Error('The local action could not be read.')
-      return {
-        ...value,
-        effects: value.effects.map(effect => ({
-          ...effect,
-          value:
-            effect.kind === 'open' && effect.value.startsWith('/api/artifacts/')
-              ? new URL(effect.value, artifactApi).href
-              : effect.value,
-        })),
-        sequence,
-      } as Result<'prepareLocal'>
+      const api = await resolveApi()
+      const body = JSON.stringify({ session, key, row, version, operation })
+      const value = await request('/api/local', { method: 'POST', body }, { origin: api })
+      const planned = localEffects(value, asked, api)
+      const effects = await Promise.all(planned.map(effect => withPdfFile(effect, deviceKeyHeader(deviceStore, api))))
+      await Promise.all(planned.map(effect => (effect.kind === 'pdf' ? endPreview(effect.value) : null)))
+      return { ...asked, ok: true, error: '', sequence, effects }
     } catch (error) {
       return {
         ok: false,
@@ -224,6 +194,19 @@ const sources: Sources = {
         effects: [],
       }
     }
+  },
+  openedTab: async ([sequence, key, opening]) => {
+    try {
+      const value = await request('/api/opened', { method: 'POST', body: JSON.stringify({ key, opening }) })
+      if (!record(value) || !strings(value, ['name', 'error'])) throw new Error('The browser tab could not be checked.')
+      return { sequence, name: String(value.name), error: String(value.error) }
+    } catch (error) {
+      return { sequence, name: '', error: error instanceof Error ? error.message : 'The browser tab could not be checked.' }
+    }
+  },
+  endPreview: async ([address]) => {
+    await endPreview(address)
+    return { ok: true, id: '', state: 'stored', error: '' }
   },
   copyLocal: async ([sequence, index, text]) => {
     try {

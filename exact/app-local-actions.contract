@@ -1,5 +1,5 @@
 use ClipboardItem from "@exact/clipboard"
-use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback from "./model.contract"
+use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback, OpenedTab from "./model.contract"
 
 members App
   state localSequence = 0
@@ -13,12 +13,13 @@ members App
   state localErrors: string[] = []
   state localFeedbacks: LocalFeedback[] = []
   mutation localWork as shape LocalWork queue then localPrepared
+  mutation tabOpened as shape OpenedTab queue then tabChecked
   mutation localCopy as shape LocalCopy queue then localCopied
   mutation localFormatted as shape LocalFeedback queue then localFinished
   task localEffect when localActive and localReady key=`${localSequence}:${localIndex}`
     after(1, runLocalEffect)
   task localTimeout when localActive key=localSequence
-    after(15000, localTimedOut)
+    after(60000, localTimedOut)
 
   action startLocal(item: Button, session: string, row: string, version: string)
     if not localActive
@@ -34,7 +35,24 @@ members App
       localActive = true
       localReady = false
       localFeedbacks = localFeedbacks.filter(f => f.session != session or f.row != row).concat([LocalFeedback(sequence=sequence, session=session, row=row, version=version, text=item.pendingText, pending=true, failed=false)])
-      send localWork = prepareLocal(sequence, session, item.key, row, version)
+      if item.opensFile and page.navigationType != ""
+        let opening = `${time.epochAtZero + performanceNow()}`
+        openURL(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}&opening=${opening}`)
+        send tabOpened = openedTab(sequence, item.key, opening)
+      else
+        send localWork = prepareLocal(sequence, session, item.key, row, version)
+  action tabChecked
+    match tabOpened
+      case some(result)
+        if localActive and result.sequence == localSequence
+          if result.error == ""
+            localEffects = [LocalEffect(kind="open", value="", name=result.name, title="", from="", isCommand=false)]
+            send localFormatted = formatLocal(localSequence, localSession, localRow, localVersion, localEffects, [""], true)
+          else
+            failLocal(result.error)
+      case none
+        if localActive
+          failLocal("The browser tab could not be checked.")
   action localPrepared
     match localWork
       case some(work)
@@ -57,6 +75,9 @@ members App
           case some(effect)
             if effect.kind == "copy"
               send localCopy = copyLocal(localSequence, localIndex, effect.value)
+            else if effect.kind == "preview" or effect.kind == "pdf"
+              openPreview(effect)
+              finishLocalPart("")
             else
               openURL(effect.value, `local-open-${localSequence}-${localIndex}`)
           case none

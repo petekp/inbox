@@ -19,6 +19,8 @@
   "start_url": "/sessions",
   "display": "standalone",
   "env": ["API_BASE_URL"],
+  "data": ["helper"],
+  "hatches": { "preview": ["ios"] },
   "app": {
     "id": "dev.inbox.prototype",
     "name": "Inbox"

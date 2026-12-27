@@ -137,6 +137,7 @@ function projectActions(
         out: false,
         disabled: false,
         input: false,
+        opensFile: false,
         reason: '',
         command: 'options',
         icon: '',
@@ -168,6 +169,7 @@ function projectActions(
       out: a.isOut,
       disabled,
       input: a.press.action === 'type',
+      opensFile: canRunLocally && opensFile(localEffects),
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
@@ -213,6 +215,10 @@ export function withoutLocalActions(buttons: readonly Button[]): Button[] {
   )
 }
 
+/** Whether `effects` open one file on the agent's computer, which a device shows as a preview. */
+export const opensFile = (effects: readonly Effect[]) =>
+  effects.length === 1 && effects.every(effect => effect.kind === 'open' && !/^[a-z][a-z0-9+.-]*:/i.test(effect.target))
+
 /** The button that opens the file a finding is about, which the shared plan only names. */
 function findingFileButton(binding: ViewIdentity, version: string, row: RowView, allowed: Allowed): Button | null {
   const path = row.state.is === 'open' ? (row.finding?.path ?? null) : null
@@ -230,6 +236,7 @@ function findingFileButton(binding: ViewIdentity, version: string, row: RowView,
     out: false,
     disabled: false,
     input: false,
+    opensFile: true,
     reason: '',
     command: 'local',
     icon: '',

@@ -192,6 +192,7 @@ function makeScopedButton(o: {
     out: o.out ?? false,
     disabled,
     input: o.press.action === 'type',
+    opensFile: false,
     reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
     icon: '',

@@ -1,0 +1,38 @@
+use LocalEffect, Receipt from "./model.contract"
+
+members App
+  state previewAddress = ""
+  state previewTitle = ""
+  state previewFrom = ""
+  state previewIsPdf = false
+  mutation previewEnded as shape Receipt queue
+  action openPreview(effect: LocalEffect)
+    blur()
+    previewAddress = effect.value
+    previewTitle = effect.title
+    previewFrom = effect.from
+    previewIsPdf = effect.kind == "pdf"
+  action closePreview
+    send previewEnded = endPreview(previewAddress)
+    previewAddress = ""
+
+component PreviewPane
+  props
+    address: string
+    title: string
+    from: string
+    isPdf: bool
+    onClose: action
+  view
+    if address != ""
+      column position="absolute" inset=0 z-index=40 display="flex" flex-direction="column" padding-top="var(--exact-safe-area-inset-top)" background-color="surface.bg" testId="preview-pane"
+        row display="flex" align-items="center" gap=12 padding="8px 12px 8px 16px" border-bottom="1px solid surface.soft"
+          column flex=1 min-width=0
+            text title role="heading" aria-level=2 font-size=15 font-weight=600 line-clamp=1 text-overflow="ellipsis" testId="preview-title"
+            text from font-size=13 color="ink.muted" testId="preview-from"
+          button press=onClose aria-label="Close and go back to the row" testId="close-preview" min-height=36
+            text "Done" font-weight=600
+        if isPdf
+          iframe src=address width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"
+        else
+          iframe src=address sandbox="allow-scripts" hatch="preview" width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"

@@ -545,7 +545,7 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
     operation: 'a'.repeat(32),
     row: openControl.row,
     version: openControl.version,
-  })
+  }, true)
   expect(localPrepared.ok).toBe(true)
   expect(localPrepared.effects[0]?.kind).toBe('open')
 })

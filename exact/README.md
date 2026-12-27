@@ -50,7 +50,9 @@ It shows a code of 8 digits. Open the Inbox app or the private address on the de
 
 To see the devices that have access, run `bun run devices`. To remove one, pass its id, as in `bun run devices remove 3fa9c1`. A removed device stops at its next request. At most 32 devices can be paired.
 
-Every request needs a device's key. The two exceptions work only at the private address and still need the owner's login: the short-lived address of a file you open from a row, and the app's icon. The helper saves a hash of each key in the `devices` folder of `.scratch/exact-prototype`, one file for each device. Only your account may read that folder. When it can be read by others, no device gets in until you set its mode back to `0700`.
+Every request needs a device's key. There are three exceptions. Two work only at the private address: the app's icon, and a file you download from a row. The third is what a file you open from a row shows. All three still need the owner's login at the private address.
+
+A page you open from a row runs in a sealed frame, which cannot send a key. Its address holds a random token instead. The token opens only that page and the files beside it that the page names, for up to 30 minutes. It ends when you press Done. The page cannot reach Inbox, the helper's other addresses or the network. The helper saves a hash of each key in the `devices` folder of `.scratch/exact-prototype`, one file for each device. Only your account may read that folder. When it can be read by others, no device gets in until you set its mode back to `0700`.
 
 Configure the same origin as `API_BASE_URL` in an untracked `.env.local`, then build both clients:
 
@@ -89,7 +91,7 @@ Use the wrapper for Exact commands so builds keep their scoped caches, disable f
 bun tools/exact.ts agent ios --sim "$INBOX_SIMULATOR_ID" "clock data" "clock +10" tree
 ```
 
-An app built with a local `API_BASE_URL`, such as a fixture's, shows the pairing screen too. Run `pair` with that helper's folder and port, as in `INBOX_RUNTIME_ROOT="$FIXTURE_ROOT" INBOX_PORT="$FIXTURE_PORT" bun run pair`. A helper with a private origin pairs devices only there. An app that uses the Mac's own address cannot open files from a row. To open a fixture in a browser, run `open` with the same settings.
+An app built with a local `API_BASE_URL`, such as a fixture's, shows the pairing screen too. Run `pair` with that helper's folder and port, as in `INBOX_RUNTIME_ROOT="$FIXTURE_ROOT" INBOX_PORT="$FIXTURE_PORT" bun run pair`. A helper with a private origin pairs devices only there. An app that uses the Mac's own address cannot download a file from a row. To open a fixture in a browser, run `open` with the same settings.
 
 The wrapper keeps the simulator window hidden. The simulator itself is managed by macOS and must be shut down and removed separately when disposable verification ends. An iOS Simulator build does not establish signing or installation on a physical iPhone.
 
@@ -124,7 +126,7 @@ The first-generation client omits `schema` or sends `schema=1`. The helper retur
 
 Exact's native decoder rejects unknown fields. When a wire `shape` in [`model.contract`](model.contract) changes, bump `VIEW_SCHEMA` and update `WIRE_SHAPE_FINGERPRINT`. The [wire schema test](tests/wire-schema.spec.ts) checks that the fingerprint matches the contract.
 
-The helper checks the PR actions advertised by the host. File actions capture the exact file offered by the current row as a bounded private snapshot. A browser reports that it requested an opening; it does not claim the new tab opened.
+The helper checks the PR actions advertised by the host. File actions read the exact file the current row offers, up to 25 MB, or 5 MB from another machine. A page can load up to 100 files beside it, 60 MB in all. The iPhone app shows the file over the row. A browser opens it in a tab, and the row says when the tab did not open. For a web link, a browser reports only that it requested an opening.
 
 
 ## Connect a desktop Codex chat

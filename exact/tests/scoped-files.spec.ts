@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Result } from '../app.contract'
 import { SCOPE_ALL_ID } from '../view-limits'
 import { VIEW_SCHEMA } from '../wire-schema'
-import { startFixture } from './fixture-server'
+import { framedPage, startFixture } from './fixture-server'
 
 type Inbox = Result<'loadInbox'>
 let fixture: Awaited<ReturnType<typeof startFixture>>
@@ -33,9 +33,7 @@ const prepare = (label: string, fileName?: string) =>
   post('/api/local', { ...request(label, fileName), operation: 'a'.repeat(32) })
 const openedText = async (label: string, fileName?: string) => {
   const work = (await (await prepare(label, fileName)).json()) as Result<'prepareLocal'>
-  const path = work.effects.find(effect => effect.kind === 'open')?.value
-  if (!path) throw new Error(`${label} opened nothing`)
-  return (await fixture.fetch(path)).text()
+  return (await framedPage(fixture.fetch, work.effects[0])).text()
 }
 
 beforeAll(async () => {
@@ -56,9 +54,9 @@ test('every row in All sessions offers the files, links and copies its own sessi
 })
 
 test('a file, a question\'s previews, a finding\'s file and a link open from All sessions', async () => {
-  expect(await openedText('Open sample-note.txt')).toBe('A private fixture note.')
+  expect(await openedText('Open sample-note.txt')).toContain('A private fixture note.')
   expect(await openedText('Open previews')).toContain('Pinch')
-  expect(await openedText('Open file', 'sample-finding.txt')).toBe('A private fixture finding.')
+  expect(await openedText('Open file', 'sample-finding.txt')).toContain('A private fixture finding.')
   const link = (await (await prepare('Open pairing guide')).json()) as Result<'prepareLocal'>
   expect(link.effects.map(effect => effect.value)).toEqual(['https://example.com/inbox-check'])
 })

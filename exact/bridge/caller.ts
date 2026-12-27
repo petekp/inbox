@@ -27,6 +27,8 @@ const localHosts = new Set([...localOrigins].map(hostOf))
 const privateHost = hostOf(origin)
 const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'tailscale-user-login']
 const ARTIFACT_PATH = /^\/api\/artifacts\/[a-f0-9]{64}$/
+const PREVIEW_FILE_PATH = /^\/api\/previews\/[a-f0-9]{64}\//
+const PREVIEW_TAB_PATH = /^\/preview\/(?:open|[a-f0-9]{64})$/
 export const ICON_PATH = '/assets/icon.png'
 
 /** The entrance the request's Host names, or null for any other Host and for a forwarded request with a local one. */
@@ -36,12 +38,27 @@ export function entranceOf(request: Request): Entrance | null {
   return host === privateHost ? 'private' : null
 }
 
+/**
+ * Whether the request is for a file a row opened, whose address holds that file's token. The page that asks is sealed, so
+ * a browser sends no cookie with it, calls it another site, and gives its origin as `null` or not at all.
+ */
+export const isPreviewFile = (request: Request) =>
+  request.method === 'GET' && PREVIEW_FILE_PATH.test(new URL(request.url).pathname)
+
+/** Whether a browser is loading a preview's own tab. Safari says such a tab comes from another site, even from Inbox. */
+const isPreviewTabLoad = (request: Request) =>
+  request.method === 'GET' &&
+  request.headers.get('sec-fetch-mode') === 'navigate' &&
+  request.headers.get('sec-fetch-dest') === 'document' &&
+  PREVIEW_TAB_PATH.test(new URL(request.url).pathname)
+
 /** Whether a page Inbox did not serve made the request. A page on another port of the same host reads as `same-site`. */
 export function isFromAnotherPage(request: Request): boolean {
   const from = request.headers.get('origin')
   const isKnownOrigin = from === null || from === origin || localOrigins.has(from)
+  if (isPreviewFile(request)) return !isKnownOrigin && from !== 'null'
   const site = request.headers.get('sec-fetch-site')
-  const isOwnOrTyped = site === null || site === 'same-origin' || site === 'none'
+  const isOwnOrTyped = site === null || site === 'same-origin' || site === 'none' || isPreviewTabLoad(request)
   return !isKnownOrigin || !isOwnOrTyped
 }
 
@@ -101,7 +118,7 @@ export async function checkCaller(request: Request, entrance: Entrance | null): 
     ok: true as const,
     origin: isPrivate ? origin : `http://${request.headers.get('host')?.toLowerCase()}`,
   }
-  if (isPrivate && isKeyless(request)) return allowed
+  if (isPreviewFile(request) || (isPrivate && isKeyless(request))) return allowed
 
   const keyState = await keyStateOf(request)
   if (keyState === 'paired') return allowed
