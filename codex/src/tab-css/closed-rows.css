@@ -100,6 +100,8 @@
   overflow: clip;
   --pill-h: calc(6 * var(--unit));
   min-height: var(--pill-h);
+  /* Undo's width, so Cancel takes the same place and one giving way to the other never moves the result's cut. */
+  min-width: calc(19 * var(--unit));
   padding-block: 0;
   margin: calc((var(--line) - var(--pill-h)) / 2) 0 calc((var(--line) - var(--pill-h)) / 2) auto;
   background: color-mix(in oklab, var(--soft) 45%, transparent);

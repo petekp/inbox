@@ -179,19 +179,21 @@ export type UndoLook = 'live' | 'undoing' | 'spent'
 
 /**
  * The button that takes a press back on a settled row or PR, Undo or Cancel as `undoLabel` says. Its time runs from
- * `start`. Once it is spent, it fades out and a row that offered it keeps its
- * width empty, so the result beside it keeps its cut.
+ * `start`. Once it is spent, it fades out and a row that offered it keeps its width empty, so the result beside it
+ * keeps its cut. One in a form that `isGoing` takes no press while it fades out with that form.
  */
 export function UndoPlace({
   undoLabel,
   start,
   look,
+  isGoing,
   offersUndo,
   onUndo,
 }: {
   undoLabel: UndoLabel
   start: number
   look: UndoLook
+  isGoing: boolean
   offersUndo: boolean
   onUndo: (by: InputKind) => void
 }) {
@@ -204,7 +206,7 @@ export function UndoPlace({
       type="button"
       class={isUndoing ? 'key undo undoing' : isShown ? 'key undo' : 'key undo spent'}
       disabled={isUndoing}
-      inert={!isShown}
+      inert={!isShown || isGoing}
       onClick={e => onUndo(inputOf(e))}
     >
       {/* The delay is set once, when it is drawn: the animation keeps its own time after that. */}

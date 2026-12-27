@@ -44,7 +44,7 @@ export function undoLook(id: string, state: SettledState, start: number, isGoing
   return look
 }
 
-type Button = { start: number; look: UndoLook; onUndo: (by: InputKind) => void }
+type Button = { start: number; look: UndoLook; isGoing: boolean; onUndo: (by: InputKind) => void }
 
 /**
  * A settled row's result and the button at its right end, which share a line of their own when they do not fit beside

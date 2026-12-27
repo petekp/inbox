@@ -251,6 +251,7 @@ test('a dismissed PR’s Undo whose press is still out when its time ends stays 
   const out = outOn(prMarkId(ref), { action: 'pr-undo', label: 'Undo' })
   const kept = drawOuts(dismissedPr(ref, at, [prMarkId(ref)]).blocks, [out], {})
   expect(undoOf(kept, prMarkId(ref))).toMatchObject({ label: 'Undo', isOut: true })
+  expect(undoOf(dismissedPr(ref, at).blocks, prMarkId(ref))).toMatchObject({ label: 'Undo', isSpent: true })
 })
 
 test('an Undo’s fill shows the whole of its time at the start, half in the middle, and none at the end or after', () => {

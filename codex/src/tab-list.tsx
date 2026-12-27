@@ -431,6 +431,7 @@ function SettledView({
   const markClock = closedMarkTone(state) === 'muted' ? undefined : closedMarkClock(seen, r.id, state.at, now)
   const last = drawnParts.get(r.id)
   const start = tabState.ui.undoSeen[r.id] ?? last?.start ?? now
+  const isGoing = isLeaving || isLeft
   const error = isLeft ? (last?.error ?? null) : errorOf(r.id)
   if (!isLeft) drawnParts.set(r.id, { error, start })
 
@@ -441,7 +442,7 @@ function SettledView({
         <SettledLine
           title={<SettledTitlePart title={r.title} />}
           state={state}
-          button={{ start, look: undoLook(r.id, state, start, isLeaving || isLeft), onUndo: by => undo(r, by) }}
+          button={{ start, look: undoLook(r.id, state, start, isGoing), isGoing, onUndo: by => undo(r, by) }}
           error={error}
         />
       </div>

@@ -80,6 +80,7 @@ function SettledPr({ pr, state, isGoing }: { pr: PrView; state: SettledState; is
           button={{
             start,
             look: undoLook(id, state, start, isGoing),
+            isGoing,
             onUndo: by => pressRow({ action: 'pr-undo', ref: pr.ref }, by),
           }}
           error={error}

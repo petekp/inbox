@@ -169,6 +169,20 @@ test('a settled row’s long label is cut at a word with an ellipsis, not in the
   expect(words.length).toBeGreaterThan(20)
 })
 
+test('a title whole on a closed row stays whole as the row settles, with an arrival time and without', () => {
+  const title = 'Put on the glasses and pair them with this Mac'
+  const drawn = (at: number | undefined, isSettled: boolean, width: number) => {
+    const state = demoState(NOW)
+    for (const i of state.ledger.items) if (i.id === 'd14') i.reportedAt = at
+    if (isSettled) state.ledger = closeItem(state.ledger, 'd14', { how: 'claude', outcome: 'Paired' }, NOW)
+    const view = sessionView(state, NOW, SETTLED_MS, { ...NO_HOLDS, shownSince: NOW })
+    return text({ ...screenOf(), view }, INITIAL_UI, width).includes(title)
+  }
+  const widths = Array.from({ length: 30 }, (_, i) => 45 + i)
+  for (const at of [NOW - 12 * 60_000, undefined])
+    expect(widths.filter(w => drawn(at, true, w))).toEqual(widths.filter(w => drawn(at, false, w)))
+})
+
 async function afterPresses(...presses: Parameters<ReturnType<typeof demoSource>['press']>[0][]) {
   let now = NOW
   const source = demoSource({
