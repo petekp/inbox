@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
+import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { ReducedMotion } from '../src/reduced-motion'
 import { SLIDE_MS } from '../src/slide'
 import {
@@ -10,18 +11,22 @@ import {
   type Panel,
   buttonOf,
   changedWhileHidden,
+  fileOf,
   found,
   goTo,
   later,
   nameOn,
+  now,
   openedOn,
   pageRow,
+  pathOf,
+  reread,
   scopedRow,
   startedAfresh,
   toAll,
   writeAsks,
 } from './agents'
-import { allOf, hostTasks, typeIn } from './gpui-stand-in'
+import { allOf, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 const WIDTH = 400
@@ -247,7 +252,7 @@ test('a slide draws only the rows in view, and the rest once it ends', async () 
 
 const ASK = scopedRow(WORKER, 'd12')
 
-async function slidingToAll(): Promise<Panel> {
+async function slidingToAll(doOnPage = async (_panel: Panel) => {}): Promise<Panel> {
   const panel = await measuredOn(LEAD)
   toAll(panel)
   measure(panel)
@@ -255,6 +260,7 @@ async function slidingToAll(): Promise<Panel> {
   panel.paint()
   drawAfter(panel, SLIDE_MS * 2)
   await panel.settle()
+  await doOnPage(panel)
   pressOnTop(panel, panel.paint(), 'back')
   panel.paint()
   drawAfter(panel, FRAME_MS)
@@ -315,10 +321,19 @@ test('All comes back at the sizes it had, and measuring them again changes nothi
   expect(panel.panel.drawn.heights.newlySized.size).toBe(0)
 })
 
-test('All comes back with no sizes when the pane is another width by then', async () => {
-  const panel = await backToMeasuredAll(at => void (at.panel.paneWidth = WIDTH / 2))
-  expect(panel.panel.drawn.heights.get(ASK.replace(/^row/, 'title'))).toBeUndefined()
-})
+const unlikeBefore: Record<string, (panel: Panel) => void> = {
+  'when the pane is another width by then': ({ panel }) => void (panel.paneWidth = WIDTH / 2),
+  'when the app is at another zoom by then': ({ panel }) =>
+    void panel.drawn.heights.measure('a box', { width: WIDTH, height: ROW_HEIGHT }, 1.5),
+  'when it swaps in with no slide': ({ panel }) => void (panel.reducedMotion.isOn = true),
+}
+
+for (const [when, change] of Object.entries(unlikeBefore)) {
+  test(`All comes back with no sizes ${when}`, async () => {
+    const panel = await backToMeasuredAll(change)
+    expect(panel.panel.drawn.heights.get(ASK.replace(/^row/, 'title'))).toBeUndefined()
+  })
+}
 
 const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: Panel) => unknown }> = {
   'a key': {
@@ -367,6 +382,25 @@ for (const [what, { act, shows }] of Object.entries(doneInSlide)) {
     expect(shows(panel)).not.toBe(before)
   })
 }
+
+test('how a press went shows while the next page still slides, once a read finds it', async () => {
+  const panel = await slidingToAll(async at => {
+    at.click(buttonOf(at, pageRow('d12'), 'Explain'))
+    for (let frames = 0; frames < 3; frames += 1) {
+      drawAfter(at, FRAME_MS)
+      await at.settle()
+    }
+  })
+  const sent = pressFile(writtenFiles.at(-1)?.text ?? '')
+  if (!sent.ok || !isPressFile(sent.file)) throw new Error('the press was not written')
+  const { heights } = panel.panel.drawn
+  const lastPress = { id: sent.file.id, outcome: 'refused', why: 'The session ended.' }
+  sessionFiles.set(pathOf(WORKER), JSON.stringify({ ...JSON.parse(fileOf(WORKER, now())), lastPress }))
+  await reread(panel)
+  panel.drawAsked()
+  expect(isSliding(drawAfter(panel, FRAME_MS))).toBe(true)
+  expect(panel.panel.drawn.heights).not.toBe(heights)
+})
 
 test('what waited for a slide shows on the page a press goes to before the slide ends', async () => {
   const panel = await slidingToAll()

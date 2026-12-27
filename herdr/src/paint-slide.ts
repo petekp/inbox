@@ -61,8 +61,10 @@ export function nextPageMemory(host: SlideHost, pages: PanePages, isShort: boole
   const { fades, boxes, insets } = turnedBack?.memory ?? last
   const left = isSamePage ? last.left : leftWith(last, host.paneWidth)
   const sizesLeft = isSamePage ? undefined : left.get(place)
-  const isAsWide = sizesLeft?.width === host.paneWidth
-  const { heights, listHeight } = turnedBack?.memory ?? (isAsWide ? sizesLeft : last)
+  // gpui-kit reports no size again for an element that stays, so a page in the box of the one before goes on from its sizes.
+  const isInNewBox = topOf(slide).box !== topOf(last.slide).box
+  const wrapsAlike = sizesLeft?.width === host.paneWidth && sizesLeft.heights.isAtZoomOf(last.heights)
+  const { heights, listHeight } = turnedBack?.memory ?? (isInNewBox && wrapsAlike ? sizesLeft : last)
 
   return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), left, slide }
 }

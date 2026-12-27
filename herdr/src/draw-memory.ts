@@ -18,7 +18,7 @@ import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
 import { NO_TRACKS, type Tracks } from './tracks'
 
-/** The sizes a page had as the person left it, in a pane `width` wide at zoom 1. */
+/** The sizes a page had as the person left it, in a pane `width` wide. */
 export type LeftSizes = { heights: Heights; listHeight: number | null; width: number }
 
 /**

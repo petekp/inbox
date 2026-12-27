@@ -310,12 +310,16 @@ export function cameBack(look: Look, cx: PaneContext): void {
 }
 
 /** Tells the session pages of the pane, and its sight, of each read of their sessions. */
-export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext'>, cx: LookContext): ReadHooks {
+export function readHooksOf(
+  look: Pick<Look, 'sight' | 'page' | 'shownNext'> & { steps: { heardOfPress(): void } },
+  cx: LookContext,
+): ReadHooks {
   const shownOf = (key: SessionKey, home: HomeKey) =>
     [look.page, look.shownNext.page].find(page => page.key === key && page.homeKey === home)
 
   return {
     held: (key, home) => shownOf(key, home)?.took(cx),
+    heardOfPress: () => look.steps.heardOfPress(),
     settled: (key, home) => shownOf(key, home)?.settled(cx),
     changed: () => cx.notify(),
     ended: (key, begunAt) => look.sight.readEnded(key, begunAt),

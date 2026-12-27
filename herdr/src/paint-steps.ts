@@ -89,6 +89,8 @@ export class PaneSteps {
   private isAnew = true
   /** Whether the next page shows what the person did, or what came of it, so it does not wait for a slide to end. */
   private isForPerson = false
+  /** Whether the last step was for the person and its page is not worked out to its end, as when a change dropped it. */
+  private isStepForPerson = false
   /** Whether the timer set last is for rows picked again. */
   private isTimerForRows = false
   private nextStep: NextStep | null = null
@@ -174,8 +176,13 @@ export class PaneSteps {
   }
 
   /** `cx` for what follows from what the person did, as the answer to a press. */
-  personContextOf(cx: Context): PaneContext {
+  personContextOf(cx: Context | PaneContext): PaneContext {
     return paneContext(cx, () => this.askForPerson())
+  }
+
+  /** A read found how a press went, so the page that shows it is for the person. */
+  heardOfPress(): void {
+    this.isForPerson = true
   }
 
   private askForPerson(): void {
@@ -239,8 +246,9 @@ export class PaneSteps {
   }
 
   /** Runs what rows handed over. A timer of the pane's calls it too, since a hidden pane draws nothing. */
-  startHanded(cx: PaneContext): void {
-    for (let left = this.handed.length; left > 0; left -= 1) this.handed.shift()?.(cx)
+  startHanded(cx: Context | PaneContext): void {
+    const own = this.personContextOf(cx)
+    for (let left = this.handed.length; left > 0; left -= 1) this.handed.shift()?.(own)
   }
 
   /** Lets go of `held` once Herdr has drawn every row without it. Until then the rows on screen may show it. */
@@ -286,7 +294,7 @@ export class PaneSteps {
 
   /** Sets the calls that follow this draw. */
   private setCalls(cx: Context): void {
-    if (this.handed.length > 0) cx.timer.after(0, own => this.startHanded(this.personContextOf(own)))
+    if (this.handed.length > 0) cx.timer.after(0, own => this.startHanded(own))
     if (this.isUndrawn) cx.timer.after(0, own => this.drew(own))
     else if (this.facts() !== this.factsOfStep) this.askAnew()
     this.hearFocus()
@@ -407,8 +415,11 @@ export class PaneSteps {
 
   /** When the slide on screen ends, if the next page can wait for it, or null. */
   private heldUntil(): number | null {
-    const isPersonWaiting = this.isForPerson || this.moves.made !== this.moves.inStep
-    return isPersonWaiting ? null : (this.page?.heldUntil() ?? null)
+    return this.isPersonWaiting ? null : (this.page?.heldUntil() ?? null)
+  }
+
+  private get isPersonWaiting(): boolean {
+    return this.isForPerson || this.isStepForPerson || this.moves.made !== this.moves.inStep
   }
 
   /** The page on screen as its scroll and its rows' sizes change it, or null when the next page needs all its work. */
@@ -420,6 +431,7 @@ export class PaneSteps {
   private step(cx: Context, startedAt: number): void {
     this.isAsked = false
     this.isAnew = false
+    this.isStepForPerson = this.isPersonWaiting
     this.isForPerson = false
     this.factsOfStep = this.facts()
     this.moves.inStep = this.moves.made
@@ -448,6 +460,7 @@ export class PaneSteps {
 
   private show(page: Page, cx: Context): void {
     this.dropped = 0
+    this.isStepForPerson = false
     const draws = new Map(page.rows.map(row => [row.key, row.draw]))
     const changed = [...draws].flatMap(([key, draw]) => (this.isDrawnBy(key, draw) ? [] : [key]))
     for (const key of changed) {

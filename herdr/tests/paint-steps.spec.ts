@@ -150,6 +150,7 @@ function paneOn(clock: HostTasks) {
     press: () => (setTime(), steps.inputContextOf(cx).notify()),
     scroll: () => (setTime(), steps.scrollContextOf(cx).notify()),
     keyAt: (ms: number, run: () => void) => clock.after(null, ms, () => (pane.calls.push('key'), run())),
+    startHanded: () => (setTime(), steps.startHanded(steps.contextOf(cx))),
     redraw: () => cx.notify(),
     show: (isShown: boolean) => {
       isHidden = !isShown
@@ -449,6 +450,32 @@ test('a press between two parts of a page starts it anew, and a scroll lets it g
   pane.ask()
   await clock.advance(1_000)
   expect(startsOf(pane)).toEqual([1_000, 1_360])
+})
+
+test('a page for a press that a change drops half made is worked out anew before a slide ends', async () => {
+  const { clock, pane } = await opened()
+  pane.heldUntil = NOW + 5_000
+  pane.partMs = [120, 120, 120]
+  pane.keyAt(10, pane.ask)
+  pane.press()
+  await clock.advance(1_000)
+  expect(startsOf(pane)).toEqual([0, 240])
+  expect(pane.calls.at(-1)).toBe('shown')
+})
+
+test('what a press started shows before a slide ends, whichever timer of the pane starts it', async () => {
+  const { clock, pane } = await opened()
+  pane.press()
+  await clock.advance(100)
+  pane.pages.length = 0
+  pane.heldUntil = NOW + 5_000
+  pane.ask()
+  await clock.advance(100)
+  expect(startsOf(pane)).toEqual([])
+  pane.steps.hand(own => own.notify())
+  pane.startHanded()
+  await clock.advance(100)
+  expect(startsOf(pane)).toEqual([200])
 })
 
 test('a scroll between two parts of a page that sorts afresh after a return starts it anew in the order on screen', async () => {
