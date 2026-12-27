@@ -47,7 +47,8 @@ export type TypedFile = {
   readonly senders: Map<string, { look: object; at: number }>
 }
 
-type SessionPlace = Pick<CachedSession, 'machine' | 'sessionId' | 'place' | 'ended'>
+type SessionPlace = Pick<CachedSession, 'machine' | 'sessionId' | 'place' | 'ended'> &
+  Partial<Pick<CachedSession, 'queue'>>
 
 /** Two machines, or two app homes on one, can hold the same session id, so a file for another machine names both. */
 export function typedFileName({ machine, sessionId, place }: Omit<SessionPlace, 'ended'>): string {
@@ -131,17 +132,18 @@ export class TypedFiles {
 
   /** Saves the words of each of `sessions` that changed, each in a task of its own. */
   save<C>(sessions: readonly SessionPlace[], cx: ReadContext<C>): void {
-    for (const file of sessions.map(s => this.at(s)))
-      if (this.isDue(file, Date.now())) this.saves.run(file.path, true, cx, () => this.write(file))
+    for (const session of sessions) {
+      const file = this.at(session)
+      if (this.isDue(file, Date.now())) this.saves.run(file.path, true, cx, () => this.write(file, session.queue))
+    }
   }
 
   /** Saves in the caller's own time, as when the pane closes. */
   async saveNow(sessions: readonly SessionPlace[]): Promise<void> {
-    const due = sessions.map(s => this.at(s)).filter(file => this.isDue(file, Date.now()))
-    await Promise.all(due.map(file => this.write(file)))
+    await Promise.all(sessions.map(session => this.write(this.at(session), session.queue)))
   }
 
-  private async write(file: TypedFile): Promise<void> {
+  private async write(file: TypedFile, queue: SessionPlace['queue']): Promise<void> {
     const { io } = this
     for (let tries = 0; tries < MOST_TRIES && this.isDue(file, Date.now()); tries += 1) {
       const { path, typed } = file
@@ -151,6 +153,18 @@ export class TypedFiles {
       }
       const seenAt = Date.now()
       const rows = typedChanges(null, typed)
+      // Only a restart needs this deadline. While the pane is open the press queue owns delivery and cancellation.
+      for (const out of queue?.outs ?? []) {
+        const row = rows?.[out.rowId]
+        if (!row?.sent || row.sent.isConfirmed || out.reply === undefined) continue
+        const text = row.sent.text ?? row.draft?.text.trim()
+        if (text === out.reply) row.sent = { ...row.sent, waitsUntil: out.expiresAt }
+      }
+      if (queue && rows) {
+        for (const [id, row] of Object.entries(rows)) {
+          if (row.draft && !row.sent) row.sent = queue.pendingReply(id, row.draft.text)
+        }
+      }
       const text = rows === null ? '' : JSON.stringify({ format: TYPED_FORMAT, seenAt, rows })
       const expected = file.text
       const isWritten = await io.write(path, text, expected).then(

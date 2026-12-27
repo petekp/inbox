@@ -115,6 +115,11 @@ export class PressQueue {
     return this.rowLines.pendingReply(rowId, text, this.io.now())
   }
 
+  sendStateChanged(id: string, before: string | undefined, after: string) {
+    const pending = this.lines[id]?.pendingReply
+    return pending !== undefined && (before?.trim() === pending) !== (after.trim() === pending)
+  }
+
   get lines(): Readonly<Record<string, RowLine>> {
     return this.rowLines.all
   }

@@ -23,7 +23,7 @@ import {
 } from './mod-sessions'
 import { cancelUndoScroll, mod, paneState, sessionState } from './mod-state'
 import { bringTypedBack, changeUiWithRows, enterUi } from './mod-ui-loop'
-import { catchUpNow } from './mod-updates'
+import { catchUpNow, discardPendingUpdates } from './mod-updates'
 import { upgradeState } from './mod-upgrade'
 import { tabPrs } from '../../core/domain/pr-fetch'
 import { upgradeSession } from '../../core/view/session-files'
@@ -269,8 +269,9 @@ async function restore(m: Mod, saved: SavedRecord) {
     newIds = idsInSaved(loaded, [...rows])
     return withTypedWords(withRowsRenamed(ui, typed, newIds), asDrafts(saved.typed, now))
   }
-  const replaceRows = () =>
-    replaceDrawn(m, s => {
+  const replaceRows = () => {
+    discardPendingUpdates(currentOwner())
+    return replaceDrawn(m, s => {
       const lastActions = withoutRowActions(s.lastActions)
       for (const [id, next] of Object.entries(newIds)) {
         const action = s.lastActions[id]
@@ -284,8 +285,10 @@ async function restore(m: Mod, saved: SavedRecord) {
         return { ...send, row, press }
       })
 
-      return { ...s, ledger: savedReadAgain(loaded, s.ledger, newIds), lastActions, sent }
+      const presence = { ...s.presence, isUpdating: false }
+      return { ...s, ledger: savedReadAgain(loaded, s.ledger, newIds), lastActions, sent, presence }
     })
+  }
   await changeUiWithRows(m, change, replaceRows)
 }
 

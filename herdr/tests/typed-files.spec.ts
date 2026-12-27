@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
+import { PRESS_LIFETIME_MS, REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import type { LastAction } from '../../types'
 import { herdrIo } from '../src/io'
@@ -160,7 +160,9 @@ for (const { place, row, open, words } of [
     const input = panel.panel.input
     if (!input) throw new Error('the pending reply did not open')
     expect(input.state.value()).toBe(WORDS)
-    panel.click(buttonOf(panel, row, 'Send'))
+    const send = buttonOf(panel, row, 'Send')
+    expect(send.isDisabled).toBe(true)
+    panel.click(send)
     await panel.settle()
     expect(panel.panel.input?.state.value()).toBe(WORDS)
     const field = input.state as unknown as { submit(): void }
@@ -274,9 +276,63 @@ for (const retry of ['failure', 'expiry', 'edit'] as const)
     if (!input) throw new Error('the saved reply did not open')
     expect(input.state.value()).toBe(WORDS)
     if (retry === 'edit') typeIn(input.state, 'Use percentages')
-    next.click(buttonOf(next, pageRow(ROW), 'Send'))
+    const send = buttonOf(next, pageRow(ROW), 'Send')
+    expect(send.isDisabled).toBe(false)
+    next.click(send)
     await until(() => pressesSent().length === 2)
   })
+
+test('All lets an unchanged reply through as soon as its original request expires, even across restarts', async () => {
+  const row = scopedRow(HERE, ROW)
+  const first = await startedApp()
+  toAll(first)
+  await typeOn(first, row, WORDS)
+  first.click(buttonOf(first, row, 'Send'))
+  await until(() => pressesSent().length === 1)
+  const next = await startedApp()
+  aSecondPasses()
+  toAll(next)
+  later(REMOTE_PRESS_EXPIRY_MS)
+  sessionFiles.set(pathOf(HERE), fileOf(HERE, now()))
+  await reread(next)
+  aSecondPasses()
+  next.click(buttonOf(next, row, 'Reply'))
+  expect(next.panel.input?.state.value()).toBe(WORDS)
+  next.click(buttonOf(next, row, 'Send'))
+  await until(() => pressesSent().length === 2)
+})
+
+test('editing a recovered reply across saves keeps the new draft separate from the outstanding request', async () => {
+  const { path, id } = await sendOnPage(await startedApp())
+  const next = await startedApp()
+  aSecondPasses()
+  typeIntoReply(next, pageRow(ROW), 'Different words')
+  aSecondPasses()
+  const input = next.panel.input
+  if (!input) throw new Error('the saved reply did not open')
+  typeIn(input.state, WORDS)
+  aSecondPasses()
+  const send = buttonOf(next, pageRow(ROW), 'Send')
+  expect(send.isDisabled).toBe(true)
+  next.click(send)
+  await next.settle()
+  expect(next.panel.input?.state.value()).toBe(WORDS)
+  expect(pressesSent()).toHaveLength(1)
+  next.press('escape')
+  await saved(next)
+  const again = await startedApp()
+  aSecondPasses()
+  again.click(buttonOf(again, pageRow(ROW), 'Reply'))
+  expect(again.panel.input?.state.value()).toBe(WORDS)
+  expect(buttonOf(again, pageRow(ROW), 'Send').isDisabled).toBe(true)
+  again.press('escape')
+  await publishReply({ state: 'arrived' }, path, id)
+  await reread(again)
+  await saved(again)
+  expect(onPage(again)).toBe(WORDS)
+  again.click(buttonOf(again, pageRow(ROW), 'Reply'))
+  expect(buttonOf(again, pageRow(ROW), 'Send').isDisabled).toBe(false)
+})
 
 test('a reply sent on a session page that then fails shows its words on the All page', async () => {
   const panel = await startedApp()

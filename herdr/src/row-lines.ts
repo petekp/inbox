@@ -1,5 +1,4 @@
-import type { TypedWords } from '../../types'
-import { typedFate } from '../../core/view/typed-words'
+import type { SavedReply, TypedWords } from '../../types'
 import { isReplySaved, mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import { responseLabel } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
@@ -13,39 +12,41 @@ export class RowLines {
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
 
-  private readonly restored = new Map<string, { text: string; waitsUntil: number; line: RowLine }>()
+  private readonly restored = new Map<
+    string,
+    { text: string; atBefore: number | null; waitsUntil: number; line: RowLine }
+  >()
 
   syncRestored(words: TypedWords | null, view: SessionView, now: number) {
     if (words === null && this.restored.size === 0) return
-    const pending = (row: string) => {
-      const sent = words?.sent[row]
-      const text = words?.drafts[row]?.text.trim()
-      if (!text || !sent?.waitsUntil || !mayStillBeTaken(sent, now)) return null
-      if (isReplySaved({ text, atBefore: sent.atBefore }, view.lastActions[row])) return null
-      if (typedFate(words, row, view.lastActions, true) !== 'wait') return null
-
-      return { text, waitsUntil: sent.waitsUntil }
-    }
     for (const [row, prior] of this.restored) {
-      const next = pending(row)
-      if (next?.text === prior.text && next.waitsUntil === prior.waitsUntil) continue
+      if (mayStillBeTaken(prior, now) && !isReplySaved(prior, view.lastActions[row])) continue
       this.restored.delete(row)
       if (this.all[row] === prior.line) this.clear(row)
     }
-    for (const row of Object.keys(words?.sent ?? {})) {
-      if (this.restored.has(row)) continue
-      const reply = pending(row)
-      if (!reply) continue
-      const label = responseLabel('unconfirmed', reply.text)
-      const line: RowLine = { text: label, tone: 'muted', source: { is: 'unconfirmed', label, at: now } }
-      this.restored.set(row, { ...reply, line })
+    if (!words) return
+    for (const [row, sent] of Object.entries(words.sent)) {
+      if (this.restored.has(row) || sent.waitsUntil === undefined || !mayStillBeTaken(sent, now)) continue
+      const text = sent.text ?? words.drafts[row]?.text.trim()
+      if (!text || isReplySaved({ text, atBefore: sent.atBefore }, view.lastActions[row])) continue
+      const label = responseLabel('unconfirmed', text)
+      const line: RowLine = {
+        text: label,
+        tone: 'muted',
+        pendingReply: text,
+        source: { is: 'unconfirmed', label, at: now },
+      }
+      this.restored.set(row, { text, atBefore: sent.atBefore, waitsUntil: sent.waitsUntil, line })
       if (!this.all[row]) this.set(row, line)
     }
   }
 
-  pendingReply(rowId: string, text: string, now: number): boolean {
+  pendingReply(rowId: string, text: string, now: number): SavedReply | null {
     const prior = this.restored.get(rowId)
-    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim()
+    if (!prior || !mayStillBeTaken(prior, now) || prior.text !== text.trim()) return null
+    const { atBefore, waitsUntil } = prior
+
+    return { atBefore, waitsUntil, text: prior.text, isDraftCleared: true, isConfirmed: false }
   }
 
   clear(rowId: string): void {

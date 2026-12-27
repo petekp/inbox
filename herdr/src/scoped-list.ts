@@ -44,9 +44,7 @@ export type ListHost = {
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
-  /** The order All shows. */
   private shownOrder: ShownOrder = []
-  /** Whether the person comes to the list with its next draw. */
   isOpening = true
   readonly collapsedRows = new Set<string>()
   readonly optionsShown = new Set<string>()
@@ -57,7 +55,6 @@ export class ScopedList {
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
-  /** The rows a press settled, while they keep their place. */
   readonly settled = new SettledViews()
   private readonly resumeAll = new ResumeAll()
   drawn: DrawnRows = NO_ROWS
@@ -94,7 +91,6 @@ export class ScopedList {
     this.lastRows = null
   }
 
-  /** Notes a wheel or a pointer move over the list. */
   useList(): void {
     this.sentReplies.useList()
     this.settled.use(Date.now())
@@ -130,10 +126,13 @@ export class ScopedList {
     this.sentReplies.editDraft(blockId, prev, text, this.host.provider)
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
-    const key = this.drawn.replyTargets.get(blockId)?.sessionKey
+    const target = this.drawn.replyTargets.get(blockId)
+    const key = target?.sessionKey
     const home = key && this.drawn.homes.get(key)
     if (key && home) this.sentReplies.rememberHome(blockId, key, home)
-    if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
+    const queue = key && this.host.provider.entryOf(key)?.queue
+    const sendChanged = target && queue && queue.sendStateChanged(target.rowId, prev, text)
+    if (sendChanged || !prev.trim() !== !text.trim()) cx?.notify()
   }
 
   closeField(isDiscard: boolean, cx: ScopeContext): void {

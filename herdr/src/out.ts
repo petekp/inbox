@@ -75,7 +75,14 @@ export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
  * A line the look draws on a row in place of the one the publish gave, and the press result it reads. `unsent` is the
  * part of its text that says a reply or a Merge was not sent, which stays as other presses on the row end.
  */
-export type RowLine = { text: string; tone: FeedbackTone; source: Feedback; ran?: LocalResult; unsent?: string }
+export type RowLine = {
+  text: string
+  tone: FeedbackTone
+  source: Feedback
+  ran?: LocalResult
+  unsent?: string
+  pendingReply?: string
+}
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)

@@ -40,10 +40,13 @@ type Pane = {
   nextPressId(): number
 }
 
-const at = (typed: TypedWords | null, row: string): RowWords => ({
-  draft: typed?.drafts[row] ?? null,
-  sent: typed?.sent[row] ?? null,
-})
+/** A sent reply with its own text alongside a draft must not take the newer draft with it when it arrives. */
+function shownAt(typed: TypedWords | null, row: string): RowWords {
+  const draft = typed?.drafts[row] ?? null
+  const sent = typed?.sent[row] ?? null
+
+  return { draft, sent: draft && sent?.text !== undefined ? null : sent }
+}
 
 const sentKey = ({ sent }: RowWords) =>
   sent &&
@@ -60,7 +63,10 @@ const sentKey = ({ sent }: RowWords) =>
 const isSameRow = (a: RowWords, b: RowWords): boolean => a.draft?.text === b.draft?.text && sentKey(a) === sentKey(b)
 
 function changedRows(from: TypedWords | null, to: TypedWords | null): [string, RowWords][] {
-  return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at(from, row), now))
+  return Object.keys(typedChanges(from, to) ?? {}).flatMap(row => {
+    const now = shownAt(to, row)
+    return isSameRow(shownAt(from, row), now) ? [] : [[row, now]]
+  })
 }
 
 function pageLook(page: SessionPage, view: SessionView, cx: ScopeContext | undefined): Look {
@@ -133,7 +139,7 @@ export class TypedSaves {
     for (const [row, words] of changedRows(seen, look.words)) {
       const isOver = words.draft === null && words.sent === null
       if (words.sent === null && file.senders.get(row)?.look === look.owner) file.senders.delete(row)
-      if (isOver && !isSameRow(at(seen, row), at(file.typed, row))) continue
+      if (isOver && !isSameRow(shownAt(seen, row), shownAt(file.typed, row))) continue
       const draft = words.draft && { ...words.draft, since: words.draft.since || now }
       file.typed = withTypedChanges(file.typed, { [row]: { ...words, draft } })
       if (words.sent) file.senders.set(row, { look: look.owner, at: now })
@@ -182,7 +188,9 @@ export class TypedSaves {
       const { view } = entry
       if (view !== null) {
         file.typed = settledTyped(file.typed, view.lastActions)
+        const lines = entry.queue.lines
         entry.queue.restoreReplies(file.typed, view, now)
+        if (lines !== entry.queue.lines) isTaken = true
         this.freeEnded(looks, entry, view, file, now)
       }
       for (const look of looks) isTaken = this.take(look, file) || isTaken
