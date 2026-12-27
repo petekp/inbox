@@ -1,4 +1,4 @@
-import { HEAD_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
+import { HEAD_GAP_PT, ITEM_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { statusRowPads } from '../../core/view/status-gaps'
 import { statusKeyPlan, toggleFold } from '../../core/view/status-keys'
@@ -225,7 +225,9 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded): Line[] {
     const pad = pads[n]
     if (pad === undefined) return []
     const isSectionStart = n === 0 || spacing.kind === 'part'
-    const spaceAbove = isSectionStart ? Math.max(0, SECTION_GAP_PT - (pads[n - 1]?.below ?? 0) - pad.above) : 0
+    const isUnderNote = n === 0 && page.note !== null
+    const gapAbove = isUnderNote ? ITEM_GAP_PT : SECTION_GAP_PT
+    const spaceAbove = isSectionStart ? Math.max(0, gapAbove - (pads[n - 1]?.below ?? 0) - pad.above) : 0
 
     return [{ ...l, seen: seen.get(l.id) ?? [], padTop: pad.above, padBottom: pad.below, spaceAbove }]
   })

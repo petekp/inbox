@@ -110,14 +110,17 @@ function StatusLine({
       </div>
     )
   }
-  if (row.kind === 'ask' || row.kind === 'link')
+  if (row.kind === 'ask' || row.kind === 'link') {
+    const isUnderItsWork = row.branch !== null
+    const askTone = isUnderItsWork ? `tone-${row.tone}` : ''
+
     return (
       <div class={row.branch ? `row child branch-${row.branch}` : 'row'} style={rowStyle} {...lineMotion(motion)}>
         <span class={markClassOf(row.tone, false)}>
           <MarkGlyph text={row.mark} />
         </span>
         <div class="content tight">
-          <div class={row.kind === 'ask' ? `tone-${row.tone}` : 'muted'}>
+          <div class={row.kind === 'ask' ? askTone : 'muted'}>
             <NameLine name={row.text} stall={row.kind === 'link' ? row.state : null} />
           </div>
           {row.kind === 'ask' && row.from ? <div class="muted">{row.from}</div> : null}
@@ -125,6 +128,7 @@ function StatusLine({
         </div>
       </div>
     )
+  }
   if (row.kind === 'child')
     return (
       <div

@@ -4,11 +4,11 @@ import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
 import { STATUS_PAD_Y } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
-import { desktopFrameLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
+import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { DESKTOP_LINE_PT, ITEM_GAP_PT, LIST_GAP_PT } from '../../core/view/layout'
+import { DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
 import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
@@ -108,16 +108,17 @@ export function paneStatusSummary(
     const key = `status-${note.id}`
     if (look === 'terminal') return block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
     const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', body))] : [])]
+    const padBelow = isOpen ? STATUS_PAD_Y : 0
 
     return stackedIn(
-      <Box key={key} flexDirection="column">
+      <Box key={key} flexDirection="column" paddingBottom={padBelow} backgroundColor={pal.selection}>
         {parts.map(p => p.el)}
       </Box>,
-      parts,
+      [...parts, { el: <Box key={`${key}-pad`} />, lines: exactly(desktopSpaceLines(padBelow)) }],
     )
   }
-  /** The space above the note, less its title's padding on desktop. The terminal draws whole lines. */
-  const noteGapLines = look === 'desktop' ? (ITEM_GAP_PT - LIST_GAP_PT / 2) / DESKTOP_LINE_PT : 1
+  /** The space above the note, in whole lines in the terminal. */
+  const noteGapLines = look === 'desktop' ? ITEM_GAP_PT / DESKTOP_LINE_PT : 1
   const noteGap: Drawn = {
     el: <Box key="status-note-gap" height={noteGapLines} flexShrink={0} />,
     lines: exactly(noteGapLines),
