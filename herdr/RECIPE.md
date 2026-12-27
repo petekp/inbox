@@ -21,13 +21,13 @@ You do not need to copy the mod yourself. When a host starts in a Herdr terminal
 
 To copy it yourself, put this folder's `mods/inbox/` into `<app home>/mods/`.
 
-The mod has no place in any layout. Type `/inbox` in Claude Code or omp to open it beside the terminal. Anywhere else, split a pane for it:
+The mod has no place in any layout. Type `/inbox` in Claude Code or omp to open it beside the terminal. In agy, type `/inbox` and press Enter twice. Anywhere else, split a pane for it:
 
 ```
 herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'
 ```
 
-Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI and agy have no `/inbox`, so use this command there.
+Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI has no `/inbox`. Send `$inbox:open` there, or use this command.
 
 A script can ask for the panel instead, on this computer or on a machine Herdr connects to, where `herdr-app` cannot reach this window. It sets `inbox.panel-request=<id>` on its own terminal, which must carry `fleet.domain`, with an id of 1 to 32 lowercase letters and digits. An open inbox panel anywhere in the app splits the new one, and the terminal gets `inbox.panel-opened=<id>` once it shows. With no inbox panel open, the request waits for one.
 

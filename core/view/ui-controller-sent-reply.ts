@@ -2,8 +2,16 @@ import type { RowView } from './rows'
 import type { SessionView } from './session-view'
 import type { LastAction, SentReply, UiState } from '../../types'
 
+export function editsSentReply(
+  sent: Pick<SentReply, 'text' | 'isDraftCleared'> | undefined,
+  previous: string | undefined,
+  text: string,
+): boolean {
+  return sent !== undefined && !sent.isDraftCleared && previous?.trim() === sent.text && text.trim() !== sent.text
+}
+
 /** Whether `last`, a row's last action as its host published it, is `sent`. */
-export const isReplySaved = (sent: SentReply, last: LastAction | undefined): boolean =>
+export const isReplySaved = (sent: Pick<SentReply, 'atBefore' | 'text'>, last: LastAction | undefined): boolean =>
   last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text
 
 /** Whether the host saved `sent` and still holds it, for its Cancel or until the agent can take it. */
@@ -14,7 +22,7 @@ export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): b
 }
 
 /** Whether a host may still take `sent`, which an earlier run of the look sent. */
-export const mayStillBeTaken = (sent: SentReply, now: number): boolean =>
+export const mayStillBeTaken = (sent: Pick<SentReply, 'waitsUntil'>, now: number): boolean =>
   sent.waitsUntil !== undefined && now < sent.waitsUntil
 
 export function replyDeliveryId(sent: SentReply, last: LastAction | undefined): string | undefined {

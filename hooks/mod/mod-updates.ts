@@ -40,6 +40,36 @@ type UpdateCalls = Pick<
   | 'fetchPrs'
 >
 
+const ledgerRevisions = new WeakMap<Owner, number>()
+
+/** Try again replaces the rows a model call read, but leaves the same conversation in charge of pending sends. */
+export function discardPendingUpdates(owner: Owner) {
+  ledgerRevisions.set(owner, (ledgerRevisions.get(owner) ?? 0) + 1)
+}
+
+function updateHost(m: UpdateCalls, owner: Owner) {
+  const host = m.hostOf(owner)
+  const revision = ledgerRevisions.get(owner)
+  const check = () => {
+    if (revision !== ledgerRevisions.get(owner)) throw new Error('The inbox was read again.')
+  }
+  const update: typeof host.update = change =>
+    host.update(async s => {
+      check()
+      const after = await change(s)
+      check()
+      return after
+    })
+
+  return {
+    ...host,
+    names: CLAUDE_CODE,
+    records: recordsOf(m, owner),
+    inOrder: <T>(fn: () => Promise<T>) => resultsOrder.run(owner.id, fn),
+    update,
+  }
+}
+
 /** Notes the main agent's activity, and runs the Status call when the running turn is due one. */
 export async function noteActivity(m: UpdateCalls, line: string) {
   const owner = currentOwner()
@@ -53,13 +83,7 @@ export async function noteActivity(m: UpdateCalls, line: string) {
       return claimed
     })
     .catch(() => undefined)
-  if (isClaimed)
-    void refreshStatus({
-      ...m.hostOf(owner),
-      names: CLAUDE_CODE,
-      inOrder: fn => resultsOrder.run(owner.id, fn),
-      records: recordsOf(m, owner),
-    })
+  if (isClaimed) void refreshStatus(updateHost(m, owner)).catch(() => undefined)
 }
 
 function catchUpStatus(m: UpdateCalls, owner: Owner, transcript: string): StatusCall {
@@ -143,19 +167,17 @@ export async function catchUpNow(m: UpdateCalls) {
  */
 export function updateLedger(m: UpdateCalls) {
   const owner = currentOwner()
+  const host = updateHost(m, owner)
   mod.queue = mod.queue.then(async () => {
     if (!isCurrent(owner)) return
     const previews = await modSessionPreviews(m, owner.id)
     await runUpdates({
-      ...m.hostOf(owner),
+      ...host,
       ...(previews ? { previews } : {}),
-      names: CLAUDE_CODE,
       delegate: () => modDelegate(m.herdr, m, owner.id),
       asksBelow: () => modAsksBelow(m),
       catchUp: (_s, canAsk) => catchUpReply(m, owner, canAsk),
-      inOrder: fn => resultsOrder.run(owner.id, fn),
       background: statuses => void statuses,
-      records: recordsOf(m, owner),
     })
     if (!isCurrent(owner)) return
     await clearAnsweredSignIn(m, owner)

@@ -14,6 +14,7 @@ component StatusPane
     reduced: bool
     onAction: action
     openAsk: string
+    panelAsks: string[]
     optionsShown: string[]
     guarded: bool
     session: string
@@ -87,4 +88,4 @@ component StatusPane
               text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced)
         column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2) -exact-layout-transition=rowLayout(reduced)
           for s in inbox.statusRows key=s.id
-            StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), optionsShown=optionsShown, guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), hasPanel=(s.ask != "" and panelAsks.includes(s.ask)), optionsShown=optionsShown, guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

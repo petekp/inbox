@@ -1,5 +1,5 @@
 use RowActions from "./row-actions.contract"
-use partStep, rowPanelFade, controlReach from "./motion.contract"
+use partStep, rowPanelEntry, rowPanelFade, controlReach from "./motion.contract"
 use ReplyPane from "./reply-pane.contract"
 use InlineSpan, Row from "./model.contract"
 use SelectableText from "./inline-text.contract"
@@ -10,6 +10,7 @@ component RowPanel
   props
     panel: Row
     open: bool
+    opening: bool
     optionsOpen: bool
     guarded: bool
     showContext: bool
@@ -37,7 +38,7 @@ component RowPanel
     onSelection: action
   derive context = panel.contextParts.filter(part => showContext)
   view
-    column position="relative" min-width=0 gap=0 padding-left=24 padding-bottom=(open ? controlReach() : 0) margin-bottom=(open ? -controlReach() : 0) height=(open ? "auto" : "0px") overflow="hidden" inert=(not open) aria-hidden=(not open) opacity=(open ? 1 : 0) transition=rowPanelFade(reduced)
+    column position="relative" min-width=0 gap=0 padding-left=24 padding-bottom=(open ? controlReach() : 0) margin-bottom=(open ? -controlReach() : 0) height=(open ? "auto" : "0px") overflow=(open ? "visible" : "hidden") inert=(not open) aria-hidden=(not open) opacity=(open ? 1 : 0) animation=rowPanelEntry(reduced, open and opening) transition=rowPanelFade(reduced)
       if panel.state != "settled"
         TitleText(parts=panel.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
         TitleText(parts=context, part="context", isFirst=(panel.holdsUpParts.length == 0), color="ink.supporting", onSelection=onSelection)

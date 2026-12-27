@@ -1,5 +1,8 @@
 use expandedRow, VisualFrame from "./model.contract"
 
+// A timer takes only a fixed time, so a wait runs as a few of these steps instead of a check every 50 ms.
+fn motionStep(left: number): number = left > 320 ? 320 : left > 160 ? 160 : left > 80 ? 80 : 40
+
 members App
   state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], deadline=0)
   derive openAsk = expandedRow(inbox.asks, activePlace.asksExpanded, effectiveCollapsed)
@@ -11,10 +14,23 @@ members App
   mutation nextFrame as shape VisualFrame queue then applyVisualFrame
   task updateMotion when matchingInbox and visualFrame.signature != motionKey key=motionKey
     after(1, updateMotion)
-  task settleMotion when matchingInbox and visualFrame.session == selectedSession and visualFrame.deadline > 0 key=`${motionKey}:${visualFrame.deadline}`
-    every(50, settleVisualFrame)
+  state motionWait = 40
+  state motionSteps = 0
+  derive isMotionDue = matchingInbox and visualFrame.session == selectedSession and visualFrame.deadline > 0
+  derive motionStepKey = `${motionKey}:${visualFrame.deadline}:${motionSteps}`
+  task settleIn320 when isMotionDue and motionWait == 320 key=motionStepKey
+    after(320, settleVisualFrame)
+  task settleIn160 when isMotionDue and motionWait == 160 key=motionStepKey
+    after(160, settleVisualFrame)
+  task settleIn80 when isMotionDue and motionWait == 80 key=motionStepKey
+    after(80, settleVisualFrame)
+  task settleIn40 when isMotionDue and motionWait == 40 key=motionStepKey
+    after(40, settleVisualFrame)
   action settleVisualFrame
-    if time.epochAtZero + performanceNow() >= visualFrame.deadline and not pending(nextFrame)
+    let left = visualFrame.deadline - time.epochAtZero - performanceNow()
+    motionWait = left > 0 ? motionStep(left) : 40
+    motionSteps = motionSteps + 1
+    if left <= 0 and not pending(nextFrame)
       updateMotion()
   action updateMotion
     send nextFrame = advanceMotion(motionKey, inbox, openAsk, openFind, selectedPr, isSendingRow ? submittedRow : "", submittedKey, visualFrame, time.epochAtZero + performanceNow(), drawsAtRest, sessionFeedbacks)
@@ -28,5 +44,6 @@ members App
       case some(value)
         if value.session == selectedSession and value.signature == motionKey
           visualFrame = value
+          motionWait = motionStep(value.deadline - time.epochAtZero - performanceNow())
       case none
         visualFrame = visualFrame

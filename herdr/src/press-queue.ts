@@ -30,6 +30,7 @@ import type { ReadClock } from './place'
 import type { LatePress, UnstartedEnd } from './press-start'
 import type { QueueIo } from './queue-io'
 import { RowLines } from './row-lines'
+import type { TypedFile } from './typed-files'
 import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
@@ -105,6 +106,19 @@ export class PressQueue {
     const shown = outs.flatMap(o => (o.shown ? [o.shown] : []))
     const isSame = shown.length === this.shown.length && shown.every((s, i) => s === this.shown[i])
     if (!isSame) this.shown = shown
+  }
+
+  restoreReplies(waiting: TypedFile['recovered'], last: LastPress | null, now: number) {
+    this.rowLines.syncRestored(waiting, last, now)
+  }
+
+  pendingReply(rowId: string, text: string) {
+    return this.rowLines.pendingReply(rowId, text, this.io.now())
+  }
+
+  sendStateChanged(id: string, before: string | undefined, after: string) {
+    const pending = this.lines[id]?.pendingReply
+    return pending !== undefined && (before?.trim() === pending) !== (after.trim() === pending)
   }
 
   get lines(): Readonly<Record<string, RowLine>> {

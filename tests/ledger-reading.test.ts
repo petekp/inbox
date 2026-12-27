@@ -21,8 +21,8 @@ test('rows added while the saved ledger could not be read come along under ids i
   expect([read.nextId, read.turn, read.personTurns.slice(-2)]).toEqual([6, 6, [5, 6]])
 })
 
-test('a row nobody typed on stays out, and one that is gone still gets an id of its own', () => {
+test('a row nobody typed on stays out, and a distinct id survives even when its row is gone', () => {
   const meanwhile = { ...sessionWith({ items: [question('i1')] }).ledger, turn: 1 }
   expect(savedReadAgain(saved, meanwhile, {}).items.map(i => i.id)).toEqual(['i1'])
-  expect(idsInSaved(saved, ['i9'])).toEqual({ i9: 'i3' })
+  expect(idsInSaved(saved, ['i9'])).toEqual({ i9: 'i9' })
 })
