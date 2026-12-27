@@ -175,23 +175,25 @@ test('recovering an unknown Resume all operation leaves every stop in place', as
     const url = new URL('/api/view', f.origin)
     url.searchParams.set('session', SCOPE_ALL_ID)
     url.searchParams.set('schema', String(VIEW_SCHEMA))
-    const all = (await fetch(url).then(r => r.json())) as Result<'loadInbox'>
+    const all = (await f.fetch(url.pathname + url.search).then(r => r.json())) as Result<'loadInbox'>
     const action = all.askGroups.find(g => g.id === 'api-error-stops')?.actions[0]
     if (!action) throw new Error('Expected Resume all')
     const before = await readFile(join(f.root, 'state.json'), 'utf8')
     const send = async (recover: boolean) =>
-      fetch(f.origin + '/api/press', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          session: SCOPE_ALL_ID,
-          key: action.key,
-          operation: 'a'.repeat(32),
-          text: '',
-          recover,
-          shownSince: 0,
-        }),
-      }).then(r => r.json()) as Promise<Result<'press'>>
+      f
+        .fetch('/api/press', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            session: SCOPE_ALL_ID,
+            key: action.key,
+            operation: 'a'.repeat(32),
+            text: '',
+            recover,
+            shownSince: 0,
+          }),
+        })
+        .then(r => r.json()) as Promise<Result<'press'>>
     const refused = await send(true)
     expect(refused.state).toBe('refused')
     expect(await send(false)).toEqual(refused)
@@ -342,7 +344,7 @@ test('an interrupted Resume all expires without expiring a single session’s Re
     const path = join(dir, id + '.json')
     await writeFile(path, JSON.stringify({ ...value, id }))
     if (i === 1) await utimes(path, new Date(old), new Date(old))
-    const response = await fetch(origin + '/api/receipt?id=' + id)
+    const response = await read('/api/receipt?id=' + id)
     expect(response.status).toBe(200)
     const state = i < 2 ? 'expired' : 'unconfirmed'
     expect(await response.json()).toMatchObject({ ok: false, id, state })
