@@ -27,6 +27,8 @@ export type Subject = {
    * <idle> block leaves it out for a day after. Absent in a Status an earlier build saved.
    */
   keptAt?: number | null
+  /** What must still happen before the person has this finished work. Absent when they have it or nothing says. */
+  stillNeeds?: string
   /** The subject a DROP moved this one's work into. A subject with one never shows. */
   into: string | null
 }
@@ -107,6 +109,10 @@ export type Milestone = {
   madeNextAt?: number
   /** When an answer set it open while it moved some of its open work away. Linked work closed by then does not close it. */
   keptOpenAt?: number
+  /** What is left of it, as the Status call last wrote. Absent until it writes one, and in a Status an earlier build saved. */
+  step?: StepLine
+  /** What must still happen before the person has this finished outcome. Absent when they have it or nothing says. */
+  stillNeeds?: string
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
