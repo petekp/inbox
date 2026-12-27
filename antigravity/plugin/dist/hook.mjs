@@ -6410,6 +6410,17 @@ function settledTyped(typed, lastActions) {
   }
   return orNull({ drafts, sent });
 }
+var isSameTyped = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function withTypedChanges(typed, changes) {
+  const [drafts, sent] = [{ ...typed?.drafts }, { ...typed?.sent }];
+  for (const [row, now] of Object.entries(changes)) {
+    delete drafts[row];
+    delete sent[row];
+    if (now.draft) drafts[row] = now.draft;
+    if (now.sent) sent[row] = now.sent;
+  }
+  return orNull({ drafts, sent });
+}
 
 // ../core/runtime/session-presses.ts
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
@@ -7736,7 +7747,42 @@ function sessionFileStore({
       exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
     };
   }
-  return { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore };
+  const typedWrites = orderedKeys();
+  const waiting = /* @__PURE__ */ new Map();
+  function saveTyped(dir, id, rows, now, generation = 0) {
+    const path = statePath(dir, id);
+    const key = path + ":" + generation;
+    const pending = waiting.get(key);
+    if (pending) {
+      pending.rows = { ...pending.rows, ...rows };
+      return pending.saved;
+    }
+    const saved = typedWrites.run(path, async () => {
+      let accepted = false;
+      try {
+        await updateState(
+          dir,
+          id,
+          (state) => {
+            waiting.delete(key);
+            if ((state.draftGeneration ?? 0) !== generation) return state;
+            accepted = true;
+            const typed = withTypedChanges(state.typed, batch.rows);
+            return isSameTyped(state.typed, typed) ? state : { ...state, typed };
+          },
+          now,
+          "existing"
+        );
+        return accepted;
+      } finally {
+        if (waiting.get(key) === batch) waiting.delete(key);
+      }
+    });
+    const batch = { rows, saved };
+    waiting.set(key, batch);
+    return saved;
+  }
+  return { readState, updateState, saveTyped, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore };
 }
 var resultsOrder = orderedKeys();
 

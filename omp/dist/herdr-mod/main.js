@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-27T12:15:08.244Z. 1023524 characters follow.
+// Built at 2026-12-27T16:25:32.339Z. 1023889 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -5708,7 +5708,14 @@ function openField(ui, view, id, seed, now) {
   return withCommands(next, { kind: "focus-field", id });
 }
 function editDraft(ui, id, text, now) {
-  return { ...ui, drafts: { ...ui.drafts, [id]: { ...ui.drafts[id], text, since: ui.drafts[id]?.since ?? now } } };
+  const previous = ui.drafts[id];
+  const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } };
+  const areWordsChanged = previous?.text.trim() !== text.trim();
+  const isEditingSentText = areWordsChanged && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared;
+  if (!isEditingSentText)
+    return { ...ui, drafts };
+  const { [id]: _sent, ...sentReplies } = ui.sentReplies;
+  return { ...ui, drafts, sentReplies };
 }
 function closeField(ui, view, id, isDiscard, now) {
   const typing = ui.typing === id ? null : ui.typing;
@@ -18271,7 +18278,7 @@ function typedWords(ui, lastActions) {
   const drafts = Object.fromEntries(Object.entries(ui.drafts).filter(([, d]) => hasTypedWords(d)));
   const sent = {};
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
-    if (drafts[row]?.text.trim() === text)
+    if (!reply.isDraftCleared && drafts[row]?.text.trim() === text)
       sent[row] = reply;
     else if (!drafts[row] && reply.isDraftCleared)
       sent[row] = { ...reply, text };
