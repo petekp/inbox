@@ -22,6 +22,8 @@ export type SlidingPage<View> = {
   to: number
   /** When its glide was set off, or null until a draw showed the page at `from`. */
   startedAt: number | null
+  /** Whether a draw put the page at `to`, which is when Herdr starts the glide. Until then `startedAt` is a guess. */
+  isGliding: boolean
   /** Draws the page as it leaves, or null for the page the person is on. */
   view: View | null
 }
@@ -36,9 +38,12 @@ export type Slide<View> = readonly SlidingPage<View>[]
 /** A move to the page at `to`. It slides unless `turn` or `view`, which draws the page it leaves, is null. */
 type PageMove<View> = { to: string; turn: Turn | null; view: View | null }
 
-export const FIRST_PAGE: Slide<never> = [{ box: 0, place: '', from: IN_VIEW, to: IN_VIEW, startedAt: 0, view: null }]
+export const FIRST_PAGE: Slide<never> = [
+  { box: 0, place: '', from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true, view: null },
+]
 
-const endOf = (startedAt: number): number => startedAt + SLIDE_MS + NEXT_FRAME_MS
+/** A frame for Herdr to start the glide after the draw that sets it off, and one to show its end. */
+const endOf = (startedAt: number): number => startedAt + SLIDE_MS + 2 * NEXT_FRAME_MS
 
 const hasLeft = <View>({ view, startedAt }: SlidingPage<View>, now: number): boolean =>
   view !== null && startedAt !== null && now >= endOf(startedAt)
@@ -61,9 +66,13 @@ export const isLeaving = <View>(slide: Slide<View>, place: string, now: number):
 export const setOffAt = <View>(slide: Slide<View>, now: number): Slide<View> =>
   slide.map(page => (page.startedAt === null ? { ...page, startedAt: now } : page))
 
+/** The pages in a draw at `now`, which sets off the glide of each page it is the first to put at `to`. */
+export const glidingAt = <View>(slide: Slide<View>, now: number): Slide<View> =>
+  slide.map(page => (page.startedAt === null || page.isGliding ? page : { ...page, startedAt: now, isGliding: true }))
+
 /** The pages with no slide, as for a pane nobody sees: the one on top, in view. */
 export const atRest = <View>(slide: Slide<View>): Slide<View> => [
-  { ...topOf(slide), from: IN_VIEW, to: IN_VIEW, startedAt: 0 },
+  { ...topOf(slide), from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true },
 ]
 
 /** The pages after `move` at `now`. A page that shows at once takes the box of the one it replaces, unless that one glides. */
@@ -72,18 +81,28 @@ export function movedTo<View>(last: Slide<View>, { to, turn, view }: PageMove<Vi
   const newBox = Math.max(...last.map(page => page.box)) + 1
   if (turn === null || view === null) {
     const box = pages.length > 1 ? newBox : topOf(last).box
-    return [{ box, place: to, from: IN_VIEW, to: IN_VIEW, startedAt: 0, view: null }]
+    return [{ box, place: to, from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true, view: null }]
   }
   const isIn = turn === 'in'
   const isTurnedBack = isLeaving(last, to, now)
   const leavesTo = isIn ? UNDER : RIGHT
   const moved = pages.map(page => {
     if (page.view === null)
-      return { ...page, from: isTurnedBack ? leavesTo : page.to, to: leavesTo, startedAt: null, view }
-    return page.place === to ? { ...page, from: IN_VIEW, to: IN_VIEW, startedAt: null, view: null } : page
+      return { ...page, from: isTurnedBack ? leavesTo : page.to, to: leavesTo, startedAt: null, isGliding: false, view }
+    return page.place === to
+      ? { ...page, from: IN_VIEW, to: IN_VIEW, startedAt: null, isGliding: false, view: null }
+      : page
   })
   if (isTurnedBack) return moved
-  const entering = { box: newBox, place: to, from: isIn ? RIGHT : UNDER, to: IN_VIEW, startedAt: null, view: null }
+  const entering = {
+    box: newBox,
+    place: to,
+    from: isIn ? RIGHT : UNDER,
+    to: IN_VIEW,
+    startedAt: null,
+    isGliding: false,
+    view: null,
+  }
   const at = isIn ? moved.length : moved.findIndex(page => page.view === view)
 
   return moved.toSpliced(at, 0, entering)

@@ -117,6 +117,14 @@ test('back partway through a slide turns the same two pages round', async () => 
   expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([[LEAD.address, 0]])
 })
 
+test('a page slides its whole way however late Herdr draws the start of its glide', async () => {
+  const panel = await measuredOn(LEAD)
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.drawOnce()
+  const isSlidingAfter = (ms: number) => lefts(drawAfter(panel, ms)).length > 1
+  expect([isSlidingAfter(100), isSlidingAfter(SLIDE_MS), isSlidingAfter(FRAME_MS * 3)]).toEqual([true, true, false])
+})
+
 test('a page opened while another slides out comes in over it, and the other still leaves', async () => {
   const panel = await measuredOn(LEAD)
   panel.click(nameOn(panel.paint(), WORKER))

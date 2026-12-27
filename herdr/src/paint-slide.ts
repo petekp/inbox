@@ -6,7 +6,18 @@ import { nextMemory, type DrawMemory, type LeftSizes } from './draw-memory'
 import type { Page, PageRow } from './paint-page'
 import type { Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
-import { SLIDE_MS, atRest, leftOf, movedTo, pagesAt, setOffAt, topOf, type Slide, type SlidingPage } from './slide'
+import {
+  SLIDE_MS,
+  atRest,
+  glidingAt,
+  leftOf,
+  movedTo,
+  pagesAt,
+  setOffAt,
+  topOf,
+  type Slide,
+  type SlidingPage,
+} from './slide'
 
 /** How wide the line down a sliding page's edge is. */
 const EDGE_LINE = 1
@@ -132,6 +143,7 @@ export function slidingPage(parts: PageParts): Pick<Page, 'memory' | 'rows' | 'l
     rows: [...rows, ...leaving.flatMap(page => page.rows)],
     leaving: { rows: rows.map(({ key, draw }) => ({ key, draw })), els: views => els(views, true), memory },
     screen: views => {
+      memory.slide = glidingAt(memory.slide, Date.now())
       const pages = pagesAt(memory.slide, Date.now())
       const isSliding = pages.length > 1
 
