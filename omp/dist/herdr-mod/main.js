@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-27T03:54:05.987Z. 1002621 characters follow.
+// Built at 2026-12-27T08:25:59.599Z. 1002979 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4850,6 +4850,7 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = [
 // ../core/view/goal-bar.ts
 var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
+var isGoalBarShown = (edit) => edit === null;
 function goalBar(milestones, isMet) {
   const kept = milestones.filter((m) => m.place !== "dropped");
   if (kept.length === 0)
@@ -6550,7 +6551,10 @@ function drawOuts(blocks, outs, lines) {
       return { ...resultLine(out.result, out.machine), source, ran: out.result };
     return { text: feedbackText(source, "herdr"), tone: "muted", source };
   };
-  return blocks.map((b) => {
+  const isSavingGoal = byRow.get(GOAL_KEYS_ID)?.action === "type";
+  const isBarShown = isGoalBarShown(isSavingGoal ? "saving" : null);
+  const shown = isBarShown ? blocks : blocks.filter((b) => !(b.kind === "note" && b.bar));
+  return shown.map((b) => {
     if (b.kind === "row" || b.kind === "pr" || b.kind === "line" || b.kind === "banner") {
       const line = lineOf(b.id);
       return { ...b, buttons: withOutButtons(b.buttons, outs), ...line ? { feedback: line } : {} };
@@ -11183,11 +11187,9 @@ function goalBlocks(page, ui) {
   if (g === null)
     return [heading, ...goalField ? field : [headNote("goal text", NO_GOAL_TEXT, "muted")]];
   const atText = (b) => g.mark && b.kind === "note" ? { ...b, isAtEdge: false } : b;
-  const lines = goalField ? field : [
-    headTitle("goal text", g.text),
-    ...g.bar ? [{ ...headNote("goal progress", g.bar.label, "muted"), bar: g.bar }] : [],
-    ...goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"))
-  ].map(atText);
+  const bar = g.bar && isGoalBarShown(goalField ? "typing" : null) ? [{ ...headNote("goal progress", g.bar.label, "muted"), bar: g.bar }] : [];
+  const notes = goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"));
+  const lines = goalField ? [...field, ...bar] : [headTitle("goal text", g.text), ...bar, ...notes].map(atText);
   const milestonesLine = g.milestonesLine === null ? [] : [note2("goal milestones", g.milestonesLine, "muted")];
   const shown = shownMilestones(g);
   const path = shown.flatMap((m, n) => {

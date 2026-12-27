@@ -1,3 +1,4 @@
+import { isGoalBarShown } from '../../core/view/goal-bar'
 import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -151,6 +152,7 @@ export async function prepareClient(): Promise<void> {
     `fn responseIcon(): number = ${RESPONSE_ICON_PT}`,
     `fn responseGap(): number = ${RESPONSE_GAP_PT}`,
     `fn responseIconTop(): number = ${(LINE_PT - RESPONSE_ICON_PT) / 2}`,
+    `fn showsGoalBar(typing: bool, saving: bool): bool = typing ? ${isGoalBarShown('typing')} : saving ? ${isGoalBarShown('saving')} : ${isGoalBarShown(null)}`,
     '',
   ].join('\n')
   const formaPath = resolve(import.meta.dir, '../app.forma')

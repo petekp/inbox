@@ -125,10 +125,16 @@ test('a set goal draws Edit and Remove at the right end of its Goal heading row,
   expect(lineAt(lines, page.head!.title)).toBe(-1)
 })
 
-test('e on the goal’s Edit opens the field with the goal in it in place of the goal’s text, leaving its heading as Goal, Enter sets what was typed, and Escape keeps the draft', () => {
+test('e on the goal’s Edit opens the field with the goal in it in place of the goal’s text and its bar, leaving its heading as Goal, Enter sets what was typed, and Escape keeps the draft', () => {
   const screen = withGoal()
+  const hasBar = (ui: PanelUi) =>
+    text(screen, ui)
+      .split('\n')
+      .some(l => /^ ━+ ━+/.test(l))
+  expect(hasBar(onPage)).toBe(true)
   const typing = keys(screen, onPage, 'e')
   expect(typing).toMatchObject({ typing: 'goal', drafts: { goal: { text: 'Pilot ready to announce' } } })
+  expect(hasBar(typing)).toBe(false)
   const edited: PanelUi = keys(screen, typing, 'backspace', 'backspace', 'backspace', 'backspace', 'backspace')
   const lines = text(screen, edited).split('\n')
   expect(lines.some(l => l.includes('An outcome to work toward:'))).toBe(true)
@@ -145,6 +151,7 @@ test('e on the goal’s Edit opens the field with the goal in it in place of the
   expect(cancelled.typing).toBeNull()
   expect(cancelled.drafts.goal?.text).toBe('Pilot ready to ann')
   expect(text(screen, cancelled)).toContain('↵ Edit')
+  expect(hasBar(cancelled)).toBe(true)
 })
 
 test('Set a goal is the only button on a page with no goal and no held subject, at the right end of the Goal heading row above the line that says no goal is set, and is selected ahead of the subjects: it is keyed, up and down still scroll, and s opens an empty goal field above the head', () => {

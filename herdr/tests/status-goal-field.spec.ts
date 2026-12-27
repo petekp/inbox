@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { tabBlocks } from '../src/draw'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, applyEvents } from '../src/controller'
-import { NOW, demoScreen, uiOn } from './fixtures'
+import { NOW, demoScreen, outOn, uiOn } from './fixtures'
 
 test('sending the goal field closes it, and a refused send opens it again with its words while the person has not moved', () => {
   const { view } = demoScreen()
@@ -46,4 +46,15 @@ test('with no goal Set a goal opens the empty field labelled Set, and Edit of a 
   expect(heading?.kind === 'heading' && heading.buttons[0]!.does).toMatchObject({ is: 'type', text: '' })
   expect(send(noGoal)).toBe('Set')
   expect(send(none)).toBe('Save')
+})
+
+test('the goal’s bar hides while its field is open and while the typed goal is on its way, and stays while Remove is', () => {
+  const screen = demoScreen()
+  const hasBar = (blocks: ReturnType<typeof tabBlocks>) => blocks.some(b => b.id === 'goal progress')
+  const closed = tabBlocks(screen, uiOn('overview'))
+
+  expect(hasBar(closed)).toBe(true)
+  expect(hasBar(tabBlocks(screen, uiOn('overview', { typing: 'goal' })))).toBe(false)
+  expect(hasBar(outOn(closed, 'goal', 'type', 'Save', 'talk'))).toBe(false)
+  expect(hasBar(outOn(closed, 'goal', 'remove-goal', 'Remove', 'mark'))).toBe(true)
 })

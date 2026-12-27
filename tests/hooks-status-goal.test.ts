@@ -127,7 +127,7 @@ test('in a narrow pane the goal’s buttons wrap under its heading’s rule, at 
   expect(await narrow.find({ key: 'goal-heading' })).toBeUndefined()
 })
 
-test('the goal’s Edit opens the field with the goal in it in place of the goal’s text, leaves the heading as Goal and gives the field the keys, and Cancel closes it and keeps the goal', async ($, on) => {
+test('the goal’s Edit opens the field with the goal in it in place of the goal’s text and its bar, leaves the heading as Goal and gives the field the keys, and Cancel closes it and brings back the goal and its bar', async ($, on) => {
   const { clock, pane } = await statusShown($, on)
 
   await pane.press({ key: 'type-goal-goal-key' })
@@ -136,11 +136,13 @@ test('the goal’s Edit opens the field with the goal in it in place of the goal
   expect(w.paneOpens.at(-1)).toMatchObject({ id: 'inbox', focus: true })
   expect(w.paneOpens.at(-1)?.closeOnEscape).toBeUndefined()
   expect(await pane.find({ key: 'goal-text' })).toBeUndefined()
+  expect(await pane.find({ key: 'goal-bar' })).toBeUndefined()
   expect(await pane.find({ key: 'type-goal-goal' })).toBeUndefined()
   expect((await pane.find({ key: 'goal-heading-title' }))?.text).toMatch(/^Goal ─+$/)
   await pane.press({ key: 'cancel-goal' })
   await clock.settle()
   expect(await replyField(pane, 'goal')).toBeUndefined()
+  expect(await pane.find({ key: 'goal-bar' })).toBeDefined()
   expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Pilot ready to announce')
 })
 

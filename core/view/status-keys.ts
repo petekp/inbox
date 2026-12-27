@@ -1,4 +1,5 @@
-import type { Item, PressKind, Tab } from '../../types'
+import type { Item, PressKind, Tab, UiState } from '../../types'
+import type { GoalEdit } from './goal-bar'
 import { UNDO_KEY } from './help'
 import type { ActionEmphasis } from './rows'
 import { isParentCollapsed, milestoneRows, shownMilestones, unfoldedRows } from './status-folds'
@@ -27,6 +28,13 @@ export type StatusKeyTarget = { id: string; keys: StatusKey[] }
 
 /** The id of the goal's buttons, apart from row and milestone ids. */
 export const GOAL_KEYS_ID = 'goal'
+
+export function goalEditOf(ui: Pick<UiState, 'typing' | 'pressesOut'>): GoalEdit {
+  if (ui.typing === GOAL_KEYS_ID) return 'typing'
+  const isGoalOut = Object.values(ui.pressesOut).some(p => p.isReply && p.rowId === GOAL_KEYS_ID)
+
+  return isGoalOut ? 'saving' : null
+}
 
 /** The View button's label, by the kind of ask it opens. */
 const VIEW_ASK_LABELS: Record<Item['kind'], string> = { question: 'View question', task: 'View task' }

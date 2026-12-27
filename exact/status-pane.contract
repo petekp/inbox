@@ -3,7 +3,7 @@ use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
-use buttonWeight, quietLabelInk, textPillInset from "./motion.contract"
+use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
 
 component StatusPane
   props
@@ -21,6 +21,9 @@ component StatusPane
     localActive: bool
     submittedKey: string
     isSendingRow: bool
+    isGoalSending: bool
+    isBarShown: bool
+    isBarArriving: bool
     onChoose: action
     onLocal: action
     replyOpen: bool
@@ -68,19 +71,20 @@ component StatusPane
                       background-color="surface.pressed"
                     text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)
           column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
-            if pending
-              row gap=6 align-items="center"
+            if isGoalSending
+              row gap=6 align-items="center" animation=rowEntry(reduced, true)
                 MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
                 text "Saving goal…" color="ink.muted"
             if inbox.statusError != ""
-              text inbox.statusError color="tone.needsYou"
-            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted")
-            if inbox.statusSegments.length > 0
-              GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
+              text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced)
+            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced)
+            if inbox.statusSegments.length > 0 and isBarShown
+              column animation=rowEntry(reduced, isBarArriving) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
+                GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
             for n in inbox.statusNotes key=n.kind
-              text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted")
+              text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted") -exact-layout-transition=rowLayout(reduced)
             if inbox.statusDetail != ""
-              text inbox.statusDetail color="ink.muted"
-        column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2)
+              text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced)
+        column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2) -exact-layout-transition=rowLayout(reduced)
           for s in inbox.statusRows key=s.id
             StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), optionsShown=optionsShown, guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

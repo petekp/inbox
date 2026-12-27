@@ -1,6 +1,7 @@
 import type { StatusTone } from '../../core/view/help'
 import { goalKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
+import { isGoalBarShown } from '../../core/view/goal-bar'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
@@ -291,17 +292,16 @@ function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
   if (g === null) return [heading, ...(goalField ? field : [headNote('goal text', NO_GOAL_TEXT, 'muted')])]
   /** A met goal's lines start at the text column, under its heading's label. */
   const atText = (b: Block): Block => (g.mark && b.kind === 'note' ? { ...b, isAtEdge: false } : b)
-  const lines = goalField
-    ? field
-    : [
-        headTitle('goal text', g.text),
-        ...(g.bar ? [{ ...headNote('goal progress', g.bar.label, 'muted'), bar: g.bar }] : []),
-        ...goalNotes(g).map(n =>
-          n.kind === 'was'
-            ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }
-            : headNote('goal now', n.text, 'muted'),
-        ),
-      ].map(atText)
+  const bar =
+    g.bar && isGoalBarShown(goalField ? 'typing' : null)
+      ? [{ ...headNote('goal progress', g.bar.label, 'muted'), bar: g.bar }]
+      : []
+  const notes = goalNotes(g).map(n =>
+    n.kind === 'was'
+      ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }
+      : headNote('goal now', n.text, 'muted'),
+  )
+  const lines = goalField ? [...field, ...bar] : [headTitle('goal text', g.text), ...bar, ...notes].map(atText)
   const milestonesLine = g.milestonesLine === null ? [] : [note('goal milestones', g.milestonesLine, 'muted')]
   const shown = shownMilestones(g)
   const path = shown.flatMap((m, n): Block[] => {
