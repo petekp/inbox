@@ -406,8 +406,8 @@ tells Claude a few seconds later, or once Claude's running turn ends.
   conversation's items. It passes the event on unchanged.
 - Your theme setting, to match its colors.
 
-**What it keeps.** Claude Code stores session items and PRs locally. The
-desktop app also keeps unsent replies by conversation. Up to 40 ended
+**What it keeps.** Claude Code saves session items, tracked PRs and unsent
+replies locally in plugin storage. It keeps up to 40 ended
 sessions remain, fewer if storage fills. Question history finds earlier answers
 across sessions for 180 days. Items can name people. Nothing goes to the
 plugin's author unless you approve a [fault report](docs/fault-reports.md).

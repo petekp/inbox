@@ -9,9 +9,22 @@ import type { UiState } from '../../types'
 
 type TypedCalls = Parameters<typeof changeSession>[0]
 
-/** Saves what the person typed after an edit: at once when no field is open, else `TYPED_SAVE_MS` after the first edit. */
-export function typedChanged(m: TypedCalls, before: UiState, after: UiState) {
+async function saveDesktopEdits(m: TypedCalls) {
+  const owner = currentOwner()
+  do {
+    paneState.desktopSaveAgain = false
+    await saveTyped(m).catch(() => undefined)
+  } while (paneState.desktopSaveAgain && isCurrent(owner))
+  paneState.desktopSave = undefined
+}
+
+export function typedChanged(m: TypedCalls, before: UiState, after: UiState, isDesktop: boolean) {
   if (before.drafts === after.drafts && before.sentReplies === after.sentReplies) return
+  if (isDesktop) {
+    if (paneState.desktopSave) paneState.desktopSaveAgain = true
+    else paneState.desktopSave = saveDesktopEdits(m)
+    return
+  }
   if (after.typing === null) return void saveTyped(m).catch(() => undefined)
   if (paneState.typedSave !== null) return
   try {

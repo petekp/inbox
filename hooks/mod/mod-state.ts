@@ -19,6 +19,8 @@ class PaneState {
   uiWake: { at: number; isRead: boolean; timer: Timer } | null = null
   /** The save of what the person typed that is due, or null. */
   typedSave: Timer | null = null
+  desktopSave?: Promise<void>
+  desktopSaveAgain = false
   /** The terminal look draws the pane, so the timer keeps its frames and steps while desktop draws beside it. */
   drawsTerminal = false
   /** The terminal drew the last frame. A frame due before then waits for that render, so no frame supersedes it. */

@@ -84,7 +84,12 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
 }
 
 export function editDraft(ui: UiState, id: string, text: string, now: number): UiState {
-  return { ...ui, drafts: { ...ui.drafts, [id]: { ...ui.drafts[id], text, since: ui.drafts[id]?.since ?? now } } }
+  const previous = ui.drafts[id]
+  const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } }
+  const isEditingSentText = previous?.text !== text && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared
+  if (!isEditingSentText) return { ...ui, drafts }
+  const { [id]: _sent, ...sentReplies } = ui.sentReplies
+  return { ...ui, drafts, sentReplies }
 }
 
 export function closeField(ui: UiState, view: SessionView, id: string, isDiscard: boolean, now: number): UiStep {

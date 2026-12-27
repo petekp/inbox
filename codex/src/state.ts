@@ -67,6 +67,7 @@ function callFailureOf(f: SavedModelFailure): CallFailure {
 export type SessionState = Session & {
   version: typeof SESSION_VERSION
   sessionId: string
+  draftGeneration?: number
   root: string
   /** The session's rollout file, from the latest hook input that named one. Null until a hook does. */
   transcriptPath: string | null
@@ -282,4 +283,5 @@ function coveredBefore(heard: Heard, person: string | null): string | null {
 const store = sessionFileStore({ empty: emptyState, upgrade: upgraded })
 
 export { statePath }
-export const { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store
+export const { readState, updateState, saveTyped, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } =
+  store

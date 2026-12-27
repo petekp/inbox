@@ -5,7 +5,7 @@ import { inTab, item } from './tab-harness'
 
 type Save = { rows: Record<string, { draft: { text: string } | null }>; thread: unknown }
 
-test('a fresh page draws the saved words in Reply, and saves later ones a second after an edit and at once when it is hidden', async context => {
+test('a fresh page draws the saved words in Reply, and hands the latest edit to the host before a timer or a page close', async context => {
   await inTab(
     async ({ state, settle, after, answerPresses }) => {
       Reflect.set(window, '__inboxKept', null)
@@ -32,8 +32,7 @@ test('a fresh page draws the saved words in Reply, and saves later ones a second
 
       dispatch([{ type: 'edit-draft', id: 'i1', text: 'Not before Tue' }])
       dispatch([{ type: 'edit-draft', id: 'i1', text: 'Not before Tuesday' }])
-      assert.equal(saves.length, 0)
-      await after(TYPED_SAVE_MS + 20)
+      await settle()
       assert.deepEqual(
         saves.map(s => [s.thread, s.rows.i1?.draft?.text]),
         [['enter-wait', 'Not before Tuesday']],

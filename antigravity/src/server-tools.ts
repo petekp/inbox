@@ -194,9 +194,11 @@ export async function callDesktopTool(
     if (id !== '') prepare(id)
     const asked = isRecord(args.press) ? args.press : null
     const typedRows = typedPressOf(asked)
-    if (typedRows && typeof args.thread === 'string' && isSafeId(args.thread)) {
-      await sessions.onDesktopTyped(args.thread, typedRows)
-      return { ...text('Done'), structuredContent: { isSaved: true } }
+    const thread = args.thread
+    const canSave = args.demo !== true && typeof thread === 'string' && isSafeId(thread)
+    if (typedRows && canSave) {
+      const isSaved = await sessions.onDesktopTyped(thread, typedRows)
+      return { ...text('Done'), structuredContent: { isSaved } }
     }
     const when = preconditionsOf(args.when)
     if (when === null) return { ...text('when is not a list of known checks'), isError: true }

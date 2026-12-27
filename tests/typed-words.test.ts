@@ -61,6 +61,24 @@ test('newer words typed after a sent reply come back, and a late receipt for tha
   expect(send(reopened(typed), late, { type: 'tick' }, T0 + 60).ui.drafts.i1?.text).toBe('No, use Bun')
 })
 
+test('a late receipt leaves identical words retyped before a restart', () => {
+  const blank = openOn(S).ui
+  const received = delivered(T0 + 80, 'arrived')
+  for (const state of ['queued', 'unconfirmed'] as const) {
+    const waiting = withLastAction(S, 'i1', replyAction('Use Node', T0 + 20, { state, message: 'Use Node' }))
+    const pending = { ...blank, drafts: { i1: words('Use Node') }, sentReplies: { i1: SENT } }
+    const shown = read(pending, waiting, T0 + 30).ui
+    const opened = send(shown, waiting, { type: 'open-field', id: 'i1' }, T0 + 40).ui
+    const changed = send(opened, waiting, { type: 'edit-draft', id: 'i1', text: 'Use' }, T0 + 50).ui
+    const typed = send(changed, waiting, { type: 'edit-draft', id: 'i1', text: 'Use Node' }, T0 + 60).ui
+    const closed = send(typed, waiting, { type: 'close-field', id: 'i1', isDiscard: false }, T0 + 70).ui
+    const back = reopened(settledTyped(saved(closed, waiting), received.lastActions))
+    expect(back.drafts.i1?.text).toBe('Use Node')
+    expect(back.sentReplies).toEqual({})
+    expect(read(closed, received, T0 + 90).ui.drafts.i1?.text).toBe('Use Node')
+  }
+})
+
 test('a sent reply keeps its words until its receipt, and a failed one keeps them after it', () => {
   const { ui } = openOn(S)
   const typed = saved({ ...ui, drafts: { i1: words('Use Node') }, sentReplies: { i1: SENT } })

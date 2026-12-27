@@ -178,6 +178,10 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
 /** The session ends its conversation: at exit, and at /clear, /resume and /branch, which go on with another. */
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   const wasOn = mod.isOn
+  if (wasOn) {
+    await paneState.uiQueue
+    await paneState.desktopSave
+  }
   const previous = conversation.id
   const owner = currentOwner()
   const isLeaving = reason !== 'clear' && reason !== 'resume'
