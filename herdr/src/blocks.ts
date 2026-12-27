@@ -78,15 +78,8 @@ export type Button = {
   isOption?: true
   /** When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. */
   runsOutAt?: number
-  /**
-   * A spent Undo, which keeps its place so the row does not change shape. It draws its label muted and takes no press.
-   */
+  /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
   isSpent?: true
-  /**
-   * When a spent Undo's leave began: `draw.ts` gives when its place ended, and `SpentLeaves` the draw its leave first drew
-   * in. It fades out from then while its place holds, then its place closes.
-   */
-  leftAt?: number
   /**
    * Every label the button shows, as Resume and Resuming…. It keeps the width of the widest, so a press that changes
    * its label does not move what is around it.
@@ -165,6 +158,8 @@ export type RowBlock = {
   isAtEdge?: true
   title: string
   age: string | null
+  /** A settled row's: its age keeps its room beside the title and does not show, so the title is cut to one width in every form. */
+  isAgeHidden?: true
   /** Where a row in a card on All comes from, its session's path or its host, on the line under its title. */
   source?: string
   /** The session a scoped row comes from, whose page enter and its `source` open. */
@@ -175,10 +170,10 @@ export type RowBlock = {
    */
   feedback: (PressLine & { source: Feedback | null }) | null
   /**
-   * Shown once the row has closed, until it folds. `tint` is the tone its title, mark and label take while they fade, or
-   * null for a PR, which takes none.
+   * Shown once the row has closed, until it folds. `markTint` is the tone its mark takes until it fades, or null for a
+   * mark that takes none, as a dismissed row's.
    */
-  settled: { label: string; tint: 'done' | 'muted' | 'error' | null; at: number } | null
+  settled: { label: string; markTint: 'done' | null; at: number } | null
   isDim: boolean
   /** Whether the person can select it to see its body and buttons. */
   isSelectable: boolean

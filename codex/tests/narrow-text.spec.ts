@@ -99,7 +99,7 @@ const FITTED_BOXES = `
   <div class="banner banner-ask"><div class="banner-text"></div></div>
   <div class="body"><div class="tree"><p class="option-choice"><span class="option-note"></span></p></div></div>
   <div class="pr-head"></div>
-  <div class="settled-line"></div>
+  <div class="settled-line parted"></div>
   <button class="link"></button>
   <div class="field-keys"></div>
   <main class="status-page">

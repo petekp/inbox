@@ -27,9 +27,9 @@ import {
 } from '../../core/view/pr-rows'
 import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
-import { DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { DOT, type SettledState } from '../../core/view/rows'
 import { desktopTextPt } from './desktop-metrics'
-import { desktopSettledLine, glued, partedLines } from './terminal-text'
+import { glued, partedLines, terminalSettledTitle } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import type { PanePrRows } from './pane-pr-rows'
 
@@ -51,13 +51,12 @@ export function panePrBlocks({
   prClearKeys,
   prGroups,
   section,
-  undoPlace,
+  desktopSettled,
   settledContent,
   groupTitle,
   titleGap,
   sections,
   desktopFrame,
-  markGlyph,
   divided,
   pressLine,
   listRow,
@@ -89,47 +88,35 @@ export function panePrBlocks({
   | 'prClearKeys'
   | 'prGroups'
 > &
-  Pick<PaneRowParts, 'section' | 'undoPlace' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections'> &
+  Pick<PaneRowParts, 'section' | 'desktopSettled' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections'> &
   Pick<PaneRowFrame, 'desktopFrame'> &
-  Pick<PaneRowLines, 'markGlyph' | 'divided' | 'pressLine'> &
+  Pick<PaneRowLines, 'divided' | 'pressLine'> &
   Pick<PaneRows, 'listRow' | 'isRowOpen'> &
   Pick<PanePrRows, 'prKeyAction'> &
   Pick<PaneRowKeys, 'desktopLabel' | 'desktopRowTextPt' | 'keyRow'> &
   Pick<PaneAskTabs, 'emptyState'> &
   Pick<PaneFrame, 'banner'>) {
+  const prNumberColor = look === 'desktop' ? pal.mark.prs : pal.tone.prs
   const settledPrBlock = (pr: PrView, state: SettledState) => {
-    const what = `${prNumberText(pr.ref, pr.number)} ${pr.title}`
+    const number = prNumberText(pr.ref, pr.number)
+    const title = `${number}\u2002${pr.title}`
     const undo: PrPress | null = state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null
     const key = `settled-pr:${pr.ref}`
-    const mark = settledMark(state)
-    if (look === 'desktop') {
-      const desktopLine = desktopSettledLine(what, state, listColumns)
-
-      return section(
-        desktopFrame({
-          key,
-          mark: markGlyph(mark, key, pal.muted),
-          side: undoPlace(prMarkId(pr.ref), undo, state),
-          padY: 0,
-          isSideCentered: true,
-          children: [
-            <Text wrap="wrap">
-              {desktopLine.title}
-              {desktopLine.after.isUnder ? null : <Text color={pal.muted}>{desktopLine.after.text}</Text>}
-            </Text>,
-            desktopLine.after.isUnder ? (
-              <Text key="label" wrap="wrap" color={pal.muted}>
-                {desktopLine.after.text}
-              </Text>
-            ) : null,
-          ],
-        }),
-      )
-    }
+    const drawTitle = (shown: string) => [
+      <Text key="number" color={prNumberColor}>
+        {shown.slice(0, number.length)}
+      </Text>,
+      shown.slice(number.length),
+    ]
+    if (look === 'desktop')
+      return section(desktopSettled({ id: prMarkId(pr.ref), title, state, undo }, { key, padY: 0 }, drawTitle))
+    const textCells = listColumns - 2
 
     return section(
       <Box key={key} paddingLeft={1}>
-        {settledContent(what, state, undo, mark, listColumns - 2)}
+        {settledContent(prMarkId(pr.ref), drawTitle(terminalSettledTitle(title, textCells)), state, undo, {
+          textCells,
+        })}
       </Box>,
     )
   }
@@ -177,9 +164,7 @@ export function panePrBlocks({
     const titleLine = (
       <Box flexDirection="column">
         <Text wrap="wrap">
-          <Text
-            color={look === 'desktop' ? pal.mark.prs : pal.tone.prs}
-          >{`${prNumberText(pr.ref, pr.number)}\u2002`}</Text>
+          <Text color={prNumberColor}>{`${prNumberText(pr.ref, pr.number)}\u2002`}</Text>
           <Text bold>{pr.title}</Text>
           {besideLine === undefined ? null : ['\u2002', ...statusText(besideLine, 0)]}
         </Text>

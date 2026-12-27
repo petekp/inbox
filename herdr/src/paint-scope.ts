@@ -282,7 +282,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     }
   }
   next.message.forget()
-  const sourceBlocks = isHelpShown
+  const shown = isHelpShown
     ? helpBlocks(helpVersionOf(page.readSession))
     : scoped
       ? [
@@ -293,7 +293,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       : screen?.is === 'message' && runBlocks !== null
         ? messagePageBlocks(screen.message, runBlocks, ui.tab)
         : (inbox?.blocks ?? [])
-  const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst)
   next.blocks = shown
   next.hints = fieldHints(shown)
   const thisDraw = drawOf(

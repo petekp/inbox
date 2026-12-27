@@ -35,7 +35,8 @@ export function scopedSettledBlock(
 ): RowBlock {
   const id = `scoped:${key}`
   const undoId = `${key} undo`
-  const block = settledRowBlock(settled.row, settled.state, { id, undoId, isReached: at => clock.of(now => now >= at) })
+  const age = clock.ageOf(settled.row.at ?? 0)
+  const block = settledRowBlock(settled.row, settled.state, { id, undoId, age })
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors)
   if (block.buttons.some(b => !b.isSpent && !b.isOut))
     actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName }))

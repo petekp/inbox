@@ -14,7 +14,6 @@ import type { DrawnOn } from './page-rows'
 import type { PanePages } from './pane-pages'
 import type { LeavingPage } from './paint-slide'
 import { FIRST_PAGE, type Slide } from './slide'
-import { SpentLeaves } from './spent-leaves'
 import { UnseenSpace } from './unseen-space'
 import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
@@ -57,7 +56,6 @@ export type DrawMemory = {
   reflow: ReflowHold
   near: NearView
   unseen: UnseenSpace
-  spentLeaves: SpentLeaves
   nextLine: NextLine
   /** The pages on the pane: the one on top and, during a slide, each one still leaving. */
   slide: Slide<LeavingPage>
@@ -87,7 +85,6 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   reflow: new ReflowHold(),
   near: new NearView(),
   unseen: new UnseenSpace(),
-  spentLeaves: new SpentLeaves(),
   nextLine: new NextLine(),
   slide: FIRST_PAGE,
 })
@@ -105,7 +102,6 @@ export const nextMemory = (last: DrawMemory): DrawMemory => ({
   reflow: copied(last.reflow),
   near: copied(last.near),
   unseen: copied(last.unseen),
-  spentLeaves: copied(last.spentLeaves),
   nextLine: copied(last.nextLine),
 })
 

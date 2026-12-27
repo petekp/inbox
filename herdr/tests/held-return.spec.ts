@@ -2,7 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { pressOn } from '../../core/runtime/session-presses'
-import { closedTitleClock, steppedTitleTint } from '../../core/view/arrivals'
+import { closedMarkClock, steppedTitleTint } from '../../core/view/arrivals'
 import { withLasts } from '../../core/view/pressed'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import {
@@ -56,7 +56,7 @@ function answerElsewhere(panel: Panel) {
 }
 
 for (const [when, { leave, comeBack }] of Object.entries(outOfSight))
-  test(`an answer sent from another client while ${when} comes back with its Cancel, and its tint fades in steps`, async () => {
+  test(`an answer sent from another client while ${when} comes back with its Cancel, and its mark’s tint fades in steps`, async () => {
     const panel = await openedOn(HERE)
     await leave(panel)
     later(500)
@@ -73,7 +73,7 @@ for (const [when, { leave, comeBack }] of Object.entries(outOfSight))
     expect(page.wake?.at).toBeLessThan(answeredAt + SETTLED_MS)
     const tints = new Set<number>()
     for (let waited = 0; waited < SETTLED_MS - 1_000; waited += 100) {
-      const clock = closedTitleClock(new Map(Object.entries(page.ui.closedSeen)), 'd11', answeredAt, now())
+      const clock = closedMarkClock(new Map(Object.entries(page.ui.closedSeen)), 'd11', answeredAt, now())
       tints.add(steppedTitleTint(clock, now()))
       later(100)
     }

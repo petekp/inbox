@@ -9,7 +9,7 @@ const EASE_IN_OUT_SINE = 'cubic-bezier(0.37, 0, 0.63, 1)'
 const TINT = `${TITLE_TINT * 100}%`
 
 /**
- * A row's title, tinted in `tone` on the clock of `row`. The tint is `--tint` of the tone mixed into the title's own
+ * A new row's title or a settled row's mark, tinted in `tone` on the clock of `row`. The tint is `--tint` of the tone mixed into the title's own
  * color, full until the row's tab is shown, held for `NEW_HOLD_MS`, then faded over `NEW_FADE_MS`. It starts at the
  * clock's point, so a row drawn again mid-fade does not start over. With reduced motion it holds for the whole time,
  * then goes in one step.
@@ -20,7 +20,7 @@ export function TitleTint({
   children,
 }: {
   row: NewRow | undefined
-  tone: 'key' | 'done' | 'muted' | 'error'
+  tone: 'key' | 'done'
   children: ComponentChildren
 }) {
   const ref = useRef<HTMLSpanElement>(null)
