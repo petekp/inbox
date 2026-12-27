@@ -5,8 +5,9 @@ import type { RowPress } from '../domain/presses'
 import { retryOf, isRepeatOf } from './pressed'
 import { noteText } from './press-reducer'
 import { SETTLED_MS, pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from './timing'
-import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, STOPPED_REASON } from './rows'
-import type { Look, RowView, RowState } from './rows'
+import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel, STOPPED_REASON } from './rows'
+import type { Look, RowView, RowState, SendStep } from './rows'
+import { responseWords } from './response'
 import type { ViewInput } from './view'
 
 export type Feedback =
@@ -15,7 +16,7 @@ export type Feedback =
   | { is: 'working'; label: string; at: number; isHandoff?: true }
   | { is: 'stillOpen'; at: number }
   | { is: 'noComparison'; at: number }
-  /** The labels of a message on its way read as the row draws them, from `deliveryLabel`, as "Queued: Yes" or "Queued reply: Call it hello". */
+  /** The labels of a message on its way read as the row draws them, from `pressLabel`, as "Queued: Fix" or "↳ Queued: Yes". */
   | { is: 'sending'; label: string; at: number; sentAt: number }
   | { is: 'queued'; label: string; at: number }
   | { is: 'unconfirmed'; label: string; at: number }
@@ -86,7 +87,7 @@ export function feedbackOf(
   const delivery = last.delivery
   const pending = pendingDeliveryAt(last, now)
   if (pending === 'queued' || pending === 'unconfirmed')
-    return { is: pending, label: deliveryLabel(pending, last.text, last.reply), at: last.at }
+    return { is: pending, label: pressLabel(pending, last), at: last.at }
   if (delivery?.state === 'failed') return { is: 'notSent', reason: delivery.reason, retry: retryOf(id, last) }
   const isAwaiting = isAwaitingReply(last, turns)
   const isUnreported = last.action === 'compare' && !(reportedAt !== undefined && reportedAt >= last.at)
@@ -104,7 +105,7 @@ export function feedbackOf(
   if (pending === 'sending')
     return {
       is: 'sending',
-      label: deliveryLabel('sending', last.text, last.reply),
+      label: pressLabel('sending', last),
       at: last.at,
       sentAt: queuedSentAt(last),
     }
@@ -115,7 +116,7 @@ export function feedbackOf(
 
   return {
     is: 'done',
-    label: deliveryLabel('arrived', doneLabel(last), last.reply),
+    label: pressLabel('arrived', last),
     at: last.at,
     ...(isHandedStep ? { isHandedStep: true as const } : {}),
     ...(STILL_WAITING_AFTER.has(last.action) ? { isStillWaiting: true as const } : {}),
@@ -195,6 +196,14 @@ const DONE_LABELS: Record<string, (text: string) => string> = {
 /** What a press reads once its message arrived, before a reply's words: "Replied", "Explained", or the label pressed. */
 export function doneLabel(last: Pick<LastAction, 'action' | 'text'>): string {
   return DONE_LABELS[last.action]?.(last.text) ?? last.text
+}
+
+/** What a press reads at each step of its message's way: what the person sent, after the arrow, or the press's own label. */
+export function pressLabel(step: SendStep, last: Pick<LastAction, 'action' | 'text' | 'reply'>): string {
+  const sent = last.reply ?? (last.action === 'answer' ? last.text : undefined)
+  if (sent !== undefined) return responseLabel(step, sent)
+
+  return deliveryLabel(step, step === 'arrived' ? doneLabel(last) : last.text)
 }
 
 /** Presses after which their row still waits on the person, as a failing check does after Fix. */
@@ -402,6 +411,7 @@ export function feedbackText(f: Feedback, look: Look, there: string | null = nul
     case 'notSent':
       return `Not sent: ${f.reason}`
     case 'done':
+      if (responseWords(f.label) !== null) return f.label
       return f.isHandedStep ? `✓ Handed off: ${f.label}` : `✓ ${f.label}`
     case 'working':
       return f.label

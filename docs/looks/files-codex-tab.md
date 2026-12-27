@@ -27,6 +27,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-title-cut.tsx` | Codex adapter. A row's title part, whose clamped form cuts the title at a word (`cutLine`), measured in a hidden copy at the part's width, and a settled row's title part, cut at a word to one line. |
 | `codex/src/tab-settled-line.tsx` | Codex adapter. A settled row's or PR's line: its title, then its result with Cancel or Undo at the end, beside the title when all three fit and on a line of their own when they do not. |
 | `codex/src/tab-title-tint.tsx` | Codex adapter. A row's title in a span whose tint a Web Animation fades from the clock's point, so a row drawn again mid-fade does not start over. |
+| `codex/src/tab-response.tsx` | Codex adapter. The arrow before what the person sent, as an icon a screen reader names, and a press's result whose words wrap after it. |
 | `codex/src/tab-motion-keys.ts` | Codex adapter. The motion keys of the Status page's rows, and which row draws the same line in the other list. |
 | `codex/src/tab-line-move.ts` | Codex adapter. Moves a Status row that enters while the row for the same line in the other list leaves, as a subject does when Remove or Undo on the goal moves it, from the leaving row's box to its place, with its tree lines. |
 | `codex/src/tab-line-holds.ts` | Codex adapter. Holds rows and tree lines out of sight during line glides or distant Status list shifts, keeps cleared rows faded across redraws, and restores them once glides settle. |

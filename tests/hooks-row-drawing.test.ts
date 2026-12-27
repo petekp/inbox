@@ -148,17 +148,17 @@ test('in a theme without tone colors, a replied question’s ✓ and its label t
   await clock.advance(SETTLED_MS)
   type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
   const resultIn = (el: Drawn | undefined): Drawn | undefined =>
-    el?.type === 'Text' && el.children?.join('') === '✓ Replied: Deno'
+    el?.type === 'Text' && el.children?.join('') === '✓ ↳ Deno'
       ? el
       : (el?.children ?? [])
           .filter((c): c is Drawn => typeof c === 'object')
           .reduce<Drawn | undefined>((found, c) => found ?? resultIn(c), undefined)
   const doneMark = async () => resultIn(await pane.find({ key: 'row-i1' }))?.props.color
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓ Replied: Deno/)
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓ ↳ Deno/)
   expect(await doneMark()).toBe('suggestion')
 
   await selectRow(pane, 'i2')
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓ Replied: Deno/)
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓ ↳ Deno/)
   expect(await doneMark()).toBe('suggestion')
 })
 

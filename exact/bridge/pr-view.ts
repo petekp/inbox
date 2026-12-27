@@ -205,7 +205,7 @@ export function projectPrs(
         latestUndo: undo?.ref === pr.ref,
         href: prPageOf(pr.url, pr.ref, ['https:']),
         color: toneColor(PR_TONES[ready.status]),
-        detail: settled ? settledLabel(state.label, state.delivery, state.reply) : (shown?.head ?? ''),
+        detail: settled ? settledLabel(state) : (shown?.head ?? ''),
         unlisted: settled ? '' : (shown?.unlisted.join(' · ') ?? ''),
         controls: settled
           ? state.offersUndo

@@ -28,6 +28,7 @@ import {
   spread,
   titleLines,
   visibleLength,
+  wrapResult,
   wrapText,
 } from './panel-text'
 import type { PanelScreen, PanelUi, Style, Tone } from './panel'
@@ -219,7 +220,7 @@ function wholeStatus(
 ): string[] {
   const markCells = visibleLength(mark)
 
-  return wrapText(text, Math.max(10, room - indent - markCells - 1)).map(
+  return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map(
     (l, n) => ' '.repeat(indent) + (n === 0 ? mark : ' '.repeat(markCells)) + paint(l),
   )
 }
@@ -247,8 +248,8 @@ function settledResultLines(
       })
     : { isButtonUnder: false, resultRoom: lineRoom }
   const mostLines = isButtonUnder ? 2 : 1
-  const cut = cutLine(settled.label, text => wrapText(text, resultRoom).length <= mostLines)
-  const [first = '', ...rest] = wrapText(cut, resultRoom)
+  const cut = cutLine(settled.label, text => wrapResult(text, resultRoom).length <= mostLines)
+  const [first = '', ...rest] = wrapResult(cut, resultRoom)
   const result = `${' '.repeat(indent)}${mark}${s.dim(first)}`
   const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : ''
   if (!isButtonUnder) return [button ? spread(result, `${button} `, room) : result]

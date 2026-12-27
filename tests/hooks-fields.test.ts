@@ -51,7 +51,7 @@ test('t opens a field for the person’s own words: a question’s words go to C
   await pane.press({ key: 'send-i1' })
   await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toBe('Re "Use Node or Python?": Deno, actually')
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/^\s*Use Node or Python\?\s·\s✓ Replied: Deno, actually/)
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/^\s*Use Node or Python\?\s·\s✓ ↳ Deno, actually/)
   const questionBack = await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', answer: 'Why not Deno?' } as never)
   expect(questionBack.result).toContain('Not closed: the user asked a question back')
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', answer: 'Deno' } as never)
@@ -66,7 +66,7 @@ test('t opens a field for the person’s own words: a question’s words go to C
     'About this finding you recorded:\nIssue: README is stale\nIt names the old command.\n\nFix it after the CLI ships.',
   )
   await clock.settle()
-  expect(await pane.find({ text: /Replied: Fix it after the CLI ships\./ })).toBeDefined()
+  expect(await pane.find({ text: /↳ Fix it after the CLI ships\./ })).toBeDefined()
   await clock.advance(9000)
   expect(await pane.find({ text: /README is stale/ })).toBeDefined()
 })
@@ -298,7 +298,7 @@ test('an opened handed-off question draws its answers in the terminal and deskto
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()
 
-  expect((await terminal.find({ key: 'collapse-i1' }))?.text).toMatch(/Replied:\sShip\sFriday/)
+  expect((await terminal.find({ key: 'collapse-i1' }))?.text).toMatch(/↳\sShip\sFriday/)
   for (const pane of [terminal, desktop]) {
     expect((await pane.find({ key: 'answer-i1-0' }))?.text).toContain('yes')
     expect((await pane.find({ key: 'answer-i1-1' }))?.text).toContain('no')

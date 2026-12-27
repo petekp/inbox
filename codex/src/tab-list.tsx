@@ -36,6 +36,7 @@ import { tabBanners, tabCountLines } from './tab-chrome'
 import type { DrawnStatus } from './tab-status-steps'
 import { markClassOf, MarkGlyph, pulseInStep, ResultMarkView } from './tab-parts'
 import { ResultTint, TitleTint } from './tab-title-tint'
+import { ResultText } from './tab-response'
 import { SettledTitlePart, TitlePart } from './tab-title-cut'
 import { SettledLine, undoLook } from './tab-settled-line'
 import { StatusLines } from './tab-status-part'
@@ -247,7 +248,7 @@ export function ListRow({
         <Sep />
         <span class={lastTone === 'muted' ? 'after' : `after tone-${lastTone}`}>
           <ResultTint id={row.id} f={result}>
-            {text}
+            <ResultText text={text} />
           </ResultTint>
         </span>
       </span>
@@ -378,7 +379,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
           {...(kept ? {} : lineMotion(pressMotion(l.id)))}
         >
           <ResultTint id={l.id} f={l.result}>
-            {l.text}
+            <ResultText text={l.text} />
           </ResultTint>
         </div>
       ))}

@@ -121,6 +121,15 @@ export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
 /** The smallest indent step, which still sets a child's mark to the right of its parent's. */
 export const MIN_STEP_PT = 3 * SPACE_UNIT
 
+/** The arrow icon before a line that shows what the person sent, a square centred on the line's height. */
+export const RESPONSE_ICON_PT = 3 * SPACE_UNIT
+
+/** The space after that arrow. The line's wrapped text lines up after both. */
+export const RESPONSE_GAP_PT = 1.5 * SPACE_UNIT
+
+/** The room the arrow and its space take before the words. */
+export const RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT
+
 /** The deepest a Status row steps in: a child of a subject under a milestone. */
 export const STATUS_DEEPEST_DEPTH = 2
 

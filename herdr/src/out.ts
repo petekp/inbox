@@ -1,10 +1,9 @@
-import { feedbackText, feedbackTone, isDoneResult, type FeedbackTone } from '../../core/view/feedback'
+import { feedbackText, feedbackTone, isDoneResult, pressLabel, type FeedbackTone } from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
-import { deliveryLabel } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
@@ -109,7 +108,7 @@ export const resultLine = (result: LocalResult, there: string | null): RowLine =
 /** A press a host took and never reported, in the words the hosts use for a message they could not confirm. */
 function unconfirmedLine(out: Out, now: number): RowLine {
   if (out.result) return resultLine(out.result, out.machine)
-  const label = deliveryLabel('unconfirmed', out.label, out.reply)
+  const label = pressLabel('unconfirmed', { action: out.action, text: out.label, reply: out.reply })
 
   return { text: label, tone: 'muted', source: { is: 'unconfirmed', label, at: now } }
 }

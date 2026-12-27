@@ -30,7 +30,8 @@ import {
 import { isSteppedIn } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
 import { DOT, ROW_COPY } from '../../core/view/rows'
-import { lineCount, partedLines, SELECTION_BAR, statusAfterTitle, type TreePos } from './terminal-text'
+import { responseLeadCells } from '../../core/view/response'
+import { lineCount, partedLines, SELECTION_BAR, statusAfterTitle, type TreePos, wrappedResult } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import { roundedFill } from './client-copy'
 
@@ -69,7 +70,7 @@ export function paneRows(
     rowClientProps,
     feedbackLabel,
     pressedAge,
-    withDoneTint,
+    resultText,
     feedbackColor,
     sideAge,
     openTitle,
@@ -206,7 +207,8 @@ export function paneRows(
     // Claude Code's terminal starts a new line at a line feed inside wrapped text.
     const shownAfter = after ? `${after.isUnder ? '\n' : ''}${after.text}` : ''
     const titleLines = after?.isUnder
-      ? lineCount(row.title, titleWidth) + after.text.split('\n').reduce((n, l) => n + lineCount(l, titleWidth), 0)
+      ? lineCount(row.title, titleWidth) +
+        after.text.split('\n').reduce((n, l) => n + wrappedResult(l, titleWidth).length, 0)
       : lineCount(`${row.title}${shownAfter}`, titleWidth)
     const bodyLines =
       isSelected && isInline && look === 'terminal' && row.clippedBody
@@ -216,7 +218,7 @@ export function paneRows(
           (titleStatus ? lineCount(titleStatus.text, textWidth) : 0) -
           status.length -
           keyLines(keys, more, room) -
-          (isStatusUnder ? lineCount(f.text, room) : 0)
+          (isStatusUnder ? wrappedResult(f.text, room).length : 0)
         : null
     const body =
       bodyLines !== null && row.clippedBody && row.body
@@ -264,9 +266,7 @@ export function paneRows(
           : actionRows(row.id, keys, more, room)}
         {isStatusUnder ? (
           <Box key="result" marginTop={spaceBetween(actionsPart, 'result')}>
-            <Text color={f.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">
-              {withDoneTint(f.text, f.done)}
-            </Text>
+            {resultText(f.text, feedbackColor(f))}
           </Box>
         ) : null}
       </Box>
@@ -281,6 +281,7 @@ export function paneRows(
         titleColor: newTitleColor(row.id) ?? null,
         after: desktopAfter?.text ?? '',
         isAfterUnder: desktopAfter?.isUnder ?? false,
+        afterLead: responseLeadCells(f?.text ?? ''),
         pad: DESKTOP_PILL_PAD_CELLS,
         fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
         colors: {

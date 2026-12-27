@@ -14,6 +14,8 @@ export type RowProps = {
   after: string
   /** Whether `after` takes lines of its own under the title, rather than following it on its line. */
   isAfterUnder: boolean
+  /** How many characters lead `after` before the words of what the person sent, which wrap after them, or 0. */
+  afterLead: number
   /** A muted line under the title and `after`, or empty for none. */
   note: string
   side: string
@@ -100,7 +102,20 @@ export function rowTree(
             ],
           }),
           ...(props.after && props.isAfterUnder
-            ? props.after.split('\n').map(line => Text({ wrap: 'wrap', ...colored(ageColor), children: line }))
+            ? props.after.split('\n').map((line, n) => {
+                const lead = n === 0 ? props.afterLead : 0
+                const words = Text({ wrap: 'wrap', ...colored(ageColor), children: line.slice(lead) })
+                if (lead === 0) return words
+
+                return Box({
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  children: [
+                    Box({ flexShrink: 0, children: Text({ ...colored(ageColor), children: line.slice(0, lead) }) }),
+                    Box({ flexShrink: 1, children: words }),
+                  ],
+                })
+              })
             : []),
           ...(note
             ? [

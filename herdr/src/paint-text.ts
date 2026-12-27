@@ -5,6 +5,8 @@ import { isDoneResult } from '../../core/view/feedback'
 import type { DrawnSpan } from '../../core/view/inline'
 import { DOT } from '../../core/view/rows'
 import type { PressLine } from './press-line'
+import { responseWords } from '../../core/view/response'
+import { responseArrowEl } from './paint-chevron'
 import { partedEl } from './paint-parted'
 import { lineEl } from './paint-parts'
 import { statusPartEl } from './paint-status-line'
@@ -88,16 +90,46 @@ export const partedTextEl = (text: string, color: Color, indent: number, t: Them
         )
     : lineEl(text, color, indent)
 
+/**
+ * A press's result, `indent` in from its row's edge. The words of what the person sent wrap after its arrow, or take one
+ * line, cut with an ellipsis, when it `isOneLine`.
+ */
+export function resultEl(text: string, color: Color, indent: number, t: Theme, isOneLine = false): Element {
+  const words = responseWords(text)
+  const el = isOneLine
+    ? div()
+        .min_w(0)
+        .text_color(color)
+        .child(
+          div()
+            .truncate()
+            .child(words ?? text),
+        )
+    : partedTextEl(words ?? text, color, 0, t)
+  if (words === null) return el.pl(indent)
+
+  return h_flex()
+    .items_start()
+    .min_w(0)
+    .pl(indent)
+    .child(responseArrowEl(color))
+    .child(div().flex_1().min_w(0).child(el))
+}
+
 /** The result under its buttons of a press on row `id`. A done or failed result's age draws faint whatever its color. */
 export function feedbackEl(id: string, f: PressLine, p: Paint): Element {
   const { t } = p
   const color = resultTintOf(id, f, p) ?? colorOf(t, f.tone)
   const isUnderWay = f.tone === 'muted' && !isDoneResult(f.source ?? null)
   const cut = f.aged?.lead.length ?? f.text.length
-  if (isUnderWay || cut >= f.text.length) return partedTextEl(f.text, color, 0, t).pt(CONTROL_GAP)
+  if (isUnderWay || cut >= f.text.length) return resultEl(f.text, color, 0, t).pt(CONTROL_GAP)
 
-  return h_flex()
+  const lead = f.text.slice(0, cut)
+  const sent = responseWords(lead)
+  const line = h_flex()
     .flex_wrap()
-    .pt(CONTROL_GAP)
-    .children([...wordEls(f.text.slice(0, cut), color), ...wordEls(f.text.slice(cut), faintOf(t))])
+    .children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))])
+  if (sent === null) return line.pt(CONTROL_GAP)
+
+  return h_flex().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0))
 }

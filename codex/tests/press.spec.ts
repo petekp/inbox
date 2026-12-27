@@ -174,7 +174,7 @@ test('Fix hands a finding off and settles it as the choice made, each press with
 
     const mark = settledMark(row.state)
 
-    return [mark.isRunning ? 'running' : mark.text, settledLabel(row.state.label, row.state.delivery)]
+    return [mark.isRunning ? 'running' : mark.text, settledLabel(row.state)]
   }
   assert.deepEqual(drawnAt(held, 60), ['running', 'Sending: Fix'])
   assert.deepEqual(drawnAt(sent, 60), ['running', 'Sending: Fix'])
@@ -382,7 +382,7 @@ test('a sent Fix reads Sending: Fix until QUEUED_AFTER_MS after it was sent, the
     const row = viewOf(sent, at, SHOWN).findings.rows[0]
     assert.ok(row?.state.is === 'settled')
 
-    return settledLabel(row.state.label, row.state.delivery)
+    return settledLabel(row.state)
   }
   assert.equal(label(sentAt), 'Sending: Fix')
   assert.equal(label(sentAt + QUEUED_AFTER_MS - 1), 'Sending: Fix')

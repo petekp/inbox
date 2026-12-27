@@ -32,6 +32,8 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--pill-pad-x', layout.TEXT_PILL_PAD_X_PT],
   ['--fill-inset', layout.FILL_INSET_PT],
   ['--fill-radius', layout.FILL_RADIUS_PT],
+  ['--response-icon', layout.RESPONSE_ICON_PT],
+  ['--response-gap', layout.RESPONSE_GAP_PT],
   ['--open-trunk-top', layout.OPEN_TRUNK_TOP_PT],
 ]
 

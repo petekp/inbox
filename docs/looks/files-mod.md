@@ -50,6 +50,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-title-tint.ts` | Mod only. `newTitleTint` and `closedMarkTint`, the color a new row's title or a closed row's mark takes for a time. |
 | `hooks/pane/title-client.tsx` | Mod only. The desktop pane's open row title, as a Client, so a click anywhere on the title collapses the row. It draws its own pressed colors, and no hover. |
 | `hooks/pane/pane-row-lines.tsx` | Mod only. The parts a row's lines are drawn from: marks, tree lines, ages, feedback labels, an unselected row's line, and the props of the desktop row Client. |
+| `hooks/pane/pane-result-text.tsx` | Mod only. A press's result line, whose words wrap after the arrow of what the person sent, and that arrow as an Svg on desktop. |
 | `hooks/pane/pane-row-keys.tsx` | Mod only. A row's buttons: keyed buttons, the desktop follow-up links, the terminal's action lines and a reply field's actions. |
 | `hooks/pane/row-key-actions.ts` | Mod only. Turns a row's planned options, keys and more-options into keyed actions that run its presses. |
 | `hooks/pane/pane-row-parts.tsx` | Mod only. Group titles and sections, fold lines, the result line and the settled row. |
@@ -91,7 +92,6 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-engine.ts` | Mod only. `modFrom` builds the `Mod` each hook hands to the modules. It makes the clock, store, history, command and Herdr calls from the plain engine calls `register.tsx` binds, and adds the operations several modules share. |
 | `hooks/mod/mod-engine-calls.ts` | Mod only. Adapters from the engine's `fs`, `process` and `env` to the Status call records and the configuration folder. |
 | `hooks/mod/mod-pr-queue.ts` | Mod only. `queuePrFetch` runs the session's PR fetches one at a time and folds a fetch asked for while one runs into the next. `isPrFetchBusy` says from memory whether one runs or waits, which the poll reads because the saved `isFetching` stays set when the save that clears it fails. |
-| `hooks/mod/mod-pr-shared.ts` | Mod only. `prSharedStore`: the views and the limit error every Claude Code session shares, in one engine store key. `dropUnreadSharedViews` drops each view read `PR_SHARED_MS` or longer ago, which no fetch takes in place of a read, to make room in a full store. |
 | `hooks/mod/mod-state.ts` | Mod only. The values the hooks module keeps between events, in three holders: `paneState` for the drawn pane, `sessionState` for the conversation the session runs, and `mod` for the rest of the process. A reload that runs the modules again resets them. |
 | `hooks/pane/tabs-client.tsx` | Mod only. A Client region for the desktop tab bar, so each tab takes clicks over its whole shape. The app draws a new Client after the pane's own elements, so until a new one posts, the pane draws the same tab row from `tabsTree` with its own elements (`client-copy.tsx`). |
 | `hooks/pane/client-copy.tsx` | Mod only. Which desktop Clients are new, and the pane's copy of a new one, drawn with the pane's own elements under the Client until the Client posts. |

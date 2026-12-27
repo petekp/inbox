@@ -150,7 +150,9 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     button('Send')!.click()
     await until(() => button('Cancel') !== undefined && heldPresses.length === 0 && pressesAnswered === 1)
     clockAhead += SETTLE_WINDOW_MS
-    await until(() => document.getElementById('app')?.textContent?.includes('Reply not confirmed') ?? false)
+    await until(
+      () => document.getElementById('app')?.textContent?.includes('Not confirmed: Keep these exact words') ?? false,
+    )
     assert.ok(document.querySelector('.row.selected') === null, 'the answered row is still open')
     ;(document.querySelector('.row button.line') as { click(): void } | null)?.click()
     assert.match(document.querySelector('.row.selected')?.textContent ?? '', /Check the build/)
@@ -169,10 +171,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     let isFirstTaken = false
     void heldPresses[0]!().then(() => (isFirstTaken = true))
     await until(() => isFirstTaken)
-    assert.match(
-      document.querySelector('.row.settled')?.textContent ?? '',
-      /Sending reply: A reply that overlaps Explain/,
-    )
+    assert.match(document.querySelector('.row.settled')?.textContent ?? '', /Sending: A reply that overlaps Explain/)
     void heldPresses[1]!()
   } finally {
     await host.happyDOM.close()

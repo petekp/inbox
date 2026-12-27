@@ -13,17 +13,18 @@ import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput, TimeAway } from './timing'
-import {
-  closedRowState,
-  optionDescriptionsOf,
-  isWaitingRow,
-  shortOutcome,
-  deliveryLabel,
-  holdsUpLineOf,
-  ROW_COPY,
-} from './rows'
+import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_COPY } from './rows'
 import type { RowView, RowState, SettledState } from './rows'
-import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn, rowAgeAt } from './feedback'
+import {
+  doneLabel,
+  feedbackOf,
+  fixLabel,
+  feedbackIn,
+  pressLabel,
+  pressUnderWaySince,
+  pressFeedbackIn,
+  rowAgeAt,
+} from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
@@ -421,7 +422,7 @@ export function inboxView({
  * with its words.
  */
 function heldLabel(c: Pick<Closed, 'how' | 'outcome'>, unconfirmed: LastAction | null, isDrafted: boolean): string {
-  if (unconfirmed) return deliveryLabel('unconfirmed', doneLabel(unconfirmed), unconfirmed.reply)
+  if (unconfirmed) return pressLabel('unconfirmed', unconfirmed)
   const why =
     c.how === 'answered'
       ? `Answered: ${shortOutcome(c.outcome)}`

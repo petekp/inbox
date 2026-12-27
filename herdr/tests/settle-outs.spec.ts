@@ -43,7 +43,7 @@ test('the host’s last press ends the press it names, and a taken press older t
   expect(settleOuts([taken], view, { id: 'p4', outcome: 'applied' }, NOW + 100).outs).toEqual([taken])
   const passed = settleOuts([taken], view, { id: 'p6', outcome: 'applied' }, NOW + 100)
   expect(passed.outs).toEqual([])
-  expect(passed.lines[rowId]?.text).toBe('Reply not confirmed: Call it hello')
+  expect(passed.lines[rowId]?.text).toBe('↳ Not confirmed: Call it hello')
 })
 
 test('a press ends applied once the host applied a press that waited behind it on its row, though no read said its file was taken', () => {
