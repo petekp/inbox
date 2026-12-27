@@ -42,6 +42,11 @@ test('words whose save fails while a later save is out are saved again with the 
       const last = saves.at(-1)?.rows
       assert.equal(last?.i1?.draft?.text, 'Not before Monday')
       assert.equal(last?.i2?.draft?.text, 'Ship it now')
+      await answer(saves[2]?.id, { structuredContent: { isSaved: true } })
+      await answer(saves[1]?.id, { isError: true, content: [{ text: 'busy' }] })
+      dispatch([{ type: 'edit-draft', id: 'i1', text: 'Try Friday' }])
+      await settle()
+      assert.deepEqual(Object.keys(saves.at(-1)?.rows ?? {}), ['i1'])
     },
     context,
     { isPressHeld: true },

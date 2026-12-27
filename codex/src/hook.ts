@@ -199,7 +199,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
                   ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
                   root,
                   endedAt: null,
-                  ...(input.source === 'clear' ? { untaggedPrompts: [] } : {}),
+                  ...(input.source === 'clear'
+                    ? { untaggedPrompts: [], draftGeneration: (s.draftGeneration ?? 0) + 1 }
+                    : {}),
                 }),
               ),
             ),

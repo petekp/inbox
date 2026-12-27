@@ -6,6 +6,10 @@ can do, the findings Codex recorded, and the PRs of the conversation and your
 branch. The list shows in an Inbox tab beside the conversation, and its
 buttons send your answer to Codex as your own message.
 
+Inbox saves unsent replies locally for each conversation. After quitting,
+open the same row and press Reply to continue. Opening a draft never sends
+it to the agent.
+
 ## Install
 
 ```sh

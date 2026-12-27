@@ -7174,6 +7174,17 @@ function settledTyped(typed, lastActions) {
   }
   return orNull({ drafts, sent });
 }
+var isSameTyped = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function withTypedChanges(typed, changes) {
+  const [drafts, sent] = [{ ...typed?.drafts }, { ...typed?.sent }];
+  for (const [row, now] of Object.entries(changes)) {
+    delete drafts[row];
+    delete sent[row];
+    if (now.draft) drafts[row] = now.draft;
+    if (now.sent) sent[row] = now.sent;
+  }
+  return orNull({ drafts, sent });
+}
 
 // ../core/runtime/session-presses.ts
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
@@ -10034,7 +10045,42 @@ function sessionFileStore({
       exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
     };
   }
-  return { readState: readState2, updateState: updateState2, pruneSessions: pruneSessions2, useQuestionHistory: useQuestionHistory2, recordMatchesNow: recordMatchesNow2, sessionStore: sessionStore2 };
+  const typedWrites = orderedKeys();
+  const waiting = /* @__PURE__ */ new Map();
+  function saveTyped2(dir, id, rows, now, generation = 0) {
+    const path = statePath(dir, id);
+    const key = path + ":" + generation;
+    const pending = waiting.get(key);
+    if (pending) {
+      pending.rows = { ...pending.rows, ...rows };
+      return pending.saved;
+    }
+    const saved = typedWrites.run(path, async () => {
+      let accepted = false;
+      try {
+        await updateState2(
+          dir,
+          id,
+          (state) => {
+            waiting.delete(key);
+            if ((state.draftGeneration ?? 0) !== generation) return state;
+            accepted = true;
+            const typed = withTypedChanges(state.typed, batch.rows);
+            return isSameTyped(state.typed, typed) ? state : { ...state, typed };
+          },
+          now,
+          "existing"
+        );
+        return accepted;
+      } finally {
+        if (waiting.get(key) === batch) waiting.delete(key);
+      }
+    });
+    const batch = { rows, saved };
+    waiting.set(key, batch);
+    return saved;
+  }
+  return { readState: readState2, updateState: updateState2, saveTyped: saveTyped2, pruneSessions: pruneSessions2, useQuestionHistory: useQuestionHistory2, recordMatchesNow: recordMatchesNow2, sessionStore: sessionStore2 };
 }
 var resultsOrder = orderedKeys();
 var statusCallsInOrder = (dir, sessionId, waitMs) => (fn) => resultsOrder.run(statePath(dir, sessionId), () => withLock(`${statePath(dir, sessionId)}.results`, fn, waitMs));
@@ -10271,7 +10317,7 @@ function coveredBefore(heard, person) {
   return heard.promptTurns.at(person === null ? -1 : -2) ?? null;
 }
 var store = sessionFileStore({ empty: emptyState, upgrade: upgraded });
-var { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store;
+var { readState, updateState, saveTyped, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store;
 
 // src/summary.ts
 var CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter((action) => action !== "resume");

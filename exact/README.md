@@ -116,7 +116,11 @@ Sessions found through local summaries use a separate press folder. The [scoped 
 
 ## Client compatibility
 
-The first-generation client requests `/api/view` without a schema (or `schema=1`). The helper returns that client's exact fields, including nested rows and actions. Current clients request `schema=7` (`exact/wire-schema.ts:VIEW_SCHEMA`) for grouped rows, Status controls, scoped views and PR display. Exact's native decoder rejects unknown fields, so any change to a wire `shape` in `exact/model.contract` must bump `VIEW_SCHEMA` and update `WIRE_SHAPE_FINGERPRINT` (`exact/tests/wire-schema.spec.ts` fails on drift). Older (`schema=2` to `schema=6`) or newer (`schema>7`) clients receive HTTP 426 with a plain update message and keep their cached snapshot and saved drafts.
+Current clients request `/api/view` with `schema` set to the value of [`VIEW_SCHEMA`](wire-schema.ts). This version supports grouped rows, Status controls, scoped views and PR display.
+
+The first-generation client omits `schema` or sends `schema=1`. The helper returns that client's exact fields, including nested rows and actions. For any other valid schema version, the helper returns HTTP 426 with an update message. Clients keep their cached snapshot and saved drafts.
+
+Exact's native decoder rejects unknown fields. When a wire `shape` in [`model.contract`](model.contract) changes, bump `VIEW_SCHEMA` and update `WIRE_SHAPE_FINGERPRINT`. The [wire schema test](tests/wire-schema.spec.ts) checks that the fingerprint matches the contract.
 
 The helper checks the PR actions advertised by the host. File actions capture the exact file offered by the current row as a bounded private snapshot. A browser reports that it requested an opening; it does not claim the new tab opened.
 

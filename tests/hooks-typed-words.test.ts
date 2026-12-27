@@ -29,6 +29,28 @@ test('words typed in an open field are saved within a second, and at once when t
   expect(w.sent).toEqual([])
 })
 
+test('the desktop saves an edit in the open field even when the app gives no notice before quitting', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  w.surfaces = ['desktop']
+  w.paneState = { isShown: true, isFocused: true }
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  await $.session.start({ cwd: '/tmp/project', surface: null, isInteractive: false })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'typekey-i1' })
+  const key = await replyKey(pane, 'i1')
+  await pane.input({ key, text: 'Use', kind: 'change' })
+  await pane.input({ key, text: 'Use Deno', kind: 'change' })
+  await clock.settle()
+  expect(storedTyped()?.drafts.i1?.text).toBe('Use Deno')
+  await pane.input({ key, text: '', kind: 'change' })
+  await clock.settle()
+  expect(storedTyped()).toBe(null)
+  expect(w.sent).toEqual([])
+})
+
 test('a new process shows the words an earlier one saved when Reply opens, sends them only on Send, and then forgets them', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

@@ -16,7 +16,6 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
-import { withTypedChanges } from '../../core/view/typed-words'
 import type { TypedChanges } from '../../types'
 import type { Background } from '../../node-host/background'
 import { pageName } from '../../node-host/mcp-tab'
@@ -307,9 +306,7 @@ export function createDesktopHandlers({
   }
 
   /** Saves the words the person typed in `id`'s pane and has not sent. */
-  async function onTyped(id: string, rows: TypedChanges): Promise<void> {
-    await storeOf(id).update(s => ({ ...s, typed: withTypedChanges(s.typed, rows) }))
-  }
+  const onTyped = (id: string, rows: TypedChanges) => agyStore.saveTyped(dir, id, rows, now)
 
   async function onPress(
     id: string,

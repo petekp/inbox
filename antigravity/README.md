@@ -77,6 +77,10 @@ or task of a conversation. If you were in another conversation then, the next
 one opens it. Once Inbox has shown, a pane you close stays closed. A question
 or task a subagent records does not open it.
 
+Inbox saves unsent replies locally for each conversation. After quitting,
+open the same row and press Reply to continue. Opening a draft never sends
+it to the agent.
+
 Closing the Inbox tab with its × cancels any unsent reply waiting on Undo or
 a running turn, and its row then says that it was not sent. Hiding the side
 pane cancels nothing.
