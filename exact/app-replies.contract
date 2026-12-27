@@ -30,6 +30,8 @@ members App
   derive isDeliveryStuck = disconnected or mutationError != "" or (submittedSession == selectedSession and receiptId != "" and receiptError != "")
   resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible ? replyId : ""), isDeliveryStuck=isDeliveryStuck, settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
   state apartReply = ""
+  state focusedField = ""
+  state isReplyJustOpened = false
   derive replyRowSettles = matchingInbox and settledRows(inbox).includes(activeDraft.row)
   derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
@@ -37,6 +39,27 @@ members App
   derive replyVisible = replyOpen and (replyIsDetached or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? "This has closed. Copy your words to use them elsewhere, or discard them." : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
+  derive isWritingToSettledRow = replyOpen and replyRowSettles and not replyIsDetached and draft.trim() != ""
+  task replyRowSettled when isWritingToSettledRow
+    after(1, keepReplyOpen)
+  action keepReplyOpen
+    if isWritingToSettledRow
+      apartReply = replyId
+  action noteFocus(field: string)
+    focusedField = field
+  derive replyField = `reply-${replyIsDetached ? "apart" : "row"}-${nav.tab}`
+  derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
+  task replyFieldMoved when isFocusLeftBehind
+    after(1, followReplyField)
+  action followReplyField
+    if isFocusLeftBehind
+      focus(replyField)
+      setSelectionRange(replyField, draft.length, draft.length)
+  task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
+    after(1, placeCaretAtEnd)
+  action placeCaretAtEnd
+    isReplyJustOpened = false
+    setSelectionRange(replyField, draft.length, draft.length)
   state hasRepliesFailed = false
   state isReplyAsked = false
   derive replyBlocked = isReplyAsked and not draftsLoaded ? "You can reply once your saved replies are read." : ""
@@ -50,7 +73,8 @@ members App
       refresh savedReplies
   derive activeReplyWaiting = receiptWaiting and submittedDraft == replyId
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
-  derive isSubmittedText = (activeReplyWaiting and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
+  derive isReplyArriving = submittedDraft == replyId and (receiptWaiting or hasConfirmedReceipt)
+  derive isSubmittedText = (isReplyArriving and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
   action choose(key: string, input: bool, row: string, title: string)
     foldError = ""
     heldReply = ""
@@ -67,6 +91,7 @@ members App
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id
+      isReplyJustOpened = true
       apartReply = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id, collapsed=activePlace.collapsed.filter(x => x != row), asksExpanded=nav.tab == "asks" ? row : activePlace.asksExpanded, findsExpanded=nav.tab == "findings" ? row : activePlace.findsExpanded)])
       navigationRevision = navigationRevision + 1
@@ -112,7 +137,7 @@ members App
         let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, start="") : d)
         drafts = nextDrafts
         send stored = saveDrafts(nextDrafts)
-      send sent = press(selectedSession, liveReplyKey, submittedText, activeDraft.row, replyId, previous, false, activeDraft.revision)
+      send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     heldReply = ""
     replyId = ""

@@ -70,10 +70,13 @@ component InboxBody
     onDiscard: action
     onCancel: action
     onSend: action
+    onFocusMoved: action
+  action focusEntered(event: FocusEvent)
+    onFocusMoved(event.target)
   view
     list id=contentId appearance="none" flex=1 padding="4px 0 24px 0" box-sizing="border-box" min-height=0 -exact-scroll-edge-effect="hard" scroll=onScroll scrollTop=top
       InboxHeader(banners=(matching ? inbox.banners : []), busy=busy or disconnected, onAction=onChoose, connection=connection, canRetry=canRetry, onRetry=onRetry, disconnected=disconnected, readOnly=matching and inbox.readOnly, wideWeb=wideWeb, readError=readError, mutationError=actionError, receiptError=receiptError, tab=tab)
-      column -exact-layout-transition=rowLayout(reduced)
+      column focusin=focusEntered focusout=onFocusMoved("") -exact-layout-transition=rowLayout(reduced)
         if not helpShown
           SavedReplies(reduced=reduced, compact=compact, lines=saved, onOpen=onOpen)
         if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)
